@@ -14,6 +14,25 @@ pub struct AssetSpec {
     pub sha256: String,
     pub archive: String,
     pub folder: String,
+    /// When not empty, only these entries of the archive are installed, each at
+    /// the path given. Every entry named must be present.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub members: std::collections::BTreeMap<String, String>,
+    /// SHA-256 values of earlier archives that held the same files. An engine
+    /// installed from one of them is accepted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaces: Vec<String>,
+}
+
+impl AssetSpec {
+    /// Where an archive entry is installed, or `None` when it is not installed.
+    fn target(&self, entry: &Path) -> Option<PathBuf> {
+        if self.members.is_empty() {
+            return Some(entry.to_owned());
+        }
+        let name = entry.to_string_lossy().replace('\\', "/");
+        self.members.get(&name).map(PathBuf::from)
+    }
 }
 
 pub fn defaults() -> Result<Vec<AssetSpec>> {
@@ -111,7 +130,9 @@ pub async fn install_selected(
                 let Some(path) = entry.enclosed_name() else {
                     bail!("Unsafe archive entry");
                 };
-                copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                if let Some(path) = spec.target(&path) {
+                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                }
             }
         } else {
             let file = File::open(archive.path())?;
@@ -127,8 +148,16 @@ pub async fn install_selected(
                     continue;
                 }
                 let path = entry.path()?.into_owned();
-                copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                if let Some(path) = spec.target(&path) {
+                    copy_entry(&mut entry, &path, staging.path(), &mut files)?;
+                }
             }
+        }
+        if files.len() < spec.members.len() {
+            bail!(
+                "{} lacks files that its pin names; no files installed",
+                spec.name
+            );
         }
         let manifest = serde_json::json!({"asset":spec,"files":files});
         std::fs::write(
@@ -207,7 +236,8 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
         .into_iter()
         .find(|spec| spec.folder == folder)
         .context("Unknown engine family")?;
-    if manifest["asset"]["sha256"].as_str() != Some(expected.sha256.as_str()) {
+    let installed = manifest["asset"]["sha256"].as_str().unwrap_or_default();
+    if installed != expected.sha256 && !expected.replaces.iter().any(|old| old == installed) {
         bail!(
             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
         );

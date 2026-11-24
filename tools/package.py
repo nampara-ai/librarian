@@ -93,18 +93,28 @@ def extract(archive, spec, destination):
             shutil.copyfileobj(source, output)
         records.append({"path": path.as_posix(), "sha256": digest(target), "bytes": target.stat().st_size})
 
+    # A pin that names members installs only those entries, each at the path given.
+    members = spec.get("members") or {}
+
+    def wanted(name):
+        if not members:
+            return name
+        return members.get(name.replace("\\", "/"))
+
     if spec["archive"] == "zip":
         with zipfile.ZipFile(archive) as bundle:
             for entry in bundle.infolist():
-                if not entry.is_dir():
+                if not entry.is_dir() and (name := wanted(entry.filename)) is not None:
                     with bundle.open(entry) as source:
-                        copy(entry.filename, source)
+                        copy(name, source)
     else:
         with tarfile.open(archive, "r:*") as bundle:
             for entry in bundle:
-                if entry.isfile():
+                if entry.isfile() and (name := wanted(entry.name)) is not None:
                     with bundle.extractfile(entry) as source:
-                        copy(entry.name, source)
+                        copy(name, source)
+    if len(records) < len(members):
+        raise ValueError(f"{spec['name']} lacks files that its pin names")
     (destination / "manifest.json").write_text(json.dumps({"asset": spec, "files": records}, indent=2), encoding="utf-8")
 
 

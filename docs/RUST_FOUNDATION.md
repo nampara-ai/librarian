@@ -762,7 +762,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 
-Engines are pinned by URL and SHA-256. An engine is looked for in the workspace `engines` folder and then in the `engines` folder beside the program. Each use verifies the engine file against its recorded checksum. Engines exist for the four package targets only. An engine archive may be at most 512 MiB and its download is allowed 600 seconds.
+Engines are pinned by URL and SHA-256. ONNX Runtime is taken from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0 on nuget.org: the package, 121 MB, is downloaded once and verified, and only the runtime library for the platform, its license and its third-party notices are installed. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. An engine is looked for in the workspace `engines` folder and then in the `engines` folder beside the program. Each use verifies the engine file against its recorded checksum. Engines exist for the four package targets only. An engine archive may be at most 512 MiB and its download is allowed 600 seconds.
 
 LibreOffice is looked for in this order: `processing.office_renderer`, the workspace, the folder beside the program, the usual installation paths, and the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. It runs without a display, with a private profile and with document macros disabled.
 

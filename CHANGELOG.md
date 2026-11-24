@@ -15,6 +15,7 @@ entries stand under that name, and these entries belong to a different program.
   the requests side by side and accounts for every source word. The editorial pipeline reads page
   images. The archival pipeline is kept so that older jobs can resume.
 - `changes`: the word account of a job cleaned by the fast pipeline.
+- ONNX Runtime 1.22.0 is taken from Microsoft's NuGet package, because the release archives first pinned are no longer published.
 - Setup wizard, system credential storage, live model discovery and a connection check.
 - Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64.
 
