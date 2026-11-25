@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A reply that is not an edit of its passage. `limit` marks a reply cut off
+/// at the ceiling on generated tokens.
 #[derive(Debug)]
-struct Refused(String);
+struct Refused(String, bool);
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
@@ -51,6 +53,8 @@ struct Repaired {
     text: String,
     ledger: Ledger,
     refused: Vec<String>,
+    /// Passages whose picture marks had to be placed after the text.
+    moved: usize,
 }
 
 struct Task<'a> {
@@ -72,8 +76,16 @@ fn edge(text: &str, tail: bool) -> String {
 }
 
 impl Task<'_> {
-    /// One request. `Refused` means the response was not an edit of the passage.
-    async fn attempt(&self, before: &str, passage: &str, after: &str) -> Result<(String, Ledger)> {
+    /// One request. `Refused` means the response was not an edit of the
+    /// passage. With `full`, the ceiling on generated tokens is the
+    /// configured maximum instead of one sized to the passage.
+    async fn attempt(
+        &self,
+        before: &str,
+        passage: &str,
+        after: &str,
+        full: bool,
+    ) -> Result<(String, Ledger, bool)> {
         let effort = self.config.provider.reasoning_effort.as_str();
         let reasoning = match effort {
             "none" => 0,
@@ -81,14 +93,23 @@ impl Task<'_> {
             _ => 4096,
         };
         // A repaired passage is about as long as its source.
-        let cap = passage.len() / 3 * 13 / 10 + 256 + reasoning;
-        let check = |value: &Value| -> Result<(String, Ledger)> {
-            let text = clean::unwrap(value.as_str().unwrap_or_default()).map_err(Refused)?;
-            let (text, ledger) = clean::settle(before, passage, &text, after);
+        let cap = if full {
+            self.config.provider.max_output_tokens
+        } else {
+            passage.len() / 3 * 13 / 10 + 256 + reasoning
+        };
+        // Picture marks travel as a mark that the word account does not see.
+        let (sent, marks) = clean::hide_marks(passage);
+        let (before, after) = (clean::hide_marks(before).0, clean::hide_marks(after).0);
+        let check = |value: &Value| -> Result<(String, Ledger, bool)> {
+            let text = clean::unwrap(value.as_str().unwrap_or_default())
+                .map_err(|reason| Refused(reason, false))?;
+            let (text, ledger) = clean::settle(&before, &sent, &text, &after);
             if let Verdict::Reject(reason) = clean::verdict(&ledger) {
-                return Err(Refused(reason).into());
+                return Err(Refused(reason, false).into());
             }
-            Ok((text, ledger))
+            let (text, moved) = clean::show_marks(&text, &marks);
+            Ok((text, ledger, moved))
         };
         let value = self
             .client
@@ -99,7 +120,7 @@ impl Task<'_> {
                     task: "fast_clean",
                     instructions: self.instructions,
                     context: None,
-                    input: Value::String(clean::envelope(before, passage, after)),
+                    input: Value::String(clean::envelope(&before, &sent, &after)),
                     schema: Value::Null,
                     image: None,
                     validate: &|value| check(value).map(|_| ()),
@@ -109,8 +130,11 @@ impl Task<'_> {
             .await
             .map_err(|error| {
                 if error.downcast_ref::<OutputLimit>().is_some() {
-                    Refused("the response reached the output limit before it was complete".into())
-                        .into()
+                    Refused(
+                        "the response reached the output limit before it was complete".into(),
+                        true,
+                    )
+                    .into()
                 } else {
                     error
                 }
@@ -125,12 +149,26 @@ impl Task<'_> {
         after: &str,
         halves: bool,
     ) -> Result<Repaired> {
-        let reason = match self.attempt(before, passage, after).await {
-            Ok((text, ledger)) => {
+        let mut outcome = self.attempt(before, passage, after, false).await;
+        // A model that reasons before it writes can spend the ceiling sized to
+        // the passage. A smaller passage would not help; a higher ceiling does.
+        if let Err(error) = &outcome
+            && error.downcast_ref::<Refused>().is_some_and(|r| r.1)
+        {
+            self.library.event(
+                self.job,
+                "warning",
+                "A cleaning response reached its output limit; trying the passage once more with the configured maximum",
+            )?;
+            outcome = self.attempt(before, passage, after, true).await;
+        }
+        let reason = match outcome {
+            Ok((text, ledger, moved)) => {
                 return Ok(Repaired {
                     text,
                     ledger,
                     refused: vec![],
+                    moved: usize::from(moved),
                 });
             }
             Err(error) => match error.downcast::<Refused>() {
@@ -148,10 +186,12 @@ impl Task<'_> {
         };
         let Some(cut) = cut else {
             // Nothing is lost: the passage stays as it was extracted.
+            let words = clean::hide_marks(passage).0;
             return Ok(Repaired {
                 text: passage.to_owned(),
-                ledger: clean::account(passage, passage),
+                ledger: clean::account(&words, &words),
                 refused: vec![reason],
+                moved: 0,
             });
         };
         self.library.event(
@@ -182,6 +222,7 @@ impl Task<'_> {
             ),
             ledger,
             refused: first.refused.into_iter().chain(second.refused).collect(),
+            moved: first.moved + second.moved,
         })
     }
 
@@ -205,10 +246,16 @@ impl Task<'_> {
                 "Kept as extracted. The cleaning response was refused: {reason}"
             ));
         }
-        let notes = match clean::verdict(&repaired.ledger) {
+        let mut notes = match clean::verdict(&repaired.ledger) {
             Verdict::Review(notes) => notes,
             _ => vec![],
         };
+        if repaired.moved > 0 {
+            notes.push(
+                "The reply did not keep the picture marks; they were placed after the passage"
+                    .into(),
+            );
+        }
         let record = Record {
             ledger: repaired.ledger,
             notes,
@@ -362,10 +409,11 @@ pub async fn clean(
             continue;
         }
         let segment = job_segment(library, job, ordinal)?.context("Missing planned passage")?;
+        // A passage of picture marks alone has nothing to clean.
         let editable = segment
             .content
             .editable_text()
-            .is_some_and(|text| text.chars().any(char::is_alphanumeric));
+            .is_some_and(|text| clean::hide_marks(text).0.chars().any(char::is_alphanumeric));
         if editable && config.processing.edit {
             pending.push((ordinal, segment));
         } else {

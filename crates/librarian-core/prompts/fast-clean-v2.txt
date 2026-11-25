@@ -18,4 +18,5 @@ Keep:
 - The author's words, spelling, register and voice, including profanity. Do not modernize, formalize or rephrase what is not damaged. When uncertain, keep the source wording.
 - Every number, name, date, quotation, URL and identifier. A number is changed only when the damage is plain, such as a letter standing for a digit.
 - Markdown structure: heading lines, list markers, links, emphasis, inline code and footnote marks stay as they are. Repair only the words inside them.
+- The mark ⟦✦⟧ stands for a picture in the layout. Keep every one exactly where it stands, on its own line.
 - A passage may begin or end in the middle of a sentence. Leave such an edge incomplete. Do not invent a beginning or an ending.

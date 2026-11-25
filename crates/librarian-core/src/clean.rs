@@ -6,8 +6,66 @@
 use crate::corpus::{Content, Segment, render_segments, split_text};
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: &str = "fast-clean-v1";
-pub const PROMPT: &str = include_str!("../prompts/fast-clean-v1.txt");
+pub const VERSION: &str = "fast-clean-v2";
+pub const PROMPT: &str = include_str!("../prompts/fast-clean-v2.txt");
+
+/// What a picture mark of the layout is sent as. It holds no letter or digit,
+/// so the word account does not see it.
+pub const MARK: &str = "⟦✦⟧";
+
+/// A block that is only an HTML comment, such as the parser's picture mark.
+fn comment_only(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with("<!--")
+        && text.ends_with("-->")
+        && text[4..text.len() - 3].find("-->").is_none()
+}
+
+/// Replace every HTML comment of a passage by [`MARK`], in order.
+pub fn hide_marks(text: &str) -> (String, Vec<String>) {
+    let mut out = String::with_capacity(text.len());
+    let mut marks = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        let Some(length) = rest[start..].find("-->") else {
+            break;
+        };
+        let end = start + length + 3;
+        out.push_str(&rest[..start]);
+        out.push_str(MARK);
+        marks.push(rest[start..end].to_owned());
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    (out, marks)
+}
+
+/// Put the comments back. When the reply does not hold exactly as many marks
+/// as were sent, the marks it holds are removed and every comment is placed
+/// after the passage, so that none is lost. Returns the text and whether the
+/// comments had to be moved.
+pub fn show_marks(text: &str, marks: &[String]) -> (String, bool) {
+    if text.matches(MARK).count() == marks.len() {
+        let mut out = String::with_capacity(text.len());
+        let mut pieces = text.split(MARK);
+        out.push_str(pieces.next().unwrap_or_default());
+        for (piece, mark) in pieces.zip(marks) {
+            out.push_str(mark);
+            out.push_str(piece);
+        }
+        return (out, false);
+    }
+    let mut out = text.replace(MARK, "");
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    let mut out = out.trim_end().to_owned();
+    for mark in marks {
+        out.push_str("\n\n");
+        out.push_str(mark);
+    }
+    (out, true)
+}
 
 /// The system text of a request: the fixed role, then the owner's style notes
 /// and exact spellings. Identical for every passage of a job, so a provider
@@ -211,6 +269,14 @@ pub fn plan(blocks: Vec<Segment>, limit: usize) -> Result<Vec<Segment>, String> 
         Ok(())
     }
     for piece in pieces {
+        // A picture mark between paragraphs stays in the passage, so that the
+        // passage is not cut at every picture.
+        if !group.is_empty()
+            && matches!(&piece.content, Content::Markdown { text } if comment_only(text))
+        {
+            group.push(piece);
+            continue;
+        }
         if !editable(&piece.content) {
             close(&mut group, &mut planned)?;
             size = 0;
@@ -841,6 +907,18 @@ mod tests {
         );
         assert_eq!(text, "The cat sat on the mat.");
         assert_eq!(verdict(&ledger), Verdict::Accept);
+        // Picture marks travel as a mark without letters or digits and come back in place.
+        let (sent, marks) = hide_marks("One.\n\n<!-- picture: page 3 -->\n\nTwo.");
+        assert_eq!(sent, format!("One.\n\n{MARK}\n\nTwo."));
+        assert_eq!(account("One. Two.", &sent).source_words, 2);
+        assert_eq!(
+            show_marks(&sent, &marks),
+            ("One.\n\n<!-- picture: page 3 -->\n\nTwo.".to_owned(), false)
+        );
+        assert_eq!(
+            show_marks("One.\n\nTwo.", &marks),
+            ("One.\n\nTwo.\n\n<!-- picture: page 3 -->".to_owned(), true)
+        );
         assert!(unwrap("<think>x</think><clean>Done.").is_err());
         assert_eq!(unwrap("<clean>\nDone.\n</clean>").unwrap(), "Done.");
     }

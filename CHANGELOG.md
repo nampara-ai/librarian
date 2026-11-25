@@ -16,6 +16,7 @@ entries stand under that name, and these entries belong to a different program.
   images. The archival pipeline is kept so that older jobs can resume.
 - `changes`: the word account of a job cleaned by the fast pipeline.
 - ONNX Runtime 1.22.0 is taken from Microsoft's NuGet package, because the release archives first pinned are no longer published.
+- Fast pipeline: picture marks no longer cut a PDF into small passages; a reply that reaches its output limit is tried once with the full limit; reasoning tokens that an endpoint reports only in its total are counted against the budget.
 - Setup wizard, system credential storage, live model discovery and a connection check.
 - Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64.
 

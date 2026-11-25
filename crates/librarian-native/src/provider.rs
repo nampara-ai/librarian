@@ -722,7 +722,15 @@ impl ModelClient {
                     .as_i64()
                     .or_else(|| usage["completion_tokens"].as_i64());
                 let input = reported_input.unwrap_or(0).max(0);
-                let output = reported_output.unwrap_or(0).max(0);
+                // Some OpenAI-compatible endpoints (Google's among them) leave
+                // reasoning out of completion_tokens but count it in
+                // total_tokens. The difference is generated, billed output.
+                let hidden = usage["total_tokens"]
+                    .as_i64()
+                    .zip(reported_input)
+                    .zip(reported_output)
+                    .map_or(0, |((total, i), o)| (total - i - o).max(0));
+                let output = reported_output.unwrap_or(0).max(0) + hidden;
                 let cached = usage["input_tokens_details"]["cached_tokens"]
                     .as_i64()
                     .or_else(|| usage["prompt_tokens_details"]["cached_tokens"].as_i64())

@@ -716,7 +716,7 @@ The presets record each provider's published endpoint. The measurements of secti
 
 **Pacing.** Requests are spaced to `requests_per_minute`, and the tokens of the last 60 seconds are held to `tokens_per_minute`. When a response carries the provider's per-minute limits in its headers, the client uses 90 percent of each reported value in place of the configured one, where that is lower. The configured values are never exceeded. The request limit is read from `x-ratelimit-limit-requests-minute` or, when that is absent, `x-ratelimit-limit-requests`. The token limit is read from `x-ratelimit-limit-tokens-minute` or, when that is absent, `x-ratelimit-limit-tokens`. A request is entered at an estimate of its tokens. For a cleaning request of the fast pipeline the estimate is one third of the request's size in bytes plus the request's ceiling on generated tokens. When a reply reports its token counts, the estimate is replaced by the billed count.
 
-**Budgets.** Before each try of a request a reservation is recorded against `max_requests`, `max_generated_tokens` and `max_cost`: one request, the output allowance of the request, and, where prices are configured, an estimated cost. The output allowance is `provider.max_output_tokens`, or, for a cleaning request of the fast pipeline, that request's own ceiling on generated tokens (section 9.3). A job therefore stops at the token ceiling when less than one request's allowance remains. A request that would exceed a ceiling is not sent, and the job stops with status `budget_exhausted` and a message that names the ceiling. Reservations survive a restart. A reservation is released when the reply reports token counts, on HTTP 429 and on other HTTP errors below 500. It stays held, and counts against the ceiling, for a request that failed in transport, received a 5xx status, was answered without token counts, or was in flight when the job was paused or cancelled. Cost is computed only when prices are configured and the provider reports token counts. A stopped job continues when its ceiling is raised (sections 5.3 and 6.2); nothing is reset.
+**Budgets.** Before each try of a request a reservation is recorded against `max_requests`, `max_generated_tokens` and `max_cost`: one request, the output allowance of the request, and, where prices are configured, an estimated cost. The output allowance is `provider.max_output_tokens`, or, for a cleaning request of the fast pipeline, that request's own ceiling on generated tokens (section 9.3). A job therefore stops at the token ceiling when less than one request's allowance remains. A request that would exceed a ceiling is not sent, and the job stops with status `budget_exhausted` and a message that names the ceiling. Reservations survive a restart. A reservation is released when the reply reports token counts, on HTTP 429 and on other HTTP errors below 500. It stays held, and counts against the ceiling, for a request that failed in transport, received a 5xx status, was answered without token counts, or was in flight when the job was paused or cancelled. The generated tokens of a reply are those it reports as output. When it also reports a total that exceeds input and output together, as Google's OpenAI-compatible endpoint does for a model's reasoning, the excess is counted as generated tokens as well. Cost is computed only when prices are configured and the provider reports token counts. A stopped job continues when its ceiling is raised (sections 5.3 and 6.2); nothing is reset.
 
 **Caches.** A completed reply is stored in the workspace database under a hash of the request. An identical later request is answered from the store without a provider call. This is separate from the provider's own prompt caching, which is selected by `prompt_cache`.
 
@@ -798,9 +798,12 @@ An info event records the reading: "Read N scanned page(s) with ENGINE". No mode
 - A paragraph larger than `chunk_bytes` is cut at white space. Each piece is a passage of its own.
 - A heading that would end a passage is moved to the next one, so that it stays with the text under it.
 - Tables, code, equations, figures and other structural Markdown are kept as they are. They are never sent to a model.
+- A block that is only an HTML comment, such as the parser's picture mark, does not end a passage. It stays in the passage at its place.
 - The cue numbers and time codes of a subtitle file are dropped.
 
 The plan depends only on the blocks and on `chunk_bytes`, so a resumed job plans the same passages.
+
+**Picture marks.** Each HTML comment in a passage is sent as the mark `⟦✦⟧`, which holds no letter or digit and is therefore not counted by the account. The prompt asks that every mark be kept where it stands. When the reply holds as many marks as were sent, each is replaced by its comment, in order. When it does not, the marks in the reply are removed, every comment is placed after the passage, and the account of the passage notes "The reply did not keep the picture marks; they were placed after the passage". No comment is lost either way. The note raises no finding. A passage that holds only marks is not sent.
 
 **Mechanical repairs.** Before a passage is sent, soft hyphens, zero-width spaces and byte-order marks are removed; the ligatures ff, fi, fl, ffi and ffl are written as separate letters; no-break spaces and tabs become spaces; a run of spaces becomes one space; and spaces at the end of a line are removed. The passage in this state is the source for what follows.
 
@@ -808,7 +811,7 @@ The plan depends only on the blocks and on `chunk_bytes`, so a resumed job plans
 
 | Part | Content |
 | --- | --- |
-| System text | The fixed prompt `fast-clean-v1`; then `processing.house_style`, if it is set; then the terms of `processing.glossary`, as exact spellings. `processing.style` is not used. The text is the same for every passage of a job |
+| System text | The fixed prompt `fast-clean-v2`; then `processing.house_style`, if it is set; then the terms of `processing.glossary`, as exact spellings. `processing.style` is not used. The text is the same for every passage of a job |
 | User text | Up to 60 words from the end of the passage before, and up to 60 words from the start of the passage after, as read-only context; the passage; the output contract |
 | Reply | Plain text between `<clean>` and `</clean>`. No structured reply is requested. Reasoning printed between `<think>` and `</think>` before the reply is ignored |
 | Ceiling on generated tokens | The size of the passage in bytes, divided by 3 and multiplied by 1.3, plus 256, plus an allowance for reasoning. It is never above `provider.max_output_tokens` |
@@ -819,7 +822,7 @@ The plan depends only on the blocks and on `chunk_bytes`, so a resumed job plans
 | `minimal`, `low` | 1,024 |
 | Any other value, or empty | 4,096 |
 
-The budget reservation and the pacing estimate of section 8 use this ceiling. The prompt is the file `fast-clean-v1.txt`, in the `prompts` folder of a package and in `crates/librarian-core/prompts/` of the repository. The command `prompts fast` prints it.
+The budget reservation and the pacing estimate of section 8 use this ceiling. The prompt is the file `fast-clean-v2.txt`, in the `prompts` folder of a package and in `crates/librarian-core/prompts/` of the repository. The command `prompts fast` prints it.
 
 **The account.** The source and the reply are aligned word by word. A word is a run of letters and digits. Words are compared without regard to case. An apostrophe inside a word is ignored. Digit groups joined by a comma or a point are one number. Every source word is placed in exactly one class.
 
@@ -851,7 +854,7 @@ A reply sometimes runs on into the read-only context after its passage, or opens
 
 Repairs of words, numbers and quotations never cause refusal. A difference in numbers is recorded in the account and raises no finding.
 
-A refused passage of more than 600 bytes is cut in two at white space near its middle. Each half is requested once, with the other half as its context, and a warning event records the first refusal. A half that is refused, and a refused passage of 600 bytes or less, is kept as extracted, with the finding "Kept as extracted. The cleaning response was refused: REASON". A refused reply is not stored in the cache of replies. A document with any finding is published with status `needs_review`.
+A reply that reached the output limit is requested once more first, with `provider.max_output_tokens` as its ceiling, and a warning event records it: a model that reasons before it writes can spend the ceiling sized to the passage, and a shorter passage would not help. A reply refused for any other reason, or refused again, is handled as follows. A refused passage of more than 600 bytes is cut in two at white space near its middle. Each half is requested once, with the other half as its context, and a warning event records the first refusal. A half that is refused, and a refused passage of 600 bytes or less, is kept as extracted, with the finding "Kept as extracted. The cleaning response was refused: REASON". A refused reply is not stored in the cache of replies. A document with any finding is published with status `needs_review`.
 
 **Records.** The account of each passage is stored in the table `clean_ledger` of the workspace database when the passage is committed. A stopped job resumes with the passages not yet committed. When cleaning ends, an info event records the totals and the elapsed time. It begins "Cleaned N passages in S s." The account is printed by `librarian changes ID` (section 6.3) and shown from the document menu (section 5.2).
 
