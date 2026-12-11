@@ -407,7 +407,9 @@ fn persist_layout(
             .iter()
             .take_while(|(s, _)| s.start < range.end as usize)
         {
-            let e = &parsed.elements[*order as usize];
+            let e = parsed
+                .source_element(*order)
+                .context("Reading source element is missing")?;
             let page = &input.pages[e.page as usize - 1];
             let region = page
                 .raster_regions
@@ -449,7 +451,11 @@ fn persist_layout(
             }
             evidence.layout_asset = Some(map.clone());
             block.evidence.push(evidence);
-            let finding = if let Some(r) =
+            let finding = if e.order as usize >= parsed.elements.len() {
+                // The reading figure carries the printed pixels and selectable
+                // native callouts. Its source OCR table is retained separately.
+                None
+            } else if let Some(r) =
                 region.filter(|_| e.role == Role::Picture || e.origin == Origin::Ocr)
             {
                 match (r.status, r.ruled, e.role) {

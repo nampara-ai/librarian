@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod illustrations;
 mod pictures;
 mod raster;
 pub(crate) use pictures::{crop_region, render_page};

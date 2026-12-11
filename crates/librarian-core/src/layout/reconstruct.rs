@@ -1146,6 +1146,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
         .collect();
     Document {
         schema: SCHEMA.to_owned(),
+        reading_figures: Vec::new(),
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,

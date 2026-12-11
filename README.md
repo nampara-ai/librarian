@@ -116,7 +116,7 @@ The complete list is in section 6 of the [terminal reference](docs/RUST_FOUNDATI
 ## Limits
 
 - The parser reads PDF files only. It reads raster regions on scanned and mixed pages on request, with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
-- The fast pipeline includes PDF illustrations as local images. Its copyeditor reads the reconstructed text. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
+- The fast pipeline includes PDF illustrations as local images. Its copyeditor reads the reconstructed text. Use the editorial pipeline with image reading enabled when the words in scanned diagrams need to be described in the text. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
 - A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
 - The editorial and archival pipelines do not use the parser.
 - A status of `complete` records that processing reached its end. It does not state that the published text is correct.

@@ -225,7 +225,25 @@ pub fn markdown_with_sources(
     let mut joining = false;
     let mut tight = false;
     let mut skip_until = 0usize;
-    for (index, element) in document.elements.iter().enumerate() {
+    let mut sequence = Vec::with_capacity(document.elements.len());
+    let figures = if options.reading_edition {
+        &document.reading_figures[..]
+    } else {
+        &[]
+    };
+    let covered: std::collections::HashSet<_> =
+        figures.iter().flat_map(|f| &f.source_orders).collect();
+    let captions: std::collections::HashMap<_, _> =
+        figures.iter().map(|f| (f.caption_order, f)).collect();
+    for element in &document.elements {
+        if !covered.contains(&element.order) {
+            sequence.push(element);
+        }
+        if let Some(figure) = captions.get(&element.order) {
+            sequence.extend(&figure.parts);
+        }
+    }
+    for (index, &element) in sequence.iter().enumerate() {
         if index < skip_until
             || element.role == Role::Hidden
             || (element.role.furniture() && !options.furniture)
@@ -247,8 +265,8 @@ pub fn markdown_with_sources(
             let header_rows = header.iter().map(|c| c.0 + 1).max().unwrap_or(1);
             let mut last = element;
             let mut cursor = index + 1;
-            while last.continues && cursor < document.elements.len() {
-                let next = &document.elements[cursor];
+            while last.continues && cursor < sequence.len() {
+                let next = sequence[cursor];
                 cursor += 1;
                 if next.role.furniture() {
                     continue;
@@ -352,8 +370,8 @@ pub fn markdown_with_sources(
         }
         let start = out.len();
         out.push_str(&piece);
-        for source in &document.elements[index..skip_until.max(index + 1)] {
-            if source.id == document.elements[index].id || source.role == Role::Table {
+        for &source in &sequence[index..skip_until.max(index + 1)] {
+            if source.id == sequence[index].id || source.role == Role::Table {
                 record(start..out.len(), source);
             }
         }

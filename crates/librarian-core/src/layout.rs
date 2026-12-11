@@ -386,19 +386,43 @@ impl Stats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadingFigure {
+    pub caption_order: u32,
+    /// Measured source elements represented by the printed illustration.
+    pub source_orders: Vec<u32>,
+    /// Retained composite image followed by its native, selectable callouts.
+    pub parts: Vec<Element>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Document {
     pub schema: String,
     pub format: String,
     pub pages: Vec<PageSummary>,
     pub elements: Vec<Element>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reading_figures: Vec<ReadingFigure>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }
 
 impl Document {
+    pub fn source_element(&self, order: u32) -> Option<&Element> {
+        self.elements.get(order as usize).or_else(|| {
+            self.reading_figures
+                .iter()
+                .flat_map(|figure| &figure.parts)
+                .find(|part| part.order == order)
+        })
+    }
+
     /// Drop word indices for compact serialization.
     pub fn without_word_refs(mut self) -> Self {
-        for element in &mut self.elements {
+        for element in self.elements.iter_mut().chain(
+            self.reading_figures
+                .iter_mut()
+                .flat_map(|figure| &mut figure.parts),
+        ) {
             element.words.clear();
             for cell in &mut element.cells {
                 cell.words.clear();
