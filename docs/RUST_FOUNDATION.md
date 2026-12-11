@@ -60,7 +60,7 @@ Every command except `parse`, `convert`, `inspect`, `prompts`, `config`, `setup`
 | `config.toml` | Configuration |
 | `verification.json` | The last successful connection check for this workspace: the fingerprint of what it covered, the date, the model, the token counts, the estimated cost where prices are known, and whether the check sent an image |
 | `setup-complete.json` | Written by earlier releases. Read while the workspace has no `verification.json`, which the terminal interface and Setup write from it at their next start. No longer written |
-| `pending-credential.json` | Present while a key is being stored, and afterwards only if that was interrupted. Names the key's account and endpoint, never the key. See section 4.3 |
+| `pending-credential.json` | Present while a key is being stored, and afterwards only if that was interrupted. Names the key's account and endpoint, never the key. See section 4.4 |
 | `library.sqlite3` | Queue, checkpoints, caches, catalog and search index, and the cleaning accounts of the fast pipeline in the table `clean_ledger`. The files `library.sqlite3-wal` and `library.sqlite3-shm` beside it belong to the database |
 | `worker.lock` | Held by the one worker that may process the queue |
 | `worker.log` | Error output of a worker started from the terminal interface |
@@ -71,7 +71,7 @@ Every command except `parse`, `convert`, `inspect`, `prompts`, `config`, `setup`
 | `.librarian-work/job-N/office/` | The PDF made from an office document, and `conversion.log` |
 | `.librarian-work/job-N/editorial-report.json` | Diagnostics of the editorial run |
 | `prepared/` | Destination used by the `prepare` command |
-| `setup-draft.json` | Answers of an unfinished run of the provider part or of the full sequence: the workspace chosen, the configuration and the step. Kept in the workspace that was active when Setup began. Holds the account name of a key, never the key. See section 4.2 |
+| `setup-draft.json` | Answers of an unfinished run of the provider part or of the full sequence: the workspace chosen, the configuration and the step. Kept in the workspace that was active when Setup began. Holds the account name of a key, never the key. See section 4.3 |
 | `setup-profile-*.toml` and two unnamed temporary items | Present only while a connection check runs |
 | `import-draft.json` | Unsubmitted "Clean documents with AI" form |
 | `parse-draft.json` | Last state of the "Parse PDFs" form |
@@ -87,6 +87,7 @@ A source file is never modified. A published file is never replaced.
 | `LIBRARIAN_SESSION_<ACCOUNT>` | A session key, set by the terminal interface for the worker it starts |
 | `VISUAL`, `EDITOR` | The editor started by `config edit` |
 | `HOME`, `USERPROFILE` | The home folder that `~` stands for in a typed path |
+| `NO_COLOR` | Set to a value that is not empty, the terminal interface uses no color (section 5.11) |
 | `ProgramFiles`, `ProgramFiles(x86)`, `PATH` | Searched for LibreOffice |
 
 LibreOffice is started with `SAL_USE_VCLPLUGIN=svp` and, on Linux, with `LD_LIBRARY_PATH` set to its own libraries.
@@ -97,16 +98,36 @@ Setup is in parts. Each part is asked for when it is needed, and each can be ope
 
 | Part | Asked for | Steps |
 | --- | --- | --- |
-| Workspace | At the first start, before Home | Welcome; choose the folder; prepare it |
-| AI provider | When work that calls a model is first queued or started, or from the Setup menu | Provider; key; whether to remember the key; model list; model; per-document limit; connection check; save |
+| Workspace | At the first start, after the welcome screen, before Home | Choose the folder; prepare it |
+| AI provider | When work that calls a model is first queued or started, and in the guided tour, on the quick path (section 4.1). From the Setup menu, with every question | Provider; key; whether to remember the key; model list; model; per-document limit; connection check; save. The quick path leaves out the questions on remembering the key, the model and the limit |
 | Processing defaults | From the Setup menu | One screen |
 | Markdown output defaults | From the Setup menu | One screen |
 | Local engines | When an engine is first needed, or from the Setup menu | One automatic step |
 | Every step in order | From the Setup menu, or `librarian setup` | All of the above |
 
-The terminal interface asks for the workspace whenever the configuration file it is to use does not exist: at the first start, and when `--library` names a new folder. Nothing else is asked. Home is then shown, and PDFs can be parsed at once. No provider, key or payment is involved until work that calls a model is chosen. Esc at the first screen of the workspace part, when no workspace exists yet, closes the program.
+The terminal interface asks for the workspace whenever the configuration file it is to use does not exist: at the first start, and when `--library` names a new folder. It first shows the welcome screen, which offers "Guided start (recommended)" and "Skip — go to Home". Both continue with the workspace part. The guided start then continues with the guided tour (section 5.8); the other choice shows Home. Esc in the workspace part returns to the welcome screen, and Esc on the welcome screen closes the program. Nothing else is asked. PDFs can be parsed at once. No provider, key or payment is involved until work that calls a model is chosen.
 
-### 4.1 The Setup menu
+### 4.1 The quick path
+
+The provider part runs on the quick path when work that calls a model finds the provider not ready (sections 5.1 and 5.5), and in the guided tour. Its first screen proposes the recommended provider, Cerebras, and offers:
+
+| Entry | Effect |
+| --- | --- |
+| Keep PROVIDER · MODEL | Shown when another provider with a model is configured. The provider in force is kept |
+| Use Cerebras (recommended) · fast; the model qwen-3.8-27b is chosen for you | The Cerebras preset is applied (section 4.6) |
+| Choose another provider… | The full list of providers. The rest of the part then asks every question, as from the Setup menu |
+
+The key step follows as described in section 4.4. The other questions are not asked.
+
+| Question | On the quick path |
+| --- | --- |
+| Whether to remember the key | The key is remembered. The Save screen offers "Save, but keep the key for this session only" in addition to "Save" |
+| Model | The model in force is kept when the provider lists it. Otherwise the recommended model of the provider is taken when the provider lists it: `qwen-3.8-27b` for Cerebras. Otherwise the list of models is shown |
+| Per-document limit | The limits in force are kept |
+
+The model list, the connection check and Save are as on the full path. Going back from the connection check returns to the key step. The configuration, the key and the verification record are not changed until Save, as on the full path.
+
+### 4.2 The Setup menu
 
 Press **f** on Home. The menu shows three lines of state and the parts.
 
@@ -119,15 +140,16 @@ Press **f** on Home. The menu shows three lines of state and the parts.
 | Entry | Action |
 | --- | --- |
 | Connect an AI provider, or Change the AI provider, key or model | The provider part |
-| Test the connection again (one billed request) | Shown when a provider is connected. See section 4.4 |
-| Processing defaults | Copyediting, classification, image reading, OCR engine, Tesseract language, house style, pipeline, reasoning effort, pages read at once, class override, office renderer. See section 4.6 |
+| Test the connection again (one billed request) | Shown when a provider is connected. See section 4.5 |
+| Processing defaults | Copyediting, classification, image reading, OCR engine, Tesseract language, house style, pipeline, reasoning effort, pages read at once, class override, office renderer. See section 4.7 |
 | Markdown output defaults | Front matter, title, synopsis, page markers, review notes, file name pattern |
 | Install or check the local engines | Loads the engines the configuration uses and installs those that are missing |
-| Change the workspace | The workspace part, without the welcome |
-| Go through every step in order | The full sequence |
+| Change the workspace | The workspace part |
+| Go through every step in order | The full sequence. It begins with a welcome screen when no workspace exists |
+| Take the guided tour | Returns to Home and starts the guided tour (section 5.8) |
 | Back to Home | Leaves the menu |
 
-### 4.2 Navigation and saving
+### 4.3 Navigation and saving
 
 Esc means Back on every screen of Setup. It returns to the previous question. Esc at the first screen of a part leaves the part.
 
@@ -150,7 +172,7 @@ A result holds for as long as what it depends on is unchanged.
 | Workspace prepared | The workspace folder |
 | Model list | The preset, the protocol, the endpoint and the key's account (or the name of the environment variable) |
 | Engines loaded | The workspace folder and the OCR engine setting |
-| Connection check passed in this run | The fingerprint of section 4.4, and no key having been entered or reconnected since |
+| Connection check passed in this run | The fingerprint of section 4.5, and no key having been entered or reconnected since |
 | Connection check on record | The fingerprint, no key having been entered in this run, and the record belonging to the workspace now chosen. A record of a check that sent no image holds only while the pipeline is `fast` and image reading is off |
 
 A step that fails shows the reason and offers "Try this step again" and "Back". A failed step cannot be passed.
@@ -165,7 +187,9 @@ The workspace step offers "Use this workspace", "Browse for a workspace" and "Ty
 
 The limit step offers $0.25, $1.00 or $5.00 per document, the current limit, or no dollar limit. Where the model has no prices it offers 100,000 or 1,000,000 output tokens per document, or the current limits.
 
-### 4.3 Keys
+During the guided tour each step of Setup shows a caption that says what the step is for and which key continues.
+
+### 4.4 Keys
 
 The key step offers the entries that apply.
 
@@ -178,7 +202,7 @@ The key step offers the entries that apply.
 | This local server needs no key | The endpoint is on the local host. Choosing it clears `credential` and `key_env` |
 | Open the provider's API-key page | The preset has one. It is opened with the system's `open`, `xdg-open` or `rundll32` command |
 
-A pasted key is shown as dots. White space before and after it is removed; white space inside it is refused. It is held in the memory of the program under a new reference. The next step asks whether to remember it.
+A pasted key is shown as dots. White space before and after it is removed; white space inside it is refused. It is held in the memory of the program under a new reference. The next step asks whether to remember it; on the quick path it is remembered unless the Save screen's session-only entry is chosen.
 
 | Choice | Effect |
 | --- | --- |
@@ -214,7 +238,7 @@ A key that existed before is never changed or removed. Every key entered, other 
 
 The configuration file holds a reference to the key: the account name, the endpoint and whether it is a session key. The key itself is not written to the configuration file, job records, logs, drafts or command-line arguments. A saved key is bound to its endpoint and is refused for any other. For scripted use without Setup, the key may be supplied in the environment variable named by `provider.key_env`.
 
-### 4.4 The connection check
+### 4.5 The connection check
 
 The connection check sends one request to the provider from a separate worker process. The provider bills this request. The check has two forms.
 
@@ -239,7 +263,7 @@ A record of an image check covers every pipeline. A record of a text check cover
 | Model, vision model, or structured-output mode | Yes |
 | A workspace that has no record of its own | Yes. An existing workspace opened in Setup is judged by its own record |
 
-The check step has two forms. When a check covers the configuration it shows the date and offers "Continue without a new request", "Test the connection again (one billed request)" and "Choose a different model". Otherwise it offers "Run the connection check (one billed request)" and "Choose a different model", and, unless the pipeline is already `fast` with image reading off, "Use text only: the fast pipeline with image reading off". That entry is for a model that accepts no images. It sets `processing.pipeline` to `fast` and `processing.vision` to false in the answers and shows the check step again, which then sends the text check. The provider part, and the full sequence unless the provider is left for later, cannot be saved without a check that covers the configuration.
+The check step has two forms. When a check covers the configuration it shows the date and offers "Continue without a new request", "Test the connection again (one billed request)" and "Choose a different model". Otherwise it begins "Before this setup is saved, Librarian checks that the key and the model work." when the workspace has no check on record, and otherwise states that the provider, key or model is new or has changed, or that image reading was turned on after a check that sent no image. It offers "Run the connection check (one billed request)" and "Choose a different model", and, unless the pipeline is already `fast` with image reading off, "Use text only: the fast pipeline with image reading off". That entry is for a model that accepts no images. It sets `processing.pipeline` to `fast` and `processing.vision` to false in the answers and shows the check step again, which then sends the text check. The provider part, and the full sequence unless the provider is left for later, cannot be saved without a check that covers the configuration.
 
 "Test the connection again" in the Setup menu sends the check for the configuration in force, in the form that configuration calls for. A pass is recorded. A failure withdraws the record, and work that calls a model then asks for a successful check first. A failure here includes a timeout, an invalid configuration and a session key that is not present. Esc while the request is in flight records nothing.
 
@@ -247,19 +271,19 @@ A test that fails inside the provider part means that no check covers that confi
 
 Verified provider access, installed local engines, and the quality of a processed document are three separate things. The first is recorded in `verification.json`. The second is read from the engine files each time it is shown. Nothing records the third.
 
-### 4.5 Other particulars
+### 4.6 Other particulars
 
-- **Provider list.** Ten presets carry a published vision score dated 2026-11-06 from `arena.ai/leaderboard/chat/vision` and are sorted by it. The other fourteen (gateways, hosting providers, local servers and the custom endpoint) follow, labelled "unranked / catalog-dependent". The score is a sorting aid and not a statement of quality. In the full sequence the list ends with "Leave the AI provider for later (parsing needs none)".
+- **Provider list.** Ten presets carry a published vision score dated 2026-11-06 from `arena.ai/leaderboard/chat/vision` and are sorted by it. The other fourteen (gateways, hosting providers, local servers and the custom endpoint) follow, labelled "unranked / catalog-dependent". The score is a sorting aid and not a statement of quality. Cerebras is labelled "(recommended for speed)": it is the provider the quick path proposes, because it serves open models at high speed. In the full sequence the list ends with "Leave the AI provider for later (parsing needs none)".
 - **Custom endpoint.** The entry asks for a URL and a protocol. Both open on the present values. Changing the URL clears the key and the model.
 - **Returning to the provider in force.** Choosing another preset and then the original one restores the original settings, including its key reference and model.
-- **Model list.** The list is requested from `{endpoint}/models` (xAI and Fireworks use their own list addresses), with a time limit of 45 seconds and at most 100 pages. Entries marked inactive, entries for embedding, image, audio, moderation or reranking models, and entries that produce no text are dropped. The list always comes from the provider. If the request fails, Setup reports the failure and does not substitute a stored list. Every remaining model is listed, with one of three labels: "image input reported", "text only" or "image support unverified". A model labelled "image support unverified" is tested by the connection check when the check sends an image. Choosing a model labelled "text only" while image reading is on, or while the pipeline is not `fast`, sets `processing.pipeline` to `fast` and `processing.vision` to false and shows the notice "Image reading is now off". Both values take effect when the part is saved. A text-only model cannot read images. A model with a context below 16,384 tokens or an output limit below 1,024 tokens is refused. "Ask the provider for the list again" repeats the request.
+- **Model list.** The list is requested from `{endpoint}/models` (xAI and Fireworks use their own list addresses), with a time limit of 45 seconds and at most 100 pages. Entries marked inactive, entries for embedding, image, audio, moderation or reranking models, and entries that produce no text are dropped. The list always comes from the provider. If the request fails, Setup reports the failure and does not substitute a stored list. Every remaining model is listed, with one of three labels: "image input reported", "text only" or "image support unverified". The recommended model of the provider, where it has one (`qwen-3.8-27b` for Cerebras), is labelled "(recommended)", and the selection starts on it when the model in force is not listed. A model labelled "image support unverified" is tested by the connection check when the check sends an image. Choosing a model labelled "text only" while image reading is on, or while the pipeline is not `fast`, sets `processing.pipeline` to `fast` and `processing.vision` to false and shows the notice "Image reading is now off". Both values take effect when the part is saved. A text-only model cannot read images. A model with a context below 16,384 tokens or an output limit below 1,024 tokens is refused. "Ask the provider for the list again" repeats the request.
 - **Prices.** Prices are shown only where the provider's list supplies them (OpenRouter, xAI) and for one Anthropic model with a recorded rate. A missing price is not treated as zero. Without prices no dollar limit can be set, and a limit on generated tokens is offered instead.
 - **Values set by the provider part.** Choosing a preset sets `catalog_id`, `base_url`, `kind`, `structured_output`, `key_env`, `prompt_cache`, `concurrency`, `requests_per_minute` and `tokens_per_minute`, and clears the prices, `max_cost` and `reasoning_effort`; a preset with a different endpoint also clears `credential`, `model` and `vision_model`. The Cerebras and Groq presets set `concurrency` to 16, `requests_per_minute` to 900 and `tokens_per_minute` to 450000. Every other preset sets them to the defaults 3, 60 and 120000. The custom protocol sets `prompt_cache` to `ephemeral` for Anthropic Messages and to `off` otherwise. Choosing a model sets `model` and `vision_model`, sets `reasoning_effort` to `low` for a model identifier containing `gpt-oss`, to `none` for one containing `qwen-3` or `qwen3`, and to empty otherwise, sets `context_tokens` to the reported context but at most 32,768, sets `max_output_tokens` to the reported limit within 256 to 8,192 and at most a quarter of the context, and copies any prices. Entering a key sets `credential` and sets `namespace` to the account name.
 - **Changing the workspace.** A folder that already holds a configuration is opened with its own settings, its own key reference and its own verification record. A new folder starts from the settings in force; it has no verification record, so its first use of the provider asks for a connection check.
 - **`librarian setup`.** The command runs the full sequence and exits when it is saved. It does not open Home.
 - **Workspaces set up by earlier releases.** Their one verification stamp is honoured for as long as the configuration it covered is unchanged. The terminal interface and Setup write `verification.json` from it when they are next started.
 
-### 4.6 Processing defaults
+### 4.7 Processing defaults
 
 The screen lists the rows below. Enter or Space switches a box or opens a value. The values apply to documents queued after the part is saved.
 
@@ -277,17 +301,32 @@ The screen lists the rows below. Enter or Space switches a box or opens a value.
 | Class override | `processing.classification_override` | A class code, or nothing |
 | Office renderer | `processing.office_renderer` | A path, or nothing |
 
-The last row saves the part, or continues in the full sequence. No row calls for a new connection check, with the exceptions stated in section 4.4.
+The last row saves the part, or continues in the full sequence. No row calls for a new connection check, with the exceptions stated in section 4.5.
 
 ## 5. Terminal interface
 
-Start the terminal interface with `librarian` or `librarian tui`. It requires an interactive terminal. At the first start it asks for the workspace and then shows Home.
+Start the terminal interface with `librarian` or `librarian tui`. It requires an interactive terminal. At the first start it shows the welcome screen and asks for the workspace (section 4), and then shows Home or, after "Guided start", the guided tour (section 5.8).
+
+Every screen has the same frame. The top line shows the name of the program and where you are, with parts separated by "›" and, in Setup, the step number at the right. The bottom lines list only the keys that apply on that screen, each with what it does. While the guided tour runs, its caption is shown above the keys. Colors are described in section 5.11. The smallest supported terminal is 80 columns by 24 lines.
 
 ### 5.1 Home
 
-Home has two panes. The left pane, "What do you want to do?", lists six actions. The right pane, "Documents · newest first", lists the jobs of the workspace. Below them are a detail panel for the selected document, a "Now" panel for the running job, a line of key hints, and a message line. The header shows counts of done, to-review, queued and running documents, and the workspace path. The screen refreshes ten times a second. The 1,000 most recent jobs are listed and counted.
+Home has a status line, two panes, a detail panel, a message line and the key hints. The status line shows the AI provider, marked "●" when it is ready and "○" when it is not, with the model and "ready", "not verified", "key needed this session" or "not connected · n connects it", and the counts of documents by state; a count of zero is left out. The left pane, "What do you want to do?", lists seven actions. The right pane, "Documents · newest first", lists the jobs of the workspace. The screen refreshes ten times a second. The 1,000 most recent jobs are listed and counted.
 
-Each document line shows the job number, the file name, the status and, while it differs from the status, the stage (section 9.6). With no document in the workspace, the detail panel shows the state of the AI provider, the state of the local engines and the last parse. While the provider is not ready, the description of **n** reads "Asks for an AI provider when you queue." The detail panel of a document stopped at a limit begins "Stopped at a limit; press r to raise it and resume." The detail panel of a document shows any error, the status and stage, the counts of pages rendered, read by OCR, read visually, copyedited, assembled and reviewed, the source, the destination, the number of model calls and of calls answered from the cache, the tokens in and out, and the cost where prices are known. The descriptions of the actions and the longer key hints are shown only when the terminal is large enough. When the terminal interface opens, the message line shows the last parse.
+Each document takes two lines. The first shows a mark of its state, the job number and the file name. The second shows the status and, while it differs from the status, the stage (section 9.6); for a running document it shows the stage, a bar and the counts done and in all instead. The marks are:
+
+| Mark | State |
+| --- | --- |
+| ✓ | complete |
+| ! | needs review |
+| ▶, or a turning spinner on Home | running |
+| … | queued |
+| ‖ | paused |
+| $ | stopped at a limit |
+| ✗ | failed |
+| × | cancelled |
+
+The detail panel of a document shows any error, the status, the source, the destination or the published file, and the requests, requests answered from the cache, tokens in and out, and the cost where prices are known. The detail panel of a document stopped at a limit begins "Stopped at a limit; r raises it and resumes." With no document selected, the detail panel shows the workspace folder, the state of the AI provider, the state of the local engines and the last parse. While the provider is not ready, the description of **n** reads "Asks for an API key the first time." The descriptions of the actions are shown only when the terminal is tall enough. When the terminal interface opens, the message line shows the last parse.
 
 | Key | Action |
 | --- | --- |
@@ -296,12 +335,14 @@ Each document line shows the job number, the file name, the status and, while it
 | Left | Focus the actions pane |
 | Right | Focus the documents pane |
 | Enter, Space | Run the focused action, or open the menu of the focused document |
-| a | Parse PDFs now |
 | n | Clean documents with AI |
+| a | Parse PDFs now |
 | q | Start the queue |
 | s | Search the library |
 | f | Setup |
-| h | Help |
+| g | Guided tour (section 5.8) |
+| h | Help. On the help page, **g** starts the guided tour |
+| w | Watch a document live (section 5.9): the selected document when the documents pane has focus; otherwise the running document, or else the newest |
 | p | Pause the selected document |
 | r | Resume the selected document, or run it again |
 | c | Cancel the selected document |
@@ -310,7 +351,7 @@ Each document line shows the job number, the file name, the status and, while it
 
 Letter keys are lower case. They act from either pane. The keys **p**, **r** and **c** act on the document highlighted in the right pane, whichever pane has focus. The pane cannot be switched while the document list is empty. Ctrl+C has no function in the terminal interface.
 
-**q** starts one background worker for the workspace. If nothing is queued, no worker is started and the message line says so. If a worker is already running, none is started. Before the worker starts, the provider is checked. When a queued or running job calls a model, and the provider of the configuration in force is not ready, the screen "An AI provider is needed" is shown. It gives the reason (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup, and "Back". If the provider is not ready afterwards, the worker is not started, the jobs stay queued, and the message line reads "The queue was not started: the AI provider is not connected." A job calls a model when copyediting, classification or image reading is on in the configuration it was queued with. Next, the engines the queued jobs use are installed if they are missing: the PDF engine, and the OCR runtime and models when a queued job uses the bundled OCR. If they cannot be installed the worker is not started and the jobs stay queued. If a queued job uses a session key that is not present, the worker is started and the message line gives the number of saved profiles that need a session key; those jobs fail with a credential error and the others proceed.
+**q** starts one background worker for the workspace. If nothing is queued, no worker is started and the message line says so. If a worker is already running, none is started. Before the worker starts, the provider is checked. When a queued or running job calls a model, and the provider of the configuration in force is not ready, the screen "An AI provider is needed" is shown. It gives the reason (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back". If the provider is not ready afterwards, the worker is not started, the jobs stay queued, and the message line reads "The queue was not started: the AI provider is not connected." A job calls a model when copyediting, classification or image reading is on in the configuration it was queued with. Next, the engines the queued jobs use are installed if they are missing: the PDF engine, and the OCR runtime and models when a queued job uses the bundled OCR. If they cannot be installed the worker is not started and the jobs stay queued. If a queued job uses a session key that is not present, the worker is started and the message line gives the number of saved profiles that need a session key; those jobs fail with a credential error and the others proceed.
 
 **r** acts on the selected document according to its status.
 
@@ -330,7 +371,9 @@ Enter or Space on a document opens its menu. The entries shown depend on the sta
 | Entry | Shown when the job is |
 | --- | --- |
 | Read the result | Published |
+| Watch live progress | Queued or running. Opens the live view (section 5.9) |
 | Read what the cleaning changed | Any state, when a cleaning account is recorded for the job. The fast pipeline records one |
+| Open the result screen | Complete, needs review, prepared or failed (section 5.10) |
 | Read diagnostics and events | Any state |
 | Pause (committed work is kept) | Queued or running |
 | Raise a limit and resume | Stopped at a limit |
@@ -339,7 +382,7 @@ Enter or Space on a document opens its menu. The entries shown depend on the sta
 | Cancel (the original is kept) | Queued, running or paused |
 | Back to Home | Any state |
 
-"Read the result" shows the first 64 KiB of the published file. "Read what the cleaning changed" shows the text that `librarian changes ID` prints (section 6.3). "Read diagnostics and events" shows the 60 most recent events of the job.
+"Read the result" shows the first 64 KiB of the published file. "Read what the cleaning changed" shows the text that `librarian changes ID` prints (section 6.3). "Read diagnostics and events" shows the most recent events of the job, up to 60, leaving out records of page geometry.
 
 ### 5.3 Limits of a document
 
@@ -375,14 +418,14 @@ The form has no control for page markers. The command `librarian parse --page-ma
 
 ### 5.5 Clean documents with AI
 
-Press **n** on Home. If the jobs to be queued call a model and the provider is not ready, "Queue import" first shows why (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup, and "Back", which returns to the form. An import with "Extraction only" set calls no model and needs no provider. When "Start processing as soon as it is queued" is set, the worker is started as by **q** (section 5.1).
+Press **n** on Home. If the jobs to be queued call a model and the provider is not ready, "Queue import" first shows why (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back", which returns to the form. An import with "Extraction only" set calls no model and needs no provider. When "Start processing as soon as it is queued" is set, the worker is started as by **q** (section 5.1).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | 1 Source | empty | A file or folder |
 | 2 Destination | empty | The folder for the finished Markdown |
 | Include subfolders | off | Applies when the source is a folder |
-| Create the destination if it is missing | off | |
+| Create the destination if it is missing | on | |
 | Extraction only (no model calls) | off | Turns off copyediting, classification and visual reading for these jobs |
 | Body-only Markdown (no title, summary or front matter) | off | Also omits page markers and review notes |
 | Start processing as soon as it is queued | on | Starts the worker after queueing |
@@ -402,7 +445,7 @@ Press **s** on Home. Type the words and press Enter. Every word must occur in th
 | --- | --- |
 | Up, Down, Left, Right, Tab, Shift+Tab | Move |
 | Enter, Space | Choose |
-| Any other character | Add to the filter. Rows not containing the filter text are hidden |
+| Any other character | Add to the filter. Rows not containing the filter text are hidden. The key hints mention the filter only on lists of more than seven entries |
 | Backspace | Remove one filter character |
 | PgUp, PgDn | Scroll the text above the list |
 | Esc | Back |
@@ -450,12 +493,80 @@ Spaces are ordinary characters. Home shortcuts do not act inside a field. Pasted
 | --- | --- |
 | Up, Down, Left, Right, Tab, Shift+Tab | Scroll one line |
 | PgUp, PgDn | Scroll fifteen lines |
-| Home | Return to the top |
+| Home, End | Go to the top, to the end |
 | Enter, Space, Esc, x | Close |
 
-**Automatic steps.** After completion, **x**, Enter or Space continues. Esc while the step runs stops waiting for it and goes back; section 4.2 states what each step does then. Esc after it has completed goes back and keeps its result. Two cases differ: after an engine installation started by "Parse now" or by starting the queue, Esc continues; after a parse run, Esc returns to the form and the result is listed under "Earlier results".
+A reading screen longer than the terminal shows which lines are in view at its bottom edge.
 
-**Ctrl+S** acts on every screen. Accepted answers and saved forms are kept. An edit not yet accepted, and a key not yet saved, are lost. All queued and running jobs of the workspace are set to paused. The program exits with status 0. A running worker stops at its next checkpoint.
+**Automatic steps.** After completion, **x**, Enter or Space continues. Esc while the step runs stops waiting for it and goes back; section 4.3 states what each step does then. Esc after it has completed goes back and keeps its result. Two cases differ: after an engine installation started by "Parse now" or by starting the queue, Esc continues; after a parse run, Esc returns to the form and the result is listed under "Earlier results".
+
+**Ctrl+S** acts on every screen. Accepted answers and saved forms are kept. An edit not yet accepted, and a key not yet saved, are lost. All queued and running jobs of the workspace are set to paused. The guided tour ends. The program exits with status 0. A running worker stops at its next checkpoint.
+
+### 5.8 The guided tour
+
+The guided tour teaches the interface by running its real screens. It is started by "Guided start" on the welcome screen, by **g** on Home or on the help page, and by "Take the guided tour" in the Setup menu. While it runs, every screen shows a caption, "Guide N of 6", above the key hints.
+
+| Step | What happens |
+| --- | --- |
+| 1 Your workspace | At the first start, the workspace part of Setup, with a caption on each screen. When the tour is started later, a card names the workspace folder |
+| 2 Connect the AI | When the provider is ready, a card says so. Otherwise the provider part of Setup on the quick path (section 4.1), with a caption on each step |
+| 3 Choose a document | The "Clean documents with AI" form (section 5.5). After "Queue import", the worker is started if it is not running |
+| 4 Watch it work | The live view (section 5.9) of the first document queued in step 3 |
+| 5 Your result | The result screen (section 5.10) of that document, when it has finished |
+| 6 Home | A card that explains Home and its keys |
+
+Before each step a card states what the step does and offers three entries: the first starts the step ("Continue", "Connect", "Open the form", "Keep watching" or "Finish the guide"), "Skip this step" moves to the next step, and "End the guide" ends the tour. Esc on a card ends the tour. Esc on a real screen leaves that screen as it does outside the tour; the card of the step is then shown again. When step 2 is left without saving, the message line says "Not connected yet." and the card is shown again. A step skipped, or a document not queued, leaves the steps that depend on it out. When the tour ends, Home is shown, and its message line says "Guide finished. Press g to take it again." or "Guide ended. Press g to take it again."
+
+The tour changes nothing that the screens it runs would not change: Setup saves only at its Save screen, and the form queues only at "Queue import".
+
+### 5.9 The live view
+
+The live view follows one document while it is processed. It is opened by **w** on Home, by "Watch live progress" in the document menu, and by the guided tour. It reads the job's record and its events in the workspace database, so it shows the work of a worker started from the terminal interface or from the command line.
+
+The view shows the status and the file name; the stages of a run, with completed stages marked "✓" and the present one "▶"; the name of the present stage with a bar and, where the stage counts its work, the count done and in all; a sentence on what the stage does; the time since the run began; the requests, requests answered from the cache, tokens in and out, and the cost where prices are known; and the twelve most recent events, newest first, with their time in UTC. Records of page geometry are left out.
+
+| Stage recorded | Shown as | Counted |
+| --- | --- | --- |
+| `snapshotting` | copy | |
+| `extracting` | read | |
+| `interpreting` | pictures | |
+| `surveying` | survey | sections |
+| `editing` | edit | sections |
+| `checking` | check | sections |
+| `classifying` | classify | |
+| `exporting` | write | |
+| `cleaning` | edit, named "Cleaning" | passages |
+| `recovering` | named "Resuming" | |
+
+A stage the view does not know is shown by its recorded name. When the document has finished, every stage of a complete document is marked done, and a sentence states the outcome.
+
+| Key | Action |
+| --- | --- |
+| p | Pause the document. Shown while it is queued or running |
+| Enter, Space | Open the result screen. Shown when the document has finished |
+| Esc | Back to Home. The work continues |
+| Ctrl+S | Save drafts, pause all work and exit |
+
+A document has finished when its status is complete, needs review, failed, cancelled, stopped at a limit, or prepared.
+
+### 5.10 The result screen
+
+The result screen opens from the live view when a document has finished, and from "Open the result screen" in the document menu. It states the outcome, the published file, the source, the time the run took and the usage, and offers:
+
+| Entry | Shown when | Action |
+| --- | --- | --- |
+| Read the result | The document is published | As in the document menu |
+| Read what the cleaning changed | A cleaning account is recorded | As in the document menu |
+| Where everything is, and what to do next | Always | The published file, the original and the workspace, with what each holds, the keys to use next on Home, and the commands `librarian print ID` and `librarian changes ID` |
+| Read diagnostics and events | Always | As in the document menu |
+| Raise a limit and resume | The document is stopped at a limit | The limits screen of section 5.3 |
+| Back to Home | Always | |
+
+### 5.11 Colors
+
+The interface uses the terminal's own named colors, so that light and dark terminal themes keep their contrast. Cyan marks the program name, the keys and the focused pane; the selected row of the focused list is drawn in black on cyan. Green marks success, yellow a state that needs attention, red an error, and magenta the guided tour. Secondary text is dimmed.
+
+When the environment variable `NO_COLOR` is set to a value that is not empty, no color is used. The selected row is then drawn in reverse video and bold, and the marks and symbols carry the meaning.
 
 ## 6. Commands
 
@@ -606,7 +717,7 @@ The configuration file is TOML. Unknown keys are rejected. A missing file yields
 | `structured_output` | `schema` | How structured replies are requested: `schema`, `json` or `prompt` |
 | `model` | empty | Model for text |
 | `vision_model` | empty | Model for image requests. When empty, `model` is used |
-| `reasoning_effort` | empty | When not empty, sent with every request: as `reasoning_effort` to a `chat` endpoint and as `reasoning.effort` to a `responses` endpoint. It is not sent to an `anthropic` endpoint. At most 16 lower-case ASCII letters, for example `none`, `low`, `medium` or `high`. The words a model accepts depend on the model. Setup sets the key when a model is chosen (section 4.5) |
+| `reasoning_effort` | empty | When not empty, sent with every request: as `reasoning_effort` to a `chat` endpoint and as `reasoning.effort` to a `responses` endpoint. It is not sent to an `anthropic` endpoint. At most 16 lower-case ASCII letters, for example `none`, `low`, `medium` or `high`. The words a model accepts depend on the model. Setup sets the key when a model is chosen (section 4.6) |
 | `credential` | none | Reference to the stored key |
 | `key_env` | `OPENAI_API_KEY` | Environment variable read when no credential is stored |
 | `namespace` | `default` | Separates caches and rate limits of different uses |
@@ -710,7 +821,7 @@ A table of class code to class name, given to the classification prompt. The def
 
 Structured replies are requested in `json` mode for Qwen, Z.ai, Moonshot, DeepSeek, MiniMax, Cerebras, Groq, NVIDIA NIM, Novita AI, SiliconFlow and SambaNova, and in `schema` mode for the others. Every reply is also checked locally against the expected schema.
 
-The presets record each provider's published endpoint. The measurements of section 9.9 were made against Cerebras. The developers have not exercised the other presets with live keys. The connection check of section 4.4 verifies the chosen provider, key and model.
+The presets record each provider's published endpoint. The measurements of section 9.9 were made against Cerebras. The developers have not exercised the other presets with live keys. The connection check of section 4.5 verifies the chosen provider, key and model.
 
 **Requests.** A request that receives HTTP 429 or a 5xx status, or that fails in transport, is tried at most `attempts` times in all, with increasing delay or the delay the provider states. Each try counts as one request against `max_requests`. A stated delay longer than `timeout_seconds` fails the request. Any other HTTP error fails at once. Redirects are not followed. The connection time limit is 20 seconds. A reply may be at most 16 MiB. A request estimated to exceed `context_tokens`, or the whole of `tokens_per_minute`, is not sent; for an Anthropic endpoint the provider's token-count service is consulted before such a request is refused. A reply cut off at the output limit causes the source to be divided and the work continued from the source, not from generated text. When `reasoning_effort` is set and a request receives HTTP 400, the error message adds that the model may not accept that value.
 

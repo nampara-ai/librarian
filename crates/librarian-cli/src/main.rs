@@ -1,8 +1,11 @@
 mod onboarding;
 mod parse_cmd;
 mod parse_tui;
+mod progress;
 mod setup;
 mod terminal;
+mod theme;
+mod tour;
 mod ui;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};

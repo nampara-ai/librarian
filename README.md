@@ -41,9 +41,9 @@ A source build carries no engines. The terminal interface downloads and verifies
 
 ## First use
 
-Run `librarian`. The first start asks for a workspace folder and then shows Home. PDFs can be parsed at once: press **a**. Parsing needs no account, no key and no payment. If the program was built from source, the PDF engine is downloaded and verified the first time it is needed.
+Run `librarian`. The first start shows a welcome screen with two choices, "Guided start (recommended)" and "Skip — go to Home". Both ask for a workspace folder first. The guided start then connects an AI provider, cleans a document you choose and shows the result, explaining each screen on the way; it asks only for an API key, the document and the folder for the result. It can be ended at any step and taken again with **g** on Home. With "Skip", Home is shown at once. PDFs can be parsed at once: press **a**. Parsing needs no account, no key and no payment. If the program was built from source, the PDF engine is downloaded and verified the first time it is needed.
 
-Cleaning documents with AI needs a provider, a key and a model. Librarian asks for them when such work is first queued or started, or from Setup (**f**). Connecting a provider includes one test request that the provider bills, unless a recorded check still covers the provider, endpoint, key and model. The request sends a small built-in image. With the fast pipeline and image reading off it sends a built-in sentence and no image, and a model that accepts no images can then be used. The request is not repeated for other changes, with one exception: after a check that sent no image, turning image reading on or choosing another pipeline requires a new check.
+Cleaning documents with AI needs a provider, a key and a model. Librarian asks for them when such work is first queued or started, or from Setup (**f**). When it asks, it proposes Cerebras, which is fast, chooses its model, and asks only for the key. Connecting a provider includes one test request that the provider bills, unless a recorded check still covers the provider, endpoint, key and model. The request sends a small built-in image. With the fast pipeline and image reading off it sends a built-in sentence and no image, and a model that accepts no images can then be used. The request is not repeated for other changes, with one exception: after a check that sent no image, turning image reading on or choosing another pipeline requires a new check.
 
 From the command line, without the terminal interface:
 
@@ -57,12 +57,14 @@ With a source build, run `librarian engines install` once before the first `pars
 
 | Key | Action |
 | --- | --- |
-| a | Parse PDFs now |
 | n | Clean documents with AI |
+| a | Parse PDFs now |
 | q | Start the queue |
 | s | Search the library |
 | f | Setup |
+| g | Guided tour |
 | h | Help |
+| w | Watch a document live; when it has finished, its result screen |
 | p, r, c | Pause, resume or run again, cancel the selected document |
 | Up, Down | Move within a pane |
 | Tab, Shift+Tab, Left, Right | Switch between the actions pane and the documents pane |

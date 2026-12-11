@@ -21,6 +21,19 @@ pub struct Preset {
     pub vision_score: Option<u32>,
     pub ranked_model: String,
 }
+/// The provider the quick path of Setup offers first: Cerebras serves open
+/// models at high speed, which suits cleaning many passages at once.
+pub const RECOMMENDED_PROVIDER: &str = "cerebras";
+
+/// The model chosen without asking on the quick path, for a provider that
+/// has one, when the provider lists it.
+pub fn recommended_model(provider: &str) -> Option<&'static str> {
+    match provider {
+        "cerebras" => Some("qwen-3.8-27b"),
+        _ => None,
+    }
+}
+
 pub fn providers() -> Vec<Preset> {
     // Overall Vision Arena point estimates, best listed model from each lab.
     // Confidence intervals overlap; these are dated sorting hints, not claims

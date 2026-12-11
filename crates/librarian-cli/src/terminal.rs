@@ -1,6 +1,6 @@
 use crate::{
-    onboarding::{self, Section},
-    ui,
+    onboarding::{self, MenuExit, Section},
+    progress, theme, tour, ui,
 };
 use anyhow::{Context, Result};
 use crossterm::event::{KeyCode, KeyModifiers};
@@ -16,9 +16,8 @@ use librarian_native::{
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
-    style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Gauge, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -33,7 +32,6 @@ use std::{
     time::Duration,
 };
 
-const ACCENT: Color = Color::Cyan;
 pub struct Progress {
     thread: thread::JoinHandle<()>,
 }
@@ -76,7 +74,7 @@ impl Default for Import {
             source: String::new(),
             destination: String::new(),
             recursive: false,
-            create: false,
+            create: true,
             extract_only: false,
             body_only: false,
             start: true,
@@ -90,30 +88,31 @@ enum Pane {
     Documents,
 }
 
-struct App {
+pub(crate) struct App {
     pane: Pane,
     action: usize,
     selected: usize,
-    message: String,
+    pub(crate) message: String,
     child: Option<Child>,
     tick: u64,
     /// The state of the provider and of the engines, refreshed now and then.
     ai: String,
+    ai_short: String,
     ai_ready: bool,
     engines: String,
 }
 
 /// Home actions: shortcut, label, what it does.
-const ACTIONS: [(char, &str, &str); 6] = [
-    (
-        'a',
-        "Parse PDFs now",
-        "Local and instant, no AI. Markdown plus blocks.",
-    ),
+const ACTIONS: [(char, &str, &str); 7] = [
     (
         'n',
         "Clean documents with AI",
-        "Import, copyedit and publish Markdown.",
+        "Pick files and a folder; get clean Markdown.",
+    ),
+    (
+        'a',
+        "Parse PDFs now",
+        "Local and instant, no AI, no charge.",
     ),
     // The description of q is composed from the queue when Home is drawn.
     ('q', "Start the queue", ""),
@@ -122,12 +121,9 @@ const ACTIONS: [(char, &str, &str); 6] = [
         "Search the library",
         "Full-text search of finished documents.",
     ),
-    (
-        'f',
-        "Setup",
-        "Workspace, provider, models, engines, defaults.",
-    ),
-    ('h', "Help", "Every key, and how the two workflows fit."),
+    ('f', "Setup", "Provider, key, model, defaults, engines."),
+    ('g', "Guided tour", "Every screen explained as you go."),
+    ('h', "Help", "Every key on one page."),
 ];
 
 pub fn run(root: &Path, config_path: &Path) -> Result<()> {
@@ -140,13 +136,26 @@ pub fn run(root: &Path, config_path: &Path) -> Result<()> {
             let result = (|| -> Result<Option<Location>> {
                 // A workspace is all that Home needs. The provider is asked
                 // for when work that calls a model is first chosen.
-                if !location.established() {
-                    let Some(ready) =
-                        onboarding::run(terminal, location.clone(), Section::Workspace)?
-                    else {
+                let mut guided = false;
+                // The first start: a welcome, then the workspace. Esc in the
+                // workspace steps returns to the welcome; Esc there closes.
+                while !location.established() {
+                    let Some(choice) = tour::welcome(terminal)? else {
                         return Ok(None);
                     };
-                    location = ready;
+                    guided = choice;
+                    if guided {
+                        tour::workspace_caption();
+                    }
+                    let ready = onboarding::run(terminal, location.clone(), Section::Workspace);
+                    match ready {
+                        Ok(Some(ready)) => location = ready,
+                        Ok(None) => theme::guide_clear(),
+                        Err(error) => {
+                            theme::guide_clear();
+                            return Err(error);
+                        }
+                    }
                 }
                 // Settle an activation that an earlier process did not finish,
                 // and carry forward a record written by an earlier release.
@@ -156,12 +165,13 @@ pub fn run(root: &Path, config_path: &Path) -> Result<()> {
                 }
                 let library = Library::open(&location.root)?;
                 location.root = library.root.clone();
-                dashboard(terminal, &library, &location)
+                dashboard(terminal, &library, &location, guided)
             })();
             match result {
                 Ok(Some(next)) => location = next,
                 Ok(None) => return Ok(()),
                 Err(error) if error.is::<ui::SaveExit>() => {
+                    theme::guide_clear();
                     if location.root.join("library.sqlite3").is_file() {
                         Library::open(&location.root)?.control(None, "pause")?;
                     }
@@ -173,7 +183,27 @@ pub fn run(root: &Path, config_path: &Path) -> Result<()> {
     })
 }
 
-const HELP: &str = "TWO WAYS TO WORK
+const HELP: &str = "GETTING STARTED
+
+g  The guided tour sets up the AI provider, cleans a document you choose
+   and explains each screen on the way. Before each step a card offers to
+   continue, to skip the step or to end the guide; Esc on a card ends it.
+   It can be taken again at any time: g on Home, g on this page, or the
+   Setup menu.
+
+TWO WAYS TO WORK
+
+n  Clean documents with AI
+   Pick a file or a folder, and a folder for the results. Librarian reads
+   each file, cleans its text with the AI provider and writes Markdown.
+   The first time, it asks for an API key. The quick path proposes
+   Cerebras and chooses its model; one test request, billed by the
+   provider, checks the key, and Librarian says so before it is sent.
+   With \"Start processing as soon as it is queued\" set, as it is by
+   default, the work starts at once; otherwise q starts the queue. Files
+   run one at a time. The fast pipeline, the default, reads a PDF with
+   the parser and sends its text to the model; the editorial pipeline
+   reads every page as an image. Setup selects the pipeline.
 
 a  Parse PDFs now
    Local. No provider, no model call, no charge. Each PDF becomes a
@@ -183,24 +213,21 @@ a  Parse PDFs now
    only when the box in the form is set, by a local OCR engine that is
    already installed.
 
-n  Clean documents with AI
-   Import a file or folder and choose a destination. The queue copyedits
-   and publishes Markdown through an AI provider. The fast pipeline, the
-   default, reads a PDF with the parser, sends each passage of text to
-   the model in one request, and accounts for every word of the reply.
-   The editorial pipeline reads every page as an image; Setup selects it.
-   If no provider is connected and verified, Librarian asks for it when
-   the import is queued and when the queue is started.
-   q starts the queue. Files run one at a time.
-
 HOME
 
-Left pane: actions. Right pane: documents, newest first.
+The line under the title shows the AI provider (● ready, ○ not ready)
+and the documents by state. The left pane lists the actions, the right
+pane the documents, newest first. A document's mark gives its state:
+✓ complete · ! needs review · ▶ running · … queued · ‖ paused ·
+$ stopped at a limit · ✗ failed · × cancelled.
+
 Up / Down                    Move within the pane
 Tab / Shift+Tab              Switch between actions and documents
 Left / Right                 Go to actions / go to documents
 Enter / Space                Run the action, or open the document's menu
-a n q s f h                  Run that action from either pane
+n a q s f g h                Run that action from either pane
+w                            Watch a document live: the selected one in
+                             the documents pane, otherwise the one running
 q                            Start the queue. If queued work calls a model
                              and the AI provider is not ready, Librarian
                              asks for it first; if that is declined, the
@@ -211,14 +238,33 @@ Esc                          Close the dashboard; a running worker continues
 Ctrl+S                       Save drafts, pause all work in this workspace,
                              and exit
 
+LIVE VIEW (w)
+
+Shows the stage the document is in, the stages before and after it, a bar
+of the work counted in the stage, the time, the requests, tokens and cost,
+and the latest events. It reads the workspace database, so it also shows
+work started from the command line.
+p           Pause the document; committed work is kept
+Enter       When the document has finished: the result screen
+Esc         Back to Home; the work continues
+
+RESULT SCREEN
+
+Opens from the live view when a document has finished, and from the
+document menu. It shows the outcome, the files, the time and the usage,
+and offers: read the result; read what the cleaning changed; where
+everything is (the result, the original, the workspace and the keys to use
+next); diagnostics; and raising a limit if the document stopped at one.
+
 DOCUMENT MENU
 
 Enter on a document lists what applies in its current state: read the
-result, read what the cleaning changed, read diagnostics, pause, resume,
-raise a limit, run again with current settings as a new run, or cancel.
-Originals and earlier results are kept. What the cleaning changed is the
-word account of the fast pipeline: words kept, repaired, replaced,
-removed and added, and the passages kept as extracted.
+result, watch live progress, read what the cleaning changed, open the
+result screen, read diagnostics, pause, resume, raise a limit, run again
+with current settings as a new run, or cancel. Originals and earlier
+results are kept. What the cleaning changed is the word account of the
+fast pipeline: words kept, repaired, replaced, removed and added, and the
+passages kept as extracted.
 
 LIMITS
 
@@ -232,10 +278,15 @@ SETUP (f)
 
 The Setup menu shows the workspace, the AI provider and the local
 engines, and opens each part on its own: provider, key and model;
-processing defaults; output defaults; engines; workspace. It can also
-go through every step in order. The configuration and the stored keys
-are not changed until a part is saved. A key that is entered is kept in
-memory and is stored only when the part is saved.
+processing defaults; output defaults; engines; workspace. It can also go
+through every step in order, and start the guided tour. The configuration
+and the stored keys are not changed until a part is saved. A key that is
+entered is kept in memory and is stored only when the part is saved.
+When work that calls a model finds no ready provider, the quick path
+opens: it proposes Cerebras, asks for the key, takes the recommended
+model, keeps the limits and remembers the key; the Save screen offers to
+keep the key for this session only instead. Choosing another provider
+leaves the quick path and asks every question.
 A connection check is one request billed by the provider. It is not
 repeated while a recorded check still covers the provider, endpoint,
 key and model. With the fast pipeline and image reading off, the check
@@ -282,15 +333,22 @@ READING SCREENS (help, results, diagnostics, messages)
 
 Up / Down / Left / Right / Tab / Shift+Tab   Scroll one line
 PgUp / PgDn                                  Scroll fifteen lines
-Home                                         Return to the top
+Home / End                                   Go to the top / the end
 Enter / Space / Esc / x                      Close
+g                                            On this page: the guided tour
 
 AUTOMATIC STEPS
 
-A step shows its progress. When it completes, x, Enter or Space continues.
-Esc while it runs stops it and goes back. Esc after it has completed goes
-back and keeps its result, so the step is not repeated. A step that fails
+A step shows its progress. When it is done, Enter, Space or x continues.
+Esc while it runs stops it and goes back. Esc after it is done goes back
+and keeps its result, so the step is not repeated. A step that fails
 cannot be passed.
+
+COLORS
+
+The interface uses the terminal's own colors. With the environment
+variable NO_COLOR set to any value, no color is used; marks, bold text
+and reverse video carry the meaning.
 
 COPY / PASTE
 
@@ -656,13 +714,14 @@ fn document_menu(
     if job.output.is_some() {
         choices.push(("open", "Read the result".into()));
     }
-    let cleaned: i64 = library.db.query_row(
-        "SELECT count(*) FROM clean_ledger WHERE job=?",
-        [job.id],
-        |row| row.get(0),
-    )?;
-    if cleaned > 0 {
+    if matches!(status, "running" | "queued") {
+        choices.push(("watch", "Watch live progress".into()));
+    }
+    if has_changes(library, job.id)? {
         choices.push(("changes", "Read what the cleaning changed".into()));
+    }
+    if finished(status) {
+        choices.push(("finished", "Open the result screen".into()));
     }
     choices.push(("log", "Read diagnostics and events".into()));
     if matches!(status, "running" | "queued") {
@@ -699,7 +758,7 @@ fn document_menu(
     );
     let Some(choice) = ui::choose(
         terminal,
-        &format!("Document #{} · {name}", job.id),
+        &format!("Home · #{} {name}", job.id),
         &body,
         &labels,
         0,
@@ -710,26 +769,16 @@ fn document_menu(
     match choices[choice].0 {
         "open" => {
             if let Some(output) = &job.output {
-                ui::notice(terminal, output, &preview(output)?)?;
+                ui::notice(
+                    terminal,
+                    &format!("Result · {}", file_name(output)),
+                    &preview(output)?,
+                )?;
             }
         }
-        "log" => {
-            let body = library
-                .events(Some(job.id), 60)?
-                .into_iter()
-                .map(|(_, level, message)| format!("{level}: {message}"))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            ui::notice(
-                terminal,
-                &format!("Diagnostics for #{}", job.id),
-                if body.is_empty() {
-                    "No events recorded yet."
-                } else {
-                    &body
-                },
-            )?;
-        }
+        "log" => diagnostics(terminal, library, job.id)?,
+        "watch" => watch_and_finish(terminal, app, library, location, job.id)?,
+        "finished" => finished_screen(terminal, app, library, location, job.id)?,
         "changes" => {
             let report = librarian_native::fast::report(library, job.id)?;
             ui::notice(
@@ -751,6 +800,7 @@ fn dashboard(
     terminal: &mut ratatui::DefaultTerminal,
     library: &Library,
     location: &Location,
+    guided: bool,
 ) -> Result<Option<Location>> {
     let mut app = App {
         pane: Pane::Actions,
@@ -760,18 +810,36 @@ fn dashboard(
         child: None,
         tick: 0,
         ai: String::new(),
+        ai_short: String::new(),
         ai_ready: false,
         engines: String::new(),
     };
+    // The guided start continues here once the workspace exists.
+    let mut pending_tour = guided;
     loop {
+        if pending_tour {
+            pending_tour = false;
+            match tour::run(terminal, &mut app, library, location, true) {
+                Ok(Some(next)) => return Ok(Some(next)),
+                Ok(None) => {}
+                Err(e) if e.is::<ui::SaveExit>() => return Err(e),
+                Err(e) => app.message = format!("{e:#}"),
+            }
+            app.tick = 0;
+        }
         // Every two seconds, and on return from any screen.
         if app.tick.is_multiple_of(20) {
             let config = Config::load(&location.config).unwrap_or_default();
+            let state = profile::ai_state(location, &config);
             app.ai = onboarding::ai_line(location, &config);
-            app.ai_ready = matches!(
-                profile::ai_state(location, &config),
-                Ai::Ready | Ai::NotNeeded
-            );
+            app.ai_short = match state {
+                Ai::Ready => format!("{} · ready", config.provider.model),
+                Ai::NotNeeded => "not needed by the present settings".into(),
+                Ai::NotConnected => "not connected · n connects it".into(),
+                Ai::KeyMissing => format!("{} · key needed this session", config.provider.model),
+                Ai::Unverified => format!("{} · not verified", config.provider.model),
+            };
+            app.ai_ready = matches!(state, Ai::Ready | Ai::NotNeeded);
             app.engines = onboarding::engines_line(&library.root);
         }
         let jobs = library.jobs(1000)?;
@@ -835,11 +903,38 @@ fn dashboard(
                         app.message = message;
                     }
                 }
-                Some('n') => import(terminal, &mut app, library, location)?,
+                Some('n') => {
+                    import(terminal, &mut app, library, location)?;
+                }
                 Some('q') => start_worker(terminal, &mut app, library, location)?,
                 Some('s') => search(terminal, library)?,
-                Some('f') => return onboarding::menu(terminal, location),
-                Some('h') => ui::notice(terminal, "Librarian help", HELP)?,
+                Some('f') => match onboarding::menu(terminal, location)? {
+                    MenuExit::Home => {}
+                    MenuExit::Reopen(next) => return Ok(Some(next)),
+                    MenuExit::Tour => {
+                        return tour::run(terminal, &mut app, library, location, false);
+                    }
+                },
+                Some('g') => return tour::run(terminal, &mut app, library, location, false),
+                Some('h') => {
+                    if ui::notice_keys(terminal, "Help", HELP, &[('g', "start the guided tour")])?
+                        == Some('g')
+                    {
+                        return tour::run(terminal, &mut app, library, location, false);
+                    }
+                }
+                Some('w') => {
+                    // The selected document, or else the one running now.
+                    let id = jobs
+                        .iter()
+                        .find(|j| Some(j.id) == selected && app.pane == Pane::Documents)
+                        .or_else(|| jobs.iter().find(|j| j.status == "running"))
+                        .or_else(|| jobs.first())
+                        .map(|j| j.id);
+                    if let Some(id) = id {
+                        watch_and_finish(terminal, &mut app, library, location, id)?;
+                    }
+                }
                 Some('p') => {
                     if let Some(id) = selected {
                         pause(&mut app, library, id)?;
@@ -877,12 +972,135 @@ fn dashboard(
     }
 }
 
-fn import(
+/// Watch a document live; when it has finished, show its result screen.
+pub(crate) fn watch_and_finish(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut App,
+    library: &Library,
+    location: &Location,
+    id: i64,
+) -> Result<()> {
+    if progress::watch(terminal, library, id)? == progress::Watched::Finished {
+        finished_screen(terminal, app, library, location, id)?;
+    }
+    Ok(())
+}
+
+/// The screen for a finished document: what happened, and what to do next.
+pub(crate) fn finished_screen(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut App,
+    library: &Library,
+    location: &Location,
+    id: i64,
+) -> Result<()> {
+    let mut selected = 0;
+    loop {
+        let job = library.job(id)?;
+        let mut choices: Vec<(&str, &str)> = Vec::new();
+        if job.output.is_some() {
+            choices.push(("open", "Read the result"));
+        }
+        if has_changes(library, id)? {
+            choices.push(("changes", "Read what the cleaning changed"));
+        }
+        choices.push(("where", "Where everything is, and what to do next"));
+        choices.push(("log", "Read diagnostics and events"));
+        if job.status == "budget_exhausted" {
+            choices.push(("raise", "Raise a limit and resume"));
+        }
+        choices.push(("home", "Back to Home"));
+        let labels: Vec<String> = choices.iter().map(|(_, l)| (*l).to_owned()).collect();
+        let body = progress::summary(library, &job)?;
+        let Some(choice) = ui::choose(
+            terminal,
+            &format!("Result · #{id} {}", file_name(&job.source)),
+            &body,
+            &labels,
+            selected,
+        )?
+        else {
+            return Ok(());
+        };
+        selected = choice;
+        match choices[choice].0 {
+            "open" => {
+                if let Some(output) = &job.output {
+                    ui::notice(
+                        terminal,
+                        &format!("Result · {}", file_name(output)),
+                        &preview(output)?,
+                    )?;
+                }
+            }
+            "changes" => {
+                let report = librarian_native::fast::report(library, id)?;
+                ui::notice(
+                    terminal,
+                    &format!("What the cleaning changed · #{id}"),
+                    &librarian_native::fast::report_text(&report),
+                )?;
+            }
+            "where" => ui::notice(
+                terminal,
+                "Where everything is",
+                &progress::places(library, &job),
+            )?,
+            "log" => diagnostics(terminal, library, id)?,
+            "raise" => {
+                raise_ceiling(terminal, app, library, location, id)?;
+            }
+            _ => return Ok(()),
+        }
+    }
+}
+
+/// The file name of a path, for titles and lists.
+pub(crate) fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Whether the cleaning of a document left an account of its changes.
+pub(crate) fn has_changes(library: &Library, id: i64) -> Result<bool> {
+    let cleaned: i64 = library.db.query_row(
+        "SELECT count(*) FROM clean_ledger WHERE job=?",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(cleaned > 0)
+}
+
+fn diagnostics(terminal: &mut ratatui::DefaultTerminal, library: &Library, id: i64) -> Result<()> {
+    let body = library
+        .events(Some(id), 60)?
+        .into_iter()
+        .filter(|(_, level, _)| level != "geometry")
+        .map(|(_, level, message)| format!("{level}: {message}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    ui::notice(
+        terminal,
+        &format!("Diagnostics · #{id}"),
+        if body.is_empty() {
+            "No events recorded yet."
+        } else {
+            &body
+        },
+    )
+}
+
+/// The "Clean documents with AI" form. Returns the jobs it queued; none when
+/// the form was left without queueing.
+pub(crate) fn import(
     t: &mut ratatui::DefaultTerminal,
     app: &mut App,
     library: &Library,
     location: &Location,
-) -> Result<()> {
+) -> Result<Vec<i64>> {
     let path = library.root.join("import-draft.json");
     let mut w = std::fs::read(&path)
         .ok()
@@ -932,15 +1150,15 @@ fn import(
         let Some(index) = ui::path_form(
             t,
             "Clean documents with AI",
-            "Choose what to import and where the finished Markdown goes, then queue it.\n\
-             The queue copyedits with the AI provider; if none is connected yet, it is\n\
-             asked for when the import is queued. Extraction only needs no provider.\n\
-             Originals are kept. Esc returns Home with this form saved.",
+            "Pick a file or a folder of files (1), pick the folder for the results (2), then queue (3). \
+             Librarian reads each file, cleans its text with the AI provider and writes Markdown to the results folder. \
+             Your originals are never changed. If no provider is connected yet, Librarian asks for one when you queue. \
+             Esc returns Home; the form is kept.",
             &fields,
             w.field,
         )?
         else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         w.field = index % fields.len();
         if index >= fields.len() {
@@ -1026,20 +1244,20 @@ fn import(
                 if !onboarding::ensure_ai(t, location, &job_config(&w)?)? {
                     continue;
                 }
-                let result = (|| -> Result<usize> {
+                let result = (|| -> Result<Vec<i64>> {
                     let config = job_config(&w)?;
-                    let ids = pipeline::queue(
+                    pipeline::queue(
                         library,
                         &crate::setup::expand_path(&w.source),
                         &crate::setup::expand_path(&w.destination),
                         &config,
                         w.recursive,
                         w.create,
-                    )?;
-                    Ok(ids.len())
+                    )
                 })();
                 match result {
-                    Ok(n) => {
+                    Ok(ids) => {
+                        let n = ids.len();
                         // Queue creation succeeded. Do not leave a submit-ready
                         // draft behind if starting the worker subsequently fails.
                         std::fs::remove_file(&path)?;
@@ -1050,7 +1268,7 @@ fn import(
                         } else {
                             app.message = format!("{queued} Press q to start the queue.");
                         }
-                        return Ok(());
+                        return Ok(ids);
                     }
                     Err(e) => ui::notice(t, "Import needs attention", &format!("{e:#}"))?,
                 }
@@ -1074,7 +1292,7 @@ fn preview(output: &str) -> Result<String> {
     }
     Ok(body)
 }
-fn start_worker(
+pub(crate) fn start_worker(
     t: &mut ratatui::DefaultTerminal,
     app: &mut App,
     library: &Library,
@@ -1183,106 +1401,113 @@ fn start_worker(
     Ok(())
 }
 
-fn status_color(status: &str) -> Color {
-    match status {
-        "running" => ACCENT,
-        "complete" => Color::Green,
-        "needs_review" | "paused" | "budget_exhausted" => Color::Yellow,
-        "failed" => Color::Red,
-        _ => Color::DarkGray,
-    }
-}
-fn panel(title: &str) -> Block<'_> {
-    Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::DarkGray))
-}
 fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
-    let area = frame.area();
-    let roomy = area.height >= 30;
+    let count = |status: &str| jobs.iter().filter(|j| j.status == status).count();
+    let (queued, running) = (count("queued"), count("running"));
+    let keys: Vec<(&str, &str)> = match app.pane {
+        Pane::Actions => {
+            let mut keys = vec![("↑↓", "move"), ("Enter", "run")];
+            if !jobs.is_empty() {
+                keys.push(("Tab", "documents"));
+            }
+            keys.extend([
+                ("n a q s f g h", "shortcuts"),
+                ("Esc", "close"),
+                ("Ctrl+S", "save, pause & exit"),
+            ]);
+            keys
+        }
+        Pane::Documents => vec![
+            ("↑↓", "move"),
+            ("Enter", "document menu"),
+            ("w", "watch"),
+            ("p", "pause"),
+            ("r", "resume/retry"),
+            ("c", "cancel"),
+            ("Tab", "actions"),
+            ("Esc", "close"),
+        ],
+    };
+    let body = theme::frame(frame, "Home", &keys);
+    let roomy = body.height >= 26;
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(2),
-            Constraint::Min(8),
-            Constraint::Length(if roomy { 8 } else { 5 }),
-            Constraint::Length(3),
-            Constraint::Length(2),
+            Constraint::Length(1),
+            Constraint::Min(6),
+            Constraint::Length(if roomy { 8 } else { 6 }),
+            Constraint::Length(1),
         ])
-        .split(area);
-    let count = |status: &str| jobs.iter().filter(|j| j.status == status).count();
-    let (queued, running) = (count("queued"), count("running"));
-    let focused = |pane: Pane| {
-        Style::default().fg(if app.pane == pane {
-            ACCENT
-        } else {
-            Color::DarkGray
-        })
-    };
+        .split(body);
 
-    // Header: product, counts, workspace.
-    let summary = if jobs.is_empty() {
+    // The state of the workspace, in one line.
+    let (ai_style, ai_mark) = if app.ai_ready {
+        (theme::success(), "●")
+    } else {
+        (theme::warning(), "○")
+    };
+    // Only the counts that are not zero.
+    let summary = [
+        (count("complete"), "done"),
+        (count("needs_review"), "to review"),
+        (running, "running"),
+        (queued, "queued"),
+        (count("failed"), "failed"),
+    ]
+    .iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let summary = if summary.is_empty() {
         "no documents yet".to_owned()
     } else {
-        format!(
-            "{} done · {} to review · {queued} queued · {running} running",
-            count("complete"),
-            count("needs_review")
-        )
+        summary
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(
-                "  LIBRARIAN  ",
-                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(summary),
-            Span::styled(
-                format!("   workspace {}", library.root.display()),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]))
-        .block(Block::default().borders(Borders::BOTTOM)),
+            Span::styled(format!("{ai_mark} AI "), ai_style),
+            Span::raw(app.ai_short.clone()),
+            Span::styled("  │  ", theme::border()),
+            Span::styled(summary, theme::muted()),
+        ])),
         rows[0],
     );
 
     let columns = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Length(58.min(area.width / 2)),
+            Constraint::Length(52.min(body.width / 2)),
             Constraint::Min(20),
         ])
         .split(rows[1]);
 
     // Left: what you can do. Every action shows its key and its meaning.
-    let describe = columns[0].width >= 54 && rows[1].height >= 14;
+    let describe = columns[0].width >= 40 && rows[1].height >= ACTIONS.len() as u16 * 2 + 2;
     let actions = ACTIONS
         .iter()
         .map(|(key, label, about)| {
             let about = if *key == 'q' {
                 match (running, queued) {
-                    (0, 0) => "Nothing is queued. Import documents first.".to_owned(),
-                    (0, n) => format!("{n} queued and waiting. Starts one at a time."),
-                    (_, n) => format!("Running now; {n} more queued."),
+                    (0, 0) => "Nothing is queued.".to_owned(),
+                    (0, n) => format!("{n} waiting. Files run one at a time."),
+                    (_, n) => format!("Running now; {n} more waiting."),
                 }
             } else if *key == 'n' && !app.ai_ready {
-                "Asks for an AI provider when you queue.".to_owned()
+                "Asks for an API key the first time.".to_owned()
             } else {
                 (*about).to_owned()
             };
             let mut lines = vec![Line::from(vec![
-                Span::styled(
-                    format!(" {key}  "),
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(*label, Style::default().add_modifier(Modifier::BOLD)),
+                Span::styled(format!(" {key} "), theme::accent()),
+                Span::raw(" "),
+                Span::styled(*label, theme::strong()),
             ])];
-            // Descriptions need room; a narrow terminal shows the labels only.
+            // Descriptions need room; a short terminal shows the labels only.
             if describe {
                 lines.push(Line::from(Span::styled(
                     format!("    {about}"),
-                    Style::default().fg(Color::DarkGray),
+                    theme::muted(),
                 )));
             }
             ListItem::new(lines)
@@ -1290,22 +1515,20 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
         .collect::<Vec<_>>();
     let mut action_state = ListState::default();
     action_state.select(Some(app.action));
-    let highlight = |pane: Pane| {
+    let pick = |pane: Pane| {
         if app.pane == pane {
-            Style::default().bg(Color::Rgb(25, 45, 55))
+            theme::selected()
         } else {
-            Style::default()
+            theme::selected_idle()
         }
     };
     frame.render_stateful_widget(
         List::new(actions)
-            .block(
-                Block::default()
-                    .title(" What do you want to do? ")
-                    .borders(Borders::ALL)
-                    .border_style(focused(Pane::Actions)),
-            )
-            .highlight_style(highlight(Pane::Actions))
+            .block(theme::pane(
+                "What do you want to do?",
+                app.pane == Pane::Actions,
+            ))
+            .highlight_style(pick(Pane::Actions))
             .highlight_symbol(if app.pane == Pane::Actions {
                 "›"
             } else {
@@ -1316,44 +1539,72 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
     );
 
     // Right: documents, or how to get the first one.
-    let documents = Block::default()
-        .title(" Documents · newest first ")
-        .borders(Borders::ALL)
-        .border_style(focused(Pane::Documents));
+    let documents = theme::pane("Documents · newest first", app.pane == Pane::Documents);
     if jobs.is_empty() {
+        let lines = vec![
+            Line::from(Span::styled("Nothing here yet.", theme::strong())),
+            Line::default(),
+            Line::from(vec![
+                Span::styled(" n ", theme::accent()),
+                Span::raw(" Clean documents with AI: pick files and a folder;"),
+            ]),
+            Line::from("     each file appears here with live progress."),
+            Line::default(),
+            Line::from(vec![
+                Span::styled(" a ", theme::accent()),
+                Span::raw(" Parse PDFs: local, instant, no AI and no charge."),
+            ]),
+            Line::default(),
+            Line::from(vec![
+                Span::styled(" g ", theme::accent()),
+                Span::raw(" The guided tour explains every screen as you go."),
+            ]),
+        ];
         frame.render_widget(
-            Paragraph::new(
-                "Nothing here yet.\n\n\
-                 1. Press a to parse a PDF. It is local and takes seconds:\n   \
-                 you get Markdown and a JSON file of typed blocks.\n\n\
-                 2. Press n to clean documents with AI. Imported files\n   \
-                 appear here with live progress and results.\n\n\
-                 Press h for every key.",
-            )
-            .wrap(Wrap { trim: false })
-            .block(documents),
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .block(documents),
             columns[1],
         );
     } else {
+        let width = columns[1].width.saturating_sub(4) as usize;
         let items = jobs
             .iter()
             .map(|job| {
-                let name = Path::new(&job.source)
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
+                let (style, mark) = theme::status(&job.status);
+                let mark = if job.status == "running" {
+                    theme::spinner(app.tick)
+                } else {
+                    mark
+                };
+                let name = file_name(&job.source);
+                let second = if job.status == "running" {
+                    let ratio = if job.total > 0 {
+                        job.done as f64 / job.total as f64
+                    } else {
+                        0.0
+                    };
+                    format!(
+                        "      {} {} {}/{}",
+                        progress::stage_label(&job.stage),
+                        theme::bar(ratio, 12.min(width.saturating_sub(30))),
+                        job.done,
+                        if job.total > 0 {
+                            job.total.to_string()
+                        } else {
+                            "?".into()
+                        }
+                    )
+                } else {
+                    format!("      {}", state(job))
+                };
                 ListItem::new(vec![
                     Line::from(vec![
-                        Span::styled(
-                            format!(" #{:<4} ", job.id),
-                            Style::default().fg(Color::DarkGray),
-                        ),
-                        Span::raw(name.into_owned()),
+                        Span::styled(format!(" {mark} "), style),
+                        Span::styled(format!("#{:<4}", job.id), theme::muted()),
+                        Span::raw(name),
                     ]),
-                    Line::from(Span::styled(
-                        format!("       {}", state(job)),
-                        Style::default().fg(status_color(&job.status)),
-                    )),
+                    Line::from(Span::styled(second, style)),
                 ])
             })
             .collect::<Vec<_>>();
@@ -1362,7 +1613,7 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
         frame.render_stateful_widget(
             List::new(items)
                 .block(documents)
-                .highlight_style(highlight(Pane::Documents))
+                .highlight_style(pick(Pane::Documents))
                 .highlight_symbol(if app.pane == Pane::Documents {
                     "›"
                 } else {
@@ -1376,135 +1627,85 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
     // Detail: the selected document, or the workspace when there is none.
     let (title, detail) = match jobs.get(app.selected) {
         Some(job) => {
-            let editorial =
-                librarian_native::editorial::progress(library, job.id).unwrap_or_default();
-            let stages = if editorial["pages"]["rendered"].as_i64().unwrap_or(0) > 0 {
-                format!(
-                    "Pages {} · OCR {} · vision {} · copyedit {} · assembled {} · polished {}\n",
-                    editorial["pages"]["rendered"],
-                    editorial["pages"]["ocr"],
-                    editorial["pages"]["visual"],
-                    editorial["pages"]["copyedited"],
-                    editorial["assembled"],
-                    editorial["reviewed"]
-                )
-            } else {
-                String::new()
-            };
-            (
-                format!(
-                    " #{} · {} ",
-                    job.id,
-                    Path::new(&job.source)
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
+            let mut lines = Vec::new();
+            if let Some(error) = &job.error {
+                lines.push(Line::from(Span::styled(
+                    if job.status == "budget_exhausted" {
+                        format!(
+                            "Stopped at a limit; r raises it and resumes. {}",
+                            error.trim_start_matches("budget_exhausted: ")
+                        )
+                    } else {
+                        format!("Error: {error}")
+                    },
+                    theme::error(),
+                )));
+            }
+            let (style, _) = theme::status(&job.status);
+            lines.push(Line::from(vec![
+                Span::styled("Status  ", theme::muted()),
+                Span::styled(state(job), style),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled("From    ", theme::muted()),
+                Span::raw(job.source.clone()),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled("To      ", theme::muted()),
+                Span::raw(
+                    job.output
+                        .clone()
+                        .unwrap_or_else(|| job.destination.clone()),
                 ),
-                format!(
-                    "{}{}\n{}From  {}\nTo    {}\nModel calls {} ({} cached) · tokens {} in / {} out · cost {}",
-                    job.error
-                        .as_ref()
-                        .map(|e| if job.status == "budget_exhausted" {
-                            format!(
-                                "Stopped at a limit; press r to raise it and resume. {}\n",
-                                e.trim_start_matches("budget_exhausted: ")
-                            )
-                        } else {
-                            format!("Error: {e}\n")
-                        })
-                        .unwrap_or_default(),
-                    state(job),
-                    stages,
-                    job.source,
-                    job.output.as_deref().unwrap_or(&job.destination),
+            ]));
+            lines.push(Line::from(vec![
+                Span::styled("Usage   ", theme::muted()),
+                Span::raw(format!(
+                    "{} requests ({} from cache) · {} tokens in · {} out · cost {}",
                     job.requests,
                     job.cache_hits,
-                    job.input_tokens,
-                    job.output_tokens,
+                    theme::grouped(job.input_tokens.max(0) as u64),
+                    theme::grouped(job.output_tokens.max(0) as u64),
                     job.cost
-                        .map(|n| format!("${n:.5}"))
-                        .unwrap_or_else(|| "n/a".into()),
-                ),
-            )
+                        .map(|n| format!("${n:.4}"))
+                        .unwrap_or_else(|| "not priced".into()),
+                )),
+            ]));
+            (format!("#{} {}", job.id, file_name(&job.source)), lines)
         }
         None => (
-            " This workspace ".to_owned(),
-            format!(
-                "AI provider    {}\nLocal engines  {}\n{}",
-                app.ai,
-                app.engines,
-                crate::parse_tui::latest(&library.root)
-                    .unwrap_or_else(|| "Nothing has been parsed here yet.".into())
-            ),
+            "This workspace".to_owned(),
+            vec![
+                Line::from(vec![
+                    Span::styled("Folder   ", theme::muted()),
+                    Span::raw(library.root.display().to_string()),
+                ]),
+                Line::from(vec![
+                    Span::styled("AI       ", theme::muted()),
+                    Span::raw(app.ai.clone()),
+                ]),
+                Line::from(vec![
+                    Span::styled("Engines  ", theme::muted()),
+                    Span::raw(app.engines.clone()),
+                ]),
+                Line::from(Span::styled(
+                    crate::parse_tui::latest(&library.root)
+                        .unwrap_or_else(|| "Nothing has been parsed here yet.".into()),
+                    theme::muted(),
+                )),
+            ],
         ),
     };
     frame.render_widget(
         Paragraph::new(detail)
             .wrap(Wrap { trim: false })
-            .block(panel(&title)),
+            .block(theme::pane(&title, false)),
         rows[2],
     );
 
-    // Now: what is running.
-    if let Some(job) = jobs.iter().find(|j| j.status == "running") {
-        let ratio = if job.total > 0 {
-            (job.done as f64 / job.total as f64).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][(app.tick % 10) as usize];
-        frame.render_widget(
-            Gauge::default()
-                .block(panel(" Now "))
-                .gauge_style(Style::default().fg(ACCENT))
-                .ratio(ratio)
-                .label(format!(
-                    "{spinner} #{} · {} · {}/{}",
-                    job.id,
-                    job.stage,
-                    job.done,
-                    if job.total > 0 {
-                        job.total.to_string()
-                    } else {
-                        "?".into()
-                    }
-                )),
-            rows[3],
-        );
-    } else {
-        let idle = if queued > 0 {
-            format!("  Nothing is running. {queued} queued: press q to start.")
-        } else {
-            "  Nothing is running.".to_owned()
-        };
-        frame.render_widget(Paragraph::new(idle).block(panel(" Now ")), rows[3]);
-    }
-
-    // Footer: the keys that apply right now, then the latest message.
-    let wide = area.width >= 104;
-    let hints = match (app.pane, wide) {
-        (Pane::Actions, _) if jobs.is_empty() => {
-            "↑↓ move · Enter run · letter = shortcut · h help · Esc close"
-        }
-        (Pane::Actions, true) => {
-            "↑↓ move · Enter run · Tab documents · letter = shortcut · Esc close · Ctrl+S save, pause & exit"
-        }
-        (Pane::Actions, false) => "↑↓ move · Enter run · Tab documents · h help · Esc close",
-        (Pane::Documents, true) => {
-            "↑↓ move · Enter document menu · p pause · r resume/retry · c cancel · Tab actions · Esc close"
-        }
-        (Pane::Documents, false) => {
-            "↑↓ move · Enter menu · p pause · r resume · c cancel · Tab actions"
-        }
-    };
+    // The latest message.
     frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(Span::raw(format!("  {hints}"))),
-            Line::from(Span::styled(
-                format!("  {}", app.message),
-                Style::default().fg(Color::DarkGray),
-            )),
-        ]),
-        rows[4],
+        Paragraph::new(Span::styled(format!(" {}", app.message), theme::muted())),
+        rows[3],
     );
 }

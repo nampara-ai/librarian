@@ -1,10 +1,11 @@
 //! Shared terminal controls used by onboarding, setup and the dashboard.
+use crate::theme;
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
     layout::{Constraint, Layout},
-    style::{Color, Modifier, Style},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    text::{Line, Span},
+    widgets::{List, ListItem, ListState, Paragraph, Wrap},
 };
 use std::{
     path::{Path, PathBuf},
@@ -110,6 +111,35 @@ pub fn path_form(
 ) -> Result<Option<usize>> {
     choose_impl(terminal, title, description, labels, initial, true)
 }
+
+/// One row of a list. Text after "  · " is secondary and drawn muted; a
+/// leading "[x]" or "[ ]" box is drawn as a check box.
+fn row(label: &str) -> Line<'static> {
+    let label = clean(label);
+    let mut spans = Vec::new();
+    let (main, rest) = match label.split_once("  · ") {
+        Some((main, rest)) => (main.to_owned(), Some(rest.to_owned())),
+        None => (label.clone(), None),
+    };
+    let trimmed = main.trim_start();
+    let indent = &main[..main.len() - trimmed.len()];
+    if let Some(after) = trimmed.strip_prefix("[x]") {
+        spans.push(Span::raw(indent.to_owned()));
+        spans.push(Span::styled("[x]", theme::success()));
+        spans.push(Span::raw(after.to_owned()));
+    } else if let Some(after) = trimmed.strip_prefix("[ ]") {
+        spans.push(Span::raw(indent.to_owned()));
+        spans.push(Span::styled("[ ]", theme::muted()));
+        spans.push(Span::raw(after.to_owned()));
+    } else {
+        spans.push(Span::raw(main));
+    }
+    if let Some(rest) = rest {
+        spans.push(Span::styled(format!("  · {rest}"), theme::muted()));
+    }
+    Line::from(spans)
+}
+
 fn choose_impl(
     terminal: &mut ratatui::DefaultTerminal,
     title: &str,
@@ -131,14 +161,84 @@ fn choose_impl(
         if !visible.contains(&selected) {
             selected = visible.first().copied().unwrap_or(0);
         }
+        let few = labels.len() <= 7;
+        let keys: &[(&str, &str)] = if paths {
+            &[
+                ("↑↓", "move"),
+                ("Enter", "activate"),
+                ("Ctrl+B", "browse"),
+                ("e", "type a path"),
+                ("Esc", "back"),
+                ("Ctrl+S", "save & exit"),
+            ]
+        } else {
+            if few {
+                &[
+                    ("↑↓", "move"),
+                    ("Enter", "choose"),
+                    ("Esc", "back"),
+                    ("PgUp/PgDn", "scroll text"),
+                    ("Ctrl+S", "save & exit"),
+                ]
+            } else {
+                &[
+                    ("↑↓", "move"),
+                    ("Enter", "choose"),
+                    ("Esc", "back"),
+                    ("type", "filter"),
+                    ("PgUp/PgDn", "scroll text"),
+                    ("Ctrl+S", "save & exit"),
+                ]
+            }
+        };
         terminal.draw(|f| {
-            let areas=Layout::vertical([Constraint::Length(3),Constraint::Length((description.lines().map(|line|(line.chars().count().max(1) as u16).div_ceil(f.area().width.max(1))).sum::<u16>()+1).min(f.area().height.saturating_sub(10))),Constraint::Min(4),Constraint::Length(3)]).split(f.area());
-            f.render_widget(Paragraph::new(format!("  LIBRARIAN · {title}")).style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)).block(Block::default().borders(Borders::BOTTOM)),areas[0]);
-            f.render_widget(Paragraph::new(description).wrap(Wrap{trim:false}).scroll((description_scroll,0)),areas[1]);
-            let items=visible.iter().map(|i|ListItem::new(clean(&labels[*i]))).collect::<Vec<_>>();
-            let mut state=ListState::default();state.select(visible.iter().position(|i|*i==selected));
-            f.render_stateful_widget(List::new(items).highlight_symbol("› ").highlight_style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)).block(Block::default().borders(Borders::ALL).title(if query.is_empty(){" Choose ".into()}else{format!(" Filter: {query} ")})),areas[2],&mut state);
-            f.render_widget(Paragraph::new(if paths{"↑/↓ or Tab/Shift+Tab move · Enter/Space activate · Esc back\nCtrl+B browse · e type focused path · Ctrl+S save & exit"}else{"↑/↓ or Tab/Shift+Tab move · Enter/Space choose · Esc back\nType to filter · PgUp/PgDn scroll details · Ctrl+S save & exit"}),areas[3]);
+            let body = theme::frame(f, title, keys);
+            let wanted = if description.is_empty() {
+                0
+            } else {
+                theme::rows(description, body.width) + 1
+            };
+            // The list keeps at least five rows; the text above it gets the rest.
+            let room = body.height.saturating_sub(5.min(body.height));
+            let text_rows = wanted.min(room);
+            let overflow = wanted > text_rows;
+            // The list is as tall as its items, up to the room that is left.
+            let list_rows = (visible.len() as u16 + 2)
+                .max(3)
+                .min(body.height.saturating_sub(text_rows));
+            let areas = Layout::vertical([
+                Constraint::Length(text_rows),
+                Constraint::Length(list_rows),
+                Constraint::Min(0),
+            ])
+            .split(body);
+            f.render_widget(
+                Paragraph::new(description)
+                    .wrap(Wrap { trim: false })
+                    .scroll((description_scroll, 0)),
+                areas[0],
+            );
+            let items = visible
+                .iter()
+                .map(|i| ListItem::new(row(&labels[*i])))
+                .collect::<Vec<_>>();
+            let mut state = ListState::default();
+            state.select(visible.iter().position(|i| *i == selected));
+            let heading = if !query.is_empty() {
+                format!("Filter: {query}")
+            } else if overflow {
+                "Choose · PgDn shows more text above".into()
+            } else {
+                "Choose".into()
+            };
+            f.render_stateful_widget(
+                List::new(items)
+                    .highlight_symbol("› ")
+                    .highlight_style(theme::selected())
+                    .block(theme::pane(&heading, true)),
+                areas[1],
+                &mut state,
+            );
         })?;
         let Some(k) = key()? else {
             continue;
@@ -235,14 +335,61 @@ pub fn input(
 ) -> Result<Option<Zeroizing<String>>> {
     let mut text = Zeroizing::new(initial.to_owned());
     let mut cursor = text.len();
+    let keys: &[(&str, &str)] = &[
+        ("Enter", "accept"),
+        ("Esc", "back"),
+        ("←→", "move cursor"),
+        ("Ctrl+U", "clear"),
+        ("Ctrl+S", "save & exit"),
+    ];
     loop {
         terminal.draw(|f| {
-            let areas=Layout::vertical([Constraint::Length(3),Constraint::Min(3),Constraint::Length(4),Constraint::Length(3)]).split(f.area());
-            f.render_widget(Paragraph::new(format!("  LIBRARIAN · {title}")).style(Style::default().fg(Color::Cyan)),areas[0]);
-            f.render_widget(Paragraph::new(description).wrap(Wrap{trim:false}),areas[1]);
-            let display=if secret {format!("{}▏{}","•".repeat(text[..cursor].chars().count().min(areas[2].width.saturating_sub(4) as usize)),"•".repeat(text[cursor..].chars().count().min(20)))}else{input_window(&text,cursor,areas[2].width.saturating_sub(2) as usize)};
-            f.render_widget(Paragraph::new(display).wrap(Wrap{trim:false}).block(Block::default().borders(Borders::ALL).title(if secret{" API key · hidden "}else{" Value "})),areas[2]);
-            f.render_widget(Paragraph::new("Enter accepts · Esc back · Left/Right moves cursor\nPaste supported · Ctrl+S saves accepted answers and exits (unaccepted text is discarded)."),areas[3]);
+            let body = theme::frame(f, title, keys);
+            let text_rows = (theme::rows(description, body.width) + 1)
+                .min(body.height.saturating_sub(4));
+            let areas = Layout::vertical([
+                Constraint::Length(text_rows),
+                Constraint::Length(3),
+                Constraint::Min(0),
+            ])
+            .split(body);
+            f.render_widget(
+                Paragraph::new(description).wrap(Wrap { trim: false }),
+                areas[0],
+            );
+            let display = if secret {
+                format!(
+                    "{}▏{}",
+                    "•".repeat(
+                        text[..cursor]
+                            .chars()
+                            .count()
+                            .min(areas[1].width.saturating_sub(4) as usize)
+                    ),
+                    "•".repeat(text[cursor..].chars().count().min(20))
+                )
+            } else {
+                input_window(&text, cursor, areas[1].width.saturating_sub(2) as usize)
+            };
+            f.render_widget(
+                Paragraph::new(display).block(theme::pane(
+                    if secret {
+                        "API key · shown as dots · paste with your terminal's paste"
+                    } else {
+                        "Type here"
+                    },
+                    true,
+                )),
+                areas[1],
+            );
+            f.render_widget(
+                Paragraph::new(
+                    "Spaces are ordinary text here; shortcuts do not act while you type. Ctrl+S keeps answers already accepted and discards this one.",
+                )
+                .style(theme::muted())
+                .wrap(Wrap { trim: false }),
+                areas[2],
+            );
         })?;
         if !event::poll(Duration::from_millis(100))? {
             continue;
@@ -309,40 +456,78 @@ pub fn input(
 }
 
 pub fn notice(terminal: &mut ratatui::DefaultTerminal, title: &str, body: &str) -> Result<()> {
+    notice_keys(terminal, title, body, &[]).map(|_| ())
+}
+
+/// A reading screen with extra letter keys. Returns the letter pressed, or
+/// `None` when the screen was closed.
+pub fn notice_keys(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    body: &str,
+    extra: &[(char, &str)],
+) -> Result<Option<char>> {
     let mut scroll = 0u16;
+    let letters: Vec<(String, &str)> = extra.iter().map(|(c, l)| (c.to_string(), *l)).collect();
     loop {
+        let mut keys: Vec<(&str, &str)> = letters.iter().map(|(c, l)| (c.as_str(), *l)).collect();
+        keys.extend([
+            ("↑↓", "scroll"),
+            ("PgUp/PgDn", "page"),
+            ("Enter/Esc", "close"),
+            ("Ctrl+S", "save & exit"),
+        ]);
+        let mut total = 0u16;
         terminal.draw(|f| {
-            let areas =
-                Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).split(f.area());
+            let area = theme::frame(f, title, &keys);
+            total = theme::rows(body, area.width.saturating_sub(2));
+            let visible = area.height.saturating_sub(2);
+            scroll = scroll.min(total.saturating_sub(visible));
+            let position = if total > visible {
+                format!(
+                    "lines {}–{} of {}",
+                    scroll + 1,
+                    (scroll + visible).min(total),
+                    total
+                )
+            } else {
+                String::new()
+            };
+            let mut block = theme::pane(title.split(" · ").last().unwrap_or(title), true);
+            if !position.is_empty() {
+                block = block.title_bottom(Line::from(Span::styled(
+                    format!(" {position} "),
+                    theme::muted(),
+                )));
+            }
             f.render_widget(
                 Paragraph::new(body)
                     .wrap(Wrap { trim: false })
                     .scroll((scroll, 0))
-                    .block(Block::default().borders(Borders::ALL).title(title)),
-                areas[0],
-            );
-            f.render_widget(
-                Paragraph::new(
-                    "Arrows/Tab scroll · Enter/Space close · Esc back · Ctrl+S save & exit",
-                ),
-                areas[1],
+                    .block(block),
+                area,
             );
         })?;
         if let Some(k) = key()? {
+            if let KeyCode::Char(c) = k.code
+                && k.modifiers.is_empty()
+                && extra.iter().any(|(letter, _)| *letter == c)
+            {
+                return Ok(Some(c));
+            }
             if back(k) || activate(k.code) || k.code == KeyCode::Char('x') {
-                return Ok(());
+                return Ok(None);
             }
-            if k.code == KeyCode::PageDown {
-                scroll = scroll.saturating_add(15);
-            }
-            if k.code == KeyCode::PageUp {
-                scroll = scroll.saturating_sub(15);
-            }
-            if k.code == KeyCode::Home {
-                scroll = 0;
-            }
-            if let Some(delta) = movement(k.code) {
-                scroll = scroll.saturating_add_signed(delta as i16);
+            match k.code {
+                KeyCode::PageDown => scroll = scroll.saturating_add(15),
+                KeyCode::PageUp => scroll = scroll.saturating_sub(15),
+                KeyCode::Home => scroll = 0,
+                KeyCode::End => scroll = total,
+                code => {
+                    if let Some(delta) = movement(code) {
+                        scroll = scroll.saturating_add_signed(delta as i16);
+                    }
+                }
             }
         }
     }
@@ -378,13 +563,92 @@ pub fn browse(
             .collect::<Vec<_>>();
         entries.sort_by_key(|p| (!p.is_dir(), p.file_name().map(|s| s.to_os_string())));
         selected = selected.min(entries.len().saturating_sub(1));
-        terminal.draw(|f|{
-            let areas=Layout::vertical([Constraint::Length(4),Constraint::Min(4),Constraint::Length(4)]).split(f.area());
-            f.render_widget(Paragraph::new(clean(&folder.to_string_lossy())).wrap(Wrap{trim:false}).block(Block::default().borders(Borders::ALL).title(" Browse · Space selects this folder ")),areas[0]);
-            let items=entries.iter().map(|p|ListItem::new(format!("{} {}",if p.is_dir(){"▸"}else{" "},clean(&p.file_name().unwrap_or_default().to_string_lossy())))).collect::<Vec<_>>();
-            let mut state=ListState::default();state.select((!entries.is_empty()).then_some(selected));
-            f.render_stateful_widget(List::new(items).highlight_symbol("› ").highlight_style(Style::default().fg(Color::Cyan)),areas[1],&mut state);
-            f.render_widget(Paragraph::new(format!("↑/↓ or Tab/Shift+Tab move · Enter opens a folder/selects a file\nSpace selects this folder · Esc back · Backspace parent · / type path · Ctrl+S save & exit{}\n{message}",if directories_only{" · n New folder"}else{""})),areas[2]);
+        let mut keys: Vec<(&str, &str)> = vec![
+            ("↑↓", "move"),
+            (
+                "Enter",
+                if directories_only {
+                    "open folder"
+                } else {
+                    "open folder / pick file"
+                },
+            ),
+            ("Space", "pick this folder"),
+            ("Backspace", "parent"),
+            ("/", "type a path"),
+        ];
+        if directories_only {
+            keys.push(("n", "new folder"));
+        }
+        keys.extend([("Esc", "back"), ("Ctrl+S", "save & exit")]);
+        terminal.draw(|f| {
+            let body = theme::frame(
+                f,
+                if directories_only {
+                    "Choose a folder"
+                } else {
+                    "Choose a file or folder"
+                },
+                &keys,
+            );
+            let areas = Layout::vertical([
+                Constraint::Length(2),
+                Constraint::Min(3),
+                Constraint::Length(u16::from(!message.is_empty())),
+            ])
+            .split(body);
+            f.render_widget(
+                Paragraph::new(vec![
+                    Line::from(vec![
+                        Span::styled("Inside  ", theme::muted()),
+                        Span::styled(clean(&folder.to_string_lossy()), theme::strong()),
+                    ]),
+                    Line::from(Span::styled(
+                        if directories_only {
+                            "Enter opens a folder. Space picks the folder you are inside."
+                        } else {
+                            "Enter opens a folder or picks a file. Space picks the folder you are inside."
+                        },
+                        theme::muted(),
+                    )),
+                ]),
+                areas[0],
+            );
+            let items = entries
+                .iter()
+                .map(|p| {
+                    let name = clean(&p.file_name().unwrap_or_default().to_string_lossy());
+                    ListItem::new(if p.is_dir() {
+                        Line::from(vec![
+                            Span::styled("▸ ", theme::accent()),
+                            Span::styled(format!("{name}/"), theme::strong()),
+                        ])
+                    } else {
+                        Line::from(vec![Span::raw("  "), Span::raw(name)])
+                    })
+                })
+                .collect::<Vec<_>>();
+            let mut state = ListState::default();
+            state.select((!entries.is_empty()).then_some(selected));
+            f.render_stateful_widget(
+                List::new(items)
+                    .highlight_symbol("› ")
+                    .highlight_style(theme::selected())
+                    .block(theme::pane(
+                        &format!(
+                            "{} item{}",
+                            entries.len(),
+                            if entries.len() == 1 { "" } else { "s" }
+                        ),
+                        true,
+                    )),
+                areas[1],
+                &mut state,
+            );
+            f.render_widget(
+                Paragraph::new(Span::styled(message.clone(), theme::warning())),
+                areas[2],
+            );
         })?;
         let Some(k) = key()? else {
             continue;
@@ -517,9 +781,6 @@ pub fn task_ended<T: Send + 'static>(
             match receive.try_recv() {
                 Ok(result) => {
                     completed = Some(result?);
-                    message = format!(
-                        "✓ {message}\n\nComplete. Press x, Enter or Space to continue. Esc goes back and keeps this result."
-                    );
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     anyhow::bail!("Setup operation ended without a result")
@@ -527,9 +788,56 @@ pub fn task_ended<T: Send + 'static>(
                 Err(_) => {}
             }
         }
-        terminal.draw(|f|{
-            let spinner=["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"][tick%10];
-            f.render_widget(Paragraph::new(format!("  LIBRARIAN · {title}\n\n{description}\n\n{spinner} {message}\n\nEsc back · Ctrl+S save & exit")).wrap(Wrap{trim:false}).block(Block::default().borders(Borders::ALL)),f.area());
+        let keys: &[(&str, &str)] = if completed.is_some() {
+            &[
+                ("Enter", "continue"),
+                ("Esc", "back (keeps this result)"),
+                ("Ctrl+S", "save & exit"),
+            ]
+        } else {
+            &[("Esc", "stop and go back"), ("Ctrl+S", "save & exit")]
+        };
+        terminal.draw(|f| {
+            let body = theme::frame(f, title, keys);
+            let state = if completed.is_some() {
+                Line::from(vec![
+                    Span::styled("✓ ", theme::success()),
+                    Span::styled(message.clone(), theme::strong()),
+                ])
+            } else {
+                Line::from(vec![
+                    Span::styled(format!("{} ", theme::spinner(tick as u64)), theme::accent()),
+                    Span::raw(message.clone()),
+                ])
+            };
+            let mut lines = vec![Line::from(description.to_owned()), Line::default(), state];
+            if completed.is_some() {
+                lines.push(Line::default());
+                lines.push(Line::from(Span::styled(
+                    "Done. Press Enter to continue.",
+                    theme::muted(),
+                )));
+            }
+            let height = (theme::rows(description, body.width.saturating_sub(2))
+                + theme::rows(&message, body.width.saturating_sub(4))
+                + if completed.is_some() { 4 } else { 2 }
+                + 2)
+            .min(body.height);
+            let area =
+                Layout::vertical([Constraint::Length(height), Constraint::Min(0)]).split(body)[0];
+            f.render_widget(
+                Paragraph::new(lines)
+                    .wrap(Wrap { trim: false })
+                    .block(theme::pane(
+                        if completed.is_some() {
+                            "Done"
+                        } else {
+                            "Working"
+                        },
+                        completed.is_none(),
+                    )),
+                area,
+            );
         })?;
         tick += 1;
         let next = key();

@@ -63,7 +63,8 @@ impl Section {
     fn steps(self) -> &'static [Step] {
         use Step::*;
         match self {
-            Section::Workspace => &[Welcome, Workspace, Storage],
+            // The first start shows its own welcome; the steps begin at the folder.
+            Section::Workspace => &[Workspace, Storage],
             Section::Provider => &[
                 Provider, Credential, Remember, Models, Model, Limit, Check, Activate,
             ],
@@ -139,6 +140,49 @@ struct Wizard {
     engines_ready: Option<(PathBuf, String)>,
     /// A connection check passed in this run.
     checked: Option<ProviderCheck>,
+    /// The quick path: the recommended provider is proposed, and the key is
+    /// the only question. The key is remembered, the recommended model is
+    /// taken and the limits keep their values. Choosing another provider
+    /// leaves the quick path.
+    quick: bool,
+}
+
+/// What the guided tour says beside each step.
+fn teach(step: Step) -> &'static str {
+    match step {
+        Step::Welcome => "This is Setup. Each step explains itself; Esc always goes back.",
+        Step::Workspace => {
+            "The workspace holds Librarian's own records: copies of your originals, the queue, caches and the search index. Your finished Markdown goes to a folder you choose later. Press Enter to use the suggested folder."
+        }
+        Step::Storage => "Librarian is preparing the workspace. When it says Done, press Enter.",
+        Step::Provider => {
+            "A provider runs the language model that cleans your text. Cerebras is proposed because it is fast. Press Enter to use it, or choose another if you already have an account elsewhere."
+        }
+        Step::Credential => {
+            "Choose 'Paste a new API key', paste the key with your terminal's paste command and press Enter. It is shown as dots. Nothing is stored until you save at the end."
+        }
+        Step::Remember => {
+            "Remembering the key puts it in your system's credential store, so you are not asked again. A session key is forgotten when Librarian closes."
+        }
+        Step::Models => {
+            "Librarian is asking the provider which models your key can use. This request is free. When it says Done, press Enter."
+        }
+        Step::Model => "Choose the model that does the cleaning. The recommended one is selected.",
+        Step::Limit => {
+            "A limit stops a document before it costs more than you allow. Its work is kept, and the limit can be raised later."
+        }
+        Step::Processing => "Processing defaults. The defaults are good; Continue keeps them.",
+        Step::Output => "Markdown output defaults. The defaults are good; Continue keeps them.",
+        Step::Engines => {
+            "Librarian makes sure its local engines are present: the PDF reader and the OCR models. Missing ones are downloaded once."
+        }
+        Step::Check => {
+            "This is the only step that costs money: one small test request, billed by the provider, to prove that the key and the model work. Press Enter to send it."
+        }
+        Step::Activate => {
+            "Nothing has been saved until now. Press Enter to save. The key goes into your system's credential store unless you choose the session-only option."
+        }
+    }
 }
 
 fn choice(
@@ -424,6 +468,7 @@ impl Wizard {
         t: &mut ratatui::DefaultTerminal,
         initial: Location,
         section: Section,
+        quick: bool,
     ) -> Result<Option<(Self, Option<Step>)>> {
         // An activation that was cut short is settled before anything else.
         let _ = profile::recover(&SystemVault, &initial);
@@ -452,6 +497,7 @@ impl Wizard {
             models: None,
             engines_ready: None,
             checked: None,
+            quick,
         };
         let mut resume = None;
         if section.drafted()
@@ -526,10 +572,9 @@ impl Wizard {
     fn applies(&self, step: Step) -> bool {
         match step {
             Step::Welcome => !self.start.established(),
-            Step::Credential | Step::Models | Step::Model | Step::Limit | Step::Check => {
-                !self.skip_ai
-            }
-            Step::Remember => !self.skip_ai && self.holding_new_key(),
+            Step::Credential | Step::Models | Step::Model | Step::Check => !self.skip_ai,
+            Step::Remember => !self.skip_ai && self.holding_new_key() && !self.quick,
+            Step::Limit => !self.skip_ai && !self.quick,
             _ => true,
         }
     }
@@ -610,9 +655,13 @@ impl Wizard {
     /// Back never lands on an automatic step: a settled one is passed over,
     /// and one that is not settled runs again on the way forward.
     fn back(&self, steps: &[Step], from: usize) -> Option<usize> {
-        (0..from)
-            .rev()
-            .find(|i| self.applies(steps[*i]) && !automatic(steps[*i]))
+        // On the quick path the model is taken without a question, so going
+        // back does not stop there.
+        (0..from).rev().find(|i| {
+            self.applies(steps[*i])
+                && !automatic(steps[*i])
+                && !(self.quick && steps[*i] == Step::Model)
+        })
     }
 
     fn step(&mut self, t: &mut ratatui::DefaultTerminal, title: &str, step: Step) -> Result<Flow> {
@@ -789,12 +838,72 @@ impl Wizard {
 
     fn provider(&mut self, t: &mut ratatui::DefaultTerminal, title: &str) -> Result<Flow> {
         let presets = catalog::providers();
+        if self.quick {
+            let recommended = presets
+                .iter()
+                .find(|p| p.id == catalog::RECOMMENDED_PROVIDER)
+                .context("The recommended provider is missing from the catalog")?;
+            let current = !self.config.provider.model.is_empty()
+                && self.config.provider.catalog_id != recommended.id;
+            let mut options: Vec<(&str, String)> = Vec::new();
+            if current {
+                options.push((
+                    "keep",
+                    format!(
+                        "Keep {}  · {}",
+                        provider_name(&self.config),
+                        self.config.provider.model
+                    ),
+                ));
+            }
+            options.push((
+                "recommended",
+                format!(
+                    "Use {} (recommended)  · fast; the model {} is chosen for you",
+                    recommended.name,
+                    catalog::recommended_model(&recommended.id).unwrap_or("listed by the provider")
+                ),
+            ));
+            options.push(("other", "Choose another provider…".into()));
+            let description = format!(
+                "Librarian cleans text with a language model run by a provider. You need an account and an API key with that provider.\n\nRecommended: {}. It runs open models very fast, which suits documents cleaned in many parts at once. Librarian chooses the model and every other setting; they can be changed later under Setup.\n\nNo key yet? Create one at {}",
+                recommended.name, recommended.key_url
+            );
+            let labels: Vec<String> = options.iter().map(|(_, l)| l.clone()).collect();
+            let Some(index) = ui::choose(t, title, &description, &labels, 0)? else {
+                return Ok(Flow::Back);
+            };
+            match options[index].0 {
+                "keep" => return Ok(Flow::Next),
+                "recommended" => {
+                    if self.config.provider.catalog_id != recommended.id {
+                        if recommended.id == self.baseline.provider.catalog_id {
+                            self.config.provider = self.baseline.provider.clone();
+                            self.config.processing.max_cost = self.baseline.processing.max_cost;
+                        } else {
+                            recommended.apply(&mut self.config);
+                        }
+                        self.secret = Zeroizing::new(String::new());
+                    }
+                    self.skip_ai = false;
+                    self.config.validate()?;
+                    return Ok(Flow::Next);
+                }
+                // The full list; every later question is asked as well.
+                _ => self.quick = false,
+            }
+        }
         let mut labels = presets
             .iter()
             .map(|p| {
                 format!(
-                    "{}  · {}",
+                    "{}{}  · {}",
                     p.name,
+                    if p.id == catalog::RECOMMENDED_PROVIDER {
+                        " (recommended for speed)"
+                    } else {
+                        ""
+                    },
                     p.vision_score
                         .map(|s| format!("Vision Arena {s}; {}", p.ranked_model))
                         .unwrap_or_else(|| "unranked / catalog-dependent".into())
@@ -1042,12 +1151,28 @@ impl Wizard {
         if eligible.is_empty() {
             bail!("The provider lists no model. Go back and choose another provider.");
         }
+        let recommended = catalog::recommended_model(&self.config.provider.catalog_id);
+        if self.quick {
+            // The model in force is kept; otherwise the recommended one is taken.
+            if eligible.iter().any(|m| m.id == self.config.provider.model) {
+                return Ok(Flow::Next);
+            }
+            if let Some(model) = eligible.iter().find(|m| Some(m.id.as_str()) == recommended) {
+                catalog::select(&mut self.config, model)?;
+                return Ok(Flow::Next);
+            }
+        }
         let mut labels = eligible
             .iter()
             .map(|m| {
                 format!(
-                    "{}  · {}{}",
+                    "{}{}  · {}{}",
                     m.name,
+                    if Some(m.id.as_str()) == recommended {
+                        " (recommended)"
+                    } else {
+                        ""
+                    },
                     match m.vision {
                         Some(true) => "image input reported",
                         Some(false) => "text only",
@@ -1064,6 +1189,11 @@ impl Wizard {
         let initial = eligible
             .iter()
             .position(|m| m.id == self.config.provider.model)
+            .or_else(|| {
+                eligible
+                    .iter()
+                    .position(|m| Some(m.id.as_str()) == recommended)
+            })
             .or_else(|| eligible.iter().position(|m| m.id == "claude-haiku-5-5"))
             .unwrap_or(0);
         let Some(index) = ui::choose(
@@ -1179,7 +1309,12 @@ impl Wizard {
             ),
             None => (
                 format!(
-                    "The provider, key or model is new or has changed, or image reading was turned on after a check that sent no image. The connection must be checked before this setup can be saved.\n\n{}",
+                    "{}\n\n{}",
+                    if self.stored.provider.is_none() {
+                        "Before this setup is saved, Librarian checks that the key and the model work."
+                    } else {
+                        "The provider, key or model is new or has changed, or image reading was turned on after a check that sent no image. The connection must be checked before this setup can be saved."
+                    },
                     billing(&self.config)
                 ),
                 vec![
@@ -1279,8 +1414,18 @@ impl Wizard {
                 ""
             }
         );
-        if choice(t, title, &body, &["Save"], 0)?.is_none() {
-            return Ok(Flow::Back);
+        // On the quick path the remember question was not asked; the choice
+        // is offered here instead.
+        let storing = self.remember && self.holding_new_key();
+        let options: &[&str] = if storing {
+            &["Save", "Save, but keep the key for this session only"]
+        } else {
+            &["Save"]
+        };
+        match choice(t, title, &body, options, 0)? {
+            None => return Ok(Flow::Back),
+            Some(1) => self.remember = false,
+            Some(_) => {}
         }
         loop {
             match self.commit() {
@@ -1412,7 +1557,23 @@ pub fn run(
     initial: Location,
     section: Section,
 ) -> Result<Option<Location>> {
-    let Some((mut wizard, resume)) = Wizard::open(t, initial, section)? else {
+    run_with(t, initial, section, false)
+}
+
+/// Connect a provider on the quick path: the recommended provider is
+/// proposed and the key is the only question. Every other answer takes its
+/// default, and the billed check is disclosed before it is sent as always.
+pub fn connect(t: &mut ratatui::DefaultTerminal, initial: Location) -> Result<Option<Location>> {
+    run_with(t, initial, Section::Provider, true)
+}
+
+fn run_with(
+    t: &mut ratatui::DefaultTerminal,
+    initial: Location,
+    section: Section,
+    quick: bool,
+) -> Result<Option<Location>> {
+    let Some((mut wizard, resume)) = Wizard::open(t, initial, section, quick)? else {
         return Ok(None);
     };
     let steps = section.steps();
@@ -1455,6 +1616,9 @@ pub fn run(
         } else {
             format!("Setup · {} · step {position} of {shown}", section.name())
         };
+        if crate::theme::touring() {
+            crate::theme::guide_text(teach(step));
+        }
         match wizard.step(t, &title, step) {
             Ok(Flow::Next) => index = wizard.next(steps, Some(current)),
             Ok(Flow::Stay) => {}
@@ -1501,9 +1665,17 @@ pub fn run(
     }
 }
 
+/// How the Setup menu was left.
+pub enum MenuExit {
+    Home,
+    /// Home must reopen on this workspace.
+    Reopen(Location),
+    /// The owner asked for the guided tour.
+    Tour,
+}
+
 /// The Setup menu: the state of the workspace, and each section on its own.
-/// Returns a workspace when Home must reopen on it.
-pub fn menu(t: &mut ratatui::DefaultTerminal, location: &Location) -> Result<Option<Location>> {
+pub fn menu(t: &mut ratatui::DefaultTerminal, location: &Location) -> Result<MenuExit> {
     let mut selected = 0;
     loop {
         let config = Config::load(&location.config)?;
@@ -1532,11 +1704,12 @@ pub fn menu(t: &mut ratatui::DefaultTerminal, location: &Location) -> Result<Opt
             ("engines", "Install or check the local engines"),
             ("workspace", "Change the workspace"),
             ("all", "Go through every step in order"),
+            ("tour", "Take the guided tour"),
             ("back", "Back to Home"),
         ]);
         let labels: Vec<&str> = entries.iter().map(|(_, l)| *l).collect();
         let Some(index) = choice(t, "Setup", &body, &labels, selected)? else {
-            return Ok(None);
+            return Ok(MenuExit::Home);
         };
         selected = index;
         let section = match entries[index].0 {
@@ -1550,12 +1723,13 @@ pub fn menu(t: &mut ratatui::DefaultTerminal, location: &Location) -> Result<Opt
                 retest(t, location, &config)?;
                 continue;
             }
-            _ => return Ok(None),
+            "tour" => return Ok(MenuExit::Tour),
+            _ => return Ok(MenuExit::Home),
         };
         if let Some(saved) = run(t, location.clone(), section)?
             && saved != *location
         {
-            return Ok(Some(saved));
+            return Ok(MenuExit::Reopen(saved));
         }
     }
 }
@@ -1622,7 +1796,7 @@ pub fn ensure_ai(
         }
     };
     let text = format!(
-        "{reason}\n\nConnecting takes a few steps and ends with one billed test request. Parsing PDFs and extraction-only imports need none of this."
+        "{reason}\n\nConnecting asks for an API key and ends with one billed test request. Parsing PDFs and extraction-only imports need none of this."
     );
     if choice(
         t,
@@ -1634,7 +1808,7 @@ pub fn ensure_ai(
     {
         return Ok(false);
     }
-    if run(t, location.clone(), Section::Provider)?.is_none() {
+    if connect(t, location.clone())?.is_none() {
         return Ok(false);
     }
     let config = Config::load(&location.config)?;
