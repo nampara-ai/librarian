@@ -52,7 +52,7 @@ enum Command {
     Setup,
     #[command(hide = true)]
     SetupVerify,
-    /// Open the terminal interface. The first start asks only for a workspace.
+    /// Open the terminal interface. The first start shows a welcome screen, offers the guided tour and asks for a workspace.
     Tui,
     /// Show, locate, describe, change, edit or reset the configuration file.
     Config {
