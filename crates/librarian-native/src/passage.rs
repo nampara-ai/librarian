@@ -386,7 +386,6 @@ impl Passage {
 /// Render the recorded place directly from the retained file. PDF coordinates
 /// are in the displayed page frame, including its rotation and crop box.
 pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result<PathBuf> {
-    use pdfium_render::prelude::PdfRenderConfig;
     let (number, region, asset) = match target {
         ImageTarget::Source(index) => {
             let s = p
@@ -414,13 +413,7 @@ pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result
         let page = pdf.pages().get(i32::try_from(number - 1)?)?;
         let width = page.width().value;
         let height = page.height().value;
-        let image = page
-            .render_with_config(
-                &PdfRenderConfig::new()
-                    .set_target_width(((width / 72. * 200.) as i32).clamp(900, 2600))
-                    .set_maximum_height(4200),
-            )?
-            .as_image()?;
+        let image = crate::parse::render_page(&page, width)?;
         (image, width, height)
     } else if region.is_some()
         && matches!(p.format.as_str(), "jpg" | "jpeg" | "png" | "bmp" | "webp")
@@ -434,21 +427,8 @@ pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result
         anyhow::bail!("No source image can be read for this location");
     };
     let image = if let Some(r) = region {
-        anyhow::ensure!(
-            r.finite() && r.w > 0. && r.h > 0. && width > 0. && height > 0.,
-            "Invalid recorded source rectangle"
-        );
-        let sx = image.width() as f32 / width;
-        let sy = image.height() as f32 / height;
-        let x = (r.x * sx).floor() as u32;
-        let y = (r.y * sy).floor() as u32;
-        let right = ((r.right() * sx).ceil() as u32).min(image.width());
-        let bottom = ((r.bottom() * sy).ceil() as u32).min(image.height());
-        anyhow::ensure!(
-            x < right && y < bottom,
-            "Recorded source rectangle is outside the page"
-        );
-        image.crop_imm(x, y, right - x, bottom - y)
+        crate::parse::crop_region(&image, width, height, r)
+            .context("Recorded source rectangle is outside the page")?
     } else {
         image
     };

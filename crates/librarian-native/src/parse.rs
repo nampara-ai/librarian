@@ -1,7 +1,9 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod pictures;
 mod raster;
+pub(crate) use pictures::{crop_region, render_page};
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
@@ -196,17 +198,7 @@ pub(crate) fn parse_retaining(
         };
         let page = &mut input.pages[index];
         let image = if reader.is_some() || save_crop.is_some() {
-            let width = ((page.width / 72. * 200.) as i32).clamp(900, 2600);
-            Some(
-                pdf.pages()
-                    .get(index as i32)?
-                    .render_with_config(
-                        &PdfRenderConfig::new()
-                            .set_target_width(width)
-                            .set_maximum_height(4200),
-                    )?
-                    .as_image()?,
-            )
+            Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
         } else {
             None
         };
@@ -225,7 +217,10 @@ pub(crate) fn parse_retaining(
         }
     }
     let extracted = started.elapsed();
-    let document = reconstruct(&input)?;
+    let mut document = reconstruct(&input)?;
+    if let Some(save) = save_crop {
+        pictures::retain(&pdf, &input, &mut document, save)?;
+    }
     let finished = started.elapsed();
     Ok(Parsed {
         input,
@@ -316,6 +311,100 @@ struct Pending {
     hyphen: bool,
     hidden: bool,
     rotated: bool,
+}
+
+/// A typeset fraction can put a raised digit directly after the whole
+/// number and a PDFium-generated space before the lowered denominator.
+fn read_stacked_fraction(
+    pending: &mut Pending,
+    chars: &PdfPageTextChars<'_>,
+    slash: &PdfPageTextChar<'_>,
+    slash_box: Rect,
+    to_rect: &impl Fn(PdfRect) -> Rect,
+) -> Option<(usize, u32)> {
+    let index = slash.index();
+    let height = slash_box.h;
+    let digit = |c: char, upper: bool| {
+        c.to_digit(10).or_else(|| {
+            let digits = if upper {
+                "⁰¹²³⁴⁵⁶⁷⁸⁹"
+            } else {
+                "₀₁₂₃₄₅₆₇₈₉"
+            };
+            digits.chars().position(|d| d == c).map(|n| n as u32)
+        })
+    };
+    // Each run must consist of small, adjacent digits at one height.
+    let aligned = |rect: Rect, run: Option<Rect>| {
+        rect.h > 0.0
+            && rect.h <= 0.9 * height
+            && rect.overlap_y(&slash_box) > 0.0
+            && run.is_none_or(|r| (rect.cy() - r.cy()).abs() <= 0.14 * height)
+    };
+    let mut numerator = Vec::new();
+    let mut raw_len = 0;
+    let mut upper: Option<Rect> = None;
+    for (source, pos) in pending.text.chars().rev().zip((0..index).rev()) {
+        let Some(value) = digit(source, true) else {
+            break;
+        };
+        let ch = chars.get(pos).ok()?;
+        let r = to_rect(ch.tight_bounds().ok()?);
+        let next = upper.unwrap_or(slash_box);
+        if ch.unicode_char() != Some(source)
+            || !aligned(r, upper)
+            || r.cx() >= next.cx()
+            || next.x - r.right() > 0.4 * height
+        {
+            break;
+        }
+        numerator.push(char::from_digit(value, 10)?);
+        raw_len += source.len_utf8();
+        upper = Some(r);
+    }
+    let upper = upper?;
+    let mut pos = index + 1;
+    let next = chars.get(pos).ok()?;
+    if next.unicode_char() == Some(' ') && next.is_generated().unwrap_or(false) {
+        pos += 1;
+    }
+    let mut denominator = String::new();
+    let mut lower: Option<Rect> = None;
+    let mut bounds = slash_box;
+    let mut right = 0.0;
+    while let Ok(ch) = chars.get(pos) {
+        let Some(value) = ch.unicode_char().and_then(|c| digit(c, false)) else {
+            break;
+        };
+        let r = to_rect(ch.tight_bounds().ok()?);
+        let before = lower.unwrap_or(slash_box);
+        if !aligned(r, lower)
+            || r.cy() - upper.cy() < 0.18 * height
+            || r.cx() <= before.cx()
+            || r.x - before.right() > 0.4 * height
+        {
+            break;
+        }
+        denominator.push(char::from_digit(value, 10)?);
+        bounds = bounds.union(&r);
+        right = ch
+            .loose_bounds()
+            .ok()
+            .map_or(r.right(), |b| to_rect(b).right());
+        lower = Some(r);
+        pos += 1;
+    }
+    lower?;
+    pending.text.truncate(pending.text.len() - raw_len);
+    if pending.text.ends_with(|c: char| c.is_ascii_digit()) {
+        pending.text.push(' ');
+    }
+    pending.text.extend(numerator.into_iter().rev());
+    pending.text.push('/');
+    pending.text.push_str(&denominator);
+    pending.bbox = pending.bbox.union(&bounds);
+    pending.cell_right = right;
+    Some((pos, denominator.len() as u32))
 }
 
 /// Maps unrotated page user space to the displayed page with a top-left origin.
@@ -605,7 +694,12 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             }
         };
         let text = page.text()?;
-        for character in text.chars().iter() {
+        let chars = text.chars();
+        let mut fraction_end = 0;
+        for character in chars.iter() {
+            if character.index() < fraction_end {
+                continue;
+            }
             let c = character.unicode_char().unwrap_or('\0');
             if c == '\n' || c == '\r' {
                 flush(&mut current, &mut words, line);
@@ -632,6 +726,22 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             };
             let bbox = to_rect(bounds);
             if !bbox.finite() {
+                continue;
+            }
+            if c == '⁄'
+                && let Some(p) = current.as_mut().filter(|p| !p.rotated)
+                && let Some((end, digits)) =
+                    read_stacked_fraction(p, &chars, &character, bbox, &to_rect)
+            {
+                fraction_end = end;
+                text_chars += digits;
+                // The slash sits on the normal text baseline. A standalone
+                // fraction otherwise inherits the small, raised numerator.
+                p.size = character.scaled_font_size().value;
+                p.baseline = match character.origin() {
+                    Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+                    _ => bbox.bottom(),
+                };
                 continue;
             }
             // PDFium emits no line break after a line-end hyphen, so a word can

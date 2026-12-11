@@ -396,8 +396,38 @@ fn mark_header(ctx: &Ctx, table: &mut TableNode) {
             .iter()
             .flat_map(|c| &c.words)
             .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic));
+    // A group heading can span several model or product columns. The band
+    // below it supplies the names for those columns when its single-column
+    // labels are emphasized together and the following values use body type.
+    let bold = |id: &u32| ctx.font(*id).is_some_and(|font| font.bold);
+    let grouped_labels = second
+        .iter()
+        .all(|c| c.colspan == 1 && c.words.iter().all(bold))
+        && table
+            .cells
+            .iter()
+            .filter(|c| c.row == 0 && c.colspan > 1 && !c.words.is_empty())
+            .any(|group| {
+                second
+                    .iter()
+                    .filter(|c| {
+                        c.col >= group.col
+                            && c.col < group.col + group.colspan
+                            && !c.words.is_empty()
+                    })
+                    .take(2)
+                    .count()
+                    == 2
+            })
+        && table
+            .cells
+            .iter()
+            .filter(|c| c.row == 2 && !c.words.is_empty() && !c.words.iter().any(bold))
+            .take(2)
+            .count()
+            == 2;
     for cell in &mut table.cells {
-        cell.header = cell.row == 0 || (units && cell.row == 1);
+        cell.header = cell.row == 0 || ((units || grouped_labels) && cell.row == 1);
     }
 }
 

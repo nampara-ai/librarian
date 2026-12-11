@@ -378,9 +378,12 @@ fn persist_layout(
         "json",
     )?;
     let mut spans = Vec::new();
-    let text = layout::markdown_with_sources(parsed, Default::default(), |range, e| {
-        spans.push((range, e.order))
-    });
+    let options = layout::RenderOptions {
+        reading_edition: input.format == "pdf",
+        ..Default::default()
+    };
+    let text =
+        layout::markdown_with_sources(parsed, options, |range, e| spans.push((range, e.order)));
     let mut blocks = markdown_blocks(&text, "parser", 0);
     let mut cursor = 0;
     for block in &mut blocks {
@@ -412,7 +415,26 @@ fn persist_layout(
             evidence.role = Some(e.role);
             evidence.origin = Some(e.origin);
             evidence.confidence = Some(e.confidence);
-            evidence.asset = region.and_then(|r| r.asset.clone());
+            evidence.asset = e
+                .image_asset
+                .clone()
+                .or_else(|| region.and_then(|r| r.asset.clone()));
+            // Images belong to the retained source. Keep the actual picture
+            // outside the copyeditor's mutable prose, even with OCR labels nearby.
+            if let Some(asset) = &e.image_asset
+                && range.start as usize == span.start
+            {
+                let alt = format!("Illustration on page {}", e.page);
+                if matches!(&block.content, Content::MarkdownProse { text } if text.trim() == format!("![{alt}](assets/{asset})"))
+                {
+                    block.content = Content::Figure {
+                        asset: format!("assets/{asset}"),
+                        alt,
+                        caption: String::new(),
+                        description: String::new(),
+                    };
+                }
+            }
             evidence.layout_asset = Some(map.clone());
             block.evidence.push(evidence);
             let finding = if let Some(r) =

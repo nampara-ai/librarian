@@ -1,6 +1,6 @@
 //! Lines, document statistics and text composition.
 use super::geom::{median, quantile, union_all};
-use super::{DocumentInput, Font, PageInput, Rect, Span, Word};
+use super::{DocumentInput, Font, Origin, PageInput, Rect, Span, Word};
 use std::collections::{HashMap, HashSet};
 
 /// Statistics measured on the document itself. Most thresholds in the layout
@@ -28,7 +28,13 @@ impl Ctx<'_> {
         &self.page.words[id as usize]
     }
     pub fn font(&self, id: u32) -> Option<&Font> {
-        self.fonts.get(self.word(id).font as usize)
+        let word = self.word(id);
+        // OCR overlay fonts position searchable text over a scan. Their style
+        // (commonly Courier) says nothing about the type on the printed page.
+        if word.ocr_typography() {
+            return None;
+        }
+        self.fonts.get(word.font as usize)
     }
 }
 
@@ -74,7 +80,10 @@ impl DocStats {
             let mut previous: Option<(u32, f32, f32, Rect)> = None; // line, baseline, size, bbox
             let mut current: Option<(u32, f32, f32, Rect)> = None;
             let mut last_text: &str = "";
-            for word in page.words.iter().filter(|w| !w.hidden && !w.rotated) {
+            let hidden_layer = page.has_hidden_ocr_layer();
+            for word in page.words.iter().filter(|w| {
+                !w.rotated && (!w.hidden || w.origin == Origin::OcrLayer || hidden_layer)
+            }) {
                 *histogram
                     .entry((word_size(word) * 2.0).round() as i32)
                     .or_default() += word.text.chars().count();
@@ -146,6 +155,7 @@ pub(crate) struct Line {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    pub ocr_typography: bool,
     pub chars: usize,
 }
 
@@ -203,6 +213,7 @@ impl Line {
             median(&mut main)
         };
         let most = |n: usize| n * 10 >= chars.max(1) * 6;
+        let ocr_typography = words.iter().all(|id| ctx.word(*id).ocr_typography());
         Line {
             bbox,
             baseline,
@@ -211,6 +222,7 @@ impl Line {
             bold: bold * 10 >= chars.max(1) * 9,
             italic: italic * 10 >= chars.max(1) * 9,
             mono: most(mono),
+            ocr_typography,
             chars,
             words,
         }

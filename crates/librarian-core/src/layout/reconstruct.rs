@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
+        image_asset: None,
         id: String::new(),
         page,
         role,
@@ -137,22 +138,115 @@ struct PageResult {
     route: Route,
 }
 
+/// A numbered illustration interrupts the surrounding columns. Keep its
+/// panel rows and attached labels at the caption, retaining each source box.
+fn order_captioned_panels(
+    elements: &mut Vec<Element>,
+    flows: &mut Vec<u32>,
+    groups: &[(Rect, Rect)],
+    ctx: &Ctx,
+) {
+    if groups.is_empty() {
+        return;
+    }
+    let mut order: Vec<_> = (0..elements.len()).map(|i| (i, 0i8, 0usize)).collect();
+    for &(group, label) in groups {
+        let Some(caption) = elements
+            .iter()
+            .position(|e| e.role == Role::Caption && e.bbox.contains_center(&label))
+        else {
+            continue;
+        };
+        let mut panels: Vec<_> = elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                e.role == Role::Picture
+                    && group.contains_center(&e.bbox)
+                    && ctx
+                        .page
+                        .raster_regions
+                        .iter()
+                        .any(|r| r.bbox.intersection_area(&e.bbox) >= 0.9 * e.bbox.area())
+            })
+            .collect();
+        panels.sort_by(|a, b| a.1.bbox.y.total_cmp(&b.1.bbox.y));
+        let mut cursor = 0;
+        while cursor < panels.len() {
+            let bottom = panels[cursor].1.bbox.bottom();
+            let count = panels[cursor..]
+                .iter()
+                .take_while(|(_, p)| p.bbox.y < bottom)
+                .count()
+                .max(1);
+            panels[cursor..cursor + count].sort_by(|a, b| a.1.bbox.x.total_cmp(&b.1.bbox.x));
+            cursor += count;
+        }
+        let side = if group.cy() < label.cy() { -1 } else { 1 };
+        let mut rank = 0;
+        for (index, panel) in panels {
+            order[index] = (caption, side, rank);
+            rank += 1;
+            let rect = panel.bbox;
+            let mut labels: Vec<_> = elements
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    if e.role != Role::Paragraph || e.origin != Origin::Native {
+                        return false;
+                    }
+                    let b = e.bbox;
+                    // A panel label printed between rows of screenshots.
+                    let below = b.y - rect.bottom();
+                    if group.contains_center(&b)
+                        && (0.0..=2.0 * ctx.stats.body).contains(&below)
+                        && rect.overlap_x(&b) >= 0.9 * b.w
+                    {
+                        return true;
+                    }
+                    // A printed leader joins an outside callout to its image.
+                    ctx.page.rules.iter().any(|r| {
+                        let y = r.cy();
+                        r.h <= 1.5
+                            && (rect.y..=rect.bottom()).contains(&y)
+                            && (b.y..=b.bottom()).contains(&y)
+                            && ((r.x < rect.x
+                                && r.right() >= rect.x
+                                && (b.right() - r.x).abs() <= ctx.stats.body)
+                                || (r.right() > rect.right()
+                                    && r.x <= rect.right()
+                                    && (b.x - r.right()).abs() <= ctx.stats.body))
+                    })
+                })
+                .collect();
+            labels.sort_by(|a, b| a.1.bbox.y.total_cmp(&b.1.bbox.y));
+            for (index, _) in labels {
+                order[index] = (caption, side, rank);
+                rank += 1;
+            }
+        }
+    }
+    let mut ordered: Vec<_> = order
+        .into_iter()
+        .zip(elements.drain(..).zip(flows.drain(..)))
+        .collect();
+    ordered.sort_by_key(|(key, _)| *key);
+    for (_, (element, flow)) in ordered {
+        elements.push(element);
+        flows.push(flow);
+    }
+}
+
 fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let page = ctx.page;
     let number = page.number;
     let page_area = (page.width * page.height).max(1.0);
     let total = page.words.len();
-    let hidden_count = page.words.iter().filter(|w| w.hidden).count();
     // A page whose text is almost all invisible carries an OCR layer: that
     // text is the only reading there is, but it is not the author's.
     // Words read from the page image by local OCR are likewise not the author's.
     let ocr_read = page.words.iter().any(|w| w.origin == Origin::Ocr);
-    let native_count = page
-        .words
-        .iter()
-        .filter(|w| w.origin != Origin::Ocr)
-        .count();
-    let ocr_layer = native_count >= 8 && hidden_count * 5 >= native_count * 4;
+    let ocr_layer = page.has_hidden_ocr_layer();
     // Text placed outside the page box is in the file but not on the page.
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     let in_flow = |w: &Word| {
@@ -175,15 +269,77 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         .filter(|r| r.finite() && r.w >= 14.0 && r.h >= 14.0)
         .copied()
         .collect();
+    // Numbered native captions identify authored illustrations even when OCR
+    // has read the pixels as text. Several panels may share one caption.
+    let recognized: Vec<_> = page
+        .raster_regions
+        .iter()
+        .filter(|r| r.status == RasterStatus::Recognized && r.bbox.area() < 0.6 * page_area)
+        .map(|r| r.bbox)
+        .collect();
+    let mut captioned_images = Vec::new();
+    let mut captioned_groups = Vec::new();
+    if !recognized.is_empty() {
+        let native: Vec<_> = (0..total as u32)
+            .filter(|&i| {
+                let w = ctx.word(i);
+                available[i as usize] && w.origin == Origin::Native && !w.hidden
+            })
+            .collect();
+        let native_lines = super::text::lines_from(ctx, &native);
+        let captions: Vec<_> = native_lines
+            .iter()
+            .filter(|line| {
+                let text = line.text(ctx);
+                let label = text
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches('.')
+                    .to_ascii_lowercase();
+                matches!(label.as_str(), "figure" | "fig") && super::text::caption_like(&text)
+            })
+            .collect();
+        for group in merge_rects(&recognized, 4.0 * ctx.stats.body) {
+            if let Some(caption) = captions
+                .iter()
+                .filter_map(|line| {
+                    let gap = (group.y - line.bbox.bottom()).max(line.bbox.y - group.bottom());
+                    let (top, bottom) = if line.bbox.cy() < group.cy() {
+                        (line.bbox.bottom(), group.y)
+                    } else {
+                        (group.bottom(), line.bbox.y)
+                    };
+                    (line.bbox.overlap_x(&group) > 0.0
+                        && (-2.0..=6.0 * ctx.stats.body).contains(&gap)
+                        && !native_lines.iter().any(|other| {
+                            other.bbox.cy() > top
+                                && other.bbox.cy() < bottom
+                                && other.bbox.overlap_x(&group) > 0.0
+                        }))
+                    .then_some((gap, line.bbox))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+            {
+                captioned_groups.push((group, caption.1));
+                captioned_images.extend(
+                    recognized
+                        .iter()
+                        .copied()
+                        .filter(|r| group.contains_center(r)),
+                );
+            }
+        }
+    }
     for region in merge_rects(&images, 1.0) {
         if region.area() < 0.0015 * page_area {
             continue;
         }
         if region.area() >= 0.6 * page_area
-            || page
-                .raster_regions
-                .iter()
-                .any(|r| r.status == RasterStatus::Recognized && region.contains_center(&r.bbox))
+            || (!captioned_images.iter().any(|r| region.contains_center(r))
+                && page.raster_regions.iter().any(|r| {
+                    r.status == RasterStatus::Recognized && region.contains_center(&r.bbox)
+                }))
         {
             backgrounds.push(region);
         } else {
@@ -385,13 +541,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         let illustration = micro_regions
             .iter()
             .any(|m| m.intersection_area(&region) > 0.5 * m.area());
+        let authored = captioned_images.iter().any(|r| region.contains_center(r));
         // Dense text over a shape is a framed or tinted text box, not a figure.
-        if inside.len() > 25 && ink > 0.12 * region.area() && !illustration {
+        if inside.len() > 25 && ink > 0.12 * region.area() && !illustration && !authored {
             continue;
         }
         // A line or two of ordinary text on a low band is a heading or label
         // printed over decoration; the text belongs to the reading flow.
-        if !inside.is_empty() {
+        if !inside.is_empty() && !authored {
             let mut sizes: Vec<f32> = inside.iter().map(|id| ctx.word(*id).size).collect();
             let size = super::geom::median(&mut sizes).max(1.0);
             let lines = super::text::lines_from(ctx, &inside).len();
@@ -494,6 +651,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
 
+    order_captioned_panels(&mut elements, &mut flows, &captioned_groups, ctx);
     // 5. Routing: where would intelligence earn its cost on this page?
     let alnum: usize = page
         .words

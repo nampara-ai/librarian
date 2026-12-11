@@ -72,6 +72,12 @@ pub struct Word {
     pub confidence: f32,
 }
 
+impl Word {
+    fn ocr_typography(&self) -> bool {
+        self.hidden || matches!(self.origin, Origin::OcrLayer | Origin::Ocr)
+    }
+}
+
 fn full_confidence() -> f32 {
     1.0
 }
@@ -129,6 +135,15 @@ pub struct PageInput {
     /// Characters in the native text layer, and how many were undecodable.
     pub text_chars: u32,
     pub bad_chars: u32,
+}
+
+impl PageInput {
+    /// Older miners marked an embedded OCR layer only as invisible text.
+    fn has_hidden_ocr_layer(&self) -> bool {
+        let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
+        let total = embedded.clone().count();
+        total >= 8 && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -253,6 +268,9 @@ pub enum Evidence {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Element {
+    /// Retained crop of this picture when the library publishes a reading edition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_asset: Option<String>,
     pub id: String,
     pub page: u32,
     pub role: Role,
