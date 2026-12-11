@@ -114,7 +114,7 @@ The provider part runs on the quick path when work that calls a model finds the 
 | Entry | Effect |
 | --- | --- |
 | Keep PROVIDER · MODEL | Shown when another provider with a model is configured. The provider in force is kept |
-| Use Cerebras (recommended) · fast; the model qwen-3.8-27b is chosen for you | The Cerebras preset is applied (section 4.6) |
+| Use Cerebras (recommended) · fast; model qwen-3.8-27b | The Cerebras preset is applied (section 4.6), and the model is chosen as stated below |
 | Choose another provider… | The full list of providers. The rest of the part then asks every question, as from the Setup menu |
 
 The key step follows as described in section 4.4. The other questions are not asked.
@@ -326,7 +326,7 @@ Each document takes two lines. The first shows a mark of its state, the job numb
 | ✗ | failed |
 | × | cancelled |
 
-The detail panel of a document shows any error, the status, the source, the destination or the published file, and the requests, requests answered from the cache, tokens in and out, and the cost where prices are known. The detail panel of a document stopped at a limit begins "Stopped at a limit; r raises it and resumes." With no document selected, the detail panel shows the workspace folder, the state of the AI provider, the state of the local engines and the last parse. While the provider is not ready, the description of **n** reads "Asks for an API key the first time." The descriptions of the actions are shown only when the terminal is tall enough. When the terminal interface opens, the message line shows the last parse.
+The detail panel of a document shows any error, the status, the source, the destination or the published file, and the requests, requests answered from the cache, tokens in and out, and the cost where prices are known. The detail panel of a document stopped at a limit begins "Stopped at a limit; r raises it and resumes." With no document selected, the detail panel shows the workspace folder, the state of the AI provider, the state of the local engines and the last parse. While the provider is not ready, the description of **n** reads "Asks for the API key when you queue." The descriptions of the actions are shown only when the terminal is tall enough. When the terminal interface opens, the message line shows the last parse.
 
 | Key | Action |
 | --- | --- |
@@ -523,7 +523,7 @@ The tour changes nothing that the screens it runs would not change: Setup saves 
 
 The live view follows one document while it is processed. It is opened by **w** on Home, by "Watch live progress" in the document menu, and by the guided tour. It reads the job's record and its events in the workspace database, so it shows the work of a worker started from the terminal interface or from the command line.
 
-The view shows the status and the file name; the stages of a run, with completed stages marked "✓" and the present one "▶"; the name of the present stage with a bar and, where the stage counts its work, the count done and in all; a sentence on what the stage does; the time since the run began; the requests, requests answered from the cache, tokens in and out, and the cost where prices are known; and the twelve most recent events, newest first, with their time in UTC. Records of page geometry are left out.
+The view shows the status and the file name; the stages of a run, with completed stages marked "✓", the present one "▶", and the present one of a paused document "‖"; the name of the present stage with a bar and, where the stage counts its work, the count done and in all; a sentence on what the stage does; the time since the run began; the requests, requests answered from the cache, tokens in and out, and the cost where prices are known; and the twelve most recent events, newest first, with their time in UTC. Records of page geometry are left out.
 
 | Stage recorded | Shown as | Counted |
 | --- | --- | --- |
@@ -538,7 +538,7 @@ The view shows the status and the file name; the stages of a run, with completed
 | `cleaning` | edit, named "Cleaning" | passages |
 | `recovering` | named "Resuming" | |
 
-A stage the view does not know is shown by its recorded name. When the document has finished, every stage of a complete document is marked done, and a sentence states the outcome.
+While the stage is `cleaning`, the stages survey and check are not listed. A stage the view does not know is shown by its recorded name. When a document is complete, the stages are replaced by "✓ all done", because the record of a finished job does not say which stages ran. A sentence states the outcome of a finished document.
 
 | Key | Action |
 | --- | --- |

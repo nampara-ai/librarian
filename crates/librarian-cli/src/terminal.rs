@@ -107,7 +107,7 @@ const ACTIONS: [(char, &str, &str); 7] = [
     (
         'n',
         "Clean documents with AI",
-        "Pick files and a folder; get clean Markdown.",
+        "Pick files and a folder for clean Markdown.",
     ),
     (
         'a',
@@ -1494,7 +1494,7 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
                     (_, n) => format!("Running now; {n} more waiting."),
                 }
             } else if *key == 'n' && !app.ai_ready {
-                "Asks for an API key the first time.".to_owned()
+                "Asks for the API key when you queue.".to_owned()
             } else {
                 (*about).to_owned()
             };
@@ -1545,19 +1545,20 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
             Line::from(Span::styled("Nothing here yet.", theme::strong())),
             Line::default(),
             Line::from(vec![
-                Span::styled(" n ", theme::accent()),
-                Span::raw(" Clean documents with AI: pick files and a folder;"),
-            ]),
-            Line::from("     each file appears here with live progress."),
-            Line::default(),
-            Line::from(vec![
-                Span::styled(" a ", theme::accent()),
-                Span::raw(" Parse PDFs: local, instant, no AI and no charge."),
+                Span::styled("n", theme::accent()),
+                Span::raw(
+                    "  Clean documents with AI. Pick files and a folder; each file appears here with its progress.",
+                ),
             ]),
             Line::default(),
             Line::from(vec![
-                Span::styled(" g ", theme::accent()),
-                Span::raw(" The guided tour explains every screen as you go."),
+                Span::styled("a", theme::accent()),
+                Span::raw("  Parse PDFs: local, instant, no AI and no charge."),
+            ]),
+            Line::default(),
+            Line::from(vec![
+                Span::styled("g", theme::accent()),
+                Span::raw("  The guided tour explains every screen as you go."),
             ]),
         ];
         frame.render_widget(

@@ -480,6 +480,7 @@ pub fn notice_keys(
         let mut total = 0u16;
         terminal.draw(|f| {
             let area = theme::frame(f, title, &keys);
+            // The pane's border takes two columns and two rows.
             total = theme::rows(body, area.width.saturating_sub(2));
             let visible = area.height.saturating_sub(2);
             scroll = scroll.min(total.saturating_sub(visible));

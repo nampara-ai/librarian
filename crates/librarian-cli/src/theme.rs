@@ -173,13 +173,34 @@ fn hint_lines(keys: &[(&str, &str)], width: u16) -> Vec<Line<'static>> {
     lines
 }
 
-/// Rows of text that `text` needs at `width`, counting wrapped lines.
+/// Rows that `text` needs at `width` when wrapped at word boundaries, as a
+/// paragraph with word wrapping draws it.
 pub fn rows(text: &str, width: u16) -> u16 {
     let width = width.max(1) as usize;
-    text.lines()
-        .map(|line| line.chars().count().max(1).div_ceil(width) as u16)
-        .sum::<u16>()
-        .max(1)
+    let mut total = 0usize;
+    for line in text.lines() {
+        let mut rows = 1;
+        let mut used = 0usize;
+        for word in line.split(' ') {
+            let mut cells = Span::raw(word).width();
+            let gap = usize::from(used > 0);
+            if used + gap + cells <= width {
+                used += gap + cells;
+                continue;
+            }
+            // The word starts a new row; a word longer than a row is broken.
+            if used > 0 {
+                rows += 1;
+            }
+            while cells > width {
+                rows += 1;
+                cells -= width;
+            }
+            used = cells;
+        }
+        total += rows;
+    }
+    total.clamp(1, u16::MAX as usize) as u16
 }
 
 /// Draw the frame of a screen and return the area for its content.

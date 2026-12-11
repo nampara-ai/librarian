@@ -859,7 +859,7 @@ impl Wizard {
             options.push((
                 "recommended",
                 format!(
-                    "Use {} (recommended)  · fast; the model {} is chosen for you",
+                    "Use {} (recommended)  · fast; model {}",
                     recommended.name,
                     catalog::recommended_model(&recommended.id).unwrap_or("listed by the provider")
                 ),

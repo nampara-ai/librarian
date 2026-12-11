@@ -242,10 +242,10 @@ pub fn watch(
             let areas = Layout::vertical([
                 Constraint::Length(1),
                 Constraint::Length(1),
+                Constraint::Length(if body.width < 96 { 2 } else { 1 }),
                 Constraint::Length(1),
-                Constraint::Length(1),
-                Constraint::Length(3),
-                Constraint::Length(2),
+                Constraint::Length(4),
+                Constraint::Length(if body.width < 96 { 3 } else { 2 }),
                 Constraint::Length(1),
                 Constraint::Min(3),
             ])
@@ -267,16 +267,26 @@ pub fn watch(
 
             // The path a run takes, with the present stage marked.
             let current = find(&job.stage);
+            // The fast pipeline's single cleaning stage has no survey or check.
+            let single = job.stage == "cleaning";
             let mut timeline = vec![Span::styled("Stages  ", theme::muted())];
+            let mut first = true;
             for (i, stage) in STAGES.iter().enumerate() {
-                if i > 0 {
+                if single && matches!(stage.key, "surveying" | "checking") {
+                    continue;
+                }
+                if !first {
                     timeline.push(Span::styled(" › ", theme::border()));
                 }
+                first = false;
                 let (style, text) = match current {
                     _ if finished && job.status == "complete" => {
                         (theme::success(), format!("✓ {}", stage.short))
                     }
                     Some(c) if i < c => (theme::success(), format!("✓ {}", stage.short)),
+                    Some(c) if i == c && job.status == "paused" => {
+                        (theme::warning(), format!("‖ {}", stage.short))
+                    }
                     Some(c) if i == c && !finished => {
                         (theme::accent(), format!("▶ {}", stage.short))
                     }
@@ -284,7 +294,17 @@ pub fn watch(
                 };
                 timeline.push(Span::styled(text, style));
             }
-            f.render_widget(Paragraph::new(Line::from(timeline)), areas[2]);
+            // A finished document's record no longer says which stages ran.
+            if finished && job.status == "complete" {
+                timeline = vec![
+                    Span::styled("Stages  ", theme::muted()),
+                    Span::styled("✓ all done", theme::success()),
+                ];
+            }
+            f.render_widget(
+                Paragraph::new(Line::from(timeline)).wrap(Wrap { trim: false }),
+                areas[2],
+            );
 
             // The present stage, with a bar where it counts something.
             let ratio = if job.total > 0 {
@@ -355,7 +375,8 @@ pub fn watch(
                         Span::styled("Usage   ", theme::muted()),
                         Span::raw(usage(&job)),
                     ]),
-                ]),
+                ])
+                .wrap(Wrap { trim: false }),
                 areas[5],
             );
             f.render_widget(
