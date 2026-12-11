@@ -54,6 +54,57 @@ fn body_text(document: &Document, page: u32) -> String {
         .join(" ")
 }
 
+#[test]
+fn a_searchable_scan_uses_its_words_but_not_its_invisible_typeface() {
+    let mut scan = Vec::new();
+    line(
+        &mut scan,
+        &["This", "is", "a", "scanned", "paragraph"],
+        72.0,
+        128.0,
+        8.0,
+    );
+    line(
+        &mut scan,
+        &["continued", "on", "another", "line."],
+        72.0,
+        138.0,
+        8.0,
+    );
+    for word in &mut scan {
+        word.hidden = true;
+        word.origin = Origin::OcrLayer;
+    }
+    let doc = reconstruct(&DocumentInput {
+        fonts: vec![Font {
+            name: "Courier".into(),
+            mono: true,
+            ..Default::default()
+        }],
+        pages: vec![
+            page(1, scan),
+            page(2, vec![word("print(42)", 72.0, 128.0, 10.0)]),
+        ],
+        ..Default::default()
+    });
+    assert_eq!(doc.stats.body_font_size, 8.0);
+    let paragraph = doc
+        .elements
+        .iter()
+        .find(|e| e.role == Role::Paragraph)
+        .unwrap();
+    assert_eq!(
+        paragraph.text,
+        "This is a scanned paragraph continued on another line."
+    );
+    assert!(paragraph.spans.iter().all(|span| !span.code));
+    assert!(
+        doc.elements
+            .iter()
+            .any(|e| e.role == Role::Code && e.text == "print(42)")
+    );
+}
+
 /// Two columns whose baselines do not line up, with one line long enough to
 /// poke into the gutter's neighbourhood: each column reads top to bottom, left
 /// before right, and nothing is lost or duplicated.

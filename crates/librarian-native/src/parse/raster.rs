@@ -1,5 +1,6 @@
 //! Read displayed raster placements, retaining the source crop before OCR preprocessing.
 use super::*;
+use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
 
@@ -73,9 +74,16 @@ pub(super) fn read_region(
             let mut seen = false;
             let native = page.words.len();
             let base = page.words.iter().map(|w| w.line).max().map_or(0, |v| v + 1);
-            for (index, word) in words.iter().enumerate() {
+            let word_box = |word: &OcrWord| {
                 let [wx, wy, w, h] = word.rect;
-                let bbox = to_page(Rect::new(wx, wy, w, h));
+                to_page(Rect::new(wx, wy, w, h))
+            };
+            let phrase_matches: Vec<_> = words
+                .chunk_by(|a, b| a.line == b.line)
+                .flat_map(|line| native_phrase_matches(line, &page.words, word_box))
+                .collect();
+            for (index, word) in words.iter().enumerate() {
+                let bbox = word_box(word);
                 let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
                 if !bbox.finite() || bbox.area() <= 0. || text.trim().is_empty() {
                     continue;
@@ -83,10 +91,15 @@ pub(super) fn read_region(
                 seen = true;
                 // The native layer wins even when OCR spells its word differently.
                 // Multiple OCR boxes can occupy a single native ligature or vice versa.
-                if let Some(existing) = page.words[..native].iter_mut().find(|w| {
-                    (w.bbox.contains_center(&bbox) || bbox.contains_center(&w.bbox))
-                        && w.bbox.intersection_area(&bbox) >= 0.5 * w.bbox.area().min(bbox.area())
-                }) {
+                let source = phrase_matches[index].or_else(|| {
+                    page.words[..native].iter().position(|w| {
+                        (w.bbox.contains_center(&bbox) || bbox.contains_center(&w.bbox))
+                            && w.bbox.intersection_area(&bbox)
+                                >= 0.5 * w.bbox.area().min(bbox.area())
+                    })
+                });
+                if let Some(source) = source {
+                    let existing = &mut page.words[source];
                     // A partial invisible text overlay is a source OCR layer.
                     // Keep its exact word in reading order when the image
                     // confirms that there is ink at the same position.
@@ -123,6 +136,81 @@ pub(super) fn read_region(
     }
     page.raster_regions.push(region);
     Ok(())
+}
+
+/// Paddle divides a detected line into word boxes by character count. Two
+/// adjacent words on the same native line can identify the text even when a
+/// narrow word falls in the gap beside its true glyphs.
+fn native_phrase_matches(
+    line: &[OcrWord],
+    native: &[Word],
+    word_box: impl Fn(&OcrWord) -> Rect,
+) -> Vec<Option<usize>> {
+    let mut matches = vec![None; line.len()];
+    if line.len() < 2 || native.is_empty() {
+        return matches;
+    }
+    let boxes: Vec<_> = line.iter().map(word_box).collect();
+    let bounds = boxes.iter().copied().reduce(|a, b| a.union(&b)).unwrap();
+    let mut candidates: Vec<_> = native
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| {
+            matches!(w.origin, Origin::Native | Origin::OcrLayer) && bounds.contains_center(&w.bbox)
+        })
+        .collect();
+    candidates.sort_by(|(_, a), (_, b)| {
+        a.line
+            .cmp(&b.line)
+            .then_with(|| a.bbox.x.total_cmp(&b.bbox.x))
+    });
+    let mut consumed = 0;
+    for i in 0..line.len() - 1 {
+        // Consecutive pairs may share their middle word. Each native token
+        // otherwise confirms at most one OCR token, including repeated labels.
+        let start = consumed - usize::from(matches[i].is_some());
+        let phrase_box = boxes[i].union(&boxes[i + 1]);
+        let mut pairs = candidates[start..]
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| {
+                let source_box = pair[0].1.bbox.union(&pair[1].1.bbox);
+                pair[0].1.line == pair[1].1.line
+                    && pair[0].1.text == line[i].text
+                    && pair[1].1.text == line[i + 1].text
+                    && source_box.overlap_x(&phrase_box) >= 0.5 * source_box.w.min(phrase_box.w)
+            });
+        if let Some((offset, _)) = pairs.next()
+            && pairs.next().is_none()
+            && matches[i].is_none_or(|index| index == start + offset)
+        {
+            matches[i] = Some(start + offset);
+            matches[i + 1] = Some(start + offset + 1);
+            consumed = start + offset + 2;
+        }
+    }
+    // A clipped word between two confirmed phrases can lose a leading or
+    // trailing glyph. Only reconcile it with the single intervening native
+    // word when the boxes also overlap or the text is identical.
+    for i in 1..line.len() - 1 {
+        let (Some(left), None, Some(right)) = (matches[i - 1], matches[i], matches[i + 1]) else {
+            continue;
+        };
+        if right == left + 2 && candidates[left].1.line == candidates[right].1.line {
+            let source = candidates[left + 1].1;
+            let text = line[i].text.as_str();
+            if source.text == text
+                || (source.bbox.overlap_x(&boxes[i]) > 0.
+                    && (source.text.starts_with(text) || source.text.ends_with(text)))
+            {
+                matches[i] = Some(left + 1);
+            }
+        }
+    }
+    matches
+        .into_iter()
+        .map(|slot| slot.map(|s| candidates[s].0))
+        .collect()
 }
 
 /// Find thin horizontal and vertical ink runs with at least two crossings

@@ -89,6 +89,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         .filter(|l| l.bbox.right() >= right - 1.5)
         .count();
     let justified = lines.len() >= 4 && flush * 5 >= lines.len() * 3;
+    let index = super::regions::index_entries(ctx, &lines);
 
     let mut blocks: Vec<Block> = Vec::new();
     for line in lines {
@@ -101,6 +102,16 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 let step = line.baseline - previous.baseline;
                 let text = line.text(ctx);
                 let before = previous.text(ctx);
+                // A searchable scan scales the invisible font to each word
+                // box. Even lines of the same printed sentence vary in size.
+                let scan_wrap = previous.ocr_typography
+                    && line.ocr_typography
+                    && previous.bbox.right() >= right - 3.0 * size
+                    && !sentence_end(&before);
+                let caption_title = caption_like(&before)
+                    && before.split_whitespace().count() == 2
+                    && caption_like(&format!("{before} {text}"))
+                    && (line.bbox.x - previous.bbox.x).abs() <= size;
                 let hanging = block.lines.len() >= 2
                     && previous.bbox.x >= first.bbox.x + 0.8 * size
                     && line.bbox.x <= first.bbox.x + 0.3 * size;
@@ -118,8 +129,12 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     && sentence_end(&before)
                     && text.chars().next().is_some_and(|c| !c.is_lowercase());
                 step > 1.2 * pitch * size
+                    || (index && previous.words.last().is_some_and(|id| {
+                        super::regions::page_reference(&ctx.word(*id).text)
+                    }))
                     || step < 0.4 * size
-                    || (previous.size - line.size).abs() > 0.12 * size
+                    || (!scan_wrap && !caption_title
+                        && (previous.size - line.size).abs() > 0.12 * size)
                     || previous.bold != line.bold
                     // An italic lead that runs on into the sentence is emphasis,
                     // not a separate block.
@@ -180,6 +195,10 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let upper = all_caps(&text);
         let in_margin = bbox.cy() < 0.07 * page_height || bbox.cy() > 0.93 * page_height;
         let ends_like_sentence = text.trim_end().ends_with(['.', ',', ';']);
+        // Estimated OCR size alone cannot turn a complete sentence or the
+        // lower-case continuation of a paragraph into a heading.
+        let scan_heading = !refs.iter().all(|l| l.ocr_typography)
+            || (!ends_like_sentence && !text.starts_with(char::is_lowercase));
         let entry = contents && (ratio < 1.5 || folio_line(ctx, block.last()));
         let compact =
             refs.len() <= 3 && chars <= 200 && !leader(&text) && !caption_like(&text) && !entry;
@@ -213,6 +232,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let role = if mono && chars >= 2 {
             Role::Code
         } else if compact
+            && scan_heading
             && text.chars().any(char::is_alphanumeric)
             && ((!in_margin && (larger || bold_title || numbered_title))
                 || (in_margin && ratio >= 1.3))

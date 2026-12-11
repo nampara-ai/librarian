@@ -72,6 +72,12 @@ pub struct Word {
     pub confidence: f32,
 }
 
+impl Word {
+    fn ocr_typography(&self) -> bool {
+        self.hidden || matches!(self.origin, Origin::OcrLayer | Origin::Ocr)
+    }
+}
+
 fn full_confidence() -> f32 {
     1.0
 }
@@ -129,6 +135,15 @@ pub struct PageInput {
     /// Characters in the native text layer, and how many were undecodable.
     pub text_chars: u32,
     pub bad_chars: u32,
+}
+
+impl PageInput {
+    /// Older miners marked an embedded OCR layer only as invisible text.
+    fn has_hidden_ocr_layer(&self) -> bool {
+        let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
+        let total = embedded.clone().count();
+        total >= 8 && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -253,6 +268,9 @@ pub enum Evidence {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Element {
+    /// Retained crop of this picture when the library publishes a reading edition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_asset: Option<String>,
     pub id: String,
     pub page: u32,
     pub role: Role,
@@ -368,19 +386,43 @@ impl Stats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadingFigure {
+    pub caption_order: u32,
+    /// Measured source elements represented by the printed illustration.
+    pub source_orders: Vec<u32>,
+    /// Retained composite image followed by its native, selectable callouts.
+    pub parts: Vec<Element>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Document {
     pub schema: String,
     pub format: String,
     pub pages: Vec<PageSummary>,
     pub elements: Vec<Element>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reading_figures: Vec<ReadingFigure>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }
 
 impl Document {
+    pub fn source_element(&self, order: u32) -> Option<&Element> {
+        self.elements.get(order as usize).or_else(|| {
+            self.reading_figures
+                .iter()
+                .flat_map(|figure| &figure.parts)
+                .find(|part| part.order == order)
+        })
+    }
+
     /// Drop word indices for compact serialization.
     pub fn without_word_refs(mut self) -> Self {
-        for element in &mut self.elements {
+        for element in self.elements.iter_mut().chain(
+            self.reading_figures
+                .iter_mut()
+                .flat_map(|figure| &mut figure.parts),
+        ) {
             element.words.clear();
             for cell in &mut element.cells {
                 cell.words.clear();

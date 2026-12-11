@@ -12,6 +12,8 @@ pub struct RenderOptions {
     pub styles: bool,
     /// Mark the position of pictures with an HTML comment.
     pub pictures: bool,
+    /// Project grouped column headings and retained illustrations for portable reading.
+    pub reading_edition: bool,
 }
 
 impl Default for RenderOptions {
@@ -21,6 +23,7 @@ impl Default for RenderOptions {
             page_markers: false,
             styles: true,
             pictures: true,
+            reading_edition: false,
         }
     }
 }
@@ -33,6 +36,7 @@ impl RenderOptions {
             page_markers: false,
             styles: false,
             pictures: false,
+            reading_edition: false,
         }
     }
 }
@@ -103,13 +107,32 @@ fn styled(text: &str, spans: &[Span], from: usize, options: RenderOptions) -> St
     out
 }
 
-fn table(element: &Element) -> String {
+fn table(element: &Element, reading_edition: bool) -> String {
     let (rows, cols) = (element.rows as usize, element.cols as usize);
     if rows == 0 || cols == 0 {
         return element.text.clone();
     }
     let spanning = element.cells.iter().any(|c| c.rowspan > 1 || c.colspan > 1);
-    if spanning || element.cells.iter().any(|c| c.header && c.row > 0) {
+    let header_rows = element
+        .cells
+        .iter()
+        .filter(|c| c.header)
+        .map(|c| c.row + 1)
+        .max()
+        .unwrap_or(0);
+    // A Markdown table can express grouped column headings by naming the whole
+    // path. A body cell spanning rows or columns still needs the original HTML.
+    let project_headers = reading_edition
+        && header_rows > 0
+        && header_rows < element.rows
+        && element.cells.iter().all(|c| {
+            if c.row < header_rows {
+                c.header && c.row + c.rowspan <= header_rows
+            } else {
+                c.rowspan == 1 && c.colspan == 1
+            }
+        });
+    if !project_headers && (spanning || header_rows > 1) {
         // HTML preserves merged cells and multiple semantic header bands.
         let mut out = String::from("<table>\n");
         for row in 0..rows as u32 {
@@ -133,10 +156,36 @@ fn table(element: &Element) -> String {
         out.push_str("</table>");
         return out;
     }
-    let mut grid = vec![vec![String::new(); cols]; rows];
+    let collapsed = if project_headers {
+        header_rows as usize - 1
+    } else {
+        0
+    };
+    let mut grid = vec![vec![String::new(); cols]; rows - collapsed];
     for cell in &element.cells {
+        if project_headers && cell.header {
+            let label = cell
+                .text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace('|', "\\|");
+            if !label.is_empty() {
+                for slot in grid[0]
+                    .iter_mut()
+                    .skip(cell.col as usize)
+                    .take(cell.colspan as usize)
+                {
+                    if !slot.is_empty() {
+                        slot.push_str(" · ");
+                    }
+                    slot.push_str(&label);
+                }
+            }
+            continue;
+        }
         if let Some(slot) = grid
-            .get_mut(cell.row as usize)
+            .get_mut(cell.row as usize - collapsed)
             .and_then(|r| r.get_mut(cell.col as usize))
         {
             if !slot.is_empty() {
@@ -176,7 +225,25 @@ pub fn markdown_with_sources(
     let mut joining = false;
     let mut tight = false;
     let mut skip_until = 0usize;
-    for (index, element) in document.elements.iter().enumerate() {
+    let mut sequence = Vec::with_capacity(document.elements.len());
+    let figures = if options.reading_edition {
+        &document.reading_figures[..]
+    } else {
+        &[]
+    };
+    let covered: std::collections::HashSet<_> =
+        figures.iter().flat_map(|f| &f.source_orders).collect();
+    let captions: std::collections::HashMap<_, _> =
+        figures.iter().map(|f| (f.caption_order, f)).collect();
+    for element in &document.elements {
+        if !covered.contains(&element.order) {
+            sequence.push(element);
+        }
+        if let Some(figure) = captions.get(&element.order) {
+            sequence.extend(&figure.parts);
+        }
+    }
+    for (index, &element) in sequence.iter().enumerate() {
         if index < skip_until
             || element.role == Role::Hidden
             || (element.role.furniture() && !options.furniture)
@@ -198,8 +265,8 @@ pub fn markdown_with_sources(
             let header_rows = header.iter().map(|c| c.0 + 1).max().unwrap_or(1);
             let mut last = element;
             let mut cursor = index + 1;
-            while last.continues && cursor < document.elements.len() {
-                let next = &document.elements[cursor];
+            while last.continues && cursor < sequence.len() {
+                let next = sequence[cursor];
                 cursor += 1;
                 if next.role.furniture() {
                     continue;
@@ -259,10 +326,14 @@ pub fn markdown_with_sources(
                 None => format!("- {}", body(0)),
             },
             Role::Code => format!("```\n{text}\n```"),
-            Role::Table => table(element),
+            Role::Table => table(element, options.reading_edition),
             Role::Picture => {
                 let mut piece = String::new();
-                if options.pictures {
+                if options.reading_edition {
+                    if let Some(asset) = &element.image_asset {
+                        piece = format!("![Illustration on page {}](assets/{asset})", element.page);
+                    }
+                } else if options.pictures {
                     piece = format!(
                         "<!-- picture: page {}, x {:.0} y {:.0} w {:.0} h {:.0} -->",
                         element.page,
@@ -299,8 +370,8 @@ pub fn markdown_with_sources(
         }
         let start = out.len();
         out.push_str(&piece);
-        for source in &document.elements[index..skip_until.max(index + 1)] {
-            if source.id == document.elements[index].id || source.role == Role::Table {
+        for &source in &sequence[index..skip_until.max(index + 1)] {
+            if source.id == sequence[index].id || source.role == Role::Table {
                 record(start..out.len(), source);
             }
         }

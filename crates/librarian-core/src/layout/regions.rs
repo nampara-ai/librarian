@@ -54,6 +54,7 @@ struct Segmenter<'a, 'b> {
 
 enum Kind {
     Columns,
+    IndexColumns,
     Table(TableNode),
     Reject,
 }
@@ -389,9 +390,26 @@ impl Segmenter<'_, '_> {
             let narrowest = gutters.iter().map(|g| g.1 - g.0).fold(f32::MAX, f32::min);
             match self.classify(&strips, narrowest, size) {
                 Kind::Reject => continue,
-                Kind::Columns => {
+                kind @ (Kind::Columns | Kind::IndexColumns) => {
                     let (mut before, mut after) =
                         outside(&entries, &rows, candidate.first, candidate.last);
+                    if matches!(kind, Kind::IndexColumns) {
+                        // A title centered over the columns can geometrically
+                        // belong to the middle strip while preceding every entry.
+                        let common_top = strips
+                            .iter()
+                            .map(|strip| strip.iter().map(|e| e.bbox.y).fold(f32::MAX, f32::min))
+                            .fold(f32::MIN, f32::max);
+                        for strip in &mut strips {
+                            strip.retain(|e| {
+                                if e.bbox.bottom() + 2.0 * size < common_top {
+                                    before.push(*e);
+                                    return false;
+                                }
+                                true
+                            });
+                        }
+                    }
                     for stray in strays {
                         if stray.bbox.cy() < run_middle {
                             before.push(stray);
@@ -547,6 +565,11 @@ impl Segmenter<'_, '_> {
             .count();
         let bbox = union_all(lines.iter().flatten().map(|l| l.bbox));
         let ruled = self.framed(&bbox, size);
+        // In a multi-column index, each column has its own labels and folios.
+        // Matching baselines across the gutter do not make those entries rows.
+        if wide && !ruled && fewest >= 4 && lines.iter().all(|strip| index_entries(ctx, strip)) {
+            return Kind::IndexColumns;
+        }
         let cell_strips_aligned = (0..strips.len()).filter(|k| !prose[*k]).all(|k| {
             let hits = lines[k].iter().filter(|l| shared(l.baseline, k)).count();
             hits * 5 >= lines[k].len() * 3
@@ -607,6 +630,43 @@ impl Segmenter<'_, '_> {
         };
         near(bbox.y) && near(bbox.bottom())
     }
+}
+
+pub(super) fn index_entries(ctx: &Ctx, strip: &[Line]) -> bool {
+    if strip.len() < 4 {
+        return false;
+    }
+    let mut entries = 0;
+    let mut multiple = false;
+    for line in strip {
+        let mut words = line
+            .words
+            .iter()
+            .rev()
+            .map(|id| ctx.word(*id).text.as_str());
+        let Some(last) = words.next() else { continue };
+        if !page_reference(last) {
+            continue;
+        }
+        let mut range = last.contains(['-', '–', '—']);
+        for word in words {
+            if page_reference(word) {
+                range |= word.ends_with(',');
+            } else {
+                if word.chars().any(char::is_alphabetic) {
+                    entries += 1;
+                    multiple |= range;
+                }
+                break;
+            }
+        }
+    }
+    multiple && entries * 2 >= strip.len()
+}
+
+pub(super) fn page_reference(s: &str) -> bool {
+    s.chars().any(|c| c.is_ascii_digit())
+        && s.chars().all(|c| c.is_ascii_digit() || ",-–—".contains(c))
 }
 
 fn valid(width: f32, support: usize, size: f32) -> bool {

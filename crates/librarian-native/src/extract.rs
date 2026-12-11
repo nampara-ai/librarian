@@ -330,11 +330,23 @@ fn parsed_pdf(
     mut reader: Option<&mut crate::parse::Reader>,
 ) -> Result<()> {
     let engine = crate::parse::pdfium(&library.root, None)?;
+    let mut last_report = None;
     let parsed = crate::parse::parse_retaining(
         &engine,
         path,
         reader.as_deref_mut(),
         Some(&mut |crop| save_image(library, crop)),
+        |done, total| {
+            crate::editorial::pages::checkpoint(library, job)?;
+            // Keep the watch screen current without a disk write per page on text PDFs.
+            if last_report.is_none_or(|at: std::time::Instant| at.elapsed().as_secs() >= 1)
+                || done + 1 == total
+            {
+                library.progress(job, "extracting", done as u64, total as u64)?;
+                last_report = Some(std::time::Instant::now());
+            }
+            Ok(())
+        },
     )?;
     if !parsed.ocr_pages.is_empty() {
         library.event(
@@ -378,9 +390,12 @@ fn persist_layout(
         "json",
     )?;
     let mut spans = Vec::new();
-    let text = layout::markdown_with_sources(parsed, Default::default(), |range, e| {
-        spans.push((range, e.order))
-    });
+    let options = layout::RenderOptions {
+        reading_edition: input.format == "pdf",
+        ..Default::default()
+    };
+    let text =
+        layout::markdown_with_sources(parsed, options, |range, e| spans.push((range, e.order)));
     let mut blocks = markdown_blocks(&text, "parser", 0);
     let mut cursor = 0;
     for block in &mut blocks {
@@ -392,7 +407,9 @@ fn persist_layout(
             .iter()
             .take_while(|(s, _)| s.start < range.end as usize)
         {
-            let e = &parsed.elements[*order as usize];
+            let e = parsed
+                .source_element(*order)
+                .context("Reading source element is missing")?;
             let page = &input.pages[e.page as usize - 1];
             let region = page
                 .raster_regions
@@ -412,10 +429,33 @@ fn persist_layout(
             evidence.role = Some(e.role);
             evidence.origin = Some(e.origin);
             evidence.confidence = Some(e.confidence);
-            evidence.asset = region.and_then(|r| r.asset.clone());
+            evidence.asset = e
+                .image_asset
+                .clone()
+                .or_else(|| region.and_then(|r| r.asset.clone()));
+            // Images belong to the retained source. Keep the actual picture
+            // outside the copyeditor's mutable prose, even with OCR labels nearby.
+            if let Some(asset) = &e.image_asset
+                && range.start as usize == span.start
+            {
+                let alt = format!("Illustration on page {}", e.page);
+                if matches!(&block.content, Content::MarkdownProse { text } if text.trim() == format!("![{alt}](assets/{asset})"))
+                {
+                    block.content = Content::Figure {
+                        asset: format!("assets/{asset}"),
+                        alt,
+                        caption: String::new(),
+                        description: String::new(),
+                    };
+                }
+            }
             evidence.layout_asset = Some(map.clone());
             block.evidence.push(evidence);
-            let finding = if let Some(r) =
+            let finding = if e.order as usize >= parsed.elements.len() {
+                // The reading figure carries the printed pixels and selectable
+                // native callouts. Its source OCR table is retained separately.
+                None
+            } else if let Some(r) =
                 region.filter(|_| e.role == Role::Picture || e.origin == Origin::Ocr)
             {
                 match (r.status, r.ruled, e.role) {
