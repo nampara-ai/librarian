@@ -4,6 +4,7 @@
 pub mod clean;
 pub mod corpus;
 mod document;
+pub mod editor;
 pub mod editorial;
 pub mod layout;
 mod markdown;

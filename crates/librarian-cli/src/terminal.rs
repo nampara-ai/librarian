@@ -202,7 +202,8 @@ n  Clean documents with AI
    With \"Start processing as soon as it is queued\" set, as it is by
    default, the work starts at once; otherwise q starts the queue. Files
    run one at a time. The fast pipeline, the default, reads a PDF with
-   the parser and sends its text to the model; the editorial pipeline
+   the parser; the model then edits the text section by section and
+   checks each section until it confirms it. The editorial pipeline
    reads every page as an image. Setup selects the pipeline.
 
 a  Parse PDFs now
@@ -262,9 +263,10 @@ Enter on a document lists what applies in its current state: read the
 result, watch live progress, read what the cleaning changed, open the
 result screen, read diagnostics, pause, resume, raise a limit, run again
 with current settings as a new run, or cancel. Originals and earlier
-results are kept. What the cleaning changed is the word account of the
-fast pipeline: words kept, repaired, replaced, removed and added, and the
-passages kept as extracted.
+results are kept. What the cleaning changed is the editing record of the
+fast pipeline: the rounds and commands of each section, the sections a
+check did not confirm, and the words kept, repaired, replaced, removed
+and added.
 
 LIMITS
 
@@ -286,7 +288,9 @@ When work that calls a model finds no ready provider, the quick path
 opens: it proposes Cerebras, asks for the key, takes the recommended
 model, keeps the limits and remembers the key; the Save screen offers to
 keep the key for this session only instead. Choosing another provider
-leaves the quick path and asks every question.
+leaves the quick path and asks every question. A key kept for one
+session is asked for again after a restart, when work that calls a
+model is started; entering it sends no request.
 A connection check is one request billed by the provider. It is not
 repeated while a recorded check still covers the provider, endpoint,
 key and model. With the fast pipeline and image reading off, the check
@@ -1336,25 +1340,63 @@ pub(crate) fn start_worker(
         app.message = "The queue was not started: the AI provider is not connected.".into();
         return Ok(());
     }
-    // The engines the queued jobs use are installed before the first of them
-    // runs, so that no job fails for want of one.
-    let needs_ocr = {
+    // The engines the queued jobs need are installed before the first of them
+    // runs, so that no job fails for want of one; only those they need.
+    let (required, ocr_wanted) = {
         let mut statement = library
             .db
-            .prepare("SELECT DISTINCT config FROM jobs WHERE status IN ('queued','running')")?;
-        statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .filter_map(|json| json.ok())
-            .filter_map(|json| serde_json::from_str::<Config>(&json).ok())
-            .any(|c| c.processing.ocr == "paddle")
+            .prepare("SELECT source,config FROM jobs WHERE status IN ('queued','running')")?;
+        let jobs: Vec<(String, Config)> = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .filter_map(|row| row.ok())
+            .filter_map(|(source, json)| {
+                Some((source, serde_json::from_str::<Config>(&json).ok()?))
+            })
+            .collect();
+        let mut pdf = false;
+        let mut ocr = false;
+        let mut wanted = false;
+        for (source, config) in &jobs {
+            let format = librarian_native::extract::format(Path::new(source));
+            let paddle = config.processing.ocr == "paddle";
+            let pages = config.processing.pipeline == "editorial"
+                && (config.processing.edit
+                    || config.processing.vision
+                    || config.processing.prepare_only);
+            let image = matches!(
+                format.as_str(),
+                "png" | "jpg" | "jpeg" | "bmp" | "webp" | "tif" | "tiff" | "gif"
+            );
+            if pages {
+                // The editorial pipeline renders every page and reads it.
+                pdf = true;
+                ocr |= paddle;
+            } else if format == "pdf" {
+                pdf = true;
+                // Scanned pages are read when OCR is installed, and reported
+                // when it is not: wanted, not required.
+                wanted |= paddle;
+            } else if image {
+                ocr |= paddle;
+            }
+        }
+        let required: &'static [&'static str] = if ocr {
+            assets::ALL
+        } else if pdf {
+            assets::PDF
+        } else {
+            &[]
+        };
+        (required, wanted && !ocr)
     };
-    if !onboarding::ensure_engines(
-        t,
-        &library.root,
-        if needs_ocr { assets::ALL } else { assets::PDF },
-    )? {
+    if !required.is_empty() && !onboarding::ensure_engines(t, &library.root, required)? {
         app.message = "The queue was not started: the local engines are not installed.".into();
         return Ok(());
+    }
+    if ocr_wanted && !assets::missing(&library.root.join("engines"), assets::ALL).is_empty() {
+        onboarding::offer_ocr(t, &library.root)?;
     }
     let log = std::fs::OpenOptions::new()
         .create(true)

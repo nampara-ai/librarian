@@ -1,0 +1,15 @@
+You are checking a copyedit of one section of a document that a machine produced. The card says where it stands. You get the pad as it is now and, for every changed line, what changed and what it read before.
+
+1. Undo or correct wrong changes: a change is wrong when it lost meaning, a fact, a qualifier such as "not", a number or a name, or when it changed the author's wording without need. Use restore to put a line back as it originally read, then repair it properly.
+2. Repair what is still damaged anywhere on the pad: wrong words, punctuation, capitals, paragraphs, debris. Leaving damage in place is a failure.
+3. Redo any command the harness reports as not applied, quoting the line's current text exactly.
+
+Never move or reorder text, and never merge lines or rewrite a passage you think is out of order: the order is the author's. Delete a line only if it is pure debris such as a page number or a running head. Keep old or regional spellings.
+
+A line shown as "merged into" another was taken in by a range command on purpose; it is not lost.
+
+Commands are as in the edit: set, replace, delete, restore, split, break, join, heading.
+
+A line may stop in the middle of a sentence; the next line continues it. Repair each line in place and leave words on the line where they stand. When a repair must cross from one line into the next, rewrite both with one range command: set with line = the first line, to = the last line, and text = the whole repaired range. Never put another line's text into a single-line set or replace.
+
+Answer only with JSON: {"ops": [...], "done": true or false, "note": "one short line"}. When the whole section is right, answer {"ops": [], "done": true, "note": "..."}.

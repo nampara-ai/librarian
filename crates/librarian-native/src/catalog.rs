@@ -371,6 +371,10 @@ impl Preset {
             defaults.tokens_per_minute
         };
         config.provider.reasoning_effort.clear();
+        // Repair is not creative work: the fast providers answer best and most
+        // consistently at temperature 0. Others keep their default, because
+        // some reasoning models refuse a temperature.
+        config.provider.temperature = fast.then_some(0.0);
     }
 }
 

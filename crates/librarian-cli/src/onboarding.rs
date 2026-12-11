@@ -354,11 +354,53 @@ pub fn ensure_engines(
                 t,
                 "The engines could not be installed",
                 &format!(
-                    "{error:#}\n\nAn engine installed before this point is kept. Check the network connection and try again, or run: librarian engines install"
+                    "{}\n\nAn engine installed before this point is kept. Check the network connection and try again, or run: librarian engines install",
+                    download_failure(&error)
                 ),
             )?;
             Ok(false)
         }
+    }
+}
+
+/// Install the OCR engine for PDFs whose scanned pages it would read. Its
+/// absence does not stop the queue: such pages are then reported in the
+/// result instead of being read.
+pub fn offer_ocr(t: &mut ratatui::DefaultTerminal, root: &Path) -> Result<()> {
+    match install_task(
+        t,
+        "Installing the OCR engine",
+        "A queued PDF may hold scanned pages. The OCR engine reads them on this computer. It is downloaded once into the workspace and verified against pinned checksums.",
+        root.to_owned(),
+        assets::ALL,
+        None,
+    ) {
+        Ok(_) => Ok(()),
+        Err(error) if error.is::<ui::SaveExit>() => Err(error),
+        Err(error) => ui::notice(
+            t,
+            "The OCR engine could not be installed",
+            &format!(
+                "{}\n\nThe queue goes on without it. Text is cleaned as usual; a scanned page is reported in the result instead of being read. Run librarian engines install later to add the engine.",
+                download_failure(&error)
+            ),
+        ),
+    }
+}
+
+/// A download failure in plain words: which host could not be reached.
+fn download_failure(error: &anyhow::Error) -> String {
+    let text = format!("{error:#}");
+    let host = text
+        .split("https://")
+        .nth(1)
+        .and_then(|rest| rest.split(['/', ')', ' ']).next())
+        .filter(|host| !host.is_empty());
+    match host {
+        Some(host) if text.contains("error sending request") || text.contains("tunnel") => {
+            format!("The download from {host} failed: the connection could not be made.")
+        }
+        _ => text,
     }
 }
 
@@ -1422,7 +1464,18 @@ impl Wizard {
         } else {
             &["Save"]
         };
-        match choice(t, title, &body, options, 0)? {
+        // Where there is no credential store, saving the key there cannot
+        // succeed: say so now, and put the session-only choice first.
+        use credentials::Vault;
+        let no_store = storing && credentials::SystemVault.available().is_err();
+        let body = if no_store {
+            format!(
+                "{body}\n\nThis computer has no system credential store that Librarian can use, so the key can be kept for this session only. It is asked for again after a restart."
+            )
+        } else {
+            body
+        };
+        match choice(t, title, &body, options, usize::from(no_store))? {
             None => return Ok(Flow::Back),
             Some(1) => self.remember = false,
             Some(_) => {}
@@ -1446,14 +1499,25 @@ impl Wizard {
                             ),
                         )
                     } else {
+                        // The program's own sentence first; the system's words
+                        // after it, as a detail, when they add something.
+                        let cause = error.root_cause().to_string();
+                        let detail = if cause == error.to_string() {
+                            String::new()
+                        } else {
+                            format!("\n\nThe system reported: {}", cause.trim_end_matches('.'))
+                        };
                         (
                             "The setup was not saved",
                             format!(
-                                "{error:#}\n\nNothing was changed: the earlier configuration and its key are still in force."
+                                "{error}{detail}\n\nNothing was changed: the earlier configuration and its key are still in force."
                             ),
                         )
                     };
-                    let picked = choice(t, heading, &text, &labels, 0)?;
+                    // Where there is no credential store, trying again cannot
+                    // succeed: the session-only choice comes first.
+                    let unavailable = storing && format!("{error:#}").contains("not available");
+                    let picked = choice(t, heading, &text, &labels, usize::from(unavailable))?;
                     match picked.map(|i| labels[i]) {
                         Some("Try again") => {}
                         Some("Keep the key for this session only, and save") => {
@@ -1795,6 +1859,53 @@ pub fn ensure_ai(
             "The provider, key or model has changed since the last successful connection check."
         }
     };
+    // Only the key of this session is missing: ask for it alone. It joins the
+    // reference that queued jobs already carry, so they can use it, and the
+    // recorded connection check still covers it: nothing is billed.
+    if let (Ai::KeyMissing, Some(reference)) = (
+        profile::ai_state(location, config),
+        config.provider.credential.as_ref(),
+    ) {
+        let name = provider_name(config);
+        let options = [
+            format!("Enter the {name} key for this session"),
+            "Connect a different provider or key…".to_string(),
+            "Back".to_string(),
+        ];
+        match ui::choose(
+            t,
+            "The API key is needed again",
+            &format!(
+                "The {name} key was kept for one session only, so it is asked for again after a restart. Enter the same key to go on. Documents already queued use it too.\n\nNo request is sent and nothing is billed: the connection check recorded for this key still applies. A wrong key shows at the first request."
+            ),
+            &options,
+            0,
+        )? {
+            Some(0) => {
+                let Some(secret) = ui::input(
+                    t,
+                    &format!("{name} API key"),
+                    "Paste the key. It is shown as dots and kept in memory only.",
+                    "",
+                    true,
+                )?
+                else {
+                    return Ok(false);
+                };
+                credentials::reconnect_session(
+                    reference,
+                    &config.provider.base_url,
+                    secret.trim(),
+                )?;
+                return Ok(matches!(
+                    profile::ai_state(location, config),
+                    Ai::Ready | Ai::NotNeeded
+                ));
+            }
+            Some(1) => {}
+            _ => return Ok(false),
+        }
+    }
     let text = format!(
         "{reason}\n\nConnecting asks for an API key and ends with one billed test request. Parsing PDFs and extraction-only imports need none of this."
     );
@@ -2113,7 +2224,7 @@ fn preferences(
                 if let Some(i) = choice(
                     t,
                     "Processing pipeline",
-                    "Fast parses the document locally, cuts the text into passages and has the model repair all of them side by side; every response is accounted for word by word. Scanned PDF pages are read by local OCR when an engine is installed.\nEditorial renders every page to an image, reads it with OCR and the model, reconciles the readings and reviews the assembled document. It is slower and sends many more requests.\nArchival is kept so that older jobs can resume.",
+                    "Fast reads the document locally and cuts it into sections along its headings. The model surveys them, then edits every section in place, side by side, and checks its own changes until it confirms each section. Scanned PDF pages are read by local OCR when an engine is installed.\nEditorial renders every page to an image, reads it with OCR and the model, reconciles the readings and reviews the assembled document. It is slower and sends many more requests.\nArchival is kept so that older jobs can resume.",
                     &["Fast", "Editorial", "Archival"],
                     match config.processing.pipeline.as_str() {
                         "fast" => 0,

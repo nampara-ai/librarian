@@ -193,6 +193,8 @@ fn choose_impl(
         };
         terminal.draw(|f| {
             let body = theme::frame(f, title, keys);
+            let description = theme::hang(description, body.width);
+            let description = description.as_str();
             let wanted = if description.is_empty() {
                 0
             } else {

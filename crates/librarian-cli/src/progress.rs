@@ -74,7 +74,7 @@ const STAGES: [Stage; 8] = [
         short: "check",
         label: "Checking",
         unit: "sections",
-        about: "Each edited section is compared with its source. Anything lost or wrongly changed goes back to the model to be repaired.",
+        about: "The model is shown every change it made to a section, word by word. It keeps the right ones, undoes wrong ones and repairs what it missed, until it confirms the section.",
     },
     Stage {
         key: "classifying",

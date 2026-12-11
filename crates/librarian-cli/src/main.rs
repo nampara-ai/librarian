@@ -163,7 +163,7 @@ enum Command {
         /// Job number.
         id: i64,
     },
-    /// Show what the fast pipeline's cleaning did to a job, counted in words.
+    /// Show what the fast pipeline's editor did to a job: rounds, commands, words changed.
     Changes {
         /// Job number.
         id: i64,
@@ -183,7 +183,7 @@ enum Command {
     },
     /// Print an immutable role prompt; omit the role to list versions and hashes.
     Prompts {
-        /// copyeditor, reviewer, protocol or fast.
+        /// copyeditor, reviewer, protocol, edit, check, survey or brief.
         role: Option<String>,
     },
     /// Inspect editorial request packets, evidence, interventions and revisions.
@@ -370,17 +370,18 @@ async fn run(cli: Cli) -> Result<u8> {
                     "editorial-protocol-v2",
                     editorial::contract::PROTOCOL,
                 ),
-                (
-                    "fast",
-                    librarian_core::clean::VERSION,
-                    librarian_core::clean::PROMPT,
-                ),
+                ("edit", "editor-edit-v1", librarian_core::editor::EDIT),
+                ("check", "editor-check-v1", librarian_core::editor::CHECK),
+                ("survey", "editor-survey-v1", librarian_core::editor::SURVEY),
+                ("brief", "editor-brief-v1", librarian_core::editor::BRIEF),
             ];
             if let Some(name) = role {
                 let (_, version, text) = roles
                     .iter()
                     .find(|(r, v, _)| r == name || v == name)
-                    .context("Role must be copyeditor, reviewer, protocol or fast")?;
+                    .context(
+                        "Role must be copyeditor, reviewer, protocol, edit, check, survey or brief",
+                    )?;
                 if cli.json {
                     println!(
                         "{}",

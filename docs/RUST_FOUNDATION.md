@@ -61,7 +61,7 @@ Every command except `parse`, `convert`, `inspect`, `prompts`, `config`, `setup`
 | `verification.json` | The last successful connection check for this workspace: the fingerprint of what it covered, the date, the model, the token counts, the estimated cost where prices are known, and whether the check sent an image |
 | `setup-complete.json` | Written by earlier releases. Read while the workspace has no `verification.json`, which the terminal interface and Setup write from it at their next start. No longer written |
 | `pending-credential.json` | Present while a key is being stored, and afterwards only if that was interrupted. Names the key's account and endpoint, never the key. See section 4.4 |
-| `library.sqlite3` | Queue, checkpoints, caches, catalog and search index, and the cleaning accounts of the fast pipeline in the table `clean_ledger`. The files `library.sqlite3-wal` and `library.sqlite3-shm` beside it belong to the database |
+| `library.sqlite3` | Queue, checkpoints, caches, catalog and search index. For the fast pipeline also the pad and its sections (`editor_documents`), the brief (`editor_briefs`), the rounds of every section (`editor_sections`) and the record of every finished section (`clean_ledger`). The files `library.sqlite3-wal` and `library.sqlite3-shm` beside it belong to the database |
 | `worker.lock` | Held by the one worker that may process the queue |
 | `worker.log` | Error output of a worker started from the terminal interface |
 | `originals/` | One unmodified copy of every imported source, named by content hash |
@@ -207,7 +207,7 @@ A pasted key is shown as dots. White space before and after it is removed; white
 | Choice | Effect |
 | --- | --- |
 | Remember it in the system credential store | When the part is saved, the key is written to the store under the service name `ai.nampara.librarian.terminal` and a new account name, and read back to confirm it. The stores are Keychain on macOS, Credential Manager on Windows and Secret Service on Linux |
-| Keep it for this session only | Nothing is stored. The key stays in memory, and a worker started from the terminal interface receives it through an environment variable of the worker process. It is not available after the program exits. It is then entered again in the provider part, which requires a new connection check |
+| Keep it for this session only | Nothing is stored. The key stays in memory, and a worker started from the terminal interface receives it through an environment variable of the worker process. It is not available after the program exits. When work that calls a model then finds it missing, the screen "The API key is needed again" asks for it (section 5.1); entering it there sends no request. It can also be entered again in the provider part, which requires a new connection check |
 | Reconnect the previous session key, including its queued jobs | Shown when the configuration in force uses a session key for the same endpoint; the selection then starts on it. The entered key is placed under that earlier reference at once, in memory, so that jobs queued under it can run. `namespace` is set to the earlier account |
 
 Saving proceeds in this order.
@@ -230,7 +230,9 @@ The key and the configuration take effect together at step 4.
 | The verification record or the active workspace cannot be written | The configuration and key are already in force. The screen says so and names the record that is missing. "Try again" writes it |
 | The program stops between step 3 and step 4 | `pending-credential.json` remains. See below |
 
-For the first three failures the screen is headed "The setup was not saved" and offers "Try again" and "Back"; when a new key was to be stored it also offers "Keep the key for this session only, and save".
+For the first three failures the screen is headed "The setup was not saved". It states the failure; where the system gave a cause in other words, it adds "The system reported:" and that cause. It offers "Try again" and "Back"; when a new key was to be stored it also offers "Keep the key for this session only, and save", and when the store is not available the selection starts on that entry.
+
+When a new key is to be remembered and the computer has no system credential store that the program can use, the Save screen says so before anything is saved: "This computer has no system credential store that Librarian can use, so the key can be kept for this session only. It is asked for again after a restart." Its selection then starts on the session-only entry.
 
 An interruption is settled when the terminal interface next opens Home in that workspace, when a part of Setup is next opened there, or at the next save, provided the store can be reached. If no configuration refers to the account named in `pending-credential.json` as a stored key, that key is removed from the store. The file is then removed. If the removal fails, or the store cannot be reached, the file stays and the attempt is repeated later. The commands `run`, `clean` and the others do not settle it.
 
@@ -278,7 +280,7 @@ Verified provider access, installed local engines, and the quality of a processe
 - **Returning to the provider in force.** Choosing another preset and then the original one restores the original settings, including its key reference and model.
 - **Model list.** The list is requested from `{endpoint}/models` (xAI and Fireworks use their own list addresses), with a time limit of 45 seconds and at most 100 pages. Entries marked inactive, entries for embedding, image, audio, moderation or reranking models, and entries that produce no text are dropped. The list always comes from the provider. If the request fails, Setup reports the failure and does not substitute a stored list. Every remaining model is listed, with one of three labels: "image input reported", "text only" or "image support unverified". The recommended model of the provider, where it has one (`qwen-3.8-27b` for Cerebras), is labelled "(recommended)", and the selection starts on it when the model in force is not listed. A model labelled "image support unverified" is tested by the connection check when the check sends an image. Choosing a model labelled "text only" while image reading is on, or while the pipeline is not `fast`, sets `processing.pipeline` to `fast` and `processing.vision` to false and shows the notice "Image reading is now off". Both values take effect when the part is saved. A text-only model cannot read images. A model with a context below 16,384 tokens or an output limit below 1,024 tokens is refused. "Ask the provider for the list again" repeats the request.
 - **Prices.** Prices are shown only where the provider's list supplies them (OpenRouter, xAI) and for one Anthropic model with a recorded rate. A missing price is not treated as zero. Without prices no dollar limit can be set, and a limit on generated tokens is offered instead.
-- **Values set by the provider part.** Choosing a preset sets `catalog_id`, `base_url`, `kind`, `structured_output`, `key_env`, `prompt_cache`, `concurrency`, `requests_per_minute` and `tokens_per_minute`, and clears the prices, `max_cost` and `reasoning_effort`; a preset with a different endpoint also clears `credential`, `model` and `vision_model`. The Cerebras and Groq presets set `concurrency` to 16, `requests_per_minute` to 900 and `tokens_per_minute` to 450000. Every other preset sets them to the defaults 3, 60 and 120000. The custom protocol sets `prompt_cache` to `ephemeral` for Anthropic Messages and to `off` otherwise. Choosing a model sets `model` and `vision_model`, sets `reasoning_effort` to `low` for a model identifier containing `gpt-oss`, to `none` for one containing `qwen-3` or `qwen3`, and to empty otherwise, sets `context_tokens` to the reported context but at most 32,768, sets `max_output_tokens` to the reported limit within 256 to 8,192 and at most a quarter of the context, and copies any prices. Entering a key sets `credential` and sets `namespace` to the account name.
+- **Values set by the provider part.** Choosing a preset sets `catalog_id`, `base_url`, `kind`, `structured_output`, `key_env`, `prompt_cache`, `concurrency`, `requests_per_minute` and `tokens_per_minute`, and clears the prices, `max_cost` and `reasoning_effort`. It sets `temperature` to 0 for Cerebras and Groq and clears it for every other preset. A preset with a different endpoint also clears `credential`, `model` and `vision_model`. The Cerebras and Groq presets set `concurrency` to 16, `requests_per_minute` to 900 and `tokens_per_minute` to 450000. Every other preset sets them to the defaults 3, 60 and 120000. The custom protocol sets `prompt_cache` to `ephemeral` for Anthropic Messages and to `off` otherwise. Choosing a model sets `model` and `vision_model`, sets `reasoning_effort` to `low` for a model identifier containing `gpt-oss`, to `none` for one containing `qwen-3` or `qwen3`, and to empty otherwise, sets `context_tokens` to the reported context but at most 32,768, sets `max_output_tokens` to the reported limit within 256 to 8,192 and at most a quarter of the context, and copies any prices. Entering a key sets `credential` and sets `namespace` to the account name.
 - **Changing the workspace.** A folder that already holds a configuration is opened with its own settings, its own key reference and its own verification record. A new folder starts from the settings in force; it has no verification record, so its first use of the provider asks for a connection check.
 - **`librarian setup`.** The command runs the full sequence and exits when it is saved. It does not open Home.
 - **Workspaces set up by earlier releases.** Their one verification stamp is honoured for as long as the configuration it covered is unchanged. The terminal interface and Setup write `verification.json` from it when they are next started.
@@ -351,7 +353,7 @@ The detail panel of a document shows any error, the status, the source, the dest
 
 Letter keys are lower case. They act from either pane. The keys **p**, **r** and **c** act on the document highlighted in the right pane, whichever pane has focus. The pane cannot be switched while the document list is empty. Ctrl+C has no function in the terminal interface.
 
-**q** starts one background worker for the workspace. If nothing is queued, no worker is started and the message line says so. If a worker is already running, none is started. Before the worker starts, the provider is checked. When a queued or running job calls a model, and the provider of the configuration in force is not ready, the screen "An AI provider is needed" is shown. It gives the reason (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back". If the provider is not ready afterwards, the worker is not started, the jobs stay queued, and the message line reads "The queue was not started: the AI provider is not connected." A job calls a model when copyediting, classification or image reading is on in the configuration it was queued with. Next, the engines the queued jobs use are installed if they are missing: the PDF engine, and the OCR runtime and models when a queued job uses the bundled OCR. If they cannot be installed the worker is not started and the jobs stay queued. If a queued job uses a session key that is not present, the worker is started and the message line gives the number of saved profiles that need a session key; those jobs fail with a credential error and the others proceed.
+**q** starts one background worker for the workspace. If nothing is queued, no worker is started and the message line says so. If a worker is already running, none is started. Before the worker starts, the provider is checked. When a queued or running job calls a model, and the provider of the configuration in force is not ready, the screen "An AI provider is needed" is shown. It gives the reason (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back". If the provider is not ready afterwards, the worker is not started, the jobs stay queued, and the message line reads "The queue was not started: the AI provider is not connected." A job calls a model when copyediting, classification or image reading is on in the configuration it was queued with. Next, the engines the queued jobs need are installed if they are missing. The PDF engine is needed by a PDF, and by every job of the editorial pipeline that renders pages. The OCR runtime and models are needed, when the job's `ocr` is `paddle`, by such an editorial job and by an image file. A text file needs no engine. If a needed engine cannot be installed the worker is not started and the jobs stay queued. A PDF of the fast or archival pipeline whose `ocr` is `paddle` would use the OCR engine for scanned pages but does not need it: when the OCR engine is missing it is installed, and if that fails, the notice "The OCR engine could not be installed" says that the queue goes on without it and that scanned pages are reported in the result instead of being read. A failed download names the host that could not be reached. When the provider in force is not ready only because its session key has not been entered in this session, the screen "The API key is needed again" is shown instead of "An AI provider is needed". It offers "Enter the PROVIDER key for this session", "Connect a different provider or key…" and "Back". The first asks for the key, shown as dots, and places it under the reference that the configuration and the queued jobs already carry, in memory. No request is sent: the recorded connection check still covers that reference, and a wrong key shows at the first request. The second opens the provider part as above. If a queued job uses another session key that is not present, the worker is started and the message line gives the number of saved profiles that need a session key; those jobs fail with a credential error and the others proceed.
 
 **r** acts on the selected document according to its status.
 
@@ -372,7 +374,7 @@ Enter or Space on a document opens its menu. The entries shown depend on the sta
 | --- | --- |
 | Read the result | Published |
 | Watch live progress | Queued or running. Opens the live view (section 5.9) |
-| Read what the cleaning changed | Any state, when a cleaning account is recorded for the job. The fast pipeline records one |
+| Read what the cleaning changed | Any state, when an editing record is kept for the job. The fast pipeline keeps one |
 | Open the result screen | Complete, needs review, prepared or failed (section 5.10) |
 | Read diagnostics and events | Any state |
 | Pause (committed work is kept) | Queued or running |
@@ -418,7 +420,7 @@ The form has no control for page markers. The command `librarian parse --page-ma
 
 ### 5.5 Clean documents with AI
 
-Press **n** on Home. If the jobs to be queued call a model and the provider is not ready, "Queue import" first shows why (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back", which returns to the form. An import with "Extraction only" set calls no model and needs no provider. When "Start processing as soon as it is queued" is set, the worker is started as by **q** (section 5.1).
+Press **n** on Home. If the jobs to be queued call a model and the provider is not ready, "Queue import" first shows why (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back", which returns to the form. When only the session key is missing, the screen "The API key is needed again" of section 5.1 asks for it instead. An import with "Extraction only" set calls no model and needs no provider. When "Start processing as soon as it is queued" is set, the worker is started as by **q** (section 5.1).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -556,7 +558,7 @@ The result screen opens from the live view when a document has finished, and fro
 | Entry | Shown when | Action |
 | --- | --- | --- |
 | Read the result | The document is published | As in the document menu |
-| Read what the cleaning changed | A cleaning account is recorded | As in the document menu |
+| Read what the cleaning changed | An editing record is kept | As in the document menu |
 | Where everything is, and what to do next | Always | The published file, the original and the workspace, with what each holds, the keys to use next on Home, and the commands `librarian print ID` and `librarian changes ID` |
 | Read diagnostics and events | Always | As in the document menu |
 | Raise a limit and resume | The document is stopped at a limit | The limits screen of section 5.3 |
@@ -652,13 +654,13 @@ Only one worker may process a workspace at a time. Jobs run one at a time in ord
 | `pages ID` | A JSON array with one object per page: image path, size of the native text in bytes, and whether OCR, visual reading and copyedit are done |
 | `pages ID --page N` | The contents of page N: image path, native text, OCR, visual reading, copyedit |
 | `print ID` | The published Markdown |
-| `changes ID` | The cleaning account of a job of the fast pipeline, as text: the passages cleaned, the source words, the words in the result, the count of source words in each class of section 9.3, the words added, and the passages kept as extracted. Each passage with something to report follows, with its refusal reasons, its number differences, and the words replaced, removed and added. Added runs of fewer than three words are not listed. With `--json` the account is printed as JSON. For a job without an account one line says so |
+| `changes ID` | The editing record of a job of the fast pipeline, as text: the sections edited, the rounds, the commands applied and not applied, the sections not confirmed by a check, the source words, the words in the result, the count of source words in each class of section 9.3, and the words added. Each section follows with its number, the headings above it, its rounds and, when so, "not confirmed"; the notes of the model and the problems of its rounds; and its changes, as words that became others, words removed, and runs of two or more words added. With `--json` the record is printed as JSON. For a job without a record one line says "No editing record is kept for this job. Records are kept by the fast pipeline." |
 | `search QUERY [-l N]` | Passages containing every word of the query. The default limit is 20 and the largest is 1,000 |
 | `catalog` | Complete and needs-review jobs with metadata, class and accession number, as JSON |
 | `stats` | Documents, requests and tokens by status, and documents by class, as JSON |
 | `editorial ID` | The role contract, the reviewed segments with their `review:N` identifiers, the request packets, replies, revisions, interventions and expert feedback of an editorial run, as JSON |
 | `prompts` | The role names, versions and SHA-256 hashes |
-| `prompts ROLE` | The text of `copyeditor`, `reviewer`, `protocol` or `fast` (the prompt of the fast pipeline). The version name is also accepted |
+| `prompts ROLE` | The text of `copyeditor`, `reviewer` or `protocol` (the editorial pipeline), or of `edit`, `check`, `survey` or `brief` (the editor of the fast pipeline, section 9.3). The version name, such as `editor-edit-v1`, is also accepted |
 
 ### 6.4 Publication and feedback
 
@@ -717,6 +719,7 @@ The configuration file is TOML. Unknown keys are rejected. A missing file yields
 | `structured_output` | `schema` | How structured replies are requested: `schema`, `json` or `prompt` |
 | `model` | empty | Model for text |
 | `vision_model` | empty | Model for image requests. When empty, `model` is used |
+| `temperature` | none | When set, sent as `temperature` with every request to a `chat` or `responses` endpoint. It is not sent to an `anthropic` endpoint. 0 to 2. Setup sets it to 0 for Cerebras and Groq and leaves it unset otherwise, because some reasoning models refuse a temperature (section 4.6) |
 | `reasoning_effort` | empty | When not empty, sent with every request: as `reasoning_effort` to a `chat` endpoint and as `reasoning.effort` to a `responses` endpoint. It is not sent to an `anthropic` endpoint. At most 16 lower-case ASCII letters, for example `none`, `low`, `medium` or `high`. The words a model accepts depend on the model. Setup sets the key when a model is chosen (section 4.6) |
 | `credential` | none | Reference to the stored key |
 | `key_env` | `OPENAI_API_KEY` | Environment variable read when no credential is stored |
@@ -725,11 +728,11 @@ The configuration file is TOML. Unknown keys are rejected. A missing file yields
 | `cache_ttl_hours` | 168 | Lifetime of locally cached replies. 0 disables reading the cache |
 | `timeout_seconds` | 180 | Request timeout, 1 to 3600 |
 | `attempts` | 4 | Attempts per request, 1 to 8 |
-| `concurrency` | 3 | Requests in flight, 1 to 16. In the fast pipeline, the number of passages cleaned at once |
+| `concurrency` | 3 | Requests in flight, 1 to 16. In the fast pipeline, the number of sections surveyed or edited at once |
 | `requests_per_minute` | 60 | Ceiling on the request rate, at least 1. See "Pacing" in section 8 |
 | `tokens_per_minute` | 120000 | Ceiling on the token rate, at least 1024. See "Pacing" in section 8 |
 | `context_tokens` | 32768 | Context budget. At least `max_output_tokens` + `chunk_bytes` + the length of `style` + 4096 |
-| `max_output_tokens` | 8192 | Output limit per request, at least 256. A cleaning request of the fast pipeline carries a smaller limit of its own (section 9.3) |
+| `max_output_tokens` | 8192 | Output limit per request, at least 256. A request of the fast pipeline's editor carries a smaller limit of its own (section 9.3) |
 | `input_price_per_million`, `cached_input_price_per_million`, `output_price_per_million` | none | Prices for cost accounting |
 | `vision_input_price_per_million`, `vision_cached_input_price_per_million`, `vision_output_price_per_million` | none | Prices of a separate vision model |
 
@@ -747,11 +750,13 @@ The defaults of `concurrency`, `requests_per_minute` and `tokens_per_minute` are
 | `ocr` | `paddle` | `paddle` or `tesseract` (local OCR), `vision` (no local OCR; in the fast and archival pipelines the model reads an image file, in the editorial pipeline the same as `off`), or `off`. In the fast pipeline the value also selects the engine that reads the scanned pages of a PDF (section 9.3) |
 | `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse --ocr` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes English, Chinese and Japanese without a setting |
 | `page_concurrency` | 3 | Pages read at once, 1 to 16. Read by the editorial pipeline only |
-| `chunk_bytes` | 6000 | Size of a source window, 512 to 32000. In the fast pipeline, the largest size of a passage |
+| `chunk_bytes` | 6000 | Size of a source window, 512 to 32000. Not used by the editor of the fast pipeline |
+| `section_words` | 2500 | Fast pipeline: the largest size of a section, in words, 200 to 40000. A document is cut at its headings first (section 9.3) |
+| `edit_rounds` | 3 | Fast pipeline: the number of check rounds after the edit of a section, at most, 0 to 12 |
 | `evidence_rounds` | 3 | Evidence requests allowed per passage, 0 to 8. Read by the editorial pipeline only |
-| `house_style` | empty | Editorial preferences added to the fixed prompt of the fast pipeline and to the fixed role prompts of the editorial pipeline |
+| `house_style` | empty | Editorial preferences. Given on the card of every request of the fast pipeline's editor, and added to the fixed role prompts of the editorial pipeline |
 | `style` | built-in | Prompt of the archival pipeline. In the editorial pipeline only a changed value is used, as house style. The fast pipeline does not use it |
-| `glossary` | empty | Terms passed to the prompts. The fast pipeline gives them as exact spellings |
+| `glossary` | empty | Terms passed to the prompts. The fast pipeline gives them on the card as the owner's terms, and to the merge of the brief |
 | `classification_override` | none | A class code that replaces the model's. Editorial pipeline only |
 | `office_renderer` | none | Path of the LibreOffice `soffice` executable |
 | `render_width` | 2000 | Page image width in pixels, 512 to 4096 |
@@ -823,11 +828,11 @@ Structured replies are requested in `json` mode for Qwen, Z.ai, Moonshot, DeepSe
 
 The presets record each provider's published endpoint. The measurements of section 9.9 were made against Cerebras. The developers have not exercised the other presets with live keys. The connection check of section 4.5 verifies the chosen provider, key and model.
 
-**Requests.** A request that receives HTTP 429 or a 5xx status, or that fails in transport, is tried at most `attempts` times in all, with increasing delay or the delay the provider states. Each try counts as one request against `max_requests`. A stated delay longer than `timeout_seconds` fails the request. Any other HTTP error fails at once. Redirects are not followed. The connection time limit is 20 seconds. A reply may be at most 16 MiB. A request estimated to exceed `context_tokens`, or the whole of `tokens_per_minute`, is not sent; for an Anthropic endpoint the provider's token-count service is consulted before such a request is refused. A reply cut off at the output limit causes the source to be divided and the work continued from the source, not from generated text. When `reasoning_effort` is set and a request receives HTTP 400, the error message adds that the model may not accept that value.
+**Requests.** A request that receives a 5xx status, or that fails in transport, is tried at most `attempts` times in all, with increasing delay or the delay the provider states. A stated delay longer than `timeout_seconds` fails the request. A request that receives HTTP 429 waits and is sent again for as long as the job runs, and the wait does not use up an attempt. It waits for the time the provider states in `retry-after` or, failing that, in `x-ratelimit-reset-tokens-minute`, `x-ratelimit-reset-requests-minute`, `x-ratelimit-reset-tokens` or `x-ratelimit-reset-requests`; otherwise 2, 4, 8, 16 and then 32 seconds, with up to 2 seconds added. A wait is from 1 to 120 seconds. Pausing or cancelling the job ends the wait. The first wait of a request is recorded by the info event "The provider's rate limit was reached; waiting for it to reset". Each try counts as one request against `max_requests`. Any other HTTP error fails at once. Redirects are not followed. The connection time limit is 20 seconds. A reply may be at most 16 MiB. A request estimated to exceed `context_tokens`, or the whole of `tokens_per_minute`, is not sent. For this estimate the input is counted at one token per byte, and the input of a request of the fast pipeline's editor at one token per three bytes; for an Anthropic endpoint the provider's token-count service is consulted before such a request is refused. In the editorial and archival pipelines, a reply cut off at the output limit causes the source to be divided and the work continued from the source, not from generated text. In the fast pipeline the round is recorded without a reply and the next round is told to send fewer commands (section 9.3). When `reasoning_effort` is set and a request receives HTTP 400, the error message adds that the model may not accept that value.
 
-**Pacing.** Requests are spaced to `requests_per_minute`, and the tokens of the last 60 seconds are held to `tokens_per_minute`. When a response carries the provider's per-minute limits in its headers, the client uses 90 percent of each reported value in place of the configured one, where that is lower. The configured values are never exceeded. The request limit is read from `x-ratelimit-limit-requests-minute` or, when that is absent, `x-ratelimit-limit-requests`. The token limit is read from `x-ratelimit-limit-tokens-minute` or, when that is absent, `x-ratelimit-limit-tokens`. A request is entered at an estimate of its tokens. For a cleaning request of the fast pipeline the estimate is one third of the request's size in bytes plus the request's ceiling on generated tokens. When a reply reports its token counts, the estimate is replaced by the billed count.
+**Pacing.** Requests are spaced to `requests_per_minute`, and the tokens of the last 60 seconds are held to `tokens_per_minute`. When a response carries the provider's per-minute limits in its headers, the client uses 90 percent of each reported value in place of the configured one, where that is lower. The configured values are never exceeded. The request limit is read from `x-ratelimit-limit-requests-minute` or, when that is absent, `x-ratelimit-limit-requests`. The token limit is read from `x-ratelimit-limit-tokens-minute` or, when that is absent, `x-ratelimit-limit-tokens`. A request is entered at an estimate of its tokens. For a request of the fast pipeline's editor the estimate is one third of the request's size in bytes plus the request's ceiling on generated tokens. When a reply reports its token counts, the estimate is replaced by the billed count.
 
-**Budgets.** Before each try of a request a reservation is recorded against `max_requests`, `max_generated_tokens` and `max_cost`: one request, the output allowance of the request, and, where prices are configured, an estimated cost. The output allowance is `provider.max_output_tokens`, or, for a cleaning request of the fast pipeline, that request's own ceiling on generated tokens (section 9.3). A job therefore stops at the token ceiling when less than one request's allowance remains. A request that would exceed a ceiling is not sent, and the job stops with status `budget_exhausted` and a message that names the ceiling. Reservations survive a restart. A reservation is released when the reply reports token counts, on HTTP 429 and on other HTTP errors below 500. It stays held, and counts against the ceiling, for a request that failed in transport, received a 5xx status, was answered without token counts, or was in flight when the job was paused or cancelled. The generated tokens of a reply are those it reports as output. When it also reports a total that exceeds input and output together, as Google's OpenAI-compatible endpoint does for a model's reasoning, the excess is counted as generated tokens as well. Cost is computed only when prices are configured and the provider reports token counts. A stopped job continues when its ceiling is raised (sections 5.3 and 6.2); nothing is reset.
+**Budgets.** Before each try of a request a reservation is recorded against `max_requests`, `max_generated_tokens` and `max_cost`: one request, the output allowance of the request, and, where prices are configured, an estimated cost. The output allowance is `provider.max_output_tokens`, or, for a request of the fast pipeline's editor, that request's own ceiling on generated tokens (section 9.3). A job therefore stops at the token ceiling when less than one request's allowance remains. A request that would exceed a ceiling is not sent, and the job stops with status `budget_exhausted` and a message that names the ceiling. Reservations survive a restart. A reservation is released when the reply reports token counts, on HTTP 429 and on other HTTP errors below 500. It stays held, and counts against the ceiling, for a request that failed in transport, received a 5xx status, was answered without token counts, or was in flight when the job was paused or cancelled. The generated tokens of a reply are those it reports as output. When it also reports a total that exceeds input and output together, as Google's OpenAI-compatible endpoint does for a model's reasoning, the excess is counted as generated tokens as well. Cost is computed only when prices are configured and the provider reports token counts. A stopped job continues when its ceiling is raised (sections 5.3 and 6.2); nothing is reset.
 
 **Caches.** A completed reply is stored in the workspace database under a hash of the request. An identical later request is answered from the store without a provider call. This is separate from the provider's own prompt caching, which is selected by `prompt_cache`.
 
@@ -879,17 +884,18 @@ LibreOffice is looked for in this order: `processing.office_renderer`, the works
 
 ### 9.3 The fast pipeline
 
-A new configuration uses this pipeline. It is used when `pipeline` is `fast`. It reads the document locally, cuts the text into passages, sends each passage to the model in one request of bounded size, keeps several requests in flight, and accounts for every source word of a reply before the reply may replace its source.
+A new configuration uses this pipeline. It is used when `pipeline` is `fast`. It reads the document locally and holds its text as numbered lines on a pad. It cuts the pad into sections along the document's headings. The model repairs each section by sending edit commands, which the program carries out on the pad; text that no command names is not retyped. Each section is edited once, then checked and repaired until the model confirms it or the rounds run out. Several sections are worked on at a time.
 
 1. When the job first runs, the source is copied to `originals/`.
 2. The source is read into blocks.
    - A PDF is read by the deterministic parser described in `PARSING_FOUNDATION.md`. The reading is that of `librarian parse` with its default options: page furniture is left out, inline styles are kept, and pictures are marked by position. The Markdown is split into blocks. A scanned page is read by local OCR as described below. No other page is rendered.
    - Any other format is read by the extractor named in section 9.1.
    - An image file is read by local OCR. It is read by the model instead when `vision` is on and either the OCR reports uncertainty or `ocr` is `vision`. A picture taken from a document is described by the model when `vision` is on. This is the handling of the archival pipeline.
-3. The blocks are planned into passages. With `edit` off, the plan of the archival pipeline is used and nothing is sent for cleaning.
-4. Each passage that holds a letter or a digit is cleaned by one request. `provider.concurrency` requests are in flight at a time. An accepted passage is committed at once.
-5. If `classify` is set, title, synopsis, tags and class are requested once, from excerpts of the text. `classification_override` is not applied and no accession number is assigned.
-6. The Markdown is published and indexed.
+3. With `edit` off, the plan of the archival pipeline is used and nothing is sent for editing. Otherwise the blocks are laid out on the pad, and the pad is cut into sections.
+4. When the document has more than one section, every section is surveyed and the surveys are merged into one brief.
+5. Every section is edited and checked. `provider.concurrency` sections are worked on at a time. A finished section is committed at once.
+6. If `classify` is set, title, synopsis, tags and class are requested once, from excerpts of the text. `classification_override` is not applied and no accession number is assigned.
+7. The Markdown is published and indexed.
 
 **Scanned pages of a PDF.** A page that has a picture and fewer than 16 letters and digits of text is read by a local OCR engine, in the way of `parse --ocr` (section 6.1). The engine follows `processing.ocr`.
 
@@ -903,73 +909,110 @@ Tesseract uses the language `processing.ocr_language` of the job's configuration
 
 An info event records the reading: "Read N scanned page(s) with ENGINE". No model reads a PDF page. A page to which the parser then still assigns the tier `ocr` is named in a finding: "No text could be read from page N. A scanned page needs a local OCR engine: install the engines, or install Tesseract and set processing.ocr". The finding makes the job end as `needs_review`. A PDF from which no text at all is read fails, with the message "No text could be read from this PDF. If it is a scan, install the local OCR engines (`librarian engines install`) or Tesseract, and run the job again".
 
-**Passages.**
+**The pad.** Every block becomes one or more numbered lines, in order.
 
-- Neighbouring editable blocks are joined into one Markdown passage of at most `chunk_bytes` bytes. The editable blocks are prose, headings, list items and Markdown prose.
-- A paragraph larger than `chunk_bytes` is cut at white space. Each piece is a passage of its own.
-- A heading that would end a passage is moved to the next one, so that it stays with the text under it.
-- Tables, code, equations, figures and other structural Markdown are kept as they are. They are never sent to a model.
-- A block that is only an HTML comment, such as the parser's picture mark, does not end a passage. It stays in the passage at its place.
-- The cue numbers and time codes of a subtitle file are dropped.
-
-The plan depends only on the blocks and on `chunk_bytes`, so a resumed job plans the same passages.
-
-**Picture marks.** Each HTML comment in a passage is sent as the mark `⟦✦⟧`, which holds no letter or digit and is therefore not counted by the account. The prompt asks that every mark be kept where it stands. When the reply holds as many marks as were sent, each is replaced by its comment, in order. When it does not, the marks in the reply are removed, every comment is placed after the passage, and the account of the passage notes "The reply did not keep the picture marks; they were placed after the passage". No comment is lost either way. The note raises no finding. A passage that holds only marks is not sent.
-
-**Mechanical repairs.** Before a passage is sent, soft hyphens, zero-width spaces and byte-order marks are removed; the ligatures ff, fi, fl, ffi and ffl are written as separate letters; no-break spaces and tabs become spaces; a run of spaces becomes one space; and spaces at the end of a line are removed. The passage in this state is the source for what follows.
-
-**The request.**
-
-| Part | Content |
+| Block | Lines |
 | --- | --- |
-| System text | The fixed prompt `fast-clean-v2`; then `processing.house_style`, if it is set; then the terms of `processing.glossary`, as exact spellings. `processing.style` is not used. The text is the same for every passage of a job |
-| User text | Up to 60 words from the end of the passage before, and up to 60 words from the start of the passage after, as read-only context; the passage; the output contract |
-| Reply | Plain text between `<clean>` and `</clean>`. No structured reply is requested. Reasoning printed between `<think>` and `</think>` before the reply is ignored |
-| Ceiling on generated tokens | The size of the passage in bytes, divided by 3 and multiplied by 1.3, plus 256, plus an allowance for reasoning. It is never above `provider.max_output_tokens` |
+| Paragraph | Lines of about 60 words. A line ends after a sentence where one ends within the last third of that length; otherwise after 60 words. The lines after the first continue its paragraph |
+| Heading | One heading line with its level |
+| List item, quotation line | One line. Its prefix (`- `, `1. `, `> `) is kept apart from its text |
+| Markdown text of the parser | Read line by line into headings, list items and paragraphs |
+| Subtitle cues | The text of consecutive cues is gathered into one paragraph. Cue numbers and time codes are dropped |
+| Table, code, equation, picture mark, other structural Markdown | One locked line. A locked line is shown to the model shortened to 80 characters and cannot be edited. It is published as it was extracted |
 
-| `provider.reasoning_effort` | Allowance for reasoning, in tokens |
+Before a line is placed on the pad, soft hyphens, zero-width spaces and byte-order marks are removed; the ligatures ff, fi, fl, ffi and ffl are written as separate letters; no-break spaces, tabs and line breaks become spaces; and a run of spaces becomes one space. A pad that no command changes is published as the extracted text in this state.
+
+The model reads the pad one line to a row: the number of the line, a marker, and the text. The markers are `¶` for a line that begins a paragraph, `+` for a line that continues the paragraph above, `H1` to `H6` for a heading, `•` with the prefix for a list item, and the kind in brackets, such as `[table]`, for a locked line. A deleted line is shown as "(deleted)" with its text, and a line taken into another as "(merged into N)".
+
+**Sections.** The pad is cut into sections of at most `processing.section_words` words. A part larger than that is cut at its highest headings first, then at lower headings. A part with no heading left is cut at paragraph starts into near-equal shares, and inside a paragraph only where the paragraph alone is larger than the limit. A section smaller than half the limit is then joined to its neighbour while the two together stay within the limit. Each section records the headings above it, outermost first. The pad and the sections are stored when the job is planned; a resumed job uses them unchanged.
+
+**The card.** Every request of the editor begins with a card of a few lines. Of the rows after `ROUND`, those with nothing to show are left out, and a survey's card holds no brief.
+
+| Row | Content |
 | --- | --- |
-| `none` | 0 |
-| `minimal`, `low` | 1,024 |
-| Any other value, or empty | 4,096 |
+| `DOCUMENT` | The file name of the source |
+| `SECTION` | The number of the section, the number of sections, and the headings above it |
+| `ROUND` | The round and the number of rounds |
+| `ABOUT`, `VOICE` | The summary and the voice of the brief |
+| `SPELLINGS` | Up to 40 terms of the brief, each with the variants to be corrected |
+| `ERRORS` | Up to 12 recurring errors of the brief |
+| `OWNER` | The terms of `processing.glossary` |
+| `STYLE` | `processing.house_style` |
+| `BEFORE`, `AFTER` | The last 40 words of the section before and the first 40 words of the section after, as extracted. They are context and are not edited |
 
-The budget reservation and the pacing estimate of section 8 use this ceiling. The prompt is the file `fast-clean-v2.txt`, in the `prompts` folder of a package and in `crates/librarian-core/prompts/` of the repository. The command `prompts fast` prints it.
+**The brief.** When the document has more than one section, every section is sent with its card and pad to the survey prompt, `provider.concurrency` at a time. The survey prompt asks for a one-sentence summary, the voice, the names and terms whose spelling matters with the damaged forms seen, and at most eight recurring machine errors. The surveys are merged by one request into the brief; the merge prompt asks for a summary of at most two sentences, the voice, at most forty terms and at most twelve errors. If the merge fails, the surveys are combined as they are. An info event records the brief, for example "Surveyed 4 sections: 12 spellings and 3 error patterns in the brief". If no section could be surveyed, a warning event says "No section could be surveyed; editing without a brief", and the sections are edited without one. The brief is stored, so a resumed job does not survey again. A survey may generate at most 1,500 tokens and the merge 3,000.
 
-**The account.** The source and the reply are aligned word by word. A word is a run of letters and digits. Words are compared without regard to case. An apostrophe inside a word is ignored. Digit groups joined by a comma or a point are one number. Every source word is placed in exactly one class.
+**Rounds.** A section has at most 1 + `processing.edit_rounds` rounds. Each round is one request.
+
+| Round | Prompt | The request holds |
+| --- | --- | --- |
+| 1, the edit | `editor-edit-v1` | The card and the pad |
+| 2 and later, the checks | `editor-check-v1` | The card and the pad as it now stands. Under "CHANGES SO FAR", one line for each line that differs from its original: the words removed, added or replaced, the count of fillers and repeated words removed, numbers lost or added, a run of six or more words removed, a change of kind or of paragraph, a deletion with the text it had, a line merged into another, a line made by a split, or "punctuation or capitals only"; "none" when nothing differs. Under "LAST ROUND", what went wrong in the round before: why its reply could not be used, and each command that was not carried out, with the reason |
+
+The edit prompt asks the model to repair what the machine damaged (wrong words, punctuation, capitals, sentence and paragraph breaks, and debris such as fillers, stutters, page numbers and running heads), to keep the author's words, voice, meaning and spelling, including old or regional forms, and not to summarize, shorten, reorder or invent. The check prompt asks it to undo or correct wrong changes, to repair what is still damaged, and to send again any command that was not carried out. A reply is a JSON object: `ops`, the list of commands; `done`, true when the model finds the section finished; and `note`, one short line. The ceiling on generated tokens of an edit or check is twice the words of the section plus 1,024, and never above `provider.max_output_tokens`. Structured replies are requested as in section 8. When `structured_output` is `schema`, every field of a command is required; otherwise only `op` and `line`.
+
+A section is settled after a round when the reply could be used, every command was carried out, and either the model set `done` or the round changed nothing. An edit that changed anything is always followed by at least one check. A section that is settled is confirmed. A section whose rounds run out first is finished unconfirmed and receives the finding "The check rounds did not confirm section N after R rounds; read it". With `edit_rounds` 0, a section that the edit changed is finished unconfirmed. A finding makes the job end as `needs_review`. A section with no line that holds a letter or a digit outside locked lines is not sent.
+
+A reply that does not match the reply schema, that is not JSON, or that the provider reports as cut off at the output limit, is not used. The round is recorded with the reason, and the next round is told it. A cut-off reply is reported as "the reply was cut off at the output limit. Send fewer commands, the most important first; the rest can follow in the next round". The round counts towards the limit. Any other provider error ends the job as described in section 8.
+
+**Commands.**
+
+| Command | Fields | Effect |
+| --- | --- | --- |
+| `set` | `line`, `text`; `to` | The line's text becomes `text`. With `to`, the lines after it up to line `to` are marked as merged into it, and `text` stands for all of them |
+| `replace` | `line`, `find`, `text` | The one occurrence of `find` in the line is replaced by `text` |
+| `delete` | `line` | The line is deleted |
+| `restore` | `line` | The line is put back as it was on the original pad: its text, its kind and its paragraph |
+| `split` | `line`, `find` | A new paragraph line begins at `find`, with the next free line number |
+| `break` | `line` | The line begins a new paragraph |
+| `join` | `line` | The line continues the paragraph above |
+| `heading` | `line`, `level` | The line becomes a heading of that level, or plain text with level 0 |
+
+The commands of a reply are carried out in order. Nothing is refused for what it changes. A command is not carried out, and changes nothing, in these cases; the reason, which quotes the line as it now reads where that helps, goes to the next round.
+
+| Case | Reason given |
+| --- | --- |
+| The line is not in the section, or does not exist | "line N is not in this section", "line N does not exist" |
+| The line is locked | "line N is locked and cannot be edited" |
+| The line is deleted and the command is not `restore` or `delete` | "line N is deleted; restore it first" |
+| `find` of `replace` is empty and `text` is empty | "replace needs the exact text to find" |
+| `find` of `replace` is not in the line | `"FIND" is not in line N, which now reads: "TEXT"` |
+| `find` of `replace` occurs more than once | `"FIND" occurs N times in line N; quote more of it. The line reads: "TEXT"` |
+| `set` without text | "set needs the new text; use delete to remove a line" |
+| `to` of `set` is not a later line, or the range reaches a locked line or a line of another section | "line N does not follow line N on the pad", "the range reaches line N, which cannot be edited" |
+| `split` without text of the line at which to cut | "split needs text from inside line N at which the new paragraph begins" |
+| `restore` of a line made by a split | "line N was made by a split and has no original" |
+| Any other command | `unknown command "NAME"` |
+
+The program also reads each command for its evident intent.
+
+- A line number, or the line's marker, copied at the start of `text` is removed.
+- A `replace` with an empty `find` and a `text` is a `set`.
+- A `replace` whose `find` is no longer in the line, but whose `text` already is, is counted as carried out and changes nothing. An earlier round made the repair.
+- A `delete` of a deleted line is counted as carried out.
+- A `replace` whose `text` already holds the words on one side of `find` replaces the line through to that side, so that those words do not stand twice. The words are taken to be held when the last (or first) three words agree, or when there are three or more of them and at least 70 percent of them appear in `text` in the same order.
+- When a `set` or `replace` makes a line of 90 words or more, the lines after it whose last three words it now ends with are marked as merged into it, up to as many words as the line holds.
+- After the commands of a round, where a text line now ends with six or more words with which the next text line begins, nine words in ten agreeing in order, those words are removed from the next line. A line left without a letter or a digit is marked as merged. An overlap that the original lines already had is left alone.
+
+**Records.** After every round the state of the section is stored in the table `editor_sections` of the workspace database: its lines, the commands of every round with what became of each, the notes and the problems. A stopped job resumes each unfinished section at its next round. When a section is finished, its text is committed together with its record in the table `clean_ledger`: the rounds, whether it was confirmed, the commands carried out and not carried out, the notes, and the account below. When editing ends, an info event records the totals and the elapsed time. It reads "Edited N sections in S s: N commands applied, N not applied, N rounds in all; N confirmed by a check. Of N source words, N kept, N repaired, N removed as debris or filler, N otherwise removed; N added." The record is printed by `librarian changes ID` (section 6.3) and shown from the document menu (section 5.2).
+
+**The account.** The original text of a section and its result are aligned word by word. A word is a run of letters and digits. Words are compared without regard to case. An apostrophe inside a word is ignored. Digit groups joined by a comma or a point are one number. Every source word is placed in exactly one class.
 
 | Class | A source word that |
 | --- | --- |
-| Kept | Stands in the reply |
+| Kept | Stands in the result |
 | Spelling repaired | Was replaced by a similar spelling. Two spellings are similar when the edit distance between them is at most two fifths of the length of the longer |
 | Split or joined, repaired | Was replaced by the same letters divided differently into words |
 | Replaced | Was replaced by a different word |
 | Filler or stutter removed | Was removed and is "um", "uh", "er", "erm", "ah", "hmm", "mm", "uhh" or "umm"; is part of "you know", "I mean", "sort of" or "kind of"; is "like", "so", "right", "well", "okay", "ok", "actually" or "basically"; or stands beside the same word in the source |
-| Repeated run removed | Was removed in a run of three or more words that stands elsewhere in the reply |
+| Repeated run removed | Was removed in a run of three or more words that stands elsewhere in the result |
 | Other removed | Was removed for no reason above |
 
-Words added by the reply are counted. The numbers of the source and of the reply are compared as two collections, and a number that stands in one and not in the other is recorded. At most 60 changed places and 20 numbers on each side are recorded for a passage.
+Words added by the result are counted. At most 60 changed places are recorded for a section. When the differing stretches of a section are too large to align (the product of their lengths in words is above 16,000,000), the section is accounted line by line and no places are recorded.
 
-A reply sometimes runs on into the read-only context after its passage, or opens with the context before it. When a reply adds eight or more words in one run, such a run is looked for at each end. It is cut off when at least 70 percent of its words are words of that context in the same order, and the cut lowers the count of added words by at least 70 percent of the length of the run.
+The account decides nothing. It is shown to the check rounds, line by line, and to the reader. It does not establish that the meaning of a section was preserved. That requires a human reader.
 
-**Refusal.** A reply is refused when it is not an edit of its passage.
-
-| Condition | Stated reason |
-| --- | --- |
-| The reply has no `<clean>` section | "the response has no <clean> section" |
-| The reply ended before `</clean>` | "the response ended before </clean>" |
-| The provider reports that the reply reached the output limit | "the response reached the output limit before it was complete" |
-| Nothing stands between the tags, or the reply holds no words | "the response is empty", "the response holds no words" |
-| 25 or more words in one run are in the class "other removed"; or the source has 8 or more words and half or more of them are in that class | "the response dropped N of M source words (K in one run)" |
-| 25 or more words are added in one run; or the added words exceed half the source words plus 8 | "the response added N words that are not in the source (K in one run)" |
-| The differing stretches of source and reply are too large to align: the product of their lengths in words is above 16,000,000 | "the passage is too large to account for" |
-
-Repairs of words, numbers and quotations never cause refusal. A difference in numbers is recorded in the account and raises no finding.
-
-A reply that reached the output limit is requested once more first, with `provider.max_output_tokens` as its ceiling, and a warning event records it: a model that reasons before it writes can spend the ceiling sized to the passage, and a shorter passage would not help. A reply refused for any other reason, or refused again, is handled as follows. A refused passage of more than 600 bytes is cut in two at white space near its middle. Each half is requested once, with the other half as its context, and a warning event records the first refusal. A half that is refused, and a refused passage of 600 bytes or less, is kept as extracted, with the finding "Kept as extracted. The cleaning response was refused: REASON". A refused reply is not stored in the cache of replies. A document with any finding is published with status `needs_review`.
-
-**Records.** The account of each passage is stored in the table `clean_ledger` of the workspace database when the passage is committed. A stopped job resumes with the passages not yet committed. When cleaning ends, an info event records the totals and the elapsed time. It begins "Cleaned N passages in S s." The account is printed by `librarian changes ID` (section 6.3) and shown from the document menu (section 5.2).
-
-The account counts words. It detects text that was dropped or written in bulk. It does not establish that the meaning of a passage was preserved. That requires a human reader.
+**Prompts.** The four prompts are the files `editor-survey-v1.txt`, `editor-brief-v1.txt`, `editor-edit-v1.txt` and `editor-check-v1.txt`, in the `prompts` folder of a package and in `crates/librarian-core/prompts/` of the repository. The command `prompts` prints them as `survey`, `brief`, `edit` and `check`. `processing.style` and `processing.chunk_bytes` are not used.
 
 ### 9.4 The editorial pipeline
 
@@ -1024,10 +1067,12 @@ While a job runs, its stage is shown beside its status.
 | `recovering` | Any. A job returned to the queue after an interruption |
 | `snapshotting`, `extracting`, `extracting and rendering PDF`, `laying out office pages` | Any |
 | `preparing page images + OCR`, `quick look`, `reading pages + copyediting`, `assembling`, `reviewing with evidence`, `cataloging` | Editorial |
-| `interpreting`, `cleaning`, `classifying` | Fast and archival |
+| `interpreting`, `classifying` | Fast and archival |
+| `surveying`, `editing`, `checking` | Fast. Counted in sections: surveyed; edited once; finished |
+| `cleaning` | Archival. The fast pipeline records it for a moment before its editor starts |
 | `exporting` | Any |
 
-A job found in state `running` when a worker starts is returned to the queue. Work is recorded in the database page by page and passage by passage. A resumed job does not repeat recorded work.
+A job found in state `running` when a worker starts is returned to the queue. Work is recorded in the database page by page, passage by passage and, in the fast pipeline, round by round. A resumed job does not repeat recorded work.
 
 ### 9.7 Published files
 
@@ -1039,7 +1084,7 @@ Finished documents are indexed in the workspace database with SQLite FTS5. The i
 
 ### 9.9 Measurements of the fast pipeline
 
-The figures below were taken on 2026-11-19 against Cerebras. Each is the result of one run. Results differ between runs by about 0.01. The runs used synthetic damage of public-domain text. No run was made on the owner's documents.
+The figures below were taken on 2026-12-11 against Cerebras, with the editor of section 9.3. Each is the result of one run. The runs used synthetic damage of public-domain text. No run was made on the owner's documents.
 
 **Method.** The script `tools/bench/clean_corpus.py` builds documents from the public-domain reference passages in `examples/editorial_holdout_v*.json`, grouped by category. Cases at odd positions form the development half and cases at even positions the holdout half. Each half has five documents of 649 to 1,074 words. Each document is damaged in three ways, with a fixed seed.
 
@@ -1049,35 +1094,33 @@ The figures below were taken on 2026-11-19 against Cerebras. Each is the result 
 | Subtitle file | The same transcript, cut into numbered and timed cues |
 | Scanner output | Look-alike characters, split and joined words, hard line breaks with hyphens, stray marks and running heads |
 
-The damaged files are cleaned with `librarian clean DIR -o RESULTS --body-only` and scored with `tools/bench/clean_score.py`. The truth is written to the subfolder `truth` of that folder, which `clean` does not enter; the scoring script reads it there. Word error is the word-level edit distance to the truth, divided by the length of the truth, after lower-casing and removal of punctuation. The settings were the fast pipeline, `chunk_bytes` 6000, and `classify` and `vision` off. The scripts need Python with the packages in `tools/bench/requirements.txt`. The scripts and the examples are in the repository and are not part of a package.
+The damaged files are cleaned with `librarian clean DIR -o RESULTS --body-only` and scored with `tools/bench/clean_score.py`. The truth is written to the subfolder `truth` of that folder, which `clean` does not enter; the scoring script reads it there. Word error is the word-level edit distance to the truth, divided by the length of the truth, after lower-casing and removal of punctuation. The settings were the fast pipeline with the defaults `section_words` 2500 and `edit_rounds` 3, `classify` and `vision` off, and the Cerebras preset (`concurrency` 16, `temperature` 0). The scripts need Python with the packages in `tools/bench/requirements.txt`. The scripts and the examples are in the repository and are not part of a package.
 
 **Word error, before and after cleaning.**
 
 | Model, reasoning effort | Half | Speech transcript | Subtitle file | Scanner output |
 | --- | --- | --- | --- | --- |
-| `qwen-3.8-27b`, `none` | Development | 0.121 → 0.023 | 1.361 → 0.033 | 0.059 → 0.002 |
-| `qwen-3.8-27b`, `none` | Holdout | 0.119 → 0.032 | 1.360 → 0.027 | 0.064 → 0.002 |
-| `gpt-oss-120b`, `low` | Development | 0.121 → 0.062 | 1.361 → 0.081 | 0.059 → 0.011 |
-| `gpt-oss-120b`, `low` | Holdout | 0.119 → 0.073 | 1.360 → 0.090 | 0.064 → 0.015 |
+| `qwen-3.8-27b`, `none` | Development | 0.121 → 0.019 | 1.361 → 0.020 | 0.059 → 0.001 |
+| `qwen-3.8-27b`, `none` | Holdout | 0.119 → 0.021 | 1.360 → 0.021 | 0.064 → 0.004 |
+| `qwen-3.8-27b`, `low` | Development | 0.121 → 0.121 | 1.361 → 0.121 | 0.059 → 0.048 |
+| `gpt-oss-120b`, `low` | Development | 0.121 → 0.150 | 1.361 → 0.199 | 0.059 → 0.065 |
 
-The word error of an uncleaned subtitle file is above 1 because its cue numbers and time codes count as extra words. The holdout run of `gpt-oss-120b` was made before the rule that cuts context off a reply was added. A second development run of `gpt-oss-120b` gave 0.058, 0.066 and 0.020. The script also records a score that keeps capitals and punctuation. The truth uses nineteenth-century punctuation, so that score is not a measure of correctness and is not given here.
+In each half one document, a subtitle file, ended as `needs_review` because its one section was not confirmed by a check. The rows for reasoning `low` and for `gpt-oss-120b` were taken the same day during the development of the editor, before its last changes. The word error of an uncleaned subtitle file is above 1 because its cue numbers and time codes count as extra words. The pipeline that the editor replaced, which sent each passage in one request and refused replies by word counts, gave 0.023, 0.033 and 0.002 on the development half and 0.032, 0.027 and 0.002 on the holdout half on 2026-11-19 with `qwen-3.8-27b`. The editor is better on speech and subtitles in both halves, and worse on the scanner output of the holdout half. With `gpt-oss-120b` the editor made the text worse than it was. The script also records a score that keeps capitals and punctuation. The truth uses nineteenth-century punctuation, so that score is not a measure of correctness and is not given here.
 
-**Time.**
+**Longer documents.** Two longer documents were made outside the repository from the same reference passages and damaged in the same way: a speech transcript of 21,670 words of truth, and a scanner output in Markdown with chapter headings, of 8,688 words of truth. They were cleaned with `qwen-3.8-27b` and the settings above.
 
-| Work | Model | Elapsed |
-| --- | --- | --- |
-| The 15 documents of one half, one at a time, with queueing and publication | `qwen-3.8-27b` | 17 s |
-| The same | `gpt-oss-120b` | 11 to 12 s |
-| One transcript of 47,906 words, 45 passages | `gpt-oss-120b` | 4.1 s |
-| The same | `qwen-3.8-27b` | 61 s |
+| Document | Word error | Editing time | Requests | Input tokens | Output tokens | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| Speech transcript, 10 sections, 35 rounds | 0.121 → 0.019 | 125 s | 46 | 226,826 | 69,007 | `needs_review`: 3 sections not confirmed by a check |
+| Scanner output | 0.059 → 0.001 | 6.5 s | 14 | 61,094 | 25,368 | `complete` |
 
-The run of 4.1 s used 84,641 input tokens and 58,443 output tokens. The run of 61 s was held by the account's limit of 150,000 tokens per minute for that model, as the provider reported it in its response headers. The limit reported for `gpt-oss-120b` was 500,000. All 45 passages were accepted in both runs.
+The editing time of the speech transcript was held by the account's limit of 150,000 tokens per minute for that model, as the provider reported it in its response headers.
 
-**Refusal.** A local stand-in provider was made to return a 30-word summary for long passages. A passage of 500 words was refused, cut in two and accepted. A passage of 800 words was refused, both halves were refused, the text was published as extracted, with 800 words in and 800 words out, and the job ended as `needs_review`.
+**Time.** The 15 documents of the development half took 44 s with 36 requests, and those of the holdout half 33 s with 41 requests, one document at a time, with queueing and publication.
 
-**A scanned PDF.** A two-page PDF of page images only, holding 811 words, was cleaned with `qwen-3.8-27b`. Its pages were read by Tesseract. The job completed in 4.9 s. The bundled OCR engine was not run on this path, because its models could not be downloaded in the development container.
+**Recorded rounds.** The rounds of a run are kept in the table `editor_sections`. The example program `crates/librarian-core/examples/replay.rs` applies recorded rounds again with the harness as it is built, without a model, and prints the result (section 12). Applied to the recorded rounds of the speech transcript above, a change to how commands are carried out lowered its word error from 0.029 to 0.019 at no cost.
 
-**An observation.** The results of the two models for the same passages were compared. The 5 percent of words on which they differed held 53 to 62 percent of the remaining errors of the better model on speech damage. Nothing in the program uses this.
+**A scanned PDF.** On 2026-11-19, with the pipeline then in use, a two-page PDF of page images only, holding 811 words, was cleaned with `qwen-3.8-27b`. Its pages were read by Tesseract. The job completed in 4.9 s. The bundled OCR engine was not run on this path, because its models could not be downloaded in the development container. The reading of scanned pages has not changed since.
 
 ## 10. The WebAssembly package
 
@@ -1086,13 +1129,13 @@ The crate `librarian-wasm` exports one function, `execute_json`. It gives access
 ## 11. Limits and known conditions
 
 - **Credential stores.** Storing a key in Keychain, Credential Manager or Secret Service has not been exercised by the automated tests, which use a stand-in store to test the order of operations, the rollback and the recovery. On a computer with no credential store the key can be kept for the session only.
-- **Session keys.** A session key is not available after the program exits. Home then shows "the session key has not been entered in this session". It is entered again in the provider part, which requires a new billed connection check, and until then work that calls a model is not queued from the import form and the queue is not started from the terminal interface.
+- **Session keys.** A session key is not available after the program exits. Home then shows "the session key has not been entered in this session". When work that calls a model is queued or started, the terminal interface asks for the key again (section 5.1), without a request; until it is entered, work that calls a model is not queued from the import form and the queue is not started from the terminal interface. The commands do not ask for it.
 - **Where the provider is checked.** In the terminal interface the provider is checked when work is queued from the import form, when **r** runs a finished document again, and whenever the worker is started. The check is of the configuration in force. A job keeps the configuration it was queued with, so a job queued under another provider is not covered by it. The commands `clean`, `run`, `prepare`, `resume --start`, `retry --start` and `budget --start` are not stopped by the check; they print a notice (section 6.2). A job whose provider or key is missing fails when it first calls the model, with a message that says so.
 - **OCR models.** The bundled OCR models recognize English, Chinese and Japanese. Other languages need Tesseract or the model's own reading of the page.
 - **Engines from the command line.** The commands install no engine by themselves; `librarian engines install` does.
 - **Print layout.** Text printed to page images is set in one font without complex-script shaping. The native text is kept separately and is not affected.
 - **Scanned PDFs.** `parse` reads scanned pages only with `--ocr` or the box of the Parse form, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.
-- **The fast pipeline.** No model reads a page of a PDF, and a picture in a PDF is marked by position and not described. Of the office formats only `docx` is read. The account of section 9.3 counts words and does not establish that meaning was preserved.
+- **The fast pipeline.** No model reads a page of a PDF, and a picture in a PDF is marked by position and not described. Of the office formats only `docx` is read. A section that the check rounds do not confirm is published as the last round left it, with a finding. The account of section 9.3 counts words and does not establish that meaning was preserved. The editor was measured with `qwen-3.8-27b` only; with `gpt-oss-120b` it made the text worse (section 9.9).
 - **Quality.** A status of `complete` records that the pipeline ran to its end. It is not a statement that the document is correct. The developers' paid runs were made on synthetic damage of public-domain text and on one scanned test document (section 9.9). No run was made on the owner's documents, and acceptance on the owner's documents and keys has not been carried out. The two document runs on record were made by the owner with an earlier version.
 - **Platforms.** The four packages are built and their engines are loaded by the workflow. Operation on other systems, and on every configuration of the four, has not been established.
 
@@ -1116,6 +1159,12 @@ For each target the build jobs run the linter with warnings as errors, a release
 
 The legacy Python application is checked by the workflow "CI" in the same manner: its jobs run when its files change, and "Legacy required" reports the result. The workflow "Mac App" builds the legacy macOS application on a version tag, on request, and on a pull request that changes `apps/macos/`, `src/librarian/`, `pyproject.toml` or the workflow file. It has no path filter on pull requests. Its job "Mac app changes" finds whether the build applies, and its last job, "Mac app required", always runs and reports the result.
 
-The measurements of section 9.9 are made with the scripts `tools/bench/clean_corpus.py` and `tools/bench/clean_score.py`. The measurements of the parser are made with the other scripts in `tools/bench/`, as described in `PARSING_FOUNDATION.md`.
+The measurements of section 9.9 are made with the scripts `tools/bench/clean_corpus.py` and `tools/bench/clean_score.py`. The example program `crates/librarian-core/examples/replay.rs` applies the recorded rounds of the fast pipeline's editor again, with the harness as it is built and without a model, and prints the resulting Markdown:
 
-There are 19 automated tests. Five concern the PDF parser. One concerns the word account of the fast pipeline: that every source word is placed in one class, that gross loss and gross addition are refused, that a changed number is accepted and recorded, and that context is cut off a reply. The others concern text ownership across chunk boundaries, protection of literal content, budget reservations across concurrent database connections and a reopened database, continuation of a job after its ceiling is raised, the activation transaction and its recovery from interruption, what a connection check covers, the Tesseract language, the image size limit, page coverage of printed text, pause and resume, atomic application of revisions to earlier passages, and recovery of publication after an interruption. They do not establish the quality of any model's editing.
+```sh
+cargo run --release -p librarian-core --example replay < rounds.json
+```
+
+Its input is a JSON array with one object per section: `lines`, the section's original pad lines; `steps`, the recorded rounds, each with `outcomes`, each with `op`; and `next_id`, the first number free for new lines. The rounds are read from the table `editor_sections` and the pad from `editor_documents`. A change to how commands are carried out can so be measured on real replies at no cost. The measurements of the parser are made with the other scripts in `tools/bench/`, as described in `PARSING_FOUNDATION.md`.
+
+There are 20 automated tests. Five concern the PDF parser. Two concern the editor of the fast pipeline. The first checks that an untouched pad renders the extracted text, that a command changes only the line it names, that a command not carried out changes nothing and reports the line as it reads, that copied line numbers, a replace with nothing to find and a repair already made are read for their intent, that a range command merges its lines, that text doubled across a line break is removed, and that restore puts a line back. The second checks that sections are cut at headings before word counts. The others concern text ownership across chunk boundaries, protection of literal content, budget reservations across concurrent database connections and a reopened database, continuation of a job after its ceiling is raised, the activation transaction and its recovery from interruption, what a connection check covers, the Tesseract language, the image size limit, page coverage of printed text, pause and resume, atomic application of revisions to earlier passages, and recovery of publication after an interruption. They do not establish the quality of any model's editing.

@@ -7,7 +7,7 @@ Librarian is a terminal program that turns source documents into Markdown. It ru
 | Function | Description |
 | --- | --- |
 | Parse | Reads a PDF and writes a Markdown file and a JSON file of typed layout blocks. Local. No model is called. Scanned pages are read on request, by a local OCR engine |
-| Clean | Queues source documents, copyedits them with a language model through a configured provider, classifies them, and publishes Markdown. Three pipelines exist. The fast pipeline, which a new configuration uses, reads a PDF with the parser, sends each passage of text to the model in one request, and accounts for every source word of the reply. The editorial pipeline renders every page to an image and reads it with OCR and the model. The archival pipeline is kept so that older jobs can resume |
+| Clean | Queues source documents, copyedits them with a language model through a configured provider, classifies them, and publishes Markdown. Three pipelines exist. The fast pipeline, which a new configuration uses, reads a PDF with the parser, cuts the text into sections at its headings, and has the model repair each section with edit commands that the program carries out; each section is then checked and repaired until the model confirms it. The editorial pipeline renders every page to an image and reads it with OCR and the model. The archival pipeline is kept so that older jobs can resume |
 | Search | Full-text search of the documents that Clean has published |
 
 Both Parse and Clean are available from the command line and from the terminal interface. There is no graphical interface.
@@ -97,7 +97,7 @@ The complete list is in section 6 of the [terminal reference](docs/RUST_FOUNDATI
 
 - A source file is never modified. When a job first runs, a copy of its source is stored in the workspace.
 - A published file is never replaced.
-- An API key is stored in the system credential store, or held for the session only. It is not written to the configuration file, job records, logs or command-line arguments. It is stored only when Setup is saved; leaving Setup earlier leaves the configuration and the stored keys unchanged.
+- An API key is stored in the system credential store, or held for the session only. A key held for the session only is asked for again after a restart, without a billed request. It is not written to the configuration file, job records, logs or command-line arguments. It is stored only when Setup is saved; leaving Setup earlier leaves the configuration and the stored keys unchanged.
 - Work is recorded in a local database as it is done. An interrupted job resumes from its last checkpoint.
 - A job keeps the configuration it was queued with. Changing Setup does not alter queued jobs.
 - Request, token and cost ceilings apply to each job. A job that reaches a ceiling stops and keeps its work. Its ceiling can then be raised, with explicit authorization, and the job continues from its checkpoint. What was used is not reset, and each change is recorded.
@@ -106,6 +106,7 @@ The complete list is in section 6 of the [terminal reference](docs/RUST_FOUNDATI
 
 - The parser reads PDF files only. It reads scanned pages only on request: with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. Otherwise scanned pages are reported and not read.
 - In the fast pipeline no model reads a page of a PDF, and pictures in a PDF are not described. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
+- A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
 - The editorial and archival pipelines do not use the parser.
 - A status of `complete` records that processing reached its end. It does not state that the published text is correct.
 - The developers' paid runs with this build were made on synthetic damage of public-domain text and on one scanned test document. They are recorded in section 9.9 of the terminal reference. No run was made on the owner's documents. Acceptance on the owner's documents and keys has not yet been carried out.

@@ -175,6 +175,73 @@ fn hint_lines(keys: &[(&str, &str)], width: u16) -> Vec<Line<'static>> {
 
 /// Rows that `text` needs at `width` when wrapped at word boundaries, as a
 /// paragraph with word wrapping draws it.
+/// The width of the marker that begins a list line ("1. ", "   2  ", "- ",
+/// "• "), including the spaces around it; zero for any other line.
+fn marker(line: &str) -> usize {
+    let spaces = line.len() - line.trim_start_matches(' ').len();
+    let rest = &line[spaces..];
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    let mark = if digits > 0 {
+        let after = &rest[digits..];
+        if after.starts_with(". ") || after.starts_with(") ") {
+            digits + 1
+        } else if after.starts_with("  ") {
+            digits
+        } else {
+            return 0;
+        }
+    } else if rest.starts_with("- ") || rest.starts_with("• ") {
+        rest.chars().next().map_or(0, char::len_utf8)
+    } else {
+        return 0;
+    };
+    let gap = rest[mark..].len() - rest[mark..].trim_start_matches(' ').len();
+    Span::raw(&line[..spaces + mark + gap]).width()
+}
+
+/// Wrap list lines so that their continuation stands under their text, not
+/// under the marker. Other lines are left to the paragraph's own wrapping.
+pub fn hang(text: &str, width: u16) -> String {
+    let width = width.max(1) as usize;
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let indent = marker(line);
+        if indent == 0 || indent * 2 >= width || Span::raw(line).width() <= width {
+            out.push(line.to_owned());
+            continue;
+        }
+        let split = line
+            .char_indices()
+            .scan(0usize, |cells, (at, ch)| {
+                *cells += Span::raw(ch.to_string()).width();
+                Some((at + ch.len_utf8(), *cells))
+            })
+            .find(|(_, cells)| *cells == indent)
+            .map_or(0, |(at, _)| at);
+        let mut current = line[..split].to_owned();
+        let mut used = indent;
+        let mut fresh = true;
+        for word in line[split..].split(' ').filter(|w| !w.is_empty()) {
+            let cells = Span::raw(word).width();
+            if !fresh && used + 1 + cells > width {
+                out.push(std::mem::take(&mut current));
+                current = " ".repeat(indent);
+                used = indent;
+                fresh = true;
+            }
+            if !fresh {
+                current.push(' ');
+                used += 1;
+            }
+            current.push_str(word);
+            used += cells;
+            fresh = false;
+        }
+        out.push(current);
+    }
+    out.join("\n")
+}
+
 pub fn rows(text: &str, width: u16) -> u16 {
     let width = width.max(1) as usize;
     let mut total = 0usize;

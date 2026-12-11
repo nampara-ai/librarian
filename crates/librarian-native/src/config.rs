@@ -30,6 +30,9 @@ pub struct Provider {
     /// Sent with every chat or responses request when not empty (for example
     /// none, low, medium, high). Not sent to an anthropic endpoint.
     pub reasoning_effort: String,
+    /// Sampling temperature sent with every chat or responses request when
+    /// set. Not sent when empty, nor to an anthropic endpoint.
+    pub temperature: Option<f64>,
     pub key_env: String,
     pub namespace: String,
     /// off, implicit, explicit (Responses), or ephemeral (Anthropic).
@@ -67,6 +70,12 @@ pub struct Processing {
     pub ocr: String,
     pub ocr_language: String,
     pub chunk_bytes: usize,
+    /// Fast pipeline: the size, in words, of the sections that are edited
+    /// whole. A document is cut at its headings first.
+    pub section_words: usize,
+    /// Fast pipeline: how many times a section is checked and repaired after
+    /// its edit, at most.
+    pub edit_rounds: usize,
     pub style: String,
     /// User preferences only; immutable editorial roles live in versioned prompt files.
     pub house_style: String,
@@ -106,6 +115,7 @@ impl Default for Provider {
             model: String::new(),
             vision_model: String::new(),
             reasoning_effort: String::new(),
+            temperature: None,
             key_env: "OPENAI_API_KEY".into(),
             namespace: "default".into(),
             prompt_cache: "implicit".into(),
@@ -140,6 +150,8 @@ impl Default for Processing {
             ocr: "paddle".into(),
             ocr_language: "en".into(),
             chunk_bytes: 6000,
+            section_words: 2500,
+            edit_rounds: 3,
             style: librarian_core::editorial::LEGACY_COPYEDITOR.into(),
             house_style: String::new(),
             evidence_rounds: 3,
@@ -264,6 +276,13 @@ impl Config {
                 "processing.pipeline must be fast, editorial or archival; page_concurrency must be from 1 to 16"
             );
         }
+        if self
+            .provider
+            .temperature
+            .is_some_and(|t| !(0.0..=2.0).contains(&t))
+        {
+            bail!("provider.temperature must be from 0 to 2");
+        }
         if self.provider.reasoning_effort.len() > 16
             || !self
                 .provider
@@ -308,6 +327,12 @@ impl Config {
             bail!(
                 "Connect credentials through Setup or a configured environment variable; credentials are not allowed in the URL"
             );
+        }
+        if !(200..=40_000).contains(&self.processing.section_words) {
+            bail!("processing.section_words must be 200..40000");
+        }
+        if self.processing.edit_rounds > 12 {
+            bail!("processing.edit_rounds must be 0..12");
         }
         if !(512..=32_000).contains(&self.processing.chunk_bytes) {
             bail!("processing.chunk_bytes must be 512..32000");

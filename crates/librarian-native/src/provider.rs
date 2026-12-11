@@ -243,6 +243,9 @@ impl ModelClient {
                     content.push(json!({"type":"input_image","image_url":format!("data:{mime};base64,{}",base64::engine::general_purpose::STANDARD.encode(bytes)),"detail":"high"}));
                 }
                 let mut body = json!({"model":model,"store":false,"input":[{"role":"developer","content":[prefix]},{"role":"user","content":content}],"max_output_tokens":limit});
+                if let Some(temperature) = p.temperature {
+                    body["temperature"] = json!(temperature);
+                }
                 if !p.reasoning_effort.is_empty() {
                     body["reasoning"] = json!({"effort":p.reasoning_effort});
                 }
@@ -287,6 +290,9 @@ impl ModelClient {
                     content.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{}",base64::engine::general_purpose::STANDARD.encode(bytes))}}));
                 }
                 let mut body = json!({"model":model,"messages":[{"role":"system","content":instructions},{"role":"user","content":content}],"max_tokens":limit});
+                if let Some(temperature) = p.temperature {
+                    body["temperature"] = json!(temperature);
+                }
                 if !p.reasoning_effort.is_empty() {
                     body["reasoning_effort"] = json!(p.reasoning_effort);
                 }
@@ -544,7 +550,13 @@ impl ModelClient {
                 p.key_env
             );
         }
-        let mut context_input = input_estimate;
+        // A bounded request is text. It is counted at three bytes to a token,
+        // as for pacing; other requests keep the cautious count of one byte.
+        let mut context_input = if max_output.is_some() {
+            input_estimate / 3
+        } else {
+            input_estimate
+        };
         if context_input + limit as u64 > p.context_tokens as u64
             && let Some(count) = self
                 .counted_input(
@@ -570,7 +582,12 @@ impl ModelClient {
         } else {
             context_input + limit as u64
         };
-        for attempt in 0..p.attempts {
+        // A rate-limit reply does not use up an attempt: the request waits for
+        // the provider's reset time and is sent again, for as long as the job
+        // runs. Server errors and transport failures use up attempts.
+        let mut attempt = 0u32;
+        let mut limited = 0u32;
+        while attempt < p.attempts {
             let stamp = self.throttle(estimated, library, job).await?;
             if !library.active(job)? {
                 bail!("Job paused or cancelled");
@@ -611,6 +628,7 @@ impl ModelClient {
                 }
             };
             let mut retry_after = None;
+            let mut rate_limited = false;
             let value = match response {
                 Ok(mut response) => {
                     let status = response.status();
@@ -624,7 +642,18 @@ impl ModelClient {
                                 .map(|n| n.max(0.0) as u64)
                         })
                     };
-                    retry_after = header(&["retry-after"]);
+                    retry_after = header(&["retry-after"]).or_else(|| {
+                        (status.as_u16() == 429)
+                            .then(|| {
+                                header(&[
+                                    "x-ratelimit-reset-tokens-minute",
+                                    "x-ratelimit-reset-requests-minute",
+                                    "x-ratelimit-reset-tokens",
+                                    "x-ratelimit-reset-requests",
+                                ])
+                            })
+                            .flatten()
+                    });
                     let requests = header(&[
                         "x-ratelimit-limit-requests-minute",
                         "x-ratelimit-limit-requests",
@@ -664,21 +693,31 @@ impl ModelClient {
                         )
                     } else if status.as_u16() == 429 || status.is_server_error() {
                         if status.as_u16() == 429 {
+                            rate_limited = true;
                             library.db.execute(
                                 "UPDATE request_reservations SET settled=1 WHERE attempt=?",
                                 [attempt_id],
                             )?;
+                            // One event for the first wait of a request, not one per wait.
+                            if limited == 0 {
+                                library.event(
+                                    job,
+                                    "info",
+                                    "The provider's rate limit was reached; waiting for it to reset",
+                                )?;
+                            }
+                        } else {
+                            library.event(
+                                job,
+                                "warning",
+                                &format!(
+                                    "Provider HTTP {}; retry {}/{}",
+                                    status.as_u16(),
+                                    attempt + 1,
+                                    p.attempts
+                                ),
+                            )?;
                         }
-                        library.event(
-                            job,
-                            "warning",
-                            &format!(
-                                "Provider HTTP {}; retry {}/{}",
-                                status.as_u16(),
-                                attempt + 1,
-                                p.attempts
-                            ),
-                        )?;
                         None
                     } else {
                         library.db.execute(
@@ -810,9 +849,25 @@ impl ModelClient {
                 "UPDATE attempts SET status='retryable' WHERE id=?",
                 [attempt_id],
             )?;
-            if attempt + 1 < p.attempts {
-                let jitter = (now().unsigned_abs() + attempt as u64 * 17) % 3;
-                let seconds = retry_after.unwrap_or((2u64.pow(attempt + 1)) + jitter);
+            if rate_limited {
+                // Wait for the reset the provider names, or back off up to a minute.
+                limited += 1;
+                let jitter = (now().unsigned_abs() + u64::from(limited) * 17) % 3;
+                let seconds = retry_after
+                    .unwrap_or_else(|| 2u64.pow(limited.min(5)) + jitter)
+                    .clamp(1, 120);
+                for _ in 0..seconds {
+                    if !library.active(job)? {
+                        bail!("Job paused or cancelled");
+                    }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                continue;
+            }
+            attempt += 1;
+            if attempt < p.attempts {
+                let jitter = (now().unsigned_abs() + u64::from(attempt) * 17) % 3;
+                let seconds = retry_after.unwrap_or((2u64.pow(attempt)) + jitter);
                 if seconds > self.config.provider.timeout_seconds {
                     bail!("Provider retry delay exceeds configured deadline; resume later");
                 }

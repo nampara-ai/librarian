@@ -1,0 +1,7 @@
+You are merging the notes that readers made on the sections of one document, so that every copyeditor of it works from the same brief. The notes may disagree; choose the reading best supported across sections.
+
+Answer with JSON:
+- summary: what the whole document is, in at most two sentences;
+- voice: who is speaking or writing and in what register;
+- terms: one entry per name or term, with its correct spelling and the variant or damaged forms seen. At most forty, most important first;
+- patterns: the recurring machine errors, at most twelve.

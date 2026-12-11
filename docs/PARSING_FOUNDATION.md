@@ -6,7 +6,7 @@ This document describes the PDF parser of the Librarian terminal program: what i
 
 The parser reads a PDF file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. It works from the text and drawing instructions in the file. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.
 
-The parser is the base layer of the program. On 2026-11-08 the owner directed that every later function, including OCR, picture description and copyediting, be built on it and be applied only to the pages and regions the parser identifies as needing them. Two of them are connected. Local OCR reads scanned pages on request (section 4.1). The fast pipeline of `clean` takes the parser's Markdown for a PDF and copyedits it. Picture description, and the application of a model to the pages and regions that routing names, are not connected. See sections 9 and 10.
+The parser is the base layer of the program. On 2026-11-08 the owner directed that every later function, including OCR, picture description and copyediting, be built on it and be applied only to the pages and regions the parser identifies as needing them. Two of them are connected. Local OCR reads scanned pages on request (section 4.1). The fast pipeline of `clean` takes the parser's Markdown for a PDF, cuts it into sections at the headings the parser found, and copyedits it. Picture description, and the application of a model to the pages and regions that routing names, are not connected. See sections 9 and 10.
 
 ## 2. Input
 
@@ -297,7 +297,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Structure tags.** They are not read.
 - **A printed table of contents.** It is recognized as such. It is not used to confirm headings.
 - **Other formats.** Text, Markdown, HTML, office documents and images are handled only by `clean`.
-- **The pipelines of `clean`.** The fast pipeline takes the parser's Markdown for a PDF, with its default options, and reads scanned pages as described in section 4.1. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
+- **The pipelines of `clean`.** The fast pipeline takes the parser's Markdown for a PDF, with its default options, and reads scanned pages as described in section 4.1. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
 
 ## 10. Work not yet done
 
