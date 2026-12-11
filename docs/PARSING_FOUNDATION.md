@@ -325,6 +325,8 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 
 When an authored figure caption introduces screenshots and their labels, OCR can group the menu text into apparent table cells. The reading edition can show the printed illustration with its native callouts. Repeated numerical values in different rows keep their table representation. In the retained layout, `reading_figures` links the caption, crop and selectable labels to the measured elements in `document.elements`. Those elements keep their original cells and word references.
 
+For a captioned, ruled figure with native labels, the reading edition checks whether filled and unfilled cells in the same row carry the visual meaning. When the grid interior contains only those graphical states, it preserves them in the printed crop. Explanations beside the figure keep their selectable text and source coordinates.
+
 ## 10. Work not yet done
 
 1. A model layer applied to the pages and regions named by routing: a table model for `review`, description for `vision`, and a reading of the pages routed `ocr` that local OCR does not read.

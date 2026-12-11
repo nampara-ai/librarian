@@ -1,7 +1,7 @@
 //! Printed figure captions can govern screenshots which the geometric parser
 //! also read as tables. Keep those original readings in the layout sidecar.
 use super::*;
-use librarian_core::layout::{Element, RasterStatus, ReadingFigure, Role};
+use librarian_core::layout::{Element, Evidence, RasterStatus, ReadingFigure, Role};
 
 pub(super) fn reading_figures(
     page: &PageInput,
@@ -54,22 +54,35 @@ pub(super) fn reading_figures(
             })
             .map(|r| r.bbox)
             .collect();
-        let Some(mut bounds) = images.iter().copied().reduce(|a, b| a.union(&b)) else {
-            continue;
-        };
-        if bounds.y - top > 8.0 * body || bounds.overlap_x(&caption.bbox) <= 0.0 {
-            continue;
-        }
         let in_band = |e: &Element| e.bbox.y >= top && e.bbox.bottom() <= bottom + 1.0;
         let tables: Vec<_> = elements
             .iter()
             .filter(|e| {
                 e.role == Role::Table
                     && in_band(e)
-                    && images.iter().any(|r| r.intersection_area(&e.bbox) > 0.0)
+                    && (images.is_empty()
+                        || images.iter().any(|r| r.intersection_area(&e.bbox) > 0.0))
             })
             .collect();
-        if tables.is_empty() || !tables.iter().all(|e| screenshot_table(e, page, &images)) {
+        let vector = match tables.as_slice() {
+            [table] if images.is_empty() && state_diagram(table, page, elements, body) => {
+                Some(*table)
+            }
+            _ => None,
+        };
+        let Some(mut bounds) = images
+            .iter()
+            .copied()
+            .reduce(|a, b| a.union(&b))
+            .or_else(|| vector.map(|e| e.bbox))
+        else {
+            continue;
+        };
+        if bounds.y - top > 8.0 * body
+            || bounds.overlap_x(&caption.bbox) <= 0.0
+            || tables.is_empty()
+            || (vector.is_none() && !tables.iter().all(|e| screenshot_table(e, page, &images)))
+        {
             continue;
         }
         for e in &tables {
@@ -127,6 +140,30 @@ pub(super) fn reading_figures(
         picture.continues = false;
         picture.tight = false;
         let mut parts = vec![picture];
+        if let Some(table) = vector {
+            // Keep the original explanations, including their list numbers and
+            // exact source addresses. Only the grid and its axes become pixels.
+            let source_orders = members
+                .iter()
+                .filter(|e| {
+                    e.order == table.order
+                        || (e.role == Role::Picture && table.bbox.contains_center(&e.bbox))
+                        || (e.role == Role::Paragraph
+                            && table.bbox.grow(2.0 * body).contains_center(&e.bbox)
+                            && !e.text.is_empty()
+                            && e.text
+                                .split_whitespace()
+                                .all(|word| table.cells.iter().any(|cell| cell.text == word)))
+                })
+                .map(|e| e.order)
+                .collect();
+            out.push(ReadingFigure {
+                caption_order: caption.order,
+                source_orders,
+                parts,
+            });
+            continue;
+        }
         let mut native: Vec<_> = members
             .iter()
             .flat_map(|e| e.words.iter().copied())
@@ -195,6 +232,77 @@ pub(super) fn reading_figures(
         });
     }
     out
+}
+
+/// In a labelled figure, different fills can be the entire content of a
+/// ruled grid. Shading shared by a whole row cannot establish that.
+fn state_diagram(table: &Element, page: &PageInput, elements: &[Element], body: f32) -> bool {
+    let grid = table.bbox;
+    let attached = elements.iter().filter(|e| {
+        e.origin == Origin::Native
+            && matches!(e.role, Role::Paragraph | Role::ListItem)
+            && !e.text.trim().is_empty()
+    });
+    if table.origin != Origin::Native
+        || table.evidence != Evidence::Ruling
+        || !attached.clone().any(|e| {
+            grid.overlap_y(&e.bbox) > 0.
+                && grid.overlap_x(&e.bbox) == 0.
+                && grid.grow(8. * body).overlap_x(&e.bbox) > 0.
+        })
+    {
+        return false;
+    }
+    let axis_labels: Vec<_> = attached
+        .filter(|e| {
+            (0.0..=2. * body).contains(&(grid.y - e.bbox.bottom())) && grid.overlap_x(&e.bbox) > 0.
+        })
+        .collect();
+    let fills: Vec<_> = page
+        .fills
+        .iter()
+        .filter(|f| f.area() > 0. && grid.intersection_area(f) >= 0.99 * f.area())
+        .collect();
+    let mut selective = false;
+    for row in table.cells.chunk_by(|a, b| a.row == b.row) {
+        if row.iter().all(|c| c.header)
+            || axis_labels.iter().any(|e| {
+                e.text
+                    .split_whitespace()
+                    .eq(row.iter().flat_map(|c| c.text.split_whitespace()))
+            })
+        {
+            continue;
+        }
+        let mut filled = false;
+        let mut empty = false;
+        for cell in row.iter().filter(|c| c.col > 0) {
+            if !cell.text.trim().is_empty() {
+                return false;
+            }
+            // A long separator can leave a blank strip outside the printed
+            // grid. Only peers bounded by actual vertical rules count.
+            if ![cell.bbox.x, cell.bbox.right()].iter().all(|x| {
+                page.rules.iter().any(|r| {
+                    r.w <= 1.5
+                        && (r.cx() - x).abs() <= 1.
+                        && r.overlap_y(&cell.bbox) >= 0.5 * cell.bbox.h
+                })
+            }) {
+                continue;
+            }
+            if fills
+                .iter()
+                .any(|f| f.intersection_area(&cell.bbox) >= 0.9 * cell.bbox.area())
+            {
+                filled = true;
+            } else {
+                empty = true;
+            }
+        }
+        selective |= filled && empty;
+    }
+    selective
 }
 
 fn screenshot_table(e: &Element, page: &PageInput, images: &[Rect]) -> bool {
