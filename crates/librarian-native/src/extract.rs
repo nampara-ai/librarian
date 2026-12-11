@@ -330,11 +330,23 @@ fn parsed_pdf(
     mut reader: Option<&mut crate::parse::Reader>,
 ) -> Result<()> {
     let engine = crate::parse::pdfium(&library.root, None)?;
+    let mut last_report = None;
     let parsed = crate::parse::parse_retaining(
         &engine,
         path,
         reader.as_deref_mut(),
         Some(&mut |crop| save_image(library, crop)),
+        |done, total| {
+            crate::editorial::pages::checkpoint(library, job)?;
+            // Keep the watch screen current without a disk write per page on text PDFs.
+            if last_report.is_none_or(|at: std::time::Instant| at.elapsed().as_secs() >= 1)
+                || done + 1 == total
+            {
+                library.progress(job, "extracting", done as u64, total as u64)?;
+                last_report = Some(std::time::Instant::now());
+            }
+            Ok(())
+        },
     )?;
     if !parsed.ocr_pages.is_empty() {
         library.event(

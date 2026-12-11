@@ -152,7 +152,7 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
 /// As `parse`. With a reader, raster regions are read by local OCR and the
 /// new positioned words enter the same layout reconstruction as native text.
 pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> Result<Parsed> {
-    parse_retaining(pdfium, path, reader, None)
+    parse_retaining(pdfium, path, reader, None, |_, _| Ok(()))
 }
 
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
@@ -162,6 +162,7 @@ pub(crate) fn parse_retaining(
     path: &Path,
     mut reader: Option<&mut Reader>,
     mut save_crop: Option<SaveCrop<'_>>,
+    mut progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
     if !supported(path) {
         bail!("parse currently reads PDF files; other formats use `librarian clean`");
@@ -183,10 +184,15 @@ pub(crate) fn parse_retaining(
         anyhow::anyhow!("Cannot open {}: {reason}", path.display())
     })?;
     let opened = started.elapsed();
+    let pages = pdf.pages().len() as usize;
+    progress(0, pages)?;
     let mut input = pdf_input(&pdf)?;
     let mut read = Vec::new();
     let mut font = None;
     for index in 0..input.pages.len() {
+        if index > 0 {
+            progress(index, pages)?;
+        }
         let regions = raster::placements(&input.pages[index]);
         if regions.is_empty() {
             continue;

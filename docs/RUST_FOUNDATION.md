@@ -528,7 +528,7 @@ The tour changes nothing that the screens it runs would not change: Setup saves 
 
 ### 5.9 The live view
 
-The live view follows one document while it is processed. It is opened by **w** on Home, by "Watch live progress" in the document menu, and by the guided tour. It reads the job's record and its events in the workspace database, so it shows the work of a worker started from the terminal interface or from the command line.
+The live view follows one document while it is processed. It is opened by **w** on Home, by "Watch live progress" in the document menu, and by the guided tour. It reads the job's record and its events in the workspace database, so it shows the work of a worker started from the terminal interface or from the command line. For a PDF on the fast pipeline, Reading the document shows how many pages have been checked for image text and how many pages the file contains. The worker checks for Pause between pages.
 
 The view shows the status and the file name; the stages of a run, with completed stages marked "✓", the present one "▶", and the present one of a paused document "‖"; the name of the present stage with a bar and, where the stage counts its work, the count done and in all; a sentence on what the stage does; the time since the run began; the requests, requests answered from the cache, tokens in and out, and the cost where prices are known; and the twelve most recent events, newest first, with their time in UTC. Records of page geometry are left out.
 
