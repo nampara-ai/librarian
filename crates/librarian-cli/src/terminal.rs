@@ -103,7 +103,7 @@ pub(crate) struct App {
 }
 
 /// Home actions: shortcut, label, what it does.
-const ACTIONS: [(char, &str, &str); 7] = [
+const ACTIONS: [(char, &str, &str); 8] = [
     (
         'n',
         "Clean documents with AI",
@@ -113,6 +113,11 @@ const ACTIONS: [(char, &str, &str); 7] = [
         'a',
         "Parse PDFs now",
         "Local and instant, no AI, no charge.",
+    ),
+    (
+        'e',
+        "Extract to the library",
+        "Read files locally for search and export.",
     ),
     // The description of q is composed from the queue when Home is drawn.
     ('q', "Start the queue", ""),
@@ -191,7 +196,7 @@ g  The guided tour sets up the AI provider, cleans a document you choose
    It can be taken again at any time: g on Home, g on this page, or the
    Setup menu.
 
-TWO WAYS TO WORK
+READING AND EDITING
 
 n  Clean documents with AI
    Pick a file or a folder, and a folder for the results. Librarian reads
@@ -205,6 +210,10 @@ n  Clean documents with AI
    the parser; the model then edits the text section by section and
    checks each section until it confirms it. The editorial pipeline
    reads every page as an image. Setup selects the pipeline.
+
+e  Extract to the library
+   Import supported files, including photos and PDFs, with extraction only
+   selected. The result can be searched and exported without a provider.
 
 a  Parse PDFs now
    Local. No provider, no model call, no charge. Each PDF becomes a
@@ -226,7 +235,7 @@ Up / Down                    Move within the pane
 Tab / Shift+Tab              Switch between actions and documents
 Left / Right                 Go to actions / go to documents
 Enter / Space                Run the action, or open the document's menu
-n a q s f g h                Run that action from either pane
+n a e q s f g h                Run that action from either pane
 w                            Watch a document live: the selected one in
                              the documents pane, otherwise the one running
 q                            Start the queue. If queued work calls a model
@@ -257,10 +266,18 @@ and offers: read the result; read what the cleaning changed; where
 everything is (the result, the original, the workspace and the keys to use
 next); diagnostics; and raising a limit if the document stopped at one.
 
+SEARCH (s)
+
+Enter runs the search. Enter or Space on a hit reads its published passage.
+s shows the retained source evidence. f locates a quotation or value in this
+passage and opens its source evidence, including matching table cells. o opens the retained original in the system viewer. On the source
+screen, i opens the selected source cell, region or page image. Esc goes back.
+
 DOCUMENT MENU
 
 Enter on a document lists what applies in its current state: read the
-result, watch live progress, read what the cleaning changed, open the
+result, export a finished edition (Markdown, listenable text or an OKF
+bundle), watch live progress, read what the cleaning changed, open the
 result screen, read diagnostics, pause, resume, raise a limit, run again
 with current settings as a new run, or cancel. Originals and earlier
 results are kept. What the cleaning changed is the editing record of the
@@ -369,8 +386,10 @@ configuration file.
 COMMAND LINE
 
 parse FILE|FOLDER -o FOLDER [--ocr] · clean SOURCE -o FOLDER · status
+search QUERY · passage JOB BLOCK [--find TEXT] [--open-original]
+        [--source-image N | --cell-image N] [--open-image]
 show ID · pages ID · print ID · changes ID · doctor
-export ID --output FOLDER
+export ID --output FOLDER [--format md|txt|okf] [--create-output]
 budget ID · budget ID --max-requests N --resume --start
 Run librarian --help for every command. The complete reference is the
 README in a package, or docs/RUST_FOUNDATION.md in the repository.";
@@ -679,23 +698,44 @@ fn search(terminal: &mut ratatui::DefaultTerminal, library: &Library) -> Result<
     )? {
         query = value.to_string();
         let hits = library.search(&query, 30)?;
-        let body = hits
-            .into_iter()
-            .map(|r| {
+        if hits.is_empty() {
+            ui::notice(terminal, "Search", "No matches")?;
+            continue;
+        }
+        let labels = hits
+            .iter()
+            .map(|hit| {
                 format!(
-                    "#{}  {}\n{}\n",
-                    r["job"],
-                    r["title"].as_str().unwrap_or(""),
-                    r["snippet"].as_str().unwrap_or("")
+                    "#{} · {} · {}  · {}",
+                    hit["job"],
+                    hit["block"],
+                    hit["title"].as_str().unwrap_or(""),
+                    hit["snippet"]
+                        .as_str()
+                        .unwrap_or("")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 )
             })
-            .collect::<Vec<_>>()
-            .join("\n");
-        ui::notice(
+            .collect::<Vec<_>>();
+        let mut selected = 0;
+        while let Some(index) = ui::choose(
             terminal,
-            &format!("Search: {query}"),
-            if body.is_empty() { "No matches" } else { &body },
-        )?;
+            &format!("Search · {query}"),
+            "Select a passage to read its published text and inspect the source.",
+            &labels,
+            selected,
+        )? {
+            selected = index;
+            let hit = &hits[index];
+            let job = hit["job"].as_i64().context("Invalid search job")?;
+            let block = hit["block"].as_u64().context("Invalid search block")?;
+            match library.passage(job, block, Some(&query)) {
+                Ok(passage) => crate::passage::read(terminal, library, passage)?,
+                Err(error) => ui::notice(terminal, "Read passage", &format!("{error:#}"))?,
+            }
+        }
     }
     Ok(())
 }
@@ -717,6 +757,9 @@ fn document_menu(
     let mut choices: Vec<(&str, String)> = Vec::new();
     if job.output.is_some() {
         choices.push(("open", "Read the result".into()));
+    }
+    if matches!(status, "complete" | "needs_review") {
+        choices.push(("export", "Export this edition".into()));
     }
     if matches!(status, "running" | "queued") {
         choices.push(("watch", "Watch live progress".into()));
@@ -778,6 +821,37 @@ fn document_menu(
                     &format!("Result · {}", file_name(output)),
                     &preview(output)?,
                 )?;
+            }
+        }
+        "export" => {
+            use librarian_native::export::edition::{Format, export};
+            let formats = [Format::Md, Format::Txt, Format::Okf];
+            let labels = [
+                "Clean Markdown",
+                "Listenable plain text",
+                "Open Knowledge Format bundle",
+            ]
+            .map(String::from);
+            let mut selected = 0;
+            while let Some(choice) = ui::choose(
+                terminal,
+                "Export this edition",
+                "Choose a format, then the output folder.",
+                &labels,
+                selected,
+            )? {
+                selected = choice;
+                if let Some(folder) = ui::browse(terminal, Path::new(&job.destination), true)? {
+                    let config = Config::load(&location.config)?;
+                    let receipt =
+                        export(library, job.id, formats[choice], &folder, &config.output)?;
+                    ui::notice(
+                        terminal,
+                        "Export complete",
+                        &receipt.path.display().to_string(),
+                    )?;
+                    break;
+                }
             }
         }
         "log" => diagnostics(terminal, library, job.id)?,
@@ -907,8 +981,8 @@ fn dashboard(
                         app.message = message;
                     }
                 }
-                Some('n') => {
-                    import(terminal, &mut app, library, location)?;
+                Some(key @ ('e' | 'n')) => {
+                    import(terminal, &mut app, library, location, key == 'e')?;
                 }
                 Some('q') => start_worker(terminal, &mut app, library, location)?,
                 Some('s') => search(terminal, library)?,
@@ -1104,12 +1178,16 @@ pub(crate) fn import(
     app: &mut App,
     library: &Library,
     location: &Location,
+    local: bool,
 ) -> Result<Vec<i64>> {
     let path = library.root.join("import-draft.json");
     let mut w = std::fs::read(&path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Import>(&bytes).ok())
         .unwrap_or_default();
+    if local {
+        w.extract_only = true;
+    }
     loop {
         profile::write_json(&path, &w)?;
         let check = |b| if b { "[x]" } else { "[ ]" };
@@ -1151,17 +1229,18 @@ pub(crate) fn import(
         ];
         // This form shares navigation with setup; browse fields also expose an
         // explicit typed-path option, so paths containing spaces work normally.
-        let Some(index) = ui::path_form(
-            t,
-            "Clean documents with AI",
-            "Pick a file or a folder of files (1), pick the folder for the results (2), then queue (3). \
-             Librarian reads each file, cleans its text with the AI provider and writes Markdown to the results folder. \
-             Your originals are never changed. If no provider is connected yet, Librarian asks for one when you queue. \
-             Esc returns Home; the form is kept.",
-            &fields,
-            w.field,
-        )?
-        else {
+        let (title, description) = if w.extract_only {
+            (
+                "Extract to the library",
+                "Choose a source and results folder, then queue. Librarian reads the files locally and indexes the extracted Markdown. No model is called.",
+            )
+        } else {
+            (
+                "Clean documents with AI",
+                "Choose a source and results folder, then queue. Librarian asks for a provider if needed, edits a copy and indexes the finished Markdown.",
+            )
+        };
+        let Some(index) = ui::path_form(t, title, description, &fields, w.field)? else {
             return Ok(Vec::new());
         };
         w.field = index % fields.len();
@@ -1358,6 +1437,8 @@ pub(crate) fn start_worker(
         let mut pdf = false;
         let mut ocr = false;
         let mut wanted = false;
+        let available_languages =
+            std::sync::LazyLock::new(librarian_native::ocr::tesseract_languages);
         for (source, config) in &jobs {
             let format = librarian_native::extract::format(Path::new(source));
             let paddle = config.processing.ocr == "paddle";
@@ -1373,13 +1454,23 @@ pub(crate) fn start_worker(
                 // The editorial pipeline renders every page and reads it.
                 pdf = true;
                 ocr |= paddle;
-            } else if format == "pdf" {
-                pdf = true;
+            } else if format == "pdf" || image {
+                pdf |= format == "pdf";
+                let fallback = paddle
+                    && available_languages.as_ref().is_ok_and(|installed| {
+                        librarian_native::ocr::tesseract_language(
+                            &config.processing.ocr_language,
+                            installed,
+                        )
+                        .is_ok()
+                    });
+                if image {
+                    ocr |= paddle && !fallback;
+                    continue;
+                }
                 // Scanned pages are read when OCR is installed, and reported
                 // when it is not: wanted, not required.
-                wanted |= paddle;
-            } else if image {
-                ocr |= paddle;
+                wanted |= paddle && !fallback;
             }
         }
         let required: &'static [&'static str] = if ocr {
@@ -1453,7 +1544,7 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
                 keys.push(("Tab", "documents"));
             }
             keys.extend([
-                ("n a q s f g h", "shortcuts"),
+                ("n a e q s f g h", "shortcuts"),
                 ("Esc", "close"),
                 ("Ctrl+S", "save, pause & exit"),
             ]);

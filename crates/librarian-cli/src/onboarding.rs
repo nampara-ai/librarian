@@ -2050,6 +2050,15 @@ fn preferences(
                     format!("Tesseract language: {}", config.processing.ocr_language),
                 ));
             }
+            if config.processing.pipeline == "fast" && config.processing.edit {
+                rows.push((
+                    "transcript",
+                    format!(
+                        "{} Treat untimed text as transcribed speech",
+                        check(config.processing.transcript)
+                    ),
+                ));
+            }
             rows.extend([
                 ("house_style", "House style…".to_string()),
                 (
@@ -2149,6 +2158,7 @@ fn preferences(
                 }
             }
             "edit" => config.processing.edit = !config.processing.edit,
+            "transcript" => config.processing.transcript = !config.processing.transcript,
             "classify" => config.processing.classify = !config.processing.classify,
             "vision" => config.processing.vision = !config.processing.vision,
             "ocr" => {

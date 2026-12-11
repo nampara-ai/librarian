@@ -34,10 +34,16 @@ flate2.workspace = true
 tar.workspace = true
 ort.workspace = true
 serde_yaml.workspace = true
-pulldown-cmark.workspace = true
+pulldown-cmark = { workspace = true, features = ["html"] }
 schemars.workspace = true
 csv.workspace = true
 tiff.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
 fontdue = "0.9.3"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

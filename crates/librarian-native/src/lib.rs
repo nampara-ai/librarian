@@ -12,6 +12,7 @@ pub mod extract;
 pub mod fast;
 pub mod ocr;
 pub mod parse;
+pub mod passage;
 pub mod pipeline;
 pub mod profile;
 pub mod provider;
@@ -83,6 +84,61 @@ pub fn write_new_markdown(path: &Path, markdown: &str) -> Result<(), NativeError
     write_new_file(path, markdown.as_bytes())
 }
 
+/// Publish a staged file without replacing an existing path. Volumes such as
+/// exFAT lack both hard links and an exclusive rename. On those volumes the
+/// final file is reserved with exclusive creation before copying any bytes.
+pub fn persist_new(temporary: NamedTempFile, path: &Path) -> io::Result<()> {
+    try_persist_new(temporary, path).map_err(|failure| failure.error)
+}
+
+fn try_persist_new(temporary: NamedTempFile, path: &Path) -> Result<(), tempfile::PersistError> {
+    if let Err(error) = temporary.as_file().sync_all() {
+        return Err(tempfile::PersistError {
+            error,
+            file: temporary,
+        });
+    }
+    match temporary.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(failure) if unsupported_publish(&failure.error) => copy_new(&failure.file, path)
+            .map_err(|error| tempfile::PersistError {
+                error,
+                file: failure.file,
+            }),
+        Err(failure) => Err(failure),
+    }
+}
+
+fn unsupported_publish(error: &io::Error) -> bool {
+    #[cfg(target_os = "macos")]
+    if error.raw_os_error() == Some(libc::ENOTSUP) {
+        // Darwin distinguishes ENOTSUP from EOPNOTSUPP. Rust classifies only
+        // the latter as Unsupported. exFAT returns the former for hard links.
+        return true;
+    }
+    error.kind() == io::ErrorKind::Unsupported
+}
+
+fn copy_new(temporary: &NamedTempFile, path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut source = temporary.reopen()?;
+    let mut destination = options.open(path)?;
+    io::copy(&mut source, &mut destination)
+        .and_then(|_| destination.sync_all())
+        .map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("Incomplete copy at {}: {error}", path.display()),
+            )
+        })
+}
+
 /// Durable no-clobber publication for any derived artifact.
 pub fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), NativeError> {
     let parent = path
@@ -91,8 +147,7 @@ pub fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), NativeError> {
         .unwrap_or(Path::new("."));
     let mut temporary = NamedTempFile::new_in(parent)?;
     temporary.write_all(bytes)?;
-    temporary.as_file().sync_all()?;
-    temporary.persist_noclobber(path).map_err(|e| e.error)?;
+    persist_new(temporary, path)?;
     #[cfg(unix)]
     File::open(parent)
         .and_then(|directory| directory.sync_all())

@@ -157,8 +157,164 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         confidence: 0.95,
     };
     drop_empty_tracks(&mut table);
-    mark_header(&mut table);
+    expand_data_bands(ctx, &mut table);
+    mark_header(ctx, &mut table);
     Some(table)
+}
+
+/// Some statistical tables rule the header and the column borders, but leave
+/// all records in a single tall band. Keep the drawn columns, and split that
+/// band only when numeric entries and a second column share repeated baselines.
+fn expand_data_bands(ctx: &Ctx, table: &mut TableNode) {
+    let mut rows = vec![Vec::new(); table.rows as usize];
+    let mut spanning = vec![false; rows.len()];
+    for cell in std::mem::take(&mut table.cells) {
+        if cell.rowspan > 1 {
+            spanning[cell.row as usize..(cell.row + cell.rowspan) as usize].fill(true);
+        }
+        rows[cell.row as usize].push(cell);
+    }
+    let mut next = 0;
+    for (old, cells) in rows.into_iter().enumerate() {
+        let expanded =
+            if !spanning[old] && cells.len() >= 2 && cells.iter().any(|c| c.words.len() >= 3) {
+                split_data_band(ctx, &cells, next, &mut table.confidence)
+            } else {
+                None
+            };
+        if let Some((count, cells)) = expanded {
+            next += count;
+            table.cells.extend(cells);
+        } else {
+            table.cells.extend(cells.into_iter().map(|mut c| {
+                c.row = next;
+                c
+            }));
+            next += 1;
+        }
+    }
+    table.rows = next;
+    table.cells.sort_by_key(|cell| (cell.row, cell.col));
+}
+
+fn split_data_band(
+    ctx: &Ctx,
+    cells: &[TableCell],
+    first_row: u32,
+    confidence: &mut f32,
+) -> Option<(u32, Vec<TableCell>)> {
+    let columns: Vec<_> = cells.iter().map(|c| lines_from(ctx, &c.words)).collect();
+    let numeric = |line: &Line| {
+        let chars = line.words.iter().flat_map(|&id| ctx.word(id).text.chars());
+        chars.clone().any(|c| c.is_numeric()) && !chars.clone().any(char::is_alphabetic)
+    };
+    let anchors = columns
+        .iter()
+        .filter(|col| {
+            col.len() >= 3 && col.iter().filter(|line| numeric(line)).count() * 5 >= col.len() * 4
+        })
+        .max_by_key(|col| col.len())?;
+    // Each anchored value must be on its own visual line. A heading with
+    // stacked units, or a long wrapped description next to one value, does
+    // not establish rows. A competing track of repeated entries merits review.
+    let major = columns
+        .iter()
+        .filter(|c| c.len() * 5 >= anchors.len() * 4)
+        .count();
+    if major < 2 {
+        return None;
+    }
+    // With just one numeric track, a second column needs to resemble labels,
+    // not a paragraph wrapped to the same line pitch.
+    let compact_tracks = columns
+        .iter()
+        .filter(|col| {
+            col.len() * 5 >= anchors.len() * 4
+                && col
+                    .iter()
+                    .filter(|line| numeric(line) || (line.words.len() <= 5 && line.chars <= 48))
+                    .count()
+                    * 5
+                    >= col.len() * 4
+        })
+        .count();
+    if compact_tracks < 2 {
+        *confidence = confidence.min(0.55);
+        return None;
+    }
+    // Bound the materialized cells on unusually sparse or pathological input.
+    let words: usize = cells.iter().map(|c| c.words.len()).sum();
+    if cells.len().saturating_mul(anchors.len()) > 4 * (words + cells.len()) {
+        *confidence = confidence.min(0.55);
+        return None;
+    }
+    let mut bands = Vec::with_capacity(columns.len());
+    let mut aligned = true;
+    for col in &columns {
+        let mut rows = vec![Vec::new(); anchors.len()];
+        for line in col {
+            let near = anchors.partition_point(|a| a.baseline < line.baseline);
+            let home = [near.saturating_sub(1), near.min(anchors.len() - 1)]
+                .into_iter()
+                .min_by(|&a, &b| {
+                    (anchors[a].baseline - line.baseline)
+                        .abs()
+                        .total_cmp(&(anchors[b].baseline - line.baseline).abs())
+                })?;
+            if (anchors[home].baseline - line.baseline).abs()
+                > 0.4 * line.size.max(anchors[home].size).max(1.)
+            {
+                aligned = false;
+            }
+            rows[home].extend_from_slice(&line.words);
+        }
+        bands.push(rows);
+    }
+    // A numerical sequence alongside several wrapped paragraphs is ambiguous.
+    // Leave its word group intact and expose the uncertainty to the reader.
+    if !aligned
+        || bands
+            .iter()
+            .filter(|col| col.iter().filter(|r| !r.is_empty()).count() * 5 >= anchors.len() * 4)
+            .count()
+            < 2
+    {
+        *confidence = confidence.min(0.55);
+        return None;
+    }
+    let mut cuts: Vec<f32> = anchors
+        .windows(2)
+        .map(|pair| (pair[0].bbox.bottom() + pair[1].bbox.y) / 2.)
+        .collect();
+    if cuts.windows(2).any(|c| c[0] >= c[1]) {
+        *confidence = confidence.min(0.55);
+        return None;
+    }
+    cuts.push(
+        cells
+            .iter()
+            .map(|c| c.rect.bottom())
+            .fold(f32::MIN, f32::max),
+    );
+    let band_top = cells.iter().map(|c| c.rect.y).fold(f32::MAX, f32::min);
+    let mut divided = Vec::new();
+    for (cell, tracks) in cells.iter().zip(bands) {
+        let mut top = band_top;
+        for (i, words) in tracks.into_iter().enumerate() {
+            let bottom = cuts[i];
+            divided.push(TableCell {
+                row: first_row + i as u32,
+                col: cell.col,
+                rowspan: 1,
+                colspan: cell.colspan,
+                header: false,
+                words,
+                rect: Rect::from_edges(cell.rect.x, top, cell.rect.right(), bottom),
+            });
+            top = bottom;
+        }
+    }
+    Some((anchors.len() as u32, divided))
 }
 
 /// Remove rows and columns in which no cell starts with content, renumbering
@@ -221,9 +377,27 @@ fn drop_empty_tracks(table: &mut TableNode) {
     table.cells.sort_by_key(|c| (c.row, c.col));
 }
 
-fn mark_header(table: &mut TableNode) {
-    for cell in table.cells.iter_mut().filter(|c| c.row == 0) {
-        cell.header = true;
+fn mark_header(ctx: &Ctx, table: &mut TableNode) {
+    // A second band with an empty label cell and parenthesized unit labels
+    // qualifies the column names above it, even when it has its own ruling.
+    let second: Vec<_> = table.cells.iter().filter(|c| c.row == 1).collect();
+    let units = table.rows >= 3
+        && second.iter().any(|c| c.col == 0 && c.words.is_empty())
+        && second.iter().filter(|c| !c.words.is_empty()).count() >= 2
+        && second.iter().all(|c| {
+            c.words.is_empty()
+                || (ctx.word(c.words[0]).text.starts_with(['(', '['])
+                    && ctx
+                        .word(*c.words.last().unwrap())
+                        .text
+                        .ends_with([')', ']']))
+        })
+        && second
+            .iter()
+            .flat_map(|c| &c.words)
+            .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic));
+    for cell in &mut table.cells {
+        cell.header = cell.row == 0 || (units && cell.row == 1);
     }
 }
 

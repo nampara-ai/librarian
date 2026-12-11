@@ -1929,12 +1929,14 @@ name = "librarian-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "blake3",
  "clap",
  "crossterm",
  "indicatif",
  "librarian-core",
  "librarian-native",
  "ratatui",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",
@@ -1973,6 +1975,7 @@ dependencies = [
  "futures",
  "image",
  "keyring",
+ "libc",
  "librarian-app",
  "librarian-core",
  "ort",
@@ -1981,6 +1984,7 @@ dependencies = [
  "reqwest",
  "roxmltree",
  "rusqlite",
+ "rustix",
  "schemars",
  "scraper",
  "serde",
@@ -2608,8 +2612,15 @@ checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags",
  "memchr",
+ "pulldown-cmark-escape",
  "unicase",
 ]
+
+[[package]]
+name = "pulldown-cmark-escape"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"

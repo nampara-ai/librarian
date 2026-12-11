@@ -1,6 +1,8 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod raster;
+
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Font, Link, Origin, OutlineItem, PageInput, Rect, Word,
@@ -48,7 +50,7 @@ pub fn supported(path: &Path) -> bool {
     crate::extract::format(path) == "pdf"
 }
 
-/// The local engine that reads pages which have no text of their own.
+/// The local engine that reads raster regions, including on mixed pages.
 pub enum Reader {
     Paddle(Box<crate::ocr::Paddle>),
     /// The Tesseract program on PATH, with the configured language.
@@ -95,83 +97,70 @@ impl Reader {
     }
 }
 
-/// Read with OCR every page that has a picture and almost no text, and add
-/// the words to the page as words of origin `ocr`. Returns the pages read.
-fn read_scanned(
-    pdf: &PdfDocument<'_>,
-    input: &mut DocumentInput,
-    reader: &mut Reader,
-) -> Result<Vec<u32>> {
+fn ocr_font(input: &mut DocumentInput) -> u32 {
     let font = input.fonts.len() as u32;
-    let mut read = Vec::new();
-    for (index, page) in input.pages.iter_mut().enumerate() {
-        let letters: usize = page
-            .words
-            .iter()
-            .map(|w| w.text.chars().filter(|c| c.is_alphanumeric()).count())
-            .sum();
-        if letters >= 16 || page.images.is_empty() || page.width <= 0.0 {
-            continue;
-        }
-        // About 200 dots to the inch, within what the engines read well.
-        let width = ((page.width / 72.0 * 200.0) as i32).clamp(900, 2600);
-        let image = pdf
-            .pages()
-            .get(index as i32)?
-            .render_with_config(&PdfRenderConfig::new().set_target_width(width))?
-            .as_image()?;
-        let scale = page.width / image.width().max(1) as f32;
-        let words = reader.read(&image)?;
-        let line_base = page.words.iter().map(|w| w.line).max().map_or(0, |n| n + 1);
-        let last_of_line: std::collections::HashMap<u32, usize> = words
-            .iter()
-            .enumerate()
-            .map(|(at, word)| (word.line, at))
-            .collect();
-        for (at, word) in words.iter().enumerate() {
-            let [x, y, w, h] = word.rect.map(|v| v * scale);
-            let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
-            if text.is_empty() || w <= 0.0 || h <= 0.0 {
-                continue;
-            }
-            page.text_chars += text.chars().count() as u32;
-            page.words.push(Word {
-                hyphen: last_of_line.get(&word.line) == Some(&at)
-                    && text.len() > 1
-                    && text.ends_with('-'),
-                text,
-                bbox: Rect::new(x, y, w, h),
-                font,
-                // A line box spans ascenders and descenders.
-                size: h * 0.8,
-                line: line_base + word.line,
-                baseline: 0.0,
-                hidden: false,
-                rotated: false,
-                origin: Origin::Ocr,
-                confidence: word.score,
-            });
-        }
-        read.push(page.number);
-    }
-    if !read.is_empty() {
-        input.fonts.push(Font {
-            name: "ocr".into(),
-            bold: false,
-            italic: false,
-            mono: false,
-        });
-    }
-    Ok(read)
+    input.fonts.push(Font {
+        name: "ocr".into(),
+        ..Default::default()
+    });
+    font
+}
+
+pub(crate) fn raster_document(
+    image: &image::DynamicImage,
+    format: &str,
+    asset: &str,
+    reader: Option<&mut Reader>,
+) -> Result<(DocumentInput, Document)> {
+    let mut input = DocumentInput {
+        format: format.into(),
+        ..Default::default()
+    };
+    let font = ocr_font(&mut input);
+    let (width, height) = (image.width() as f32, image.height() as f32);
+    let bbox = Rect::new(0., 0., width, height);
+    let mut page = PageInput {
+        number: 1,
+        width,
+        height,
+        images: vec![bbox],
+        ..Default::default()
+    };
+    // Keep source-pixel coordinates in the map. Bound OCR work on very large
+    // images and enlarge low-resolution type for the recognizer.
+    let longest = width.max(height);
+    let scale = (2400. / longest).min(2.);
+    let resized = image.resize_exact(
+        (width * scale).round().max(1.) as u32,
+        (height * scale).round().max(1.) as u32,
+        image::imageops::FilterType::Triangle,
+    );
+    raster::read_region(&mut page, bbox, Some(&resized), reader, font, |_| {
+        Ok(Some(asset.to_owned()))
+    })?;
+    input.pages.push(page);
+    let document = reconstruct(&input)?;
+    Ok((input, document))
 }
 
 pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
     parse_with(pdfium, path, None)
 }
 
-/// As `parse`. With a reader, pages that have no text of their own are read
-/// by local OCR first, and are then reconstructed like any other page.
+/// As `parse`. With a reader, raster regions are read by local OCR and the
+/// new positioned words enter the same layout reconstruction as native text.
 pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> Result<Parsed> {
+    parse_retaining(pdfium, path, reader, None)
+}
+
+type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
+
+pub(crate) fn parse_retaining(
+    pdfium: &Pdfium,
+    path: &Path,
+    mut reader: Option<&mut Reader>,
+    mut save_crop: Option<SaveCrop<'_>>,
+) -> Result<Parsed> {
     if !supported(path) {
         bail!("parse currently reads PDF files; other formats use `librarian clean`");
     }
@@ -193,22 +182,51 @@ pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> 
     })?;
     let opened = started.elapsed();
     let mut input = pdf_input(&pdf)?;
-    let read = match reader {
-        Some(reader) => read_scanned(&pdf, &mut input, reader)?,
-        None => Vec::new(),
-    };
-    let extracted = started.elapsed();
-    let document = layout::reconstruct(&input);
-    let finished = started.elapsed();
-    if !document.stats.accounted() {
-        bail!(
-            "Layout accounting failed: {} words unassigned, {} duplicated, {} of {} characters represented",
-            document.stats.unassigned_words,
-            document.stats.duplicated_words,
-            document.stats.chars_out + document.stats.hyphens_removed as u64,
-            document.stats.chars_in
-        );
+    let mut read = Vec::new();
+    let mut font = None;
+    for index in 0..input.pages.len() {
+        let regions = raster::placements(&input.pages[index]);
+        if regions.is_empty() {
+            continue;
+        }
+        let font = if reader.is_some() {
+            *font.get_or_insert_with(|| ocr_font(&mut input))
+        } else {
+            0
+        };
+        let page = &mut input.pages[index];
+        let image = if reader.is_some() || save_crop.is_some() {
+            let width = ((page.width / 72. * 200.) as i32).clamp(900, 2600);
+            Some(
+                pdf.pages()
+                    .get(index as i32)?
+                    .render_with_config(
+                        &PdfRenderConfig::new()
+                            .set_target_width(width)
+                            .set_maximum_height(4200),
+                    )?
+                    .as_image()?,
+            )
+        } else {
+            None
+        };
+        for rect in regions {
+            raster::read_region(
+                page,
+                rect,
+                image.as_ref(),
+                reader.as_deref_mut(),
+                font,
+                |crop| save_crop.as_mut().map(|save| save(crop)).transpose(),
+            )?;
+        }
+        if reader.is_some() {
+            read.push(page.number);
+        }
     }
+    let extracted = started.elapsed();
+    let document = reconstruct(&input)?;
+    let finished = started.elapsed();
     Ok(Parsed {
         input,
         document,
@@ -219,6 +237,20 @@ pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> 
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+fn reconstruct(input: &DocumentInput) -> Result<Document> {
+    let document = layout::reconstruct(input);
+    if !document.stats.accounted() {
+        bail!(
+            "Layout accounting failed: {} words unassigned, {} duplicated, {} of {} characters represented",
+            document.stats.unassigned_words,
+            document.stats.duplicated_words,
+            document.stats.chars_out + document.stats.hyphens_removed as u64,
+            document.stats.chars_in
+        );
+    }
+    Ok(document)
 }
 
 fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
@@ -722,6 +754,7 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             height,
             words,
             images: drawn.images,
+            raster_regions: vec![],
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,

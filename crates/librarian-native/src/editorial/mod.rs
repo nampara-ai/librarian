@@ -152,6 +152,7 @@ pub async fn run(
                     &root.join("originals").join(source),
                     &format,
                     &cfg,
+                    None,
                 )?;
                 pages::checkpoint(&library, job)?;
                 library.db.execute(

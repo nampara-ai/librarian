@@ -79,6 +79,8 @@ pub struct Processing {
     pub style: String,
     /// User preferences only; immutable editorial roles live in versioned prompt files.
     pub house_style: String,
+    /// Use the speech copyedit for untimed transcripts as well as subtitle files.
+    pub transcript: bool,
     /// Maximum additional evidence rounds for one editorial unit.
     pub evidence_rounds: usize,
     pub glossary: BTreeMap<String, String>,
@@ -154,6 +156,7 @@ impl Default for Processing {
             edit_rounds: 3,
             style: librarian_core::editorial::LEGACY_COPYEDITOR.into(),
             house_style: String::new(),
+            transcript: false,
             evidence_rounds: 3,
             glossary: BTreeMap::new(),
             max_file_bytes: 2 * 1024 * 1024 * 1024,

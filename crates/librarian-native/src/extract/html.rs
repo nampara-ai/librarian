@@ -10,6 +10,39 @@ fn inner_text(element: ElementRef<'_>) -> String {
         .trim()
         .to_owned()
 }
+fn escaped_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Keep the author's spoken alternative alongside the exact formula. When
+/// the source supplies only MathML, preserve its notation as inert code.
+fn labelled_math(e: ElementRef<'_>, display: bool) -> Option<String> {
+    let label = e
+        .attr("alttext")
+        .or_else(|| e.attr("aria-label"))
+        .filter(|s| !s.trim().is_empty())?;
+    let annotation = e
+        .select(&Selector::parse("annotation[encoding='application/x-tex']").unwrap())
+        .next();
+    let notation = if let Some(tex) = annotation.map(inner_text) {
+        let fence = if display { "$$" } else { "$" };
+        if tex.contains(fence) || tex.contains('<') {
+            format!("<code>{}</code>", escaped_html(&tex))
+        } else {
+            format!("{fence}{tex}{fence}")
+        }
+    } else {
+        format!("<code>{}</code>", escaped_html(&e.html()))
+    };
+    Some(format!(
+        "<span role=\"math\" aria-label=\"{}\">{notation}</span>",
+        escaped_html(label)
+    ))
+}
+
 fn inline(node: ego_tree::NodeRef<'_, scraper::Node>) -> String {
     if let Some(text) = node.value().as_text() {
         return text
@@ -31,6 +64,11 @@ fn inline(node: ego_tree::NodeRef<'_, scraper::Node>) -> String {
         "script" | "style" | "template" | "noscript"
     ) {
         return String::new();
+    }
+    if e.value().name() == "math"
+        && let Some(labelled) = labelled_math(e, false)
+    {
+        return labelled;
     }
     let inside = e.children().map(inline).collect::<String>();
     match e.value().name() {
@@ -313,12 +351,15 @@ pub(super) fn extract(
                 }
             }
             "math" => {
-                let tex = e
+                if let Some(text) = labelled_math(e, true) {
+                    Some(Content::Markdown { text })
+                } else if let Some(annotation) = e
                     .select(&Selector::parse("annotation[encoding='application/x-tex']").unwrap())
                     .next()
-                    .map(inner_text);
-                if let Some(tex) = tex {
-                    Some(Content::Equation { tex })
+                {
+                    Some(Content::Equation {
+                        tex: inner_text(annotation),
+                    })
                 } else {
                     findings.push(
                         "MathML retained as source text; symbolic conversion requires review"

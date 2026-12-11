@@ -584,7 +584,7 @@ pub async fn discover(config: &Config) -> Result<Vec<Model>> {
 /// the model's own default applies.
 pub fn reasoning_default(model: &str) -> &'static str {
     let id = model.to_lowercase();
-    if id.contains("gpt-oss") {
+    if id.contains("gpt-oss") || id.trim_start_matches("models/") == "gemini-4-neon" {
         "low"
     } else if id.contains("qwen-3") || id.contains("qwen3") {
         "none"

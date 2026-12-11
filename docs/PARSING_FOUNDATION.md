@@ -2,6 +2,8 @@
 
 This document describes the PDF parser of the Librarian terminal program: what it accepts, what it produces, how it reconstructs a page, how its results were measured, and what it does not do. The commands and screens that run the parser are described in the terminal reference, `RUST_FOUNDATION.md` in the repository and `README.md` in a package.
 
+A Clean job that uses the parser stores its accepted edition in the workspace. `export ID -o FOLDER --format md|txt|okf` renders that edition again. The standalone `parse` command writes its Markdown and layout JSON directly.
+
 ## 1. Purpose
 
 The parser reads a PDF file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. It works from the text and drawing instructions in the file. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.
@@ -18,7 +20,9 @@ The PDF engine is PDFium. It is found in the workspace `engines` folder or in th
 
 ### 3.1 Files
 
-For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. An existing file of either name is not replaced; the source is reported as failed. Without a results folder, one file is parsed and its Markdown is printed.
+For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. Without a results folder, one file is parsed and its Markdown is printed.
+
+When Clean publishes a PDF, its search hits address accepted passages by job and zero-based block. `librarian passage JOB BLOCK --json` returns the recorded parser element, source region, page and excerpt for contributing blocks when available. `--find TEXT` lists matching source cells with row, column and page rectangles. `--source-image N` and `--cell-image N` render the selected place from the retained original. Add `--open-image` to view it or `--open-original` to open the complete original. In the terminal search, Enter opens a hit, **s** shows its sources, **f** locates another quotation or value, **i** opens the selected source or cell image, and **o** opens the original. Old editions that lack a region map still identify their retained file. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
 
 ### 3.2 Markdown
 
@@ -29,12 +33,12 @@ For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `N
 | Paragraph, caption, footnote | The text |
 | List item | `- text`. A printed number or letter label is kept after the dash |
 | Code | A fenced block |
-| Table | A pipe table. A table with merged cells is written as an HTML table |
+| Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
 | Picture | An HTML comment giving the page and the position. Labels printed inside the picture follow, when they are of readable size |
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
-In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and a repeated header row is dropped. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
+In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
 
 The plain option omits inline marks and picture comments.
 
@@ -82,8 +86,8 @@ Each element:
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
-| `evidence` | `layout` (measured from the page), `ruling` (lines drawn in the file) or `declared` (the file's bookmarks) |
-| `confidence` | A number from 0 to 1. At most 0.8 for text from an OCR layer and for text read by local OCR |
+| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid) or `declared` (the file's bookmarks) |
+| `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
 | `words` | Indices into the page's word list. Present with the words option |
 
 A member at its default is omitted: `level` except on headings; empty `spans`, `cells` and `words`; `rows` and `cols` of 0; false `continues` and `tight`; false span flags and an absent `link`; a cell `header` that is false; `rowspan` and `colspan` of 1.
@@ -95,7 +99,8 @@ With the words option, `pages` holds for each page:
 | `number`, `width`, `height` | The page |
 | `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true |
 | `images` | Image positions |
-| `rules` | Straight line segments |
+| `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
+| `rules` | Straight line segments from the PDF and detected image grids |
 | `fills` | Filled rectangles |
 | `drawings` | Bounds of other drawings |
 | `links` | Each link: `rect`, and `uri` or `page` |
@@ -119,26 +124,26 @@ For each page the first stage records:
 
 Positions are corrected for a page whose visible area is an offset or rotated window on its coordinate space. Words are separated where the file has no space characters but leaves a gap between letters. The document's bookmarks are recorded.
 
-**Scanned pages.** This step runs only on request: with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of `clean` when `processing.ocr` is `paddle` or `tesseract`. A page that has a picture and fewer than 16 letters and digits of text is rendered at about 200 dots per inch, with a width of 900 to 2,600 pixels, and read by a local engine.
+**Scanned and mixed pages.** `parse --ocr`, the Parse form's local OCR option and the fast cleaner can read raster placements inside a PDF. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
 
 | Request | Engine |
 | --- | --- |
 | `parse --ocr`, the Parse form, and the fast pipeline with `processing.ocr` set to `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
 | The fast pipeline with `processing.ocr` set to `tesseract` | Tesseract |
 
-With no engine found, the step is left out; `parse` and the form say so in one line. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract is allowed 180 seconds a page.
+With no engine found, the step is left out; `parse` and the form say so in one line. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region.
 
-The words read are added to the page with the origin `ocr` and the engine's score as their confidence. Tesseract reports a box for each word; each word is given the top and the height of its line. The bundled engine reports lines; the box of a line is shared among its words in proportion to their lengths. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others. An engine that fails on a page fails the file.
+Crossing horizontal and vertical grid lines are removed from the OCR input and supplied to the table reconstruction. The source crop retains the lines. Where a recognized word overlaps an existing word at the same position, the native reading takes precedence. Additional words are added to the page with the origin `ocr` and the engine's score as their confidence. Tesseract reports a box for each word; each word is given the top and the height of its line. The bundled engine reports lines; the box of a line is shared among its words in proportion to their lengths. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others. An engine that fails on a page fails the file.
 
 ### 4.2 Reconstruction
 
 The second stage applies the following steps. Most thresholds are proportions of a quantity measured on the document, such as its body type size or its line pitch, or of the page. A few are fixed lengths in points or fixed counts: for example, an image smaller than 14 points on a side is ignored, and a rule is at most 1.5 points thick. No threshold refers to a particular test document.
 
 1. **Measurement.** The body type size, the usual line pitch, the vocabulary, and whether the document breaks words at line ends are determined.
-2. **Text outside the reading flow.** Words outside the page box, invisible words and rotated words are set aside as hidden. Rotated words inside a ruled table are cell content and are kept. If a page has at least 8 words and four fifths of them are invisible, the page carries an OCR layer; that text is then used and is marked `ocr_layer`. The elements of a page that holds words read by local OCR are marked `ocr`.
+2. **Text outside the reading flow.** Words outside the page box, invisible words and rotated words are set aside as hidden. Rotated words inside a ruled table are cell content and are kept. If a page has at least 8 words and four fifths of them are invisible, the page carries an OCR layer; that text is then used and is marked `ocr_layer`. Elements containing words added by local OCR are marked `ocr`. A partial invisible word layer confirmed by OCR at the same position stays in reading order.
 3. **Pictures.** Images are grouped into picture regions. An image covering 60 percent or more of the page is recorded as a background picture. A cluster of type much smaller than body size is taken as the content of an illustration. Groups of drawings form vector figures. A single shape that encloses running text is a panel or frame, not a figure, and is ignored. A line of text is never divided by the edge of a figure.
 4. **Captions.** A line that begins with "Figure" or "Table" (or "Fig", "Abbildung", "Abb", "Tabelle", "Tab") and a number is a caption anchor. A ruled grid smaller than a quarter of the page whose nearest caption, within six body sizes above or below, is a figure caption is treated as a picture.
-5. **Ruled tables.** Line segments are merged into strokes. Where borders are drawn one cell at a time, the points at which they break mark the cell corners. Borders that break at the same position are joined into one grid when a drawn line crosses both or when they share the same extent. Borders that run past the last drawn line to a common end close a row. Cells not separated by a line are merged. Tables with horizontal rules only take their columns from the text.
+5. **Ruled tables.** Line segments are merged into strokes. Where borders are drawn one cell at a time, the points at which they break mark the cell corners. Borders that break at the same position are joined into one grid when a drawn line crosses both or when they share the same extent. Borders that run past the last drawn line to a common end close a row. Cells not separated by a line are merged. Tables with horizontal rules only take their columns from the text. A band with drawn column borders can contain several records. A repeated numeric baseline shared by a second compact column establishes a row when the other words align. Wrapped headings and spanning cells keep their original structure. Conflicting alignments are reported for review. A second header band with an empty row-label cell and parenthesized measurement units qualifies the column labels above it.
 6. **Regions.** The remaining words are divided by vertical bands of white space. Each band is classified. If the text on both sides reads as prose, the band separates columns. If the lines on both sides align row for row, the region is a table. Otherwise the band is ignored. A column of bullets beside its text, and a list of titles beside page numbers, are not tables. Text set in widely different sizes within one column is not a table.
 7. **Blocks.** Within a column, lines are grouped into blocks by spacing, indentation, type size and weight, and list markers. A block is a heading when it is larger or heavier than body text, or numbered as a section, and is short. A block opening with a list marker is a list item. Small type low on the page that opens with a reference mark is a footnote. A monospaced block is code.
 8. **Line-end hyphens.** For a word that ends a line with a hyphen, the cases are taken in this order. A soft hyphen is removed. The hyphen is kept when the next line begins with a capital or with a character that is not a letter. It is removed when the joined form occurs elsewhere in the document. It is kept when the hyphenated form occurs elsewhere in the document. Otherwise it is kept only if the document does not divide words at line ends.
@@ -153,16 +158,21 @@ Each page is assigned one tier. The tier states what further processing the page
 
 | Tier | Assigned when | Reason text |
 | --- | --- | --- |
-| `ocr` | The page has fewer than 16 letters and digits | "no usable text layer", or "scanned or image-only page: no usable text layer" |
+| `ocr` | The page has fewer than 16 letters and digits and no region has been read by OCR | "no usable text layer", or "scanned or image-only page: no usable text layer" |
 | `ocr` | More than 2 percent of characters could not be decoded | "text layer contains undecodable characters" |
 | `ocr` | More than one fifth of the letters, digits and private-use characters are private-use code points | "much of the text uses a font with no Unicode mapping" |
+| `ocr` | A raster region has not been read | "image region has not been read by local OCR" |
+| `vision` | OCR found no words in a region without a detected table grid | "local OCR found no text in the image region; inspect its visual content" |
+| `review` | OCR examined a ruled image region | "ruled image region: verify the table cells against the source image" |
+| `review` | Every recognized word matched a native word | "OCR matched existing words; verify other image content against the source" |
+| `review` | OCR added words to a region | "check recognized text against the source image" |
 | `review` | The page holds words read by local OCR | "text was read from the page image by local OCR" |
 | `review` | The text is an OCR layer | "text comes from an embedded OCR layer of unknown quality" |
 | `vision` | The page has a picture region covering at least 3 percent of its area, other than a background image | "N figure(s) may carry information not in the text layer" |
-| `review` | A table found from text alignment has low confidence | "sparse table grid: cell structure needs confirmation" |
+| `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
 | `deterministic` | None of the above | "native text layer reconstructed deterministically" |
 
-Of the five conditions on the text, only the first that holds, in the order of the table, is recorded. The picture and table reasons are added to it. The page takes the highest tier among those recorded, in the order `ocr`, `vision`, `review`, `deterministic`.
+The first applicable text-layer reason is recorded. The parser adds image and table reasons with their affected regions. The page takes the highest tier among those recorded, in the order `ocr`, `vision`, `review`, `deterministic`.
 
 ## 6. Accounting
 
@@ -191,6 +201,8 @@ Odd-numbered documents were used during development. Even-numbered documents wer
 | MHS | 0.802 | 0.819 | 0.821 |
 
 The scores were taken again on 2026-11-19, after the reading of scanned pages by local OCR was added, without the OCR option. They were unchanged: 0.8868 on the development half, 0.8660 on the holdout half and 0.8764 on all 200.
+
+On 2026-12-11 the same 200 PDFs produced the same development, holdout and combined scores after the changes for mixed raster pages and stacked table rows. The independent field document was USDA NASS’s March 2025 *Honey* report. A previous build collapsed states into one visual row. In the revised extraction all 63 state and summary records on pages 2 and 3 retained their labels, six measurements and two header bands. All 378 measurements matched a separate Poppler reading. Passage lookup for Ohio's production returned the printed 2023 and 2024 cells, 1,300 and 1,254 thousand pounds. The expanded tables affect the source map, Markdown and listening editions. [USDA report](https://release.nass.usda.gov/reports/hony0325.pdf)
 
 The parser before the rebuild scored 0.747 and failed on five documents. Of the 14 engines with published results, four score higher on all 200 documents: opendataloader-hybrid (0.907), Nutrient (0.885), docling (0.882) and one opendataloader variant (0.877).
 
@@ -249,6 +261,8 @@ Several pairs of PDF and response may be given. `--explain` lists the disagreeme
 
 Of the 47 refused, 24 were damaged or not PDF files and 23 were password-protected. Parse time was between 4 and 14 milliseconds per page on the two machines used.
 
+A December 11, 2026 field sweep ran 242 files in separate processes. These included the 200 benchmark PDFs, the USDA report, mixed and raster controls, and 36 additional documents from pdfplumber and Camelot. It parsed 240 files and 293 pages. The two password-protected inputs produced an explicit refusal. No process crashed, timed out or failed word accounting. This is a separate sample from the 1,869-file run above.
+
 ```sh
 python3 tools/bench/sweep.py --librarian target/release/librarian /path/to/pdf-collections
 ```
@@ -278,6 +292,16 @@ Eighteen multi-page documents from the docling test collection are compared with
 
 On 2026-11-19 a two-page PDF of page images only, holding 811 words, was parsed with `--ocr`. Tesseract read the pages. The run took 4.1 s. The heading and five paragraphs were reconstructed. This is one document and one run. The bundled OCR engine was not run on this path, because its models could not be downloaded in the development container. The accuracy of the words read was not measured.
 
+### 7.8 Mixed pages and retained source cells
+
+On 2026-12-11 the fast cleaner processed seven representations of one feed report with zero provider requests. They were a native PDF, an image-only PDF, a PDF with a selectable heading above the scan, a rotated PDF with a partial invisible text layer, a JPEG, a PNG and an orientation-tagged JPEG. Each produced an eight-cell table with the headers Pen and Bales and the rows North/17, South/31 and West/23. The native PDF completed. Tesseract 5.5.2 read the six raster variants and their tables carried review findings. The invisible 31 in the rotated PDF appeared once. Looking up 31 in the mixed document returned page 1, zero-based row 2 and column 1, and a crop showing that value. The standalone image assets matched their input bytes.
+
+Without the OCR option, the mixed PDF retained its native heading and identified its unread image region. A separate text-free landscape illustration produced a picture and a request for visual inspection. These controls cover the specified layouts and engine.
+
+### 7.9 Native statistical tables
+
+The March 14, 2025 USDA *Honey* report contains two seven-column tables with ruled column borders and unruled data rows. The earlier parser combined all the state names into one cell and all values of each measure into the adjacent cells. The revised parser recovered 41 records on page 2 and 22 records on page 3. All 63 row labels and 378 measurements matched the corresponding printed rows extracted independently with Poppler. Ohio produced 1,300 thousand pounds in 2023 and 1,254 thousand pounds in 2024. [USDA report](https://release.nass.usda.gov/reports/hony0325.pdf)
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -289,11 +313,11 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 
 ## 9. What the parser does not do
 
-- **Scanned pages.** Without the OCR request of section 4.1, a page without a usable text layer is assigned the tier `ocr` and is not read. With it, such a page is read only when it has a picture and a local OCR engine is installed. The reading has been run on one document, with Tesseract (section 7.7). The bundled engine has not been run on this path. No model reads a page.
+- **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
 - **Pictures.** A picture is recorded by position. It is not described.
 - **Tables without ruled lines.** These are the least accurate result. The engines that score highest on table structure use a trained table model.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
-- **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. Such a page is not read by local OCR. A font that yields wrong but valid letters is not detected.
+- **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. The local reader can examine raster placements on the page. It cannot recover an unusable font mapping from vector text alone. A font that yields wrong but valid letters is not detected.
 - **Structure tags.** They are not read.
 - **A printed table of contents.** It is recognized as such. It is not used to confirm headings.
 - **Other formats.** Text, Markdown, HTML, office documents and images are handled only by `clean`.

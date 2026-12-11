@@ -2,10 +2,38 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
     pub observation: String,
+    /// Inclusive original pad line IDs and half-open byte ranges in the
+    /// section's accepted Markdown. Both dimensions are edition-local.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad_lines: Option<[u32; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edition_bytes: Vec<[u64; 2]>,
+    /// Row in the immutable extraction, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordinal: Option<u64>,
+    /// Half-open UTF-8 byte range in the retained original text file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_bytes: Option<[u64; 2]>,
+    /// The contributing layout element and its rectangle, in source coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<crate::layout::Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<crate::layout::Role>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::layout::Origin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_asset: Option<String>,
+    /// Workspace asset name when a source image was retained for this region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
     pub page: u32,
     pub start: u32,
     pub end: u32,

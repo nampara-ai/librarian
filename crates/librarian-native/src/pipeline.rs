@@ -97,14 +97,18 @@ pub fn retry(library: &Library, id: i64, config: &Config) -> Result<i64> {
     if source.status == "running" {
         bail!("Pause the existing job before retrying");
     }
+    let input = library.retained_input(&source)?;
     let tx = library.db.unchecked_transaction()?;
     let new_id = library.enqueue(
         Path::new(&source.source),
         Path::new(&source.destination),
         config,
     )?;
-    if let Some(document) = source.document {
-        library.db.execute("INSERT INTO job_inputs(job,digest,original,format) SELECT ?,digest,original,format FROM documents WHERE id=?",params![new_id,document])?;
+    if let Some(input) = input {
+        library.db.execute(
+            "INSERT INTO job_inputs(job,digest,original,format) VALUES(?,?,?,?)",
+            params![new_id, input.digest, input.original, input.format],
+        )?;
     }
     tx.commit()?;
     Ok(new_id)
@@ -149,7 +153,7 @@ async fn process(
     library: &Library,
     job: i64,
     stop: &AtomicBool,
-    ocr: &mut Option<crate::ocr::Paddle>,
+    ocr: &mut Option<crate::parse::Reader>,
 ) -> Result<()> {
     let config = library.config(job)?;
     config.validate()?;
@@ -160,37 +164,38 @@ async fn process(
     }
     checkpoint(library, job, stop)?;
     library.progress(job, "snapshotting", 0, 0)?;
-    let saved: Option<(String, String, String)> = library
-        .db
-        .query_row(
-            "SELECT digest,original,format FROM job_inputs WHERE job=?",
-            [job],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    let (digest, original, format) = if let Some(saved) = saved {
-        saved
-    } else if let Some(existing) = &state.document {
-        library.db.query_row(
-            "SELECT digest,original,format FROM documents WHERE id=?",
-            [existing],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            },
-        )?
-    } else {
-        extract::snapshot(library, job, Path::new(&state.source), &config)?
+    let (digest, original, format) = match library.retained_input(&state)? {
+        Some(input) => (input.digest, input.original, input.format),
+        None => extract::snapshot(library, job, Path::new(&state.source), &config)?,
     };
     library.db.execute(
         "INSERT OR IGNORE INTO job_inputs(job,digest,original,format) VALUES(?,?,?,?)",
         params![job, digest, original, format],
     )?;
+    let positioned = extract::uses_layout(&config, &format);
+    let mut local_reader = if positioned {
+        crate::parse::Reader::find(
+            &library.root,
+            &config.processing.ocr,
+            &config.processing.ocr_language,
+        )
+    } else {
+        None
+    };
+    let profile = if positioned {
+        format!(
+            "layout-v3/{}/{}/{}",
+            config.processing.ocr,
+            config.processing.ocr_language,
+            local_reader
+                .as_ref()
+                .map_or("unavailable", |reader| reader.name())
+        )
+    } else {
+        extract::EXTRACT_VERSION.into()
+    };
     let extraction_key = blake3::hash(&serde_json::to_vec(&(
-        extract::EXTRACT_VERSION,
+        profile,
         &config.processing.pipeline,
         &format,
         config.processing.chunk_bytes,
@@ -204,15 +209,11 @@ async fn process(
     ))?)
     .to_hex()
     .to_string();
-    let document = state
-        .document
-        .clone()
-        .filter(|_| config.processing.pipeline == "archival")
-        .unwrap_or_else(|| {
-            blake3::hash(format!("{digest}:{extraction_key}").as_bytes())
-                .to_hex()
-                .to_string()
-        });
+    let document = state.document.clone().unwrap_or_else(|| {
+        blake3::hash(format!("{digest}:{extraction_key}").as_bytes())
+            .to_hex()
+            .to_string()
+    });
     let title = Path::new(&state.source)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -247,6 +248,7 @@ async fn process(
             &library.root.join("originals").join(&original),
             &format,
             &config,
+            local_reader.as_mut(),
         )?;
         checkpoint(library, job, stop)?;
         library.db.execute(
@@ -288,6 +290,7 @@ async fn process(
     // copyediting there is nothing to send, and the ordinary plan is kept.
     let fast = config.processing.pipeline == "fast" && config.processing.edit;
     let mut blocks: Vec<Segment> = Vec::new();
+    let mut file_offset = 0u64;
     for ordinal in 0..count {
         checkpoint(library, job, stop)?;
         library.progress(job, "interpreting", ordinal as u64, count as u64)?;
@@ -329,7 +332,27 @@ async fn process(
                 &format!("Page {} has no readable blocks", observation.page),
             )?;
         }
+        let file_text = matches!(
+            observation.method.as_str(),
+            "txt" | "text" | "log" | "markdown"
+        );
+        let observation_start = file_offset;
+        if file_text {
+            file_offset += observation.raw_text.len() as u64;
+        }
         for mut block in observation.blocks {
+            for evidence in &mut block.evidence {
+                evidence.ordinal = Some(ordinal as u64);
+                if file_text
+                    && (evidence.observation.starts_with("window-")
+                        || evidence.observation == "markdown")
+                {
+                    evidence.original_bytes = Some([
+                        observation_start + u64::from(evidence.start),
+                        observation_start + u64::from(evidence.end),
+                    ]);
+                }
+            }
             block.findings.extend(observation.findings.clone());
             if let Some(previous) = pending.take() {
                 if librarian_core::corpus::can_continue(&previous, &block) {
@@ -365,7 +388,14 @@ async fn process(
     }
     if fast {
         blocks.extend(pending.take());
-        segment_ordinal = crate::fast::plan(library, job, blocks, config.processing.section_words)?;
+        let transcript = config.processing.transcript || matches!(format.as_str(), "srt" | "vtt");
+        segment_ordinal = crate::fast::plan(
+            library,
+            job,
+            blocks,
+            config.processing.section_words,
+            transcript,
+        )?;
     }
     if let Some(block) = pending {
         segment_ordinal += persist_segment(
@@ -755,12 +785,16 @@ async fn interpret(
     client: &ModelClient,
     config: &Config,
     observation: &mut Observation,
-    ocr: &mut Option<crate::ocr::Paddle>,
+    ocr: &mut Option<crate::parse::Reader>,
     scope: i64,
 ) -> Result<()> {
     for (index, visual) in observation.visuals.clone().into_iter().enumerate() {
         if !library.active(job)? {
             bail!("Job paused or cancelled");
+        }
+        let positioned_page = visual.purpose == extract::SCANNED_PAGE;
+        if positioned_page && (!config.processing.vision || config.processing.ocr == "off") {
+            continue;
         }
         let path = library.root.join("assets").join(&visual.asset);
         let use_vision = config.processing.vision
@@ -784,19 +818,33 @@ async fn interpret(
             && (observation.blocks.is_empty() || visual.purpose == "page")
             && matches!(config.processing.ocr.as_str(), "paddle" | "tesseract")
         {
-            let result = if config.processing.ocr == "paddle" {
-                if ocr.is_none() {
-                    *ocr = Some(crate::ocr::Paddle::load(&library.root.join("engines"))?);
+            use crate::parse::Reader;
+            let same_reader = match ocr {
+                Some(Reader::Paddle(_)) => config.processing.ocr == "paddle",
+                Some(Reader::Tesseract(language)) => {
+                    config.processing.ocr == "tesseract"
+                        && language == &config.processing.ocr_language
                 }
-                ocr.as_mut().unwrap().recognize(&image::open(&path)?, || {
+                None => false,
+            };
+            if !same_reader {
+                *ocr = Reader::find(
+                    &library.root,
+                    &config.processing.ocr,
+                    &config.processing.ocr_language,
+                );
+            }
+            let result = match ocr.as_mut().context(
+                "No local OCR engine is available; install the bundled engine or Tesseract",
+            )? {
+                Reader::Paddle(engine) => engine.recognize(&image::open(&path)?, || {
                     if library.active(job)? {
                         Ok(())
                     } else {
                         bail!("Job paused or cancelled")
                     }
-                })?
-            } else {
-                crate::ocr::tesseract(&path, &config.processing.ocr_language).await?
+                })?,
+                Reader::Tesseract(language) => crate::ocr::tesseract(&path, language).await?,
             };
             let text = result
                 .lines
@@ -836,6 +884,21 @@ async fn interpret(
             }
         } else if visual.replace_page {
             findings.push("Page requires OCR or vision, both disabled".into());
+        }
+        // Vision may reorganize the page. Keep the original image as the
+        // source of a new block without inventing a finer box for its text.
+        if positioned_page
+            && let Some(page_source) = observation
+                .blocks
+                .iter()
+                .flat_map(|b| &b.evidence)
+                .find(|e| e.role == Some(librarian_core::layout::Role::Picture))
+        {
+            for block in &mut blocks {
+                if block.evidence.iter().all(|e| e.layout_asset.is_none()) {
+                    block.evidence = vec![page_source.clone()];
+                }
+            }
         }
         if visual.replace_page {
             if !blocks.is_empty() {
@@ -918,7 +981,7 @@ async fn read_visual(
     path: &Path,
     scope: i64,
 ) -> Result<(Vec<Segment>, Vec<String>)> {
-    let image = image::open(path)?;
+    let image = extract::displayed_image(path)?;
     let image = image.resize(
         config.processing.render_width,
         config.processing.render_width * 2,
