@@ -1,6 +1,7 @@
 mod onboarding;
 mod parse_cmd;
 mod parse_tui;
+mod passage;
 mod progress;
 mod setup;
 mod terminal;
@@ -76,6 +77,9 @@ enum Command {
         /// Extract without paid editing, classification or vision calls.
         #[arg(long)]
         extract_only: bool,
+        /// Use the fast transcript copyedit for untimed speech. SRT and VTT select it automatically.
+        #[arg(long, conflicts_with = "extract_only")]
+        transcript: bool,
         /// Send no image requests to the model.
         #[arg(long)]
         no_vision: bool,
@@ -158,6 +162,28 @@ enum Command {
         #[arg(short, long, default_value_t = 20)]
         limit: usize,
     },
+    /// Read a published passage and its retained source locations.
+    Passage {
+        /// Job number from the search hit.
+        job: i64,
+        /// Zero-based block number from the same hit.
+        block: u64,
+        /// Find literal text in contributing source table cells.
+        #[arg(long)]
+        find: Option<String>,
+        /// Produce an image of source block N (zero-based).
+        #[arg(long, group = "image_target")]
+        source_image: Option<usize>,
+        /// Produce an image of matching cell N (zero-based).
+        #[arg(long, group = "image_target", requires = "find")]
+        cell_image: Option<usize>,
+        /// Open the selected source or cell image in the system viewer.
+        #[arg(long, requires = "image_target")]
+        open_image: bool,
+        /// Open the retained original file in the system viewer.
+        #[arg(long)]
+        open_original: bool,
+    },
     /// Show job details, diagnostics and metadata.
     Show {
         /// Job number.
@@ -214,10 +240,13 @@ enum Command {
         /// Job number.
         id: i64,
     },
-    /// Re-export with current presentation settings, without model calls.
+    /// Export a finished edition as Markdown, listenable text or an OKF bundle.
     Export {
         /// Job number of a complete or needs_review job.
         id: i64,
+        /// Output format. Markdown uses the current presentation settings.
+        #[arg(long, default_value = "md", value_name = "md|txt|okf")]
+        format: librarian_native::export::edition::Format,
         /// Destination folder for the new copy.
         #[arg(short, long)]
         output: PathBuf,
@@ -370,8 +399,18 @@ async fn run(cli: Cli) -> Result<u8> {
                     "editorial-protocol-v2",
                     editorial::contract::PROTOCOL,
                 ),
-                ("edit", "editor-edit-v1", librarian_core::editor::EDIT),
-                ("check", "editor-check-v1", librarian_core::editor::CHECK),
+                ("edit", "editor-edit-v1", librarian_core::editor::EDIT_V1),
+                ("check", "editor-check-v1", librarian_core::editor::CHECK_V1),
+                (
+                    "transcript-edit",
+                    "editor-edit-v2",
+                    librarian_core::editor::EDIT,
+                ),
+                (
+                    "transcript-check",
+                    "editor-check-v2",
+                    librarian_core::editor::CHECK,
+                ),
                 ("survey", "editor-survey-v1", librarian_core::editor::SURVEY),
                 ("brief", "editor-brief-v1", librarian_core::editor::BRIEF),
             ];
@@ -380,7 +419,7 @@ async fn run(cli: Cli) -> Result<u8> {
                     .iter()
                     .find(|(r, v, _)| r == name || v == name)
                     .context(
-                        "Role must be copyeditor, reviewer, protocol, edit, check, survey or brief",
+                        "Role must be copyeditor, reviewer, protocol, edit, check, transcript-edit, transcript-check, survey or brief",
                     )?;
                 if cli.json {
                     println!(
@@ -494,11 +533,19 @@ async fn run(cli: Cli) -> Result<u8> {
             recursive,
             create_output,
             extract_only,
+            transcript,
             no_vision,
             body_only,
             queue_only,
         } => {
             let mut config = Config::load(&config_path)?;
+            if transcript {
+                anyhow::ensure!(
+                    config.processing.pipeline == "fast" && config.processing.edit,
+                    "--transcript requires the fast pipeline with copyediting enabled"
+                );
+                config.processing.transcript = true;
+            }
             if extract_only {
                 config.processing.edit = false;
                 config.processing.classify = false;
@@ -662,12 +709,49 @@ async fn run(cli: Cli) -> Result<u8> {
             } else {
                 for hit in results {
                     println!(
-                        "#{} · {}\n{}\n",
+                        "#{} · block {} · {}\n{}\n",
                         hit["job"],
+                        hit["block"],
                         hit["title"].as_str().unwrap_or(""),
                         hit["snippet"].as_str().unwrap_or("")
                     );
                 }
+            }
+        }
+        Command::Passage {
+            job,
+            block,
+            find,
+            open_original,
+            source_image,
+            cell_image,
+            open_image,
+        } => {
+            use librarian_native::passage::{ImageTarget, image_path};
+            let mut result = library.passage(job, block, find.as_deref())?;
+            if let Some(target) = source_image
+                .map(ImageTarget::Source)
+                .or_else(|| cell_image.map(ImageTarget::Cell))
+            {
+                result.image_path = Some(image_path(&library, &result, target)?);
+            }
+            if let Some(path) = result.image_path.as_ref().filter(|_| open_image) {
+                passage::open_file(path)?;
+            }
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            } else {
+                println!(
+                    "#{} · block {} · {}\n\n{}\n\n{}",
+                    result.job,
+                    result.block,
+                    result.title,
+                    result.markdown,
+                    passage::source_text(&result)
+                );
+            }
+            if open_original {
+                passage::open_file(&library.original_path(job)?)?;
             }
         }
         Command::Changes { id } => {
@@ -765,10 +849,10 @@ async fn run(cli: Cli) -> Result<u8> {
         }
         Command::Export {
             id,
+            format,
             output,
             create_output,
         } => {
-            let _lock = library.lock_worker()?;
             if !output.exists() {
                 if create_output {
                     std::fs::create_dir_all(&output)?;
@@ -776,32 +860,19 @@ async fn run(cli: Cli) -> Result<u8> {
                     bail!("Destination is missing; pass --create-output");
                 }
             }
-            let source = library.job(id)?;
-            if !matches!(source.status.as_str(), "complete" | "needs_review") {
-                bail!("Only completed jobs can be re-exported");
-            }
             let config = Config::load(&config_path)?;
-            let new_id = library.enqueue(
-                std::path::Path::new(&source.source),
-                &output.canonicalize()?,
-                &config,
+            let receipt = librarian_native::export::edition::export(
+                &library,
+                id,
+                format,
+                &output,
+                &config.output,
             )?;
-            let tx = library.db.unchecked_transaction()?;
-            library.db.execute(
-                "UPDATE jobs SET document=?,status='running',stage='exporting' WHERE id=?",
-                sql_params![source.document, new_id],
-            )?;
-            for sql in [
-                "INSERT INTO planned SELECT ?,ordinal,payload FROM planned WHERE job=?",
-                "INSERT INTO accepted SELECT ?,ordinal,payload,needs_review FROM accepted WHERE job=?",
-                "INSERT INTO job_metadata SELECT ?,payload FROM job_metadata WHERE job=?",
-                "INSERT INTO accessions(job,class,sequence) SELECT ?,class,sequence FROM accessions WHERE job=?",
-            ] {
-                library.db.execute(sql, sql_params![new_id, id])?;
+            if cli.json {
+                println!("{}", serde_json::to_string(&receipt)?);
+            } else {
+                println!("{}", receipt.path.display());
             }
-            tx.commit()?;
-            let path = librarian_native::export::publish(&library, new_id, &config)?;
-            println!("{}", path.display());
         }
         Command::Doctor { load_engines } => {
             let config = Config::load(&config_path)?;

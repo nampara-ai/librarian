@@ -26,6 +26,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 /// The pad and its sections, fixed when the job is planned.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Document {
+    #[serde(default)]
+    editor_version: Option<String>,
     lines: Vec<Line>,
     sections: Vec<Section>,
 }
@@ -67,7 +69,27 @@ impl std::error::Error for Unreadable {}
 /// Build the pad and its sections, and plan one row per section. The plan is
 /// a function of the extracted blocks and the section size, so a resumed job
 /// plans the same rows.
-pub fn plan(library: &Library, job: i64, blocks: Vec<Segment>, target: usize) -> Result<u64> {
+pub fn plan(
+    library: &Library,
+    job: i64,
+    blocks: Vec<Segment>,
+    target: usize,
+    transcript: bool,
+) -> Result<u64> {
+    // The transaction below commits both the original pad and its planned rows.
+    // Reuse it on retry so earlier edits still address the same numbered lines
+    // and a reader upgrade cannot change the evidence under a settled section.
+    let existing: Option<i64> = library
+        .db
+        .query_row(
+            "SELECT (SELECT count(*) FROM planned WHERE job=?1) FROM editor_documents WHERE job=?1",
+            [job],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(count) = existing {
+        return Ok(count as u64);
+    }
     let mut findings: Vec<String> = Vec::new();
     for block in &blocks {
         for finding in &block.findings {
@@ -76,7 +98,8 @@ pub fn plan(library: &Library, job: i64, blocks: Vec<Segment>, target: usize) ->
             }
         }
     }
-    let lines = editor::pad(&blocks).map_err(anyhow::Error::msg)?;
+    let editor::SourcePad { lines, sources } =
+        editor::pad_with_sources(&blocks).map_err(anyhow::Error::msg)?;
     let sections = editor::sections(&lines, target);
     let transaction = library.db.unchecked_transaction()?;
     library.db.execute(
@@ -84,18 +107,41 @@ pub fn plan(library: &Library, job: i64, blocks: Vec<Segment>, target: usize) ->
         params![
             job,
             serde_json::to_string(&Document {
+                editor_version: Some(
+                    if transcript {
+                        editor::VERSION
+                    } else {
+                        "editor-v1"
+                    }
+                    .to_owned()
+                ),
                 lines: lines.clone(),
                 sections: sections.clone(),
             })?
         ],
     )?;
     for (n, section) in sections.iter().enumerate() {
+        let first = sources.partition_point(|(_, span)| span.end <= section.start);
+        let evidence = sources[first..]
+            .iter()
+            .take_while(|(_, span)| span.start < section.end)
+            .flat_map(|(index, span)| {
+                let pad_lines = Some([
+                    lines[span.start.max(section.start)].id,
+                    lines[span.end.min(section.end) - 1].id,
+                ]);
+                blocks[*index].evidence.iter().cloned().map(move |mut e| {
+                    e.pad_lines = pad_lines;
+                    e
+                })
+            })
+            .collect();
         let segment = Segment {
             id: format!("section-{}", n + 1),
             content: Content::MarkdownProse {
                 text: editor::render(&lines[section.start..section.end]),
             },
-            evidence: vec![],
+            evidence,
             findings: if n == 0 { findings.clone() } else { vec![] },
             continuation: lines[section.start].joined,
             tight_join: false,
@@ -128,6 +174,7 @@ struct Run<'a> {
     stop: &'a AtomicBool,
     edited: AtomicUsize,
     finished: AtomicUsize,
+    use_full_reply_budget: AtomicBool,
 }
 
 impl Run<'_> {
@@ -202,27 +249,52 @@ impl Run<'_> {
         schema: Value,
         cap: usize,
     ) -> Result<std::result::Result<T, String>> {
-        let outcome = self
-            .client
-            .request_bounded(
-                self.library,
-                self.job,
-                Request {
-                    task,
-                    instructions,
-                    context: None,
-                    input,
-                    schema,
-                    image: None,
-                    validate: &|value| {
-                        serde_json::from_value::<T>(value.clone())
-                            .map(|_| ())
-                            .map_err(|error| Unreadable(error.to_string()).into())
+        // A reasoning model may spend the short-section allowance before it
+        // emits a single edit. Let the next request use the owner's configured
+        // ceiling. Both attempts go through the usual budget and usage ledger.
+        let maximum = self.config.provider.max_output_tokens;
+        let mut limit = if self.use_full_reply_budget.load(Ordering::Relaxed) {
+            maximum
+        } else {
+            cap.min(maximum)
+        };
+        let outcome = loop {
+            let result = self
+                .client
+                .request_bounded(
+                    self.library,
+                    self.job,
+                    Request {
+                        task,
+                        instructions,
+                        context: None,
+                        input: input.clone(),
+                        schema: schema.clone(),
+                        image: None,
+                        validate: &|value| {
+                            serde_json::from_value::<T>(value.clone())
+                                .map(|_| ())
+                                .map_err(|error| Unreadable(error.to_string()).into())
+                        },
                     },
-                },
-                Some(cap),
-            )
-            .await;
+                    Some(limit),
+                )
+                .await;
+            if limit < maximum
+                && result
+                    .as_ref()
+                    .is_err_and(|e| e.downcast_ref::<OutputLimit>().is_some())
+            {
+                self.check_stop()?;
+                self.use_full_reply_budget.store(true, Ordering::Relaxed);
+                self.library.event(self.job, "info", &format!(
+                    "The {task} reply reached its {limit}-token allowance. Retrying with the configured ceiling of {maximum}."
+                ))?;
+                limit = maximum;
+                continue;
+            }
+            break result;
+        };
         match outcome {
             Ok(value) => Ok(serde_json::from_value::<T>(value)
                 .map_err(|error| format!("the reply did not match the schema: {error}"))),
@@ -453,7 +525,13 @@ impl Run<'_> {
             let reply = self
                 .ask::<Reply>(
                     if first { "editor_edit" } else { "editor_check" },
-                    if first { editor::EDIT } else { editor::CHECK },
+                    match (self.document.editor_version.as_deref(), first) {
+                        (None | Some("editor-v1"), true) => editor::EDIT_V1,
+                        (None | Some("editor-v1"), false) => editor::CHECK_V1,
+                        (Some("editor-v2"), true) => editor::EDIT,
+                        (Some("editor-v2"), false) => editor::CHECK,
+                        (Some(version), _) => bail!("Unknown saved editing contract {version}"),
+                    },
                     Value::String(input),
                     editor::reply_schema(self.strict()),
                     self.cap(index),
@@ -519,9 +597,25 @@ impl Run<'_> {
     fn finish(&self, index: usize, original: &[Line], state: &State) -> Result<()> {
         let mut accepted = job_segment(self.library, self.job, index as u64)?
             .context("Missing planned section")?;
-        accepted.content = Content::MarkdownProse {
-            text: editor::render(&state.lines),
-        };
+        let markdown = editor::render_with_sources(&state.lines, |line, bytes| {
+            let evidence = &mut accepted.evidence;
+            let range = [bytes.start as u64, bytes.end as u64];
+            for source_line in line.original_lines() {
+                let first =
+                    evidence.partition_point(|e| e.pad_lines.is_some_and(|r| r[1] < source_line));
+                for e in evidence[first..]
+                    .iter_mut()
+                    .take_while(|e| e.pad_lines.is_some_and(|r| r[0] <= source_line))
+                {
+                    if let Some(last) = e.edition_bytes.last_mut().filter(|r| r[1] >= range[0]) {
+                        last[1] = range[1];
+                    } else {
+                        e.edition_bytes.push(range);
+                    }
+                }
+            }
+        });
+        accepted.content = Content::MarkdownProse { text: markdown };
         let editable = original
             .iter()
             .any(|l| !matches!(l.kind, Kind::Locked { .. }));
@@ -654,6 +748,7 @@ pub async fn clean(
         stop,
         edited: AtomicUsize::new(0),
         finished: AtomicUsize::new(0),
+        use_full_reply_budget: AtomicBool::new(false),
     };
     if !config.processing.edit {
         for index in 0..count {

@@ -43,6 +43,20 @@ pub struct Library {
     pub root: PathBuf,
     pub db: Connection,
 }
+pub struct RetainedInput {
+    pub digest: String,
+    pub original: String,
+    pub format: String,
+}
+
+fn input_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RetainedInput> {
+    Ok(RetainedInput {
+        digest: r.get(0)?,
+        original: r.get(1)?,
+        format: r.get(2)?,
+    })
+}
+
 pub struct WorkerLock {
     _file: File,
 }
@@ -250,6 +264,96 @@ impl Library {
         )?;
         Ok(serde_json::from_str(&s)?)
     }
+    /// Resolve the recorded original by content. A later import can have
+    /// recovered intact bytes under a numbered name while preserving a damaged
+    /// canonical file. Older jobs may only have a documents row.
+    pub fn retained_input(&self, job: &Job) -> Result<Option<RetainedInput>> {
+        let saved = self
+            .db
+            .query_row(
+                "SELECT digest,original,format FROM job_inputs WHERE job=?",
+                [job.id],
+                input_row,
+            )
+            .optional()?;
+        let document = match &job.document {
+            Some(id) => Some(
+                self.db
+                    .query_row(
+                        "SELECT digest,original,format FROM documents WHERE id=?",
+                        [id],
+                        input_row,
+                    )
+                    .context("Missing retained document record")?,
+            ),
+            None => None,
+        };
+        if let (Some(input), Some(doc)) = (&saved, &document) {
+            anyhow::ensure!(
+                input.digest == doc.digest && input.format == doc.format,
+                "Job {} and its document disagree about the retained input",
+                job.id
+            );
+        }
+        let document_name = document.as_ref().map(|doc| doc.original.clone());
+        let Some(mut input) = saved.or(document) else {
+            return Ok(None);
+        };
+        let folder = self.root.join("originals");
+        let verified = |name: &str| -> Result<bool> {
+            if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
+                return Ok(false);
+            }
+            let path = folder.join(name);
+            match path.symlink_metadata() {
+                Ok(info) if info.is_file() => {
+                    Ok(crate::export::file_digest(&path)? == input.digest)
+                }
+                Ok(_) => Ok(false),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(err) => Err(err.into()),
+            }
+        };
+        if verified(&input.original)? {
+            return Ok(Some(input));
+        }
+        if let Some(other) = document_name
+            && other != input.original
+            && verified(&other)?
+        {
+            input.original = other;
+            return Ok(Some(input));
+        }
+        // Include a retained replacement whose database transaction did not
+        // finish, as well as those recorded by subsequent imports.
+        let canonical = format!("{}.{}", input.digest, input.format);
+        let prefix = format!("{}-", input.digest);
+        let suffix = format!(".{}", input.format);
+        for entry in std::fs::read_dir(&folder)? {
+            let name = entry?.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let numbered = name
+                .strip_prefix(&prefix)
+                .and_then(|s| s.strip_suffix(&suffix))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if (name == canonical || numbered) && name != input.original && verified(name)? {
+                input.original = name.to_owned();
+                return Ok(Some(input));
+            }
+        }
+        bail!(
+            "No intact retained original matches BLAKE3 {} for job {}. Re-import the intact source to restore a verified copy.",
+            input.digest,
+            job.id
+        )
+    }
+
+    pub fn original_path(&self, job: i64) -> Result<PathBuf> {
+        let input = self
+            .retained_input(&self.job(job)?)?
+            .context("Job has no retained original")?;
+        Ok(self.root.join("originals").join(input.original))
+    }
     pub fn accepted(&self, job: i64, ordinal: u64) -> Result<Option<Segment>> {
         let raw: Option<String> = self
             .db
@@ -302,8 +406,20 @@ impl Library {
         if query.is_empty() {
             return Ok(vec![]);
         }
-        let mut q = self.db.prepare("SELECT job,ordinal,title,snippet(search_index,3,'[',']',' … ',32) FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?")?;
-        Ok(q.query_map(params![query,limit.min(1000) as i64],|r|Ok(serde_json::json!({"job":r.get::<_,i64>(0)?,"block":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,"snippet":r.get::<_,String>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        let mut statement = self.db.prepare(
+            "SELECT job,ordinal,title,snippet(search_index,3,'[',']',' … ',32)
+             FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?",
+        )?;
+        let rows = statement.query_map(params![query, limit.min(1000) as i64], |row| {
+            Ok(serde_json::json!({
+                "schema": "librarian-search-hit-v1",
+                "job": row.get::<_, i64>(0)?,
+                "block": row.get::<_, i64>(1)?,
+                "title": row.get::<_, String>(2)?,
+                "snippet": row.get::<_, String>(3)?,
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 }
 

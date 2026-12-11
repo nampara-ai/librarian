@@ -512,29 +512,26 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
             key,
         ));
     }
-    let mut lines: Vec<[u32; 4]> = Vec::new();
-    let mut result = Vec::with_capacity(words.len());
-    for index in 0..words.len() {
-        let key = words[index].1;
-        let line = lines.iter().position(|k| *k == key).unwrap_or_else(|| {
-            lines.push(key);
-            lines.len() - 1
-        });
-        let members = words.iter().filter(|w| w.1 == key);
-        let top = members
-            .clone()
-            .map(|w| w.0.rect[1])
-            .fold(f32::MAX, f32::min);
-        let bottom = members
-            .map(|w| w.0.rect[1] + w.0.rect[3])
-            .fold(f32::MIN, f32::max);
-        let mut word = words[index].0.clone();
-        word.rect[1] = top;
-        word.rect[3] = bottom - top;
-        word.line = line as u32;
-        result.push(word);
+    let mut bounds = std::collections::BTreeMap::new();
+    for (word, key) in &words {
+        let next = bounds.len() as u32;
+        let (_, top, bottom) =
+            bounds
+                .entry(*key)
+                .or_insert((next, word.rect[1], word.rect[1] + word.rect[3]));
+        *top = top.min(word.rect[1]);
+        *bottom = bottom.max(word.rect[1] + word.rect[3]);
     }
-    Ok(result)
+    Ok(words
+        .into_iter()
+        .map(|(mut word, key)| {
+            let (line, top, bottom) = bounds[&key];
+            word.line = line;
+            word.rect[1] = top;
+            word.rect[3] = bottom - top;
+            word
+        })
+        .collect())
 }
 
 pub async fn tesseract(image: &Path, language: &str) -> Result<OcrResult> {

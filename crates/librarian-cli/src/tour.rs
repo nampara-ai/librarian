@@ -171,7 +171,7 @@ fn steps(
                 theme::guide_text(
                     "Choose 1 to pick the source and 2 to pick the folder for the result, then 3 to queue. Enter or Space activates the focused line. Esc returns to the guide; the form is kept.",
                 );
-                queued = crate::terminal::import(t, app, library, location)?;
+                queued = crate::terminal::import(t, app, library, location, false)?;
                 if !queued.is_empty() {
                     // The form starts the work unless its box was cleared.
                     if !library.worker_running()? {
@@ -222,7 +222,7 @@ fn steps(
     }
 
     // 6. Home.
-    let body = "Home has two panes. The left one lists what you can do, each with its key. The right one lists your documents, newest first, with their progress.\n\n  Tab, ← →   switch between the panes\n  Enter      runs an action, or opens a document's menu\n  n          clean more documents\n  a          parse PDFs locally, with no AI and no charge\n  w          watch the selected document live\n  p r c      pause, resume or run again, cancel\n  f          Setup: provider, key, model and defaults\n  h          every key on one page\n  g          this guide again\n\nEsc closes Librarian; work in progress continues in the background. Ctrl+S pauses the work and closes.";
+    let body = "Home has two panes. The left one lists what you can do, each with its key. The right one lists your documents, newest first, with their progress.\n\n  Tab, ← →   switch between the panes\n  Enter      runs an action, or opens a document's menu\n  n          clean more documents\n  e          extract files locally into the searchable library\n  a          parse PDFs locally, with no AI and no charge\n  w          watch the selected document live\n  p r c      pause, resume or run again, cancel\n  f          Setup: provider, key, model and defaults\n  h          every key on one page\n  g          this guide again\n\nEsc closes Librarian; work in progress continues in the background. Ctrl+S pauses the work and closes.";
     if let Card::Go = card(t, 6, "Home", body, "Finish the guide")? {
         app.message = "Guide finished. Press g to take it again.".into();
     }

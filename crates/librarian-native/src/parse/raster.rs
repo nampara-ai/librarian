@@ -1,0 +1,253 @@
+//! Read displayed raster placements, retaining the source crop before OCR preprocessing.
+use super::*;
+use image::{DynamicImage, GrayImage, Luma};
+use librarian_core::layout::{RasterRegion, RasterStatus};
+
+pub(super) fn placements(page: &PageInput) -> Vec<Rect> {
+    let mut regions: Vec<Rect> = Vec::new();
+    for rect in &page.images {
+        let mut rect = Rect::from_edges(
+            rect.x.max(0.),
+            rect.y.max(0.),
+            rect.right().min(page.width),
+            rect.bottom().min(page.height),
+        );
+        if !rect.finite() || rect.w < 14. || rect.h < 14. {
+            continue;
+        }
+        // Adjacent image tiles can hold different pieces of the same word.
+        while let Some(index) = regions
+            .iter()
+            .position(|r| rect.grow(0.5).intersection_area(r) > 0.)
+        {
+            rect = rect.union(&regions.swap_remove(index));
+        }
+        regions.push(rect);
+    }
+    regions.retain(|r| r.area() >= 0.0015 * page.width * page.height);
+    regions
+}
+
+pub(super) fn read_region(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: Option<&DynamicImage>,
+    reader: Option<&mut Reader>,
+    font: u32,
+    mut save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
+) -> Result<()> {
+    let mut region = RasterRegion {
+        bbox,
+        status: RasterStatus::Unread,
+        ruled: false,
+        asset: None,
+    };
+    if let Some(image) = image {
+        let sx = image.width() as f32 / page.width;
+        let sy = image.height() as f32 / page.height;
+        let x = (bbox.x * sx).floor() as u32;
+        let y = (bbox.y * sy).floor() as u32;
+        let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
+        let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
+        if x >= right || y >= bottom {
+            page.raster_regions.push(region);
+            return Ok(());
+        }
+        let crop = image.crop_imm(x, y, right - x, bottom - y);
+        region.asset = save(&crop)?;
+        if let Some(reader) = reader {
+            // Translate from actual clipped pixel edges, allowing independent
+            // PDFium rounding on each axis.
+            let to_page = |r: Rect| {
+                Rect::new(
+                    (x as f32 + r.x) / sx,
+                    (y as f32 + r.y) / sy,
+                    r.w / sx,
+                    r.h / sy,
+                )
+            };
+            let (ocr_image, rules) = remove_grid(&crop);
+            region.ruled = !rules.is_empty();
+            page.rules.extend(rules.into_iter().map(to_page));
+            let words = reader.read(&ocr_image)?;
+            let mut seen = false;
+            let native = page.words.len();
+            let base = page.words.iter().map(|w| w.line).max().map_or(0, |v| v + 1);
+            for (index, word) in words.iter().enumerate() {
+                let [wx, wy, w, h] = word.rect;
+                let bbox = to_page(Rect::new(wx, wy, w, h));
+                let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
+                if !bbox.finite() || bbox.area() <= 0. || text.trim().is_empty() {
+                    continue;
+                }
+                seen = true;
+                // The native layer wins even when OCR spells its word differently.
+                // Multiple OCR boxes can occupy a single native ligature or vice versa.
+                if let Some(existing) = page.words[..native].iter_mut().find(|w| {
+                    (w.bbox.contains_center(&bbox) || bbox.contains_center(&w.bbox))
+                        && w.bbox.intersection_area(&bbox) >= 0.5 * w.bbox.area().min(bbox.area())
+                }) {
+                    // A partial invisible text overlay is a source OCR layer.
+                    // Keep its exact word in reading order when the image
+                    // confirms that there is ink at the same position.
+                    if existing.hidden {
+                        existing.origin = Origin::OcrLayer;
+                        existing.confidence = existing.confidence.min(word.score);
+                    }
+                    continue;
+                }
+                page.words.push(Word {
+                    hyphen: words
+                        .get(index + 1)
+                        .is_none_or(|next| next.line != word.line)
+                        && text.len() > 1
+                        && text.ends_with('-'),
+                    text,
+                    bbox,
+                    font,
+                    size: bbox.h * 0.8,
+                    line: base + word.line,
+                    origin: Origin::Ocr,
+                    confidence: word.score,
+                    ..Default::default()
+                });
+            }
+            region.status = if page.words.len() > native {
+                RasterStatus::Recognized
+            } else if seen {
+                RasterStatus::NativeCovered
+            } else {
+                RasterStatus::NoText
+            };
+        }
+    }
+    page.raster_regions.push(region);
+    Ok(())
+}
+
+/// Find thin horizontal and vertical ink runs with at least two crossings
+/// in each direction. Supply the original borders to the layout table reader;
+/// erase them in the engine input so they do not join neighboring characters.
+fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
+    let mut pixels = image.to_luma8();
+    let horizontal = runs(&pixels, false);
+    let vertical = runs(&pixels, true);
+    let crosses = |h: &Rect, v: &Rect| h.grow(1.).intersection_area(v) > 0.;
+    let horizontal: Vec<_> = horizontal
+        .into_iter()
+        .filter(|h| vertical.iter().filter(|v| crosses(h, v)).take(2).count() == 2)
+        .collect();
+    let vertical: Vec<_> = vertical
+        .into_iter()
+        .filter(|v| horizontal.iter().filter(|h| crosses(h, v)).take(2).count() == 2)
+        .collect();
+    let mut rules = Vec::new();
+    if horizontal.len() >= 2 && vertical.len() >= 2 {
+        for (rect, vertical) in horizontal
+            .into_iter()
+            .map(|r| (r, false))
+            .chain(vertical.into_iter().map(|r| (r, true)))
+        {
+            for y in rect.y as u32..rect.bottom() as u32 {
+                for x in rect.x as u32..rect.right() as u32 {
+                    pixels.put_pixel(x, y, Luma([255]));
+                }
+            }
+            rules.push(if vertical {
+                Rect::new(rect.cx(), rect.y, 0., rect.h)
+            } else {
+                Rect::new(rect.x, rect.cy(), rect.w, 0.)
+            });
+        }
+    }
+    (DynamicImage::ImageLuma8(pixels), rules)
+}
+
+fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
+    let (cols, rows) = if vertical {
+        (image.height(), image.width())
+    } else {
+        image.dimensions()
+    };
+    let minimum = (cols / 40).max(32);
+    let mut spans: Vec<Rect> = Vec::new();
+    let mut prior: Vec<usize> = Vec::new();
+    for row in 0..rows {
+        let mut start = 0;
+        let mut current = Vec::new();
+        for col in 0..=cols {
+            let dark = col < cols
+                && if vertical {
+                    image.get_pixel(row, col)[0]
+                } else {
+                    image.get_pixel(col, row)[0]
+                } < 190;
+            if dark {
+                continue;
+            }
+            if col - start >= minimum {
+                let index = prior
+                    .iter()
+                    .copied()
+                    .find(|&i| {
+                        let span = spans[i];
+                        (span.x - start as f32).abs() <= 2.
+                            && (span.right() - col as f32).abs() <= 2.
+                    })
+                    .unwrap_or_else(|| {
+                        spans.push(Rect::new(
+                            start as f32,
+                            row as f32,
+                            (col - start) as f32,
+                            0.,
+                        ));
+                        spans.len() - 1
+                    });
+                spans[index].h += 1.;
+                current.push(index);
+                // Bound crossing comparisons on photographs or patterned backgrounds.
+                if spans.len() > 512 {
+                    return Vec::new();
+                }
+            }
+            start = col + 1;
+        }
+        prior = current;
+    }
+    let shade = |col: u32, row: u32| {
+        i16::from(if vertical {
+            image.get_pixel(row, col)[0]
+        } else {
+            image.get_pixel(col, row)[0]
+        })
+    };
+    spans
+        .into_iter()
+        .filter(|r| r.h <= 6. && r.w >= 10. * r.h)
+        .filter(|r| {
+            // A border has lighter paper on BOTH sides. Successive dark runs
+            // at the edge of a photograph or filled shape otherwise look like
+            // many separate thin strokes as their endpoints move.
+            let mid = r.cy() as u32;
+            let above = (r.y as u32).saturating_sub(2);
+            let below = (r.bottom() as u32 + 1).min(rows - 1);
+            let positions = (r.x as u32..r.right() as u32).step_by(4);
+            let count = positions.len();
+            positions
+                .filter(|&col| {
+                    let ink = shade(col, mid);
+                    shade(col, above) - ink > 25 && shade(col, below) - ink > 25
+                })
+                .count()
+                * 2
+                > count
+        })
+        .map(|r| {
+            if vertical {
+                Rect::new(r.y, r.x, r.h, r.w)
+            } else {
+                r
+            }
+        })
+        .collect()
+}

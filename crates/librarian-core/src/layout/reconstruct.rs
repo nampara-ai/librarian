@@ -147,12 +147,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // text is the only reading there is, but it is not the author's.
     // Words read from the page image by local OCR are likewise not the author's.
     let ocr_read = page.words.iter().any(|w| w.origin == Origin::Ocr);
-    let ocr_layer = ocr_read || (total >= 8 && hidden_count * 5 >= total * 4);
+    let native_count = page
+        .words
+        .iter()
+        .filter(|w| w.origin != Origin::Ocr)
+        .count();
+    let ocr_layer = native_count >= 8 && hidden_count * 5 >= native_count * 4;
     // Text placed outside the page box is in the file but not on the page.
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     let in_flow = |w: &Word| {
         !w.rotated
-            && (!w.hidden || ocr_layer)
+            && (!w.hidden || w.origin == Origin::OcrLayer || ocr_layer)
             && w.bbox.finite()
             && visible.contains_center(&w.bbox)
     };
@@ -174,7 +179,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         if region.area() < 0.0015 * page_area {
             continue;
         }
-        if region.area() >= 0.6 * page_area {
+        if region.area() >= 0.6 * page_area
+            || page
+                .raster_regions
+                .iter()
+                .any(|r| r.status == RasterStatus::Recognized && region.contains_center(&r.bbox))
+        {
             backgrounds.push(region);
         } else {
             figures.push(region);
@@ -281,7 +291,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         && !taken[i]
                         && w.bbox.finite()
                         && visible.contains_center(&w.bbox)
-                        && (!w.hidden || ocr_layer))
+                        && (!w.hidden || w.origin == Origin::OcrLayer || ocr_layer))
             })
             .collect();
         if let Some(table) = from_grid(ctx, &grid, &usable) {
@@ -425,7 +435,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 }
             }
             Node::Table(table) => {
-                if !table.ruled && table.confidence < 0.6 {
+                if table.confidence < 0.6 {
                     uncertain_tables.push(table.bbox);
                 }
                 elements.push(from_table(ctx, number, table, tally));
@@ -469,14 +479,18 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         elements.push(e);
         flows.push(u32::MAX);
     }
-    if ocr_layer {
-        for e in &mut elements {
-            e.origin = if ocr_read {
-                Origin::Ocr
-            } else {
-                Origin::OcrLayer
-            };
-            e.confidence = e.confidence.min(0.8);
+    for element in &mut elements {
+        let words = element.words.iter().map(|&id| &page.words[id as usize]);
+        let mut recognized = words.clone().filter(|w| w.origin == Origin::Ocr).peekable();
+        if recognized.peek().is_some() {
+            element.origin = Origin::Ocr;
+            element.confidence = recognized.fold(element.confidence, |v, w| v.min(w.confidence));
+        } else if words
+            .clone()
+            .any(|w| w.origin == Origin::OcrLayer || (ocr_layer && w.hidden))
+        {
+            element.origin = Origin::OcrLayer;
+            element.confidence = element.confidence.min(0.8);
         }
     }
 
@@ -507,7 +521,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             *tier = to;
         }
     };
-    if alnum < 16 {
+    if alnum < 16
+        && !page
+            .raster_regions
+            .iter()
+            .any(|r| r.status != RasterStatus::Unread)
+    {
         raise(&mut tier, Tier::Ocr);
         reasons.push(if backgrounds.is_empty() && meaningful.is_empty() {
             "no usable text layer".to_owned()
@@ -520,13 +539,39 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     } else if unmapped * 5 > alnum + unmapped {
         raise(&mut tier, Tier::Ocr);
         reasons.push("much of the text uses a font with no Unicode mapping".to_owned());
-    } else if ocr_layer {
+    } else if ocr_layer || ocr_read || page.words.iter().any(|w| w.origin == Origin::OcrLayer) {
         raise(&mut tier, Tier::Review);
         reasons.push(if ocr_read {
             "text was read from the page image by local OCR".to_owned()
         } else {
             "text comes from an embedded OCR layer of unknown quality".to_owned()
         });
+    }
+    for region in &page.raster_regions {
+        let (needed, reason) = match (region.status, region.ruled) {
+            (RasterStatus::Unread, _) => (Tier::Ocr, "image region has not been read by local OCR"),
+            (_, true) => (
+                Tier::Review,
+                "ruled image region: verify the table cells against the source image",
+            ),
+            (RasterStatus::NoText, _) => (
+                Tier::Vision,
+                "local OCR found no text in the image region; inspect its visual content",
+            ),
+            (RasterStatus::Recognized, _) => (
+                Tier::Review,
+                "check recognized text against the source image",
+            ),
+            (RasterStatus::NativeCovered, _) => (
+                Tier::Review,
+                "OCR matched existing words; verify other image content against the source",
+            ),
+        };
+        raise(&mut tier, needed);
+        if !reasons.iter().any(|r| r == reason) {
+            reasons.push(reason.to_owned());
+        }
+        regions.push(region.bbox);
     }
     if !meaningful.is_empty() {
         raise(&mut tier, Tier::Vision);
@@ -538,7 +583,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
     if !uncertain_tables.is_empty() {
         raise(&mut tier, Tier::Review);
-        reasons.push("sparse table grid: cell structure needs confirmation".to_owned());
+        reasons.push("table rows or cell structure need confirmation".to_owned());
         regions.extend(uncertain_tables.iter().copied());
     }
     if reasons.is_empty() {

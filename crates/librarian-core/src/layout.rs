@@ -19,7 +19,7 @@ mod text;
 
 pub use geom::Rect;
 pub use reconstruct::reconstruct;
-pub use render::{RenderOptions, markdown};
+pub use render::{RenderOptions, markdown, markdown_with_sources};
 
 pub const SCHEMA: &str = "librarian-layout-v2";
 
@@ -86,6 +86,25 @@ pub struct Link {
     pub page: Option<u32>,
 }
 
+/// Local reading of one displayed raster placement. Bounds are in page coordinates.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RasterRegion {
+    pub bbox: Rect,
+    pub status: RasterStatus,
+    pub ruled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RasterStatus {
+    Unread,
+    NoText,
+    NativeCovered,
+    Recognized,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PageInput {
     pub number: u32,
@@ -95,6 +114,8 @@ pub struct PageInput {
     pub words: Vec<Word>,
     /// Raster image placements.
     pub images: Vec<Rect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub raster_regions: Vec<RasterRegion>,
     /// Axis-aligned line segments: horizontal when `h` is ~0, vertical when `w` is ~0.
     pub rules: Vec<Rect>,
     /// Filled rectangles (cell shading, callout boxes).

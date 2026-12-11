@@ -7,11 +7,13 @@
 use crate::corpus::{Content, Segment, render_content};
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: &str = "editor-v1";
+pub const VERSION: &str = "editor-v2";
 pub const SURVEY: &str = include_str!("../prompts/editor-survey-v1.txt");
 pub const BRIEF: &str = include_str!("../prompts/editor-brief-v1.txt");
-pub const EDIT: &str = include_str!("../prompts/editor-edit-v1.txt");
-pub const CHECK: &str = include_str!("../prompts/editor-check-v1.txt");
+pub const EDIT_V1: &str = include_str!("../prompts/editor-edit-v1.txt");
+pub const EDIT: &str = include_str!("../prompts/editor-edit-v2.txt");
+pub const CHECK_V1: &str = include_str!("../prompts/editor-check-v1.txt");
+pub const CHECK: &str = include_str!("../prompts/editor-check-v2.txt");
 
 /// Words on one pad line. A longer paragraph is spread over several lines that
 /// continue one another, so that a command can name a short line.
@@ -39,6 +41,10 @@ pub enum Kind {
 pub struct Line {
     /// Permanent number. A line made by `split` gets the next free number.
     pub id: u32,
+    /// Original pad line IDs carried into a merged or split line. On an
+    /// untouched line its own ID supplies the provenance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_lines: Vec<u32>,
     pub kind: Kind,
     pub text: String,
     #[serde(default)]
@@ -51,6 +57,22 @@ pub struct Line {
 }
 
 impl Line {
+    pub fn original_lines(&self) -> impl Iterator<Item = u32> + '_ {
+        self.source_lines
+            .iter()
+            .copied()
+            .chain(self.source_lines.is_empty().then_some(self.id))
+    }
+
+    fn include_lines(&mut self, other: &Self) {
+        if self.source_lines.is_empty() {
+            self.source_lines.push(self.id);
+        }
+        self.source_lines.extend(other.original_lines());
+        self.source_lines.sort_unstable();
+        self.source_lines.dedup();
+    }
+
     fn words(&self) -> usize {
         if matches!(self.kind, Kind::Locked { .. }) {
             0
@@ -159,11 +181,24 @@ fn locked_label(text: &str) -> String {
 
 /// The pad of a document: its extracted blocks as numbered lines.
 pub fn pad(blocks: &[Segment]) -> Result<Vec<Line>, String> {
+    Ok(pad_with_sources(blocks)?.lines)
+}
+
+/// Each entry gives the input block index and the half-open range of pad lines
+/// it supplied. A line of joined speech can contain words from several cues.
+pub struct SourcePad {
+    pub lines: Vec<Line>,
+    pub sources: Vec<(usize, std::ops::Range<usize>)>,
+}
+
+pub fn pad_with_sources(blocks: &[Segment]) -> Result<SourcePad, String> {
+    let mut sources = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
     let push = |kind: Kind, text: String, joined: bool, lines: &mut Vec<Line>| {
         let id = lines.len() as u32 + 1;
         lines.push(Line {
             id,
+            source_lines: Vec::new(),
             kind,
             text,
             joined,
@@ -180,20 +215,49 @@ pub fn pad(blocks: &[Segment]) -> Result<Vec<Line>, String> {
     // gathered into one paragraph, so that the model sees sentences and not
     // fragments; it breaks the paragraphs where the speech turns.
     let mut speech = String::new();
-    for block in blocks {
+    // A cue contributes exactly this many tidied words to the speech flow.
+    let mut cues = Vec::<(usize, usize)>::new();
+    let flush_speech = |speech: &mut String,
+                        cues: &mut Vec<(usize, usize)>,
+                        lines: &mut Vec<Line>,
+                        sources: &mut Vec<(usize, std::ops::Range<usize>)>| {
+        let mut line = lines.len();
+        prose(speech, false, lines);
+        let mut consumed = 0;
+        for (block, mut words) in cues.drain(..) {
+            let start = line;
+            while words > 0 {
+                let count = lines[line].text.split(' ').count();
+                let take = words.min(count - consumed);
+                words -= take;
+                consumed += take;
+                if consumed == count {
+                    line += 1;
+                    consumed = 0;
+                }
+            }
+            sources.push((block, start..line + usize::from(consumed > 0)));
+        }
+        speech.clear();
+    };
+    for (block_index, block) in blocks.iter().enumerate() {
         if cue_label(block) {
             continue;
         }
         let cue = block.id.starts_with("cue-") && matches!(block.content, Content::Prose { .. });
         if cue {
-            speech.push(' ');
-            speech.push_str(block.content.editable_text().unwrap_or_default());
+            let words = tidy(block.content.editable_text().unwrap_or_default());
+            if !words.is_empty() {
+                cues.push((block_index, words.split(' ').count()));
+                speech.push(' ');
+                speech.push_str(&words);
+            }
             continue;
         }
-        if !speech.trim().is_empty() {
-            prose(&speech, false, &mut lines);
-            speech.clear();
+        if !cues.is_empty() {
+            flush_speech(&mut speech, &mut cues, &mut lines, &mut sources);
         }
+        let start = lines.len();
         match &block.content {
             Content::Prose { text } => prose(text, block.continuation, &mut lines),
             Content::Heading { level, text } => {
@@ -263,11 +327,12 @@ pub fn pad(blocks: &[Segment]) -> Result<Vec<Line>, String> {
                 );
             }
         }
+        if start < lines.len() {
+            sources.push((block_index, start..lines.len()));
+        }
     }
-    if !speech.trim().is_empty() {
-        prose(&speech, false, &mut lines);
-    }
-    Ok(lines)
+    flush_speech(&mut speech, &mut cues, &mut lines, &mut sources);
+    Ok(SourcePad { lines, sources })
 }
 
 // A continued block joins the paragraph before it only when one exists.
@@ -278,9 +343,19 @@ fn lines_empty_or(lines: &[Line]) -> bool {
 /// The pad as Markdown. A pad that no command has touched renders the
 /// extracted text, with white space made regular.
 pub fn render(lines: &[Line]) -> String {
+    render_with_sources(lines, |_, _| {})
+}
+
+/// Report each surviving line's byte interval in the same Markdown returned
+/// to the publisher. Leading separators belong to the following line.
+pub fn render_with_sources(
+    lines: &[Line],
+    mut record: impl FnMut(&Line, std::ops::Range<usize>),
+) -> String {
     let mut out = String::new();
     let mut previous: Option<&Line> = None;
     for line in lines.iter().filter(|l| !l.deleted) {
+        let start = out.len();
         if let Some(before) = previous {
             let continues =
                 line.joined && matches!(line.kind, Kind::Text) && matches!(before.kind, Kind::Text);
@@ -306,6 +381,7 @@ pub fn render(lines: &[Line]) -> String {
                 out.push_str(&line.text);
             }
         }
+        record(line, start..out.len());
         previous = Some(line);
     }
     out
@@ -618,8 +694,10 @@ fn apply_one(
                 }
             }
             lines[at].text = tidy(text);
-            for line in &mut lines[at + 1..=last] {
+            let (head, tail) = lines.split_at_mut(at + 1);
+            for line in &mut tail[..last - at] {
                 if !line.deleted {
+                    head[at].include_lines(line);
                     line.deleted = true;
                     line.merged = Some(op.line);
                 }
@@ -638,6 +716,7 @@ fn apply_one(
             lines[at].joined = first.joined;
             lines[at].deleted = false;
             lines[at].merged = None;
+            lines[at].source_lines.clone_from(&first.source_lines);
         }
         "split" => {
             let find = op.find.as_str();
@@ -656,10 +735,12 @@ fn apply_one(
             let id = *next_id;
             *next_id += 1;
             allowed.push(id);
+            let source_lines = lines[at].original_lines().collect();
             lines.insert(
                 at + 1,
                 Line {
                     id,
+                    source_lines,
                     kind: Kind::Text,
                     text: rest,
                     joined: false,
@@ -722,7 +803,11 @@ fn absorb(lines: &mut [Line], allowed: &[u32], at: usize) {
     }
     if let Some(last) = last {
         let id = lines[at].id;
-        for line in &mut lines[at + 1..=last] {
+        let (head, tail) = lines.split_at_mut(at + 1);
+        for line in &mut tail[..last - at] {
+            if !line.deleted {
+                head[at].include_lines(line);
+            }
             line.deleted = true;
             line.merged = Some(id);
         }
@@ -815,6 +900,8 @@ fn seams(lines: &mut [Line], original: &[Line], allowed: &[u32]) {
                 break;
             }
         }
+        let (before, after) = lines.split_at_mut(j);
+        before[i].include_lines(&after[0]);
         let rest = lines[j].text[cut..].trim().to_owned();
         if rest.chars().any(char::is_alphanumeric) {
             lines[j].text = rest;
@@ -1121,6 +1208,17 @@ mod tests {
         }
     }
 
+    fn op(op: &str, line: u32, find: &str, text: &str) -> Op {
+        Op {
+            op: op.into(),
+            line,
+            find: find.into(),
+            text: text.into(),
+            level: 0,
+            to: 0,
+        }
+    }
+
     #[test]
     fn the_pad_round_trips_and_commands_change_only_what_they_name() {
         let source = "# Chapter One\n\nThe govern mint of the united states was was founded in 1787.\n\n- first item\n- second item";
@@ -1141,14 +1239,6 @@ mod tests {
         let mut lines = original.clone();
         let mut allowed: Vec<u32> = lines.iter().map(|l| l.id).collect();
         let mut next = lines.len() as u32 + 1;
-        let op = |op: &str, line: u32, find: &str, text: &str| Op {
-            op: op.into(),
-            line,
-            find: find.into(),
-            text: text.into(),
-            level: 0,
-            to: 0,
-        };
         let outcomes = apply(
             &mut lines,
             &original,
@@ -1283,6 +1373,45 @@ mod tests {
             &[op("delete", 3, "", ""), op("restore", 3, "", "")],
         );
         assert_eq!(lines[2], original[2]);
+    }
+
+    #[test]
+    fn source_ranges_survive_a_shared_cue_line_then_a_rewrite_and_split() {
+        let cues = [("alpha", 45), ("bravo", 30), ("charlie", 80)];
+        let blocks: Vec<_> = cues
+            .iter()
+            .enumerate()
+            .map(|(index, (word, n))| Segment {
+                id: format!("cue-{index}:0-1"),
+                content: Content::Prose {
+                    text: format!("{word} ").repeat(*n),
+                },
+                ..block("")
+            })
+            .collect();
+        let pad = pad_with_sources(&blocks).unwrap();
+        assert_eq!(pad.sources, [(0, 0..1), (1, 0..2), (2, 1..3)]);
+        let original = pad.lines;
+        let mut lines = original.clone();
+        let mut allowed = vec![1, 2, 3];
+        let mut next = 4;
+        let update = vec![
+            Op {
+                to: 2,
+                ..op("set", 1, "", "A repaired sentence. Another thought.")
+            },
+            op("split", 1, "Another thought", ""),
+        ];
+        let results = apply(&mut lines, &original, &mut allowed, &mut next, &update);
+        assert!(results.iter().all(|r| r.failed.is_empty()));
+        let mut spans = Vec::new();
+        let markdown = render_with_sources(&lines, |l, bytes| {
+            spans.push((l.original_lines().collect::<Vec<_>>(), bytes))
+        });
+        assert_eq!(spans[0].0, [1, 2]);
+        assert_eq!(spans[1].0, [1, 2]);
+        assert_eq!(spans[2].0, [3]);
+        assert_eq!(markdown[spans[1].1.clone()].trim(), "Another thought.");
     }
 
     #[test]

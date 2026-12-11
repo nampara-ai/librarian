@@ -78,7 +78,6 @@ pub fn snapshot(
     if total == 0 {
         bail!("Input is empty");
     }
-    temp.as_file().sync_all()?;
     let digest = hash.finalize().to_hex().to_string();
     let extension = format(path);
     let extension = if extension.len() <= 16 && extension.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -87,32 +86,62 @@ pub fn snapshot(
     } else {
         "bin".into()
     };
-    let name = format!("{digest}.{extension}");
-    let target = library.root.join("originals").join(&name);
-    if !target.exists() {
-        match temp.persist_noclobber(&target) {
-            Ok(_) => {}
-            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.error.into()),
-        }
-    }
+    let name = retain_blob(temp, &library.root.join("originals"), &digest, &extension)?;
     Ok((digest, name, extension))
 }
 
-pub fn save_asset(library: &Library, bytes: &[u8], extension: &str) -> Result<String> {
-    let name = format!("{}.{}", blake3::hash(bytes).to_hex(), extension);
-    let path = library.root.join("assets").join(&name);
-    if !path.exists() {
-        let mut temp = tempfile::NamedTempFile::new_in(library.root.join("assets"))?;
-        temp.write_all(bytes)?;
-        temp.as_file().sync_all()?;
-        match temp.persist_noclobber(path) {
-            Ok(_) => {}
-            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.error.into()),
+/// An interrupted copy on a volume without exclusive rename may leave an
+/// incomplete candidate. Keep it intact and retain the source under the first
+/// free name. Only a verified regular file may become the retained original.
+fn retain_blob(
+    mut staged: tempfile::NamedTempFile,
+    folder: &Path,
+    digest: &str,
+    extension: &str,
+) -> Result<String> {
+    for number in 0..100_000 {
+        let name = if number == 0 {
+            format!("{digest}.{extension}")
+        } else {
+            format!("{digest}-{number}.{extension}")
+        };
+        let path = folder.join(&name);
+        match path.symlink_metadata() {
+            Ok(metadata) => {
+                if metadata.is_file() && crate::export::file_digest(&path)? == digest {
+                    return Ok(name);
+                }
+                continue;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        match crate::try_persist_new(staged, &path) {
+            Ok(()) => {
+                #[cfg(unix)]
+                File::open(folder)?.sync_all()?;
+                return Ok(name);
+            }
+            Err(failure) if failure.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                staged = failure.file;
+                if path.symlink_metadata()?.is_file()
+                    && crate::export::file_digest(&path)? == digest
+                {
+                    return Ok(name);
+                }
+            }
+            Err(failure) => return Err(failure.error.into()),
         }
     }
-    Ok(name)
+    bail!("Could not allocate a retained file for {digest}")
+}
+
+pub fn save_asset(library: &Library, bytes: &[u8], extension: &str) -> Result<String> {
+    let folder = library.root.join("assets");
+    let digest = blake3::hash(bytes).to_hex().to_string();
+    let mut temp = tempfile::NamedTempFile::new_in(&folder)?;
+    temp.write_all(bytes)?;
+    retain_blob(temp, &folder, &digest, extension)
 }
 
 pub fn save_image(library: &Library, image: &image::DynamicImage) -> Result<String> {
@@ -130,6 +159,7 @@ pub fn segment(id: &str, page: u32, start: usize, end: usize, content: Content) 
             page,
             start: start as u32,
             end: end as u32,
+            ..Evidence::default()
         }],
         findings: vec![],
         continuation: false,
@@ -284,72 +314,200 @@ pub fn observed(library: &Library, document: &str, ordinal: u64) -> Result<bool>
         .is_some())
 }
 
-/// A PDF for the fast pipeline: the deterministic parser's reading, as blocks.
-/// Tables, code and picture marks are not editable and are never sent to a
-/// model. Pages the parser could not read are named in a finding.
+pub(crate) const SCANNED_PAGE: &str = "scanned page for visual review";
+
+/// These formats share the position-aware local reader.
+pub(crate) fn uses_layout(config: &Config, extension: &str) -> bool {
+    config.processing.pipeline == "fast"
+        && matches!(extension, "pdf" | "jpg" | "jpeg" | "png" | "bmp" | "webp")
+}
+
 fn parsed_pdf(
     library: &Library,
     job: i64,
     document: &str,
     path: &Path,
-    config: &Config,
+    mut reader: Option<&mut crate::parse::Reader>,
 ) -> Result<()> {
-    use librarian_core::layout::{RenderOptions, Tier, markdown};
     let engine = crate::parse::pdfium(&library.root, None)?;
-    // Scanned pages are read by the configured local OCR engine when it is installed.
-    let mut reader = crate::parse::Reader::find(
-        &library.root,
-        &config.processing.ocr,
-        &config.processing.ocr_language,
-    );
-    let parsed = crate::parse::parse_with(&engine, path, reader.as_mut())?;
+    let parsed = crate::parse::parse_retaining(
+        &engine,
+        path,
+        reader.as_deref_mut(),
+        Some(&mut |crop| save_image(library, crop)),
+    )?;
     if !parsed.ocr_pages.is_empty() {
         library.event(
             job,
             "info",
             &format!(
-                "Read {} scanned page(s) with {}",
+                "Read {} page(s) with image regions using {}",
                 parsed.ocr_pages.len(),
                 reader.as_ref().map_or("OCR", |r| r.name())
             ),
         )?;
     }
-    let text = markdown(&parsed.document, RenderOptions::default());
+    persist_layout(library, job, document, &parsed.input, &parsed.document)
+}
+
+fn persist_layout(
+    library: &Library,
+    job: i64,
+    document: &str,
+    input: &librarian_core::layout::DocumentInput,
+    parsed: &librarian_core::layout::Document,
+) -> Result<()> {
+    use librarian_core::layout::{self, Origin, RasterStatus, Role, Tier};
+    #[derive(Serialize)]
+    struct SourceLayout<'a> {
+        schema: &'static str,
+        document: &'a layout::Document,
+        pages: &'a [layout::PageInput],
+        fonts: &'a [layout::Font],
+        outline: &'a [layout::OutlineItem],
+    }
+    let map = save_asset(
+        library,
+        &serde_json::to_vec(&SourceLayout {
+            schema: "librarian-source-layout-v1",
+            document: parsed,
+            pages: &input.pages,
+            fonts: &input.fonts,
+            outline: &input.outline,
+        })?,
+        "json",
+    )?;
+    let mut spans = Vec::new();
+    let text = layout::markdown_with_sources(parsed, Default::default(), |range, e| {
+        spans.push((range, e.order))
+    });
     let mut blocks = markdown_blocks(&text, "parser", 0);
-    let unread: Vec<String> = parsed
-        .document
-        .routing
-        .iter()
-        .filter(|route| route.tier == Tier::Ocr)
-        .map(|route| route.page.to_string())
-        .collect();
-    let mut findings = Vec::new();
-    if !unread.is_empty() {
-        findings.push(format!(
-            "No text could be read from page {}. A scanned page needs a local OCR engine: install the engines, or install Tesseract and set processing.ocr",
-            unread.join(", ")
-        ));
+    let mut cursor = 0;
+    for block in &mut blocks {
+        let range = block.evidence[0].clone();
+        while cursor < spans.len() && spans[cursor].0.end <= range.start as usize {
+            cursor += 1;
+        }
+        for (span, order) in spans[cursor..]
+            .iter()
+            .take_while(|(s, _)| s.start < range.end as usize)
+        {
+            let e = &parsed.elements[*order as usize];
+            let page = &input.pages[e.page as usize - 1];
+            let region = page
+                .raster_regions
+                .iter()
+                .filter(|r| r.bbox.intersection_area(&e.bbox) > 0.)
+                .max_by(|a, b| {
+                    a.bbox
+                        .intersection_area(&e.bbox)
+                        .total_cmp(&b.bbox.intersection_area(&e.bbox))
+                });
+            let mut evidence = range.clone();
+            evidence.page = e.page;
+            evidence.start = evidence.start.max(span.start as u32);
+            evidence.end = evidence.end.min(span.end as u32);
+            evidence.region = Some(e.bbox);
+            evidence.element = Some(e.id.clone());
+            evidence.role = Some(e.role);
+            evidence.origin = Some(e.origin);
+            evidence.confidence = Some(e.confidence);
+            evidence.asset = region.and_then(|r| r.asset.clone());
+            evidence.layout_asset = Some(map.clone());
+            block.evidence.push(evidence);
+            let finding = if let Some(r) =
+                region.filter(|_| e.role == Role::Picture || e.origin == Origin::Ocr)
+            {
+                match (r.status, r.ruled, e.role) {
+                    (RasterStatus::Unread, _, _) => Some("Image region awaits local OCR"),
+                    (_, true, Role::Picture | Role::Table) => Some(
+                        "Verify the ruled table and its values against the retained source image",
+                    ),
+                    (RasterStatus::NoText, _, _) => {
+                        Some("Local OCR found no text in this image; inspect the retained source")
+                    }
+                    (RasterStatus::NativeCovered, _, _) => Some(
+                        "OCR matched existing words; verify remaining content against the retained source image",
+                    ),
+                    (RasterStatus::Recognized, _, _) => {
+                        Some("Verify the local OCR reading against the retained source image")
+                    }
+                }
+            } else if e.role == Role::Table && e.confidence < 0.6 {
+                Some("Verify the uncertain table rows and cells against the original page")
+            } else if e.origin == Origin::OcrLayer {
+                Some("Verify the embedded OCR reading against the original page")
+            } else {
+                None
+            };
+            if let Some(finding) = finding {
+                let message = format!("Page {}: {finding}", e.page);
+                if !block.findings.contains(&message) {
+                    block.findings.push(message);
+                }
+            }
+        }
+        if block.evidence.len() > 1 {
+            block.evidence.remove(0);
+        }
     }
     if blocks.is_empty() {
-        bail!(
-            "No text could be read from this PDF. If it is a scan, install the local OCR engines (`librarian engines install`) or Tesseract, and run the job again"
-        );
+        bail!("No content could be read from this document; the original is retained");
     }
-    blocks[0].findings.extend(findings.clone());
+    // A page with no published element still needs a visible diagnostic.
+    for route in parsed.routing.iter().filter(|r| r.tier == Tier::Ocr) {
+        if !blocks
+            .iter()
+            .any(|b| !b.findings.is_empty() && b.evidence.iter().any(|e| e.page == route.page))
+        {
+            blocks[0]
+                .findings
+                .push(format!("Page {}: {}", route.page, route.reasons.join(", ")));
+        }
+    }
+    let raster_page = (input.format != "pdf").then(|| &input.pages[0]);
+    let visuals = raster_page
+        .filter(|page| page.words.is_empty() || page.words.iter().any(|w| w.confidence < 0.8))
+        .and_then(|page| page.raster_regions.first()?.asset.clone())
+        .map(|asset| Visual {
+            asset,
+            purpose: SCANNED_PAGE.into(),
+            replace_page: true,
+            after_block: 0,
+        })
+        .into_iter()
+        .collect();
     persist(
         library,
         job,
         document,
         0,
         &Observation {
-            page: 0,
+            page: raster_page.map_or(0, |p| p.number),
             method: "parser".into(),
             raw_text: text,
             blocks,
-            visuals: vec![],
+            visuals,
             findings: vec![],
         },
     )
+}
+
+pub(crate) fn displayed_image(path: &Path) -> Result<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_000);
+    limits.max_image_height = Some(16_000);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder()?;
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
+    let orientation = decoder.orientation()?;
+    let mut image = image::DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(image)
 }
 
 pub fn extract_file(
@@ -359,6 +517,7 @@ pub fn extract_file(
     path: &Path,
     extension: &str,
     config: &Config,
+    local_reader: Option<&mut crate::parse::Reader>,
 ) -> Result<()> {
     if config.processing.pipeline == "editorial"
         && matches!(
@@ -370,7 +529,7 @@ pub fn extract_file(
         return pdf::extract(library, job, document, &pdf, config);
     }
     if config.processing.pipeline == "fast" && extension == "pdf" {
-        return parsed_pdf(library, job, document, path, config);
+        return parsed_pdf(library, job, document, path, local_reader);
     }
     match extension {
         "txt" | "text" | "log" => text_file(library, job, document, path, extension, config),
@@ -406,14 +565,13 @@ pub fn extract_file(
         "html" | "htm" | "xhtml" => html::extract(library, job, document, path, config),
         "pdf" => pdf::extract(library, job, document, path, config),
         "png" | "jpg" | "jpeg" | "bmp" | "webp" => {
-            let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
-            let mut limits = image::Limits::default();
-            limits.max_image_width = Some(16000);
-            limits.max_image_height = Some(16000);
-            limits.max_alloc = Some(512 * 1024 * 1024);
-            reader.limits(limits);
-            let image = reader.decode()?;
-            let asset = save_image(library, &image)?;
+            let image = displayed_image(path)?;
+            let asset = save_asset(library, &std::fs::read(path)?, extension)?;
+            if uses_layout(config, extension) {
+                let (input, layout) =
+                    crate::parse::raster_document(&image, extension, &asset, local_reader)?;
+                return persist_layout(library, job, document, &input, &layout);
+            }
             persist(
                 library,
                 job,

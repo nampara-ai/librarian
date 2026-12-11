@@ -2,7 +2,7 @@
 //! The same executor serves the command line and the terminal interface.
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{parse, write_new_file, write_new_markdown};
+use librarian_native::{NativeError, parse, write_new_file};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -144,8 +144,8 @@ pub fn routing_words(routing: &BTreeMap<String, u32>) -> String {
     let mut parts = vec![format!("{} ready as parsed", get("deterministic"))];
     for (key, label) in [
         ("vision", "with figures worth describing"),
-        ("review", "with a table to confirm"),
-        ("ocr", "without readable text (need OCR)"),
+        ("review", "with text or structure to review"),
+        ("ocr", "with text or image regions needing OCR"),
     ] {
         if get(key) > 0 {
             parts.push(format!("{} {label}", get(key)));
@@ -194,15 +194,12 @@ fn one(
         .context("Source file has no usable name")?;
     let md_path = folder.join(format!("{stem}.md"));
     let json_path = folder.join(format!("{stem}.layout.json"));
-    for path in [&md_path, &json_path] {
-        if path.exists() {
-            bail!(
-                "{} already exists; existing outputs are never replaced",
-                path.display()
-            );
-        }
-    }
     let mut body = serde_json::json!({ "summary": result.summary() });
+    body["source_blake3"] = librarian_native::export::file_digest(source)?.into();
+    body["markdown_blake3"] = blake3::hash(markdown.as_bytes())
+        .to_hex()
+        .to_string()
+        .into();
     if words {
         body["pages"] = serde_json::to_value(&parsed.input.pages)?;
         body["fonts"] = serde_json::to_value(&parsed.input.fonts)?;
@@ -211,12 +208,69 @@ fn one(
     } else {
         body["document"] = serde_json::to_value(parsed.document.without_word_refs())?;
     }
-    write_new_file(&json_path, &serde_json::to_vec_pretty(&body)?)?;
-    write_new_markdown(&md_path, &markdown)?;
+    let layout = serde_json::to_vec_pretty(&body)?;
+    let members = [
+        (&json_path, layout.as_slice(), true),
+        (&md_path, markdown.as_bytes(), false),
+    ];
+    // Check both names before creating either. If the first member survived an
+    // interruption, only publish the missing one. Another writer uses the same
+    // exclusive create and must have produced the same result to be accepted.
+    let mut missing = Vec::new();
+    for (path, bytes, is_layout) in members {
+        if !matches_parse_output(path, bytes, is_layout)? {
+            missing.push((path, bytes, is_layout));
+        }
+    }
+    for (path, bytes, is_layout) in missing {
+        match write_new_file(path, bytes) {
+            Ok(()) => {}
+            Err(NativeError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
+                anyhow::ensure!(
+                    matches_parse_output(path, bytes, is_layout)?,
+                    "Output disappeared: {}",
+                    path.display()
+                );
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
     result.total_ms = started.elapsed().as_secs_f64() * 1e3;
     result.markdown = Some(md_path);
     result.json = Some(json_path);
     Ok((result, markdown))
+}
+
+fn matches_parse_output(path: &Path, expected: &[u8], is_layout: bool) -> Result<bool> {
+    let file_type = match path.symlink_metadata() {
+        Ok(metadata) => metadata.file_type(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    if file_type.is_file() {
+        let existing = std::fs::read(path)?;
+        if existing == expected {
+            return Ok(true);
+        }
+        if is_layout {
+            let without_timing = |bytes: &[u8]| -> Option<serde_json::Value> {
+                let mut body: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+                body.get_mut("summary")?
+                    .as_object_mut()?
+                    .remove("timing_ms");
+                Some(body)
+            };
+            if let Some(existing) = without_timing(&existing)
+                && Some(existing) == without_timing(expected)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    bail!(
+        "{} already contains a different result. Choose another output folder.",
+        path.display()
+    )
 }
 
 /// Parse a file or every PDF in a folder. One bad file does not stop the rest.

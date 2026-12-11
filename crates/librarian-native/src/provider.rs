@@ -577,11 +577,7 @@ impl ModelClient {
         }
         // Text is counted at three bytes to a token for pacing. The entry is
         // replaced by the billed count when the response arrives.
-        let estimated = if max_output.is_some() {
-            context_input / 3 + limit as u64
-        } else {
-            context_input + limit as u64
-        };
+        let estimated = context_input + limit as u64;
         // A rate-limit reply does not use up an attempt: the request waits for
         // the provider's reset time and is sent again, for as long as the job
         // runs. Server errors and transport failures use up attempts.

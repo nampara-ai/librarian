@@ -109,8 +109,8 @@ fn table(element: &Element) -> String {
         return element.text.clone();
     }
     let spanning = element.cells.iter().any(|c| c.rowspan > 1 || c.colspan > 1);
-    if spanning {
-        // Markdown tables cannot merge cells; HTML keeps the structure.
+    if spanning || element.cells.iter().any(|c| c.header && c.row > 0) {
+        // HTML preserves merged cells and multiple semantic header bands.
         let mut out = String::from("<table>\n");
         for row in 0..rows as u32 {
             out.push_str("<tr>");
@@ -161,6 +161,16 @@ fn table(element: &Element) -> String {
 
 /// Reader Markdown. Every body element appears exactly once, in reading order.
 pub fn markdown(document: &Document, options: RenderOptions) -> String {
+    markdown_with_sources(document, options, |_, _| {})
+}
+
+/// Report which source elements contributed to each emitted Markdown byte span.
+/// A stitched table has one span and a reference to each of its source tables.
+pub fn markdown_with_sources(
+    document: &Document,
+    options: RenderOptions,
+    mut record: impl FnMut(std::ops::Range<usize>, &Element),
+) -> String {
     let mut out = String::new();
     let mut page = 0;
     let mut joining = false;
@@ -177,12 +187,15 @@ pub fn markdown(document: &Document, options: RenderOptions) -> String {
         let mut stitched: Option<Element> = None;
         if element.role == Role::Table && element.continues {
             let mut whole = element.clone();
-            let header: Vec<String> = whole
-                .cells
-                .iter()
-                .filter(|c| c.row == 0)
-                .map(|c| c.text.clone())
-                .collect();
+            let headers = |e: &Element| {
+                e.cells
+                    .iter()
+                    .filter(|c| c.row == 0 || c.header)
+                    .map(|c| (c.row, c.col, c.rowspan, c.colspan, c.text.clone()))
+                    .collect::<Vec<_>>()
+            };
+            let header = headers(element);
+            let header_rows = header.iter().map(|c| c.0 + 1).max().unwrap_or(1);
             let mut last = element;
             let mut cursor = index + 1;
             while last.continues && cursor < document.elements.len() {
@@ -194,21 +207,19 @@ pub fn markdown(document: &Document, options: RenderOptions) -> String {
                 if next.role != Role::Table || next.cols != whole.cols {
                     break;
                 }
-                let repeated: Vec<String> = next
-                    .cells
-                    .iter()
-                    .filter(|c| c.row == 0)
-                    .map(|c| c.text.clone())
-                    .collect();
-                let drop_header = repeated == header;
+                let repeated = headers(next);
+                if repeated != header && (header_rows > 1 || repeated.iter().any(|c| c.0 > 0)) {
+                    break;
+                }
+                let dropped = if repeated == header { header_rows } else { 0 };
                 let offset = whole.rows;
-                for cell in next.cells.iter().filter(|c| !(drop_header && c.row == 0)) {
+                for cell in next.cells.iter().filter(|c| c.row >= dropped) {
                     let mut cell = cell.clone();
-                    cell.row = cell.row + offset - u32::from(drop_header);
+                    cell.row = cell.row + offset - dropped;
                     cell.header = false;
                     whole.cells.push(cell);
                 }
-                whole.rows += next.rows - u32::from(drop_header);
+                whole.rows += next.rows - dropped;
                 skip_until = cursor;
                 last = next;
             }
@@ -281,12 +292,17 @@ pub fn markdown(document: &Document, options: RenderOptions) -> String {
             if !tight {
                 out.push(' ');
             }
-            out.push_str(&piece);
         } else {
             if !out.is_empty() {
                 out.push_str("\n\n");
             }
-            out.push_str(&piece);
+        }
+        let start = out.len();
+        out.push_str(&piece);
+        for source in &document.elements[index..skip_until.max(index + 1)] {
+            if source.id == document.elements[index].id || source.role == Role::Table {
+                record(start..out.len(), source);
+            }
         }
         joining = element.continues;
         tight = element.tight;

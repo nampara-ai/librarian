@@ -18,6 +18,44 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+/// A terminal multiplexer can close its PTY without delivering SIGHUP to this
+/// process. Crossterm 0.29's Unix event reader then loops inside read(2) on
+/// EOF. Observe the same hangup separately, while the interactive session is
+/// active, so the dashboard exits as it would on SIGHUP. Queued workers are
+/// independent processes.
+#[cfg(unix)]
+fn watch_terminal() -> Result<std::os::unix::net::UnixStream> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::os::unix::net::UnixStream;
+    let (guard, cancel) = UnixStream::pair()?;
+    std::thread::Builder::new()
+        .name("librarian-terminal-hangup".into())
+        .spawn(move || {
+            let input = std::io::stdin();
+            let mut fds = [
+                PollFd::new(&cancel, PollFlags::IN),
+                PollFd::new(&input, PollFlags::IN),
+            ];
+            loop {
+                match poll(&mut fds, None) {
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(_) => return,
+                    Ok(_) if !fds[0].revents().is_empty() => return,
+                    Ok(_)
+                        if fds[1]
+                            .revents()
+                            .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) =>
+                    {
+                        std::process::exit(0)
+                    }
+                    // Let the event reader consume actual keystrokes.
+                    Ok(_) => std::thread::sleep(Duration::from_millis(100)),
+                }
+            }
+        })?;
+    Ok(guard)
+}
+
 pub fn with_terminal<T>(
     work: impl FnOnce(&mut ratatui::DefaultTerminal) -> Result<T>,
 ) -> Result<T> {
@@ -37,6 +75,8 @@ pub fn with_terminal<T>(
             ratatui::restore();
         }
     }
+    #[cfg(unix)]
+    let _hangup = watch_terminal()?;
     let mut terminal = ratatui::init();
     let _restore = Restore;
     execute!(std::io::stdout(), EnableBracketedPaste)?;
@@ -469,7 +509,18 @@ pub fn notice_keys(
     body: &str,
     extra: &[(char, &str)],
 ) -> Result<Option<char>> {
-    let mut scroll = 0u16;
+    notice_from(terminal, title, body, extra, &mut 0)
+}
+
+/// Reenter the same reading position after an action opens another screen.
+pub fn notice_from(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    body: &str,
+    extra: &[(char, &str)],
+    position: &mut u16,
+) -> Result<Option<char>> {
+    let mut scroll = *position;
     let letters: Vec<(String, &str)> = extra.iter().map(|(c, l)| (c.to_string(), *l)).collect();
     loop {
         let mut keys: Vec<(&str, &str)> = letters.iter().map(|(c, l)| (c.as_str(), *l)).collect();
@@ -516,6 +567,7 @@ pub fn notice_keys(
                 && k.modifiers.is_empty()
                 && extra.iter().any(|(letter, _)| *letter == c)
             {
+                *position = scroll;
                 return Ok(Some(c));
             }
             if back(k) || activate(k.code) || k.code == KeyCode::Char('x') {
