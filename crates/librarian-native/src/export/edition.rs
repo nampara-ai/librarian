@@ -125,7 +125,7 @@ pub(super) fn copy_asset(library: &Library, destination: &Path, asset: &str) -> 
     if name.is_empty() || name.contains(['/', '\\', ':']) || matches!(name, "." | "..") {
         bail!("Invalid local image reference: {asset}");
     }
-    let source = library.root.join("assets").join(name);
+    let source = crate::passage::asset_path(library, name)?;
     let digest =
         file_digest(&source).with_context(|| format!("Cannot read workspace image {asset}"))?;
     if let Some((expected, _)) = name.split_once('.')

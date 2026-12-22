@@ -139,10 +139,17 @@ pub(super) fn extract(
     config: &Config,
 ) -> Result<()> {
     let source_path = PathBuf::from(library.job(job)?.source);
-    let source_folder = source_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .canonicalize()?;
+    let source_folder =
+        if library.gui() || crate::pipeline::selected::Source::load(library, job)?.is_some() {
+            None
+        } else {
+            Some(
+                source_path
+                    .parent()
+                    .unwrap_or(Path::new("."))
+                    .canonicalize()?,
+            )
+        };
     let source = bounded_read(path, 32 * 1024 * 1024)?;
     let doc = Html::parse_document(&source);
     let root = doc
@@ -262,6 +269,7 @@ pub(super) fn extract(
                 let mut cells = Vec::new();
                 let mut occupied = std::collections::BTreeSet::new();
                 let mut rows = 0;
+                let mut height = 0;
                 let mut columns = 0;
                 for row in e.select(&Selector::parse("tr").unwrap()).filter(|r| {
                     r.ancestors()
@@ -290,12 +298,14 @@ pub(super) fn extract(
                             .and_then(|s| s.parse::<u32>().ok())
                             .unwrap_or(1)
                             .clamp(1, 1000);
-                        if u64::from(rows + rs) * u64::from(col + cs) > 1_000_000 {
-                            bail!("HTML table exceeds cell limit");
-                        }
+                        height = height.max(rows + rs);
+                        columns = columns.max(col + cs);
+                        check_table_size("HTML", height, columns)?;
                         for r in rows..rows + rs {
                             for c in col..col + cs {
-                                occupied.insert((r, c));
+                                if !occupied.insert((r, c)) {
+                                    bail!("HTML table contains overlapping cells");
+                                }
                             }
                         }
                         cells.push(Cell {
@@ -308,17 +318,10 @@ pub(super) fn extract(
                         });
                         col += cs;
                     }
-                    columns = columns.max(col);
                     rows += 1;
                 }
-                rows = rows.max(cells.iter().map(|c| c.row + c.row_span).max().unwrap_or(0));
-                columns = columns.max(
-                    cells
-                        .iter()
-                        .map(|c| c.column + c.column_span)
-                        .max()
-                        .unwrap_or(0),
-                );
+                rows = rows.max(height);
+                check_table_size("HTML", rows, columns)?;
                 // Ragged HTML rows have explicit empty cells; preserve that structure.
                 for r in 0..rows {
                     for c in 0..columns {
@@ -386,12 +389,11 @@ pub(super) fn extract(
                         .next()
                         .map(inner_text)
                         .unwrap_or_default();
-                    let candidate = source_folder.join(src);
-                    let local_root = source_folder.clone();
-                    if !src.contains(':')
-                        && candidate
-                            .canonicalize()
-                            .is_ok_and(|p| p.starts_with(&local_root) && p.is_file())
+                    if let Some(local_root) = &source_folder
+                        && !src.contains(':')
+                        && let Ok(candidate) = local_root.join(src).canonicalize()
+                        && candidate.starts_with(local_root)
+                        && candidate.is_file()
                     {
                         let image = image::open(candidate)?;
                         let asset = save_image(library, &image)?;

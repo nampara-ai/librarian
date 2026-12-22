@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Librarian</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="bridge.js"></script>
+<script defer src="edition.js"></script>
+<script defer src="library.js"></script>
+<script defer src="reader.js"></script>
+<script defer src="jobs.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="desk"><main class="welcome"><h1>Librarian</h1><p>Opening the reading room…</p></main></div>
+<dialog aria-labelledby="dialog-title" id="dialog"></dialog>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+<div id="drop" hidden>Drop to review this import</div>
+</body>
+</html>

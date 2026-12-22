@@ -106,6 +106,13 @@ pub struct Output {
     pub fields: BTreeMap<String, String>,
 }
 
+impl Provider {
+    pub fn endpoint_origin(&self) -> Option<String> {
+        let url = reqwest::Url::parse(&self.base_url).ok()?;
+        matches!(url.scheme(), "https" | "http").then(|| url.origin().ascii_serialization())
+    }
+}
+
 impl Default for Provider {
     fn default() -> Self {
         Self {

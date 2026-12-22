@@ -17,6 +17,8 @@ use std::{
     },
 };
 
+pub mod selected;
+
 pub fn queue(
     library: &Library,
     source: &Path,
@@ -93,11 +95,37 @@ pub fn queue(
 
 /// A retry is a new run with current settings and the retained original.
 pub fn retry(library: &Library, id: i64, config: &Config) -> Result<i64> {
+    retry_with_input(library, id, config, None)
+}
+
+pub fn retry_reviewed(
+    library: &Library,
+    id: i64,
+    config: &Config,
+    digest: &str,
+    destination: &Path,
+) -> Result<i64> {
+    retry_with_input(library, id, config, Some((digest, destination)))
+}
+
+fn retry_with_input(
+    library: &Library,
+    id: i64,
+    config: &Config,
+    expected: Option<(&str, &Path)>,
+) -> Result<i64> {
     let source = library.job(id)?;
     if source.status == "running" {
         bail!("Pause the existing job before retrying");
     }
     let input = library.retained_input(&source)?;
+    if let Some((digest, destination)) = expected {
+        anyhow::ensure!(
+            Path::new(&source.destination) == destination
+                && input.as_ref().is_some_and(|i| i.digest == digest),
+            "The retained source or destination changed. Preview it again."
+        );
+    }
     let tx = library.db.unchecked_transaction()?;
     let new_id = library.enqueue(
         Path::new(&source.source),
@@ -105,6 +133,9 @@ pub fn retry(library: &Library, id: i64, config: &Config) -> Result<i64> {
         config,
     )?;
     if let Some(input) = input {
+        if expected.is_some() {
+            selected::Source::retained(input.digest.clone()).save(library, new_id)?;
+        }
         library.db.execute(
             "INSERT INTO job_inputs(job,digest,original,format) VALUES(?,?,?,?)",
             params![new_id, input.digest, input.original, input.format],
@@ -122,22 +153,33 @@ pub async fn run_queue(library: &Library, stop: Arc<AtomicBool>) -> Result<()> {
             break;
         }
         library.start(job)?;
-        library.event(job, "info", "Started processing")?;
-        let result = process(library, job, &stop, &mut ocr).await;
-        if let Err(error) = result
-            && library.active(job)?
-        {
-            let message = format!("{error:#}");
-            let state = if stop.load(Ordering::Relaxed) {
-                "paused"
-            } else if message.contains("budget_exhausted") {
-                "budget_exhausted"
-            } else {
-                "failed"
-            };
-            library.finish(job, state, None, Some(&message))?;
-            library.event(job, "error", &message)?;
-        }
+        run_job(library, job, &stop, &mut ocr, None).await?;
+    }
+    Ok(())
+}
+
+async fn run_job(
+    library: &Library,
+    job: i64,
+    stop: &AtomicBool,
+    ocr: &mut Option<crate::parse::Reader>,
+    selected: Option<(Config, selected::Mode)>,
+) -> Result<()> {
+    library.event(job, "info", "Started processing")?;
+    let result = process(library, job, stop, ocr, selected).await;
+    if let Err(error) = result
+        && library.active(job)?
+    {
+        let message = format!("{error:#}");
+        let state = if stop.load(Ordering::Relaxed) {
+            "paused"
+        } else if message.contains("budget_exhausted") {
+            "budget_exhausted"
+        } else {
+            "failed"
+        };
+        library.finish(job, state, None, Some(&message))?;
+        library.event(job, "error", &message)?;
     }
     Ok(())
 }
@@ -154,18 +196,34 @@ async fn process(
     job: i64,
     stop: &AtomicBool,
     ocr: &mut Option<crate::parse::Reader>,
+    selected: Option<(Config, selected::Mode)>,
 ) -> Result<()> {
-    let config = library.config(job)?;
+    let (config, enable_models) = match selected {
+        Some((config, mode)) => (config, mode == selected::Mode::Clean),
+        None => (library.config(job)?, true),
+    };
     config.validate()?;
-    let client = ModelClient::new(&config)?;
+    let client = enable_models
+        .then(|| ModelClient::new(&config))
+        .transpose()?;
+    let model = || {
+        client
+            .as_ref()
+            .context("Local extraction cannot call a model")
+    };
     let state = library.job(job)?;
-    if (config.processing.edit || config.processing.classify) && !client.configured(false) {
+    if (config.processing.edit || config.processing.classify) && !model()?.configured(false) {
         bail!("Configure a provider model before cleaning, or choose extraction-only mode");
     }
     checkpoint(library, job, stop)?;
     library.progress(job, "snapshotting", 0, 0)?;
     let (digest, original, format) = match library.retained_input(&state)? {
-        Some(input) => (input.digest, input.original, input.format),
+        Some(input) => {
+            if let Some(source) = selected::Source::load(library, job)? {
+                source.check_digest(&input.digest, &config)?;
+            }
+            (input.digest, input.original, input.format)
+        }
         None => extract::snapshot(library, job, Path::new(&state.source), &config)?,
     };
     library.db.execute(
@@ -175,7 +233,7 @@ async fn process(
     let positioned = extract::uses_layout(&config, &format);
     let mut local_reader = if positioned {
         crate::parse::Reader::find(
-            &library.root,
+            library.engine_root(),
             &config.processing.ocr,
             &config.processing.ocr_language,
         )
@@ -231,7 +289,14 @@ async fn process(
         && (config.processing.edit || config.processing.vision || config.processing.prepare_only)
     {
         return crate::editorial::run(
-            library, job, &document, &original, &format, &config, &client, stop,
+            library,
+            job,
+            &document,
+            &original,
+            &format,
+            &config,
+            model()?,
+            stop,
         )
         .await;
     }
@@ -314,7 +379,7 @@ async fn process(
             interpret(
                 library,
                 job,
-                &client,
+                client.as_ref(),
                 &config,
                 &mut observation,
                 ocr,
@@ -414,7 +479,7 @@ async fn process(
     // committed after every response; no document-sized request is constructed.
     let mut position = 0u64;
     if fast {
-        crate::fast::clean(library, job, &client, &config, segment_ordinal, stop).await?;
+        crate::fast::clean(library, job, model()?, &config, segment_ordinal, stop).await?;
         position = segment_ordinal;
     }
     while position < segment_ordinal {
@@ -464,11 +529,15 @@ async fn process(
                 pending_batches.push(batch);
             }
         }
+        if pending_batches.is_empty() {
+            continue;
+        }
+        let editor = model()?;
         use futures::StreamExt;
         let mut running = futures::stream::iter(
             pending_batches
                 .iter()
-                .map(|batch| edit_batch(library, job, &client, &config, batch)),
+                .map(|batch| edit_batch(library, job, editor, &config, batch)),
         )
         .buffer_unordered(config.provider.concurrency);
         while let Some(result) = running.next().await {
@@ -484,7 +553,7 @@ async fn process(
     }
     checkpoint(library, job, stop)?;
     if config.processing.classify {
-        classify(library, job, &client, &config, segment_ordinal).await?;
+        classify(library, job, model()?, &config, segment_ordinal).await?;
     }
     checkpoint(library, job, stop)?;
     library.progress(job, "exporting", 0, segment_ordinal)?;
@@ -782,7 +851,7 @@ fn validate_classification(config: &Config, metadata: &Metadata) -> Result<()> {
 async fn interpret(
     library: &Library,
     job: i64,
-    client: &ModelClient,
+    client: Option<&ModelClient>,
     config: &Config,
     observation: &mut Observation,
     ocr: &mut Option<crate::parse::Reader>,
@@ -796,7 +865,11 @@ async fn interpret(
         if positioned_page && (!config.processing.vision || config.processing.ocr == "off") {
             continue;
         }
-        let path = library.root.join("assets").join(&visual.asset);
+        let path = if library.gui() {
+            crate::passage::asset_path(library, &visual.asset)?
+        } else {
+            library.root.join("assets").join(&visual.asset)
+        };
         let use_vision = config.processing.vision
             && (visual.purpose != "page" || config.processing.ocr == "vision");
         let mut blocks = Vec::new();
@@ -805,7 +878,7 @@ async fn interpret(
             (blocks, findings) = read_visual(
                 library,
                 job,
-                client,
+                client.context("Local extraction cannot call a vision model")?,
                 config,
                 observation,
                 &visual,
@@ -829,7 +902,7 @@ async fn interpret(
             };
             if !same_reader {
                 *ocr = Reader::find(
-                    &library.root,
+                    library.engine_root(),
                     &config.processing.ocr,
                     &config.processing.ocr_language,
                 );
@@ -863,7 +936,11 @@ async fn interpret(
                 observation.page,
                 config.processing.chunk_bytes,
             );
-            if !findings.is_empty() && config.processing.vision && client.configured(true) {
+            if !findings.is_empty()
+                && config.processing.vision
+                && let Some(client) = client
+                && client.configured(true)
+            {
                 library.event(job, "info", "Escalating uncertain OCR to vision")?;
                 let (vision, mut uncertain) = read_visual(
                     library,

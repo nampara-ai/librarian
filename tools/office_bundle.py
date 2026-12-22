@@ -15,12 +15,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "26.8.2"
 BUNDLE_REVISION = 4
-BASE = f"https://download.documentfoundation.org/libreoffice/stable/{VERSION}/"
+ARCHIVE_VERSION = f"{VERSION}.2"
+BASE = f"https://downloadarchive.documentfoundation.org/libreoffice/old/{ARCHIVE_VERSION}/"
 SPECS = {
-    "aarch64-apple-darwin": (f"mac/aarch64/LibreOffice_{VERSION}_MacOS_aarch64.dmg", "9f24fe83ab1ed5c95eb3df580119f32932f713e577feeac02bf619fb00749b55"),
-    "x86_64-apple-darwin": (f"mac/x86_64/LibreOffice_{VERSION}_MacOS_x86-64.dmg", "0af062779cc17f6f852918b2424c745f7dd2d20d51d7fb8a0925eb92ec0417a7"),
-    "x86_64-pc-windows-msvc": (f"win/x86_64/LibreOffice_{VERSION}_Win_x86-64.msi", "ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a"),
-    "x86_64-unknown-linux-gnu": (f"deb/x86_64/LibreOffice_{VERSION}_Linux_x86-64_deb.tar.gz", "8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476"),
+    "aarch64-apple-darwin": (f"mac/aarch64/LibreOffice_{ARCHIVE_VERSION}_MacOS_aarch64.dmg", "9f24fe83ab1ed5c95eb3df580119f32932f713e577feeac02bf619fb00749b55"),
+    "x86_64-apple-darwin": (f"mac/x86_64/LibreOffice_{ARCHIVE_VERSION}_MacOS_x86-64.dmg", "0af062779cc17f6f852918b2424c745f7dd2d20d51d7fb8a0925eb92ec0417a7"),
+    "x86_64-pc-windows-msvc": (f"win/x86_64/LibreOffice_{ARCHIVE_VERSION}_Win_x86-64.msi", "ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a"),
+    "x86_64-unknown-linux-gnu": (f"deb/x86_64/LibreOffice_{ARCHIVE_VERSION}_Linux_x86-64_deb.tar.gz", "8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476"),
 }
 
 def digest(path):

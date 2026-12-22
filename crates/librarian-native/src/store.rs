@@ -39,9 +39,16 @@ pub struct Job {
     pub updated: i64,
 }
 
+enum Access {
+    Native,
+    LaunchProfile,
+    SelectedFolder { bundled: PathBuf },
+}
+
 pub struct Library {
     pub root: PathBuf,
     pub db: Connection,
+    access: Access,
 }
 pub struct RetainedInput {
     pub digest: String,
@@ -63,6 +70,19 @@ pub struct WorkerLock {
 
 impl Library {
     pub fn open(root: &Path) -> Result<Self> {
+        Self::open_with(root, Access::Native)
+    }
+    pub fn open_for_gui(root: &Path, trusted_profile: bool) -> Result<Self> {
+        if trusted_profile {
+            return Self::open_with(root, Access::LaunchProfile);
+        }
+        let bundled = std::env::current_exe()?
+            .parent()
+            .context("Cannot locate bundled engines")?
+            .to_owned();
+        Self::open_with(root, Access::SelectedFolder { bundled })
+    }
+    fn open_with(root: &Path, access: Access) -> Result<Self> {
         std::fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         for folder in ["originals", "assets", "engines"] {
@@ -70,6 +90,13 @@ impl Library {
         }
         let db = Connection::open(root.join("library.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(15))?;
+        if matches!(access, Access::SelectedFolder { .. }) {
+            db.execute_batch("PRAGMA trusted_schema=OFF")?;
+            db.set_db_config(
+                rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER,
+                false,
+            )?;
+        }
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
             INSERT INTO schema_version SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
@@ -80,6 +107,7 @@ impl Library {
             CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, digest TEXT NOT NULL, original TEXT NOT NULL, format TEXT NOT NULL, metadata TEXT NOT NULL,
               extraction_complete INTEGER NOT NULL DEFAULT 0, extraction_key TEXT NOT NULL, created INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS job_inputs(job INTEGER PRIMARY KEY REFERENCES jobs(id), digest TEXT NOT NULL, original TEXT NOT NULL, format TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS reviewed_inputs(job INTEGER PRIMARY KEY REFERENCES jobs(id), source TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS observations(document TEXT NOT NULL REFERENCES documents(id), ordinal INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(document,ordinal));
             CREATE TABLE IF NOT EXISTS segments(document TEXT NOT NULL REFERENCES documents(id), ordinal INTEGER NOT NULL, source TEXT NOT NULL, PRIMARY KEY(document,ordinal));
             CREATE TABLE IF NOT EXISTS accepted(job INTEGER NOT NULL REFERENCES jobs(id), ordinal INTEGER NOT NULL, payload TEXT NOT NULL, needs_review INTEGER NOT NULL, PRIMARY KEY(job,ordinal));
@@ -119,9 +147,21 @@ impl Library {
         if version != 1 {
             bail!("Library schema {version} is unsupported by this binary");
         }
-        Ok(Self { root, db })
+        Ok(Self { root, db, access })
     }
-    pub fn lock_worker(&self) -> Result<WorkerLock> {
+    pub fn engine_root(&self) -> &Path {
+        match &self.access {
+            Access::SelectedFolder { bundled } => bundled,
+            _ => &self.root,
+        }
+    }
+    pub(crate) fn gui(&self) -> bool {
+        !matches!(self.access, Access::Native)
+    }
+    pub(crate) fn restricted(&self) -> bool {
+        matches!(self.access, Access::SelectedFolder { .. })
+    }
+    pub fn reserve_worker(&self) -> Result<WorkerLock> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -130,12 +170,16 @@ impl Library {
             .open(self.root.join("worker.lock"))?;
         file.try_lock_exclusive()
             .context("Another Librarian worker is already processing this library")?;
+        Ok(WorkerLock { _file: file })
+    }
+    pub fn lock_worker(&self) -> Result<WorkerLock> {
+        let lock = self.reserve_worker()?;
         // Acquiring the OS lock establishes that no previous worker remains alive.
         self.db.execute(
             "UPDATE jobs SET status='queued', stage='recovering', updated=? WHERE status='running'",
             [now()],
         )?;
-        Ok(WorkerLock { _file: file })
+        Ok(lock)
     }
     pub fn worker_running(&self) -> Result<bool> {
         let file = OpenOptions::new()
@@ -300,6 +344,12 @@ impl Library {
             return Ok(None);
         };
         let folder = self.root.join("originals");
+        if self.gui() {
+            anyhow::ensure!(
+                folder.symlink_metadata()?.is_dir() && folder.canonicalize()? == folder,
+                "Unexpected retained originals folder"
+            );
+        }
         let verified = |name: &str| -> Result<bool> {
             if Path::new(name).file_name().and_then(|s| s.to_str()) != Some(name) {
                 return Ok(false);
@@ -307,6 +357,11 @@ impl Library {
             let path = folder.join(name);
             match path.symlink_metadata() {
                 Ok(info) if info.is_file() => {
+                    #[cfg(unix)]
+                    if self.gui() {
+                        use std::os::unix::fs::MetadataExt;
+                        anyhow::ensure!(info.nlink() == 1, "Unexpected link to a retained file");
+                    }
                     Ok(crate::export::file_digest(&path)? == input.digest)
                 }
                 Ok(_) => Ok(false),

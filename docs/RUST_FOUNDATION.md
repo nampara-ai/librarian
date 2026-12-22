@@ -1,17 +1,19 @@
-# Librarian terminal reference
+# Librarian reference
 
-This document describes the Librarian terminal program as it is built from the branch `codex/rust-foundation`. It covers installation, the files the program keeps, Setup, every screen and key of the terminal interface, every command and option, every configuration key, the processing pipelines, and the known limits. The PDF parser has its own document, [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Bundled components are listed in THIRD_PARTY.md.
+This document covers the Rust program, the Mac app, the local browser interface, terminal screens, commands, settings, pipelines and known limits. For graphical controls and pairing see section 2.3. For terminal keys see section 5. For commands see section 6. The [PDF reference](PARSING_FOUNDATION.md) describes reconstruction and measurements. [Component notices](THIRD_PARTY.md) cover the bundled engines and models.
 
 The program version is 0.1.0. It is a development build. It has not been released.
 
 ## 1. What the program does
 
-Librarian has two independent functions.
+| Task | Result |
+| --- | --- |
+| Extract locally | A retained original and a searchable Markdown edition. Editing, classification and vision requests are off |
+| Clean with AI | An edition processed with the configured provider and the job's saved settings. New configurations use the fast pipeline. Section 9 covers all three pipelines |
+| PDF layout or Parse | A local Markdown file and JSON layout map. Local OCR is optional. This operation makes no provider requests and adds no edition to search |
+| Read, search and export | Accepted text, recorded source evidence and separate Markdown, plain text or Open Knowledge Format copies |
 
-1. **Parse.** A PDF file is read locally and converted to a Markdown file and a JSON file of typed layout blocks. No provider is contacted and no model is called. Scanned pages are read on request, by a local OCR engine.
-2. **Clean.** Source documents are queued, read, copyedited by a language model through a configured provider, classified, and published as Markdown. Finished documents are indexed for full-text search. The reading and the copyediting are done by one of three pipelines: `fast`, `editorial` or `archival`. A new configuration uses `fast`. See section 9.
-
-Both functions are available from the command line and from the terminal interface. There is no graphical interface.
+The graphical interface and the terminal share the same library. Use terminal Setup to configure a provider, credentials, processing defaults and output preferences. A command without arguments opens the terminal interface.
 
 ## 2. Installation
 
@@ -39,19 +41,111 @@ cargo build --release --locked -p librarian-cli
 ./target/release/librarian
 ```
 
-A source build carries no engines. In the terminal interface the PDF engine is downloaded into the workspace, and verified against its pinned checksum, the first time a PDF is parsed or a queue is started; ONNX Runtime and the OCR models are downloaded the first time a queue that uses the bundled OCR is started. The commands `parse`, `run` and `clean` install nothing: run `librarian engines install` once, which installs all of them. LibreOffice is not downloaded. To process office documents with a source build, install LibreOffice or set `processing.office_renderer` to the `soffice` executable.
+A source build carries no engines. The terminal interface installs and verifies the PDF and OCR engines when needed. For command-line or graphical use, `librarian --library FOLDER engines install` installs PDFium, ONNX Runtime and the OCR models in that workspace. This requires a download. Use the same trusted folder at launch. To render Office pages, install LibreOffice or set `processing.office_renderer` to its `soffice` executable in the trusted profile.
+
+### 2.3 Graphical interface
+
+#### Open a window
+
+| Entry point | How to start |
+| --- | --- |
+| Mac app | Open `Librarian.app` on macOS 13 or later. The app contains a Rust executable, the interface files and a Swift window using AppKit and WebKit. It uses private pipes and opens no browser listener. See section 12.1 for the local build |
+| Local browser | In an interactive terminal run `librarian gui`. Open the exact address printed in the terminal in a browser on the same computer. Keep the terminal open |
+| Private Cursive Portal | Start `librarian gui` on the computer running the Portal's browser. Open the printed address as a top-level page in that Portal. The address must reach the same computer's loopback interface. Embedded frames are refused |
+
+On the first screen choose **Choose a library**. Enter the library folder and select **Open library**. Check **Create a new library here if needed** to prepare a new folder with default settings. For an existing library, opening can prepare missing database tables and managed directories. Select the library name in the toolbar or **Library settings** → **Open another** to switch. The choice lasts for the current host session. Switching clears the current selection and any uncommitted review. Wait for a PDF parse to finish before switching.
+
+Type an absolute path on the host computer or a path starting with `~/`. Keep the spaces in the path. File URLs and shell quoting are unnecessary. The Mac app has file and folder panels, accepts a single dropped file or folder for import and offers **Show in Finder** for available files. In a browser or Portal, enter host paths directly. Documents stay on the host during local processing. A paired page receives the settings, paths, text and image previews you request.
+
+#### Pair a browser or Portal
+
+1. Use a private terminal with interactive input and error output. The command listens on `127.0.0.1` at a port chosen for that run. Open the exact printed `http://127.0.0.1:PORT/` address, preserving the host and port. Keep the terminal and its contents private.
+2. Type the eight digits into **Connect to Librarian** and select **Connect**. Each code is good for one pairing, for five minutes and up to five attempts. The page keeps its session key in memory. Refreshing or leaving the page loses it.
+3. Press Return in the terminal to revoke the last page and generate another code. A session expires after 30 minutes without a library request or eight hours after code issuance. Live job and parse refreshes count. Checking whether a connection is still valid does not extend it. When a code is replaced, disconnected or expired, the next page starts with fresh file approvals. A visible page checks the connection every ten seconds and when you return to its tab. Already downloaded material may remain visible until the browser checks again. Use **Disconnect** on the welcome screen or in **Library settings** to revoke the session. Press Ctrl+C in the terminal to end the host.
+
+Treat a paired page like access to your library and files. It can choose host paths, read documents, write outputs, change jobs and authorize provider calls. Use a private browser or Portal you trust. Keep the loopback address local. The host accepts the exact local host and origin. It provides no public URL, TLS endpoint, shared account or remote file upload. Closing a tab alone leaves the host running. Revocation stops further requests. It cannot recall content already displayed or work already submitted.
+
+#### Choose the profile
+
+| How the library was opened | Available work |
+| --- | --- |
+| The trusted launch profile | `librarian --library FOLDER gui` selects this folder for the invocation. Without that option the active profile at startup is offered for confirmation. An established explicit folder opens directly. This profile may use its configured engines and, after verification and authorization, its provider |
+| Another folder selected in the window | Local extraction, PDF layout, reading, search, job inspection and export. The app skips credential lookup, provider verification, workspace engine binaries, custom Office rendering and images linked from HTML. It uses PDFium and Paddle from beside the executable. An installed Tesseract on the process search path can supply local OCR |
+
+Use `--library` only with a workspace and configuration you trust. `--config FILE` applies to the matching launch profile. The Mac app also accepts those two switches with absolute paths when launched directly. Without a switch it offers the active profile. Opening a folder in the graphical interface leaves the terminal's active profile and existing settings unchanged.
+
+**Library settings** displays the folder and engine availability. For the trusted launch profile it also shows the configuration path, provider status, server address, model names and detected Tesseract languages. **Server** displays the scheme, host and any nonstandard port. The path and credentials stay out of the display. The PDFium and Paddle indicators check for installed manifests. Loading and checksum checks occur when an engine is used. A folder selected outside the launch profile shows **Discovery off** for Tesseract. To use engines installed in a workspace you trust, quit the host and start `librarian --library FOLDER gui`. A custom configuration also needs `--config FILE`.
+
+For AI work, open terminal Setup in that profile. The **f** menu on Home lets you choose individual parts. `librarian --library FOLDER setup` visits every part. Saving Setup can change the active profile. Provider verification may incur a charge as described in section 4.5. A session key held by another terminal process stays in that process. Use the verified profile with a key available to the graphical host, or work in the terminal session that holds the key. The graphical interface has no key entry, model discovery or connection test.
+
+#### Import and run
+
+1. Choose **Import**. Select a file or folder and an output folder. The suggested folder is `Editions` inside the library. **Create the output folder if needed** is on by default. Under **Options**, **Include subfolders** recurses and **Body only** suppresses the title, front matter, summary, page markers and review notes.
+2. Leave **Extract locally** selected to publish and index without provider calls. **Clean with AI** uses the saved model settings. **Do not send page images** turns off vision. **Transcript editing** requires the fast pipeline with editing enabled.
+3. Select **Review files**. Check every filename, warning and destination. Folder scans skip symbolic links, managed storage and the chosen output subtree. Resolve any blocking message and review again. A change to the manifest, file metadata, effective configuration or destination can invalidate the review.
+4. For AI work, check the provider, server address, models, material that may be sent and ceilings **per job**. The provider and credential identity in the job must match the verified launch profile. Check the authorization box even for **Queue only**. An unpriced profile cannot estimate a total charge. A missing dollar ceiling leaves requests and generated tokens subject to their own limits.
+5. **Queue only** saves the reviewed jobs. **Extract locally** or **Queue and run with AI** also starts the selected batch. The worker processes those job numbers in order, leaving other queued and interrupted jobs alone. A job normally snapshots its source on the first run. Leave the file in place until then.
+
+Only one worker can process a workspace's queue. If a worker is busy, wait for it to finish before submitting a new batch. If a start fails after queueing, check **Queue** before importing again. **Closing a window or disconnecting leaves started batches running.** Switching libraries or stopping the browser host sends no cancellation request to a selected batch. The worker starts in a separate process group on Unix. A system shutdown or terminal signal can still interrupt a worker. Check the queue after an interruption.
+
+A general worker started with the terminal's **q**, `run`, `clean` or a command with `--start` can process the entire queue, including earlier AI jobs. In particular, `clean --extract-only` sets the mode of the new jobs only.
+
+#### Queue and review
+
+| Control in Queue | Effect |
+| --- | --- |
+| Select a job | Show status, stage, progress, source, destination, latest events, requests, token counts, cache hits and recorded cost. **Refresh job** reads the current record |
+| Start this job or Resume | Review the exact saved source and destination, including for retained documents. Confirm the job and authorize AI again if required. Paused, failed and eligible limit-stopped jobs continue from saved work |
+| Pause or Cancel job | Apply to the selected document. A worker checks for the change at checkpoints. In-flight provider requests can still be billed. Originals and committed work remain. Cancel other jobs individually if needed |
+| Usage and limits | Inspect consumption, held amounts, current limits and amendments. For an eligible stopped job, expand **Raise limits**, enter higher values, select **Review higher limits** and confirm. This records the change without starting work or resetting consumption. A dollar ceiling can only be raised if one already exists |
+| New edition | Create a job with the retained original, earlier destination and current settings. Choose the method and review again. The previous edition remains available |
+| Edits | Inspect the saved fast editing rounds and confirmation status when present |
+| Read edition or Export | Open or export a published document. **Check edition** means the job published with findings |
+
+**Interrupted** means a job was recorded as running when the app found no active worker in this library. Select **Refresh job** to check its state. If it still shows **Interrupted**, select **Pause**, then **Resume** and review the job before continuing. To return a cancelled job to the queue use `librarian resume ID` in that workspace. This command by itself starts no worker.
+
+#### Read and export
+
+**Library** shows published editions. **Search all editions** returns up to 100 matching passages. Enter opens the first hit and Down focuses the list once the current search returns. Use Up and Down between entries. On a narrow screen, select an entry to open it and use **Back to list** to return.
+
+Click a passage, its margin or a table cell to open **Source**. With a keyboard, focus the margin button and press Enter or Space. Esc closes the source and returns focus to that button. Drag to select text. Use **Find a word or cell** to locate another excerpt or matching cell. **See original** and **See cell** show available evidence. Select the image to switch between **Actual size** and **Fit width**. A missing region map can leave only the original file and its digest. A flagged passage has a review button with its number of findings.
+
+**Edition details** includes **Verify original**, **Published Markdown**, **Activity and costs** and **New edition**. **Corrections** on editorial editions saves a replacement and a reason privately for a recorded review unit. The original, accepted body, search index and publication remain unchanged. **Export** writes a separate Markdown, plain text or Open Knowledge Format copy using the current presentation settings. No model runs.
+
+The reader displays accepted blocks from the database. Its formatted view supports common Markdown elements and can fall back to plain source for large or complex passages. It treats document links and raw HTML as inert content. **Published Markdown** reads a regular file at the recorded destination and checks its BLAKE3 digest. If it has moved or changed, open the file separately or export the accepted edition. In a folder outside the launch profile, the host limits external publication reads to the destination approved for that job in this session. Accepted text under **Library** remains available.
+
+#### PDF layout
+
+Choose **PDF layout** → **Parse a PDF**. Supply a PDF or folder and the results folder, initially `Layout` inside the library. Options cover subfolders, local OCR, positioned words, page boundaries, running headers and footers, and plain Markdown. Review the files and select **Parse PDF**. This process runs one batch at a time in the host. **Stop after this PDF** or closing the host requests a stop after the current file. Disconnecting a page leaves the host and parse running.
+
+Select a run in **Layout history** to see counts, failures and skipped files. Choose a file, use the page number or arrows to inspect reading order and coordinates, or open **Markdown**. The Mac app can reveal either output in Finder. History stores up to 20 results. For another folder selected in the window, earlier external outputs require reopening the trusted launch profile. The host can still inspect outputs under that library and results it parsed this session.
+
+#### Keys and limits
+
+Use Command on the Mac and Ctrl in a browser where the browser passes the shortcut through. Browser and Portal shortcuts may take precedence.
+
+| Key | Action |
+| --- | --- |
+| Command or Ctrl with O, Shift+O or F | Import, open a library or search |
+| Command or Ctrl with 1, 2 or 3 | Library, Queue or PDF layout |
+| Esc | Close a dialog, clear a search, close the source or return from the reading pane |
+| Mac app Command with =, - or 0 | Zoom in, zoom out or restore actual size. The range is 75% to 160% |
+| Mac app Command with Shift+/, M, H, W or Q | Help, minimize, hide, close the window or quit. Closing the last window quits the app |
+| Mac app Command with Z, Shift+Z, X, C, V or A | Undo, redo, cut, copy, paste or select all |
+
+The window accepts one file or folder per import. A preview holds up to 1,000 files and 2 MiB of expanded path text. Each typed path is limited to 4,096 UTF-8 bytes. Search and source queries allow 1,024 bytes. The library and queue show up to 50 items at a time and the reader requests 40 blocks per page. Markdown is read in chunks of up to 256 KiB. Previews are limited to 2,048 pixels on the longest side and 4 MiB of PNG data. The decoder accepts up to 128 MiB and 64 million pixels. Parse history reads allow 128 MiB and layout reads 512 MiB. A private correction allows 128 KiB for its replacement and 4 KiB for its reason. Requests allow 256 KiB and replies 8 MiB including their JSON. For a large result, open the file directly or choose a smaller batch.
 
 ## 3. Workspace and files
 
 ### 3.1 Location
 
-The workspace is the folder in which the program keeps its configuration, originals, queue and search index. It is chosen in Setup.
+The workspace is the folder in which the program keeps its configuration, originals, queue and search index. Choose it in Setup or open one for the current graphical session.
 
 The default workspace is the per-user local application data folder for `librarian-terminal`. On Linux this is `~/.local/share/librarian-terminal`. The command `librarian config path` prints the configuration file in use.
 
-The file `active-profile.json` in the default workspace folder records the workspace and configuration file chosen in Setup. Every later start of the program reads it. The option `--library FOLDER` selects another workspace for one invocation, and with it the configuration file `FOLDER/config.toml`. If the workspace part, the provider part or the full sequence of Setup is saved in such an invocation, that folder becomes the active workspace. The option `--config` selects another configuration file for one invocation. No Librarian variable selects the workspace. The default folder is the platform's per-user data folder; on Linux it follows `XDG_DATA_HOME`.
+The file `active-profile.json` in the default workspace folder records the workspace and configuration file chosen in Setup. Later launches use this profile unless `--library FOLDER` selects another workspace and its `FOLDER/config.toml` for that invocation. If the workspace part, provider part or full sequence of Setup is saved in that invocation, the folder becomes the active workspace. The option `--config` selects a configuration file for one invocation. No Librarian environment variable selects the workspace. On Linux the default location follows `XDG_DATA_HOME`.
 
-Every command except `parse`, `convert`, `inspect`, `prompts`, `config`, `setup` and `tui` creates the workspace folder, its `originals`, `assets` and `engines` folders and its database if they are absent. `setup` and `tui` create them when the workspace has been chosen and is prepared.
+Most commands create the workspace folder, its `originals`, `assets` and `engines` folders and its database if absent. `parse`, `convert`, `inspect`, `prompts` and `config` do not initialize a library. `setup` and `tui` prepare it after selection. `gui` opens an established explicit workspace or asks for a choice. Creating a new workspace requires the creation checkbox.
 
 ### 3.2 Contents
 
@@ -76,9 +170,10 @@ Every command except `parse`, `convert`, `inspect`, `prompts`, `config`, `setup`
 | `setup-profile-*.toml` and two unnamed temporary items | Present only while a connection check runs |
 | `import-draft.json` | Unsubmitted "Clean documents with AI" form |
 | `parse-draft.json` | Last state of the "Parse PDFs" form |
-| `parse-history.json` | The 20 most recent parse results |
+| `parse-history.json` | The 20 most recent PDF layout results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
+| `Editions/` and `Layout/` | Suggested graphical output folders. Users may select other destinations |
 
-A source file is never modified. A published file is never replaced.
+A source file is never modified. A published file is never replaced. Protect the workspace and output folders as copies of the source material. The database can contain document text, model inputs and replies, corrections and usage records. History and job records contain host paths. The graphical host checks the selected folder, database and managed directories again during use. Linked or replaced files can prevent opening the workspace or reading evidence. Reopen the library if its location changes.
 
 ### 3.3 Environment variables
 
@@ -581,13 +676,15 @@ When the environment variable `NO_COLOR` is set to a value that is not empty, no
 librarian [--library FOLDER] [--config FILE] [--json] [COMMAND]
 ```
 
-With no command the terminal interface is started. `librarian COMMAND --help` prints the options of a command. Two items do not appear in help: the command `setup-verify`, which the connection check runs in a separate process, and the option `parse --pdfium FILE`, which names the PDFium library to load and is used by the measurement scripts.
+With no command the terminal interface is started. `librarian COMMAND --help` prints the options of a command. Run `librarian gui` for the local browser interface described in section 2.3.
+
+The internal commands and options are hidden from help. `setup-verify` runs the connection check in a separate process. `parse --pdfium FILE` supplies a PDFium library to the measurement scripts. `gui --pipe` connects the Mac app over private input and output pipes. `gui-worker` receives a reviewed selection from its parent and runs that batch. These process connections are internal to the matching build.
 
 | Global option | Meaning |
 | --- | --- |
 | `--library FOLDER` | Use this workspace instead of the active one |
 | `--config FILE` | Use this configuration file instead of `config.toml` in the workspace |
-| `--json` | Print JSON in place of text. It changes the output of `clean`, `run`, `search`, `passage`, `changes`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other commands print JSON in any case |
+| `--json` | Print JSON in place of text. It changes the output of `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
 | `-V`, `--version` | Print the program version |
 | `-h`, `--help` | Print help |
 
@@ -622,6 +719,7 @@ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the
 | `status` | Print the 1,000 most recent jobs as JSON |
 | `status --watch` | Open the terminal interface |
 | `tui` | Open the terminal interface. The same as giving no command |
+| `gui` | Start a private loopback host in an interactive terminal. Pair a browser or private Portal on that computer. See section 2.3 |
 | `pause [ID]` | Pause one job, or every queued and running job |
 | `resume [ID]` | Return one job, or every paused, cancelled and failed job, to the queue. A job stopped at a ceiling is returned only if no ceiling stops it: requests used are below the request ceiling; tokens used and held, plus the output allowance of one request, are within the token ceiling; and cost used and held is below the cost ceiling and, after a stop at the cost ceiling, that ceiling has been raised since. Otherwise it is left as it is and listed under `blocked`, with the reason and the `budget` command that raises the ceiling. The size of the next request is not known in advance, so a job returned after a cost raise may stop again |
 | `budget ID` | Print as JSON: `explanation`; `state` (the job's `status`, `ceilings`, `used` including held amounts, `next_request_tokens`, `priced`, and `exhausted`, the ceilings that stop it); `amendments`, the record of every change; and `resumed` |
@@ -635,7 +733,8 @@ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the
 | `-o`, `--output FOLDER` | `clean` | Destination folder |
 | `--recursive` | `clean` | Include files in subfolders |
 | `--create-output` | `clean` | Create the destination if it does not exist |
-| `--extract-only` | `clean` | No copyediting, classification or image requests |
+| `--extract-only` | `clean` | Disable copyediting, classification and image requests for these new jobs. A started general worker still processes other queued jobs with their own settings |
+| `--transcript` | `clean` | Apply the fast transcript copyedit to untimed speech. Requires fast editing and excludes `--extract-only`. SRT and VTT already identify themselves as speech |
 | `--no-vision` | `clean` | No image requests |
 | `--body-only` | `clean` | Omit front matter, title, synopsis, page markers and review notes |
 | `--queue-only` | `clean` | Queue without starting the worker |
@@ -649,7 +748,7 @@ A command that starts the worker prints one line that begins "Notice:" on the er
 
 Raising a ceiling changes that one job. Its completed work, its cached replies and its counts of requests, tokens and cost are untouched, and the change is recorded with the consumption at the time and the words "from the command line". `resume ID` for a job that a ceiling still stops prints the reason on the error stream and exits with status 1. `resume` without a job number prints the reason for each blocked job and exits with status 0.
 
-Only one worker may process a workspace at a time. Jobs run one at a time in order of job number. A worker on a terminal shows a progress line. On an interrupt signal the worker pauses all queued and running jobs and stops; committed work is kept.
+Only one worker may process a workspace at a time. Jobs run one at a time in order of job number. A foreground queue worker on a terminal shows a progress line. On an interrupt signal that worker pauses all queued and running jobs, keeps committed work and stops. Ctrl+C at a `gui` terminal stops the browser host. A selected worker started through that host can continue separately.
 
 ### 6.3 Inspection
 
@@ -660,8 +759,8 @@ Only one worker may process a workspace at a time. Jobs run one at a time in ord
 | `pages ID --page N` | The contents of page N: image path, native text, OCR, visual reading, copyedit |
 | `print ID` | The published Markdown |
 | `changes ID` | The editing record of a job of the fast pipeline, as text: the sections edited, the rounds, the commands applied and not applied, the sections not confirmed by a check, the source words, the words in the result, the count of source words in each class of section 9.3, and the words added. Each section follows with its number, the headings above it, its rounds and, when so, "not confirmed"; the notes of the model and the problems of its rounds; and its changes, as words that became others, words removed, and runs of two or more words added. With `--json` the record is printed as JSON. For a job without a record one line says "No editing record is kept for this job. Records are kept by the fast pipeline." |
-| `passage JOB BLOCK [--find TEXT] [--source-image N | --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell-image` requires `--find`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
-| `search QUERY [-l N]` | Passages containing every word of the query. The default limit is 20 and the largest is 1,000 |
+| `passage JOB BLOCK [--find TEXT] [--source-image N \| --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell-image` requires `--find`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
+| `search QUERY [-l N]` | Passages containing every word of the query. `-l` or `--limit` defaults to 20 and allows up to 1,000 |
 | `catalog` | Complete and needs-review jobs with metadata, class and accession number, as JSON |
 | `stats` | Documents, requests and tokens by status, and documents by class, as JSON |
 | `editorial ID` | The role contract, the reviewed segments with their `review:N` identifiers, the request packets, replies, revisions, interventions and expert feedback of an editorial run, as JSON |
@@ -808,6 +907,8 @@ A table of class code to class name, given to the classification prompt. The def
 
 ## 8. Providers
 
+These are presets in this build. A listing gives no guarantee of current model availability, price, retention policy or account access. Review the chosen provider and any gateway before sending documents. An authorized AI job can send text and, when enabled, images. Usage and cost records depend on the saved pricing and the provider's usage reports. Use the provider's account records for actual charges. A successful connection check covers the recorded request type and gives no measure of document quality.
+
 | Preset | Endpoint | Protocol |
 | --- | --- | --- |
 | Anthropic | `https://api.anthropic.com/v1` | anthropic |
@@ -867,6 +968,8 @@ The presets record each provider's published endpoint. The measurements of secti
 
 Any other extension is refused when the job runs, and the original is kept. Text must be UTF-8.
 
+HTML tables and tables read directly from DOCX XML can have up to 1,000,000 cell positions each. The limit counts the full width of every row, including merged cells and gaps in shorter rows. Overlapping HTML cells stop the import. Graphical imports keep HTML image captions and alternative text without opening linked image files.
+
 The handling of PDF and office formats follows the setting `processing.pipeline`, including for extraction-only jobs.
 
 | Format | `fast` | `editorial` | `archival` |
@@ -889,9 +992,9 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 
-Engines are pinned by URL and SHA-256. ONNX Runtime is taken from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0 on nuget.org: the package, 121 MB, is downloaded once and verified, and only the runtime library for the platform, its license and its third-party notices are installed. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. An engine is looked for in the workspace `engines` folder and then in the `engines` folder beside the program. Each use verifies the engine file against its recorded checksum. Engines exist for the four package targets only. An engine archive may be at most 512 MiB and its download is allowed 600 seconds.
+Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each archive may be at most 512 MiB and its download is allowed 600 seconds.
 
-LibreOffice is looked for in this order: `processing.office_renderer`, the workspace, the folder beside the program, the usual installation paths, and the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. It runs without a display, with a private profile and with document macros disabled.
+The terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
 
 ### 9.3 The fast pipeline
 
@@ -1083,7 +1186,7 @@ While a job runs, its stage is shown beside its status.
 | `cleaning` | Archival. The fast pipeline records it for a moment before its editor starts |
 | `exporting` | Any |
 
-A job found in state `running` when a worker starts is returned to the queue. Work is recorded in the database page by page, passage by passage and, in the fast pipeline, round by round. A resumed job does not repeat recorded work.
+When a general worker acquires the workspace lock, it returns interrupted jobs marked `running` to the queue. A graphical worker recovers only jobs in its reviewed selection. Work is recorded page by page, passage by passage and, in the fast pipeline, round by round. Resume uses those checkpoints.
 
 ### 9.7 Published files
 
@@ -1162,7 +1265,7 @@ The crate `librarian-wasm` exports one function, `execute_json`. It gives access
 - **Scanned PDFs.** `parse` reads scanned pages only with `--ocr` or the box of the Parse form, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.
 - **The fast pipeline.** No model reads a PDF page in this pipeline. PDF illustrations are published as local images with their printed labels when available. A captioned screenshot that OCR reads as a grid can appear as one local image with selectable printed callouts. The source layout retains the measured cells. For a scanned manual that needs descriptions of its diagrams, choose the editorial pipeline and enable image reading. Of the office formats only `docx` is read. A section that the check rounds do not confirm is published as the last round left it, with a finding. The account of section 9.3 counts words and does not establish that meaning was preserved. The editor was measured with `qwen-3.8-27b` only; with `gpt-oss-120b` it made the text worse (section 9.9).
 - **Quality.** A status of `complete` records that the pipeline ran to its end. It is not a statement that the document is correct. The paid field runs in section 9.9 used public-domain material and a short dictated-style example with authorized provider accounts. They establish results on those particular inputs. The two personal-document runs on record used an earlier version.
-- **Platforms.** The four packages are built and their engines are loaded by the workflow. Operation on other systems, and on every configuration of the four, has not been established.
+- **Platforms.** The terminal workflow targets the four systems in section 2.1. The browser host is part of the Rust executable. The standalone graphical package requires macOS 13 or later. The graphical workflow has been exercised on a Mac with local PDF processing and Markdown export. This gives no result for other operating systems, every browser or Portal version, every engine or live provider work on personal documents.
 
 ## 12. Building and checking
 
@@ -1178,7 +1281,7 @@ python3 tools/package.py aarch64-apple-darwin --check-engines
 
 The package is written to `dist/` as `librarian-TARGET.tar.gz`, or `.zip` on Windows, with a `.sha256` file. The options `--binary` and `--output` name another program and another folder; `--fetch-common` only downloads and verifies the OCR models.
 
-The workflow "Librarian terminal builds" starts on every pull request, on each push that changes the Rust sources, the toolchain file, the three packaging tools, the packaged documents and licenses or the workflow itself, and on request. On a pull request a first job finds which files changed. The build jobs run only when the Rust sources, the packaging tools or the packaged documents changed. A lint of the Python scripts under `tools/` runs only when a file under `tools/`, `pyproject.toml` or the workflow file changed. A job that verifies the office renderer and fetches the OCR models precedes the builds. A job that does not apply is reported as skipped. The last job, "Rust required", always runs; it fails if a job that had to run did not succeed. It is the check to require on `main`.
+The workflow "Librarian terminal builds" starts on every pull request, on selected pushes and on request. Its push filters cover the Rust sources, Cargo files, toolchain, `tools/package.py`, `tools/office_bundle.py`, `tools/check_layout.py`, packaged documents, licenses and the workflow itself. The pull request change check chooses the applicable jobs. The tools lint covers changes under `tools/`, to `pyproject.toml` or to the workflow. A job that verifies the office renderer and fetches the OCR models precedes the builds. The last job, "Rust required", always runs and reports any required job that failed. The standalone Mac app has a separate local packaging step in section 12.1.
 
 For each target the build jobs run the linter with warnings as errors, a release build, the tests, and the package check. A pull request, a push to `main` and a run on request use all four targets. Any other push uses the Linux target only. The format check runs on Linux. The workflow also builds the WebAssembly package.
 
@@ -1192,4 +1295,38 @@ cargo run --release -p librarian-core --example replay < rounds.json
 
 Its input is a JSON array with one object per section: `lines`, the section's original pad lines; `steps`, the recorded rounds, each with `outcomes`, each with `op`; and `next_id`, the first number free for new lines. The rounds are read from the table `editor_sections` and the pad from `editor_documents`. A change to how commands are carried out can so be measured on real replies at no cost. The measurements of the parser are made with the other scripts in `tools/bench/`, as described in `PARSING_FOUNDATION.md`.
 
-There are 21 automated tests. Five concern the PDF parser. Three concern the editor of the fast pipeline. The first checks that an untouched pad renders the extracted text, that a command changes only the line it names, that a command not carried out changes nothing and reports the line as it reads, that copied line numbers, a replace with nothing to find and a repair already made are read for their intent, that a range command merges its lines, that text doubled across a line break is removed, and that restore puts a line back. The second checks that sections are cut at headings before word counts. The third follows overlapping subtitle cues through an edited line merge and split to the resulting Markdown byte ranges. The others concern text ownership across chunk boundaries, protection of literal content, budget reservations across concurrent database connections and a reopened database, continuation of a job after its ceiling is raised, the activation transaction and its recovery from interruption, what a connection check covers, the Tesseract language, the image size limit, page coverage of printed text, pause and resume, atomic application of revisions to earlier passages, and recovery of publication after an interruption. They do not establish the quality of any model's editing.
+The automated checks cover PDF reconstruction, fast editor commands and source ranges, text ownership across chunk boundaries, literal content, concurrent budget reservations and recovery, activation, connection checks, local OCR, image limits, page coverage, pause and resume, revisions and publication recovery. The selected-worker regression checks that local extraction leaves unrelated queued and interrupted model jobs alone. These checks do not establish editing quality or complete graphical platform coverage.
+
+### 12.1 Build the Mac app
+
+Use a Mac with Xcode command line tools, Python 3.11 or later, Cargo and the pinned Rust toolchain. Build the Rust program from the same checkout as the app and use a trusted, unpacked native package for that Mac's architecture. In the example replace the engines path with its actual location. Choose a new output path ending in `.app`.
+
+```sh
+cargo build --release --locked -p librarian-cli
+python3 tools/package_desk.py \
+  --program target/release/librarian \
+  --engines "/absolute/path/to/unpacked-package/engines" \
+  --output dist/Librarian.app
+open dist/Librarian.app
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--program FILE` | Required. Executable built with `gui` and the matching internal pipe and selected-worker commands |
+| `--engines FOLDER` | Copy `pdfium`, `onnxruntime`, `det`, `rec` and `office`. Omitting the option builds an app without bundled engines |
+| `--without-office` | Omit the `office` directory in a local development package |
+| `--output PATH.app` | Required. The destination must be unused. Its parent is created as needed |
+
+The script compiles `apps/librarian-desk/main.swift` for the architecture reported by Python's `platform.machine()` with a macOS 13 deployment target. Each invocation builds one architecture. Use a matching Rust executable and engines. The package step copies engine directories with their symbolic links. It relies on the supplied distribution's provenance and does no archive download or independent verification of the supplier. Keep the matching upstream notices. Cargo metadata supplies dependency information for the Rust notices and may need the dependency sources.
+
+The app identifier is `com.nampara.librarian.desk`. The version comes from the Rust workspace. Under `Contents/Resources`, `Web/` holds local interface files and `Runtime/` holds `librarian`, any supplied engines, prompts, `Cargo.lock`, `LICENSE`, the reference documents and the license notices. The script ad hoc signs the copied Rust executable and app and runs strict, deep signature verification. This is a local development build. Developer ID signing, Apple notarization and distribution are separate release work.
+
+To open a trusted profile directly, launch the window executable with absolute paths. Omit `--config` for the workspace's own `config.toml`.
+
+```sh
+dist/Librarian.app/Contents/MacOS/Librarian \
+  --library "$HOME/Documents/My Library" \
+  --config "$HOME/Documents/My Library/config.toml"
+```
+
+The bundled CLI at `dist/Librarian.app/Contents/Resources/Runtime/librarian` also provides terminal Setup and `gui`. The older "Mac App" workflow builds the legacy Python and Swift application.

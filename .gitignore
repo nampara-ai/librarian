@@ -1,4 +1,8 @@
 .DS_Store
+/.nampara/
+/.nampara.tmp-migration-*/
+/.scratch/
+.cursive-*.tmp
 .env
 .env.*
 !.env.example
@@ -24,6 +28,7 @@ node_modules/
 .librarian/
 docs/results/
 library/
+!/crates/librarian-cli/src/gui/library/
 output/
 input/
 *.sqlite

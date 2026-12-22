@@ -1,8 +1,8 @@
 # PDF parsing reference
 
-This document describes the PDF parser of the Librarian terminal program: what it accepts, what it produces, how it reconstructs a page, how its results were measured, and what it does not do. The commands and screens that run the parser are described in the terminal reference, `RUST_FOUNDATION.md` in the repository and `README.md` in a package.
+This document covers PDF input, output, page reconstruction, measurements and limits. The Librarian reference describes **PDF layout** in the Mac app and local browser in section 2.3, the terminal Parse form in section 5.4 and the `parse` command in section 6.1. Look for `RUST_FOUNDATION.md` in the repository and Mac app runtime, or `README.md` in the native command-line package.
 
-A Clean job that uses the parser stores its accepted edition in the workspace. `export ID -o FOLDER --format md|txt|okf` renders that edition again. The standalone `parse` command writes its Markdown and layout JSON directly.
+Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose **Import** → **Extract locally** for a searchable edition with a retained original. **Clean with AI** can also create an edition using a verified provider. The fast pipeline uses this parser when importing a PDF. A published edition can be exported again through **Export** or `librarian export ID -o FOLDER --format md|txt|okf`.
 
 ## 1. Purpose
 
@@ -14,15 +14,28 @@ The parser is the base layer of the program. On 2026-11-08 the owner directed th
 
 The parser accepts files with the extension `.pdf`, in any letter case. A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason.
 
-The PDF engine is PDFium. It is found in the workspace `engines` folder or in the `engines` folder beside the program. Reading scanned pages needs a local OCR engine as well: the bundled OCR engine, found in the same folders, or the Tesseract program on the search path.
+The PDF engine is PDFium. The terminal and the trusted graphical launch profile look in the workspace `engines` folder and beside the program. Other folders opened in a graphical session use the PDFium and Paddle engines bundled beside the executable. For local OCR the parser tries Paddle and can fall back to Tesseract on the process search path. The graphical interface starts no engine downloads.
 
 ## 3. Output
 
 ### 3.1 Files
 
-For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. Without a results folder, one file is parsed and its Markdown is printed.
+For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints one PDF's Markdown.
 
-When Clean publishes a PDF, its search hits address accepted passages by job and zero-based block. `librarian passage JOB BLOCK --json` returns the recorded parser element, source region, page and excerpt for contributing blocks when available. `--find TEXT` lists matching source cells with row, column and page rectangles. `--source-image N` and `--cell-image N` render the selected place from the retained original. Add `--open-image` to view it or `--open-original` to open the complete original. In the terminal search, Enter opens a hit, **s** shows its sources, **f** locates another quotation or value, **i** opens the selected source or cell image, and **o** opens the original. Old editions that lack a region map still identify their retained file. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
+#### Inspect a PDF in the graphical interface
+
+1. Open **PDF layout** and choose **Parse a PDF**. Select one file or a folder. In a browser or private Cursive Portal, enter its path on the host. The suggested results folder is `Layout` inside the library.
+2. Expand **Options** to include subfolders, read raster regions with local OCR, include positioned words in JSON, mark page boundaries, retain running headers, footers and page numbers, or produce plain Markdown. **Review files** lists the PDFs. All files go to one results folder, so two inputs with the same name can conflict.
+3. Choose **Parse PDF**. **Stop after this PDF** lets the current file finish and retains completed outputs. Closing the Mac app or stopping the browser host also requests a stop after the current file. Leaving the browser page alone keeps the host running.
+4. Open a run in **Layout history**. Select a file and page to see reading order, element roles, text, coordinates and routing reasons. **Markdown** opens the text. The Mac app can reveal both files in Finder. Failures and skipped files are counted separately.
+
+The graphical interface and terminal Parse form share the latest 20 results in `parse-history.json`. The history identifies output files by path. Keep the pair together in its recorded folder. The graphical reader checks the derived names, layout source and page count, and the Markdown digest before displaying the result. It limits history reads to 128 MiB and a layout file to 512 MiB. In a folder outside the launch profile, earlier external results are unavailable. Results under that library and those made in the current session remain accessible. Standalone parsing keeps no library copy of the original and adds no search entries.
+
+#### Inspect an imported edition
+
+Open an edition or search result, select a passage or table cell, and use **Find a word or cell** in **Source**. When a page or region is recorded, **See original** or **See cell** displays the corresponding evidence. **Edition details** → **Verify original** reports the retained path and BLAKE3 digest. Early editions may have only the retained file. The accepted text in the reader stays available when the source cannot be verified.
+
+Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK --json` returns the recorded parser element, source region, page and excerpt for contributing blocks when available. `--find TEXT` lists matching source cells with row, column and page rectangles. `--source-image N` and `--cell-image N` render the selected place from the retained original. Add `--open-image` to view it or `--open-original` to open the complete original. In the terminal search, Enter opens a hit, **s** shows its sources, **f** locates another quotation or value, **i** opens the selected source or cell image, and **o** opens the original. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
 
 ### 3.2 Markdown
 
@@ -320,7 +333,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. The local reader can examine raster placements on the page. It cannot recover an unusable font mapping from vector text alone. A font that yields wrong but valid letters is not detected.
 - **Structure tags.** They are not read.
 - **A printed table of contents.** It is recognized as such. It is not used to confirm headings.
-- **Other formats.** Text, Markdown, HTML, office documents and images are handled only by `clean`.
+- **Other formats.** Use **Import** or `clean` for text, Markdown, HTML, supported office documents and images. Standalone PDF layout accepts PDFs only.
 - **The pipelines of `clean`.** The fast pipeline reads scanned pages as described in section 4.1. Its Markdown edition uses actual figure crops and combines grouped column labels into one Markdown header when the table body is a regular grid. Parse output and the source layout retain merged cells. The background image of a searchable page stays in the source record. A captioned scan can be included when a separate figure crop is unavailable. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
 
 When an authored figure caption introduces screenshots and their labels, OCR can group the menu text into apparent table cells. The reading edition can show the printed illustration with its native callouts. Repeated numerical values in different rows keep their table representation. In the retained layout, `reading_figures` links the caption, crop and selectable labels to the measured elements in `document.elements`. Those elements keep their original cells and word references.

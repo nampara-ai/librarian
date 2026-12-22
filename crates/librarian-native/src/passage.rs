@@ -174,7 +174,7 @@ fn matches_literal(text: &str, needle: &str) -> bool {
 }
 
 fn cell_matches(
-    root: &Path,
+    library: &Library,
     sources: &[Source],
     needle: &str,
     unit: &'static str,
@@ -193,7 +193,7 @@ fn cell_matches(
     let needle = needle.to_lowercase();
     for (asset, ids) in tables {
         let result = (|| -> Result<()> {
-            let path = asset_path(root, asset)?;
+            let path = asset_path(library, asset)?;
             let layout: SourceLayout = serde_json::from_reader(BufReader::new(File::open(&path)?))?;
             anyhow::ensure!(
                 layout.schema == "librarian-source-layout-v1",
@@ -234,13 +234,28 @@ fn cell_matches(
     (matches, warnings)
 }
 
-fn asset_path(root: &Path, name: &str) -> Result<PathBuf> {
+pub(crate) fn asset_path(library: &Library, name: &str) -> Result<PathBuf> {
     let mut components = Path::new(name).components();
     anyhow::ensure!(
         matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none(),
         "Invalid workspace asset name"
     );
-    Ok(root.join("assets").join(name))
+    let assets = library.root.join("assets");
+    let path = assets.join(name);
+    if !library.gui() {
+        return Ok(path);
+    }
+    let info = path.symlink_metadata()?;
+    anyhow::ensure!(
+        info.is_file() && assets.canonicalize()? == assets,
+        "Expected a regular image or layout in workspace assets"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        anyhow::ensure!(info.nlink() == 1, "Unexpected link to a workspace asset");
+    }
+    Ok(path)
 }
 
 impl Library {
@@ -322,7 +337,7 @@ impl Library {
         }
         let find = find.map(str::trim).filter(|s| !s.is_empty());
         let (matching_cells, source_warnings) = find
-            .map(|q| cell_matches(&self.root, &sources, q, unit))
+            .map(|q| cell_matches(self, &sources, q, unit))
             .unwrap_or_default();
         let markdown = render_content(&segment.content).map_err(anyhow::Error::msg)?;
         let mut matching_sources = Vec::new();
@@ -408,7 +423,7 @@ pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result
     };
     let original = library.original_path(p.job)?;
     let (image, width, height) = if p.format == "pdf" && number > 0 {
-        let engine = crate::parse::pdfium(&library.root, None)?;
+        let engine = crate::parse::pdfium(library.engine_root(), None)?;
         let pdf = engine.load_pdf_from_file(&original, None)?;
         let page = pdf.pages().get(i32::try_from(number - 1)?)?;
         let width = page.width().value;
@@ -422,7 +437,7 @@ pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result
         let (width, height) = (image.width() as f32, image.height() as f32);
         (image, width, height)
     } else if let Some(asset) = asset {
-        return asset_path(&library.root, asset);
+        return asset_path(library, asset);
     } else {
         anyhow::bail!("No source image can be read for this location");
     };
@@ -432,5 +447,5 @@ pub fn image_path(library: &Library, p: &Passage, target: ImageTarget) -> Result
     } else {
         image
     };
-    asset_path(&library.root, &crate::extract::save_image(library, &image)?)
+    asset_path(library, &crate::extract::save_image(library, &image)?)
 }
