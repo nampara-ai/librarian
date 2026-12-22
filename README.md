@@ -46,6 +46,8 @@ A source build carries no engines. For PDF and OCR support, run `librarian --lib
 
 **Browser or Cursive Portal.** Run `librarian gui` in a private interactive terminal. Open the exact `http://127.0.0.1:PORT/` address it prints as a page in your browser or a private Portal on that computer. Enter the eight digits in **Connect to Librarian** within five minutes. A code allows five attempts. A session ends after 30 minutes without a library request or eight hours after the code was issued. Refreshing or leaving the page needs a new code. The paired page can read files, write outputs and start jobs with your permissions. Keep the code and terminal private. Press Return in the terminal for a new code and to revoke the old page. Use **Disconnect** in **Library settings** to end the session. Press Ctrl+C in the terminal to stop sharing.
 
+In a Cursive web Portal on macOS, **Esc** returns focus to the note. Use **Enter page** to return to Librarian. Choose **Close source** to resume keyboard navigation from the marked table cell.
+
 ### Trusted profiles
 
 Provider work, installed workspace engines and settings belong to a trusted profile. Opening any other folder allows local work only.

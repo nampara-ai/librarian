@@ -301,6 +301,7 @@ function helpDialog(){
     heading("Change settings"),small("Library settings shows the provider, models and local engines. In the Librarian app on this Mac, Change settings edits a draft for the launch, active or remembered profile. Choose Save settings to commit the draft. Close keeps the draft until you save, discard it, open another library or quit. Verify engines checks the local files without downloading anything. The browser and Portal show settings without changing them."),
     small("Type a new API key only in the secure macOS sheet. Choose whether to keep it for this session or store it on this Mac. A connection check sends one billed request, or up to two with separate text and image models. You confirm the number before sending. A passed check is reused until the provider, key or models change, or image reading is turned on after a check without images."),
     heading("Keys"),pair("Search","⌘ / Ctrl F"),pair("Import","⌘ / Ctrl O"),pair("Open a library","⌘ / Ctrl Shift O"),pair("Move in a table","Arrows, Home, End"),pair("Inspect a cell","Enter or Space"),pair("Library, queue, PDF","⌘ / Ctrl 1, 2, 3"),pair("Close a sheet or source","Esc"),pair("Back in Settings","Esc"),
+    small("In a Cursive web Portal on macOS, Esc returns to the note. Choose Enter page to come back. Use Close source to resume at the marked cell."),
     btn("Library settings",settingsDialog,"soft","settings"));
   d.foot.append(btn("Done",dismiss,"primary"));
 }
