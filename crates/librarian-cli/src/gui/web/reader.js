@@ -41,7 +41,7 @@ async function readBook(id, block=null, query="") {
     await readPage(view,block == null ? 0 : Math.floor(block/40)*40,block);
   });
 }
-function closeSource(view) {
+function closeSource(view,returnFocus=true) {
   ui.sourceKey++;
   const restore=view.rail.contains(document.activeElement);
   const chosen=view.article.querySelector(".cell-picked");
@@ -54,7 +54,12 @@ function closeSource(view) {
   view.toggle.setAttribute("aria-label","Show source");
   view.toggle.title="Show source";
   view.article.querySelector(".picked")?.classList.remove("picked");
-  if(restore)(view.sourceReturn?.isConnected?view.sourceReturn:view.toggle).focus({preventScroll:true});
+  if(returnFocus && chosen) {
+    revealCell(view.article,chosen);
+    chosen.focus({preventScroll:true});
+  } else if(returnFocus && restore) {
+    (view.sourceReturn?.isConnected?view.sourceReturn:view.toggle).focus({preventScroll:true});
+  }
   view.sourceReturn=null;
 }
 function blockNode(view,b) {
@@ -159,7 +164,7 @@ async function readPage(view,offset,focus=null,landing=null) {
     return readPage(view,data.next,focus,landing);
   }
   if(landing && !data.items.some(b=>b.block===focus && b.revision===landing.revision))throw Error("The linked passage changed. Reopen this edition.");
-  closeSource(view);
+  closeSource(view,false);
   view.offset=offset;view.next=data.next;
   if(landing)view.query=landing.query||"";
   view.focus=landing && !landing.from?landing.focus:focus;

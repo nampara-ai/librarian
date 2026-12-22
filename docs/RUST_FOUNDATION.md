@@ -65,6 +65,8 @@ A source build carries no engines. The terminal interface installs and verifies 
 | Local browser | In an interactive terminal run `librarian gui`. Open the exact address printed in the terminal in a browser on the same computer. Keep the terminal open |
 | Private Cursive Portal | Start `librarian gui` on the computer running the Portal's browser. Open the printed address as a top-level page in that Portal. The address must reach the same computer's loopback interface. Embedded frames are refused |
 
+Cursive on macOS uses Esc to return focus from a web Portal to the note. Choose **Enter page** to return to the reader. Use the page's **Close source** button to stay in the table. Other host shortcuts can also take precedence.
+
 If a launch library opens directly, start in **Library**. Otherwise choose **Choose a library**. See the profile options below. For an existing library, opening can prepare missing tables and managed directories. Select the library name in the toolbar or **Library settings** → **Open another** to switch. Switching clears the current selection and uncommitted review. Resolve any unsaved settings and wait for a PDF parse to finish first.
 
 Type an absolute path on the host computer or a path starting with `~/`. Keep the spaces in the path. File URLs and shell quoting are unnecessary. The Mac app has file and folder panels, accepts a single dropped file or folder for import and offers **Show in Finder** for available files. In a browser or Portal, enter host paths directly. Documents stay on the host during local processing. A paired page receives the settings, paths, text and image previews you request.
@@ -139,7 +141,7 @@ A general worker started with the terminal's **q**, `run`, `clean` or a command 
 
 **Library** shows published editions. **Search all editions** returns up to 100 matching passages. Enter opens the first hit and Down focuses the list once the current search returns. Use Up and Down between entries. On a narrow screen, select an entry to open it and use **Back to list** to return.
 
-Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Esc dismisses the source and returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
+Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Choose **Close source** to return to the marked cell. Esc also works when the reader receives it and the library search field is inactive. The arrow keys work from there. Without a marked cell, keyboard dismissal returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
 
 | Source result | Interpretation |
 | --- | --- |
@@ -179,7 +181,7 @@ Use Command on the Mac and Ctrl in a browser where the browser passes the shortc
 | --- | --- |
 | Command or Ctrl with O, Shift+O or F | Import, open a library or search |
 | Command or Ctrl with 1, 2 or 3 | Library, Queue or PDF layout |
-| Esc | Back in setup, close a dialog, clear a search, close the source or return from the reading pane |
+| Esc | Back in setup, close a dialog, clear a search, close the source or return from the reading pane. In a macOS Cursive web Portal, return focus to the note |
 | Enter or Down in Search | Open the first result or move to the list |
 | Up or Down in a list or the setup overview | Move between entries |
 | Arrows, Home or End in a table | Move between rendered entries, or to the first or last entry of the row |
@@ -761,7 +763,7 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 | `--words` | Add positioned words, fonts and bookmarks to the JSON |
 | `--ocr` | Read scanned pages with a local OCR engine. See below |
 
-Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
+Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
 

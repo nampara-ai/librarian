@@ -46,6 +46,8 @@ A source build carries no engines. For PDF and OCR support, run `librarian --lib
 
 **Browser or Cursive Portal.** Run `librarian gui` in a private interactive terminal. Open the exact `http://127.0.0.1:PORT/` address it prints as a page in your browser or a private Portal on that computer. Enter the eight digits in **Connect to Librarian** within five minutes. A code allows five attempts. A session ends after 30 minutes without a library request or eight hours after the code was issued. Refreshing or leaving the page needs a new code. The paired page can read files, write outputs and start jobs with your permissions. Keep the code and terminal private. Press Return in the terminal for a new code and to revoke the old page. Use **Disconnect** in **Library settings** to end the session. Press Ctrl+C in the terminal to stop sharing.
 
+In a Cursive web Portal on macOS, **Esc** returns focus to the note. Use **Enter page** to return to Librarian. Choose **Close source** to resume keyboard navigation from the marked table cell.
+
 ### Trusted profiles
 
 Provider work, installed workspace engines and settings belong to a trusted profile. Opening any other folder allows local work only.
@@ -73,7 +75,7 @@ Provider work, installed workspace engines and settings belong to a trusted prof
 1. Select **Choose a library…** and enter a folder. In a browser or Portal, check **Create a library here if needed** for a new workspace, and enter full paths on the computer running Librarian. The Mac app also supports file panels and a single dropped file or folder. The choice applies to this window.
 2. Select **Import**, choose a source and an output folder, and leave **Extract locally** selected. Use **Options** to include subfolders. Select **Review files**, check the list and destination, then **Extract locally**. **Queue only** saves the jobs for later.
 3. Follow progress in **Queue**. A graphical run processes only the reviewed jobs. Started batches continue after you close the app or stop sharing. Use **Pause** or **Cancel job** on each job you want to stop. A general terminal worker can process every queued job, including earlier AI work.
-4. Open the edition in **Library** or search for a phrase. Select a passage or table cell to open **Source**. **Find a word or cell** locates another quotation or matching cell, and **See original** and **See cell** show the recorded evidence. **See cell** brings the chosen cell into view when its position is verified. In a long table, use **Show rows** to fill gaps around it. **Edition details** offers **Verify original** and **Published Markdown**. **Export** writes a separate copy.
+4. Open the edition in **Library** or search for a phrase. Select a passage or table cell to open **Source**. **Find a word or cell** locates another quotation or matching cell, and **See original** and **See cell** show the recorded evidence. **See cell** brings the chosen cell into view when its position is verified. Close **Source** to move from the marked cell with the arrow keys. In a long table, use **Show rows** to fill gaps around it. **Edition details** offers **Verify original** and **Published Markdown**. **Export** writes a separate copy.
 
 Use **PDF layout** for a PDF's Markdown and layout JSON. This run stays with the host process. **Stop after this PDF** keeps completed files. See the [PDF reference](docs/PARSING_FOUNDATION.md) for the page and cell records.
 
@@ -202,4 +204,4 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --locked -p librarian-core -p librarian-native --lib --test persistence
 ```
 
-A change to the PDF parser must also be measured as described in section 8 of the [parsing reference](docs/PARSING_FOUNDATION.md).
+Measure parser changes as described in section 8 of the [parsing reference](docs/PARSING_FOUNDATION.md). Section 7.1 gives the command for comparing Librarian, a local OpenDataLoader CLI and saved Markdown on the same PDFs with one evaluator. Use a new or empty directory outside the input trees for each run. Check `report.json` for the document counts behind each score.

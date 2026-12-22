@@ -202,7 +202,11 @@ After reconstruction the parser verifies that every word of the file, and every 
 
 ## 7. Measurements
 
-The original measurements below date from 2026-11-10. New comparisons are dated separately. Test documents and the outputs of other products are kept outside the repository. The scripts are in `tools/bench/`. They need Python with the packages in `tools/bench/requirements.txt`. Each accepts `--pdfium FILE` to name the PDFium library; without it the engine installed in the workspace is used. `benchmark.py` and `tagged.py` delete an existing `--out` folder before they start. `tagged.py` needs Poppler's `pdfinfo` on the search path. `sweep.py` accepts `--jobs` (default 4) and `--timeout` in seconds (default 60).
+The first measurements below date from 2026-11-10. Subsequent runs are dated separately. Keep test documents and third-party outputs outside the repository.
+
+Use a Python 3.12 or later virtual environment with `tools/bench/requirements.txt`. Install the dependencies in that environment. The isolated scorer skips user site packages. The three drivers accept `--pdfium FILE` to select a library. Otherwise Librarian uses its normal engine lookup. `tagged.py` also needs Poppler's `pdfinfo` on PATH. `sweep.py` accepts `--jobs` (default 4) and `--timeout` in seconds (default 60).
+
+Give `benchmark.py` and `tagged.py` a new or empty `--out` directory outside the input trees. The drivers refuse a link as the destination and claim the directory with an exclusive `.run-guard` file. Keep each run in its own directory. An unsuccessful run may leave diagnostic files. Neither command clears the directory for a retry. Each reads regular PDFs at the top level, rejects ambiguous output names, checks the parser exit status and requires one matching Markdown file per input.
 
 ### 7.1 Human ground truth
 
@@ -228,22 +232,45 @@ On 2026-12-11 the same 200 PDFs produced the same development, holdout and combi
 
 The parser before the rebuild scored 0.747 and failed on five documents. Of the 14 engines with published results, four score higher on all 200 documents: opendataloader-hybrid (0.907), Nutrient (0.885), docling (0.882) and one opendataloader variant (0.877).
 
-The holdout figure is the better estimate of performance on unseen documents. On the holdout half the parser is 0.028 below Nutrient. The difference is in tables (0.654 against 0.702) and headings (0.793 against 0.848).
+For that run, the holdout figure gives a better estimate of performance on unseen documents. On the holdout half the parser scored 0.028 below Nutrient. The difference is in tables (0.654 against 0.702) and headings (0.793 against 0.848).
 
 ```sh
 python3 tools/bench/benchmark.py --librarian target/release/librarian \
   --bench /path/to/opendataloader-bench --out /path/to/results
 ```
 
+Use a fresh destination to repeat the local comparison in §7.10. The example uses the previously saved hybrid Markdown from the benchmark. It runs the Java converter and the scorer you name. Use a trusted JAR and a reviewed copy of the upstream scripts with their dependencies installed. Put Java 17 on PATH.
+
+```sh
+bench=/path/to/opendataloader-bench
+python3 tools/bench/benchmark.py --librarian target/release/librarian \
+  --bench "$bench" --out /path/to/comparison \
+  --opendataloader-jar /path/to/opendataloader-pdf-cli.jar \
+  --compare hybrid="$bench/prediction/opendataloader-hybrid/markdown" \
+  --upstream-evaluator "$bench/src/evaluator.py"
+```
+
+| Option | Effect |
+| --- | --- |
+| `--opendataloader-jar FILE` | Runs the local Java CLI serially on the same PDFs with the settings in §7.10. |
+| `--compare NAME=DIR` | Adds saved Markdown. Repeat for other engines. Names use 1–32 lowercase ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Reserve `librarian` and `opendataloader` for the live runs. |
+| `--upstream-evaluator FILE` | Runs this evaluator for every engine. By default the independent `score.py` scores every engine. A benchmark checkout alone never selects an external evaluator. |
+
+The PDFs and reference Markdown must have matching, distinct numeric IDs. Each comparison needs the same set of UTF-8 Markdown files. The command scores the predictions again, ignoring stored evaluation scores. It checks document IDs and the set of documents contributing to each metric before reporting by split. An absent metric is shown as `n/a`. Keep individual held-out documents and their results out of development analysis.
+
+A successful run writes the parsed Markdown in `md/`, layout files in `json/`, a separate `workspace/`, Markdown and evaluator outputs in `predictions/<engine>/`, and Librarian's evaluator output in `scores.json`. Use `report.json` for aggregate results, document counts, conversion arguments with paths removed, and SHA-256 fingerprints of the inputs, predictions, drivers, evaluator and explicitly selected engines. Times cover the local conversion and output check. Saved predictions have no conversion time. For a repeatable comparison, record the engine installation, evaluator checkout and environment as well.
+
+To score an existing pair without conversion, use `python3 tools/bench/score.py TRUTH_DIR PREDICTION_DIR [--json NEW_FILE] [--worst N]`. The two Markdown sets must match. `--worst` lists only odd-numbered development IDs.
+
 ### 7.2 Structure declared by the author
 
 Nine tagged PDFs, 432 pages. Each file's own structure tags are read with Poppler and serve as the reference. On the Apple Style Guide (244 pages): list items, precision 0.99 and recall 1.00; headings, precision 0.82 and recall 1.00; text similarity 0.999. That file has 91 heading tags that carry text. An earlier note in this project gave 203; the other 112 are empty tags.
 
-The parser itself does not read structure tags. The PDFium interface to them requires unsafe code, which the native crate forbids.
+This comparison uses Poppler's structure tree. The parser itself does not read these tags. `tagged.py` stores the extracted references in `truth/` and the predictions in `md/`. `python3 tools/bench/tags2md.py INPUT.pdf NEW.md` extracts a single reference. A failed Poppler invocation or a tree with no usable blocks stops the comparison. A PDF can declare itself tagged while returning an empty tree.
 
 ```sh
 python3 tools/bench/tagged.py --librarian target/release/librarian \
-  --pdfs /path/to/tagged-pdfs --out /path/to/results
+  --pdfs /path/to/tagged-pdfs --out /path/to/tagged-results
 ```
 
 ### 7.3 Agreement with Nutrient on two of the owner's documents
@@ -343,6 +370,8 @@ On an 8 GB Apple M2 Mac the median elapsed time over three warmed, serial runs w
 * The Java 17 build at tag `v2.7.0` used `-Xmx512m -XX:+UseSerialGC -XX:ActiveProcessorCount=2`, one conversion thread, `--format markdown,json --table-method cluster --image-output off`.
 * The separate robustness sweep included 261 files. It parsed 259 covering 7,046 pages and refused two protected files. No crash, timeout or word-accounting discrepancy was reported.
 * On page 4 of the USDA report, the price, income and expenditure, queen and package, and worker tables have different headers. Three share column boundaries. The revised reader separated all four. All 52 reported values resolved to individual source cells containing the corresponding word centers measured with Poppler. Two prices of 2.12 in one row resolved to distinct columns 3 and 6.
+
+On 2026-12-22 the comparison was repeated with the command in §7.1 and a fourth set of saved predictions from the preceding Librarian installation. Markdown from both local converters matched their earlier timed outputs byte for byte. The independent and upstream evaluators agreed on all 48 aggregate means across four engines, three splits and four measures. The overall and NID counts were 200. TEDS covered 42 documents (17 development, 25 held out) and MHS covered 107 (63 development, 44 held out). Librarian kept running headers and footers. The Java heap and CPU settings were specific to that JVM. The comparison measures those configurations. A match on this collection establishes no general equivalence between evaluators.
 
 ## 8. Rules for changing the parser
 
