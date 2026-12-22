@@ -190,7 +190,7 @@ const setupDesk=(()=>{
   function overview(d,s){
     const x=s.draft,saved=x.installed;
     d.body.append(pair("Saved settings",[ACCESS[saved.access]||saved.access,saved.provider,saved.model].filter(Boolean).join(" · ")),
-      small(x.changed?"This draft has unsaved changes. Nothing is saved until you choose Save.":"This draft matches the saved settings."),s.line);
+      small(x.changed?"Changes to these settings take effect when you save.":"This draft matches the saved settings."),s.line);
     if(s.note)d.body.append(caution(s.note));
     d.body.append(...recoveryNotes(s));
     if(s.notices?.length)d.body.append(h("div",{className:"setup-notes",role:"status"},s.notices.map(n=>small(n))));
@@ -409,7 +409,7 @@ const setupDesk=(()=>{
     if(c.image!=null)d.body.append(pair("Image sent",c.image?"Yes":"No. Covers the fast pipeline with image reading off."));
     if(c.input_tokens!=null)d.body.append(pair("Tokens",Number(c.input_tokens).toLocaleString()+" in / "+Number(c.output_tokens??0).toLocaleString()+" out"));
     if(c.estimated_cost!=null)d.body.append(pair("Estimated cost",dollars(c.estimated_cost)));
-    d.body.append(small("A passed check is kept with this draft and saved with it. A new check is required after a change to the provider, server, protocol, key or models, or when image reading is turned on after a check that sent no image."));
+    d.body.append(small("Save the draft to keep a successful check. Check again after changing the provider, server, protocol, key or models, or enabling images after a text-only check. If a retest of the saved connection fails, that connection loses verified status immediately."));
     const back=btn("Back",()=>show("overview"),"plain");
     if(!x.connected){
       d.body.append(caution("Choose a model, and a key or a local server, before checking the connection."));
@@ -488,7 +488,7 @@ const setupDesk=(()=>{
   function confirmDiscard(s){
     const d=sheet("Discard unsaved settings?",()=>show("overview"),"confirm");
     if(!d)return;
-    d.body.append(small("The draft and any key entered in this setup are dropped. The saved settings stay in force. Installed engines stay installed."));
+    d.body.append(small("The draft and any new key will be discarded. Saved settings and installed engines stay in place. If a check of the saved connection failed, discarding cannot restore its verified status."));
     const keep=btn("Keep editing",()=>show("overview"),"plain");
     d.foot.append(keep,btn("Discard",()=>d.run(async()=>{
       if(s.pending)await s.pending;

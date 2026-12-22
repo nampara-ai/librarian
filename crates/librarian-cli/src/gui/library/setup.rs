@@ -191,6 +191,11 @@ impl Task {
 impl Drop for Task {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        if matches!(self.kind, Kind::Verify(_))
+            && let Some(worker) = self.thread.take()
+        {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -267,6 +272,7 @@ fn too_small(model: &catalog::Model) -> bool {
 pub(super) struct Draft {
     workspace: String,
     revision: u64,
+    discard_revision: u64,
     digest: Digest,
     location: Location,
     engine_root: PathBuf,
@@ -301,9 +307,11 @@ impl Draft {
             initial == digest.config && digest == Digest::read(&location)?,
             "Settings changed while opening setup. Try again."
         );
+        let revision = u64::from_str_radix(&token()[..12], 16)?;
         let draft = Self {
             workspace: w.key.clone(),
-            revision: u64::from_str_radix(&token()[..12], 16)?,
+            revision,
+            discard_revision: revision,
             digest,
             stored,
             engine_root: w.library.engine_root().to_owned(),
@@ -334,7 +342,8 @@ impl Draft {
     }
 
     pub(super) fn pending_revision(&self) -> Option<u64> {
-        (self.edits() || self.task.as_ref().is_some_and(Task::active)).then_some(self.revision)
+        (self.edits() || self.task.as_ref().is_some_and(Task::active))
+            .then_some(self.discard_revision)
     }
 
     pub(super) fn before_switch(&mut self) -> Result<()> {
@@ -347,12 +356,17 @@ impl Draft {
         Ok(())
     }
 
+    fn edited(&mut self) {
+        self.revision += 1;
+        self.discard_revision = self.revision;
+    }
+
     fn changed(&mut self, config: Config) {
         if !self.pending_key.held(&config) {
             self.pending_key = profile::PendingKey::default();
         }
         self.config = config;
-        self.revision += 1;
+        self.edited();
     }
 
     fn holding_new_key(&self) -> bool {
@@ -699,7 +713,7 @@ impl Draft {
         self.pending_key.stage(&mut self.config, &secret)?;
         self.checked = None;
         self.secret = Zeroizing::new(secret.trim().to_owned());
-        self.revision += 1;
+        self.edited();
         Ok(())
     }
 
@@ -818,11 +832,11 @@ impl Draft {
                     .filter(|c| c.session_only)
                     .context("No previous session key to reconnect")?;
                 self.pending_key.reconnect(&self.config, Some(previous))?;
-                self.revision += 1;
+                self.edited();
             }
             "new_session" => {
                 self.pending_key.reconnect(&self.config, None)?;
-                self.revision += 1;
+                self.edited();
             }
             _ => bail!("Choose saved, environment, none or reconnect"),
         }
@@ -854,6 +868,7 @@ impl Draft {
                 result.map(Found::Models)
             },
         )?;
+        self.discard_revision = self.revision;
         self.task = Some(task);
         self.started()
     }
@@ -1047,6 +1062,7 @@ impl Draft {
             "Running the billed connection check in a separate worker process. Stopping ends the wait; a request already sent may still be billed.",
             move |stop, _| onboarding::verify_worker(&location, &config, stop).map(Found::Check),
         )?;
+        self.discard_revision = self.revision;
         self.task = Some(task);
         self.started()
     }
@@ -1078,6 +1094,7 @@ impl Draft {
                     .map_err(|e| anyhow!("{}", onboarding::download_failure(&e)))
             },
         )?;
+        self.discard_revision = self.revision;
         self.task = Some(task);
         self.started()
     }
@@ -1138,7 +1155,7 @@ Ok(())
                 }
                 self.secret = Zeroizing::new(String::new());
                 self.digest = Digest::read(&self.location)?;
-                self.revision += 1;
+                self.edited();
                 bail!(
                     "The setup was saved, with one record missing: {error}. Save again to write it."
                 )

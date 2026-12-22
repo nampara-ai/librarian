@@ -475,23 +475,24 @@ pub(crate) fn verify_worker(
 ) -> Result<ProviderCheck> {
     config.validate()?;
     std::fs::create_dir_all(&location.root)?;
-    let pending = tempfile::Builder::new()
-        .prefix("setup-profile-")
-        .suffix(".toml")
-        .tempfile_in(&location.root)?;
-    config.save(pending.path())?;
-    let log = tempfile::NamedTempFile::new_in(&location.root)?;
+    let scratch = tempfile::tempdir_in(&location.root)?;
+    let pending = scratch.path().join("setup.toml");
+    config.save(&pending)?;
+    let log = tempfile::NamedTempFile::new_in(scratch.path())?;
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg("--library")
-        .arg(&location.root)
+        .arg(scratch.path())
         .arg("--config")
-        .arg(pending.path())
+        .arg(&pending)
         .arg("setup-verify")
         .stdin(Stdio::null())
         .stdout(log.reopen()?)
         .stderr(Stdio::null());
     credentials::attach_session(&mut command, &config.provider)?;
+    if cancel.load(Ordering::Relaxed) {
+        bail!("The connection check was stopped");
+    }
     let mut child = command
         .spawn()
         .context("Cannot start the verification worker")?;

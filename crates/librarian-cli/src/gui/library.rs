@@ -514,7 +514,7 @@ impl Desk {
         if administrative {
             ensure!(
                 w.trusted,
-                "Setup changes only the launch or active library. Make this library the active one first."
+                "To change settings, open a remembered profile or launch Librarian with that library. Selecting a folder alone does not grant setup access."
             );
             let mut response = setup::request(w, &mut self.setup, action, params)?;
             if action == "setup_commit"

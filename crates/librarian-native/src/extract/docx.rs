@@ -437,10 +437,15 @@ pub(super) fn extract(
                         let property = |name: &str| {
                             properties
                                 .and_then(|p| p.children().find(|n| n.tag_name().name() == name))
+                                .or_else(|| cell.children().find(|n| n.tag_name().name() == name))
                         };
                         let span = property("gridSpan")
                             .and_then(|n| attr(n, "val"))
-                            .and_then(|s| s.parse::<u32>().ok())
+                            .map(|value| value.trim().parse::<u32>())
+                            .transpose()
+                            .context(
+                                "DOCX table exceeds the cell limit or has an invalid column span",
+                            )?
                             .unwrap_or(1)
                             .max(1);
                         let end = col

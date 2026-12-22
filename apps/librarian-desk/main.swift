@@ -386,7 +386,7 @@ private final class Application: NSObject, NSApplicationDelegate, NSWindowDelega
         guard host.settingsAtRisk else { return true }
         let alert = NSAlert()
         alert.messageText = "Quit before saving settings?"
-        alert.informativeText = "Unsaved setup changes and any new key will be lost. A connection check or engine download may still be running."
+        alert.informativeText = "Unsaved setup changes and any new key will be lost. Quitting stops the connection check. A request already sent may still be billed. An engine download may be interrupted."
         alert.addButton(withTitle:"Keep Editing").keyEquivalent = "\r"
         let exit = alert.addButton(withTitle:"Quit Anyway")
         if #available(macOS 11.0, *) { exit.hasDestructiveAction = true }
