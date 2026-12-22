@@ -72,6 +72,8 @@ pub struct CellMatch {
     pub observation: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display: Option<DisplayCell>,
 }
 
 struct ObservationText {

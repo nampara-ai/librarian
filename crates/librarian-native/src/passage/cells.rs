@@ -53,7 +53,13 @@ struct TableElement {
 }
 
 impl TableElement {
-    fn hit(&self, index: usize, unit: &'static str, asset: &str) -> Result<CellMatch> {
+    fn hit(
+        &self,
+        index: usize,
+        unit: &'static str,
+        asset: &str,
+        display: Option<DisplayCell>,
+    ) -> Result<CellMatch> {
         let c = self.cells.get(index).context("Missing original cell")?;
         ensure!(
             c.rowspan > 0
@@ -75,6 +81,7 @@ impl TableElement {
             layout_asset: Some(asset.to_owned()),
             observation: None,
             record: None,
+            display,
         })
     }
 }
@@ -189,7 +196,26 @@ fn table_in_edition(s: &Source, markdown: &str, start: usize) -> bool {
     false
 }
 
-fn simple_legacy(element: &TableElement, table: &str, slot: DisplayCell) -> Option<usize> {
+fn edition_line(s: &Source, markdown: &str) -> Option<usize> {
+    let ranges = &s.address.edition_bytes;
+    let mut starts = ranges
+        .is_empty()
+        .then_some(0)
+        .into_iter()
+        .chain(ranges.iter().filter_map(|r| usize::try_from(r[0]).ok()))
+        .filter(|&a| {
+            (a == 0 || markdown.as_bytes().get(a - 1) == Some(&b'\n'))
+                && table_in_edition(s, markdown, a)
+        });
+    let start = starts.next()?;
+    if starts.next().is_some() {
+        return None;
+    }
+    let before = markdown.get(..start)?;
+    (!before.contains('\r')).then(|| before.matches('\n').count())
+}
+
+fn simple_legacy<'a>(element: &'a TableElement, table: &str) -> Option<&'a [Cell]> {
     let width = element.cols as usize;
     if width == 0
         || element.rows == 0
@@ -198,7 +224,6 @@ fn simple_legacy(element: &TableElement, table: &str, slot: DisplayCell) -> Opti
         return None;
     }
     let mut rows = table.lines();
-    let mut selected = None;
     for (i, row) in element.cells.chunks_exact(width).enumerate() {
         let mut expected = String::from("| ");
         for (j, c) in row.iter().enumerate() {
@@ -214,9 +239,6 @@ fn simple_legacy(element: &TableElement, table: &str, slot: DisplayCell) -> Opti
                 expected.push_str(" | ")
             }
             expected.push_str(&c.text.replace('|', "\\|").replace('\n', "<br>"));
-            if c.row == slot.row && c.col == slot.column {
-                selected = Some(i * width + j);
-            }
         }
         expected.push_str(" |");
         if rows.next()? != expected {
@@ -229,7 +251,100 @@ fn simple_legacy(element: &TableElement, table: &str, slot: DisplayCell) -> Opti
     if rows.next().is_some() {
         return None;
     }
-    selected
+    Some(&element.cells)
+}
+
+impl SourceLayout {
+    fn visit_slots(
+        &self,
+        sources: &[&Source],
+        markdown: &str,
+        requested: Option<DisplayCell>,
+        mut visit: impl FnMut(usize, usize, DisplayCell) -> Result<()>,
+    ) -> Result<()> {
+        let start = requested.and_then(|slot| {
+            std::iter::once(0)
+                .chain(markdown.match_indices('\n').map(|(i, _)| i + 1))
+                .nth(slot.line)
+        });
+        let contributors: BTreeSet<_> = sources
+            .iter()
+            .filter_map(|s| {
+                let e = &s.address;
+                Some((e.page, e.element.as_deref()?, e.start, e.end))
+            })
+            .collect();
+        let mut seen = BTreeSet::new();
+        for source in sources {
+            let e = &source.address;
+            let range = e.start as usize..e.end as usize;
+            if seen.contains(&(e.start, e.end)) {
+                continue;
+            }
+            let line = if let Some(slot) = requested {
+                if !start.is_some_and(|at| table_in_edition(source, markdown, at)) {
+                    continue;
+                }
+                slot.line
+            } else if let Some(line) = edition_line(source, markdown) {
+                line
+            } else {
+                continue;
+            };
+            seen.insert((e.start, e.end));
+            let accepts =
+                |row, column| requested.is_none_or(|d| d.row == row && d.column == column);
+            if let Some(table) = self.tables.iter().find(|t| t.range == range) {
+                for s in table.slots.iter().filter(|s| accepts(s.row, s.column)) {
+                    let element = s.element as usize;
+                    let el = self
+                        .document
+                        .elements
+                        .get(element)
+                        .filter(|el| el.order == s.element && (s.cell as usize) < el.cells.len())
+                        .context("Missing contributing table")?;
+                    ensure!(
+                        contributors.contains(&(el.page, el.id.as_str(), e.start, e.end)),
+                        "The table is outside this passage"
+                    );
+                    visit(
+                        element,
+                        s.cell as usize,
+                        DisplayCell {
+                            line,
+                            row: s.row,
+                            column: s.column,
+                        },
+                    )?;
+                }
+            } else if self.source_document.is_none() && sources.len() == 1 {
+                let mut owners = self.document.elements.iter().enumerate().filter(|(_, el)| {
+                    el.page == e.page && Some(el.id.as_str()) == e.element.as_deref()
+                });
+                if let (Some((element, el)), None) = (owners.next(), owners.next())
+                    && let Some(cells) =
+                        simple_legacy(el, source.excerpt.as_deref().unwrap_or_default())
+                {
+                    for (index, c) in cells
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| accepts(c.row, c.col))
+                    {
+                        visit(
+                            element,
+                            index,
+                            DisplayCell {
+                                line,
+                                row: c.row,
+                                column: c.col,
+                            },
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct Query<'a> {
@@ -264,16 +379,6 @@ impl Query<'_> {
         let mut projected = Vec::new();
         let mut warnings = Vec::new();
         let needle = self.needle.map(folded).unwrap_or_default();
-        let start = self.slot.and_then(|slot| {
-            if slot.line == 0 {
-                Some(0)
-            } else {
-                self.markdown
-                    .match_indices('\n')
-                    .nth(slot.line - 1)
-                    .map(|(i, _)| i + 1)
-            }
-        });
         let relevant = |s: &&Source| s.address.role == Some(Role::Table);
         let assets: BTreeSet<_> = self
             .sources
@@ -292,6 +397,7 @@ impl Query<'_> {
         for name in assets {
             let asset = name.as_str();
             let mut parts = std::collections::BTreeMap::new();
+            let first = candidates.len();
             let result = (|| -> Result<()> {
                 let layout = load(library, asset, self.document)?;
                 let sources = self
@@ -304,60 +410,21 @@ impl Query<'_> {
                     .iter()
                     .filter_map(|s| Some((s.address.page, s.address.element.as_deref()?)))
                     .collect();
-                if let (Some(slot), Some(start)) = (self.slot, start) {
-                    let contributing: BTreeSet<_> = sources
-                        .iter()
-                        .filter_map(|s| {
-                            let e = &s.address;
-                            Some((e.page, e.element.as_deref()?, e.start, e.end))
-                        })
-                        .collect();
-                    let mut seen = BTreeSet::new();
-                    for s in sources
-                        .iter()
-                        .filter(|s| table_in_edition(s, self.markdown, start))
-                    {
-                        let e = &s.address;
-                        let range = e.start as usize..e.end as usize;
-                        if !seen.insert((range.start, range.end)) {
-                            continue;
-                        }
-                        if let Some(table) = layout.tables.iter().find(|t| t.range == range) {
-                            for item in table
-                                .slots
-                                .iter()
-                                .filter(|p| p.row == slot.row && p.column == slot.column)
-                            {
-                                let el = layout
-                                    .document
-                                    .elements
-                                    .get(item.element as usize)
-                                    .filter(|el| el.order == item.element)
-                                    .context("Missing contributing table")?;
-                                ensure!(
-                                    contributing.contains(&(
-                                        el.page,
-                                        el.id.as_str(),
-                                        e.start,
-                                        e.end
-                                    )),
-                                    "The table is outside this passage"
-                                );
-                                projected.push(el.hit(item.cell as usize, self.unit, asset)?);
-                            }
-                        } else if layout.source_document.is_none()
-                            && sources.len() == 1
-                            && let Some(el) = layout
-                                .document
-                                .elements
-                                .iter()
-                                .find(|el| elements.contains(&(el.page, el.id.as_str())))
-                            && let Some(index) =
-                                simple_legacy(el, s.excerpt.as_deref().unwrap_or_default(), slot)
-                        {
-                            projected.push(el.hit(index, self.unit, asset)?);
-                        }
-                    }
+                if let Some(slot) = self.slot {
+                    layout.visit_slots(
+                        &sources,
+                        self.markdown,
+                        Some(slot),
+                        |element, index, at| {
+                            projected.push(layout.document.elements[element].hit(
+                                index,
+                                self.unit,
+                                asset,
+                                Some(at),
+                            )?);
+                            Ok(())
+                        },
+                    )?;
                 }
                 if sources.iter().any(|s| s.joined_table) {
                     for el in &layout.document.elements {
@@ -372,20 +439,42 @@ impl Query<'_> {
                     }
                 }
                 if projected.is_empty() && !needle.is_empty() {
-                    for el in &layout.document.elements {
+                    let mut wanted = std::collections::BTreeMap::new();
+                    for (position, el) in layout.document.elements.iter().enumerate() {
                         if !elements.contains(&(el.page, el.id.as_str())) {
                             continue;
                         }
                         for (index, c) in el.cells.iter().enumerate() {
                             if matches_literal(&c.text, &needle) {
-                                candidates.push(el.hit(index, self.unit, asset)?);
+                                wanted.insert((position, index), candidates.len());
+                                candidates.push(el.hit(index, self.unit, asset, None)?);
                             }
                         }
+                    }
+                    if !wanted.is_empty() {
+                        layout.visit_slots(
+                            &sources,
+                            self.markdown,
+                            None,
+                            |element, index, at| {
+                                let key = (element, index);
+                                if let Some(&i) = wanted.get(&key)
+                                    && candidates[i].display.replace(at).is_some()
+                                {
+                                    candidates[i].display = None;
+                                    wanted.remove(&key);
+                                }
+                                Ok(())
+                            },
+                        )?;
                     }
                 }
                 Ok(())
             })();
             if let Err(error) = result {
+                for hit in &mut candidates[first..] {
+                    hit.display = None;
+                }
                 parts.clear();
                 warnings.push(format!("Cannot inspect this table: {error}"))
             }
@@ -477,7 +566,8 @@ impl Query<'_> {
                     .is_none_or(|p| g.padding.binary_search(&p).is_ok())
             })
         };
-        let hit = |c: &librarian_core::corpus::Cell| CellMatch {
+        let shown = &block.content == content;
+        let hit = |c: &librarian_core::corpus::Cell, display: Option<DisplayCell>| CellMatch {
             page: address.page,
             element: block.id.clone(),
             observation: Some(ordinal),
@@ -494,10 +584,11 @@ impl Query<'_> {
             region: None,
             region_unit: None,
             layout_asset: None,
+            display,
         };
         if let Some(slot) = self.slot
             && slot.line == line
-            && &block.content == content
+            && shown
         {
             let mut row: Vec<_> = cells.iter().filter(|c| c.row == slot.row).collect();
             row.sort_unstable_by_key(|c| c.column);
@@ -512,7 +603,7 @@ impl Query<'_> {
                         vec!["This older table did not distinguish empty fields from gaps.".into()],
                     ));
                 }
-                return Ok((vec![hit(c)], Some(Resolution::Exact), vec![]));
+                return Ok((vec![hit(c, Some(slot))], Some(Resolution::Exact), vec![]));
             }
         }
         let needle = self.needle.map(folded).unwrap_or_default();
@@ -522,7 +613,7 @@ impl Query<'_> {
                 cells
                     .iter()
                     .filter(|c| !padding(c) && matches_literal(&c.text, &needle))
-                    .map(hit),
+                    .map(|c| hit(c, None)),
             );
         }
         let disposition = if matches.is_empty() {
