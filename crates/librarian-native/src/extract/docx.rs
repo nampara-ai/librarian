@@ -2,14 +2,21 @@ use super::*;
 use roxmltree::Node;
 
 fn xml_entry(archive: &mut zip::ZipArchive<File>, name: &str) -> Result<Option<String>> {
-    let Ok(file) = archive.by_name(name) else {
-        return Ok(None);
+    let file = match archive.by_name(name) {
+        Ok(file) => file,
+        Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("Cannot open DOCX part {name}")),
     };
     if file.size() > 64 * 1024 * 1024 {
         bail!("DOCX XML part exceeds 64 MiB: {name}");
     }
     let mut text = String::new();
-    file.take(64 * 1024 * 1024 + 1).read_to_string(&mut text)?;
+    file.take(64 * 1024 * 1024 + 1)
+        .read_to_string(&mut text)
+        .with_context(|| format!("Cannot read DOCX part {name}"))?;
+    if text.len() > 64 * 1024 * 1024 {
+        bail!("DOCX XML part exceeds 64 MiB: {name}");
+    }
     Ok(Some(text))
 }
 fn attr<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
@@ -17,11 +24,26 @@ fn attr<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
         .find(|a| a.name() == name)
         .map(|a| a.value())
 }
+fn note_label(node: Node<'_, '_>) -> Option<String> {
+    let prefix = match node.tag_name().name() {
+        "footnote" | "footnoteReference" => "fn",
+        "endnote" | "endnoteReference" => "en",
+        _ => return None,
+    };
+    let number = attr(node, "id")?.trim().parse::<i64>().ok()?;
+    Some(format!("{prefix}-{number}"))
+}
+
+fn marker(node: Node<'_, '_>) -> String {
+    note_label(node).map_or_else(|| "[unresolved Word note]".into(), |id| format!("[^{id}]"))
+}
+
 fn text(node: Node<'_, '_>) -> String {
     let mut s = String::new();
     for n in node.descendants().filter(|n| n.is_element()) {
         match n.tag_name().name() {
             "t" => s.push_str(n.text().unwrap_or("")),
+            "footnoteReference" | "endnoteReference" => s.push_str(&marker(n)),
             "tab" => s.push('\t'),
             "br" | "cr" => s.push('\n'),
             "noBreakHyphen" => s.push('‑'),
@@ -99,18 +121,7 @@ fn inline(node: Node<'_, '_>, rels: &BTreeMap<String, String>) -> String {
         "softHyphen" => "\u{ad}".into(),
         "oMath" => format!("${}$", math(node)),
         "oMathPara" => format!("\n\n$$\n{}\n$$\n\n", math(node)),
-        "footnoteReference" | "endnoteReference" => attr(node, "id")
-            .map(|id| {
-                format!(
-                    "[^{}-{id}]",
-                    if node.tag_name().name() == "footnoteReference" {
-                        "fn"
-                    } else {
-                        "en"
-                    }
-                )
-            })
-            .unwrap_or_default(),
+        "footnoteReference" | "endnoteReference" => marker(node),
         "rPr" | "pPr" | "drawing" | "pict" | "instrText" | "del" => String::new(),
         "r" => {
             let mut content = children();
@@ -251,6 +262,37 @@ pub(super) fn extract(
     let numbering = numbering(
         &xml_entry(&mut archive, "word/numbering.xml")?.unwrap_or_else(|| "<numbering/>".into()),
     )?;
+    let mut notes = Vec::new();
+    let mut counts = BTreeMap::<String, usize>::new();
+    for (entry, kind) in [
+        ("word/footnotes.xml", "footnote"),
+        ("word/endnotes.xml", "endnote"),
+    ] {
+        let Some(xml) = xml_entry(&mut archive, entry)? else {
+            continue;
+        };
+        let doc = roxmltree::Document::parse(&xml)
+            .with_context(|| format!("Invalid DOCX part {entry}"))?;
+        for note in doc
+            .root_element()
+            .children()
+            .filter(|n| n.tag_name().name() == kind)
+        {
+            if matches!(
+                attr(note, "type"),
+                Some("separator" | "continuationSeparator" | "continuationNotice")
+            ) || note
+                .descendants()
+                .any(|n| matches!(n.tag_name().name(), "separator" | "continuationSeparator"))
+            {
+                continue;
+            }
+            let id = note_label(note)
+                .with_context(|| format!("Invalid {kind} identifier in {entry}"))?;
+            *counts.entry(id.clone()).or_default() += 1;
+            notes.push((id, text(note)));
+        }
+    }
     let mut list_counts: BTreeMap<(String, u32), u32> = BTreeMap::new();
     for node in body.children().filter(|n| n.is_element()) {
         if !library.active(job)? {
@@ -261,6 +303,31 @@ pub(super) fn extract(
         let mut blocks = Vec::new();
         let mut visuals = Vec::new();
         let mut findings = Vec::new();
+        let references: std::collections::BTreeSet<_> = node
+            .descendants()
+            .filter(|n| {
+                matches!(
+                    n.tag_name().name(),
+                    "footnoteReference" | "endnoteReference"
+                )
+            })
+            .map(note_label)
+            .collect();
+        for label in references {
+            let Some(label) = label else {
+                findings.push("DOCX note reference has no valid identifier.".into());
+                continue;
+            };
+            match counts.get(&label) {
+                Some(1) => {}
+                None => findings.push(format!(
+                    "DOCX note {label} has no definition in the source."
+                )),
+                Some(n) => findings.push(format!(
+                    "DOCX note {label} has {n} definitions. Compare the source before choosing one."
+                )),
+            }
+        }
         let mut grid = None;
         match node.tag_name().name() {
             "p" => {
@@ -321,14 +388,17 @@ pub(super) fn extract(
                         } else {
                             format!("word/{target}")
                         };
-                        let mut file = archive
+                        let file = archive
                             .by_name(&entry)
                             .with_context(|| format!("Missing DOCX media {entry}"))?;
                         if file.size() > 64 * 1024 * 1024 {
                             bail!("DOCX media exceeds size limit");
                         }
                         let mut bytes = Vec::new();
-                        file.read_to_end(&mut bytes)?;
+                        file.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
+                        if bytes.len() > 64 * 1024 * 1024 {
+                            bail!("DOCX media exceeds size limit");
+                        }
                         match image::load_from_memory(&bytes) {
                             Ok(image) => {
                                 let asset = save_image(library, &image)?;
@@ -363,9 +433,12 @@ pub(super) fn extract(
                         .any(|n| n.tag_name().name() == "tblHeader");
                     let mut col = 0u32;
                     for cell in row.children().filter(|n| n.tag_name().name() == "tc") {
-                        let span = cell
-                            .descendants()
-                            .find(|n| n.tag_name().name() == "gridSpan")
+                        let properties = cell.children().find(|n| n.tag_name().name() == "tcPr");
+                        let property = |name: &str| {
+                            properties
+                                .and_then(|p| p.children().find(|n| n.tag_name().name() == name))
+                        };
+                        let span = property("gridSpan")
                             .and_then(|n| attr(n, "val"))
                             .and_then(|s| s.parse::<u32>().ok())
                             .unwrap_or(1)
@@ -375,17 +448,24 @@ pub(super) fn extract(
                             .context("DOCX table exceeds the cell limit")?;
                         columns = columns.max(end);
                         check_table_size("DOCX", rows + 1, columns)?;
-                        let continuing = cell
-                            .descendants()
-                            .find(|n| n.tag_name().name() == "vMerge")
-                            .is_some_and(|v| attr(v, "val") != Some("restart"));
+                        let merge = property("vMerge");
+                        let continuing = merge.is_some_and(|v| attr(v, "val") != Some("restart"));
                         let position = (col, span);
-                        let index = if continuing && let Some(&prior) = previous.get(&position) {
+                        let value = text(cell);
+                        let index = if continuing
+                            && value.trim().is_empty()
+                            && let Some(&prior) = previous.get(&position)
+                        {
                             cells[prior].row_span += 1;
                             prior
                         } else {
                             if continuing {
-                                findings.push("Unresolved vertical table merge".into());
+                                let reason = if value.trim().is_empty() {
+                                    "no matching cell above"
+                                } else {
+                                    "continuation contains text"
+                                };
+                                findings.push(format!("DOCX vertical merge at row {}, column {} kept as a separate cell ({reason}).",rows+1,col+1));
                             }
                             cells.push(Cell {
                                 row: rows,
@@ -393,11 +473,13 @@ pub(super) fn extract(
                                 row_span: 1,
                                 column_span: span,
                                 header: header && !continuing,
-                                text: text(cell),
+                                text: value,
                             });
                             cells.len() - 1
                         };
-                        current.insert(position, index);
+                        if merge.is_some() {
+                            current.insert(position, index);
+                        }
                         col = end;
                     }
                     previous = current;
@@ -452,9 +534,6 @@ pub(super) fn extract(
                 }
             }
         }
-        for b in &mut blocks {
-            b.findings.extend(findings.clone());
-        }
         persist_with_grid(
             library,
             job,
@@ -472,42 +551,34 @@ pub(super) fn extract(
         )?;
         ordinal += 1;
     }
-    for (entry, prefix) in [("word/footnotes.xml", "fn"), ("word/endnotes.xml", "en")] {
-        if let Some(xml) = xml_entry(&mut archive, entry)? {
-            let doc = roxmltree::Document::parse(&xml)?;
-            for note in doc.root_element().children().filter(|n| n.is_element()) {
-                let Some(number) = attr(note, "id") else {
-                    continue;
-                };
-                if number.starts_with('-') || number == "0" {
-                    continue;
-                }
-                let raw = text(note);
-                let id = format!("{prefix}-{number}");
-                let md = format!("[^{id}]: {}", raw.replace('\n', "\n    "));
-                persist(
-                    library,
-                    job,
-                    document,
-                    ordinal,
-                    &Observation {
-                        page: 0,
-                        method: "docx-note".into(),
-                        raw_text: raw.clone(),
-                        blocks: vec![segment(
-                            &id,
-                            0,
-                            0,
-                            raw.len(),
-                            Content::Markdown { text: md },
-                        )],
-                        visuals: vec![],
-                        findings: vec![],
-                    },
-                )?;
-                ordinal += 1;
-            }
-        }
+    for (id, raw) in notes {
+        let md = format!("[^{id}]: {}", raw.replace('\n', "\n    "));
+        let key = if counts[&id] > 1 {
+            format!("{id}-part-{ordinal}")
+        } else {
+            id
+        };
+        persist(
+            library,
+            job,
+            document,
+            ordinal,
+            &Observation {
+                page: 0,
+                method: "docx-note".into(),
+                raw_text: raw.clone(),
+                blocks: vec![segment(
+                    &key,
+                    0,
+                    0,
+                    raw.len(),
+                    Content::Markdown { text: md },
+                )],
+                visuals: vec![],
+                findings: vec![],
+            },
+        )?;
+        ordinal += 1;
     }
     Ok(())
 }

@@ -212,6 +212,7 @@ jobs:
 
       - name: Check for signing identity
         id: signing
+        if: github.event_name != 'pull_request'
         env:
           CERT: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
         run: |

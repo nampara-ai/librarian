@@ -150,6 +150,7 @@ private final class Page: WKWebView {
 
 private final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let host = Host()
+    private let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Librarian"
     private var window: NSWindow!
     private var page: Page!
     private var home: URL!
@@ -180,7 +181,7 @@ private final class Application: NSObject, NSApplicationDelegate, NSWindowDelega
         window = NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:745),
             styleMask:[.titled,.closable,.miniaturizable,.resizable],
             backing:.buffered,defer:false)
-        window.title = "Librarian"
+        window.title = displayName
         window.minSize = NSSize(width:470,height:420)
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -343,11 +344,11 @@ private final class Application: NSObject, NSApplicationDelegate, NSWindowDelega
             item.keyEquivalentModifierMask = flags
             item.target = self
         }
-        let main = menu("Librarian")
-        main.addItem(withTitle:"About Librarian",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        let main = menu(displayName)
+        main.addItem(withTitle:"About " + displayName,action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         main.addItem(.separator())
-        main.addItem(withTitle:"Hide Librarian",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
-        main.addItem(withTitle:"Quit Librarian",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        main.addItem(withTitle:"Hide " + displayName,action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        main.addItem(withTitle:"Quit " + displayName,action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file = menu("File")
         send(file,"Import…","o","import")
         send(file,"Open Library…","o","workspace",[.command,.shift])

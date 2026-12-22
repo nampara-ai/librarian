@@ -96,3 +96,7 @@ workflow selects the applicable builds. A skipped build leaves its final check i
 | Librarian terminal builds | `.github/workflows/rust-foundation.yml` | Rust builds, Mac window, packaging, WebAssembly and tools lint | `Rust required` |
 | CI | `.github/workflows/ci.yml` | Legacy Python application. Changes under `apps/`, to `README.md` or to `.gitignore` also trigger these checks | `Legacy required` |
 | Mac App | `.github/workflows/macapp.yml` | Legacy app in `apps/macos/` and its Python backend | `Mac app required` |
+
+The build jobs that run the Office and package scripts select Python 3.12. The scripts use the standard library TOML reader introduced in Python 3.11.
+
+For a pull request the legacy Mac build signs locally with an ad hoc identity, checks the signed app, runs its launch probe and builds the DMG. Only tag and manual builds can import the Developer ID certificate and submit to Apple for notarization. A green pull request cannot establish Apple acceptance.

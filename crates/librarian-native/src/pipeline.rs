@@ -249,11 +249,10 @@ async fn process(
                 .as_ref()
                 .map_or("unavailable", |reader| reader.name())
         )
-    } else if matches!(
-        format.as_str(),
-        "csv" | "tsv" | "docx" | "html" | "xhtml" | "htm"
-    ) {
+    } else if matches!(format.as_str(), "csv" | "tsv" | "html" | "xhtml" | "htm") {
         "extract-v3".into()
+    } else if format == "docx" {
+        "extract-docx-v5".into()
     } else {
         extract::EXTRACT_VERSION.into()
     };

@@ -135,12 +135,14 @@ def sign(path, identity=None):
         subprocess.run(["codesign", "--sign", identity, "--options", "runtime", "--timestamp", "--force", str(path)], check=True)
 
 
-def unsigned_digest(path, scratch):
+def comparison_digest(path, scratch):
     with tempfile.TemporaryDirectory(dir=scratch) as folder:
         copy = Path(folder) / path.name
         shutil.copyfile(path, copy)
         if subprocess.run(["codesign", "-d", str(copy)], capture_output=True).returncode == 0:
             subprocess.run(["codesign", "--remove-signature", str(copy)], check=True, capture_output=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", "--identifier", "com.nampara.librarian.integrity", "--options", "runtime", "--timestamp=none", str(copy)], check=True)
+        subprocess.run(["codesign", "--verify", "--strict", str(copy)], check=True)
         return digest(copy)
 
 
@@ -157,7 +159,8 @@ def sign_engines(staged, supplied, identity, team, scratch):
             sign(path, identity)
             if not developer_signed(signature(path), team):
                 raise Refused(f"{component}/{entry['path']} did not receive a timestamped Developer ID signature")
-            if unsigned_digest(path, scratch) != unsigned_digest(supplied.joinpath(component, *parts), scratch):
+            subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
+            if comparison_digest(path, scratch) != comparison_digest(supplied.joinpath(component, *parts), scratch):
                 raise Refused(f"Signing changed more than the signature of {component}/{entry['path']}; the engine cannot be trusted after signing")
             entry.setdefault("upstream_sha256", entry["sha256"])
             entry["sha256"] = digest(path)
@@ -254,6 +257,8 @@ def populate(app, args):
     if args.candidate:
         if package is None:
             raise Refused("--engines must be the engines folder of an unpacked tools/package.py output with build.json beside it")
+        if package.get("binary_sha256") != program_sha:
+            raise Refused("The supplied executable differs from the one recorded by the unpacked package")
         if package.get("target") != target or package.get("version") != version:
             raise Refused(f"The supplied package is {package.get('target')} {package.get('version')}, not {target} {version}")
     contents = app / "Contents"
@@ -271,6 +276,9 @@ def populate(app, args):
         if not developer_signed(found):
             raise Refused("The runtime did not receive a timestamped Developer ID signature with the hardened runtime")
         team = found["team"]
+        subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
+        if comparison_digest(binary, app.parent) != comparison_digest(args.program, app.parent):
+            raise Refused("The signed runtime differs from the supplied executable after signature normalization")
     office = None
     office_record = None
     if args.engines:
@@ -330,7 +338,7 @@ def populate(app, args):
     office_tree = tree_digest(office) if office is not None else None
     checks = ["engine manifests against pins", "required notices", "JavaScript syntax", "strict code signature"] if args.engines else ["required notices", "JavaScript syntax", "strict code signature"]
     if args.developer_id:
-        checks.append("engine libraries differ from upstream only in their signature")
+        checks.append("runtime and engine signatures verified and full comparison copies match after deterministic re-signing")
     if args.candidate:
         checks += ["isolated preview profile", "older library engine manifest preserved", "program version", "package target and Office record", "Office pin and signature", "doctor --load-engines from the signed app", "DOCX and PPTX layout from the signed app", "engines, Office and supplied program unchanged after the checks"]
     (resources / "provenance.json").write_text(json.dumps({

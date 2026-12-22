@@ -177,3 +177,52 @@ async fn a_published_observation_keeps_positions_even_when_values_and_image_byte
     assert_eq!(db.passage(id, 1, None)?.revision, left.revision);
     Ok(())
 }
+
+#[tokio::test]
+async fn word_notes_and_populated_merge_continuations_survive_publication() -> anyhow::Result<()> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let tmp = tempfile::tempdir()?;
+    let source = tmp.path().join("measurement.docx");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&source)?);
+    zip.start_file("word/document.xml", SimpleFileOptions::default())?;
+    zip.write_all(
+        br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body><w:tbl><w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>
+<w:p><w:r><w:t>June</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>23</w:t>
+<w:footnoteReference w:id="0"/></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p><w:r><w:t>Observatory</w:t></w:r></w:p></w:tc>
+<w:tc><w:p><w:r><w:t>9</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+<w:p><w:r><w:t>Unverified</w:t><w:endnoteReference w:id="0"/></w:r></w:p></w:body></w:document>"#,
+    )?;
+    zip.start_file("word/footnotes.xml", SimpleFileOptions::default())?;
+    zip.write_all(
+        br#"<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:footnote w:id="-1" w:type="separator"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>
+<w:footnote w:id="0"><w:p><w:r><w:t>Annual average.</w:t></w:r></w:p></w:footnote></w:footnotes>"#,
+    )?;
+    drop(zip.finish()?);
+    let db = Library::open(&tmp.path().join("library"))?;
+    let mut config = Config::default();
+    config.processing.edit = false;
+    config.processing.classify = false;
+    config.processing.vision = false;
+    let id = pipeline::queue(&db, &source, &tmp.path().join("out"), &config, false, true)?[0];
+    pipeline::run_queue(&db, Arc::new(AtomicBool::new(false))).await?;
+    let job = db.job(id)?;
+    assert_eq!(job.status, "needs_review", "{:?}", job.error);
+    let md = std::fs::read_to_string(job.output.unwrap())?;
+    assert!(md.contains("[^fn-0]: Annual average."));
+    let mark = db.passage(id, 0, Some("23"))?;
+    assert_eq!(mark.matching_cells[0].text, "23[^fn-0]");
+    let label = db.passage(id, 0, Some("Observatory"))?;
+    assert_eq!(
+        (label.matching_cells[0].row, label.matching_cells[0].column),
+        (1, 0)
+    );
+    let missing = db.accepted(id, 1)?.unwrap();
+    assert_eq!(missing.findings.len(), 1);
+    assert!(missing.findings[0].contains("en-0"));
+    Ok(())
+}
