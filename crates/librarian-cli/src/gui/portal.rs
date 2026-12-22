@@ -146,6 +146,10 @@ fn asset(path: &str) -> Reply {
             "text/javascript; charset=utf-8",
             include_str!("web/edition.js"),
         ),
+        "/setup.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("web/setup.js"),
+        ),
         "/jobs.js" => (
             "text/javascript; charset=utf-8",
             include_str!("web/jobs.js"),

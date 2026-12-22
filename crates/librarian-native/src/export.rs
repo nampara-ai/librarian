@@ -180,7 +180,11 @@ impl<'a> Edition<'a> {
             let block = library
                 .accepted(job, ordinal)?
                 .context("Missing accepted block")?;
-            let page = block.evidence.first().map(|e| e.page).unwrap_or(0);
+            let page = block
+                .evidence
+                .iter()
+                .find_map(|e| e.source_page())
+                .unwrap_or(0);
             if output.is_some_and(|o| o.page_markers)
                 && page > 0
                 && page != previous_page
@@ -200,9 +204,13 @@ impl<'a> Edition<'a> {
             previous_list = is_list;
             if output.is_some_and(|o| o.review_notes) && !block.findings.is_empty() {
                 review_notes.push(format!(
-                    "Block {} (page {}): {}",
+                    "Block {}{}: {}",
                     ordinal + 1,
-                    page,
+                    if page > 0 {
+                        format!(" (page {page})")
+                    } else {
+                        String::new()
+                    },
                     block.findings.join("; ")
                 ));
             }
@@ -248,33 +256,6 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    if let Some((path, digest, _)) = &prior {
-        let path = PathBuf::from(path);
-        if path.exists() && file_digest(&path)? == *digest {
-            index(library, job, &metadata.title)?;
-            library.finish(job, status, Some(&path.to_string_lossy()), None)?;
-            return Ok(path);
-        }
-    }
-    if target.exists() {
-        let stem = target
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let mut n = 2;
-        loop {
-            let path = destination.join(format!("{stem} ({n}).md"));
-            if !path.exists() {
-                target = path;
-                break;
-            }
-            n += 1;
-            if n > 100_000 {
-                bail!("Too many conflicting output filenames");
-            }
-        }
-    }
     let mut temp = tempfile::NamedTempFile::new_in(&destination)?;
 
     edition.render(&mut temp, Some(&config.output), |done, content| {
@@ -292,15 +273,43 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
         }
         library.progress(job, "exporting", done, edition.count)
     })?;
-    temp.as_file().sync_all()?;
     let digest = file_digest(temp.path())?;
-    library.db.execute(
-        "INSERT OR REPLACE INTO publications(job,path,digest,state) VALUES(?,?,?,'prepared')",
-        params![job, target.to_string_lossy(), digest],
-    )?;
-    // The write transaction serializes publication with control changes. A pause
-    // acknowledged before this transaction prevents publication; afterward the file
-    // already exists and the completed result remains authoritative.
+    let mut recovered = false;
+    if let Some((path, previous, _)) = &prior {
+        let path = PathBuf::from(path);
+        if *previous == digest
+            && path.parent() == Some(destination.as_path())
+            && edition::same_file(&path, &digest)?
+        {
+            recovered = true;
+            target = path;
+        }
+    }
+    if !recovered {
+        let stem = target
+            .file_stem()
+            .context("Missing edition filename")?
+            .to_string_lossy()
+            .into_owned();
+        let mut n = 1;
+        loop {
+            match target.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.into()),
+                _ => {}
+            }
+            n += 1;
+            if n > 100_000 {
+                bail!("Too many conflicting output filenames");
+            }
+            target = destination.join(format!("{stem} ({n}).md"));
+        }
+        temp.as_file().sync_all()?;
+        library.db.execute(
+            "INSERT OR REPLACE INTO publications(job,path,digest,state) VALUES(?,?,?,'prepared')",
+            params![job, target.to_string_lossy(), digest],
+        )?;
+    }
     let tx = library.db.unchecked_transaction()?;
     library
         .db
@@ -308,7 +317,15 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
     if !library.active(job)? {
         bail!("Job paused or cancelled before publication");
     }
-    crate::persist_new(temp, &target)?;
+    if recovered {
+        if !edition::same_file(&target, &digest)? {
+            bail!(
+                "The previous edition changed while resuming. Preserve that copy and resume again."
+            );
+        }
+    } else {
+        crate::persist_new(temp, &target)?;
+    }
     #[cfg(unix)]
     File::open(&destination)?
         .sync_all()
@@ -345,7 +362,12 @@ pub fn index(library: &Library, job: i64, title: &str) -> Result<()> {
         let segment: librarian_core::corpus::Segment = serde_json::from_str(&payload)?;
         library.db.execute(
             "INSERT INTO search_index(job,ordinal,title,body) VALUES(?,?,?,?)",
-            params![job, ordinal, title, segment.content.searchable_text()],
+            params![
+                job,
+                ordinal,
+                title,
+                crate::passage::index_terms(&segment.content.searchable_text())
+            ],
         )?;
     }
     drop(statement);
@@ -353,8 +375,78 @@ pub fn index(library: &Library, job: i64, title: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(PartialEq)]
+pub struct FileVersion {
+    #[cfg(unix)]
+    fields: (u64, u64, u64, i64, i64, i64, i64),
+    digest: Option<blake3::Hash>,
+}
+
+pub fn file_version(file: &mut File) -> Result<FileVersion> {
+    use std::io::Seek;
+    let m = file.metadata()?;
+    anyhow::ensure!(m.is_file(), "Expected an ordinary file");
+    #[cfg(unix)]
+    let fields = {
+        use std::os::unix::fs::MetadataExt;
+        anyhow::ensure!(m.nlink() == 1, "Unexpected link to a retained file");
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    };
+    #[cfg(unix)]
+    let coarse = fields.4 == 0 && fields.6 == 0;
+    #[cfg(not(unix))]
+    let coarse = true;
+    let digest = if coarse {
+        file.rewind()?;
+        let hash = blake3::Hasher::new().update_reader(&mut *file)?.finalize();
+        file.rewind()?;
+        Some(hash)
+    } else {
+        None
+    };
+    Ok(FileVersion {
+        #[cfg(unix)]
+        fields,
+        digest,
+    })
+}
+
+pub fn read_hashed_json<T: serde::de::DeserializeOwned>(
+    file: &mut File,
+) -> Result<(T, blake3::Hash)> {
+    let length = file.metadata()?.len();
+    if length <= 32 * 1024 * 1024 {
+        let mut bytes = vec![0; length as usize];
+        file.read_exact(&mut bytes)?;
+        anyhow::ensure!(file.read(&mut [0u8])? == 0, "The layout grew while reading");
+        return Ok((serde_json::from_slice(&bytes)?, blake3::hash(&bytes)));
+    }
+    struct Hashed<'a>(&'a mut File, blake3::Hasher);
+    impl Read for Hashed<'_> {
+        fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(bytes)?;
+            self.1.update(&bytes[..n]);
+            Ok(n)
+        }
+    }
+    let mut input = Hashed(file, blake3::Hasher::new());
+    let item = serde_json::from_reader(std::io::BufReader::with_capacity(64 * 1024, &mut input))?;
+    Ok((item, input.1.finalize()))
+}
+
 pub fn file_digest(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
+    stream_digest(&mut File::open(path)?)
+}
+
+pub(crate) fn stream_digest(file: &mut File) -> Result<String> {
     let mut hash = blake3::Hasher::new();
     let mut buffer = [0u8; 65536];
     loop {

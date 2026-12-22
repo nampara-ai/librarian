@@ -3,7 +3,9 @@ mod imports;
 mod jobs;
 mod launch;
 mod parsing;
+mod profiles;
 mod reader;
+mod setup;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use librarian_native::{
@@ -32,12 +34,14 @@ const PAGE_BYTES: usize = 7 * 1024 * 1024;
 
 pub struct Desk {
     launch: Option<Location>,
+    native: bool,
     initial: bool,
     open_on_pair: bool,
     detached_parse: Option<parsing::Task>,
     current: Option<Workspace>,
     plan: Option<imports::Plan>,
     parsing: Option<parsing::Task>,
+    setup: Option<setup::Draft>,
 }
 
 struct Workspace {
@@ -49,6 +53,7 @@ struct Workspace {
     approved: HashMap<i64, librarian_native::pipeline::selected::Reference>,
     destinations: HashMap<i64, PathBuf>,
     parses: Arc<Mutex<HashSet<String>>>,
+    layout: parsing::Layouts,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +62,10 @@ struct Open {
     path: String,
     #[serde(default)]
     create: bool,
+    #[serde(default)]
+    new_profile: bool,
+    profile: Option<String>,
+    discard_setup: Option<u64>,
 }
 
 fn token() -> String {
@@ -269,9 +278,8 @@ impl Workspace {
                 .create(&location.root)
                 .context("Cannot create the workspace")?;
         }
-        let library = Library::open_for_gui(&location.root, trusted).context(
-            "Cannot open the workspace database. Check permissions and available space.",
-        )?;
+        let library = Library::open_for_gui(&location.root, trusted)
+            .map_err(|e| anyhow::anyhow!("Cannot open the workspace database. {e}"))?;
         ensure!(
             library.root == location.root,
             "The workspace folder changed while opening it"
@@ -289,6 +297,7 @@ impl Workspace {
             approved: HashMap::new(),
             destinations: HashMap::new(),
             parses: Arc::default(),
+            layout: parsing::Layouts::default(),
             location,
             library,
         })
@@ -319,7 +328,14 @@ impl Workspace {
 }
 
 impl Desk {
-    pub fn new(library: Option<PathBuf>, config: Option<PathBuf>) -> Self {
+    pub(super) fn pending_setup(&self) -> Option<u64> {
+        self.setup.as_ref().and_then(setup::Draft::pending_revision)
+    }
+
+    pub(super) fn report_setup(&self, action: &str) -> bool {
+        self.native && (action.starts_with("setup_") || matches!(action, "open" | "state"))
+    }
+    pub fn new(library: Option<PathBuf>, config: Option<PathBuf>, native: bool) -> Self {
         let initial = library.is_some();
         let mut launch = library
             .and_then(|root| std::path::absolute(root).ok())
@@ -330,16 +346,27 @@ impl Desk {
         }
         Self {
             launch,
-            initial,
+            native,
+            initial: initial || native,
             open_on_pair: initial,
             detached_parse: None,
             current: None,
             plan: None,
             parsing: None,
+            setup: None,
         }
     }
 
+    fn admin(&self, mut state: Value) -> Value {
+        let trusted = self.current.as_ref().is_some_and(|w| w.trusted);
+        if let Some(object) = state.as_object_mut() {
+            object.insert("setup_available".into(), json!(self.native && trusted));
+        }
+        state
+    }
+
     pub(super) fn end_page(&mut self) {
+        self.setup = None;
         self.current = None;
         self.initial = self.open_on_pair;
         self.plan = None;
@@ -356,23 +383,36 @@ impl Desk {
                 && (location.established() || location.root.join("library.sqlite3").is_file())
             {
                 match Workspace::open(location.clone(), false, true) {
-                    Ok(workspace) => self.current = Some(workspace),
+                    Ok(workspace) => {
+                        self.setup = None;
+                        self.current = Some(workspace);
+                    }
                     Err(error) => warning = Some(error.to_string()),
                 }
             }
         }
         if let Some(workspace) = &self.current {
-            return workspace.state();
+            let state = workspace.state()?;
+            return Ok(self.admin(state));
         }
-        Ok(
+        Ok(self.admin(
             json!({"workspace":null,"root":null,"config_path":null,"settings":null,
             "suggested_root":self.launch.as_ref().map(|l| &l.root),
             "engines":null,"trusted_profile":false,"worker_running":false,"warning":warning}),
-        )
+        ))
     }
 
     fn open(&mut self, params: Value) -> Result<Value> {
         let args: Open = decode(params)?;
+        if let Some(draft) = self.setup.as_mut() {
+            draft.before_switch()?;
+            ensure!(
+                draft
+                    .pending_revision()
+                    .is_none_or(|revision| Some(revision) == args.discard_setup),
+                "The current library has unsaved settings. Check them before opening another library."
+            );
+        }
         ensure!(
             !self.parsing.as_ref().is_some_and(parsing::Task::active),
             "Wait for parsing to finish before switching workspaces"
@@ -383,18 +423,41 @@ impl Desk {
             .as_ref()
             .filter(|l| existing_parent(&l.root).is_ok_and(|p| p == root))
             .cloned();
-        let trusted = location.is_some();
-        let workspace = Workspace::open(
-            location.unwrap_or_else(|| Location::for_root(root)),
-            args.create,
-            trusted,
-        )?;
-        let state = workspace.state()?;
+        ensure!(
+            self.native || !args.new_profile && args.profile.is_none(),
+            "Manage profiles in the Librarian app on this Mac."
+        );
+        let workspace = if args.new_profile {
+            ensure!(
+                args.create && args.profile.is_none(),
+                "Choose an empty folder for a new profile."
+            );
+            profiles::prepare(&root)?
+        } else if let Some(profile) = args.profile {
+            ensure!(!args.create, "Select a remembered profile to open it.");
+            profiles::open(&profile, &root)?
+        } else {
+            let trusted = location.is_some();
+            Workspace::open(
+                location.unwrap_or_else(|| Location::for_root(root)),
+                args.create,
+                trusted,
+            )?
+        };
+        let mut state = workspace.state()?;
+        if args.new_profile
+            && let Err(error) = profiles::remember_current(&workspace)
+        {
+            state["warning"] = json!(format!(
+                "The library was created but could not be remembered. {error}"
+            ));
+        }
         self.initial = false;
         self.plan = None;
         self.parsing = None;
+        self.setup = None;
         self.current = Some(workspace);
-        Ok(state)
+        Ok(self.admin(state))
     }
 
     pub async fn request(&mut self, action: &str, params: Value) -> Result<Value> {
@@ -417,6 +480,27 @@ impl Desk {
         if action == "open" {
             return self.open(params);
         }
+        if action == "profiles" || action.starts_with("profile_") {
+            ensure!(
+                self.native,
+                "Manage profiles in the Librarian app on this Mac."
+            );
+            let workspace = params
+                .as_object_mut()
+                .context("Expected an object")?
+                .remove("workspace");
+            ensure!(
+                workspace.as_ref().and_then(Value::as_str)
+                    == self.current.as_ref().map(|w| w.key.as_str()),
+                "Workspace changed. Refresh to continue."
+            );
+            return profiles::request(self.current.as_ref(), action, params);
+        }
+        let administrative = action.starts_with("setup_");
+        ensure!(
+            !administrative || self.native,
+            "Setup is available only in the Librarian app on this Mac."
+        );
         let w = self.current.as_mut().context("Choose a workspace first")?;
         let key = params
             .as_object_mut()
@@ -427,6 +511,21 @@ impl Desk {
             "Workspace changed. Refresh to continue."
         );
         w.identity.verify(&w.location)?;
+        if administrative {
+            ensure!(
+                w.trusted,
+                "Setup changes only the launch or active library. Make this library the active one first."
+            );
+            let mut response = setup::request(w, &mut self.setup, action, params)?;
+            if action == "setup_commit"
+                && let Err(error) = profiles::refresh(w)
+            {
+                response["state"]["warning"] = json!(format!(
+                    "Settings saved. Remember this profile again before reopening it. {error}"
+                ));
+            }
+            return Ok(response);
+        }
         if action == "parse" {
             ensure!(
                 !self
@@ -452,8 +551,8 @@ impl Desk {
             | "parse_text" | "parse_page" => {
                 parsing::request(w, &mut self.plan, &mut self.parsing, action, params)
             }
-            "search" | "reader" | "print" | "passage" | "image" | "original" | "export"
-            | "reviews" | "feedback" => reader::request(w, action, params),
+            "search" | "reader" | "reader_link" | "print" | "passage" | "image" | "original"
+            | "export" | "reviews" | "feedback" => reader::request(w, action, params),
             _ => bail!("Unknown library action"),
         }
     }

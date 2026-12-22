@@ -2,7 +2,7 @@
 const channel = (() => {
   const mac = window.webkit?.messageHandlers?.desk;
   let key = "";
-  let serial = 0;
+  let serial = 0, pendingSetup = null;
   let session = new AbortController();
   let timer;
   let checking = false;
@@ -58,6 +58,7 @@ const channel = (() => {
   }
   return Object.freeze({
     native: !!mac,
+    get pendingSetup(){return pendingSetup},
     choose: kind => mac.postMessage({choose:kind}),
     reveal: path => mac.postMessage({reveal:path}),
     async pair(code) {
@@ -68,6 +69,7 @@ const channel = (() => {
       schedule();
     },
     async call(action,params) {
+      if (action === "setup_key" || (action === "secure_key" && !mac)) throw Error("Enter the API key in the secure sheet of the Librarian app on this Mac.");
       if (!mac && !key) throw Error("Enter a new code from the terminal to reconnect.");
       const {signal} = session;
       const id = ++serial;
@@ -75,6 +77,7 @@ const channel = (() => {
       const reply = mac ? await mac.postMessage(input) : await post("/request",input);
       signal.throwIfAborted();
       if (reply.id !== id) throw Error("Unexpected reply. Check the library before retrying.");
+      if (mac && Object.hasOwn(reply,"pending_setup"))pendingSetup=reply.pending_setup;
       if (reply.error) throw Error(reply.error);
       if (action === "disconnect") lost();
       return reply.result;

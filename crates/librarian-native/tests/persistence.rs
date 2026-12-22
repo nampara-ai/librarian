@@ -93,3 +93,87 @@ async fn long_unicode_survives_chunking_and_recovery_without_duplicate_publicati
         format!("{text}\n")
     );
 }
+
+#[tokio::test]
+async fn a_published_observation_keeps_positions_even_when_values_and_image_bytes_repeat()
+-> anyhow::Result<()> {
+    use librarian_native::passage::{DisplayCell, Resolution};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("shelf");
+    let destination = tmp.path().join("editions");
+    let source = tmp.path().join("pairs.html");
+    image::RgbImage::from_pixel(3, 2, image::Rgb([14, 24, 5]))
+        .save(tmp.path().join("plate.png"))?;
+    std::fs::write(
+        &source,
+        r#"<table><tr><th colspan="2">Sample</th><th>Control</th></tr>
+    <tr><td rowspan="2">July</td><td>17</td><td>217</td></tr>
+    <tr><td>17</td><td></td></tr><tr><td>August</td><td>0</td></tr></table>
+    <figure><img src="plate.png" alt="before"><img src="plate.png" alt="after"></figure>"#,
+    )?;
+    let mut config = Config::default();
+    config.processing.edit = false;
+    config.processing.classify = false;
+    config.processing.vision = false;
+    let db = Library::open(&root)?;
+    let id = pipeline::queue(&db, &source, &destination, &config, false, true)?[0];
+    pipeline::run_queue(&db, Arc::new(AtomicBool::new(false))).await?;
+    let joined = db.passage(id, 0, Some("17"))?;
+    assert!(matches!(
+        joined.cell_resolution,
+        Some(Resolution::Candidates)
+    ));
+    assert_eq!(joined.matching_cells.len(), 2);
+    let cell = |row, column| {
+        db.passage_at(
+            id,
+            0,
+            None,
+            Some(DisplayCell {
+                line: 0,
+                row,
+                column,
+            }),
+        )
+    };
+    for (row, offset, value) in [(1, 1, "17"), (2, 0, "17"), (2, 1, ""), (3, 1, "0")] {
+        let original = cell(row, offset)?;
+        assert!(matches!(original.cell_resolution, Some(Resolution::Exact)));
+        let hit = &original.matching_cells[0];
+        assert_eq!(
+            (hit.row, hit.column, hit.text.as_str()),
+            (row, if value.is_empty() { 2 } else { 1 }, value)
+        );
+        assert!(hit.region.is_none());
+    }
+    assert!(cell(3, 2)?.matching_cells.is_empty());
+    let left = db.passage(id, 1, None)?;
+    let right = db.passage(id, 2, None)?;
+    let a = &left.sources[0].address;
+    let b = &right.sources[0].address;
+    let name = a.asset.as_ref().expect("first panel image");
+    assert_eq!(a.asset, b.asset);
+    assert_ne!(a.element, b.element);
+    let exported = destination.join("assets").join(name);
+    let bytes = std::fs::read(&exported)?;
+    std::fs::remove_file(&exported)?;
+    db.db.execute(
+        "UPDATE jobs SET status='running',stage='exporting',output=NULL WHERE id=?",
+        [id],
+    )?;
+    db.db
+        .execute("UPDATE publications SET state='prepared' WHERE job=?", [id])?;
+    drop(db);
+    let db = Library::open(&root)?;
+    pipeline::run_queue(&db, Arc::new(AtomicBool::new(false))).await?;
+    assert_eq!(std::fs::read(&exported)?, bytes);
+    assert_eq!(
+        db.db
+            .query_row("SELECT state FROM publications WHERE job=?", [id], |r| {
+                r.get::<_, String>(0)
+            })?,
+        "published"
+    );
+    assert_eq!(db.passage(id, 1, None)?.revision, left.revision);
+    Ok(())
+}

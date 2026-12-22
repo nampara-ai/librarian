@@ -2,11 +2,11 @@
 //! The same executor serves the command line and the terminal interface.
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{NativeError, parse, write_new_file};
+use librarian_native::{parse, parse_outputs::Outputs};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -34,6 +34,8 @@ pub struct Parsed {
     pub source: PathBuf,
     pub markdown: Option<PathBuf>,
     pub json: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_blake3: Option<String>,
     pub pages: u32,
     /// Pages read by local OCR.
     #[serde(default)]
@@ -154,8 +156,34 @@ pub fn routing_words(routing: &BTreeMap<String, u32>) -> String {
     parts.join(" · ")
 }
 
-/// Parse one file; write `<stem>.md` and `<stem>.layout.json` when a folder
-/// is given. Existing files are never replaced.
+#[derive(Serialize)]
+struct Report<'a> {
+    summary: serde_json::Value,
+    source_blake3: String,
+    markdown_blake3: String,
+    document: layout::Document,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages: Option<&'a [layout::PageInput]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fonts: Option<&'a [layout::Font]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<&'a [layout::OutlineItem]>,
+}
+
+struct Coordinates;
+
+impl serde_json::ser::Formatter for Coordinates {
+    fn write_f32<W: ?Sized + Write>(&mut self, writer: &mut W, value: f32) -> io::Result<()> {
+        self.write_f64(writer, f64::from(value))
+    }
+}
+
+struct Prepared {
+    record: Parsed,
+    markdown: String,
+    layout: Option<Vec<u8>>,
+}
+
 fn one(
     engine: &parse::Pdfium,
     reader: Option<&mut parse::Reader>,
@@ -163,15 +191,20 @@ fn one(
     folder: Option<&Path>,
     options: RenderOptions,
     words: bool,
-) -> Result<(Parsed, String)> {
+) -> Result<Prepared> {
     let started = Instant::now();
-    let parsed = parse::parse_with(engine, source, reader)?;
+    let (parsed, source_blake3) = if folder.is_some() {
+        parse::parse_bound(engine, source, reader)?
+    } else {
+        (parse::parse_with(engine, source, reader)?, String::new())
+    };
     let markdown = layout::markdown(&parsed.document, options);
     let stats = &parsed.document.stats;
     let mut result = Parsed {
         source: source.to_owned(),
         markdown: None,
         json: None,
+        layout_blake3: None,
         pages: stats.pages,
         ocr_pages: parsed.ocr_pages.len() as u32,
         words: stats.words,
@@ -186,7 +219,11 @@ fn one(
         total_ms: started.elapsed().as_secs_f64() * 1e3,
     };
     let Some(folder) = folder else {
-        return Ok((result, markdown));
+        return Ok(Prepared {
+            record: result,
+            markdown,
+            layout: None,
+        });
     };
     let stem = source
         .file_stem()
@@ -194,63 +231,109 @@ fn one(
         .context("Source file has no usable name")?;
     let md_path = folder.join(format!("{stem}.md"));
     let json_path = folder.join(format!("{stem}.layout.json"));
-    let mut body = serde_json::json!({ "summary": result.summary() });
-    body["source_blake3"] = librarian_native::export::file_digest(source)?.into();
-    body["markdown_blake3"] = blake3::hash(markdown.as_bytes())
-        .to_hex()
-        .to_string()
-        .into();
-    if words {
-        body["pages"] = serde_json::to_value(&parsed.input.pages)?;
-        body["fonts"] = serde_json::to_value(&parsed.input.fonts)?;
-        body["outline"] = serde_json::to_value(&parsed.input.outline)?;
-        body["document"] = serde_json::to_value(&parsed.document)?;
-    } else {
-        body["document"] = serde_json::to_value(parsed.document.without_word_refs())?;
-    }
-    let layout = serde_json::to_vec_pretty(&body)?;
-    let members = [
-        (&json_path, layout.as_slice(), true),
-        (&md_path, markdown.as_bytes(), false),
-    ];
-    // Check both names before creating either. If the first member survived an
-    // interruption, only publish the missing one. Another writer uses the same
-    // exclusive create and must have produced the same result to be accepted.
-    let mut missing = Vec::new();
-    for (path, bytes, is_layout) in members {
-        if !matches_parse_output(path, bytes, is_layout)? {
-            missing.push((path, bytes, is_layout));
-        }
-    }
-    for (path, bytes, is_layout) in missing {
-        match write_new_file(path, bytes) {
-            Ok(()) => {}
-            Err(NativeError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
-                anyhow::ensure!(
-                    matches_parse_output(path, bytes, is_layout)?,
-                    "Output disappeared: {}",
-                    path.display()
-                );
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-    result.total_ms = started.elapsed().as_secs_f64() * 1e3;
+    let report = Report {
+        summary: result.summary(),
+        source_blake3,
+        markdown_blake3: blake3::hash(markdown.as_bytes()).to_hex().to_string(),
+        document: if words {
+            parsed.document
+        } else {
+            parsed.document.without_word_refs()
+        },
+        pages: words.then_some(&parsed.input.pages),
+        fonts: words.then_some(&parsed.input.fonts),
+        outline: words.then_some(&parsed.input.outline),
+    };
+    let mut layout = Vec::new();
+    report.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut layout,
+        Coordinates,
+    ))?;
     result.markdown = Some(md_path);
     result.json = Some(json_path);
-    Ok((result, markdown))
+    result.layout_blake3 = Some(blake3::hash(&layout).to_hex().to_string());
+    Ok(Prepared {
+        record: result,
+        markdown,
+        layout: Some(layout),
+    })
 }
 
-fn matches_parse_output(path: &Path, expected: &[u8], is_layout: bool) -> Result<bool> {
+type Pending<'a> = Outputs<'a, (Parsed, Instant)>;
+
+fn stage(
+    batch: &mut Pending,
+    mut record: Parsed,
+    start: Instant,
+    markdown: &str,
+    layout: &[u8],
+) -> Result<()> {
+    let md = record
+        .markdown
+        .as_deref()
+        .context("Missing Markdown output path")?
+        .to_owned();
+    let json = record
+        .json
+        .as_deref()
+        .context("Missing layout output path")?
+        .to_owned();
+    let mut missing = Vec::new();
+    if let Some(digest) = matches_parse_output(&json, layout, true)? {
+        record.layout_blake3 = Some(digest.to_hex().to_string());
+    } else {
+        missing.push((json.as_path(), layout));
+    }
+    if matches_parse_output(&md, markdown.as_bytes(), false)?.is_none() {
+        missing.push((md.as_path(), markdown.as_bytes()));
+    }
+    batch.stage((record, start), missing)
+}
+
+fn publish(
+    batch: Pending,
+    outcome: &mut Outcome,
+    each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+) -> Result<()> {
+    let results = batch.publish(|(parsed, _), path, mut file| {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let layout = parsed.json.as_deref() == Some(path);
+        let digest = matches_parse_output(path, &bytes, layout)?
+            .with_context(|| format!("Output disappeared: {}", path.display()))?;
+        if layout {
+            parsed.layout_blake3 = Some(digest.to_hex().to_string());
+        }
+        Ok(())
+    })?;
+    for ((mut result, start), status) in results {
+        if let Err(error) = status {
+            let failure = (result.source, format!("{error:#}"));
+            each(&Err(failure.clone()));
+            outcome.failures.push(failure);
+        } else {
+            result.total_ms = start.elapsed().as_secs_f64() * 1e3;
+            each(&Ok(result.clone()));
+            outcome.files.push(result);
+        }
+    }
+    Ok(())
+}
+
+fn matches_parse_output(
+    path: &Path,
+    expected: &[u8],
+    is_layout: bool,
+) -> Result<Option<blake3::Hash>> {
     let file_type = match path.symlink_metadata() {
         Ok(metadata) => metadata.file_type(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     if file_type.is_file() {
         let existing = std::fs::read(path)?;
         if existing == expected {
-            return Ok(true);
+            return Ok(Some(blake3::hash(&existing)));
         }
         if is_layout {
             let without_timing = |bytes: &[u8]| -> Option<serde_json::Value> {
@@ -260,10 +343,10 @@ fn matches_parse_output(path: &Path, expected: &[u8], is_layout: bool) -> Result
                     .remove("timing_ms");
                 Some(body)
             };
-            if let Some(existing) = without_timing(&existing)
-                && Some(existing) == without_timing(expected)
+            if let Some(comparable) = without_timing(&existing)
+                && Some(comparable) == without_timing(expected)
             {
-                return Ok(true);
+                return Ok(Some(blake3::hash(&existing)));
             }
         }
     }
@@ -342,6 +425,9 @@ pub(crate) fn execute_selected(
         ..Default::default()
     };
     let total = sources.len();
+    let mut staged = request.output.map(Pending::new);
+    let mut batch_start = Instant::now();
+    let mut batch_len = 0;
     for (index, source) in sources.iter().enumerate() {
         if request
             .stop
@@ -356,24 +442,51 @@ pub(crate) fn execute_selected(
             .to_string_lossy()
             .into_owned();
         progress(&format!("Parsing {} of {total}: {name}", index + 1));
-        match one(
+        let file_started = Instant::now();
+        let result = one(
             &engine,
             reader.as_mut(),
             source,
             request.output,
             request.options,
             request.words,
-        ) {
-            Ok((parsed, _)) => {
-                each(&Ok(parsed.clone()));
-                outcome.files.push(parsed);
-            }
-            Err(error) => {
-                let failure = (source.clone(), format!("{error:#}"));
-                each(&Err(failure.clone()));
-                outcome.failures.push(failure);
-            }
+        )
+        .and_then(
+            |Prepared {
+                 record: parsed,
+                 markdown,
+                 layout,
+             }| {
+                if let (Some(batch), Some(layout)) = (staged.as_mut(), layout) {
+                    stage(batch, parsed, file_started, &markdown, &layout)?;
+                    batch_len += 1;
+                } else {
+                    each(&Ok(parsed.clone()));
+                    outcome.files.push(parsed);
+                }
+                Ok(())
+            },
+        );
+        if batch_len > 0
+            && (!cfg!(target_os = "macos")
+                || result.is_err()
+                || batch_len >= 32
+                || batch_start.elapsed().as_millis() >= 500)
+            && let Some(batch) = staged.take()
+        {
+            publish(batch, &mut outcome, &mut each)?;
+            staged = request.output.map(Pending::new);
+            batch_start = Instant::now();
+            batch_len = 0;
         }
+        if let Err(error) = result {
+            let failure = (source.clone(), format!("{error:#}"));
+            each(&Err(failure.clone()));
+            outcome.failures.push(failure);
+        }
+    }
+    if let Some(batch) = staged {
+        publish(batch, &mut outcome, &mut each)?;
     }
     outcome.seconds = started.elapsed().as_secs_f64();
     Ok(outcome)
@@ -384,7 +497,11 @@ pub fn run(request: Request<'_>) -> Result<u8> {
     if !request.source.is_dir() && request.output.is_none() {
         let engine = parse::pdfium(request.root, request.pdfium)?;
         let mut reader = reader(&request, &mut |line: &str| eprintln!("{line}"));
-        let (parsed, markdown) = one(
+        let Prepared {
+            record: parsed,
+            markdown,
+            ..
+        } = one(
             &engine,
             reader.as_mut(),
             request.source,

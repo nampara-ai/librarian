@@ -99,7 +99,30 @@ pub struct ProviderCheck {
     /// existed were all image checks.
     #[serde(default = "image_check")]
     pub image: bool,
+    #[serde(default)]
+    pub text_model_checked: bool,
 }
+fn separate_models(config: &Config) -> bool {
+    !config.provider.vision_model.is_empty()
+        && config.provider.vision_model != config.provider.model
+}
+
+pub fn check_requests(config: &Config) -> u8 {
+    if !text_only(config) && separate_models(config) {
+        2
+    } else {
+        1
+    }
+}
+
+impl ProviderCheck {
+    pub fn covers(&self, config: &Config) -> bool {
+        self.fingerprint == provider_fingerprint(config)
+            && (self.image || text_only(config))
+            && (!self.image || !separate_models(config) || self.text_model_checked)
+    }
+}
+
 fn image_check() -> bool {
     true
 }
@@ -154,6 +177,7 @@ impl Verification {
                 output_tokens: 0,
                 estimated_cost: None,
                 image: true,
+                text_model_checked: false,
             }),
         }
     }
@@ -178,10 +202,7 @@ impl Verification {
     }
     /// The recorded check, if it covers this configuration.
     pub fn provider_for(&self, config: &Config) -> Option<&ProviderCheck> {
-        self.provider
-            .as_ref()
-            .filter(|check| check.fingerprint == provider_fingerprint(config))
-            .filter(|check| check.image || text_only(config))
+        self.provider.as_ref().filter(|check| check.covers(config))
     }
 }
 
@@ -246,6 +267,8 @@ impl std::error::Error for SavedIncomplete {}
 
 #[derive(Serialize, Deserialize)]
 struct Journal {
+    #[serde(default)]
+    before: Option<Before>,
     account: String,
     endpoint: String,
 }
@@ -254,34 +277,73 @@ fn journal(root: &Path) -> PathBuf {
     root.join("pending-credential.json")
 }
 
-/// Finish or undo an activation that was interrupted. The journal names a key
-/// that an activation was about to store. If the configuration refers to it,
-/// the activation completed and only the journal is left over. If not, the key
-/// was stored for a configuration that never took effect, and it is removed.
-/// Returns whether such a key was removed.
+pub fn settings_lock(location: &Location) -> Result<std::fs::File> {
+    use fs2::FileExt;
+    std::fs::create_dir_all(&location.root)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(location.root.join("setup.lock"))?;
+    file.try_lock_exclusive()
+        .context("Setup is saving in another window. Try again shortly.")?;
+    Ok(file)
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Before {
+    config: PathBuf,
+    digest: Option<String>,
+}
+
+impl Before {
+    fn read(location: &Location) -> Result<Self> {
+        let config = std::path::absolute(&location.config)?;
+        let digest = match config.symlink_metadata() {
+            Ok(_) => Some(crate::export::file_digest(&config)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Self { config, digest })
+    }
+}
+
 pub fn recover(vault: &dyn Vault, location: &Location) -> Result<bool> {
-    let path = journal(&location.root);
-    let Ok(bytes) = std::fs::read(&path) else {
-        return Ok(false);
-    };
-    // With the store out of reach nothing can be settled now. The journal
-    // stays, and the next start tries again.
-    if vault.available().is_err() {
+    if !journal(&location.root).try_exists()? {
         return Ok(false);
     }
-    let Ok(pending) = serde_json::from_slice::<Journal>(&bytes) else {
-        std::fs::remove_file(&path)?;
-        return Ok(false);
+    let _lock = settings_lock(location)?;
+    recover_pending(vault, location)
+}
+
+fn recover_pending(vault: &dyn Vault, location: &Location) -> Result<bool> {
+    let path = journal(&location.root);
+    let bytes = match std::fs::read(&path) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
     };
-    let referenced = Config::load(&location.config).ok().is_some_and(|config| {
-        config
-            .provider
-            .credential
-            .is_some_and(|c| c.account == pending.account && !c.session_only)
-    });
+    let pending: Journal = serde_json::from_slice(&bytes)
+        .context("The interrupted key record cannot be read. No key was removed.")?;
+    let observed = Before::read(location)?;
+    let config = Config::load(&location.config)
+        .context("Cannot verify the saved settings. The key and recovery record are unchanged.")?;
+    let referenced = config
+        .provider
+        .credential
+        .is_some_and(|c| c.account == pending.account && !c.session_only);
     if !referenced {
-        // Leave the journal in place if the store cannot be reached now, so
-        // that the removal is attempted again later.
+        anyhow::ensure!(
+            pending.before.as_ref() == Some(&observed) && Before::read(location)? == observed,
+            "The settings changed during an interrupted setup. The previous key has been kept. Restore the settings from that setup before trying again."
+        );
+        credentials::CredentialRef {
+            account: pending.account.clone(),
+            endpoint: pending.endpoint.clone(),
+            session_only: false,
+        }
+        .check_endpoint(&pending.endpoint)?;
+        vault.available()?;
         vault.delete(&pending.account)?;
     }
     std::fs::remove_file(&path)?;
@@ -312,9 +374,18 @@ pub fn activate(
     remember: bool,
     verification: &Verification,
 ) -> Result<Config> {
-    // An earlier interruption is settled first if it can be. That it cannot
-    // be settled now is no reason to refuse this activation.
-    let _ = recover(vault, location);
+    let _lock = settings_lock(location)?;
+    activate_locked(vault, location, config, remember, verification)
+}
+
+fn activate_locked(
+    vault: &dyn Vault,
+    location: &Location,
+    config: &Config,
+    remember: bool,
+    verification: &Verification,
+) -> Result<Config> {
+    recover_pending(vault, location)?;
     let mut config = config.clone();
     config.validate()?;
     std::fs::create_dir_all(&location.root)?;
@@ -329,6 +400,7 @@ pub fn activate(
         write_json(
             &journal(&location.root),
             &Journal {
+                before: Some(Before::read(location)?),
                 account: reference.account.clone(),
                 endpoint: reference.endpoint.clone(),
             },
@@ -363,6 +435,142 @@ pub fn activate(
         )))
     })?;
     Ok(config)
+}
+
+#[derive(Default)]
+pub struct PendingKey {
+    account: Option<String>,
+    previous: Option<credentials::CredentialRef>,
+}
+
+impl PendingKey {
+    pub fn stage(&mut self, config: &mut Config, secret: &str) -> Result<()> {
+        let key = credentials::hold(&config.provider.base_url, secret)?;
+        *self = Self {
+            account: Some(key.account.clone()),
+            previous: None,
+        };
+        config.provider.namespace.clone_from(&key.account);
+        config.provider.credential = Some(key);
+        Ok(())
+    }
+
+    pub fn held(&self, config: &Config) -> bool {
+        config
+            .provider
+            .credential
+            .as_ref()
+            .is_some_and(|r| r.session_only && self.account.as_ref() == Some(&r.account))
+    }
+
+    pub fn reconnect(
+        &mut self,
+        config: &Config,
+        previous: Option<credentials::CredentialRef>,
+    ) -> Result<()> {
+        if let Some(old) = &previous {
+            old.check_endpoint(&config.provider.base_url)?;
+            anyhow::ensure!(
+                old.session_only && self.held(config),
+                "Enter a new key for this session first."
+            );
+        }
+        self.previous = previous;
+        Ok(())
+    }
+
+    pub fn reconnecting(&self) -> bool {
+        self.previous.is_some()
+    }
+
+    pub fn save(
+        &mut self,
+        location: &Location,
+        config: &Config,
+        store: bool,
+        record: &Verification,
+    ) -> Result<Config> {
+        self.save_checked(location, config, store, record, || Ok(()))
+    }
+
+    pub fn save_checked(
+        &mut self,
+        location: &Location,
+        config: &Config,
+        store: bool,
+        record: &Verification,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<Config> {
+        let _lock = settings_lock(location)?;
+        check()?;
+        let fresh = self.held(config);
+        anyhow::ensure!(!store || fresh, "Enter a new key to store it.");
+        if fresh {
+            anyhow::ensure!(
+                !config.provider.model.is_empty() && record.provider_for(config).is_some(),
+                "Check the new key with a model before saving it."
+            );
+        }
+        let Some(old) = self.previous.as_ref().filter(|_| fresh) else {
+            let result =
+                activate_locked(&credentials::SystemVault, location, config, store, record);
+            if fresh
+                && !store
+                && (result.is_ok() || result.as_ref().is_err_and(|e| e.is::<SavedIncomplete>()))
+            {
+                self.account = None;
+            }
+            return result;
+        };
+        anyhow::ensure!(
+            !store,
+            "An existing session reference cannot be saved to the credential store."
+        );
+        old.check_endpoint(&config.provider.base_url)?;
+        let current = Config::load(&location.config)?;
+        anyhow::ensure!(
+            current
+                .provider
+                .credential
+                .as_ref()
+                .is_some_and(|k| k.session_only
+                    && k.account == old.account
+                    && k.endpoint == old.endpoint),
+            "The previous session reference has changed. Reopen setup."
+        );
+        let value =
+            credentials::resolve(&config.provider)?.context("Enter the session key again")?;
+        let mut updated = config.clone();
+        updated.provider.credential = Some(old.clone());
+        updated.provider.namespace.clone_from(&old.account);
+        let mut verified = record.clone();
+        verified
+            .provider
+            .as_mut()
+            .context("Check the new key first")?
+            .fingerprint = provider_fingerprint(&updated);
+        let result = activate_locked(
+            &credentials::SystemVault,
+            location,
+            &updated,
+            false,
+            &verified,
+        );
+        if result.is_ok() || result.as_ref().is_err_and(|e| e.is::<SavedIncomplete>()) {
+            credentials::reconnect_session(old, &updated.provider.base_url, &value).map_err(
+                |_| SavedIncomplete("Reopen setup to reconnect the session key.".to_owned()),
+            )?;
+        }
+        result
+    }
+}
+
+impl Drop for PendingKey {
+    fn drop(&mut self) {
+        if let Some(account) = &self.account {
+            credentials::release_staged(account);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -451,6 +659,7 @@ mod tests {
         write_json(
             &journal(&location.root),
             &Journal {
+                before: Some(Before::read(&location).unwrap()),
                 account: pending.account.clone(),
                 endpoint: pending.endpoint.clone(),
             },
@@ -458,6 +667,10 @@ mod tests {
         .unwrap();
         credentials::persist(&vault, &pending).unwrap();
         assert_eq!(vault.accounts().len(), 2);
+        let locked = settings_lock(&location).unwrap();
+        assert!(recover(&vault, &location).is_err());
+        assert_eq!(vault.accounts().len(), 2);
+        drop(locked);
         assert!(recover(&vault, &location).unwrap());
         assert_eq!(vault.accounts(), vec![first_account.clone()]);
         assert!(!journal(&location.root).exists());
@@ -497,11 +710,19 @@ mod tests {
         write_json(
             &journal(&location.root),
             &Journal {
+                before: None,
                 account: second_account,
                 endpoint: base.provider.base_url.clone(),
             },
         )
         .unwrap();
+        let saved = std::fs::read(&location.config).unwrap();
+        std::fs::write(&location.config, b"provider = [").unwrap();
+        let recovery = recover(&vault, &location);
+        assert_eq!(vault.accounts(), expected);
+        assert!(journal(&location.root).is_file());
+        assert!(recovery.is_err());
+        std::fs::write(&location.config, saved).unwrap();
         assert!(!recover(&vault, &location).unwrap());
         assert_eq!(vault.accounts().len(), 2);
 
@@ -510,6 +731,44 @@ mod tests {
         let kept = activate(&vault, &location, &session, false, &Verification::default()).unwrap();
         assert!(kept.provider.credential.unwrap().session_only);
         assert_eq!(vault.accounts().len(), 2);
+    }
+
+    #[test]
+    fn cancelled_reconnection_does_not_change_a_queued_jobs_key() {
+        let temp = tempfile::tempdir().unwrap();
+        let location = Location::for_root(temp.path().join("workspace"));
+        let mut baseline = with_key(&Config::default(), "initial-key");
+        baseline.provider.model = "model-a".into();
+        baseline.save(&location.config).unwrap();
+        let staged = {
+            let mut config = baseline.clone();
+            let mut draft = PendingKey::default();
+            draft.stage(&mut config, "replacement").unwrap();
+            draft
+                .reconnect(&config, baseline.provider.credential.clone())
+                .unwrap();
+            assert_eq!(
+                credentials::resolve(&config.provider)
+                    .unwrap()
+                    .unwrap()
+                    .as_str(),
+                "replacement"
+            );
+            assert!(
+                draft
+                    .save(&location, &config, false, &Verification::default())
+                    .is_err()
+            );
+            config
+        };
+        assert!(credentials::resolve(&staged.provider).is_err());
+        let saved = Config::load(&location.config).unwrap();
+        for provider in [baseline.provider, saved.provider] {
+            assert_eq!(
+                credentials::resolve(&provider).unwrap().unwrap().as_str(),
+                "initial-key"
+            );
+        }
     }
 
     /// A check is reused exactly as long as what it established is unchanged.
@@ -529,6 +788,7 @@ mod tests {
                 output_tokens: 0,
                 estimated_cost: None,
                 image: true,
+                text_model_checked: false,
             }),
         };
 

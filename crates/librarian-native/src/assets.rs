@@ -61,7 +61,8 @@ pub fn missing(root: &Path, folders: &[&str]) -> Vec<String> {
     folders
         .iter()
         .filter(|folder| {
-            !root.join(folder).join("manifest.json").is_file()
+            (crate::config::preview_runtime().is_some()
+                || !root.join(folder).join("manifest.json").is_file())
                 && !bundled
                     .as_ref()
                     .is_some_and(|dir| dir.join(folder).join("manifest.json").is_file())
@@ -84,6 +85,11 @@ pub async fn install_selected(
     folders: &[&str],
     progress: impl Fn(&str, u64, Option<u64>),
 ) -> Result<()> {
+    if crate::config::preview_runtime().is_some() {
+        bail!(
+            "This preview uses the engines in the app. Reinstall the complete preview to replace missing or damaged engines."
+        );
+    }
     std::fs::create_dir_all(root)?;
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
@@ -223,14 +229,19 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
         .context("Executable has no parent directory")?
         .join("engines")
         .join(folder);
-    let base = if managed.join("manifest.json").is_file() {
-        managed
-    } else {
-        bundled
-    };
+    let base =
+        if crate::config::preview_runtime().is_none() && managed.join("manifest.json").is_file() {
+            managed
+        } else {
+            bundled
+        };
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(base.join("manifest.json")).with_context(|| {
-            format!("{folder} engine not installed; run librarian engines install")
+            if crate::config::preview_runtime().is_some() {
+                format!("Cannot read the bundled {folder} engine. Reinstall this preview.")
+            } else {
+                format!("{folder} engine not installed; run librarian engines install")
+            }
         })?)?;
     let expected = defaults()?
         .into_iter()

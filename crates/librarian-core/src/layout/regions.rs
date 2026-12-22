@@ -3,7 +3,7 @@
 //! independent text columns, separating table columns, or as noise.
 use super::Rect;
 use super::geom::{cluster, free_of, intersect, median, merge_intervals, union_all};
-use super::tables::{TableNode, from_strips, prose_like};
+use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line};
 use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
 
 pub(crate) enum Node {
@@ -584,8 +584,7 @@ impl Segmenter<'_, '_> {
             large > 1.6 * small.max(1.0)
         });
         if mixed && !ruled {
-            let words = &ctx.page.words;
-            let scanned = words.iter().filter(|w| w.hidden).count() * 5 >= words.len() * 4;
+            let scanned = ctx.page.has_hidden_ocr_layer();
             if !scanned {
                 return if wide { Kind::Columns } else { Kind::Reject };
             }
@@ -596,7 +595,14 @@ impl Segmenter<'_, '_> {
             aligned_rows >= 3 || (aligned_rows >= 2 && (strips.len() >= 3 || ruled))
         };
         if table_like {
-            let trimmed = trim(&lines, size);
+            let body = trim(&lines, size);
+            if !ruled && flowing_pair(ctx, &body, size) {
+                return Kind::Columns;
+            }
+            let trimmed: Vec<_> = body
+                .into_iter()
+                .flat_map(|strip| refine_strip(ctx, strip, size))
+                .collect();
             if trimmed.iter().filter(|s| !s.is_empty()).count() >= 2
                 && trimmed.iter().all(|s| !s.is_empty())
             {
@@ -667,6 +673,77 @@ pub(super) fn index_entries(ctx: &Ctx, strip: &[Line]) -> bool {
 pub(super) fn page_reference(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_digit())
         && s.chars().all(|c| c.is_ascii_digit() || ",-–—".contains(c))
+}
+
+fn flowing_pair(ctx: &Ctx, lines: &[Vec<Line>], size: f32) -> bool {
+    lines.len() == 2
+        && lines.iter().all(|s| {
+            if s.len() < 4 {
+                return false;
+            }
+            let long = s
+                .iter()
+                .filter(|l| l.chars >= 20 && l.words.len() >= 5 && l.bbox.w > 8.0 * size)
+                .count();
+            long * 2 >= s.len()
+                && s.iter()
+                    .filter(|l| {
+                        l.words
+                            .windows(2)
+                            .any(|w| ctx.word(w[1]).bbox.x - ctx.word(w[0]).bbox.right() >= size)
+                    })
+                    .count()
+                    * 3
+                    < s.len()
+        })
+}
+
+fn refine_strip(ctx: &Ctx, lines: Vec<Line>, size: f32) -> Vec<Vec<Line>> {
+    if lines.len() < 2 {
+        return vec![lines];
+    }
+    let pieces: Vec<Line> = lines
+        .iter()
+        .flat_map(|l| split_line(ctx, l, 0.75))
+        .collect();
+    let gaps = column_gaps(&pieces, (0.75 * size).max(3.0));
+    if gaps.is_empty() || gaps.len() > 128 {
+        return vec![lines];
+    }
+    let mut tracks: Vec<Vec<Line>> = vec![Vec::new(); gaps.len() + 1];
+    for part in pieces {
+        let i = gaps.partition_point(|g| g.1 <= part.bbox.x);
+        let track = &mut tracks[i];
+        if let Some(last) = track.last_mut()
+            && (last.baseline - part.baseline).abs() <= 0.3 * size
+        {
+            last.words.extend(part.words);
+            *last = Line::build(ctx, std::mem::take(&mut last.words));
+        } else {
+            track.push(part);
+        }
+    }
+    for (adjacent, (start, end)) in tracks.windows(2).zip(gaps) {
+        let mut right = adjacent[1].iter().peekable();
+        let mut pairs = 0;
+        for l in &adjacent[0] {
+            while right
+                .next_if(|r| r.baseline < l.baseline - 0.3 * size)
+                .is_some()
+            {}
+            if right
+                .next_if(|r| r.baseline <= l.baseline + 0.3 * size)
+                .is_some()
+            {
+                pairs += 1;
+            }
+        }
+        if !valid(end - start, pairs, size) || pairs * 2 < adjacent[0].len().max(adjacent[1].len())
+        {
+            return vec![lines];
+        }
+    }
+    tracks
 }
 
 fn valid(width: f32, support: usize, size: f32) -> bool {

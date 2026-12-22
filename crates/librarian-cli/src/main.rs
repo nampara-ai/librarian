@@ -176,14 +176,19 @@ enum Command {
         job: i64,
         /// Zero-based block number from the same hit.
         block: u64,
-        /// Find literal text in contributing source table cells.
-        #[arg(long)]
+        #[arg(
+            long,
+            group = "cell_query",
+            help = "Find literal text in source excerpts and table cells"
+        )]
         find: Option<String>,
+        #[arg(long, group = "cell_query", value_name = "LINE,ROW,COLUMN", value_parser = passage::display_cell, help = "Select by first table line within the block, display row and cell in that row (one-based)")]
+        cell: Option<librarian_native::passage::DisplayCell>,
         /// Produce an image of source block N (zero-based).
         #[arg(long, group = "image_target")]
         source_image: Option<usize>,
         /// Produce an image of matching cell N (zero-based).
-        #[arg(long, group = "image_target", requires = "find")]
+        #[arg(long, group = "image_target", requires = "cell_query")]
         cell_image: Option<usize>,
         /// Open the selected source or cell image in the system viewer.
         #[arg(long, requires = "image_target")]
@@ -374,6 +379,8 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<u8> {
+    #[cfg(target_os = "macos")]
+    librarian_native::config::read_distribution()?;
     match &cli.command {
         Some(Command::Gui { pipe }) => {
             gui::run(cli.library, cli.config, *pipe).await?;
@@ -741,13 +748,14 @@ async fn run(cli: Cli) -> Result<u8> {
             job,
             block,
             find,
+            cell,
             open_original,
             source_image,
             cell_image,
             open_image,
         } => {
             use librarian_native::passage::{ImageTarget, image_path};
-            let mut result = library.passage(job, block, find.as_deref())?;
+            let mut result = library.passage_at(job, block, find.as_deref(), cell)?;
             if let Some(target) = source_image
                 .map(ImageTarget::Source)
                 .or_else(|| cell_image.map(ImageTarget::Cell))

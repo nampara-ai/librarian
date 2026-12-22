@@ -33,7 +33,10 @@ async function readBook(id, block=null, query="") {
     const view={info,grid,article,rail,open,id,focus:block,query:matchPhrase(query),offset:0,next:null};
     const toggle=tool("Show source","scan",()=>rail.hidden?sourceAt(view,view.focus??view.offset,view.query):closeSource(view));
     view.toggle=toggle;
-    const toolbar=sectionBar(title,toggle,btn("Export",()=>exportBook(info),"soft","export"),tool("Edition details","more",()=>details(info)));
+    view.trail=[];
+    view.returnToText=btn("Back to text",()=>backFromReference(view),"soft","back");
+    view.returnToText.hidden=true;
+    const toolbar=sectionBar(title,view.returnToText,toggle,btn("Export",()=>exportBook(info),"soft","export"),tool("Edition details","more",()=>details(info)));
     main.replaceChildren(toolbar,grid);
     await readPage(view,block == null ? 0 : Math.floor(block/40)*40,block);
   });
@@ -41,9 +44,13 @@ async function readBook(id, block=null, query="") {
 function closeSource(view) {
   ui.sourceKey++;
   const restore=view.rail.contains(document.activeElement);
+  const chosen=view.article.querySelector(".cell-picked");
+  const anchor=chosen?.getBoundingClientRect().top;
+  chosen?.classList.remove("cell-picked");
   view.rail.hidden=true;
   view.rail.replaceChildren();
   view.grid.classList.remove("inspecting");
+  if(chosen && anchor!=null)view.article.scrollTop+=chosen.getBoundingClientRect().top-anchor;
   view.toggle.setAttribute("aria-label","Show source");
   view.toggle.title="Show source";
   view.article.querySelector(".picked")?.classList.remove("picked");
@@ -56,30 +63,103 @@ function blockNode(view,b) {
   const cue=btn(label,()=>inspect(view.focus===b.block?view.query:""),"margin");
   cue.title="Inspect source for passage "+(b.block+1);
   cue.setAttribute("aria-label",cue.title);
-  const readable=view.remaining>0 || view.focus===b.block;
-  const prose=div("prose",readable ? window.LibrarianEdition.render(b.markdown,view.focus===b.block?view.query:"") : h("pre","raw",b.markdown));
+  const readable=view.remaining>0 || view.focus===b.block || b.kind==="table";
+  const body=b.figure!=null?b.markdown.slice(b.markdown.indexOf("\n")+1):b.markdown;
+  const prose=div("prose",readable ? window.LibrarianEdition.render(body,view.focus===b.block?view.query:"") : h("pre","raw",body));
+  if (b.figure!=null) {
+    const picture=btn(b.figure||"View image",()=>inspect(),"soft figure-view","eye");
+    picture.setAttribute("aria-label","View image"+(b.figure?" · "+b.figure:""));
+    prose.prepend(picture);
+  }
   view.remaining-=prose.getElementsByTagName("*").length;
-  if(!prose.textContent && b.markdown)prose.textContent=b.markdown;
-  const node=h("section",{className:"passage "+b.kind,"data-block":b.block},cue,prose);
+  const onlyAnchor=!prose.textContent.trim() && prose.querySelector("[data-anchor]");
+  if(!prose.textContent && b.markdown && !onlyAnchor)prose.textContent=b.markdown;
+  const node=h("section",{className:"passage "+b.kind,"data-block":b.block,"data-revision":b.revision},cue,prose);
+  if(onlyAnchor && !b.findings?.length)node.hidden=true;
   if (b.findings?.length)node.append(btn("Review "+count(b.findings.length,"finding"),()=>sourceAt(view,b.block,"",b.findings),"review-link"));
-  prose.addEventListener("click",safe(e=>{
-    if (!window.getSelection()?.isCollapsed || e.detail!==1 || e.target.closest("a,button"))return;
+  const choose=cell=>{
+    const {line,row,column}=cell.dataset;
+    const slot=line==null?null:{line:Number(line),row:Number(row),column:Number(column)};
+    const text=cell.dataset.cell;
+    const find=new TextEncoder().encode(text).length<=1024 ? text : "";
+    return sourceAt(view,b.block,find,[],true,cell,slot);
+  };
+  prose.addEventListener("focusin",e=>{
     const cell=e.target.closest("[data-cell]");
-    return inspect(cell?.dataset.cell || (view.focus===b.block?view.query:""));
+    if (!cell)return;
+    const previous=cell.closest("table").querySelector('[data-cell][tabindex="0"]');
+    if(previous && previous!==cell)previous.tabIndex=-1;
+    cell.tabIndex=0;
+  });
+  prose.addEventListener("keydown",safe(e=>{
+    const cell=e.target.closest("[data-cell]");
+    if(e.target.closest("[data-reference]"))return;
+    if (!cell || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey)return;
+    if(e.key==="Enter" || e.key===" ") {
+      e.preventDefault();
+      if(!e.repeat)return choose(cell);
+    }
+    if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
+    e.preventDefault();
+    const tr=cell.parentElement, rows=cell.closest("table").rows;
+    const y=tr.rowIndex+Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp");
+    const x=e.key==="Home"?0:e.key==="End"?tr.cells.length-1:cell.cellIndex+Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft");
+    const row=rows[y];
+    if(row)row.cells[Math.min(row.cells.length-1,x)]?.focus();
+  }));
+  prose.addEventListener("click",safe(e=>{
+    const link=e.target.closest("[data-reference]");
+    if(link)return followReference(view,b,link);
+    if (!window.getSelection()?.isCollapsed || e.detail>1 || e.target.closest("a,button"))return;
+    const cell=e.target.closest("[data-cell]");
+    return cell?choose(cell):inspect(view.focus===b.block?view.query:"");
   }));
   return node;
 }
-async function readPage(view,offset,focus=null) {
+async function followReference(view,b,link) {
+  const token=++ui.pageKey,source=ui.sourceKey,modal=ui.modalKey;
+  const fragment=link.dataset.reference;
+  const result=await api("reader_link",{job:view.id,block:b.block,revision:b.revision,fragment},
+    ()=>currentReader(view) && token===ui.pageKey && source===ui.sourceKey && link.isConnected && modal===ui.modalKey);
+  const from={offset:view.offset,block:b.block,revision:b.revision,query:view.query,focus:view.focus,
+    position:link.getBoundingClientRect().top-view.article.getBoundingClientRect().top,
+    link:[...link.closest(".passage").querySelectorAll("[data-reference]")].indexOf(link)};
+  return readPage(view,Math.floor(result.block/40)*40,result.block,{...result,fragment,from});
+}
+function backFromReference(view) {
+  const last=view.trail.at(-1);
+  if(last)return readPage(view,last.offset,last.block,last);
+}
+function arrive(view,node,landing) {
+  const back=!landing.from;
+  let mark=node;
+  if(back) {
+    view.trail.pop();
+    mark=node.querySelectorAll("[data-reference]")[landing.link]||node;
+  } else {
+    if(view.trail.length>=100)view.trail.shift();
+    view.trail.push(landing.from);
+    if(landing.inline)mark=[...node.querySelectorAll("[data-anchor]")].find(x=>x.dataset.anchor===landing.fragment)||node;
+  }
+  view.returnToText.hidden=!view.trail.length;
+  const dy=mark.getBoundingClientRect().top-view.article.getBoundingClientRect().top;
+  view.article.scrollTop+=dy-(back?landing.position:54);
+  if(mark.tagName!=="BUTTON")mark.tabIndex=-1;
+  mark.focus({preventScroll:true});
+}
+async function readPage(view,offset,focus=null,landing=null) {
   if(!currentReader(view))return;
-  const key=++ui.pageKey;
-  const data=await api("reader",{job:view.id,offset,limit:40});
-  if(!currentReader(view) || key!==ui.pageKey)return;
+  const key=++ui.pageKey,source=ui.sourceKey,modal=ui.modalKey;
+  const data=await api("reader",{job:view.id,offset,limit:40},
+    ()=>currentReader(view) && key===ui.pageKey && (!landing || (source===ui.sourceKey && modal===ui.modalKey)));
+  if(focus!==null && data.next!=null && focus>=data.next && data.next>offset) {
+    return readPage(view,data.next,focus,landing);
+  }
+  if(landing && !data.items.some(b=>b.block===focus && b.revision===landing.revision))throw Error("The linked passage changed. Reopen this edition.");
   closeSource(view);
   view.offset=offset;view.next=data.next;
-  if(focus!==null && data.next!=null && focus>=data.next && data.next>offset) {
-    return readPage(view,data.next,focus);
-  }
-  view.focus=focus;
+  if(landing)view.query=landing.query||"";
+  view.focus=landing && !landing.from?landing.focus:focus;
   const {job}=view.info;
   const lead=div("lead",span("kicker",filename(job.source).split(".").pop().toUpperCase(),"   /   ",count(data.total,"block"),"   /   ",date(job.updated)),
     h("h1",null,job.title),job.status==="needs_review" && statusLabel(job));
@@ -98,8 +178,10 @@ async function readPage(view,offset,focus=null) {
   if(focus!==null){
     const node=part.querySelector('[data-block="'+focus+'"]');
     if (!node)throw Error("This passage is no longer in the edition.");
+    if(landing)return arrive(view,node,landing);
     view.article.scrollTop=Math.max(0,node.offsetTop-view.article.offsetTop-62);
-    if($(".panels.reading") || matchMedia("(min-width:982px)").matches)await sourceAt(view,focus,view.query,[],false);
+    if(($(".panels.reading") && !matchMedia("(max-width:660px) and (max-height:365px)").matches) || matchMedia("(min-width:982px)").matches)
+      await sourceAt(view,focus,view.query,[],false);
   }
 }
 function literal(text,find) {
@@ -107,12 +189,10 @@ function literal(text,find) {
   const value=String(text??"");
   const phrase=find?.trim();
   if(!phrase || phrase.length>1024 || value.length>100000)return document.createTextNode(value);
-  let last=0,n=0;
-  const rx=new RegExp(phrase.replace(/[.*+?^$()|[\]\\]/g,"\\$&"),"giu");
-  for (const m of value.matchAll(rx)) {
-    holder.append(value.slice(last,m.index),h("mark",null,m[0]));
-    last=m.index+m[0].length;
-    if(++n>120)break;
+  let last=0;
+  for (const [a,b] of window.LibrarianEdition.findAll(value,phrase)) {
+    holder.append(value.slice(last,a),h("mark",null,value.slice(a,b)));
+    last=b;
   }
   holder.append(value.slice(last));
   return holder;
@@ -120,15 +200,18 @@ function literal(text,find) {
 function sourceText(s,find) {
   const loc=[s.page?"Page "+s.page:null,s.element,s.cue?s.cue.start+" – "+s.cue.end:null].filter(Boolean);
   const info=div("source-text",loc.length>0 && span("kicker",loc.join(" · ")),
+    s.joined_table && small("This page’s part of a continued table. Byte positions cover the joined table."),
+    s.formatted_match && h("blockquote",null,literal(s.formatted_match,find)),
+    s.formatted_match && small("Original Markdown"),
     s.excerpt!=null?h("blockquote",null,literal(s.excerpt,find)):small("The source has no text excerpt."));
-  if(s.start!=null)info.append(span("detail",(s.byte_basis==="observation_text"?"Extracted text":String(s.byte_basis||"Source").replaceAll("_"," "))+" · bytes "+s.start+"–"+s.end));
+  if(s.start!=null && s.end>s.start)info.append(span("detail",(s.byte_basis==="observation_text"?"Extracted text":String(s.byte_basis||"Source").replaceAll("_"," "))+" · bytes "+s.start+"–"+s.end));
   return info;
 }
 function locator(node,rect) {
   if(!rect)return;
   node.append(span("detail","x "+rect.x.toFixed(2)+"   y "+rect.y.toFixed(2)+"   "+rect.w.toFixed(2)+" × "+rect.h.toFixed(2)));
 }
-async function sourceAt(view,block,find="",findings=[],interactive=true) {
+async function sourceAt(view,block,find="",findings=[],interactive=true,selected=null,slot=null,cellOffset=0) {
   if(!currentReader(view))return;
   const {grid,article,rail}=view;
   const trigger=document.activeElement;
@@ -141,17 +224,36 @@ async function sourceAt(view,block,find="",findings=[],interactive=true) {
   view.focus=block;
   article.querySelector(".picked")?.classList.remove("picked");
   const active=article.querySelector('[data-block="'+block+'"]');
-  const anchor=active?.getBoundingClientRect().top;
+  article.querySelector(".cell-picked")?.classList.remove("cell-picked");
+  const pinned=selected||active;
+  const anchor=pinned?.getBoundingClientRect().top;
+  selected?.classList.add("cell-picked");
   active?.classList.add("picked");
   const body=div("source-body",small("Checking the original…"));
   const close=tool("Close source","close",()=>closeSource(view));
-  rail.replaceChildren(div("source-top",icon("scan"),h("b",null,"Source"),close),body);
+  const title=h("b",null,"Source");
+  rail.replaceChildren(div("source-top",icon("scan"),title,close),body);
   rail.hidden=false;
   grid.classList.add("inspecting");
-  if(active && article.clientWidth>0 && anchor)article.scrollTop+=active.getBoundingClientRect().top-anchor;
+  if(pinned && article.clientWidth>0 && anchor!=null) {
+    article.scrollTop+=pinned.getBoundingClientRect().top-anchor;
+    if(selected) {
+      const table=selected.closest("table"), bounds=table.getBoundingClientRect(), rect=selected.getBoundingClientRect();
+      table.scrollLeft+=Math.max(0,rect.right-bounds.right)+Math.min(0,rect.left-bounds.left);
+      const viewport=article.getBoundingClientRect();
+      const padding=Math.max(0,Math.min(12,(viewport.height-rect.height)/2));
+      if (rect.height<=viewport.height) {
+        article.scrollTop+=Math.max(0,rect.bottom-viewport.bottom+padding)+Math.min(0,rect.top-viewport.top-padding);
+      } else if (rect.top>=viewport.bottom || rect.bottom<=viewport.top) {
+        article.scrollTop+=rect.top-viewport.top;
+      }
+    }
+  }
   view.toggle.setAttribute("aria-label","Hide source"); view.toggle.title="Hide source";
-  if(keyboard)close.focus({preventScroll:true});
-  const args={job:view.id,block};
+  if(keyboard && (!selected || trigger!==selected || !article.clientWidth))close.focus({preventScroll:true});
+  const args={job:view.id,block,revision:active?.dataset.revision};
+  if(slot)args.cell=slot;
+  if(cellOffset)args.cell_offset=cellOffset;
   if(find.trim())args.find=find;
   try {
     const evidence=await api("passage",args);
@@ -162,31 +264,42 @@ async function sourceAt(view,block,find="",findings=[],interactive=true) {
       h("button",{type:"submit","aria-label":"Find source"},icon("search")));
     const sources=evidence.sources, cells=evidence.matching_cells||[];
     const hits=new Set(evidence.matching_sources||[]);
-    const ordered=sources.map((s,index)=>({index,s})).sort((a,b)=>Number(hits.has(b.index))-Number(hits.has(a.index)));
+    const score=({s,index})=>hits.has(index)?2:s.formatted_match?1:0;
+    const ordered=sources.map((s,index)=>({index,s})).sort((a,b)=>score(b)-score(a));
     const choices=div("sources");
     const preview=div("preview");
+    const addresses=new Map();
     const add=(target,index,obj)=>{
       const cell=target==="cell";
-      const loc=cell?"Row "+(obj.row+1)+" · Column "+(obj.column+1):(obj.page?"Page "+obj.page : "Source "+(index+1));
-      const label=cell?div("cell-info",span("kicker",loc),h("b",null,obj.text)):sourceText(obj,find);
+      const spanText=(at,n)=>(at+1)+(n>1?"–"+(at+n):"");
+      const loc=cell?"Row "+spanText(obj.row,obj.rowspan)+" · Column "+spanText(obj.column,obj.colspan):(obj.page?"Page "+obj.page : "Source "+(index+1));
+      const label=cell?div("cell-info",span("kicker",loc),h("b",null,obj.text||"Empty cell")):sourceText(obj,find);
       const item=div("source-item",label);
-      if(cell)item.prepend(span("detail","Page "+obj.page+"  ·  "+obj.element));
-      if(obj.region)locator(item,obj.region);
-      if(cell || obj.has_image) {
-        const jump=btn(cell?"See cell":"See original",()=>draw(target,index,item),"soft","eye");
+      if(cell){
+       const address=obj.record!=null?"Record "+obj.record:obj.observation!=null?"Observation "+(obj.observation+1):"Page "+obj.page;
+       item.prepend(span("detail",address+"  ·  "+obj.element));
+       addresses.set(index,{address,loc});
+     }
+      if(cell && !obj.has_image && obj.observation==null)item.append(small("No cell image was recorded. Inspect the table under Passage sources."));
+      else if(obj.region)locator(item,obj.region);
+      if(obj.has_image) {
+        const jump=btn(cell?"See cell":"See original",()=>draw(target,index,item,obj.witness),"soft","eye");
         item.append(jump);
       }
       choices.append(item);
       return item;
     };
     let showing=0;
-    async function draw(target,index,item) {
+    async function draw(target,index,item,witness) {
       const call=++showing;
+      const origin=target==="cell" && addresses.get(index);
+      title.textContent=origin?origin.loc.replace('Column ','Col '):"Source";
+      title.title=origin?origin.address+" · "+origin.loc:"";
       preview.replaceChildren(small("Rendering source…"));
       choices.querySelector(".showing")?.classList.remove("showing");
       item.classList.add("showing");
       try {
-        const img=await api("image",{...args,target,index});
+        const img=await api("image",{...args,target,index,witness,revision:evidence.revision});
         if(!isHere() || call!==showing)return;
         if (!/^data:image\/(png|jpeg|webp);base64,/.test(img.data_url))throw Error("Unrecognized source image.");
         const label=target==="cell"?"Original table cell":"Original region";
@@ -195,29 +308,46 @@ async function sourceAt(view,block,find="",findings=[],interactive=true) {
         imageButton.setAttribute("aria-label","Enlarge "+label.toLowerCase());
         imageButton.append(crop);
         preview.replaceChildren(imageButton);
-        if (item!==choices.firstChild)body.scrollTop=0;
+        body.scrollTop=0;
       } catch(e) {if(isHere() && call===showing)preview.replaceChildren(div("problem",e.message))}
     }
     body.replaceChildren(form);
     if(refilter && document.activeElement===close)filter.focus({preventScroll:true});
-    if(find && !hits.size && !cells.length)body.append(small("No literal source match. Showing the contributors to this passage."));
+    const result=evidence.cell_resolution;
+    const total=evidence.cell_count;
+    if(result==="exact")body.append(span("kicker","Original cell"));
+    else if(result==="combined")body.append(small("This entry combines "+count(total,"source cell")+". Choose one to inspect."));
+    else if(result==="unavailable")body.append(small("No cell could be verified at this position. Inspect the contributing material below."));
+    else if(result==="candidates" && selected)body.append(small("The original position is uncertain. "+(total===1?"One possible match":total+" possible matches")+" by text. Choose a cell to inspect."));
+    else if(total)body.append(small(count(total,"cell")+" with this text."));
+    else if(find && !hits.size && sources.some(s=>s.formatted_match))body.append(small("Found in the reading text after Markdown formatting. The source contains markup between these words."));
+    else if(find && !hits.size)body.append(small("No literal source match. Showing the contributors to this passage."));
+    else if(find && hits.size)body.append(small("Literal match in "+count(hits.size,"source excerpt")+"."));
     for(const f of findings)body.append(div("problem",typeof f==="string"?f:JSON.stringify(f)));
     for(const warning of evidence.source_warnings||[])body.append(div("problem",warning));
     body.append(preview,choices);
-    let imageIndex=null;
+    let image=null;
     for(const [i,c] of cells.entries()) {
-      const item=add("cell",i,c);
-      imageIndex??=["cell",i,item];
+      const index=evidence.cell_offset+i;
+      const item=add("cell",index,c);
+      if(result==="exact" && total===1 && c.has_image)image=["cell",index,item,c.witness];
     }
+    if(total>cells.length) {
+      const start=evidence.cell_offset, end=start+cells.length;
+      const show=offset=>sourceAt(view,block,find,findings,true,selected,slot,offset);
+      choices.append(group(start>0 && btn("Previous",()=>show(Math.max(0,start-60)),"plain","back"),
+        small((start+1)+"–"+end+" of "+total),end<total && btn("Next",()=>show(end),"plain","next")));
+    }
+    if(total && sources.length)choices.append(span("kicker","Passage sources"));
     for(const {index,s} of ordered){
       const item=add("source",index,s);
-      if(s.has_image)imageIndex??=["source",index,item];
+      if(!selected && !total && sources.length===1 && s.has_image && (!find || hits.has(index)))image=["source",index,item,s.witness];
     }
     if(!choices.childNodes.length)choices.append(small("No original locator was recorded for this block."));
     const mark=h("details","trace",h("summary",null,"Original and identifiers"),pathText(evidence.original_path),
       span("detail","BLAKE3"),pathText(evidence.original_blake3),span("detail","Edition "+view.id+" · Passage "+(block+1)+" · Block ID "+block));
     body.append(mark);
-    if(imageIndex)await draw(...imageIndex);
+    if(image)await draw(...image);
   } catch(e) {if(isHere())body.replaceChildren(div("problem",e.message))}
 }
 function imageWindow(img,title) {

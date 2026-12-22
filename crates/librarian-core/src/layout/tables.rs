@@ -1,5 +1,6 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
+mod framed;
 use super::Rect;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
@@ -86,7 +87,8 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
             continue;
         }
         let bbox = word.bbox;
-        if bbox.right() <= grid.bbox.x + 1.0
+        if !area.contains_center(&bbox)
+            && bbox.right() <= grid.bbox.x + 1.0
             && bbox.x >= reach
             && let Some(row) = track(bbox.cy())
         {
@@ -117,10 +119,18 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         for cell in &mut cells {
             cell.col += 1;
         }
-        let mut left = grid.bbox.x;
-        for (row, words) in labels {
-            let rect = union_all(words.iter().map(|id| ctx.word(*id).bbox));
-            left = left.min(rect.x);
+        let left = labels
+            .values()
+            .flatten()
+            .map(|id| ctx.word(*id).bbox.x)
+            .fold(grid.bbox.x, f32::min);
+        for (row, edges) in grid.row_edges.windows(2).enumerate() {
+            let words = labels.remove(&row).unwrap_or_default();
+            let rect = if words.is_empty() {
+                Rect::from_edges(left, edges[0], grid.bbox.x, edges[1])
+            } else {
+                union_all(words.iter().map(|id| ctx.word(*id).bbox))
+            };
             cells.push(TableCell {
                 row: row as u32,
                 col: 0,
@@ -154,7 +164,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         cols: grid.cols + u32::from(extra_left.is_some()),
         cells,
         ruled: true,
-        confidence: 0.95,
+        confidence: if grid.ambiguous { 0.55 } else { 0.95 },
     };
     drop_empty_tracks(&mut table);
     expand_data_bands(ctx, &mut table);
@@ -242,6 +252,32 @@ fn split_data_band(
         *confidence = confidence.min(0.55);
         return None;
     }
+    let labels = columns.first()?;
+    let leads = |line: &Line| {
+        line.words
+            .iter()
+            .any(|&i| ctx.word(i).text.contains("...") || ctx.word(i).text.contains("…"))
+    };
+    let sectional = labels.len() > anchors.len()
+        && labels.iter().filter(|line| leads(line)).count() == anchors.len()
+        && labels.iter().filter(|line| !leads(line)).all(|l| {
+            l.words.len() <= 6
+                && l.words
+                    .iter()
+                    .all(|&i| !ctx.word(i).text.chars().any(char::is_numeric))
+        })
+        && columns
+            .iter()
+            .skip(1)
+            .filter(|col| col.len() == anchors.len() && col.iter().all(numeric))
+            .count()
+            >= 2
+        && labels
+            .iter()
+            .filter(|line| leads(line))
+            .zip(anchors)
+            .all(|(l, a)| (a.baseline - l.baseline).abs() <= 0.4 * l.size.max(a.size).max(1.));
+    let anchors = if sectional { labels } else { anchors };
     // Bound the materialized cells on unusually sparse or pathological input.
     let words: usize = cells.iter().map(|c| c.words.len()).sum();
     if cells.len().saturating_mul(anchors.len()) > 4 * (words + cells.len()) {
@@ -273,11 +309,12 @@ fn split_data_band(
     // A numerical sequence alongside several wrapped paragraphs is ambiguous.
     // Leave its word group intact and expose the uncertainty to the reader.
     if !aligned
-        || bands
-            .iter()
-            .filter(|col| col.iter().filter(|r| !r.is_empty()).count() * 5 >= anchors.len() * 4)
-            .count()
-            < 2
+        || !sectional
+            && bands
+                .iter()
+                .filter(|col| col.iter().filter(|r| !r.is_empty()).count() * 5 >= anchors.len() * 4)
+                .count()
+                < 2
     {
         *confidence = confidence.min(0.55);
         return None;
@@ -452,7 +489,7 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
     let edges = &grid.row_edges;
     let bands = edges.len().saturating_sub(1);
     if bands < 2 {
-        return None;
+        return framed::framed(ctx, grid, inside);
     }
     let band_of = |y: f32| -> Option<usize> {
         (0..bands).find(|b| y >= edges[*b] - 0.5 && y <= edges[*b + 1] + 0.5)
@@ -603,7 +640,7 @@ pub(crate) fn from_strips(ctx: &Ctx, strips: &[Vec<Line>], rules: &[f32]) -> Opt
     let ruled_breaks = (1..count)
         .filter(|r| rule_between(baselines[r - 1].0, baselines[*r].0))
         .count();
-    let per_row_rules = count >= 3 && ruled_breaks * 2 >= count - 1;
+    let per_row_rules = ruled_breaks >= 2 && ruled_breaks * 2 >= count - 1;
     // Merge wrapped lines into the row they continue.
     let mut rows: Vec<Vec<Vec<u32>>> = Vec::new();
     let mut head_filled = 0;

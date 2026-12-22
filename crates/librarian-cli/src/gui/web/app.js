@@ -16,7 +16,7 @@ function jump(name,value=""){
     case "source":$("#drop").hidden=true;return importDialog("extract",value);
     case "drag":$("#drop").hidden=false;return;
     case "help":if(ui.library.workspace)return helpDialog();break;
-    case "search":$("#search")?.focus();$("#search")?.select();return;
+    case "search":if(!$("#search")?.offsetWidth)backToList();$("#search")?.focus();$("#search")?.select();return;
     default:if(ui.library.workspace)return go(name);
   }
 }

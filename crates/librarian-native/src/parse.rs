@@ -8,7 +8,8 @@ pub(crate) use pictures::{crop_region, render_page};
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
-    self, Document, DocumentInput, Font, Link, Origin, OutlineItem, PageInput, Rect, Word,
+    self, Document, DocumentInput, Exclusion, Font, Link, Origin, OutlineItem, PageInput, Rect,
+    Word,
 };
 pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
@@ -158,9 +159,67 @@ pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> 
 
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
+pub fn parse_bound(
+    pdfium: &Pdfium,
+    path: &Path,
+    reader: Option<&mut Reader>,
+) -> Result<(Parsed, String)> {
+    use std::io::Seek;
+    let mut file = std::fs::File::open(path)?;
+    let original = file.metadata()?;
+    anyhow::ensure!(original.is_file(), "Expected a regular document");
+    #[cfg(not(unix))]
+    let mut file = {
+        let mut snapshot = tempfile::tempfile()?;
+        std::io::copy(&mut file, &mut snapshot)?;
+        snapshot.rewind()?;
+        snapshot
+    };
+    let parsed = parse_open(pdfium, path, file.try_clone()?, reader, None, |_, _| Ok(()))?;
+    file.rewind()?;
+    let digest = crate::export::stream_digest(&mut file)?;
+    let after = path.metadata()?;
+    #[cfg(unix)]
+    let unchanged = {
+        use std::os::unix::fs::MetadataExt;
+        original.dev() == after.dev()
+            && original.ino() == after.ino()
+            && original.ctime() == after.ctime()
+            && original.ctime_nsec() == after.ctime_nsec()
+    };
+    #[cfg(not(unix))]
+    let unchanged = crate::export::file_digest(path)? == digest;
+    anyhow::ensure!(
+        unchanged
+            && original.len() == after.len()
+            && original.modified().ok() == after.modified().ok(),
+        "{} changed during parsing. Retry the file.",
+        path.display()
+    );
+    Ok((parsed, digest))
+}
+
 pub(crate) fn parse_retaining(
     pdfium: &Pdfium,
     path: &Path,
+    reader: Option<&mut Reader>,
+    save_crop: Option<SaveCrop<'_>>,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
+    parse_open(
+        pdfium,
+        path,
+        std::fs::File::open(path)?,
+        reader,
+        save_crop,
+        progress,
+    )
+}
+
+fn parse_open(
+    pdfium: &Pdfium,
+    path: &Path,
+    input: std::fs::File,
     mut reader: Option<&mut Reader>,
     mut save_crop: Option<SaveCrop<'_>>,
     mut progress: impl FnMut(usize, usize) -> Result<()>,
@@ -169,7 +228,7 @@ pub(crate) fn parse_retaining(
         bail!("parse currently reads PDF files; other formats use `librarian clean`");
     }
     let started = Instant::now();
-    let pdf = pdfium.load_pdf_from_file(path, None).map_err(|error| {
+    let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
                 "it is password-protected; supply an unlocked copy"
@@ -307,6 +366,63 @@ fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
     }
 }
 
+fn check_pale_text(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    words: &mut [Word],
+    pale: &[usize],
+) {
+    if pale.is_empty() || width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    let Ok(render) = page.render_with_config(
+        &PdfRenderConfig::new()
+            .set_target_width(((width * 1.5) as i32).clamp(640, 1080))
+            .set_reverse_byte_order(true)
+            .limit_render_image_cache_size(true)
+            .set_maximum_height(1600),
+    ) else {
+        return;
+    };
+    let Ok(image) = render.as_image() else {
+        return;
+    };
+    let (sx, sy) = (image.width() as f32 / width, image.height() as f32 / height);
+    let mut budget = 2 * u64::from(image.width()) * u64::from(image.height());
+    for &index in pale {
+        let word = &mut words[index];
+        let rect = word.bbox;
+        let (x, y) = ((rect.x * sx).floor() as u32, (rect.y * sy).floor() as u32);
+        let (right, bottom) = (
+            ((rect.right() * sx).ceil() as u32).min(image.width()),
+            ((rect.bottom() * sy).ceil() as u32).min(image.height()),
+        );
+        if right <= x || bottom <= y {
+            continue;
+        }
+        let area = u64::from(right - x) * u64::from(bottom - y);
+        if area > budget {
+            continue;
+        }
+        budget -= area;
+        use image::GenericImageView;
+        if area >= 4
+            && (y..bottom)
+                .all(|j| (x..right).all(|i| image.get_pixel(i, j).0[..3].iter().all(|v| *v >= 252)))
+        {
+            word.excluded = Some(Exclusion::NoContrast);
+        }
+    }
+}
+
+fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
+    matches!(
+        c.render_mode(),
+        Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping)
+    )
+}
+
 struct Pending {
     text: String,
     bbox: Rect,
@@ -385,7 +501,8 @@ fn read_stacked_fraction(
         };
         let r = to_rect(ch.tight_bounds().ok()?);
         let before = lower.unwrap_or(slash_box);
-        if !aligned(r, lower)
+        if unpainted(&ch) != pending.hidden
+            || !aligned(r, lower)
             || r.cy() - upper.cy() < 0.18 * height
             || r.cx() <= before.cx()
             || r.x - before.right() > 0.4 * height
@@ -681,12 +798,14 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             ])
         };
         let mut words = Vec::new();
+        let mut pale = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
         let mut current: Option<Pending> = None;
         let flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(p) = current.take() {
                 words.push(Word {
                     text: p.text,
+                    excluded: None,
                     bbox: p.bbox,
                     font: p.font,
                     size: p.size,
@@ -734,6 +853,10 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             let bbox = to_rect(bounds);
             if !bbox.finite() {
                 continue;
+            }
+            let hidden = unpainted(&character);
+            if current.as_ref().is_some_and(|p| p.hidden != hidden) {
+                flush(&mut current, &mut words, line);
             }
             if c == '⁄'
                 && let Some(p) = current.as_mut().filter(|p| !p.rotated)
@@ -785,6 +908,13 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                     p.hyphen = soft;
                 }
                 None => {
+                    if !hidden
+                        && character
+                            .fill_color()
+                            .is_ok_and(|c| c.red().min(c.green()).min(c.blue()) >= 252)
+                    {
+                        pale.push(words.len());
+                    }
                     let name = character.font_name();
                     let font = match font_index.get(&name) {
                         Some(id) => *id,
@@ -799,11 +929,6 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                         Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
                         _ => bbox.bottom(),
                     };
-                    let hidden = matches!(
-                        character.render_mode(),
-                        Ok(PdfPageTextRenderMode::Invisible
-                            | PdfPageTextRenderMode::InvisibleClipping)
-                    );
                     let angle = (character.angle_degrees().unwrap_or(0.0)
                         + 90.0 * f32::from(rotation))
                     .rem_euclid(360.0);
@@ -824,6 +949,7 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
         }
         flush(&mut current, &mut words, line);
 
+        check_pale_text(&page, width, height, &mut words, &pale);
         let mut drawn = Drawn::default();
         let mut chain = Vec::new();
         walk(

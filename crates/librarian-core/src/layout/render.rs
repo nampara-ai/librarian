@@ -107,7 +107,25 @@ fn styled(text: &str, spans: &[Span], from: usize, options: RenderOptions) -> St
     out
 }
 
-fn table(element: &Element, reading_edition: bool) -> String {
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TableProjection {
+    pub range: std::ops::Range<usize>,
+    pub slots: Vec<CellSlot>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CellSlot {
+    pub row: u32,
+    pub column: u32,
+    pub element: u32,
+    pub cell: u32,
+}
+
+fn table(
+    element: &Element,
+    reading_edition: bool,
+    mut place: impl FnMut(u32, u32, usize),
+) -> String {
     let (rows, cols) = (element.rows as usize, element.cols as usize);
     if rows == 0 || cols == 0 {
         return element.text.clone();
@@ -137,7 +155,14 @@ fn table(element: &Element, reading_edition: bool) -> String {
         let mut out = String::from("<table>\n");
         for row in 0..rows as u32 {
             out.push_str("<tr>");
-            for cell in element.cells.iter().filter(|c| c.row == row) {
+            for (index, (source, cell)) in element
+                .cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.row == row)
+                .enumerate()
+            {
+                place(row, index as u32, source);
                 let tag = if cell.header { "th" } else { "td" };
                 out.push('<');
                 out.push_str(tag);
@@ -162,7 +187,7 @@ fn table(element: &Element, reading_edition: bool) -> String {
         0
     };
     let mut grid = vec![vec![String::new(); cols]; rows - collapsed];
-    for cell in &element.cells {
+    for (source, cell) in element.cells.iter().enumerate() {
         if project_headers && cell.header {
             let label = cell
                 .text
@@ -170,12 +195,14 @@ fn table(element: &Element, reading_edition: bool) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
                 .replace('|', "\\|");
-            if !label.is_empty() {
-                for slot in grid[0]
-                    .iter_mut()
-                    .skip(cell.col as usize)
-                    .take(cell.colspan as usize)
-                {
+            for (column, slot) in grid[0]
+                .iter_mut()
+                .enumerate()
+                .skip(cell.col as usize)
+                .take(cell.colspan as usize)
+            {
+                place(0, column as u32, source);
+                if !label.is_empty() {
                     if !slot.is_empty() {
                         slot.push_str(" · ");
                     }
@@ -188,6 +215,7 @@ fn table(element: &Element, reading_edition: bool) -> String {
             .get_mut(cell.row as usize - collapsed)
             .and_then(|r| r.get_mut(cell.col as usize))
         {
+            place(cell.row - collapsed as u32, cell.col, source);
             if !slot.is_empty() {
                 slot.push(' ');
             }
@@ -218,7 +246,16 @@ pub fn markdown(document: &Document, options: RenderOptions) -> String {
 pub fn markdown_with_sources(
     document: &Document,
     options: RenderOptions,
+    record: impl FnMut(std::ops::Range<usize>, &Element),
+) -> String {
+    markdown_with_locations(document, options, record, None)
+}
+
+pub fn markdown_with_locations(
+    document: &Document,
+    options: RenderOptions,
     mut record: impl FnMut(std::ops::Range<usize>, &Element),
+    mut tables: Option<&mut Vec<TableProjection>>,
 ) -> String {
     let mut out = String::new();
     let mut page = 0;
@@ -252,7 +289,9 @@ pub fn markdown_with_sources(
         }
         // Stitch a table that continues over following pages into one.
         let mut stitched: Option<Element> = None;
-        if element.role == Role::Table && element.continues {
+        let mut joined = Vec::new();
+        let mut repeated_cells = std::collections::BTreeMap::<usize, Vec<(u32, u32)>>::new();
+        if element.role == Role::Table && element.continues && !options.page_markers {
             let mut whole = element.clone();
             let headers = |e: &Element| {
                 e.cells
@@ -269,6 +308,9 @@ pub fn markdown_with_sources(
                 let next = sequence[cursor];
                 cursor += 1;
                 if next.role.furniture() {
+                    if options.furniture {
+                        break;
+                    }
                     continue;
                 }
                 if next.role != Role::Table || next.cols != whole.cols {
@@ -278,9 +320,49 @@ pub fn markdown_with_sources(
                 if repeated != header && (header_rows > 1 || repeated.iter().any(|c| c.0 > 0)) {
                     break;
                 }
+                if repeated == header
+                    && !(reconstruct::supported_header(element)
+                        && reconstruct::supported_header(next))
+                {
+                    break;
+                }
                 let dropped = if repeated == header { header_rows } else { 0 };
+                if dropped > 0
+                    && next
+                        .cells
+                        .iter()
+                        .any(|c| c.row < dropped && c.row + c.rowspan > dropped)
+                {
+                    break;
+                }
+                if dropped > 0 && tables.is_some() {
+                    let originals = element
+                        .cells
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.row == 0 || c.header);
+                    let copies = next
+                        .cells
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.row == 0 || c.header);
+                    for ((first, _), (other, _)) in originals.zip(copies) {
+                        repeated_cells
+                            .entry(first)
+                            .or_default()
+                            .push((next.order, other as u32));
+                    }
+                }
                 let offset = whole.rows;
-                for cell in next.cells.iter().filter(|c| c.row >= dropped) {
+                for (source, cell) in next
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.row >= dropped)
+                {
+                    if tables.is_some() {
+                        joined.push((next.order, source as u32));
+                    }
                     let mut cell = cell.clone();
                     cell.row = cell.row + offset - dropped;
                     cell.header = false;
@@ -302,6 +384,7 @@ pub fn markdown_with_sources(
         }
         let text = element.text.as_str();
         let body = |from: usize| styled(text, &element.spans, from, options);
+        let mut slots = Vec::new();
         let piece = match element.role {
             Role::Title => format!("# {}", text.trim()),
             Role::Heading => format!(
@@ -326,7 +409,34 @@ pub fn markdown_with_sources(
                 None => format!("- {}", body(0)),
             },
             Role::Code => format!("```\n{text}\n```"),
-            Role::Table => table(element, options.reading_edition),
+            Role::Table => table(
+                element,
+                options.reading_edition,
+                |row, column, cell_index| {
+                    if tables.is_some() {
+                        let first = sequence[index];
+                        let (order, cell) = if cell_index < first.cells.len() {
+                            (first.order, cell_index as u32)
+                        } else {
+                            joined[cell_index - first.cells.len()]
+                        };
+                        slots.push(CellSlot {
+                            row,
+                            column,
+                            element: order,
+                            cell,
+                        });
+                        if let Some(copies) = repeated_cells.get(&cell_index) {
+                            slots.extend(copies.iter().map(|&(element, cell)| CellSlot {
+                                row,
+                                column,
+                                element,
+                                cell,
+                            }));
+                        }
+                    }
+                },
+            ),
             Role::Picture => {
                 let mut piece = String::new();
                 if options.reading_edition {
@@ -370,12 +480,20 @@ pub fn markdown_with_sources(
         }
         let start = out.len();
         out.push_str(&piece);
+        if !slots.is_empty()
+            && let Some(index) = tables.as_deref_mut()
+        {
+            index.push(TableProjection {
+                range: start..out.len(),
+                slots,
+            });
+        }
         for &source in &sequence[index..skip_until.max(index + 1)] {
             if source.id == sequence[index].id || source.role == Role::Table {
                 record(start..out.len(), source);
             }
         }
-        joining = element.continues;
+        joining = element.continues && element.role != Role::Table;
         tight = element.tight;
     }
     out.push('\n');

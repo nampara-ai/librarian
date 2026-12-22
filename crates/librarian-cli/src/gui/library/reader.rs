@@ -45,6 +45,11 @@ struct Passage {
     find: Option<String>,
     target: Option<String>,
     index: Option<usize>,
+    revision: Option<String>,
+    cell: Option<passage::DisplayCell>,
+    witness: Option<String>,
+    #[serde(default)]
+    cell_offset: usize,
 }
 
 #[derive(Deserialize)]
@@ -113,13 +118,18 @@ pub(super) fn regular_file(path: &Path) -> Result<File> {
 
 pub(super) fn verified_file(path: &Path, digest: &str) -> Result<File> {
     let mut file = regular_file(path)?;
+    verify_digest(&mut file, digest)?;
+    Ok(file)
+}
+
+pub(super) fn verify_digest(file: &mut File, digest: &str) -> Result<()> {
     let mut hash = blake3::Hasher::new();
-    hash.update_reader(&mut file)?;
+    hash.update_reader(file)?;
     ensure!(
         hash.finalize().to_hex().as_str() == digest,
         "The Markdown file has changed. Open it in a local editor or export a new copy."
     );
-    Ok(file)
+    Ok(())
 }
 
 pub(super) fn chunk(mut file: File, offset: u64) -> Result<Value> {
@@ -184,6 +194,103 @@ fn published(w: &Workspace, params: Value) -> Result<Value> {
     chunk(verified_file(path, &digest)?, args.offset)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reference {
+    job: i64,
+    block: u64,
+    revision: String,
+    fragment: String,
+}
+
+fn resolve_link(library: &Library, args: Reference) -> Result<Value> {
+    let id = edition_job(library, args.job)?.id;
+    let key = &args.fragment;
+    let note = key.strip_prefix("note:");
+    ensure!(
+        note.is_some_and(|id| !id.is_empty()
+            && id.len() <= 256
+            && id.trim() == id
+            && !id.contains(['[', ']', '\\', '"'])
+            && !id.chars().any(char::is_control))
+            || key
+                .strip_prefix("lib-")
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())),
+        "Invalid reference"
+    );
+    let from = library
+        .accepted(id, args.block)?
+        .context("Reference is no longer available")?;
+    let body = export::body_block(&from, args.block, false, false)?.1;
+    let (present, needle) = match note {
+        Some(label) => (
+            passage::footnote_locations(&body, label).0,
+            format!("[^{label}]"),
+        ),
+        None => (body.contains(&format!("](#{key})")), key.to_owned()),
+    };
+    ensure!(
+        passage::revision(id, args.block, &from)? == args.revision
+            && present
+            && !matches!(from.content, Content::Code { .. }),
+        "The reference changed. Reopen this edition."
+    );
+    let anchor = format!("<a id=\"{key}\"></a>");
+    let mut statement = library.db.prepare(
+        "SELECT ordinal FROM accepted WHERE job=? AND instr(payload,?) > 0 ORDER BY ordinal",
+    )?;
+    let mut found = None;
+    for index in statement.query_map(sql_params![id, needle], |r| r.get::<_, i64>(0))? {
+        let i = u64::try_from(index?)?;
+        let block = library.accepted(id, i)?.context("Missing passage")?;
+        if matches!(block.content, Content::Code { .. }) {
+            continue;
+        }
+        let text = export::body_block(&block, i, false, false)?.1;
+        let count = match note {
+            Some(label) => passage::footnote_locations(&text, label).1,
+            None => text.matches(&anchor).count(),
+        };
+        if count > 0 {
+            ensure!(
+                count == 1 && found.is_none(),
+                "This reference has more than one destination."
+            );
+            found = Some((i, text));
+        }
+    }
+    let (mut index, mut text) = found.context("The destination is missing from this edition.")?;
+    let separate = target_only(&text);
+    while target_only(&text) {
+        index += 1;
+        let next = library
+            .accepted(id, index)?
+            .context("No passage follows this reference.")?;
+        text = export::body_block(&next, index, false, false)?.1;
+    }
+    let target = library
+        .accepted(id, index)?
+        .context("Missing destination")?;
+    Ok(json!({"block":index,"revision":passage::revision(id,index,&target)?,"inline":!separate}))
+}
+
+fn target_only(mut text: &str) -> bool {
+    text = text.trim();
+    if text.is_empty() {
+        return false;
+    }
+    while let Some(rest) = text.strip_prefix("<a id=\"lib-") {
+        let Some((key, more)) = rest.split_once("\"></a>") else {
+            return false;
+        };
+        if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        text = more.trim_start();
+    }
+    text.is_empty()
+}
+
 fn browse(library: &Library, args: Browse) -> Result<Value> {
     let limit = bounds(args.offset, args.limit)?;
     let id = edition_job(library, args.job)?.id;
@@ -203,10 +310,7 @@ fn browse(library: &Library, args: Browse) -> Result<Value> {
         let (separator, markdown, is_list) =
             export::body_block(&block, ordinal as u64, previous_list, continuous)?;
         previous_list = is_list;
-        let page = block
-            .evidence
-            .iter()
-            .find_map(|e| (e.page > 0).then_some(e.page));
+        let page = block.evidence.iter().find_map(|e| e.source_page());
         let kind = match &block.content {
             Content::Prose { .. } => "prose",
             Content::Heading { .. } => "heading",
@@ -219,8 +323,13 @@ fn browse(library: &Library, args: Browse) -> Result<Value> {
             Content::Figure { .. } => "figure",
             Content::Flowchart { .. } => "flowchart",
         };
+        let figure=match &block.content{
+            Content::Figure{alt,..}=>Some(alt),
+            _=>None,
+        };
         Ok(
-            json!({"block":ordinal,"markdown":markdown,"separator":separator,"kind":kind,
+            json!({"block":ordinal,"figure":figure,"markdown":markdown,"separator":separator,"kind":kind,
+            "revision":passage::revision(id,ordinal as u64,&block)?,
             "page":page,"findings":block.findings}),
         )
     });
@@ -286,6 +395,25 @@ fn raster(library: &Library, path: &Path) -> Result<Value> {
     }
 }
 
+fn witness(p: &passage::Passage, target: ImageTarget) -> Result<String> {
+    let mut hash = blake3::Hasher::new();
+    hash.update(p.revision.as_bytes());
+    hash.update(p.original_blake3.as_bytes());
+    match target {
+        ImageTarget::Cell(i) => serde_json::to_writer(
+            &mut hash,
+            p.matching_cells
+                .get(i)
+                .context("Select a table cell again")?,
+        )?,
+        ImageTarget::Source(i) => serde_json::to_writer(
+            &mut hash,
+            p.sources.get(i).context("Select a source again")?,
+        )?,
+    }
+    Ok(hash.finalize().to_hex().to_string())
+}
+
 fn passage(w: &Workspace, params: Value, image: bool) -> Result<Value> {
     let library = &w.library;
     let args: Passage = decode(params)?;
@@ -295,24 +423,44 @@ fn passage(w: &Workspace, params: Value, image: bool) -> Result<Value> {
         args.block <= SAFE && args.find.as_ref().is_none_or(|s| s.len() <= 1024),
         "Use a valid block and a phrase up to 1,024 bytes"
     );
-    let p = library.passage(id, args.block, args.find.as_deref())?;
+    let mut p = library.passage_at(id, args.block, args.find.as_deref(), args.cell)?;
+    ensure!(
+        args.revision.as_deref() == Some(&p.revision)
+            || (args.revision.is_none() && args.cell.is_none() && !image),
+        "This edition changed. Reopen it to inspect the new text."
+    );
     if image {
         let index = args
             .index
             .context("Select a source image or matching cell")?;
         let target = match args.target.as_deref() {
-            Some("cell") if p.find.is_some() => ImageTarget::Cell(index),
+            Some("cell") if args.cell.is_some() || p.find.is_some() => ImageTarget::Cell(index),
             Some("source") => ImageTarget::Source(index),
             _ => bail!("Select a source or search for a table value first"),
         };
+        let expected = witness(&p, target)?;
+        ensure!(
+            args.witness.as_deref() == Some(&expected),
+            "The source changed. Select it again."
+        );
         let path = passage::image_path(library, &p, target)?;
         return raster(library, &path);
     }
     ensure!(
-        args.index.is_none() && args.target.is_none(),
+        args.index.is_none() && args.target.is_none() && args.witness.is_none(),
         "Choose Image to render source evidence"
     );
+    let total = p.matching_cells.len();
+    ensure!(
+        args.cell_offset <= total,
+        "Reopen this passage to refresh the matches."
+    );
+    let end = total.min(args.cell_offset.saturating_add(60));
+    p.matching_cells.truncate(end);
+    p.matching_cells.drain(..args.cell_offset);
     let mut value = serde_json::to_value(&p)?;
+    value["cell_count"] = json!(total);
+    value["cell_offset"] = json!(args.cell_offset);
     if !allowed_output(w, &job) || job.output.as_deref() != Some(p.edition_path.as_str()) {
         value["edition_path"] = Value::Null;
     }
@@ -322,13 +470,16 @@ fn passage(w: &Workspace, params: Value, image: bool) -> Result<Value> {
     for (i, source) in p.sources.iter().enumerate() {
         let item = &mut value["sources"][i];
         item["has_image"] = json!(p.source_has_image(source));
+        item["witness"] = json!(witness(&p, ImageTarget::Source(i))?);
         if let Some(map) = item.as_object_mut() {
             map.remove("asset");
             map.remove("layout_asset");
         }
     }
     if let Some(cells) = value["matching_cells"].as_array_mut() {
-        for cell in cells {
+        for (i, cell) in cells.iter_mut().enumerate() {
+            cell["has_image"] = json!(p.cell_has_image(&p.matching_cells[i]));
+            cell["witness"] = json!(witness(&p, ImageTarget::Cell(i))?);
             if let Some(map) = cell.as_object_mut() {
                 map.remove("layout_asset");
             }
@@ -351,6 +502,7 @@ pub(super) fn request(w: &Workspace, action: &str, params: Value) -> Result<Valu
             Ok(json!({"hits":hits}))
         }
         "reader" => browse(library, decode(params)?),
+        "reader_link" => resolve_link(library, decode(params)?),
         "print" => published(w, params),
         "passage" | "image" => passage(w, params, action == "image"),
         "original" => {

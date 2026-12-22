@@ -184,8 +184,8 @@ async function updateJob(job){
   const key=ui.openKey;
   const page=$("#content .detail-page");
   if(!page || $("#content").dataset.jobLive!==String(job))return;
-  const info=await api("job",{job});
-  if(key!==ui.openKey || !page.isConnected || dialog.open || !window.getSelection()?.isCollapsed)return;
+  const info=await api("job",{job},()=>key===ui.openKey && page.isConnected && !dialog.open);
+  if(!window.getSelection()?.isCollapsed)return;
   const focus=page.contains(document.activeElement)?document.activeElement.textContent:null;
   const y=page.scrollTop;
   const next=jobPanel(info);
@@ -262,14 +262,27 @@ function settingsDialog(){
       if(!state.workspace || state.workspace!==ui.library.workspace){dismiss();return display(state)}
       ui.library=state;
       const {settings:s,engines}=state;
-      d.body.append(heading("Workspace"),pathText(state.root),actions(btn("Open another…",workspaceDialog,"soft","folder"),browse(state.root)),
+      const editable=channel.native && state.setup_available===true;
+      const pending=editable && setupDesk.unsaved();
+      d.body.append(heading("Workspace"),pathText(state.root),actions(btn("Open another…",pending?setupDesk.leave:workspaceDialog,"soft","folder"),browse(state.root)),
         heading("Local engines"),pair("PDFium",engines.pdf?"Installed":"Missing"),
         pair("OCR",engines.paddle?"Installed":"Missing"),pair("Tesseract",state.trusted_profile?(engines.tesseract_languages.join(", ")||"No languages detected"):"Discovery off"));
       if(!state.trusted_profile)d.body.append(small("This folder uses bundled engines or an installed Tesseract for local OCR. Open a trusted library at launch to use its installed engines and provider settings."));
-      else if(!engines.pdf || !engines.paddle)d.body.append(small("Install missing engines from "+(state.powershell?"PowerShell":"a terminal")+". This downloads files."),cli("engines install"));
+      else if(!editable && (!engines.pdf || !engines.paddle))d.body.append(small("Install missing engines from "+(state.powershell?"PowerShell":"a terminal")+". This downloads files."),cli("engines install"));
       if(state.trusted_profile)d.body.append(heading("Provider"),pair("Connection",s.ai.replaceAll("_"," ")),pair("Server",s.provider_origin),pair("Text model",s.model||"Not selected"),
-        pair("Vision model",s.vision_model||"Not selected"),small("Run setup in "+(state.powershell?"PowerShell":"a terminal")+" to change models and credentials or verify a connection. Verification can incur a charge."),cli("setup"),
-        heading("Configuration"),pathText(state.config_path));
+        pair("Vision model",s.vision_model||"Not selected"));
+      if(editable){
+        if(state.warning)d.body.append(div("caution",state.warning));
+        if(pending)d.body.append(div("caution","This library has unsaved setup changes. They are not saved yet."));
+        d.body.append(actions(btn(pending?"Continue setup…":"Change settings…",()=>setupDesk.open(d),pending?"primary":"soft","settings"),btn("Diagnose…",setupDesk.diagnose,"soft")),
+          small("Change settings edits a draft of the provider, key, models, image reading, processing, limits, connection check and local engines. Nothing is saved until you choose Save."));
+      } else {
+        d.body.append(small(!channel.native?"Settings can be changed only in the Librarian app on this Mac. You can review settings here. You cannot enter keys or change settings here. Approved jobs can use saved credentials on the host.":
+          "Open a profile from the list, or create a new one in an empty folder, to change settings."));
+        if(state.trusted_profile)d.body.append(small("Run setup in "+(state.powershell?"PowerShell":"a terminal")+" to change models and credentials or verify a connection. Verification can incur a charge."),cli("setup"));
+      }
+      if(editable)safe(profileControls)(d,state);
+      if(state.trusted_profile)d.body.append(heading("Configuration"),pathText(state.config_path));
       if(!channel.native)d.body.append(btn("Disconnect",()=>api("disconnect"),"soft"));
       d.foot.append(btn("Done",dismiss,"primary"));
     };
@@ -279,10 +292,15 @@ function helpDialog(){
   const d=sheetDialog("Using Librarian");
   if(!d)return;
   d.body.append(heading("Import and read"),small("Choose Import, a file or folder, and a destination. Review the full list. Local extraction creates a searchable edition without sending the document to a model."),
-    heading("Follow a passage"),small("Click a passage, its margin, or a table cell to inspect its source. Drag over the text to select it. Search across editions to open a matching block directly."),
+    heading("Follow a passage"),small("Click text or its margin to see the contributing material. Drag to select text. A library search can find related terms in different parts of a block. The reader marks consecutive words. In Source, check whether the excerpt contains the words or supplied material that was edited."),
+    small("Follow an internal note or reference, then choose Back to text to return. If the destination is missing or ambiguous, Librarian keeps your place."),
+    heading("Check a table value"),small("Click a cell or focus the table and move with the arrow keys. Press Enter or Space. Original cell identifies the recorded position, even when a value repeats. Check the row, column and page or record. A combined heading can point to several originals. If the position is uncertain, choose a possible match yourself."),
+    small("Choose See cell or See original to inspect an available image. A text file or an empty cell may have no image. Use Find a word or cell for a different question. A search for 17 can find $17 or 17% but skips 217 and 17.50."),
     heading("Work through the queue"),small("Click a job to inspect progress, costs and earlier decisions. A started batch continues when you close Librarian. Queue only leaves work for a later worker. For an interrupted job, refresh its status, choose Pause, then Resume and review the settings."),
     heading("Inspect a PDF"),small("PDF layout saves Markdown and a layout report without creating a searchable edition. Select a run to read its pages and original coordinates."),
-    heading("Keys"),pair("Search","⌘ / Ctrl F"),pair("Import","⌘ / Ctrl O"),pair("Library, queue, PDF","⌘ / Ctrl 1, 2, 3"),pair("Close a sheet or source","Esc"),
+    heading("Change settings"),small("Library settings shows the provider, models and local engines. In the Librarian app on this Mac, Change settings edits a draft for the launch, active or remembered profile. Choose Save settings to commit the draft. Close keeps the draft until you save, discard it, open another library or quit. Verify engines checks the local files without downloading anything. The browser and Portal show settings without changing them."),
+    small("Type a new API key only in the secure macOS sheet. Choose whether to keep it for this session or store it on this Mac. A connection check sends one billed request, or up to two with separate text and image models. You confirm the number before sending. A passed check is reused until the provider, key or models change, or image reading is turned on after a check without images."),
+    heading("Keys"),pair("Search","⌘ / Ctrl F"),pair("Import","⌘ / Ctrl O"),pair("Open a library","⌘ / Ctrl Shift O"),pair("Move in a table","Arrows, Home, End"),pair("Inspect a cell","Enter or Space"),pair("Library, queue, PDF","⌘ / Ctrl 1, 2, 3"),pair("Close a sheet or source","Esc"),pair("Back in Settings","Esc"),
     btn("Library settings",settingsDialog,"soft","settings"));
   d.foot.append(btn("Done",dismiss,"primary"));
 }
@@ -375,16 +393,18 @@ function parseBanner() {
 async function watchParse() {
   if(ui.view!=="parse" || !ui.parse)return;
   const key=ui.parse.task;
-  const t=await api("parse_status",{task:key});
-  if(ui.parse?.task!==key || ui.view!=="parse")return;
+  const t=await api("parse_status",{task:key},()=>ui.parse?.task===key && ui.view==="parse");
   ui.parse=t;
   if(t.status==="finished" || t.status==="failed"){
     ui.parse=null;
     await refreshList(false);
     if(ui.view!=="parse")return;
     if(t.error)toast(t.error,true);
-    else toast(t.message);
-    if(t.result){pick("parse:"+t.result);await showParse(t.result)}
+    else toast(t.result && ui.selected?"Parsing finished. The new result is first in Layout history.":t.message);
+    if(t.result && !ui.selected && !dialog.open && window.getSelection()?.isCollapsed) {
+      pick("parse:"+t.result);
+      await showParse(t.result);
+    }
   }else parseBanner();
 }
 async function showParse(key) {
@@ -406,35 +426,84 @@ async function showParse(key) {
     select.setAttribute("aria-label","Parsed file");
     const stats=div("report"),body=div("layout-page");
     const pager=group();
+    pager.classList.add("layout-nav");
+    const previous=tool("Previous PDF page","back",()=>draw(number-1));
+    const next=tool("Next PDF page","next",()=>draw(number+1));
+    const pick=h("input",{type:"number",min:1,"aria-label":"PDF page",className:"page-no"});
+    const total=span("muted");
+    const progress=h("span",{className:"muted",role:"status"});
+    pager.append(previous,pick,total,next,progress);
     measure.append(select,stats,pager,body);
-    async function draw(n) {
-      const request=++ui.pageKey;
+    let number=1, wanted=null, loading=false;
+    function move() {
+      if(!pick.checkValidity() || !Number.isInteger(pick.valueAsNumber)){
+        pick.value=number;
+        progress.textContent="Choose a page from 1 to "+pick.max+".";
+      }else if(pick.valueAsNumber!==number)draw(pick.valueAsNumber);
+    }
+    pick.onchange=move;
+    pick.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();move();pick.select()}};
+    const current=()=>body.isConnected && ui.openKey===token;
+    function draw(n) {
+      if(!current())return;
+      const file=Number(select.value);
+      const chosen=data.files[file];
+      if(n<1 || n>chosen.pages)return;
+      number=n;
+      pick.value=n;
+      const focus=document.activeElement;
+      previous.disabled=n<=1;
+      next.disabled=n>=chosen.pages;
+      if((focus===previous && previous.disabled) || (focus===next && next.disabled))pick.focus({preventScroll:true});
+      if(pager.offsetTop<page.scrollTop)page.scrollTop=pager.offsetTop;
+      progress.textContent="Reading…";
+      body.setAttribute("aria-busy","true");
+      wanted={key,file,page:n};
+      if(!loading)return drain();
+    }
+    async function drain() {
+      loading=true;
+      try {
+        while(wanted && current()){
+          const args=wanted;
+          wanted=null;
+          let result;
+          try {result=await api("parse_page",args)}
+          catch(e) {
+            if(wanted || !current())continue;
+            progress.textContent="";
+            body.replaceChildren(div("problem",e.message),btn("Try again",()=>draw(number),"soft"));
+            return;
+          }
+          if(wanted || !current())continue;
+          progress.textContent="Page "+result.page;
+          const fragment=document.createDocumentFragment();
+          fragment.append(heading("Page "+result.page),small(result.tier+" · "+count(result.words,"word")+" · "+Math.round(result.width)+" × "+Math.round(result.height)+" pt"));
+          if(result.reasons?.length)fragment.append(small(result.reasons.join(", ")));
+          for(const el of result.elements) {
+            const line=div("element",span("kicker",el.role),h("p",null,el.text));
+            locator(line,el.bbox);
+            fragment.append(line);
+          }
+          body.replaceChildren(fragment);
+        }
+      } finally {
+        loading=false;
+        body.removeAttribute("aria-busy");
+      }
+    }
+    function changeFile(){
       const file=Number(select.value);
       const chosen=data.files[file];
       const args={key,file};
       const buttons=actions(btn("Markdown",()=>markdownWindow(null,args),"soft"),browse(chosen.json,"Show JSON"),browse(chosen.markdown,"Show Markdown"));
       stats.replaceChildren(pair("Markdown",chosen.markdown),pair("Layout",chosen.json),small(count(chosen.pages,"page")+" · "+count(chosen.words,"word")+" · "+chosen.ocr_pages+" OCR · "+Math.round(chosen.total_ms)+" ms"),buttons);
-      const previous=tool("Previous PDF page","back",()=>draw(n-1));
-      const next=tool("Next PDF page","next",()=>draw(n+1));
-      previous.disabled=n<=1;
-      next.disabled=n>=chosen.pages;
-      const pick=h("input",{type:"number",min:1,max:chosen.pages,value:n,"aria-label":"PDF page",className:"page-no"});
-      pick.onchange=()=>{if(pick.checkValidity() && pick.valueAsNumber>=1)safe(draw)(pick.valueAsNumber)};
-      pager.replaceChildren(previous,pick,span("muted","of "+chosen.pages),next);
-      body.replaceChildren(small("Reading the layout…"));
-      let result;
-      try {result=await api("parse_page",{...args,page:n})}
-      catch(e){if(body.isConnected && request===ui.pageKey)body.replaceChildren(div("problem",e.message));return}
-      if(!body.isConnected || request!==ui.pageKey)return;
-      body.replaceChildren(heading("Page "+result.page),small(result.tier+" · "+count(result.words,"word")+" · "+Math.round(result.width)+" × "+Math.round(result.height)+" pt"));
-      if(result.reasons?.length)body.append(small(result.reasons.join(", ")));
-      for(const el of result.elements) {
-        const line=div("element",span("kicker",el.role),h("p",null,el.text));
-        locator(line,el.bbox);
-        body.append(line);
-      }
+      total.textContent="of "+chosen.pages;
+      pick.max=chosen.pages;
+      body.replaceChildren();
+      return draw(1);
     }
-    select.onchange=safe(()=>draw(1));
-    await draw(1);
+    select.onchange=safe(changeFile);
+    await changeFile();
   });
 }

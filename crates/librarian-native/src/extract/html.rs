@@ -2,6 +2,58 @@ use super::*;
 use scraper::{ElementRef, Html, Selector};
 use std::path::PathBuf;
 
+mod fragments;
+use fragments::Fragments;
+
+fn omitted(e: ElementRef<'_>) -> bool {
+    matches!(
+        e.value().name(),
+        "script" | "style" | "template" | "noscript"
+    )
+}
+
+fn local_image(root: Option<&Path>, src: &str) -> Option<image::DynamicImage> {
+    let root = root?;
+    if src.is_empty()
+        || src.contains([':', '\\'])
+        || !Path::new(src).components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+    {
+        return None;
+    }
+    let path = root.join(src).canonicalize().ok()?;
+    if !path.starts_with(root) || !path.is_file() {
+        return None;
+    }
+    image::open(path).ok()
+}
+
+fn push_block(blocks: &mut Vec<Segment>, id: &str, len: usize, content: Content) {
+    let mut block = segment(id, 0, 0, len, content);
+    if !blocks.is_empty() {
+        block.id.push_str(&format!(":{}", blocks.len()));
+    }
+    blocks.push(block);
+}
+
+fn figure_text(blocks: &mut Vec<Segment>, id: &str, len: usize, text: &mut String) {
+    if !text.trim().is_empty() {
+        push_block(
+            blocks,
+            id,
+            len,
+            Content::Prose {
+                text: text.trim().into(),
+            },
+        );
+    }
+    text.clear();
+}
+
 fn inner_text(element: ElementRef<'_>) -> String {
     element
         .text()
@@ -43,7 +95,31 @@ fn labelled_math(e: ElementRef<'_>, display: bool) -> Option<String> {
     ))
 }
 
-fn inline(node: ego_tree::NodeRef<'_, scraper::Node>) -> String {
+fn inline(
+    node: ego_tree::NodeRef<'_, scraper::Node>,
+    fragments: &Fragments,
+    findings: &mut Vec<String>,
+) -> String {
+    let mut body = inline_body(node, fragments, findings);
+    if let Some(e) = ElementRef::wrap(node)
+        && e.value().name() != "img"
+        && !fragments.anchor(e).is_empty()
+    {
+        let at = if e.value().name() == "li" {
+            body.find(' ').map_or(0, |i| i + 1)
+        } else {
+            0
+        };
+        body.insert_str(at, fragments.anchor(e));
+    }
+    body
+}
+
+fn inline_body(
+    node: ego_tree::NodeRef<'_, scraper::Node>,
+    fragments: &Fragments,
+    findings: &mut Vec<String>,
+) -> String {
     if let Some(text) = node.value().as_text() {
         return text
             .chars()
@@ -70,7 +146,10 @@ fn inline(node: ego_tree::NodeRef<'_, scraper::Node>) -> String {
     {
         return labelled;
     }
-    let inside = e.children().map(inline).collect::<String>();
+    let inside = e
+        .children()
+        .map(|n| inline(n, fragments, findings))
+        .collect::<String>();
     match e.value().name() {
         "ul" | "ol" => format!("\n{}\n", inside.trim()),
         "li" => {
@@ -114,7 +193,9 @@ fn inline(node: ego_tree::NodeRef<'_, scraper::Node>) -> String {
         }
         "a" => {
             let href = e.value().attr("href").unwrap_or("");
-            if href.starts_with(['#', '/'])
+            if let Some(key) = href.strip_prefix('#') {
+                fragments.link(key, inside, findings)
+            } else if href.starts_with('/')
                 || href.starts_with("https://")
                 || href.starts_with("http://")
                 || href.starts_with("mailto:")
@@ -158,7 +239,8 @@ pub(super) fn extract(
         .unwrap_or_else(|| doc.root_element());
     let mut ordinal = 0;
     let mut consumed = std::collections::BTreeSet::new();
-    for node in root.descendants().skip(1) {
+    let fragments = Fragments::collect(root);
+    for node in root.descendants() {
         let is_image = ElementRef::wrap(node).is_some_and(|e| e.value().name() == "img");
         if node.ancestors().any(|a| {
             (consumed.contains(&a.id())
@@ -207,7 +289,8 @@ pub(super) fn extract(
             continue;
         };
         let name = e.value().name();
-        if !matches!(
+        let anchor = fragments.anchor(e);
+        let block = matches!(
             name,
             "h1" | "h2"
                 | "h3"
@@ -224,24 +307,64 @@ pub(super) fn extract(
                 | "figure"
                 | "ul"
                 | "ol"
-        ) {
+        ) || (name == "a"
+            && e.attr("href").is_some_and(|h| h.starts_with('#'))
+            && !e
+                .descendants()
+                .filter_map(ElementRef::wrap)
+                .any(|n| matches!(n.value().name(), "figure" | "table" | "pre")));
+        if !block && anchor.is_empty() {
             continue;
         }
-        let raw = inner_text(e);
+        let raw = if block { inner_text(e) } else { String::new() };
         let id = format!("html-{ordinal}");
         let mut blocks = Vec::new();
         let mut visuals = Vec::new();
         let mut findings = Vec::new();
+        let mut grid = None;
+        if !anchor.is_empty() {
+            push_block(
+                &mut blocks,
+                &id,
+                0,
+                Content::Markdown {
+                    text: anchor.into(),
+                },
+            );
+        }
         let content = match name {
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => Some(Content::Heading {
-                level: name.as_bytes()[1] - b'0',
-                text: raw.clone(),
-            }),
-            "p" | "li" | "ul" | "ol" | "blockquote" => {
-                let mut md = if matches!(name, "li" | "ul" | "ol") {
-                    inline(*e)
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                let level = name.as_bytes()[1] - b'0';
+                if e.descendants()
+                    .skip(1)
+                    .filter_map(ElementRef::wrap)
+                    .any(|n| !fragments.anchor(n).is_empty() || n.value().name() == "a")
+                {
+                    let text = e
+                        .children()
+                        .map(|n| inline(n, &fragments, &mut findings))
+                        .collect::<String>();
+                    Some(Content::MarkdownProse {
+                        text: format!(
+                            "{} {}",
+                            "#".repeat(level as usize),
+                            text.replace(['\r', '\n'], " ")
+                        ),
+                    })
                 } else {
-                    e.children().map(inline).collect::<String>()
+                    Some(Content::Heading {
+                        level,
+                        text: raw.clone(),
+                    })
+                }
+            }
+            "a" | "p" | "li" | "ul" | "ol" | "blockquote" if block => {
+                let mut md = if matches!(name, "a" | "li" | "ul" | "ol") {
+                    inline_body(*e, &fragments, &mut findings)
+                } else {
+                    e.children()
+                        .map(|n| inline(n, &fragments, &mut findings))
+                        .collect::<String>()
                 };
                 if name == "blockquote" {
                     md = format!("> {}", md.replace('\n', "\n> "));
@@ -323,9 +446,11 @@ pub(super) fn extract(
                 rows = rows.max(height);
                 check_table_size("HTML", rows, columns)?;
                 // Ragged HTML rows have explicit empty cells; preserve that structure.
+                let mut original = OriginalGrid::default();
                 for r in 0..rows {
                     for c in 0..columns {
                         if !occupied.contains(&(r, c)) {
+                            original.padding.push(r * columns + c);
                             cells.push(Cell {
                                 row: r,
                                 column: c,
@@ -337,6 +462,7 @@ pub(super) fn extract(
                         }
                     }
                 }
+                grid = Some(original);
                 let caption = e
                     .select(&Selector::parse("caption").unwrap())
                     .next()
@@ -372,68 +498,131 @@ pub(super) fn extract(
                 }
             }
             "img" | "figure" => {
-                let img = if name == "img" {
-                    Some(e)
-                } else {
-                    e.select(&Selector::parse("img").unwrap()).next()
-                };
-                if let Some(img) = img {
-                    let src = img
-                        .value()
-                        .attr("src")
-                        .or_else(|| img.value().attr("data-src"))
-                        .unwrap_or("");
-                    let alt = img.value().attr("alt").unwrap_or("").to_owned();
-                    let caption = e
-                        .select(&Selector::parse("figcaption").unwrap())
-                        .next()
-                        .map(inner_text)
-                        .unwrap_or_default();
-                    if let Some(local_root) = &source_folder
-                        && !src.contains(':')
-                        && let Ok(candidate) = local_root.join(src).canonicalize()
-                        && candidate.starts_with(local_root)
-                        && candidate.is_file()
+                let mut panel = 0;
+                let mut missing = 0;
+                let mut text = String::new();
+                let mut caption = None;
+                let single = e
+                    .descendants()
+                    .filter_map(ElementRef::wrap)
+                    .filter(|n| n.value().name() == "img")
+                    .take(2)
+                    .count()
+                    == 1;
+                for child in e.descendants() {
+                    if child.ancestors().take_while(|n| n.id() != e.id()).any(|n| {
+                        Some(n.id()) == caption || ElementRef::wrap(n).is_some_and(omitted)
+                    }) {
+                        continue;
+                    }
+                    let Some(item) = ElementRef::wrap(child) else {
+                        if let Some(t) = child.value().as_text() {
+                            text.push_str(t);
+                        }
+                        continue;
+                    };
+                    let tag = item.value().name();
+                    let target = if item.id() == e.id() {
+                        ""
+                    } else {
+                        fragments.anchor(item)
+                    };
+                    if !target.is_empty() || matches!(tag, "img" | "figcaption" | "p" | "br") {
+                        figure_text(&mut blocks, &id, raw.len(), &mut text);
+                    }
+                    if !target.is_empty() {
+                        push_block(
+                            &mut blocks,
+                            &id,
+                            0,
+                            Content::Markdown {
+                                text: target.into(),
+                            },
+                        );
+                    }
+                    if tag == "figcaption"
+                        && !item
+                            .descendants()
+                            .filter_map(ElementRef::wrap)
+                            .any(|n| n.value().name() == "img")
                     {
-                        let image = image::open(candidate)?;
+                        caption = Some(item.id());
+                        if single
+                            && item.children().all(|n| n.value().as_text().is_some())
+                            && let Some(Segment {
+                                content: Content::Figure { caption, .. },
+                                ..
+                            }) = blocks.last_mut()
+                            && caption.is_empty()
+                        {
+                            *caption = inner_text(item);
+                            continue;
+                        }
+                        let md = inline_body(*item, &fragments, &mut findings);
+                        if !md.trim().is_empty() {
+                            push_block(
+                                &mut blocks,
+                                &id,
+                                raw.len(),
+                                Content::MarkdownProse { text: md },
+                            );
+                        }
+                        continue;
+                    }
+                    if tag != "img" {
+                        continue;
+                    }
+                    panel += 1;
+                    let alt = item.attr("alt").unwrap_or_default().to_owned();
+                    let src = item
+                        .attr("src")
+                        .or_else(|| item.attr("data-src"))
+                        .unwrap_or_default();
+                    let content = if let Some(image) = local_image(source_folder.as_deref(), src) {
                         let asset = save_image(library, &image)?;
                         visuals.push(Visual {
                             asset: asset.clone(),
                             purpose: "figure".into(),
                             replace_page: false,
-                            after_block: 0,
+                            after_block: blocks.len(),
                         });
-                        Some(Content::Figure {
+                        Content::Figure {
                             asset: format!("assets/{asset}"),
                             alt,
-                            caption,
+                            caption: String::new(),
                             description: String::new(),
-                        })
+                        }
                     } else {
-                        findings.push(format!("Image is external or unavailable locally: {src}"));
-                        Some(Content::Prose {
-                            text: format!("[Image: {alt}] {caption}"),
-                        })
-                    }
-                } else {
-                    Some(Content::Prose { text: raw.clone() })
+                        missing += 1;
+                        Content::Prose {
+                            text: format!("[Image {panel} unavailable: {alt}]"),
+                        }
+                    };
+                    push_block(&mut blocks, &id, raw.len(), content);
                 }
+                figure_text(&mut blocks, &id, raw.len(), &mut text);
+                if missing > 0 {
+                    findings.push(format!("HTML image availability: {missing} of {panel} unavailable locally or unreadable"));
+                }
+                None
             }
             _ => None,
         };
         if let Some(content) = content
             && (!content.searchable_text().is_empty() || matches!(content, Content::Figure { .. }))
         {
-            blocks.push(segment(&id, 0, 0, raw.len(), content));
+            push_block(&mut blocks, &id, raw.len(), content);
         }
-        consumed.insert(e.id());
+        if block {
+            consumed.insert(e.id());
+        }
         if blocks.is_empty() && visuals.is_empty() {
             continue;
         }
         for b in &mut blocks {
             b.findings.extend(findings.clone());
         }
-        persist(
+        persist_with_grid(
             library,
             job,
             document,
@@ -446,6 +635,7 @@ pub(super) fn extract(
                 visuals,
                 findings,
             },
+            grid,
         )?;
         ordinal += 1;
     }

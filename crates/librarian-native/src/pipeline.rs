@@ -242,13 +242,18 @@ async fn process(
     };
     let profile = if positioned {
         format!(
-            "layout-v6/{}/{}/{}",
+            "layout-v7/{}/{}/{}",
             config.processing.ocr,
             config.processing.ocr_language,
             local_reader
                 .as_ref()
                 .map_or("unavailable", |reader| reader.name())
         )
+    } else if matches!(
+        format.as_str(),
+        "csv" | "tsv" | "docx" | "html" | "xhtml" | "htm"
+    ) {
+        "extract-v3".into()
     } else {
         extract::EXTRACT_VERSION.into()
     };
@@ -332,7 +337,11 @@ async fn process(
         bail!("No source observations extracted");
     }
     let interpretation = blake3::hash(&serde_json::to_vec(&(
-        "interpret-v2",
+        if matches!(format.as_str(), "docx" | "html" | "xhtml" | "htm" | "pdf") {
+            "interpret-v3"
+        } else {
+            "interpret-v2"
+        },
         (
             &config.provider.kind,
             &config.provider.base_url,
@@ -759,7 +768,8 @@ async fn edit_batch(
 
 fn protected_markdown(text: &str) -> Vec<String> {
     use pulldown_cmark::{Event, Parser, Tag};
-    Parser::new_ext(text, librarian_core::markdown_options())
+    let options = librarian_core::markdown_options();
+    let mut protected: Vec<_> = Parser::new_ext(text, options)
         .filter_map(|e| match e {
             Event::Code(s) | Event::InlineMath(s) | Event::DisplayMath(s) => {
                 Some(format!("literal:{s}"))
@@ -770,7 +780,17 @@ fn protected_markdown(text: &str) -> Vec<String> {
             Event::Html(s) | Event::InlineHtml(s) => Some(format!("html:{s}")),
             _ => None,
         })
-        .collect()
+        .collect();
+    if text.contains("[^") {
+        let isolated = options | pulldown_cmark::Options::ENABLE_OLD_FOOTNOTES;
+        protected.extend(
+            Parser::new_ext(text, isolated).filter_map(|event| match event {
+                Event::FootnoteReference(id) => Some(format!("footnote:{id}")),
+                _ => None,
+            }),
+        );
+    }
+    protected
 }
 
 async fn classify(
@@ -857,6 +877,7 @@ async fn interpret(
     ocr: &mut Option<crate::parse::Reader>,
     scope: i64,
 ) -> Result<()> {
+    let mut inserted = 0;
     for (index, visual) in observation.visuals.clone().into_iter().enumerate() {
         if !library.active(job)? {
             bail!("Job paused or cancelled");
@@ -865,11 +886,7 @@ async fn interpret(
         if positioned_page && (!config.processing.vision || config.processing.ocr == "off") {
             continue;
         }
-        let path = if library.gui() {
-            crate::passage::asset_path(library, &visual.asset)?
-        } else {
-            library.root.join("assets").join(&visual.asset)
-        };
+        let path = crate::passage::verified_asset(library, &visual.asset)?;
         let use_vision = config.processing.vision
             && (visual.purpose != "page" || config.processing.ocr == "vision");
         let mut blocks = Vec::new();
@@ -962,18 +979,19 @@ async fn interpret(
         } else if visual.replace_page {
             findings.push("Page requires OCR or vision, both disabled".into());
         }
-        // Vision may reorganize the page. Keep the original image as the
-        // source of a new block without inventing a finer box for its text.
-        if positioned_page
-            && let Some(page_source) = observation
-                .blocks
-                .iter()
-                .flat_map(|b| &b.evidence)
-                .find(|e| e.role == Some(librarian_core::layout::Role::Picture))
-        {
+        if visual.replace_page {
             for block in &mut blocks {
-                if block.evidence.iter().all(|e| e.layout_asset.is_none()) {
-                    block.evidence = vec![page_source.clone()];
+                for source in &mut block.evidence {
+                    if source.asset.is_none()
+                        && source.layout_asset.is_none()
+                        && (source.observation.starts_with("vision-")
+                            || source.observation.starts_with("ocr-")
+                            || source.observation.starts_with("review-page-"))
+                    {
+                        source.asset = Some(visual.asset.clone());
+                        source.element = Some(format!("visual-{scope}-{index}"));
+                        source.role = Some(librarian_core::layout::Role::Picture);
+                    }
                 }
             }
         }
@@ -1007,7 +1025,11 @@ async fn interpret(
                     structured.push(block);
                 }
             }
-            let existing = observation.blocks.iter().position(|b| matches!(&b.content,Content::Figure {asset,..} if asset == &format!("assets/{}",visual.asset)));
+            let place = visual
+                .after_block
+                .saturating_add(inserted)
+                .min(observation.blocks.len());
+            let existing=observation.blocks.get(place).filter(|b|matches!(&b.content,Content::Figure{asset,..} if asset.strip_prefix("assets/")==Some(visual.asset.as_str()))).map(|_|place);
             let mut figure = extract::segment(
                 &format!("figure-{scope}-{index}"),
                 observation.page,
@@ -1033,9 +1055,17 @@ async fn interpret(
                 }
                 observation.blocks.remove(at);
             }
-            let at = existing
-                .unwrap_or(visual.after_block)
-                .min(observation.blocks.len());
+            for block in std::iter::once(&mut figure).chain(&mut structured) {
+                for source in &mut block.evidence {
+                    if source.layout_asset.is_none() {
+                        source.asset = Some(visual.asset.clone());
+                        source.element = Some(format!("figure-{scope}-{index}"));
+                        source.role = Some(librarian_core::layout::Role::Picture);
+                    }
+                }
+            }
+            inserted += usize::from(existing.is_none()) + structured.len();
+            let at = place;
             observation.blocks.insert(at, figure);
             for (offset, block) in structured.into_iter().enumerate() {
                 observation.blocks.insert(at + 1 + offset, block);
@@ -1139,4 +1169,19 @@ fn vision_schema() -> Value {
     ]}},"findings":{"type":"array","items":text}}),
         &["blocks", "findings"],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::protected_markdown;
+
+    #[test]
+    fn footnote_identity_survives_an_isolated_edit() {
+        let claim = protected_markdown("Rate[^fn-1], balance[^en-1].");
+        assert_ne!(claim, protected_markdown("Rate[^en-1], balance[^fn-1]."));
+        assert_eq!(
+            claim,
+            protected_markdown("New rate[^fn-1], revised balance[^en-1].")
+        );
+    }
 }

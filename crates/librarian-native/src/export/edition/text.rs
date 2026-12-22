@@ -20,15 +20,17 @@ pub(super) fn listenable(markdown: &str) -> String {
     for e in root.descendants().filter_map(ElementRef::wrap) {
         if let Some(id) = e.value().id()
             && (class(e, "footnote-definition") || e.attr("role") == Some("doc-endnote"))
+            && reader.notes.insert(id, e).is_some()
         {
-            reader.notes.insert(id, e);
+            reader.conflicts.insert(id);
         }
         if e.value().name() == "a"
             && let Some(id) = e.attr("href").and_then(|s| s.strip_prefix('#'))
         {
-            reader.referenced.insert(id);
+            *reader.referenced.entry(id).or_default() += 1;
         }
     }
+    reader.notes.retain(|id, _| !reader.conflicts.contains(id));
     let mut text = String::new();
     reader.node(*root, &mut text, 0);
     text.truncate(text.trim_end().len());
@@ -39,7 +41,8 @@ pub(super) fn listenable(markdown: &str) -> String {
 #[derive(Default)]
 struct Reader<'a> {
     notes: HashMap<&'a str, ElementRef<'a>>,
-    referenced: HashSet<&'a str>,
+    referenced: HashMap<&'a str, usize>,
+    conflicts: HashSet<&'a str>,
     read: HashSet<&'a str>,
 }
 
@@ -71,7 +74,7 @@ impl<'a> Reader<'a> {
         }
         if e.value()
             .id()
-            .is_some_and(|id| self.notes.contains_key(id) && self.referenced.contains(id))
+            .is_some_and(|id| self.notes.contains_key(id) && self.referenced.contains_key(id))
         {
             return;
         }
@@ -83,22 +86,37 @@ impl<'a> Reader<'a> {
             }
             return;
         }
+        if let Some(id) = e.value().id()
+            && self.conflicts.contains(id)
+            && (class(e, "footnote-definition") || e.attr("role") == Some("doc-endnote"))
+        {
+            newline(out, 2);
+            words(out, &format!("Note with duplicate label {id}. "));
+        }
         if name == "a"
             && let Some(id) = e.attr("href").and_then(|s| s.strip_prefix('#'))
             && let Some(&note) = self.notes.get(id)
         {
-            if !e
+            let numbered = e
                 .parent()
                 .and_then(ElementRef::wrap)
-                .is_some_and(|p| class(p, "footnote-reference"))
-            {
+                .is_some_and(|p| class(p, "footnote-reference"));
+            if !numbered {
                 self.children(e, out, depth);
             }
+            let repeated = numbered && self.referenced.get(id).copied().unwrap_or_default() > 1;
+            let label = if repeated {
+                format!("Note {}", e.text().collect::<String>())
+            } else {
+                "Note".into()
+            };
             if self.read.insert(id) {
                 let mut content = String::new();
                 self.children(note, &mut content, depth);
                 let content = content.split_whitespace().collect::<Vec<_>>().join(" ");
-                out.push_str(&format!(" (Note. {content})"));
+                words(out, &format!(" ({label}. {content})"));
+            } else if repeated {
+                words(out, &format!(" ({label}.)"));
             }
             return;
         }

@@ -39,6 +39,12 @@ pub struct Evidence {
     pub end: u32,
 }
 
+impl Evidence {
+    pub fn source_page(&self) -> Option<u32> {
+        (self.page > 0 && !self.observation.starts_with("editorial-")).then_some(self.page)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Cell {
@@ -247,10 +253,16 @@ fn html(text: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
-        .replace('\n', "<br>")
+        .replace("\r\n", "\n")
+        .replace(['\n', '\r'], "<br>")
 }
 
 pub fn render_content(content: &Content) -> Result<String, String> {
+    render_tracked(content, &mut None)
+}
+
+pub fn render_tracked(content: &Content, table_line: &mut Option<usize>) -> Result<String, String> {
+    *table_line = None;
     match content {
         Content::Prose { text } => literal(text, crate::BlockKind::Paragraph),
         Content::Heading { level, text } => {
@@ -356,13 +368,14 @@ pub fn render_content(content: &Content) -> Result<String, String> {
                 c.row_span == 1
                     && c.column_span == 1
                     && c.header == (c.row == 0)
-                    && !c.text.contains('\n')
+                    && !c.text.contains(['\n', '\r'])
             });
             let mut result = String::new();
             if !caption.is_empty() {
                 result.push_str(&literal(caption, crate::BlockKind::Paragraph)?);
                 result.push('\n');
             }
+            *table_line = Some(result.lines().count());
             if simple {
                 for row in 0..*rows {
                     result.push('|');

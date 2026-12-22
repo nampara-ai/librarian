@@ -11,6 +11,27 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub fn display_cell(s: &str) -> Result<librarian_native::passage::DisplayCell, String> {
+    let mut fields = s.split(',');
+    let message = "Use three positive numbers, such as --cell 1,3,2";
+    let mut coordinate = || {
+        fields
+            .next()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .and_then(|n| n.checked_sub(1))
+            .ok_or_else(|| message.to_owned())
+    };
+    let cell = librarian_native::passage::DisplayCell {
+        line: coordinate()? as usize,
+        row: coordinate()?,
+        column: coordinate()?,
+    };
+    if fields.next().is_some() {
+        return Err(message.to_owned());
+    }
+    Ok(cell)
+}
+
 pub fn open_file(path: &Path) -> Result<()> {
     let path = path
         .canonicalize()
@@ -43,6 +64,9 @@ fn source_label(s: &Source) -> String {
     let mut parts = Vec::new();
     if e.page > 0 {
         parts.push(format!("Page {}", e.page));
+    }
+    if s.joined_table {
+        parts.push("This page's part of a continued table".to_owned());
     }
     if let Some(cue) = &s.cue {
         parts.push(format!("{} – {}", cue.start, cue.end));
@@ -85,10 +109,23 @@ pub fn source_text(p: &Passage) -> String {
         let _ = writeln!(text, "\nSource image\n{}", path.display());
     }
     let _ = writeln!(text, "\nPublished edition\n{}", p.edition_path);
-    if let Some(find) = &p.find {
+    if let Some(slot) = p.display_cell {
+        let disposition = match p.cell_resolution {
+            Some(librarian_native::passage::Resolution::Exact) => "one source cell",
+            Some(librarian_native::passage::Resolution::Combined) => "combined source cells",
+            _ => "no verified position",
+        };
         let _ = writeln!(
             text,
-            "\nMatching source cells for {find:?}  ({})",
+            "\nTable at line {}, row {}, cell {} · {disposition}",
+            slot.line + 1,
+            slot.row + 1,
+            slot.column + 1
+        );
+    } else if let Some(find) = &p.find {
+        let _ = writeln!(
+            text,
+            "\nSource cells matching {find:?} by text  ({})",
             p.matching_cells.len()
         );
         if !p.edition_sources.is_empty() {
@@ -101,23 +138,35 @@ pub fn source_text(p: &Passage) -> String {
         if !p.matching_sources.is_empty() {
             let _ = writeln!(text, "Matching source blocks  {:?}", p.matching_sources);
         }
-        for (index, c) in p.matching_cells.iter().enumerate() {
-            let r = c.region;
-            let _ = writeln!(
-                text,
-                "Cell {index} · page {} · {} · row {}, column {} · x {} y {} w {} h {} {}\n{}",
-                c.page,
-                c.element,
-                c.row + 1,
-                c.column + 1,
+    }
+    for (index, c) in p.matching_cells.iter().enumerate() {
+        let region = if let Some(r) = c.region
+            && p.cell_has_image(c)
+        {
+            format!(
+                "x {} y {} w {} h {} {}",
                 r.x,
                 r.y,
                 r.w,
                 r.h,
-                c.region_unit.replace('_', " "),
-                c.text
-            );
-        }
+                c.region_unit.unwrap_or_default().replace('_', " ")
+            )
+        } else {
+            "no image region".into()
+        };
+        let place = match (c.record, c.observation) {
+            (Some(n), _) => format!("record {n}"),
+            (_, Some(n)) => format!("observation {}", n + 1),
+            _ => format!("page {}", c.page),
+        };
+        let _ = writeln!(
+            text,
+            "Cell {index} · {place} · {} · row {}, column {} · {region}\n{}",
+            c.element,
+            c.row + 1,
+            c.column + 1,
+            c.text
+        );
     }
     for warning in &p.source_warnings {
         let _ = writeln!(text, "{warning}");
@@ -135,6 +184,12 @@ pub fn source_text(p: &Passage) -> String {
         if let Some(asset) = &s.address.asset {
             let _ = writeln!(text, "Image  assets/{asset}");
         }
+        if let Some(reading) = &s.formatted_match {
+            let _ = writeln!(
+                text,
+                "Match after Markdown formatting: {reading}\nOriginal source"
+            );
+        }
         if let Some(excerpt) = &s.excerpt {
             let _ = writeln!(text, "{excerpt}");
         }
@@ -148,6 +203,7 @@ fn source_order(p: &Passage) -> Vec<usize> {
     order.sort_by_key(|index| {
         (
             p.matching_sources.binary_search(index).is_err(),
+            p.sources[*index].formatted_match.is_none(),
             p.edition_sources.binary_search(index).is_err(),
         )
     });
@@ -214,6 +270,7 @@ fn evidence_view(
         .matching_cells
         .iter()
         .enumerate()
+        .filter(|(_, c)| p.cell_has_image(c))
         .map(|(index, c)| {
             (
                 format!(

@@ -1058,7 +1058,7 @@ fn materialize_review(library: &Library, job: i64, count: i64) -> Result<()> {
         }
         let mut segment = extract::segment(
             &format!("editorial-{index}"),
-            index.min(count) as u32,
+            0,
             0,
             passage.emitted.len(),
             Content::Markdown {

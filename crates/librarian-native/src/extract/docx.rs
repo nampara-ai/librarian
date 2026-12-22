@@ -261,6 +261,7 @@ pub(super) fn extract(
         let mut blocks = Vec::new();
         let mut visuals = Vec::new();
         let mut findings = Vec::new();
+        let mut grid = None;
         match node.tag_name().name() {
             "p" => {
                 let style = node
@@ -411,9 +412,11 @@ pub(super) fn extract(
                         })
                     })
                     .collect();
+                let mut original = OriginalGrid::default();
                 for r in 0..rows {
                     for col in 0..columns {
                         if !occupied.contains(&(r, col)) {
+                            original.padding.push(r * columns + col);
                             cells.push(Cell {
                                 row: r,
                                 column: col,
@@ -425,6 +428,7 @@ pub(super) fn extract(
                         }
                     }
                 }
+                grid = Some(original);
                 blocks.push(segment(
                     &id,
                     0,
@@ -451,7 +455,7 @@ pub(super) fn extract(
         for b in &mut blocks {
             b.findings.extend(findings.clone());
         }
-        persist(
+        persist_with_grid(
             library,
             job,
             document,
@@ -464,6 +468,7 @@ pub(super) fn extract(
                 visuals,
                 findings,
             },
+            grid,
         )?;
         ordinal += 1;
     }

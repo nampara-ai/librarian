@@ -626,6 +626,37 @@ pub fn select(config: &mut Config, model: &Model) -> Result<()> {
 /// This establishes that the selected model sees an image and returns usable
 /// structured data. It does not measure OCR or document-processing quality.
 pub async fn verify(config: &Config, root: &std::path::Path) -> Result<Value> {
+    if crate::profile::check_requests(config) == 1 {
+        return verify_one(config, root).await;
+    }
+    let mut sentence = config.clone();
+    sentence.processing.pipeline = "fast".into();
+    sentence.processing.vision = false;
+    let words = verify_one(&sentence, root)
+        .await
+        .context("The text model check failed. No image request was sent.")?;
+    let mut both = verify_one(config, root)
+        .await
+        .context("The text model check passed but the image model check failed.")?;
+    for field in ["input_tokens", "output_tokens"] {
+        both[field] = serde_json::json!(
+            words[field]
+                .as_i64()
+                .unwrap_or_default()
+                .saturating_add(both[field].as_i64().unwrap_or_default())
+        );
+    }
+    both["estimated_cost"] = serde_json::json!(
+        words["estimated_cost"]
+            .as_f64()
+            .zip(both["estimated_cost"].as_f64())
+            .map(|(text, image)| text + image)
+    );
+    both["text_model_checked"] = Value::Bool(true);
+    Ok(both)
+}
+
+async fn verify_one(config: &Config, root: &std::path::Path) -> Result<Value> {
     use crate::{
         provider::{ModelClient, Request, object_schema},
         store::Library,

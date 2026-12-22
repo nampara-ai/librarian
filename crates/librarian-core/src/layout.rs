@@ -19,7 +19,10 @@ mod text;
 
 pub use geom::Rect;
 pub use reconstruct::reconstruct;
-pub use render::{RenderOptions, markdown, markdown_with_sources};
+pub use render::{
+    CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
+    markdown_with_sources,
+};
 
 pub const SCHEMA: &str = "librarian-layout-v2";
 
@@ -43,8 +46,17 @@ pub enum Origin {
     Model,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exclusion {
+    OcrConflict(u32),
+    NoContrast,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Word {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excluded: Option<Exclusion>,
     pub text: String,
     pub bbox: Rect,
     /// Index into [`DocumentInput::fonts`].
@@ -142,7 +154,16 @@ impl PageInput {
     fn has_hidden_ocr_layer(&self) -> bool {
         let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
         let total = embedded.clone().count();
-        total >= 8 && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+        !self.images.is_empty()
+            && total >= 8
+            && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
+    }
+
+    fn readable(&self, w: &Word, layer: bool) -> bool {
+        w.excluded.is_none()
+            && (!w.hidden
+                || w.origin == Origin::OcrLayer
+                || layer && self.images.iter().any(|i| i.contains_center(&w.bbox)))
     }
 }
 

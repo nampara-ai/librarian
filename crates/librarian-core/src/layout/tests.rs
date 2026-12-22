@@ -314,3 +314,118 @@ fn text_off_the_page_is_kept_out_of_the_reading_flow() {
     assert!(document.stats.accounted());
     assert!(markdown(&document, RenderOptions::default()).trim() == "Visible body text here.");
 }
+
+#[test]
+fn a_display_slot_can_have_several_printed_headings_but_only_one_data_origin() {
+    let sheets = |head: [&str; 4]| {
+        (1..=3)
+            .map(|number| {
+                let mut words = Vec::new();
+                let mut rules = Vec::new();
+                let x = [38., 185., 300., 435., 565.];
+                words.push(word("Station report", 37., 15., 8.));
+                for r in 0..=32 {
+                    let y = 53. + r as f32 * 21.;
+                    rules.push(Rect::new(x[0], y, x[4] - x[0], 0.));
+                    if r < 32 {
+                        let id = format!("Part-{number}{r:02}");
+                        let fields = if r == 0 {
+                            head
+                        } else {
+                            [id.as_str(), "17", "17", "0"]
+                        };
+                        for (i, value) in fields.iter().enumerate() {
+                            words.push(word(value, x[i] + 5., y + 14., 10.));
+                        }
+                    }
+                }
+                for edge in x {
+                    rules.push(Rect::new(edge, 53., 0., 672.));
+                }
+                let mut input = page(number, words);
+                input.rules = rules;
+                input
+            })
+            .collect()
+    };
+    let doc = document(sheets(["Part", "Value", "Value", "Delta"]));
+    assert!(doc.stats.accounted());
+    let with_titles = markdown(
+        &doc,
+        RenderOptions {
+            furniture: true,
+            ..RenderOptions::plain()
+        },
+    );
+    assert_eq!(with_titles.matches("Station report").count(), 3);
+    let mut map = Vec::new();
+    let body = markdown_with_locations(&doc, RenderOptions::default(), |_, _| {}, Some(&mut map));
+    assert_eq!(map.len(), 1, "{body}");
+    let printed = |row| {
+        map[0]
+            .slots
+            .iter()
+            .filter(|s| s.row == row && s.column == 2)
+            .map(|s| {
+                let e = doc.source_element(s.element).unwrap();
+                let c = &e.cells[s.cell as usize];
+                (e.page, c.row, c.col)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(printed(0), [(1, 0, 2), (2, 0, 2), (3, 0, 2)]);
+    assert_eq!(printed(33), [(2, 2, 2)]);
+    let ledger = document(sheets(["Cash", "17", "17", "0"]));
+    let rows = markdown(&ledger, RenderOptions::default());
+    assert_eq!(rows.matches("Cash").count(), 3);
+}
+
+#[test]
+fn aligned_schedules_keep_their_own_units_and_measurements() {
+    let mut input = page(1, Vec::new());
+    for (y, unit) in [(200.0, "(kg)"), (320.0, "(lbs)")] {
+        for row in [y, y + 14., y + 70.] {
+            for (x, w) in [(40., 200.), (240., 90.), (330., 90.)] {
+                input.rules.push(Rect::new(x, row, w, 0.));
+            }
+        }
+        for x in [240., 330.] {
+            for (top, h) in [(y, 14.), (y + 14., 14.), (y + 28., 42.)] {
+                input.rules.push(Rect::new(x, top, 0., h));
+            }
+        }
+        for (n, row) in [
+            ["Item", "West", "East"],
+            ["", unit, unit],
+            ["Food", "10", "20"],
+            ["Water", "11", "21"],
+            ["Salt", "12", "22"],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (x, t) in [44., 244., 334.].into_iter().zip(row) {
+                if !t.is_empty() {
+                    input.words.push(word(t, x, y + 14. * n as f32 + 10., 8.));
+                }
+            }
+        }
+    }
+    let document = document(vec![input]);
+    let tables: Vec<_> = document
+        .elements
+        .iter()
+        .filter(|e| e.role == Role::Table)
+        .collect();
+    assert_eq!(tables.len(), 2);
+    for (table, unit) in tables.into_iter().zip(["(kg)", "(lbs)"]) {
+        assert_eq!((table.rows, table.cols), (5, 3));
+        assert!(table.text.contains(unit));
+        assert!(
+            table
+                .cells
+                .iter()
+                .any(|c| c.row == 1 && c.col == 0 && c.rowspan == 1 && c.words.is_empty())
+        );
+    }
+}

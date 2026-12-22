@@ -251,7 +251,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
     let in_flow = |w: &Word| {
         !w.rotated
-            && (!w.hidden || w.origin == Origin::OcrLayer || ocr_layer)
+            && page.readable(w, ocr_layer)
             && w.bbox.finite()
             && visible.contains_center(&w.bbox)
     };
@@ -413,7 +413,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
-    for grid in grids(page) {
+    for grid in grids(page, &captions) {
         // A grid the author captioned as a figure is a drawing of a table.
         if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
             match figures
@@ -447,7 +447,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         && !taken[i]
                         && w.bbox.finite()
                         && visible.contains_center(&w.bbox)
-                        && (!w.hidden || w.origin == Origin::OcrLayer || ocr_layer))
+                        && page.readable(w, ocr_layer))
             })
             .collect();
         if let Some(table) = from_grid(ctx, &grid, &usable) {
@@ -644,7 +644,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             element.confidence = recognized.fold(element.confidence, |v, w| v.min(w.confidence));
         } else if words
             .clone()
-            .any(|w| w.origin == Origin::OcrLayer || (ocr_layer && w.hidden))
+            .any(|w| w.origin == Origin::OcrLayer || (w.hidden && page.readable(w, ocr_layer)))
         {
             element.origin = Origin::OcrLayer;
             element.confidence = element.confidence.min(0.8);
@@ -656,6 +656,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let alnum: usize = page
         .words
         .iter()
+        .filter(|w| in_flow(w))
         .map(|w| w.text.chars().filter(|c| c.is_alphanumeric()).count())
         .sum();
     // Private-use code points are what a font without a Unicode mapping
@@ -704,6 +705,22 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         } else {
             "text comes from an embedded OCR layer of unknown quality".to_owned()
         });
+    }
+    if page
+        .words
+        .iter()
+        .any(|w| matches!(w.excluded, Some(Exclusion::OcrConflict(_))))
+    {
+        raise(&mut tier, Tier::Review);
+        reasons.push("Local OCR disagrees with invisible text. Check the page image before quoting this reading.".to_owned());
+    }
+    if page
+        .words
+        .iter()
+        .any(|w| w.excluded == Some(Exclusion::NoContrast))
+    {
+        raise(&mut tier, Tier::Review);
+        reasons.push("Text with no visible contrast was retained outside the reading. Check the original page.".to_owned());
     }
     for region in &page.raster_regions {
         let (needed, reason) = match (region.status, region.ruled) {
@@ -796,6 +813,103 @@ fn folio_value(text: &str) -> Option<i64> {
 fn roman_folio(text: &str) -> bool {
     let t = text.trim();
     !t.is_empty() && t.chars().count() <= 6 && t.chars().all(|c| "ivxlcdm".contains(c))
+}
+
+pub(super) fn supported_header(table: &Element) -> bool {
+    let mut labels = 0;
+    let mut labelled_columns = HashSet::new();
+    for cell in table
+        .cells
+        .iter()
+        .filter(|c| c.header && !c.text.trim().is_empty())
+    {
+        if cell.text.chars().any(char::is_numeric) {
+            return false;
+        }
+        if cell.text.chars().any(char::is_alphabetic) {
+            labels += 1;
+            labelled_columns.insert(cell.col);
+        }
+    }
+    labels >= 2
+        && (table
+            .cells
+            .iter()
+            .any(|c| c.header && (c.row > 0 || c.colspan > 1 || c.rowspan > 1))
+            || table.cells.iter().any(|c| {
+                !c.header
+                    && labelled_columns.contains(&c.col)
+                    && c.text.chars().any(char::is_numeric)
+            }))
+}
+
+fn continuing_columns(first: &Element, second: &Element, heights: &HashMap<u32, f32>) -> bool {
+    fn labels(c: &Cell) -> (u32, u32, u32, u32, &str) {
+        (c.row, c.col, c.rowspan, c.colspan, &c.text)
+    }
+    let repeated = first
+        .cells
+        .iter()
+        .filter(|c| c.header)
+        .map(labels)
+        .eq(second.cells.iter().filter(|c| c.header).map(labels));
+    let labelled = |e: &Element| {
+        e.cells
+            .iter()
+            .filter(|c| {
+                c.header
+                    && c.text.chars().any(char::is_alphabetic)
+                    && !c.text.chars().any(char::is_numeric)
+            })
+            .take(2)
+            .count()
+            >= 2
+    };
+    if repeated && !(supported_header(first) && supported_header(second)) {
+        return false;
+    }
+    if !repeated
+        && ((labelled(first) && labelled(second))
+            || heights
+                .get(&first.page)
+                .is_some_and(|h| first.bbox.bottom() < 0.65 * h)
+            || heights
+                .get(&second.page)
+                .is_some_and(|h| second.bbox.y > 0.35 * h))
+    {
+        return false;
+    }
+    let tracks = |e: &Element| {
+        let mut boxes = vec![None::<Rect>; e.cols as usize];
+        for c in &e.cells {
+            if c.colspan != 1 || c.bbox.w <= 0.0 || c.header {
+                continue;
+            }
+            let slot = &mut boxes[c.col as usize];
+            *slot = Some(slot.map_or(c.bbox, |bbox| bbox.union(&c.bbox)));
+        }
+        boxes
+    };
+    let mut compared = 0;
+    for (left, right) in tracks(first).into_iter().zip(tracks(second)) {
+        if let (Some(l), Some(r)) = (left, right) {
+            let delta = |x: f32, y: f32| {
+                ((x - first.bbox.x) / first.bbox.w.max(1.0)
+                    - (y - second.bbox.x) / second.bbox.w.max(1.0))
+                .abs()
+            };
+            let shift = delta(l.x, r.x)
+                .min(delta(l.cx(), r.cx()))
+                .min(delta(l.right(), r.right()));
+            if shift
+                > (0.03 + first.font_size.max(second.font_size) / first.bbox.w.max(1.0)).min(0.1)
+            {
+                return false;
+            }
+            compared += 1;
+        }
+    }
+    compared >= 2 || repeated
 }
 
 fn normalized(text: &str) -> String {
@@ -1075,6 +1189,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
             && first.cols >= 2
             && (first.bbox.x - second.bbox.x).abs() <= 0.04 * first.bbox.w.max(1.0) + 6.0
             && (first.bbox.w - second.bbox.w).abs() <= 0.1 * first.bbox.w.max(1.0)
+            && continuing_columns(first, second, &heights)
         {
             elements[a].continues = true;
         }

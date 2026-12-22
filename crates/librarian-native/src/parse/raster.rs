@@ -89,26 +89,54 @@ pub(super) fn read_region(
                     continue;
                 }
                 seen = true;
-                // The native layer wins even when OCR spells its word differently.
-                // Multiple OCR boxes can occupy a single native ligature or vice versa.
-                let source = phrase_matches[index].or_else(|| {
-                    page.words[..native].iter().position(|w| {
-                        (w.bbox.contains_center(&bbox) || bbox.contains_center(&w.bbox))
-                            && w.bbox.intersection_area(&bbox)
-                                >= 0.5 * w.bbox.area().min(bbox.area())
-                    })
+                let aligned = phrase_matches[index].filter(|&i| page.words[i].excluded.is_none());
+                let mut matched = aligned.filter(|&i| {
+                    let w = &page.words[i];
+                    !w.hidden || w.text == text
                 });
-                if let Some(source) = source {
+                let mut conflicts = Vec::new();
+                if matched.is_none_or(|i| page.words[i].hidden) {
+                    for (i, w) in page.words[..native].iter().enumerate() {
+                        if w.excluded.is_some()
+                            || (aligned != Some(i)
+                                && (!(w.bbox.contains_center(&bbox)
+                                    || bbox.contains_center(&w.bbox))
+                                    || w.bbox.intersection_area(&bbox)
+                                        < 0.5 * w.bbox.area().min(bbox.area())))
+                        {
+                            continue;
+                        }
+                        if !w.hidden {
+                            matched = Some(i);
+                            break;
+                        }
+                        if w.text == text {
+                            matched = Some(i);
+                        } else if w.origin == Origin::Native
+                            && (aligned == Some(i) || !phrase_matches.contains(&Some(i)))
+                        {
+                            conflicts.push(i);
+                        }
+                    }
+                }
+                let anchor = aligned
+                    .filter(|i| conflicts.contains(i))
+                    .or_else(|| (conflicts.len() == 1).then(|| conflicts[0]));
+                if matched.is_none_or(|i| page.words[i].text == text) {
+                    let slot = matched.unwrap_or(page.words.len()) as u32;
+                    for i in conflicts {
+                        page.words[i].excluded = Some(Exclusion::OcrConflict(slot));
+                    }
+                }
+                if let Some(source) = matched {
                     let existing = &mut page.words[source];
-                    // A partial invisible text overlay is a source OCR layer.
-                    // Keep its exact word in reading order when the image
-                    // confirms that there is ink at the same position.
                     if existing.hidden {
                         existing.origin = Origin::OcrLayer;
                         existing.confidence = existing.confidence.min(word.score);
                     }
                     continue;
                 }
+                let line_word = anchor.map(|i| &page.words[i]);
                 page.words.push(Word {
                     hyphen: words
                         .get(index + 1)
@@ -116,10 +144,11 @@ pub(super) fn read_region(
                         && text.len() > 1
                         && text.ends_with('-'),
                     text,
-                    bbox,
+                    bbox: line_word.map_or(bbox, |w| Rect::new(bbox.x, w.bbox.y, bbox.w, w.bbox.h)),
+                    baseline: line_word.map_or(0., |w| w.baseline),
                     font,
-                    size: bbox.h * 0.8,
-                    line: base + word.line,
+                    size: line_word.map_or(bbox.h * 0.8, |w| w.size),
+                    line: line_word.map_or(base + word.line, |w| w.line),
                     origin: Origin::Ocr,
                     confidence: word.score,
                     ..Default::default()
@@ -201,7 +230,9 @@ fn native_phrase_matches(
             let text = line[i].text.as_str();
             if source.text == text
                 || (source.bbox.overlap_x(&boxes[i]) > 0.
-                    && (source.text.starts_with(text) || source.text.ends_with(text)))
+                    && (source.hidden
+                        || source.text.starts_with(text)
+                        || source.text.ends_with(text)))
             {
                 matches[i] = Some(left + 1);
             }

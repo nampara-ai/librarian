@@ -148,6 +148,13 @@ pub fn persist(vault: &dyn Vault, reference: &CredentialRef) -> Result<Credentia
     })
 }
 
+pub(crate) fn release_staged(account: &str) {
+    SESSION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(account);
+}
+
 pub fn resolve(provider: &crate::config::Provider) -> Result<Option<Zeroizing<String>>> {
     let Some(reference) = &provider.credential else {
         return Ok(std::env::var(&provider.key_env)

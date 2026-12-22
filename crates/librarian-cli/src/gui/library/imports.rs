@@ -131,6 +131,7 @@ pub(super) fn managed(root: &Path, source: &Path) -> bool {
                                 | "verification.json"
                                 | "parse-history.json"
                                 | "setup-profile.json"
+                                | "setup.lock"
                                 | "pending-credential.json"
                                 | "setup-draft.json"
                                 | "import-draft.json"

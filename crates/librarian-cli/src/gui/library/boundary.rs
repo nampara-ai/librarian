@@ -106,6 +106,20 @@ pub(super) fn provider_matches(location: &Location, trusted: bool, config: &Conf
         })
 }
 
+pub(super) fn environment_permitted(
+    location: &Location,
+    trusted: bool,
+    provider: &librarian_native::config::Provider,
+) -> bool {
+    trusted
+        && !provider.key_env.is_empty()
+        && Config::load(&location.config).is_ok_and(|installed| {
+            installed.provider.key_env == provider.key_env
+                && installed.provider.base_url.trim_end_matches('/')
+                    == provider.base_url.trim_end_matches('/')
+        })
+}
+
 pub(super) fn check_mode(
     location: &Location,
     trusted: bool,

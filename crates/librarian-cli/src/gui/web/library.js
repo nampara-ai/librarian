@@ -124,11 +124,18 @@ function report(e) {
     area.scrollIntoView({block:"nearest"});
   } else toast(message,true);
 }
-async function api(action,params={}) {
+async function api(action,params={},current=null) {
   const gen=ui.generation;
   const free=action==="open" || action==="state" || action==="disconnect";
-  const result=await channel.call(action,free?params:{...params,workspace:ui.library.workspace});
-  if (gen!==ui.generation && action!=="disconnect") throw moved;
+  const stale=()=>gen!==ui.generation && action!=="disconnect" || current && !current();
+  let result;
+  try {
+    result=await channel.call(action,free?params:{...params,workspace:ui.library.workspace});
+  } catch(e) {
+    if(stale())throw moved;
+    throw e;
+  }
+  if(stale())throw moved;
   return result;
 }
 function sheetDialog(title,wide=false) {
@@ -215,24 +222,88 @@ function lock() {
   code.focus();
 }
 function workspaceDialog() {
-  const d=sheetDialog("Open a library");
-  if (!d) return;
-  const path=pathChoice("Library folder","folder",ui.library?.root||ui.library?.suggested_root||"");
-  path.input.id="path-folder";
-  const create=flag("Create a new library here if needed",false);
-  d.body.append(path.label,create.label,small("A library holds your document history, originals and accepted editions. This choice applies to this window. Your terminal profile stays as it is."));
-  if(ui.library?.warning)d.body.append(div("problem",ui.library.warning));
-  const submit=()=>d.run(async()=>{
-    if (!path.input.value.trim()) throw Error("Choose a library folder.");
-    const state=await api("open",{path:path.input.value,create:create.input.checked});
-    return ()=>{dismiss();return display(state)};
+  if(channel.native && setupDesk.unsaved())return setupDesk.leave();
+  return libraryChooser();
+}
+function libraryChooser(creating=false,discardSetup=null) {
+  const d=sheetDialog(creating?"New library":"Open a library");
+  if(!d)return;
+  const path=pathChoice(creating?"Empty or new folder":"Library folder","folder",creating?"":ui.library?.root||ui.library?.suggested_root||"");
+  const localCreate=flag("Create a library here if needed",false);
+  const saved=div("profile-list");
+  const open=(root,profile)=>d.run(async()=>{
+    if(!root.trim())throw Error("Choose a library folder.");
+    const args=creating?{path:root,new_profile:true,create:true}:profile?{path:root,profile}:{path:root,create:localCreate.input.checked};
+    if(discardSetup!=null)args.discard_setup=discardSetup;
+    const state=await api("open",args);
+    return async()=>{
+      dismiss();
+      await display(state);
+      if(creating && ui.library?.workspace===state.workspace)return settingsDialog();
+    };
   });
+  const submit=()=>open(path.input.value);
+  if(creating) {
+    d.body.append(path.label,small("Librarian will create a profile and remember it on this Mac. Keep originals, editions and provider settings together. The default for the terminal stays the same."));
+    d.foot.append(btn("Back",()=>libraryChooser(false,discardSetup),"plain"),btn("Create library",submit,"primary"));
+  }else{
+    d.body.append(path.label);
+    if(channel.native) {
+      d.body.append(small("Open any library for local work. To use its models or installed engines, open its remembered profile or the library chosen at launch."),saved);
+      d.foot.append(btn("New library…",()=>libraryChooser(true,discardSetup),"soft"));
+      safe(async()=>{
+        const info=await api("profiles");
+        if(!d.alive())return;
+        if(!info.saved.length)return;
+        saved.append(heading("Profiles on this Mac"));
+        for(const entry of info.saved){
+          const name=filename(entry.root)+(entry.active?" · Default":"")+(entry.selected?" · Open":"");
+          const select=btn(name,()=>open(entry.root,entry.id),"plain");
+          select.title=entry.root;
+          const forget=btn("Forget",()=>{
+            const ask=sheetDialog("Forget this profile?");
+            if(!ask)return;
+            ask.body.append(pathText(entry.root),small("Only the shortcut and its setup access are removed. Files, credentials and queued work stay in place. An open profile remains available until you switch or quit."));
+            ask.foot.append(btn("Keep",()=>libraryChooser(false,discardSetup),"plain"),btn("Forget",()=>ask.run(async()=>{
+              await api("profile_forget",{id:entry.id});
+              return ()=>libraryChooser(false,discardSetup);
+            }),"danger"));
+          },"plain");
+          saved.append(div("profile-item",group(select,!entry.active && forget),pathText(entry.root)));
+        }
+      })();
+    }else d.body.append(localCreate.label,small("This choice applies to this paired view. Create a profile in the Mac app to configure a provider."));
+    if(ui.library?.warning)d.body.append(div("problem",ui.library.warning));
+    d.foot.append(btn("Cancel",dismiss,"plain"),btn("Open library",submit,"primary"));
+  }
   path.input.onkeydown=e=>{if(e.key==="Enter")safe(submit)()};
-  d.foot.append(btn("Cancel",dismiss,"plain"),btn("Open library",submit,"primary"));
   path.input.focus();
+}
+async function profileControls(d,state){
+  const host=div("profile-list");
+  d.body.append(host);
+  const info=await api("profiles");
+  if(!d.alive())return;
+  const saved=info.saved.some(x=>x.selected);
+  const buttons=actions();
+  if(!saved)buttons.append(btn("Remember profile",()=>d.run(async()=>{
+    await api("profile_remember");
+    return settingsDialog;
+  }),"soft"));
+  if(!info.current)buttons.append(btn("Make default…",()=>{
+    const confirm=sheetDialog("Use this library by default?");
+    if(!confirm)return;
+    confirm.body.append(small("This changes the default for the Mac app and the terminal. Running jobs keep their saved settings."),pair("Current",info.active.root),pair("New default",state.root));
+    confirm.foot.append(btn("Cancel",settingsDialog,"plain"),btn("Make default",()=>confirm.run(async()=>{
+      await api("profile_activate",{previous:info.active});
+      return settingsDialog;
+    }),"primary"));
+  },"soft"));
+  host.append(pair("Profile",info.current?"Default for the Mac app and terminal":saved?"Remembered on this Mac":"Chosen at launch"),buttons);
 }
 function welcome(state) {
   const buttons=actions(btn("Choose a library…",workspaceDialog,"primary","folder"));
+  if (channel.native)buttons.append(btn("New library…",()=>libraryChooser(true),"soft"));
   if (!channel.native)buttons.append(btn("Disconnect",()=>api("disconnect"),"plain"));
   desk.replaceChildren(div("welcome",logo(),h("h1",null,"Librarian"),
     small("Bring documents into a searchable library. Read a passage beside the page it came from."),
@@ -348,12 +419,6 @@ function docIcon(name) {
   const ext=filename(name).match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase()||"doc";
   return span("file "+ext,icon("page",23),span("",ext.toUpperCase()));
 }
-function excerpt(text) {
-  const node=span("excerpt");
-  const parts=String(text).split(/(\[[^\]\n]{1,180}\])/g);
-  for(const part of parts)node.append(part.startsWith("[")&&part.endsWith("]") ? h("mark",null,part.slice(1,-1)) : part);
-  return node;
-}
 function jobRow(job,queue=false){
   const interrupted=queue && job.status==="running" && ui.jobs?.worker_running===false;
   const info=queue?group(statusLabel(job,interrupted),span("muted","#"+job.id)):
@@ -400,8 +465,9 @@ async function refreshList(fresh=false) {
   try {
     if(view==="search"){
       data=await api("search",{query:ui.query,limit:100});
-      items=data.hits.map(hit=>row("hit:"+hit.job+":"+hit.block,div("copy",h("b",null,hit.title),excerpt(hit.snippet),span("sub","Passage "+(hit.block+1))),()=>readBook(hit.job,hit.block,ui.query)));
-      caption=count(items.length,"passage")+(items.length===100?" · first 100":"");
+      const query=ui.query, phrase=matchPhrase(query);
+      items=data.hits.map(hit=>row("hit:"+hit.job+":"+hit.block,div("copy",h("b",null,hit.title),span("excerpt",literal(hit.snippet,phrase)),span("sub","Edition "+hit.job+" · Passage "+(hit.block+1))),()=>readBook(hit.job,hit.block,query)));
+      caption=count(items.length,"candidate passage")+(items.length===100?" · first 100":"");
     } else if(view==="parse"){
       data=await api("parse_history");
       if (k!==ui.listKey)return;
@@ -457,13 +523,16 @@ function scheduleRefresh() {
   const trackParse=ui.view==="parse" && ui.parse;
   if(!trackParse && !trackQueue)return;
   ui.refresh=setTimeout(safe(async()=>{
-    if (!document.hidden && !dialog.open) {
-      if(trackParse)await watchParse();
-      else if(ui.view==="queue"){
-        await refreshList(false);
-        if (ui.view==="queue" && ui.selected?.startsWith("job:"))await updateJob(Number(ui.selected.slice(4)));
+    try {
+      if (!document.hidden && !dialog.open) {
+        if(trackParse)await watchParse();
+        else if(ui.view==="queue"){
+          await refreshList(false);
+          if (ui.view==="queue" && ui.selected?.startsWith("job:"))await updateJob(Number(ui.selected.slice(4)));
+        }
       }
+    } finally {
+      scheduleRefresh();
     }
-    scheduleRefresh();
   }),1100);
 }

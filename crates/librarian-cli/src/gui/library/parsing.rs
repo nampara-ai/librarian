@@ -127,7 +127,16 @@ fn key(workspace: &str, outcome: &Outcome) -> Result<String> {
         outcome
             .files
             .iter()
-            .map(|f| (&f.source, &f.markdown, &f.json, f.pages, f.words))
+            .map(|f| {
+                (
+                    &f.source,
+                    &f.markdown,
+                    &f.json,
+                    f.pages,
+                    f.words,
+                    &f.layout_blake3,
+                )
+            })
             .collect::<Vec<_>>(),
         &outcome.failures,
     ))?;
@@ -335,57 +344,11 @@ fn output_paths(record: &Parsed, folder: Option<&Path>) -> Result<(PathBuf, Path
     Ok((markdown, json))
 }
 
-fn checked_files(outcome: &Outcome, index: usize) -> Result<(&Parsed, Layout, std::fs::File)> {
-    let record = outcome
-        .files
-        .get(index)
-        .context("Choose a successful PDF result")?;
-    let (markdown, json) = output_paths(record, outcome.destination.as_deref())?;
-    let file = reader::regular_file(&json)?;
-    ensure!(
-        file.metadata()?.len() <= 512 * 1024 * 1024,
-        "Open the large layout file directly"
-    );
-    let layout: Layout = serde_json::from_reader(BufReader::new(file))
-        .context("Cannot read the recorded PDF layout")?;
-    ensure!(
-        layout.summary.source == record.source && layout.summary.pages == record.pages,
-        "The PDF layout has changed"
-    );
-    let file = reader::verified_file(&markdown, &layout.markdown_blake3)?;
-    Ok((record, layout, file))
-}
-
-fn page(w: &Workspace, args: Page) -> Result<Value> {
-    let outcome = lookup(w, &args.key)?;
-    let (record, layout, _) = checked_files(&outcome, args.file)?;
-    let p = layout
-        .document
-        .pages
-        .iter()
-        .find(|p| p.number == args.page)
-        .context("Choose a valid PDF page")?;
-    let reasons = layout
-        .document
-        .routing
-        .iter()
-        .filter(|r| r.page == args.page)
-        .flat_map(|r| r.reasons.iter())
-        .collect::<Vec<_>>();
-    let elements = layout
-        .document
-        .elements
-        .into_iter()
-        .filter(|element| element.page == args.page)
-        .collect::<Vec<_>>();
-    Ok(
-        json!({"page":p.number,"pages":record.pages,"width":p.width,"height":p.height,"words":p.words,
-        "tier":p.tier,"reasons":reasons,"elements":elements}),
-    )
-}
+mod index;
+pub(super) use index::Layouts;
 
 pub(super) fn request(
-    w: &Workspace,
+    w: &mut Workspace,
     pending: &mut Option<Plan>,
     task: &mut Option<Task>,
     action: &str,
@@ -447,10 +410,23 @@ pub(super) fn request(
         "parse_text" => {
             let args: Text = decode(params)?;
             let outcome = lookup(w, &args.key)?;
-            let (_, _, file) = checked_files(&outcome, args.file)?;
-            reader::chunk(file, args.offset)
+            let (index, file) = w.layout.open(&outcome, &args.key, args.file)?;
+            index.chunk(file, args.offset)
         }
-        "parse_page" => page(w, decode(params)?),
+        "parse_page" => {
+            let args: Page = decode(params)?;
+            let outcome = lookup(w, &args.key)?;
+            let record = outcome
+                .files
+                .get(args.file)
+                .context("Choose a successful PDF result")?;
+            ensure!(
+                (1..=record.pages).contains(&args.page),
+                "Choose a valid PDF page"
+            );
+            let (index, _) = w.layout.open(&outcome, &args.key, args.file)?;
+            index.page(args.page, record.pages)
+        }
         _ => bail!("Unknown PDF action"),
     }
 }

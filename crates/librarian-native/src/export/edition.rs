@@ -128,7 +128,7 @@ pub(super) fn copy_asset(library: &Library, destination: &Path, asset: &str) -> 
     let source = crate::passage::asset_path(library, name)?;
     let digest =
         file_digest(&source).with_context(|| format!("Cannot read workspace image {asset}"))?;
-    if let Some((expected, _)) = name.split_once('.')
+    if let Some(expected) = name.split(['.', '-']).next()
         && expected.len() == 64
         && expected.bytes().all(|b| b.is_ascii_hexdigit())
         && !digest.eq_ignore_ascii_case(expected)
@@ -150,6 +150,9 @@ pub(super) fn copy_asset(library: &Library, destination: &Path, asset: &str) -> 
     let mut staged = tempfile::NamedTempFile::new_in(&assets)?;
     io::copy(&mut File::open(source)?, &mut staged)?;
     staged.as_file().sync_all()?;
+    if file_digest(staged.path())? != digest {
+        bail!("The workspace image changed while exporting: {asset}");
+    }
     match persist_new(staged, &path) {
         Ok(()) => sync_dir(&assets),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists && same_file(&path, &digest)? => Ok(()),
@@ -167,7 +170,7 @@ fn sync_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn same_file(path: &Path, digest: &str) -> Result<bool> {
+pub(super) fn same_file(path: &Path, digest: &str) -> Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() => Ok(file_digest(path)? == digest),
         Ok(_) => Ok(false),

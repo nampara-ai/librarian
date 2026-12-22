@@ -20,6 +20,7 @@ pub(crate) struct Grid {
     pub cells: Vec<GridCell>,
     /// The grid has no interior vertical lines: columns must come from text.
     pub rows_only: bool,
+    pub ambiguous: bool,
     pub row_edges: Vec<f32>,
 }
 
@@ -127,7 +128,19 @@ fn implied(breaks: &[(f32, f32)], own: &[Stroke], across: &[Stroke]) -> Vec<(f32
             let together = (a.from - b.from).abs() <= 2.0 * SNAP
                 && (a.to - b.to).abs() <= 2.0 * SNAP
                 && b.at - a.at <= limit;
-            crossed || together
+            if crossed || !together {
+                return crossed;
+            }
+            let at_edge = |v: &&Stroke| (v.at - position).abs() <= SNAP;
+            let ends = across
+                .iter()
+                .filter(at_edge)
+                .any(|v| (v.to - a.at).abs() <= SNAP && v.from < a.at - SNAP);
+            let begins = across
+                .iter()
+                .filter(at_edge)
+                .any(|v| (v.from - b.at).abs() <= SNAP && v.to > b.at + SNAP);
+            !(ends && begins)
         };
         let mut run_start = 0;
         for index in 1..=supporters.len() {
@@ -170,7 +183,7 @@ fn edges(values: Vec<f32>) -> Vec<f32> {
         .collect()
 }
 
-pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
+pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let (mut horizontal, h_breaks) = strokes(&page.rules, true);
     let (mut vertical, v_breaks) = strokes(&page.rules, false);
     if horizontal.len() + vertical.len() > 4000 {
@@ -181,12 +194,49 @@ pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
     if h_breaks.len() + v_breaks.len() <= 2000 {
         let rows = implied(&v_breaks, &vertical, &horizontal);
         let columns = implied(&h_breaks, &horizontal, &vertical);
+        let physical = horizontal.len();
         for (y, left, right) in rows {
-            horizontal.push(Stroke {
+            let cap = |direction: f32| {
+                horizontal[..physical]
+                    .iter()
+                    .filter(|s| {
+                        (s.at - y) * direction > SNAP
+                            && s.from <= left + SNAP
+                            && s.to >= right - SNAP
+                    })
+                    .min_by(|a, b| (a.at - y).abs().total_cmp(&(b.at - y).abs()))
+            };
+            let mut inferred = Stroke {
                 at: y,
                 from: left,
                 to: right,
-            });
+            };
+            if let (Some(a), Some(b)) = (cap(-1.), cap(1.))
+                && (a.from - b.from).abs() <= SNAP
+                && (a.to - b.to).abs() <= SNAP
+                && !horizontal[..physical].iter().any(|s| {
+                    (s.at - y).abs() <= SNAP && s.to >= left - SNAP && s.from <= right + SNAP
+                })
+            {
+                let clear = |from: f32, to: f32| {
+                    !vertical
+                        .iter()
+                        .any(|v| v.at > from + SNAP && v.at < to - SNAP && v.from < y && v.to > y)
+                        && !page.words.iter().any(|w| {
+                            w.bbox.cx() > from
+                                && w.bbox.cx() < to
+                                && w.bbox.y < y
+                                && w.bbox.bottom() > y
+                        })
+                };
+                if clear(a.from, left) {
+                    inferred.from = a.from;
+                }
+                if clear(right, a.to) {
+                    inferred.to = a.to;
+                }
+            }
+            horizontal.push(inferred);
         }
         for (x, top, bottom) in columns {
             vertical.push(Stroke {
@@ -238,7 +288,31 @@ pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
         groups.entry(root).or_default().1.push(*stroke);
     }
     let mut out = Vec::new();
-    for (hs, vs) in groups.into_values() {
+    for (hs, vs) in groups.into_values().flat_map(|(mut hs, vs)| {
+        if !vs.is_empty() || hs.len() < 4 || captions.is_empty() {
+            return vec![(hs, vs)];
+        }
+        hs.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut groups = Vec::new();
+        let mut start = 0;
+        for i in 2..hs.len() - 1 {
+            let line = hs[i];
+            if i - start >= 2
+                && captions.iter().any(|(rect, figure)| {
+                    !figure
+                        && rect.y > hs[i - 1].at
+                        && rect.bottom() < line.at
+                        && rect.x <= line.to
+                        && rect.right() >= line.from - (line.to - line.from) * 0.5
+                })
+            {
+                groups.push((hs[start..i].to_vec(), Vec::new()));
+                start = i;
+            }
+        }
+        groups.push((hs[start..].to_vec(), vs));
+        groups
+    }) {
         if hs.len() < 2 {
             continue;
         }
@@ -354,11 +428,13 @@ pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
                 }
             }
         }
+        let mut counts = vec![0; rows * cols];
         let mut spans: std::collections::BTreeMap<usize, (usize, usize, usize, usize)> =
             std::collections::BTreeMap::new();
         for r in 0..rows {
             for c in 0..cols {
                 let root = find(&mut cell_parent, r * cols + c);
+                counts[root] += 1;
                 let entry = spans.entry(root).or_insert((r, c, r, c));
                 entry.0 = entry.0.min(r);
                 entry.1 = entry.1.min(c);
@@ -366,17 +442,30 @@ pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
                 entry.3 = entry.3.max(c);
             }
         }
-        let mut cells: Vec<GridCell> = spans
-            .into_values()
-            .map(|(r0, c0, r1, c1)| GridCell {
-                row: r0 as u32,
-                col: c0 as u32,
-                rowspan: (r1 - r0 + 1) as u32,
-                colspan: (c1 - c0 + 1) as u32,
-                rect: Rect::from_edges(xs[c0], ys[r0], xs[c1 + 1], ys[r1 + 1]),
-            })
-            .collect();
-        cells.sort_by_key(|c| (c.row, c.col));
+        let mut cells = Vec::with_capacity(spans.len());
+        let mut ambiguous = false;
+        for r in 0..rows {
+            for c in 0..cols {
+                let root = find(&mut cell_parent, r * cols + c);
+                let (r0, c0, r1, c1) = spans[&root];
+                let (h, w) = if counts[root] == (r1 + 1 - r0) * (c1 + 1 - c0) {
+                    if r != r0 || c != c0 {
+                        continue;
+                    }
+                    (r1 + 1 - r0, c1 + 1 - c0)
+                } else {
+                    ambiguous = true;
+                    (1, 1)
+                };
+                cells.push(GridCell {
+                    row: r as u32,
+                    col: c as u32,
+                    rowspan: h as u32,
+                    colspan: w as u32,
+                    rect: Rect::from_edges(xs[c], ys[r], xs[c + w], ys[r + h]),
+                });
+            }
+        }
         let rows_only = cols > 1
             && cells
                 .iter()
@@ -388,6 +477,7 @@ pub(crate) fn grids(page: &PageInput) -> Vec<Grid> {
             cols: cols as u32,
             cells,
             rows_only,
+            ambiguous,
             row_edges: ys,
         });
     }

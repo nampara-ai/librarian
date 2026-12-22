@@ -71,24 +71,54 @@
     return l.slice(k);
   }
 
+  const replacements = {
+    "\u00ad": "", "‘": "'", "’": "'", "“": '"', "”": '"', "‐": "-", "‑": "-",
+    "ς": "σ", "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"
+  };
   function fold(s) {
-    var l = s.toLowerCase();
-    if (l.length === s.length) return l;
-    var o = '';
-    for (var k = 0; k < s.length; k++) {
-      var c = s[k].toLowerCase();
-      o += c.length === 1 ? c : s[k];
+    const starts = [], ends = [];
+    let value = "";
+    for (const part of s.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+      const hi = part.index + part[0].length;
+      for (const cp of part[0].normalize("NFD")) {
+        let mapped = replacements[cp] ?? cp.toLowerCase();
+        if (/\p{White_Space}/u.test(mapped)) {
+          if (!value) continue;
+          if (value.endsWith(" ")) { ends[ends.length-1] = hi; continue; }
+          mapped = " ";
+        }
+        for (let j=0; j<mapped.length; j++) { starts.push(part.index); ends.push(hi); }
+        value += mapped;
+      }
     }
-    return o;
+    return {value: value.replace(/ $/,""), starts, ends};
   }
 
+  const word = /[\p{Alphabetic}\p{N}\p{M}]/u;
+  function nextPoint(s,i) {
+    return i>=0 && i<s.length ? String.fromCodePoint(s.codePointAt(i)) : "";
+  }
+  function prevPoint(s,i) {
+    return nextPoint(s,i-(i>1 && /[\udc00-\udfff]/.test(s[i-1]) ? 2 : 1));
+  }
+  function joins(end,near,far) {
+    return word.test(end) && word.test(near) ||
+      /\p{N}/u.test(end) && /[.,٫٬]/.test(near) && /\p{N}/u.test(far);
+  }
   function findAll(text, needle) {
-    var out = [];
-    if (!needle || needle.length > text.length) return out;
-    var h = fold(text), q = fold(needle), k = h.indexOf(q);
-    while (k >= 0 && out.length < 160) {
-      out.push([k, k + q.length]);
-      k = h.indexOf(q, k + q.length);
+    const out = [];
+    if (!needle || !text) return out;
+    const q = fold(needle).value;
+    if (!q) return out;
+    const {value,starts,ends} = fold(text);
+    let k = value.indexOf(q);
+    while (k>=0 && out.length<160) {
+      const end = k + q.length;
+      const left = prevPoint(value,k), right = nextPoint(value,end);
+      const accepted = !joins(nextPoint(q,0),left,prevPoint(value,k-left.length)) &&
+        !joins(prevPoint(q,q.length),right,nextPoint(value,end+right.length));
+      if (accepted) out.push([starts[k],ends[end-1]]);
+      k = value.indexOf(q,k+(accepted?q.length:1));
     }
     return out;
   }
@@ -157,6 +187,45 @@
     }
     while (k < n) {
       var c = s[k];
+      if (c === '<' && s.startsWith('<br>',k)) {
+        flush();
+        toks.push({t:"br"});
+        k += 4;
+        continue;
+      }
+      if (c === '<' && s.startsWith('<a id="lib-',k)) {
+        const target = /^<a id="(lib-[0-9a-f]{64})"><\/a>/.exec(s.slice(k,k+96));
+        if (target) {
+          flush();
+          toks.push({t:'target',key:target[1]});
+          k+=target[0].length;
+          continue;
+        }
+      }
+      if (c === '[' && s[k-1] !== '!') {
+        if (s[k+1] === '^') {
+          const note = /^\[\^([^\[\]\\"\x00-\x1f\x7f]{1,256})\]/u.exec(s.slice(k,k+515));
+          if (note && note[1].trim() === note[1] && new TextEncoder().encode(note[1]).length<=256) {
+            const definition=s[k+note[0].length]===':' && (k===0 || !s.slice(Math.max(0,k-4),k).split('\n').pop().trim());
+            flush();
+            if (definition) {
+              toks.push({t:'target',key:'note:'+note[1]});
+              toks.push({t:'x',v:note[0]});
+            } else {
+              toks.push({t:'reference',key:'note:'+note[1],v:note[0]});
+            }
+            k+=note[0].length;
+            continue;
+          }
+        }
+        const link = /^\[((?:\\.|[^\]\\\n]){1,1024})\]\(#(lib-[0-9a-f]{64})\)/.exec(s.slice(k,k+1120));
+        if (link) {
+          flush();
+          toks.push({t:'reference',key:link[2],v:link[1].replace(/\\(.)/g,'$1')});
+          k+=link[0].length;
+          continue;
+        }
+      }
       if (c === '\\') {
         var d = s[k + 1];
         if (d === '\n') {
@@ -341,7 +410,8 @@
     var s = '';
     for (var k = 0; k < nodes.length; k++) {
       var nd = nodes[k];
-      if (nd.t === 'x' || nd.t === 'c') s += nd.v;
+      if (nd.t === 'target') continue;
+      if (nd.t === 'x' || nd.t === 'c' || nd.t === 'reference') s += nd.v;
       else if (nd.t === 'br') s += '\n';
       else s += plainOf(nd.c);
     }
@@ -353,6 +423,17 @@
       var nd = nodes[k], e;
       if (nd.t === 'x') {
         put(parent, nd.v, mk);
+      } else if (nd.t === 'target') {
+        e = el('span');
+        e.dataset.anchor = nd.key;
+        parent.appendChild(e);
+      } else if (nd.t === 'reference') {
+        e = el('button');
+        e.type = 'button';
+        e.dataset.reference = nd.key;
+        e.title = nd.key.startsWith('note:')?'Go to footnote':'Go to reference';
+        put(e,nd.v,mk);
+        parent.appendChild(e);
       } else if (nd.t === 'br') {
         parent.appendChild(el('br'));
         mk.off += 1;
@@ -639,19 +720,27 @@
         continue;
       }
 
+      if (depth === 0 && line === '<table>') {
+        const html = htmlTable(lines, i);
+        if (html) {
+          out.push(html);
+          i = html.next;
+          continue;
+        }
+      }
       var cols = tableAt(lines, i);
       if (cols) {
-        var head = cells(line), rows = [];
+        var head = cells(line), rows = [], firstLine = i;
         i += 2;
         while (i < n && !blank(lines[i]) && !interrupts(lines, i)) {
-          if ((rows.length + 1) * cols > 3000) break;
+          if ((rows.length + 1) * cols > 60000) break;
           var raw = cells(lines[i]), row = [];
           if (raw.length > cols) break;
           for (k = 0; k < cols; k++) row.push(raw[k] || '');
           rows.push(row);
           i++;
         }
-        out.push({ t: 'table', head: head, rows: rows });
+        out.push({ t: 'table', head: head, rows: rows, line: depth ? null : firstLine });
         continue;
       }
 
@@ -675,10 +764,87 @@
     return out;
   }
 
-  function cell(tag, raw, needle) {
-    var e = el(tag);
-    e.setAttribute('data-cell', inline(e, raw, needle));
+  function htmlTable(lines, i) {
+    const rows = [], start = i++;
+    const pattern = /<(td|th)(?: rowspan="([1-9]\d{0,3})")?(?: colspan="([1-9]\d{0,3})")?>((?:[^<]|<br>)*)<\/\1>/gy;
+    while (i < lines.length && lines[i] !== '</table>') {
+      const line = lines[i++];
+      if (!line.startsWith('<tr>') || !line.endsWith('</tr>')) return null;
+      const row = [];
+      let at = 4;
+      while (at < line.length - 5) {
+        pattern.lastIndex = at;
+        const m = pattern.exec(line);
+        if (!m || row.length >= 1024 || Number(m[3]) > 1000) return null;
+        const value = m[4].replaceAll('<br>', '\n').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+        row.push({ tag: m[1], rowspan: Number(m[2] || 1), colspan: Number(m[3] || 1), value });
+        at = pattern.lastIndex;
+      }
+      rows.push(row);
+    }
+    if (i >= lines.length || !rows.length) return null;
+    return { t: 'table', line: start, rows, next: i + 1 };
+  }
+
+  function cell(tag, raw, needle, line, row, column) {
+    const e = el(tag);
+    let text;
+    if (typeof raw === 'string') {
+      text = inline(e, raw, needle);
+    } else {
+      e.rowSpan = raw.rowspan;
+      e.colSpan = raw.colspan;
+      text = raw.value;
+      put(e, text, marker(text, needle));
+    }
+    e.setAttribute('data-cell', text);
+    if (line != null) {
+      e.setAttribute('data-line', line);
+      e.setAttribute('data-row', row);
+      e.setAttribute('data-column', column);
+    }
+    e.tabIndex = row === 0 && column === 0 ? 0 : -1;
+    e.title = 'Inspect source';
+    if (!text) e.setAttribute('aria-label', 'Empty cell');
     return e;
+  }
+
+  function drawTable(b, parent, needle) {
+    const table = el('table'), body = el('tbody');
+    if (b.head) {
+      const head = el('thead'), tr = el('tr');
+      b.head.forEach((s,c) => tr.appendChild(cell('th',s,needle,b.line,0,c)));
+      head.appendChild(tr);
+      table.appendChild(head);
+    }
+    table.appendChild(body);
+    parent.appendChild(table);
+    let at = 0;
+    const batch = Math.max(1, Math.min(250, Math.floor(1500 / (b.head || b.rows[0]).length)));
+    const more = el('button');
+    function append() {
+      const end = Math.min(b.rows.length, at + batch);
+      for (; at < end; at++) {
+        const tr = el('tr');
+        b.rows[at].forEach((s,c) => tr.appendChild(cell(b.head ? 'td' : s.tag,s,needle,b.line,at+(b.head ? 1 : 0),c)));
+        body.appendChild(tr);
+      }
+      more.textContent = 'Show more rows · '+at+' of '+b.rows.length;
+    }
+    append();
+    if (at < b.rows.length) {
+      more.type = 'button';
+      more.className = 'soft table-more';
+      more.addEventListener('click', () => {
+        const first = at;
+        append();
+        const next = body.rows[first]?.cells[0];
+        next?.focus({ preventScroll: true });
+        next?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if (at >= b.rows.length) more.remove();
+      });
+      parent.appendChild(more);
+    }
   }
 
   function draw(bs, parent, needle, tight) {
@@ -718,21 +884,7 @@
         }
         parent.appendChild(e);
       } else if (b.t === 'table') {
-        e = el('table');
-        var thead = el('thead'), tr = el('tr');
-        for (q = 0; q < b.head.length; q++) tr.appendChild(cell('th', b.head[q], needle));
-        thead.appendChild(tr);
-        e.appendChild(thead);
-        if (b.rows.length) {
-          var tbody = el('tbody');
-          for (q = 0; q < b.rows.length; q++) {
-            var row = el('tr');
-            for (var c = 0; c < b.rows[q].length; c++) row.appendChild(cell('td', b.rows[q][c], needle));
-            tbody.appendChild(row);
-          }
-          e.appendChild(tbody);
-        }
-        parent.appendChild(e);
+        drawTable(b, parent, needle);
       } else {
         plain(parent, b.v, needle);
       }
@@ -743,6 +895,30 @@
     var frag = doc.createDocumentFragment();
     var src = String(markdown == null ? '' : markdown).replace(/\r\n?/g, '\n').replace(/\u0000/g, '\uFFFD');
     var needle = typeof find === 'string' ? find : '';
+    if (src.length <= 2000000 && (src.startsWith('|') || src.startsWith('<table>\n'))) {
+      const lines = src.split('\n');
+      if (lines.length <= 50000) {
+        const html = lines[0] === '<table>' && htmlTable(lines, 0);
+        if (html && !lines.slice(html.next).some(l => !blank(l))) {
+          drawTable(html, frag, needle);
+          return frag;
+        }
+        const cols = tableAt(lines,0);
+        if (cols && lines.slice(2).every(l => blank(l) || l.startsWith('|') && l.endsWith('|'))) {
+          const rows = [];
+          for (const l of lines.slice(2)) {
+            if (blank(l)) break;
+            const row = cells(l);
+            if (row.length !== cols) break;
+            rows.push(row);
+          }
+          if (!lines.slice(rows.length+2).some(l => !blank(l))) {
+            drawTable({head: cells(lines[0]), line: 0, rows}, frag, needle);
+            return frag;
+          }
+        }
+      }
+    }
     if (src.length > MAX_SOURCE) {
       var raw = el('pre');
       raw.appendChild(tx(src));
@@ -758,5 +934,5 @@
     return frag;
   }
 
-  window.LibrarianEdition = Object.freeze({ render: render });
+  window.LibrarianEdition = Object.freeze({ render, findAll });
 })();

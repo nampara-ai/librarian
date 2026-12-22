@@ -12,6 +12,7 @@ pub mod extract;
 pub mod fast;
 pub mod ocr;
 pub mod parse;
+pub mod parse_outputs;
 pub mod passage;
 pub mod pipeline;
 pub mod profile;
@@ -98,6 +99,10 @@ fn try_persist_new(temporary: NamedTempFile, path: &Path) -> Result<(), tempfile
             file: temporary,
         });
     }
+    publish_synced(temporary, path)
+}
+
+fn publish_synced(temporary: NamedTempFile, path: &Path) -> Result<(), tempfile::PersistError> {
     match temporary.persist_noclobber(path) {
         Ok(_) => Ok(()),
         Err(failure) if unsupported_publish(&failure.error) => copy_new(&failure.file, path)

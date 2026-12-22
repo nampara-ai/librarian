@@ -1,6 +1,6 @@
 //! Lines, document statistics and text composition.
 use super::geom::{median, quantile, union_all};
-use super::{DocumentInput, Font, Origin, PageInput, Rect, Span, Word};
+use super::{DocumentInput, Font, PageInput, Rect, Span, Word};
 use std::collections::{HashMap, HashSet};
 
 /// Statistics measured on the document itself. Most thresholds in the layout
@@ -81,9 +81,11 @@ impl DocStats {
             let mut current: Option<(u32, f32, f32, Rect)> = None;
             let mut last_text: &str = "";
             let hidden_layer = page.has_hidden_ocr_layer();
-            for word in page.words.iter().filter(|w| {
-                !w.rotated && (!w.hidden || w.origin == Origin::OcrLayer || hidden_layer)
-            }) {
+            for word in page
+                .words
+                .iter()
+                .filter(|w| !w.rotated && page.readable(w, hidden_layer))
+            {
                 *histogram
                     .entry((word_size(word) * 2.0).round() as i32)
                     .or_default() += word.text.chars().count();

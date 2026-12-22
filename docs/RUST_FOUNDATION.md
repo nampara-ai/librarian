@@ -13,7 +13,7 @@ The program version is 0.1.0. It is a development build. It has not been release
 | PDF layout or Parse | A local Markdown file and JSON layout map. Local OCR is optional. This operation makes no provider requests and adds no edition to search |
 | Read, search and export | Accepted text, recorded source evidence and separate Markdown, plain text or Open Knowledge Format copies |
 
-The graphical interface and the terminal share the same library. Use terminal Setup to configure a provider, credentials, processing defaults and output preferences. A command without arguments opens the terminal interface.
+The graphical interface and the terminal share the same library. Use terminal Setup or Change settings on the Mac for the provider, credentials and processing defaults. Terminal Setup also controls output preferences. A command without arguments opens the terminal interface.
 
 ## 2. Installation
 
@@ -31,6 +31,18 @@ Packages are built by the workflow "Librarian terminal builds" for four targets.
 Each package contains the program, an `engines` folder, this document as `README.md`, `PARSING_FOUNDATION.md`, `THIRD_PARTY.md`, `LICENSE`, `RUST-LICENSES.txt`, a `licenses` folder, the prompt texts in `prompts/`, `Cargo.lock`, and `build.json`. The `engines` folder holds PDFium, ONNX Runtime, the two OCR models and a private LibreOffice. The Windows package also holds the Visual C++ runtime libraries.
 
 Unpack the package. Keep the program beside its `engines` folder. Run `./librarian`, or `.\librarian.exe` on Windows. No Python or Node installation is required.
+
+#### Install, upgrade and recover
+
+* On a Mac, keep the production `Librarian.app` and install a candidate under its distinct name in Applications. A development build can be used from its local output directory. The Swift window and Rust engine require macOS 13 or later. See section 12.1.
+* The earlier Python program uses `librarian.sqlite`. Its Mac application normally uses `~/Library/Application Support/Librarian/`. The Rust program uses `library.sqlite3`, separate settings and separate credential references. The default Mac data directory is `~/Library/Application Support/ai.nampara.librarian-terminal/`. The CLI and a development build of the Mac app share the Rust profile. The active Rust profile can point elsewhere.
+
+A candidate has a private default on the Mac at `~/Library/Application Support/IDENTIFIER.preview/Library/`, where IDENTIFIER is the bundle identifier. Its remembered list is in the adjacent `ai.nampara.librarian-desk/profiles.json`. Builds with the same identifier use the same defaults. Use a new identifier to isolate a second trial. Each entered key has a new account in the Rust credential service. An explicitly shared trusted profile can use the same saved credential. Selecting the same library for two builds exposes the same files to both. Close the first build and work on a copy for an upgrade trial.
+
+A candidate uses its bundled PDFium, OCR runtime and models, including when the library contains older engines. Setup can verify those files. Reinstall the complete candidate to repair them. An explicit trusted Office renderer setting takes precedence. Without one the candidate uses its bundled LibreOffice. Ordinary CLI and development installations still support installing workspace engines.
+* Keep a legacy library with its corresponding app. Open a separate empty folder for the Rust program. It refuses a folder containing `librarian.sqlite`, an unrecognized populated database and unsupported or ambiguous schema versions. It does not import the old queue, keys, annotations or history. Importing original documents again creates new jobs and editions.
+* Before opening a valued Rust workspace in a new build, finish or pause the workers and close other clients. Preserve the previous application, the complete library, its configuration, the profile records and any external outputs. Copy while the database is closed, keeping any SQLite companion files. Use a disposable library for first launch. Check search, a known source, OCR and Office before selecting the new build for ordinary work.
+* If the new build fails, quit it and any workers before returning to the earlier application and its matching library backup. Recover to a separate folder so the failed state remains available for diagnosis. Open it as a folder for local inspection. A restored or moved library can require fresh profile selection, credential entry and verification. An older executable may be unable to interpret a newer library. There is no automatic backup, downgrade or in-place conversion between the two generations.
 
 ### 2.2 Building from source
 
@@ -53,7 +65,7 @@ A source build carries no engines. The terminal interface installs and verifies 
 | Local browser | In an interactive terminal run `librarian gui`. Open the exact address printed in the terminal in a browser on the same computer. Keep the terminal open |
 | Private Cursive Portal | Start `librarian gui` on the computer running the Portal's browser. Open the printed address as a top-level page in that Portal. The address must reach the same computer's loopback interface. Embedded frames are refused |
 
-On the first screen choose **Choose a library**. Enter the library folder and select **Open library**. Check **Create a new library here if needed** to prepare a new folder with default settings. For an existing library, opening can prepare missing database tables and managed directories. Select the library name in the toolbar or **Library settings** → **Open another** to switch. The choice lasts for the current host session. Switching clears the current selection and any uncommitted review. Wait for a PDF parse to finish before switching.
+If a launch library opens directly, start in **Library**. Otherwise choose **Choose a library**. See the profile options below. For an existing library, opening can prepare missing tables and managed directories. Select the library name in the toolbar or **Library settings** → **Open another** to switch. Switching clears the current selection and uncommitted review. Resolve any unsaved settings and wait for a PDF parse to finish first.
 
 Type an absolute path on the host computer or a path starting with `~/`. Keep the spaces in the path. File URLs and shell quoting are unnecessary. The Mac app has file and folder panels, accepts a single dropped file or folder for import and offers **Show in Finder** for available files. In a browser or Portal, enter host paths directly. Documents stay on the host during local processing. A paired page receives the settings, paths, text and image previews you request.
 
@@ -65,25 +77,44 @@ Type an absolute path on the host computer or a path starting with `~/`. Keep th
 
 Treat a paired page like access to your library and files. It can choose host paths, read documents, write outputs, change jobs and authorize provider calls. Use a private browser or Portal you trust. Keep the loopback address local. The host accepts the exact local host and origin. It provides no public URL, TLS endpoint, shared account or remote file upload. Closing a tab alone leaves the host running. Revocation stops further requests. It cannot recall content already displayed or work already submitted.
 
-#### Choose the profile
+#### Libraries and profiles on the Mac
 
-| How the library was opened | Available work |
+Choose **New library…**, select an empty or new folder and choose **Create library**. The app creates a profile and remembers it on this Mac. In an existing installation you can open the default, an explicitly launched profile or a shortcut under **Profiles on this Mac**. Use these privileges only with folders and settings you trust.
+
+| How you opened the library | What the host can use |
 | --- | --- |
-| The trusted launch profile | `librarian --library FOLDER gui` selects this folder for the invocation. Without that option the active profile at startup is offered for confirmation. An established explicit folder opens directly. This profile may use its configured engines and, after verification and authorization, its provider |
-| Another folder selected in the window | Local extraction, PDF layout, reading, search, job inspection and export. The app skips credential lookup, provider verification, workspace engine binaries, custom Office rendering and images linked from HTML. It uses PDFium and Paddle from beside the executable. An installed Tesseract on the process search path can supply local OCR |
+| Trusted launch | `librarian --library FOLDER gui` selects that library for this invocation. The Mac app also accepts absolute `--library` and `--config` paths when launched directly. A custom configuration applies to the launch profile. A trusted profile can use its configured engines and, with verification and authorization, its provider |
+| New profile or remembered shortcut selected in the Mac app | The host can use that profile and change its settings. A shortcut checks the library identity and configuration digest. A moved, replaced or externally reconfigured library can fail this check |
+| Another folder entered in the chooser | Local extraction, PDF layout, reading, search, job inspection and export. No provider authorization, stored credential lookup, workspace engine execution, custom Office renderer or linked HTML images. The program can use the PDFium and Paddle engines beside the executable and Tesseract on the host search path |
 
-Use `--library` only with a workspace and configuration you trust. `--config FILE` applies to the matching launch profile. The Mac app also accepts those two switches with absolute paths when launched directly. Without a switch it offers the active profile. Opening a folder in the graphical interface leaves the terminal's active profile and existing settings unchanged.
+Entering the path of an arbitrary existing folder does not enroll it. Open an existing trusted profile under **Profiles on this Mac**, or launch it explicitly after checking the folder and its configuration. Use **Remember profile** in **Library settings** to save a trusted profile for later. **Make default…** asks for confirmation before changing the default for both the Mac app and terminal. Saving a configuration alone leaves that choice in place. **Forget** removes a nondefault shortcut. It leaves the files, keys and jobs in place. If the profile is open, switch libraries to end that session. The app stores up to 64 entries in `profiles.json` next to `profiles.lock` in the `ai.nampara.librarian-desk` folder beside the default library directory.
 
-**Library settings** displays the folder and engine availability. For the trusted launch profile it also shows the configuration path, provider status, server address, model names and detected Tesseract languages. **Server** displays the scheme, host and any nonstandard port. The path and credentials stay out of the display. The PDFium and Paddle indicators check for installed manifests. Loading and checksum checks occur when an engine is used. A folder selected outside the launch profile shows **Discovery off** for Tesseract. To use engines installed in a workspace you trust, quit the host and start `librarian --library FOLDER gui`. A custom configuration also needs `--config FILE`.
+In a browser or Portal, **Choose a library** accepts a host path. Check **Create a new library here if needed** for a fresh local folder. The host may run jobs with its already configured, trusted launch profile after your authorization. A paired page cannot manage profiles, enter keys, discover models, test the connection or install engines. A session key in a different terminal process stays in that process.
 
-For AI work, open terminal Setup in that profile. The **f** menu on Home lets you choose individual parts. `librarian --library FOLDER setup` visits every part. Saving Setup can change the active profile. Provider verification may incur a charge as described in section 4.5. A session key held by another terminal process stays in that process. Use the verified profile with a key available to the graphical host, or work in the terminal session that holds the key. The graphical interface has no key entry, model discovery or connection test.
+#### Change settings on the Mac
+
+Open **Library settings** → **Change settings** in a trusted profile. Up and Down move between rows. Esc goes back. **Close** keeps a draft in the running host. **Discard…** asks before dropping your changes. Check for pending settings when you change libraries, reload or close the window. The draft cannot survive a process exit.
+
+| Row | Use |
+| --- | --- |
+| Provider | Choose a preset or set a custom server address and protocol. Check the destination before supplying a key or requesting a model list |
+| API key | **Enter key…** and **Enter another key…** open the secure macOS sheet. A new key stays in memory until you save. Depending on the profile, you can return to a saved key, import the named environment variable or reconnect jobs that used a session key. **Remove the key from this setup** clears the draft reference and leaves existing system entries alone |
+| Models | **List models** or **List again** contacts the selected server with the applicable credential. It sends no document. Select the text model and, if needed, a separate vision model. Check the reported capabilities. A change of server or key can make the list stale |
+| Image reading | Choose whether new model jobs may send images. Check this separately from the model selection |
+| Processing | Choose the cleaning pipeline and available editing and OCR options. The app shows the inputs for the selected pipeline. Use a detected language for Tesseract |
+| Limits | Set requests and generated tokens per job, an optional dollar ceiling where prices are known, requests and tokens per minute, concurrency and timeout. Existing jobs keep their own limits |
+| Connection check | Review the server, model choices and billing notice. Accept the stated request count and choose **Send billed check** or **Check again**. A separate vision check can make this two requests. A change of provider, server, protocol, credential or model requires another check. Enabling image reading also requires one if the earlier check sent no image |
+| Local engines | Check **Needed** and **Missing**. In a development build, **Install engines** downloads missing pinned files and checks their digests. Candidates can verify their own engines. Installed files survive discarding the draft. With manifests present, **Verify engines** checks and tries to load local files without downloading |
+| Diagnosis | Inspect the saved profile, effective access, engines and verification. After an error, check the selected server, model, key availability and recorded coverage before sending another request |
+
+Choose **Review and save…**. Check the settings, verification and storage choice. Store a new key in the system credential store or choose **Use for this session only**. With no store, only session use is available. Reconnecting queued jobs keeps the replacement in memory. A session-only key has to be entered again after restart. **Save settings** uses the shared setup transaction. A stopped or failed check is not a successful verification. Keep the earlier configuration if the host reports an interrupted save. Reopen the same trusted profile to run recovery. See section 4 for the terminal procedure and credential rules.
 
 #### Import and run
 
 1. Choose **Import**. Select a file or folder and an output folder. The suggested folder is `Editions` inside the library. **Create the output folder if needed** is on by default. Under **Options**, **Include subfolders** recurses and **Body only** suppresses the title, front matter, summary, page markers and review notes.
 2. Leave **Extract locally** selected to publish and index without provider calls. **Clean with AI** uses the saved model settings. **Do not send page images** turns off vision. **Transcript editing** requires the fast pipeline with editing enabled.
 3. Select **Review files**. Check every filename, warning and destination. Folder scans skip symbolic links, managed storage and the chosen output subtree. Resolve any blocking message and review again. A change to the manifest, file metadata, effective configuration or destination can invalidate the review.
-4. For AI work, check the provider, server address, models, material that may be sent and ceilings **per job**. The provider and credential identity in the job must match the verified launch profile. Check the authorization box even for **Queue only**. An unpriced profile cannot estimate a total charge. A missing dollar ceiling leaves requests and generated tokens subject to their own limits.
+4. For AI work, check the provider, server address, models, material that may be sent and ceilings **per job**. The provider and credential identity in the job must match the verified trusted profile. Check the authorization box even for **Queue only**. An unpriced profile cannot estimate a total charge. A missing dollar ceiling leaves requests and generated tokens subject to their own limits.
 5. **Queue only** saves the reviewed jobs. **Extract locally** or **Queue and run with AI** also starts the selected batch. The worker processes those job numbers in order, leaving other queued and interrupted jobs alone. A job normally snapshots its source on the first run. Leave the file in place until then.
 
 Only one worker can process a workspace's queue. If a worker is busy, wait for it to finish before submitting a new batch. If a start fails after queueing, check **Queue** before importing again. **Closing a window or disconnecting leaves started batches running.** Switching libraries or stopping the browser host sends no cancellation request to a selected batch. The worker starts in a separate process group on Unix. A system shutdown or terminal signal can still interrupt a worker. Check the queue after an interruption.
@@ -108,17 +139,28 @@ A general worker started with the terminal's **q**, `run`, `clean` or a command 
 
 **Library** shows published editions. **Search all editions** returns up to 100 matching passages. Enter opens the first hit and Down focuses the list once the current search returns. Use Up and Down between entries. On a narrow screen, select an entry to open it and use **Back to list** to return.
 
-Click a passage, its margin or a table cell to open **Source**. With a keyboard, focus the margin button and press Enter or Space. Esc closes the source and returns focus to that button. Drag to select text. Use **Find a word or cell** to locate another excerpt or matching cell. **See original** and **See cell** show available evidence. Select the image to switch between **Actual size** and **Fit width**. A missing region map can leave only the original file and its digest. A flagged passage has a review button with its number of findings.
+Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Esc dismisses the source and returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
+
+| Source result | Interpretation |
+| --- | --- |
+| Original cell | The displayed slot leads to one recorded source position. Check the page or record and the original row and column. A spanned heading can cover a range. A blank can have a position and no image |
+| Combined entry | More than one original supplied this position, for example the same column heading printed on several pages. Choose which one to inspect |
+| Possible matches by text | The location could not be proved. Compare the candidates and their surrounding material. This can happen after editing or in an older edition |
+| No cell could be verified | Consult the contributing passages or verify the original. An unavailable or changed asset can prevent a cell lookup |
+
+Use **Find a word or cell** for another search within the source material. Checking a literal string is independent of inspecting a position. The pane distinguishes literal matches, formatting across a match and general contributors. It offers up to 60 matching cells at a time. Use **Previous** and **Next** for the remainder. **See original** and **See cell** show available evidence. Select the image to switch between **Actual size** and **Fit width**. A single verified selection can open its crop automatically. Changing editions, cells or source choices supersedes an earlier preview request. A flagged passage has a review button with its number of findings.
+
+Follow a recognized internal reference or footnote to its destination. Use **Back to text** to return to the referring passage. Missing or conflicting destinations leave the current passage in place. Text and source images never run code from the document.
 
 **Edition details** includes **Verify original**, **Published Markdown**, **Activity and costs** and **New edition**. **Corrections** on editorial editions saves a replacement and a reason privately for a recorded review unit. The original, accepted body, search index and publication remain unchanged. **Export** writes a separate Markdown, plain text or Open Knowledge Format copy using the current presentation settings. No model runs.
 
-The reader displays accepted blocks from the database. Its formatted view supports common Markdown elements and can fall back to plain source for large or complex passages. It treats document links and raw HTML as inert content. **Published Markdown** reads a regular file at the recorded destination and checks its BLAKE3 digest. If it has moved or changed, open the file separately or export the accepted edition. In a folder outside the launch profile, the host limits external publication reads to the destination approved for that job in this session. Accepted text under **Library** remains available.
+The reader displays accepted blocks from the database. Its formatted view supports common Markdown elements and can fall back to plain source for large or complex passages. It renders supported table markup and resolves internal references within the accepted edition. External links and other raw HTML stay inert. **Published Markdown** reads a regular file at the recorded destination and checks its BLAKE3 digest. If it has moved or changed, open the file separately or export the accepted edition. In a folder opened without profile privileges, the host limits external publication reads to the destination approved for that job in this session. Accepted text under **Library** remains available.
 
 #### PDF layout
 
 Choose **PDF layout** → **Parse a PDF**. Supply a PDF or folder and the results folder, initially `Layout` inside the library. Options cover subfolders, local OCR, positioned words, page boundaries, running headers and footers, and plain Markdown. Review the files and select **Parse PDF**. This process runs one batch at a time in the host. **Stop after this PDF** or closing the host requests a stop after the current file. Disconnecting a page leaves the host and parse running.
 
-Select a run in **Layout history** to see counts, failures and skipped files. Choose a file, use the page number or arrows to inspect reading order and coordinates, or open **Markdown**. The Mac app can reveal either output in Finder. History stores up to 20 results. For another folder selected in the window, earlier external outputs require reopening the trusted launch profile. The host can still inspect outputs under that library and results it parsed this session.
+Select a run in **Layout history** to see counts, failures and skipped files. Choose a file, use the page number or arrows to inspect reading order and coordinates, or open **Markdown**. The Mac app can reveal either output in Finder. History stores up to 20 results. The inspector verifies both outputs on first use and prepares one page index. It reuses the index while the files agree with that reading. For earlier records without a layout digest, the first successful reading in this open library supplies the comparison. Open a fresh parse if the inspector detects a change. For another folder selected in the window, earlier external outputs require a trusted profile. The host can still inspect outputs under that library and results it parsed this session.
 
 #### Keys and limits
 
@@ -128,7 +170,11 @@ Use Command on the Mac and Ctrl in a browser where the browser passes the shortc
 | --- | --- |
 | Command or Ctrl with O, Shift+O or F | Import, open a library or search |
 | Command or Ctrl with 1, 2 or 3 | Library, Queue or PDF layout |
-| Esc | Close a dialog, clear a search, close the source or return from the reading pane |
+| Esc | Back in setup, close a dialog, clear a search, close the source or return from the reading pane |
+| Enter or Down in Search | Open the first result or move to the list |
+| Up or Down in a list or the setup overview | Move between entries |
+| Arrows, Home or End in a table | Move between rendered entries, or to the first or last entry of the row |
+| Enter or Space on a cell or margin button | Inspect the source |
 | Mac app Command with =, - or 0 | Zoom in, zoom out or restore actual size. The range is 75% to 160% |
 | Mac app Command with Shift+/, M, H, W or Q | Help, minimize, hide, close the window or quit. Closing the last window quits the app |
 | Mac app Command with Z, Shift+Z, X, C, V or A | Undo, redo, cut, copy, paste or select all |
@@ -145,14 +191,14 @@ The default workspace is the per-user local application data folder for `librari
 
 The file `active-profile.json` in the default workspace folder records the workspace and configuration file chosen in Setup. Later launches use this profile unless `--library FOLDER` selects another workspace and its `FOLDER/config.toml` for that invocation. If the workspace part, provider part or full sequence of Setup is saved in that invocation, the folder becomes the active workspace. The option `--config` selects a configuration file for one invocation. No Librarian environment variable selects the workspace. On Linux the default location follows `XDG_DATA_HOME`.
 
-Most commands create the workspace folder, its `originals`, `assets` and `engines` folders and its database if absent. `parse`, `convert`, `inspect`, `prompts` and `config` do not initialize a library. `setup` and `tui` prepare it after selection. `gui` opens an established explicit workspace or asks for a choice. Creating a new workspace requires the creation checkbox.
+Most commands create the workspace folder, its `originals`, `assets` and `engines` folders and its database if absent. `parse`, `convert`, `inspect`, `prompts` and `config` do not initialize a library. `setup` and `tui` prepare it after selection. `gui` opens an established explicit workspace or asks for a choice. Use **New library…** in the Mac app or the creation checkbox in a paired browser.
 
 ### 3.2 Contents
 
 | Path in the workspace | Purpose |
 | --- | --- |
 | `config.toml` | Configuration |
-| `verification.json` | The last successful connection check for this workspace: the fingerprint of what it covered, the date, the model, the token counts, the estimated cost where prices are known, and whether the check sent an image |
+| `verification.json` | The last successful connection check for this workspace: the fingerprint of what it covered, the date, the model, the token counts, the estimated cost where prices are known, whether the check sent an image and whether a text model was checked separately |
 | `setup-complete.json` | Written by earlier releases. Read while the workspace has no `verification.json`, which the terminal interface and Setup write from it at their next start. No longer written |
 | `pending-credential.json` | Present while a key is being stored, and afterwards only if that was interrupted. Names the key's account and endpoint, never the key. See section 4.4 |
 | `library.sqlite3` | Queue, checkpoints, caches, catalog and search index. For the fast pipeline also the pad and its sections (`editor_documents`), the brief (`editor_briefs`), the rounds of every section (`editor_sections`) and the record of every finished section (`clean_ledger`). The files `library.sqlite3-wal` and `library.sqlite3-shm` beside it belong to the database |
@@ -236,7 +282,7 @@ Press **f** on Home. The menu shows three lines of state and the parts.
 | Entry | Action |
 | --- | --- |
 | Connect an AI provider, or Change the AI provider, key or model | The provider part |
-| Test the connection again (one billed request) | Shown when a provider is connected. See section 4.5 |
+| Test the connection again (billed) | Shown when a provider is connected. See section 4.5 |
 | Processing defaults | Copyediting, classification, image reading, OCR engine, Tesseract language, house style, pipeline, reasoning effort, pages read at once, class override, office renderer. See section 4.7 |
 | Markdown output defaults | Front matter, title, synopsis, page markers, review notes, file name pattern |
 | Install or check the local engines | Loads the engines the configuration uses and installs those that are missing |
@@ -338,18 +384,18 @@ The configuration file holds a reference to the key: the account name, the endpo
 
 ### 4.5 The connection check
 
-The connection check sends one request to the provider from a separate worker process. The provider bills this request. The check has two forms.
+A separate worker checks the provider. Treat the requests as billable. With separate text and vision models, an image check also checks the text model. The screen gives the maximum request count before you proceed.
 
 | Form | Sent when | Request | Confirms |
 | --- | --- | --- | --- |
 | Text check | `processing.pipeline` is `fast` and `processing.vision` is off | One built-in damaged sentence and at most 1,024 generated tokens. No image is sent | The key, the model and a structured reply. The reply must hold the repaired sentence |
 | Image check | In every other case | One small built-in image and at most 1,024 generated tokens | The key, image input and a structured reply |
 
-Neither form sends a document. Neither measures the quality of document processing. The screen states the billing, and what is sent, before the request is sent. The check is stopped after `timeout_seconds` plus 30 seconds.
+Neither form sends a document. Neither measures the quality of document processing. The screen states the billing, and what is sent, before the request is sent. The worker time limit is the configured timeout multiplied by the request count, plus 30 seconds. A request that has already left the host may still be billed when you stop waiting.
 
 A successful check is recorded in `verification.json` with a fingerprint and the field `image`, which is `true` for an image check and `false` for a text check. In the provider part and the full sequence it is recorded when the part is saved; the test in the Setup menu records it at once. The fingerprint covers the protocol (`kind`), the endpoint, the account name of the key (or the name of the environment variable when no key is stored), `model`, `vision_model` and `structured_output`. It does not cover `reasoning_effort`.
 
-A record of an image check covers every pipeline. A record of a text check covers a configuration only while its pipeline is `fast` and its image reading is off. A record without the field `image` was written by an earlier build and is a record of an image check.
+A text check covers the fast pipeline with image reading off. An image check also covers text-only work with the same fingerprint. For two distinct models an image record must include a successful text check (`text_model_checked`). Older records without `image` count as image checks. Older records without `text_model_checked` carry no evidence of the separate request.
 
 | Change | New check required |
 | --- | --- |
@@ -361,7 +407,7 @@ A record of an image check covers every pipeline. A record of a text check cover
 | Model, vision model, or structured-output mode | Yes |
 | A workspace that has no record of its own | Yes. An existing workspace opened in Setup is judged by its own record |
 
-The check step has two forms. When a check covers the configuration it shows the date and offers "Continue without a new request", "Test the connection again (one billed request)" and "Choose a different model". Otherwise it begins "Before this setup is saved, Librarian checks that the key and the model work." when the workspace has no check on record, and otherwise states that the provider, key or model is new or has changed, or that image reading was turned on after a check that sent no image. It offers "Run the connection check (one billed request)" and "Choose a different model", and, unless the pipeline is already `fast` with image reading off, "Use text only: the fast pipeline with image reading off". That entry is for a model that accepts no images. It sets `processing.pipeline` to `fast` and `processing.vision` to false in the answers and shows the check step again, which then sends the text check. The provider part, and the full sequence unless the provider is left for later, cannot be saved without a check that covers the configuration.
+The check step has two forms. When a check covers the configuration it shows the date and offers "Continue without a new request", "Test the connection again (billed)" and "Choose a different model". Otherwise it begins "Before this setup is saved, Librarian checks that the key and the model work." when the workspace has no check on record, and otherwise states that the provider, key or model is new or has changed, or that image reading was turned on after a check that sent no image. It offers "Run the connection check (billed)" and "Choose a different model", and, unless the pipeline is already `fast` with image reading off, "Use text only: the fast pipeline with image reading off". That entry is for a model that accepts no images. It sets `processing.pipeline` to `fast` and `processing.vision` to false in the answers and shows the check step again, which then sends the text check. The provider part, and the full sequence unless the provider is left for later, cannot be saved without a check that covers the configuration.
 
 "Test the connection again" in the Setup menu sends the check for the configuration in force, in the form that configuration calls for. A pass is recorded. A failure withdraws the record, and work that calls a model then asks for a successful check first. A failure here includes a timeout, an invalid configuration and a session key that is not present. Esc while the request is in flight records nothing.
 
@@ -379,7 +425,7 @@ Verified provider access, installed local engines, and the quality of a processe
 - **Values set by the provider part.** Choosing a preset sets `catalog_id`, `base_url`, `kind`, `structured_output`, `key_env`, `prompt_cache`, `concurrency`, `requests_per_minute` and `tokens_per_minute`, and clears the prices, `max_cost` and `reasoning_effort`. It sets `temperature` to 0 for Cerebras and Groq and clears it for every other preset. A preset with a different endpoint also clears `credential`, `model` and `vision_model`. The Cerebras and Groq presets set `concurrency` to 16, `requests_per_minute` to 900 and `tokens_per_minute` to 450000. Every other preset sets them to the defaults 3, 60 and 120000. The custom protocol sets `prompt_cache` to `ephemeral` for Anthropic Messages and to `off` otherwise. Choosing a model sets `model` and `vision_model`, sets `reasoning_effort` to `low` for a model identifier containing `gpt-oss`, to `none` for one containing `qwen-3` or `qwen3`, and to empty otherwise, sets `context_tokens` to the reported context but at most 32,768, sets `max_output_tokens` to the reported limit within 256 to 8,192 and at most a quarter of the context, and copies any prices. Entering a key sets `credential` and sets `namespace` to the account name.
 - **Changing the workspace.** A folder that already holds a configuration is opened with its own settings, its own key reference and its own verification record. A new folder starts from the settings in force; it has no verification record, so its first use of the provider asks for a connection check.
 - **`librarian setup`.** The command runs the full sequence and exits when it is saved. It does not open Home.
-- **Workspaces set up by earlier releases.** Their one verification stamp is honoured for as long as the configuration it covered is unchanged. The terminal interface and Setup write `verification.json` from it when they are next started.
+- **Workspaces set up by earlier releases.** The saved fingerprint must match and the check must cover the models in use. An earlier image check without a separate text result cannot verify a two-model configuration. The terminal interface and Setup write `verification.json` from it when they are next started.
 
 ### 4.7 Processing defaults
 
@@ -759,7 +805,7 @@ Only one worker may process a workspace at a time. Jobs run one at a time in ord
 | `pages ID --page N` | The contents of page N: image path, native text, OCR, visual reading, copyedit |
 | `print ID` | The published Markdown |
 | `changes ID` | The editing record of a job of the fast pipeline, as text: the sections edited, the rounds, the commands applied and not applied, the sections not confirmed by a check, the source words, the words in the result, the count of source words in each class of section 9.3, and the words added. Each section follows with its number, the headings above it, its rounds and, when so, "not confirmed"; the notes of the model and the problems of its rounds; and its changes, as words that became others, words removed, and runs of two or more words added. With `--json` the record is printed as JSON. For a job without a record one line says "No editing record is kept for this job. Records are kept by the fast pipeline." |
-| `passage JOB BLOCK [--find TEXT] [--source-image N \| --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell-image` requires `--find`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
+| `passage JOB BLOCK [--find TEXT] [--cell LINE,ROW,COLUMN] [--source-image N \| --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell` uses one-based display coordinates. `--cell-image` requires `--find` or `--cell`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
 | `search QUERY [-l N]` | Passages containing every word of the query. `-l` or `--limit` defaults to 20 and allows up to 1,000 |
 | `catalog` | Complete and needs-review jobs with metadata, class and accession number, as JSON |
 | `stats` | Documents, requests and tokens by status, and documents by class, as JSON |
@@ -994,7 +1040,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 
 Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each archive may be at most 512 MiB and its download is allowed 600 seconds.
 
-The terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
+Outside a Mac candidate, the terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
 
 ### 9.3 The fast pipeline
 
@@ -1194,7 +1240,27 @@ A published file has, in this order and each subject to its setting: a front mat
 
 ### 9.8 Search
 
-Finished documents are indexed in the workspace database with SQLite FTS5. The index holds one entry for each published passage. A query is split into words; every word must occur in the same passage or in the title; each word is matched literally. Diacritics are ignored. An empty query returns nothing.
+#### Search and verification
+
+| Operation | Question answered |
+| --- | --- |
+| Search | Which published title or passage contains the requested terms? SQLite FTS5 uses Unicode word tokens and ignores many accent differences. An unquoted query requires all its whitespace-separated terms in one entry, in any order. Enclose the entire query in straight double quotes for a token phrase. Each entry includes the edition title, so a title can account for a hit. Punctuation such as a decimal point can split a token |
+| Reading highlight | Where does this consecutive sequence occur in the displayed text? It can cross emphasis and line breaks. The reader marks the matching characters. An index candidate need not have a literal highlight |
+| Source check | Did the contributing excerpt contain that literal sequence? Formatting-only correspondence is reported separately. An edit can produce words missing from every excerpt. In that case examine the contributors |
+| Cell position | Which original cells supplied this displayed position? This lookup uses the recorded projection or a verified replay, even for a blank or repeated value |
+
+An empty search returns nothing. New entries and queries expand the common Latin typographic ligatures and remove soft hyphens. A query containing those characters also tries its original spelling. Existing library entries are not automatically rewritten. An older index can miss a new spelling, particularly a plain query for a ligature stored in an earlier edition.
+
+Reader and source comparisons lower case, decompose Unicode canonically, treat the two lower-case Greek sigmas alike, retain accents, expand the seven presentation ligatures from ﬀ through ﬆ, ignore soft hyphens and collapse whitespace. Curly single and double quotes correspond to their straight forms. A hyphen or nonbreaking hyphen (U+2010 or U+2011) corresponds to a hyphen-minus. An ordinary printed hyphen remains meaningful. Letters, numbers and combining marks belong to words. Punctuation normally separates words. A period, comma, Arabic decimal separator or Arabic thousands separator between two numbers keeps the digits together.
+
+| Query | Literal hits | Excluded |
+| --- | --- | --- |
+| `17` | `17`, `-17`, `17%`, `$17`, `17/48` | `217`, `170`, `17.0`, `17.50`, `117.50`, `0.17`, `1,700`, `17a`, `A17` |
+| `17.50` | `17.50`, `$17.50` | `117.50`, `17.500` |
+| `café` | `CAFÉ`, including a decomposed acute accent | `cafe` |
+| `office costs` | `oﬃce costs`, or the same words on successive lines | `office-costs` |
+
+Signs, currency symbols, percentages and fractions remain part of the surrounding text. This comparison makes no claim about numerical equality, units or currency conversion.
 
 Search JSON is an array. Each hit identifies its schema (`librarian-search-hit-v1`), job, zero-based block, title and snippet. The job and block address one edition in the current workspace, including when a later run publishes a different edition of the same document.
 
@@ -1202,7 +1268,15 @@ Search JSON is an array. Each hit identifies its schema (`librarian-search-hit-v
 
 Each source has an observation name and, when known, its zero-based observation ordinal, an excerpt, and the half-open UTF-8 byte range `start..end` in the text identified by `byte_basis`. The basis can be observation text, normalized subtitle body or label, OCR text, or unavailable. `original_bytes` gives a half-open range in the retained file when recorded for text or Markdown. A subtitle cue gives its printed start and end times. Page numbers start at one. Zero means there is no recorded page. Parser evidence can include an element ID, role, origin, confidence, source image and layout asset. Region rectangles have a top-left origin. PDF coordinates are points, and standalone image coordinates are source pixels.
 
-`--find TEXT` compares the literal text case-insensitively at word boundaries and lists source indexes for literal excerpt matches (`matching_sources`), contributing blocks behind matching edited lines (`edition_sources`), and matching source table cells (`matching_cells`). A repeated value can have several matches. Cell records identify their element, page, rectangle, units, zero-based row and column, row span and column span. Text display numbers the rows and columns from one. The source and cell selectors index their respective JSON arrays from zero. `--source-image` and `--cell-image` produce a PNG in workspace `assets/` from the recorded rectangle of the original, or a page image when only a PDF page was recorded. A retained image can also be used directly. The returned `image_path` locates the result. A local PDFium engine is required to render a PDF. Errors reading source table assets appear under `source_warnings`.
+`--find TEXT` lists literal excerpt matches (`matching_sources`), contributing blocks behind matching edited lines (`edition_sources`) and matching table cells (`matching_cells`). A repeated value can have several matches. Each result uses the job and block of this edition. A new job can produce different blocks and cell positions for the same file.
+
+`--cell LINE,ROW,COLUMN` identifies the first line of the table in the accepted Markdown block, the displayed row and the entry within that row. All three start at one. Count a displayed header as a row. Skip the Markdown separator line and positions covered by an earlier merged cell. For example, `--cell 1,2,3` chooses the third entry on the first body row below a single header in a table that starts the block. Use `--find` as well for possible matches when positional evidence is insufficient.
+
+`cell_resolution` can be `exact`, `combined`, `candidates` or `unavailable`. Exact means the displayed position was verified. It does not certify OCR accuracy. Combined retains several known originals. Candidates use text without a proven position. Reordering, splitting or rewriting an entry can break the positional correspondence. A simple older rectangular table with a single source can be checked by replaying it in full. More complex older tables can require manual comparison. In new delimited tables, an explicitly empty field differs from padding beyond a short record. The padding has no original cell.
+
+Cell records identify the element, page, zero-based row and column, row and column spans and, where available, the region and unit or the observation and record. The text view numbers rows and columns from one. `--source-image N` and `--cell-image N` index their respective arrays from zero. For a verified cell with a rectangle, add `--cell-image 0` to request the first crop. Local PDF crops require PDFium. A passage source may have a page image or retained image instead of a region. The result's `image_path` locates the image. Missing or altered table assets are reported in `source_warnings`.
+
+The graphical reader binds each request to the open library, edition block and its revision. An image request also carries a digest of the selected evidence and the original file digest. The reader rejects a stale choice. A library keeps at most one verified layout projection for reuse, with a 12 MiB retention budget. File checks use the same rules as the layout inspector. The saved original remains separately verified.
 
 ### 9.9 Measurements of the fast pipeline
 
@@ -1317,9 +1391,31 @@ open dist/Librarian.app
 | `--without-office` | Omit the `office` directory in a local development package |
 | `--output PATH.app` | Required. The destination must be unused. Its parent is created as needed |
 
-The script compiles `apps/librarian-desk/main.swift` for the architecture reported by Python's `platform.machine()` with a macOS 13 deployment target. Each invocation builds one architecture. Use a matching Rust executable and engines. The package step copies engine directories with their symbolic links. It relies on the supplied distribution's provenance and does no archive download or independent verification of the supplier. Keep the matching upstream notices. Cargo metadata supplies dependency information for the Rust notices and may need the dependency sources.
+The script compiles `apps/librarian-desk/main.swift` for the architecture of the supplied single-architecture Rust program with a macOS 13 deployment target. Each invocation builds one architecture. Use a matching Rust executable and engines. The package step copies engine directories with their symbolic links. It checks the engine records against the pinned metadata. Supply a trusted matching distribution. This step does not download an engine archive. Keep the matching upstream notices. Cargo metadata supplies dependency information for the Rust notices and may need the dependency sources.
 
-The app identifier is `com.nampara.librarian.desk`. The version comes from the Rust workspace. Under `Contents/Resources`, `Web/` holds local interface files and `Runtime/` holds `librarian`, any supplied engines, prompts, `Cargo.lock`, `LICENSE`, the reference documents and the license notices. The script ad hoc signs the copied Rust executable and app and runs strict, deep signature verification. This is a local development build. Developer ID signing, Apple notarization and distribution are separate release work.
+The default app identifier is `com.nampara.librarian.desk`. The version comes from the Rust workspace. Under `Contents/Resources`, `Web/` holds local interface files and `Runtime/` holds `librarian`, any supplied engines, prompts, `Cargo.lock`, `LICENSE`, the reference documents and the license notices. The default build applies ad hoc signatures to the copied Rust executable and app and runs strict, deep signature verification. This produces a local development build.
+
+#### Test a complete Mac candidate
+
+Use a clean checkout. Prepare the matching CLI distribution with `tools/package.py` for this Mac, including the pinned private Office bundle. Verify the archive and unpack it. Pass its `engines` directory with the adjacent `build.json`. Use the same single-architecture executable that you packaged.
+
+```sh
+python3 tools/package_desk.py \
+  --program target/release/librarian \
+  --engines "/absolute/path/to/unpacked-package/engines" \
+  --candidate --name "Librarian Preview" \
+  --identifier com.nampara.librarian.preview \
+  --output "dist/Librarian Preview.app"
+```
+
+| Additional option | Effect |
+| --- | --- |
+| `--name NAME` | Display name. Start with a letter or digit. Use 1 to 63 letters, digits, spaces, dots, hyphens, underscores or parentheses. The internal window executable remains `Librarian` |
+| `--identifier ID` | Reverse-DNS bundle identifier up to 180 characters. The production identifier `ai.nampara.librarian` is reserved. A candidate also requires an identifier distinct from `com.nampara.librarian.desk` |
+| `--candidate` | Require a distinct explicit name, matching unused output name, explicit identifier, Office and the matching package. Check program version, target, pinned files, supplied notices and the Office signature. Check the isolated default profile. Load engines with an incompatible earlier library manifest and require that manifest to survive unmodified. Check DOCX and PPTX layout from the signed application. Refuse a changed input or engine set |
+| `--developer-id IDENTITY` | For a candidate, use a full Developer ID Application identity or its 40-character certificate fingerprint. Sign the staged executable, required engine libraries and app with a hardened runtime and timestamp. Check code signatures, team and engine content. The supplied package stays unchanged |
+
+The bundle records version, target, source digests, engine and Office information, signing status and required checks in `Contents/Resources/provenance.json`. The manifest declares `notarized: false` at build time. A local signature check alone cannot establish acceptance on a different Mac. Before distributing a Developer ID build, the publisher must separately arrange notarization, staple and validate the ticket, and verify first launch from a quarantined download on each supported architecture. This command does not upload an app, publish a release or change the existing download.
 
 To open a trusted profile directly, launch the window executable with absolute paths. Omit `--config` for the workspace's own `config.toml`.
 

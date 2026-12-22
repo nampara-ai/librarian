@@ -59,6 +59,10 @@ pub fn office_executable(root: &Path, config: &Config) -> Option<PathBuf> {
     if let Some(path) = &config.processing.office_renderer {
         return path.is_file().then(|| path.clone());
     }
+    if let Some(bundle) = crate::config::preview_runtime() {
+        let soffice = bundle.join("engines/office/LibreOffice.app/Contents/MacOS/soffice");
+        return soffice.is_file().then_some(soffice);
+    }
     let mut candidates = vec![
         root.join("engines/office/program/soffice"),
         root.join("engines/office/program/soffice.com"),

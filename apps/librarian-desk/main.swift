@@ -15,6 +15,9 @@ private final class Host {
     private let queue = DispatchQueue(label: "librarian.library")
     private var buffered = Data()
     private var pending = 0
+    private var changingSettings = 0
+    private var draft = false
+    var settingsAtRisk: Bool { active && (draft || changingSettings > 0) }
     private var active = false
 
     func start(_ path: URL) throws {
@@ -58,7 +61,7 @@ private final class Host {
         }
     }
 
-    func request(_ data: Data, _ reply: @escaping (Any?, String?) -> Void) {
+    func request(_ data: Data, settings: Bool = false, _ reply: @escaping (Any?, String?) -> Void) {
         guard active, task.isRunning else {
             reply(nil, "The library connection closed. Reopen Librarian and check the queue before repeating a change.")
             return
@@ -67,18 +70,29 @@ private final class Host {
             reply(nil, "The library is busy. Wait for the current operation to finish."); return
         }
         pending += 1
+        if settings { changingSettings += 1 }
         queue.async {
             do {
-                try self.input.fileHandleForWriting.write(contentsOf: data + Data([10]))
+                do {
+                    var line = data
+                    line.append(10)
+                    defer { if settings { line.resetBytes(in: 0..<line.count) } }
+                    try self.input.fileHandleForWriting.write(contentsOf: line)
+                }
                 let value = try self.readReply()
                 DispatchQueue.main.async {
                     self.pending -= 1
+                    if settings { self.changingSettings -= 1 }
+                    if let object = value as? [String:Any], let revision = object["pending_setup"] {
+                        self.draft = revision is NSNumber
+                    }
                     reply(value, nil)
                 }
             } catch {
                 try? self.input.fileHandleForWriting.close()
                 DispatchQueue.main.async {
                     self.pending -= 1
+                    if settings { self.changingSettings -= 1 }
                     self.active = false
                     reply(nil, "Librarian lost the local connection. Reopen and check your library before repeating a change.")
                 }
@@ -134,7 +148,7 @@ private final class Page: WKWebView {
     }
 }
 
-private final class Application: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+private final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let host = Host()
     private var window: NSWindow!
     private var page: Page!
@@ -169,6 +183,7 @@ private final class Application: NSObject, NSApplicationDelegate, WKNavigationDe
         window.title = "Librarian"
         window.minSize = NSSize(width:470,height:420)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.contentView = page
         window.center()
         window.setFrameAutosaveName("LibraryWindow")
@@ -194,11 +209,78 @@ private final class Application: NSObject, NSApplicationDelegate, WKNavigationDe
         webView.loadFileURL(home, allowingReadAccessTo:home.deletingLastPathComponent())
     }
 
+    private func secureKey(_ body: [String:Any], reply: @escaping (Any?,String?) -> Void) {
+        guard !choosing, let id = body["id"] as? Int,
+              let params = body["params"] as? [String:Any], params.count == 2,
+              let workspace = params["workspace"] as? String, let revision = params["revision"] as? Int,
+              let check = try? JSONSerialization.data(withJSONObject: [
+                "id": id, "action": "setup_state", "params": ["workspace": workspace]
+              ]), check.count <= requestLimit else {
+            reply(nil, "Finish the current selection and open setup again.")
+            return
+        }
+        choosing = true
+        host.request(check) { value, error in
+            guard let row = value as? [String:Any], row["id"] as? Int == id,
+                  let draft = row["result"] as? [String:Any], draft["revision"] as? Int == revision,
+                  let provider = draft["provider"] as? [String:Any],
+                  let endpoint = provider["base_url"] as? String, !endpoint.isEmpty else {
+                self.choosing = false
+                reply(nil, error ?? "Setup changed. Check the selected provider and try again.")
+                return
+            }
+            if let task = draft["task"] as? [String:Any], let status = task["status"] as? String,
+               ["running","stopping"].contains(status) {
+                self.choosing = false
+                reply(nil, "Wait for the current setup task to finish, or stop it.")
+                return
+            }
+            let key = NSSecureTextField(frame: NSRect(x:0, y:0, width:330, height:26))
+            key.placeholderString = "API key"
+            key.setAccessibilityLabel("API key")
+            let prompt = NSAlert()
+            prompt.messageText = "Use a key for this provider?"
+            prompt.informativeText = endpoint + "\n\nUse only a key for this address. Choose whether to remember it when you save setup."
+            prompt.accessoryView = key
+            prompt.addButton(withTitle:"Use Key")
+            prompt.addButton(withTitle:"Cancel").keyEquivalent = "\u{1b}"
+            prompt.window.initialFirstResponder = key
+            prompt.beginSheetModal(for:self.window) { choice in
+                self.choosing = false
+                defer { key.stringValue = "" }
+                guard choice == .alertFirstButtonReturn else {
+                    reply(nil, "Key entry cancelled. Your previous choice is unchanged.")
+                    return
+                }
+                let secret = key.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !secret.isEmpty, secret.utf8.count <= 8192, !secret.contains(where: \.isNewline),
+                      let bytes = try? JSONSerialization.data(withJSONObject: [
+                        "id": id, "action": "setup_key",
+                        "params": ["workspace": workspace, "key": secret, "revision": revision, "endpoint": endpoint] as [String:Any]
+                      ]), bytes.count <= requestLimit else {
+                    reply(nil, "Enter a key on one line, up to 8,192 bytes.")
+                    return
+                }
+                self.host.request(bytes, settings:true, reply)
+            }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, message.webView === page, windowAllowed(page.url),
               windowAllowed(message.frameInfo.request.url), let body = message.body as? [String:Any] else {
             replyHandler(nil, "Unavailable page.");return
+        }
+        if let action = body["action"] as? String {
+            if action == "setup_key" {
+                replyHandler(nil, "Use the secure key dialog.")
+                return
+            }
+            if action == "secure_key" {
+                secureKey(body, reply:replyHandler)
+                return
+            }
         }
         if let pick = body["choose"] as? String {
             guard ["file","folder","sourceFolder","output"].contains(pick), !choosing else {
@@ -228,7 +310,9 @@ private final class Application: NSObject, NSApplicationDelegate, WKNavigationDe
             replyHandler(nil,"Choose a smaller selection and try again.")
             return
         }
-        host.request(bytes,replyHandler)
+        let action = body["action"] as? String ?? ""
+        let settings = action.hasPrefix("setup_") && !["setup_state","setup_open","setup_diagnose","setup_task"].contains(action)
+        host.request(bytes,settings:settings,replyHandler)
     }
 
     @objc func action(_ item: NSMenuItem) {
@@ -294,6 +378,27 @@ private final class Application: NSObject, NSApplicationDelegate, WKNavigationDe
         let help = menu("Help")
         send(help,"Librarian Help","/","help",[.command,.shift])
         NSApp.helpMenu = help
+    }
+
+    private func mayQuit() -> Bool {
+        if choosing { return false }
+        guard host.settingsAtRisk else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Quit before saving settings?"
+        alert.informativeText = "Unsaved setup changes and any new key will be lost. A connection check or engine download may still be running."
+        alert.addButton(withTitle:"Keep Editing").keyEquivalent = "\r"
+        let exit = alert.addButton(withTitle:"Quit Anyway")
+        if #available(macOS 11.0, *) { exit.hasDestructiveAction = true }
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        mayQuit() ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {true}

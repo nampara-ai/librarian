@@ -18,11 +18,10 @@ use librarian_native::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::Ordering,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 use zeroize::Zeroizing;
@@ -126,13 +125,9 @@ struct Wizard {
     /// What is on record as verified, and the workspace it is on record for.
     stored: Verification,
     stored_for: Location,
-    /// The key as typed in this run, for reconnecting a session reference.
-    secret: Zeroizing<String>,
     /// Store the held key in the system credential store on activation.
     remember: bool,
-    /// Accounts whose key was entered in this run. A recorded check does not
-    /// cover them, whatever its fingerprint.
-    rekeyed: HashSet<String>,
+    pending_key: profile::PendingKey,
     /// In the full sequence, the owner chose to leave the provider for later.
     skip_ai: bool,
     storage_ready: Option<PathBuf>,
@@ -177,7 +172,7 @@ fn teach(step: Step) -> &'static str {
             "Librarian makes sure its local engines are present: the PDF reader and the OCR models. Missing ones are downloaded once."
         }
         Step::Check => {
-            "This is the only step that costs money: one small test request, billed by the provider, to prove that the key and the model work. Press Enter to send it."
+            "This is the only step that costs money: a billed connection check, to prove that the key and the model work. Press Enter to send it."
         }
         Step::Activate => {
             "Nothing has been saved until now. Press Enter to save. The key goes into your system's credential store unless you choose the session-only option."
@@ -275,52 +270,69 @@ fn install_task(
     tesseract: Option<String>,
 ) -> Result<ui::Ended<()>> {
     ui::task_ended(t, title, description, move |progress, cancel| {
-        let engines = root.join("engines");
-        let load = |engines: &Path| -> Result<()> {
-            if need.len() > 1 {
-                assets::load_engines(engines)
-            } else {
-                assets::load_pdf(engines)
-            }
-        };
-        if load(&engines).is_err() {
-            let _ = progress.send("Downloading pinned engine files…".into());
-            tokio::runtime::Runtime::new()?.block_on(async {
-                let operation = assets::install_selected(&engines, need, |name, done, total| {
-                    let _ = progress.send(format!(
-                        "{name}: {} / {} MiB",
-                        done / 1_048_576,
-                        total.unwrap_or(0) / 1_048_576
-                    ));
-                });
-                tokio::pin!(operation);
-                loop {
-                    tokio::select! {
-                        result = &mut operation => break result,
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                            if cancel.load(Ordering::Relaxed) {
-                                bail!("Engine installation cancelled");
-                            }
+        install_engines(&root, need, tesseract.as_deref(), &cancel, |message| {
+            let _ = progress.send(message);
+        })
+    })
+}
+
+pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&str>) -> Result<()> {
+    if need.len() > 1 {
+        assets::load_engines(engines)?;
+    } else {
+        assets::load_pdf(engines)?;
+    }
+    if let Some(language) = tesseract {
+        let installed = ocr::tesseract_languages()?;
+        ocr::tesseract_language(language, &installed)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn install_engines(
+    root: &Path,
+    need: &'static [&'static str],
+    tesseract: Option<&str>,
+    cancel: &AtomicBool,
+    progress: impl Fn(String),
+) -> Result<()> {
+    let engines = root.join("engines");
+    if verify_engines(&engines, need, None).is_err() {
+        progress("Downloading pinned engine files…".into());
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let operation = assets::install_selected(&engines, need, |name, done, total| {
+                progress(format!(
+                    "{name}: {} / {} MiB",
+                    done / 1_048_576,
+                    total.unwrap_or(0) / 1_048_576
+                ));
+            });
+            tokio::pin!(operation);
+            loop {
+                tokio::select! {
+                    result = &mut operation => break result,
+                    _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                        if cancel.load(Ordering::Relaxed) {
+                            bail!("Engine installation cancelled");
                         }
                     }
                 }
-            })?;
-            load(&engines)?;
-        }
-        if let Some(language) = &tesseract {
-            let installed = ocr::tesseract_languages()?;
-            ocr::tesseract_language(language, &installed)?;
-        }
-        let _ = progress.send(
-            if need.len() > 1 {
-                "The PDF engine and the OCR models are installed and load"
-            } else {
-                "The PDF engine is installed and loads"
             }
-            .into(),
-        );
-        Ok(())
-    })
+        })?;
+        verify_engines(&engines, need, None)?;
+    }
+    if let Some(language) = tesseract {
+        ocr::tesseract_language(language, &ocr::tesseract_languages()?)?;
+    }
+    progress(
+        if need.len() > 1 {
+            "The PDF engine and the OCR models are installed and load"
+        } else {
+            "The PDF engine is installed and loads"
+        }
+        .into(),
+    );
+    Ok(())
 }
 
 /// Make sure the named engines are present, installing them if not. Returns
@@ -389,7 +401,7 @@ pub fn offer_ocr(t: &mut ratatui::DefaultTerminal, root: &Path) -> Result<()> {
 }
 
 /// A download failure in plain words: which host could not be reached.
-fn download_failure(error: &anyhow::Error) -> String {
+pub(crate) fn download_failure(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
     let host = text
         .split("https://")
@@ -408,8 +420,10 @@ const BILLING: &str = "This sends one request to the provider, and the provider 
 const BILLING_TEXT: &str = "This sends one request to the provider, and the provider bills it: one built-in sentence and at most 1,024 generated tokens. No document of yours is sent and no image is sent, because the fast pipeline is selected with image reading off. It confirms the key, the model and a structured reply. It does not measure the quality of document processing.";
 
 /// The disclosure for the check this configuration would send.
-fn billing(config: &Config) -> &'static str {
-    if profile::text_only(config) {
+pub(crate) fn billing(config: &Config) -> &'static str {
+    if profile::check_requests(config) == 2 {
+        "This sends up to two billed requests. The text model receives one built-in sentence. If that works, the vision model receives one built-in image. Each request allows up to 1,024 generated tokens. No document of yours is sent."
+    } else if profile::text_only(config) {
         BILLING_TEXT
     } else {
         BILLING
@@ -430,79 +444,194 @@ fn check_task(
     ui::task_ended(
         t,
         title,
-        "Sending one billed request from a separate worker process. Esc stops waiting; a request already sent may still be billed.",
+        "Running a billed connection check in a separate worker process. Esc stops waiting; a request already sent may still be billed.",
         move |progress, cancel| {
-            std::fs::create_dir_all(&location.root)?;
-            let pending = tempfile::Builder::new()
-                .prefix("setup-profile-")
-                .suffix(".toml")
-                .tempfile_in(&location.root)?;
-            config.save(pending.path())?;
-            let log = tempfile::NamedTempFile::new_in(&location.root)?;
-            let mut command = Command::new(std::env::current_exe()?);
-            command
-                .arg("--library")
-                .arg(&location.root)
-                .arg("--config")
-                .arg(pending.path())
-                .arg("setup-verify")
-                .stdin(Stdio::null())
-                .stdout(log.reopen()?)
-                .stderr(Stdio::null());
-            credentials::attach_session(&mut command, &config.provider)?;
-            let mut child = command
-                .spawn()
-                .context("Cannot start the verification worker")?;
-            let started = std::time::Instant::now();
-            let status = loop {
-                if cancel.load(Ordering::Relaxed)
-                    || started.elapsed() > Duration::from_secs(config.provider.timeout_seconds + 30)
-                {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    bail!("The connection check was stopped or timed out");
-                }
-                if let Some(status) = child.try_wait()? {
-                    break status;
-                }
-                std::thread::sleep(Duration::from_millis(100));
-            };
-            let mut text = String::new();
-            log.reopen()?.take(65536).read_to_string(&mut text)?;
-            let report: serde_json::Value = serde_json::from_str(&text)
-                .context("The verification worker ended without a readable result")?;
-            if !status.success() {
-                bail!(
-                    "{}",
-                    report["error"]
-                        .as_str()
-                        .unwrap_or("The connection check failed")
-                );
-            }
-            let check = ProviderCheck {
-                fingerprint: profile::provider_fingerprint(&config),
-                verified_at: now(),
-                model: config.provider.model.clone(),
-                input_tokens: report["input_tokens"].as_i64().unwrap_or(0),
-                output_tokens: report["output_tokens"].as_i64().unwrap_or(0),
-                estimated_cost: report["estimated_cost"].as_f64(),
-                image: report["image_input_and_structured_output"]
-                    .as_bool()
-                    .unwrap_or(false),
-            };
-            let _ = progress.send(format!(
-                "A separate worker authenticated; {} and the structured reply were correct. {} input and {} output tokens were used.",
-                if check.image {
-                    "the image"
-                } else {
-                    "the repaired sentence"
-                },
-                check.input_tokens,
-                check.output_tokens
-            ));
+            let check = verify_worker(&location, &config, &cancel)?;
+            let _ = progress.send(check_summary(&check));
             Ok(check)
         },
     )
+}
+
+pub(crate) fn check_summary(check: &ProviderCheck) -> String {
+    format!(
+        "A separate worker verified {}. The check used {} input and {} output tokens.",
+        if check.text_model_checked && check.image {
+            "both models with a sentence and an image"
+        } else if check.image {
+            "a structured reply about the image"
+        } else {
+            "a structured reply with the repaired sentence"
+        },
+        check.input_tokens,
+        check.output_tokens
+    )
+}
+
+pub(crate) fn verify_worker(
+    location: &Location,
+    config: &Config,
+    cancel: &AtomicBool,
+) -> Result<ProviderCheck> {
+    config.validate()?;
+    std::fs::create_dir_all(&location.root)?;
+    let pending = tempfile::Builder::new()
+        .prefix("setup-profile-")
+        .suffix(".toml")
+        .tempfile_in(&location.root)?;
+    config.save(pending.path())?;
+    let log = tempfile::NamedTempFile::new_in(&location.root)?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .arg("--library")
+        .arg(&location.root)
+        .arg("--config")
+        .arg(pending.path())
+        .arg("setup-verify")
+        .stdin(Stdio::null())
+        .stdout(log.reopen()?)
+        .stderr(Stdio::null());
+    credentials::attach_session(&mut command, &config.provider)?;
+    let mut child = command
+        .spawn()
+        .context("Cannot start the verification worker")?;
+    let started = std::time::Instant::now();
+    let status = loop {
+        if cancel.load(Ordering::Relaxed)
+            || started.elapsed()
+                > Duration::from_secs(
+                    config
+                        .provider
+                        .timeout_seconds
+                        .saturating_mul(u64::from(profile::check_requests(config)))
+                        .saturating_add(30),
+                )
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("The connection check was stopped or timed out");
+        }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut text = String::new();
+    log.reopen()?.take(65536).read_to_string(&mut text)?;
+    let report: serde_json::Value = serde_json::from_str(&text)
+        .context("The verification worker ended without a readable result")?;
+    if !status.success() {
+        bail!(
+            "{}",
+            report["error"]
+                .as_str()
+                .unwrap_or("The connection check failed")
+        );
+    }
+    Ok(ProviderCheck {
+        fingerprint: profile::provider_fingerprint(config),
+        text_model_checked: report["text_model_checked"].as_bool().unwrap_or(false),
+        verified_at: now(),
+        model: config.provider.model.clone(),
+        input_tokens: report["input_tokens"].as_i64().unwrap_or(0),
+        output_tokens: report["output_tokens"].as_i64().unwrap_or(0),
+        estimated_cost: report["estimated_cost"].as_f64(),
+        image: report["image_input_and_structured_output"]
+            .as_bool()
+            .unwrap_or(false),
+    })
+}
+
+pub(crate) fn recognize_preset(config: &mut Config) {
+    if let Some(preset) = catalog::providers().into_iter().find(|p| {
+        p.base_url.trim_end_matches('/') == config.provider.base_url.trim_end_matches('/')
+    }) {
+        config.provider.catalog_id = preset.id;
+    }
+}
+
+pub(crate) fn discovery_key(config: &Config) -> String {
+    let p = &config.provider;
+    format!(
+        "{}|{}|{}|{}",
+        p.catalog_id,
+        p.kind,
+        p.base_url,
+        p.credential
+            .as_ref()
+            .map(|c| c.account.clone())
+            .unwrap_or_else(|| p.key_env.clone())
+    )
+}
+
+pub(crate) fn covering<'a>(
+    checked: Option<&'a ProviderCheck>,
+    stored: &'a Verification,
+    config: &Config,
+    fresh_key: bool,
+    same_place: bool,
+) -> Option<&'a ProviderCheck> {
+    if let Some(check) = checked.filter(|c| c.covers(config)) {
+        return Some(check);
+    }
+    if fresh_key || !same_place {
+        return None;
+    }
+    stored.provider_for(config)
+}
+
+pub(crate) fn select_preset(
+    config: &mut Config,
+    baseline: &Config,
+    preset: &catalog::Preset,
+) -> bool {
+    let same_endpoint = preset.id == config.provider.catalog_id
+        && (preset.id == "custom" || preset.base_url == config.provider.base_url);
+    if same_endpoint {
+        return false;
+    }
+    if preset.id == baseline.provider.catalog_id
+        && (preset.id == "custom" || preset.base_url == baseline.provider.base_url)
+    {
+        config.provider = baseline.provider.clone();
+        config.processing.max_cost = baseline.processing.max_cost;
+    } else {
+        preset.apply(config);
+    }
+    true
+}
+
+pub(crate) fn set_custom_url(config: &mut Config, url: &str) -> bool {
+    if url.trim_end_matches('/') == config.provider.base_url.trim_end_matches('/') {
+        return false;
+    }
+    config.provider.credential = None;
+    config.provider.key_env.clear();
+    config.provider.model.clear();
+    config.provider.vision_model.clear();
+    config.provider.base_url = url.to_string();
+    true
+}
+
+pub(crate) fn set_protocol(config: &mut Config, kind: &str) {
+    config.provider.kind = kind.into();
+    config.provider.prompt_cache = if kind == "anthropic" {
+        "ephemeral"
+    } else {
+        "off"
+    }
+    .into();
+}
+
+pub(crate) fn choose_model(config: &mut Config, model: &catalog::Model) -> Result<bool> {
+    catalog::select(config, model)?;
+    let narrowed = model.vision == Some(false)
+        && (config.processing.vision || config.processing.pipeline != "fast");
+    if narrowed {
+        config.processing.vision = false;
+        config.processing.pipeline = "fast".into();
+    }
+    Ok(narrowed)
 }
 
 impl Wizard {
@@ -517,12 +646,7 @@ impl Wizard {
         let baseline = Config::load(&initial.config)?;
         Verification::carry_forward(&initial, &baseline);
         let mut config = baseline.clone();
-        // Earlier profiles have no preset name. Recognize their endpoint.
-        if let Some(preset) = catalog::providers().into_iter().find(|p| {
-            p.base_url.trim_end_matches('/') == config.provider.base_url.trim_end_matches('/')
-        }) {
-            config.provider.catalog_id = preset.id;
-        }
+        recognize_preset(&mut config);
         let mut wizard = Self {
             section,
             stored: Verification::load(&initial, &baseline),
@@ -531,9 +655,8 @@ impl Wizard {
             location: initial,
             config,
             baseline,
-            secret: Zeroizing::new(String::new()),
             remember: true,
-            rekeyed: HashSet::new(),
+            pending_key: profile::PendingKey::default(),
             skip_ai: false,
             storage_ready: None,
             models: None,
@@ -623,26 +746,11 @@ impl Wizard {
 
     /// The configuration refers to a key entered in this run and not stored.
     fn holding_new_key(&self) -> bool {
-        self.config
-            .provider
-            .credential
-            .as_ref()
-            .is_some_and(|c| c.session_only && self.rekeyed.contains(&c.account))
-            && !self.secret.is_empty()
+        self.pending_key.held(&self.config)
     }
 
     fn discovery_key(&self) -> String {
-        let p = &self.config.provider;
-        format!(
-            "{}|{}|{}|{}",
-            p.catalog_id,
-            p.kind,
-            p.base_url,
-            p.credential
-                .as_ref()
-                .map(|c| c.account.clone())
-                .unwrap_or_else(|| p.key_env.clone())
-        )
+        discovery_key(&self.config)
     }
 
     /// Whether an automatic step already has a result that still holds.
@@ -666,26 +774,13 @@ impl Wizard {
 
     /// The check that covers the configuration as it now stands, if any.
     fn verified(&self) -> Option<&ProviderCheck> {
-        let fingerprint = profile::provider_fingerprint(&self.config);
-        if let Some(check) = self
-            .checked
-            .as_ref()
-            .filter(|c| c.fingerprint == fingerprint)
-            // A check that sent no image covers only the text-only configuration.
-            .filter(|c| c.image || profile::text_only(&self.config))
-        {
-            return Some(check);
-        }
-        let rekeyed = self
-            .config
-            .provider
-            .credential
-            .as_ref()
-            .is_some_and(|c| self.rekeyed.contains(&c.account));
-        if rekeyed || self.location != self.stored_for {
-            return None;
-        }
-        self.stored.provider_for(&self.config)
+        covering(
+            self.checked.as_ref(),
+            &self.stored,
+            &self.config,
+            self.holding_new_key(),
+            self.location == self.stored_for,
+        )
     }
 
     fn next(&self, steps: &[Step], from: Option<usize>) -> Option<usize> {
@@ -925,7 +1020,7 @@ impl Wizard {
                         } else {
                             recommended.apply(&mut self.config);
                         }
-                        self.secret = Zeroizing::new(String::new());
+                        self.pending_key = profile::PendingKey::default();
                     }
                     self.skip_ai = false;
                     self.config.validate()?;
@@ -977,19 +1072,8 @@ impl Wizard {
         }
         self.skip_ai = false;
         let preset = &presets[index];
-        let same_endpoint = preset.id == self.config.provider.catalog_id
-            && (preset.id == "custom" || preset.base_url == self.config.provider.base_url);
-        if !same_endpoint {
-            if preset.id == self.baseline.provider.catalog_id
-                && (preset.id == "custom" || preset.base_url == self.baseline.provider.base_url)
-            {
-                // Returning to the provider in force restores its settings.
-                self.config.provider = self.baseline.provider.clone();
-                self.config.processing.max_cost = self.baseline.processing.max_cost;
-            } else {
-                preset.apply(&mut self.config);
-            }
-            self.secret = Zeroizing::new(String::new());
+        if select_preset(&mut self.config, &self.baseline, preset) {
+            self.pending_key = profile::PendingKey::default();
         }
         if preset.id == "custom" {
             let Some(url) = ui::input(
@@ -1002,12 +1086,7 @@ impl Wizard {
             else {
                 return Ok(Flow::Stay);
             };
-            if url.trim_end_matches('/') != self.config.provider.base_url.trim_end_matches('/') {
-                self.config.provider.credential = None;
-                self.config.provider.model.clear();
-                self.config.provider.vision_model.clear();
-                self.config.provider.base_url = url.to_string();
-            }
+            set_custom_url(&mut self.config, &url);
             let kinds = ["chat", "responses", "anthropic"];
             let Some(mode) = choice(
                 t,
@@ -1026,8 +1105,7 @@ impl Wizard {
             else {
                 return Ok(Flow::Stay);
             };
-            self.config.provider.kind = kinds[mode].into();
-            self.config.provider.prompt_cache = if mode == 2 { "ephemeral" } else { "off" }.into();
+            set_protocol(&mut self.config, kinds[mode]);
         }
         self.config.validate()?;
         Ok(Flow::Next)
@@ -1097,7 +1175,7 @@ impl Wizard {
             "none" => {
                 self.config.provider.credential = None;
                 self.config.provider.key_env.clear();
-                self.secret = Zeroizing::new(String::new());
+                self.pending_key = profile::PendingKey::default();
                 Ok(Flow::Next)
             }
             "page" => {
@@ -1127,13 +1205,8 @@ impl Wizard {
                     )
                 };
                 // Held in memory under a new reference. Nothing is stored yet.
-                let reference = credentials::hold(&self.config.provider.base_url, &value)?;
-                // A check passed earlier in this run was for another key.
+                self.pending_key.stage(&mut self.config, &value)?;
                 self.checked = None;
-                self.rekeyed.insert(reference.account.clone());
-                self.config.provider.namespace = reference.account.clone();
-                self.config.provider.credential = Some(reference);
-                self.secret = value;
                 self.remember = true;
                 Ok(Flow::Next)
             }
@@ -1166,22 +1239,9 @@ impl Wizard {
         else {
             return Ok(Flow::Back);
         };
-        match index {
-            0 => self.remember = true,
-            1 => self.remember = false,
-            _ => {
-                let reference = credentials::reconnect_session(
-                    previous.as_ref().context("No previous session key")?,
-                    &self.config.provider.base_url,
-                    &self.secret,
-                )?;
-                self.checked = None;
-                self.rekeyed.insert(reference.account.clone());
-                self.config.provider.namespace = reference.account.clone();
-                self.config.provider.credential = Some(reference);
-                self.remember = false;
-            }
-        }
+        self.remember = index == 0;
+        self.pending_key
+            .reconnect(&self.config, if index == 2 { previous } else { None })?;
         Ok(Flow::Next)
     }
 
@@ -1252,12 +1312,7 @@ impl Wizard {
             self.models = None;
             return Ok(Flow::Go(Step::Models));
         }
-        catalog::select(&mut self.config, eligible[index])?;
-        if eligible[index].vision == Some(false)
-            && (self.config.processing.vision || self.config.processing.pipeline != "fast")
-        {
-            self.config.processing.vision = false;
-            self.config.processing.pipeline = "fast".into();
+        if choose_model(&mut self.config, eligible[index])? {
             ui::notice(
                 t,
                 "Image reading is now off",
@@ -1345,7 +1400,7 @@ impl Wizard {
                 ),
                 vec![
                     "Continue without a new request",
-                    "Test the connection again (one billed request)",
+                    "Test the connection again (billed)",
                     "Choose a different model",
                 ],
             ),
@@ -1360,7 +1415,7 @@ impl Wizard {
                     billing(&self.config)
                 ),
                 vec![
-                    "Run the connection check (one billed request)",
+                    "Run the connection check (billed)",
                     "Choose a different model",
                 ],
             ),
@@ -1534,6 +1589,7 @@ impl Wizard {
     fn commit(&mut self) -> Result<()> {
         match self.section {
             Section::Workspace => {
+                let _lock = profile::settings_lock(&self.location)?;
                 Library::open(&self.location.root)?;
                 if !self.location.config.is_file() {
                     self.config.save(&self.location.config)?;
@@ -1541,6 +1597,7 @@ impl Wizard {
                 self.location.activate()?;
             }
             Section::Processing | Section::Output => {
+                let _lock = profile::settings_lock(&self.location)?;
                 self.config.save(&self.location.config)?;
             }
             // The engines part has nothing to record: its effect is the
@@ -1552,16 +1609,12 @@ impl Wizard {
                     record.provider = self.verified().cloned();
                 }
                 let remember = self.remember && self.holding_new_key();
-                let saved = profile::activate(
-                    &SystemVault,
-                    &self.location,
-                    &self.config,
-                    remember,
-                    &record,
-                )?;
+                let saved =
+                    self.pending_key
+                        .save(&self.location, &self.config, remember, &record)?;
                 // From here the saved configuration is in force.
                 self.config = saved;
-                self.secret = Zeroizing::new(String::new());
+                self.pending_key = profile::PendingKey::default();
                 self.location.activate().map_err(|error| {
                     anyhow::Error::new(SavedIncomplete(format!(
                         "the workspace could not be recorded as the active one: {error:#}"
@@ -1760,7 +1813,7 @@ pub fn menu(t: &mut ratatui::DefaultTerminal, location: &Location) -> Result<Men
             },
         )];
         if connected {
-            entries.push(("retest", "Test the connection again (one billed request)"));
+            entries.push(("retest", "Test the connection again (billed)"));
         }
         entries.extend([
             ("processing", "Processing defaults"),
@@ -1811,7 +1864,7 @@ fn retest(t: &mut ratatui::DefaultTerminal, location: &Location, config: &Config
         t,
         "Test the connection",
         &text,
-        &["Send one billed request", "Back"],
+        &["Send billed check", "Back"],
         0,
     )? != Some(0)
     {
@@ -1859,9 +1912,6 @@ pub fn ensure_ai(
             "The provider, key or model has changed since the last successful connection check."
         }
     };
-    // Only the key of this session is missing: ask for it alone. It joins the
-    // reference that queued jobs already carry, so they can use it, and the
-    // recorded connection check still covers it: nothing is billed.
     if let (Ai::KeyMissing, Some(reference)) = (
         profile::ai_state(location, config),
         config.provider.credential.as_ref(),
@@ -1876,7 +1926,8 @@ pub fn ensure_ai(
             t,
             "The API key is needed again",
             &format!(
-                "The {name} key was kept for one session only, so it is asked for again after a restart. Enter the same key to go on. Documents already queued use it too.\n\nNo request is sent and nothing is billed: the connection check recorded for this key still applies. A wrong key shows at the first request."
+                "The {name} key was kept for one session. Enter a key to check it and reconnect jobs queued under that reference.\n\n{}",
+                billing(config)
             ),
             &options,
             0,
@@ -1892,11 +1943,28 @@ pub fn ensure_ai(
                 else {
                     return Ok(false);
                 };
-                credentials::reconnect_session(
-                    reference,
-                    &config.provider.base_url,
-                    secret.trim(),
-                )?;
+                let mut staged = profile::PendingKey::default();
+                let mut candidate = config.clone();
+                staged.stage(&mut candidate, &Zeroizing::new(secret))?;
+                staged.reconnect(&candidate, Some(reference.clone()))?;
+                if choice(
+                    t,
+                    "Reconnect session",
+                    billing(&candidate),
+                    &["Send billed check and reconnect", "Back"],
+                    1,
+                )? != Some(0)
+                {
+                    return Ok(false);
+                }
+                let ui::Ended::Continue(check) =
+                    check_task(t, "Reconnect session", location, &candidate)?
+                else {
+                    return Ok(false);
+                };
+                let mut record = Verification::load(location, config);
+                record.provider = Some(check);
+                staged.save(location, &candidate, false, &record)?;
                 return Ok(matches!(
                     profile::ai_state(location, config),
                     Ai::Ready | Ai::NotNeeded
@@ -1907,7 +1975,7 @@ pub fn ensure_ai(
         }
     }
     let text = format!(
-        "{reason}\n\nConnecting asks for an API key and ends with one billed test request. Parsing PDFs and extraction-only imports need none of this."
+        "{reason}\n\nConnecting asks for an API key and ends with a billed connection check. Parsing PDFs and extraction-only imports need none of this."
     );
     if choice(
         t,

@@ -12,6 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -195,14 +196,14 @@ def main():
         runtime=windows_runtime(folder) if "windows" in args.target else []
         office = office_bundle(args.target)
         shutil.copytree(office, folder / "engines" / "office", symlinks=True)
-        for source, target in [("LICENSE", "LICENSE"), ("docs/RUST_FOUNDATION.md", "README.md"), ("docs/PARSING_FOUNDATION.md", "PARSING_FOUNDATION.md"), ("docs/THIRD_PARTY.md", "THIRD_PARTY.md")]:
+        for source, target in [("LICENSE", "LICENSE"), ("NOTICE", "NOTICE"), ("docs/RUST_FOUNDATION.md", "README.md"), ("docs/PARSING_FOUNDATION.md", "PARSING_FOUNDATION.md"), ("docs/THIRD_PARTY.md", "THIRD_PARTY.md")]:
             shutil.copy2(ROOT / source, folder / target)
         rust_licenses(folder / "RUST-LICENSES.txt")
         shutil.copytree(ROOT / "docs/licenses", folder / "licenses")
         shutil.copytree(ROOT / "crates/librarian-core/prompts", folder / "prompts")
         shutil.copy2(ROOT / "crates/librarian-native/resources/NotoSans-LICENSE.txt",folder / "licenses/NotoSans-LICENSE.txt")
         shutil.copy2(ROOT / "Cargo.lock", folder / "Cargo.lock")
-        (folder / "build.json").write_text(json.dumps({"target": args.target, "git": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(), "binary_sha256": digest(folder / executable), "engines": assets,"office":json.loads((office / "librarian-office.json").read_text()),"windows_runtime":runtime}, indent=2), encoding="utf-8")
+        (folder / "build.json").write_text(json.dumps({"target": args.target, "version": tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"], "git": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(), "binary_sha256": digest(folder / executable), "engines": assets,"office":json.loads((office / "librarian-office.json").read_text()),"windows_runtime":runtime}, indent=2), encoding="utf-8")
         if args.check_engines:
             subprocess.run([str(folder/executable),"--library",str(Path(staging)/"engine-check"),"doctor","--load-engines"],check=True,stdout=subprocess.DEVNULL)
             print("Initialized bundled PDFium and both OCR model sessions",flush=True)

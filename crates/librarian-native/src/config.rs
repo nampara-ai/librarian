@@ -248,7 +248,7 @@ impl Config {
         preferences
     }
     pub fn load(path: &Path) -> Result<Self> {
-        let mut config: Self = if path.exists() {
+        let mut config: Self = if path.try_exists()? {
             toml::from_str(&std::fs::read_to_string(path)?).context("Invalid configuration")?
         } else {
             Self::default()
@@ -470,7 +470,69 @@ impl Config {
     }
 }
 
+struct Preview {
+    root: PathBuf,
+    home: PathBuf,
+}
+
+static PREVIEW: std::sync::OnceLock<Preview> = std::sync::OnceLock::new();
+
+pub fn preview_runtime() -> Option<&'static Path> {
+    PREVIEW.get().map(|app| app.root.as_path())
+}
+
+#[cfg(target_os = "macos")]
+pub fn read_distribution() -> Result<()> {
+    #[derive(Deserialize)]
+    struct Distribution {
+        kind: String,
+        identifier: String,
+    }
+    let exe = std::env::current_exe()?;
+    let Some(runtime) = exe
+        .parent()
+        .filter(|p| p.ends_with("Contents/Resources/Runtime"))
+    else {
+        return Ok(());
+    };
+    let path = runtime
+        .parent()
+        .context("Missing app resources")?
+        .join("provenance.json");
+    let record: Distribution = serde_json::from_reader(std::io::BufReader::new(
+        std::fs::File::open(path).context("Cannot open the app's distribution record")?,
+    ))
+    .context("Cannot read the app's distribution record")?;
+    if record.kind == "development" {
+        return Ok(());
+    }
+    let id = &record.identifier;
+    if record.kind != "candidate"
+        || !id.contains('.')
+        || id.len() > 180
+        || !id.split('.').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        bail!("Invalid app distribution identity");
+    }
+    let home = directories::BaseDirs::new()
+        .context("No profile folder for this preview")?
+        .data_local_dir()
+        .join(format!("{id}.preview"));
+    PREVIEW
+        .set(Preview {
+            root: runtime.to_owned(),
+            home,
+        })
+        .map_err(|_| anyhow::anyhow!("App distribution was already selected"))?;
+    Ok(())
+}
+
 pub fn default_library() -> PathBuf {
+    if let Some(app) = PREVIEW.get() {
+        return app.home.join("Library");
+    }
     directories::ProjectDirs::from("ai", "nampara", "librarian-terminal")
         .map(|d| d.data_local_dir().to_owned())
         .unwrap_or_else(|| PathBuf::from(".librarian"))

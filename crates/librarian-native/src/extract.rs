@@ -293,12 +293,37 @@ pub fn markdown_blocks(text: &str, id: &str, page: u32) -> Vec<Segment> {
     blocks
 }
 
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct OriginalGrid {
+    pub first_record: Option<u64>,
+    pub padding: Vec<u32>,
+}
+
+#[derive(Serialize)]
+struct Retained<'a> {
+    #[serde(flatten)]
+    observation: &'a Observation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grid: Option<OriginalGrid>,
+}
+
 pub fn persist(
     library: &Library,
     job: i64,
     document: &str,
     ordinal: u64,
     observation: &Observation,
+) -> Result<()> {
+    persist_with_grid(library, job, document, ordinal, observation, None)
+}
+
+fn persist_with_grid(
+    library: &Library,
+    job: i64,
+    document: &str,
+    ordinal: u64,
+    observation: &Observation,
+    grid: Option<OriginalGrid>,
 ) -> Result<()> {
     crate::editorial::pages::checkpoint(library, job)?;
     if !library.active(job)? {
@@ -309,7 +334,7 @@ pub fn persist(
         params![
             document,
             ordinal as i64,
-            serde_json::to_string(observation)?
+            serde_json::to_string(&Retained { observation, grid })?
         ],
     )?;
     library.progress(job, "extracting", ordinal + 1, 0)?;
@@ -389,28 +414,37 @@ fn persist_layout(
     struct SourceLayout<'a> {
         schema: &'static str,
         document: &'a layout::Document,
+        source_document: &'a str,
+        tables: &'a [layout::TableProjection],
         pages: &'a [layout::PageInput],
         fonts: &'a [layout::Font],
         outline: &'a [layout::OutlineItem],
     }
+    let mut spans = Vec::new();
+    let options = layout::RenderOptions {
+        reading_edition: input.format == "pdf",
+        ..Default::default()
+    };
+    let mut tables = Vec::new();
+    let text = layout::markdown_with_locations(
+        parsed,
+        options,
+        |range, e| spans.push((range, e.order)),
+        Some(&mut tables),
+    );
     let map = save_asset(
         library,
         &serde_json::to_vec(&SourceLayout {
             schema: "librarian-source-layout-v1",
             document: parsed,
+            source_document: document,
+            tables: &tables,
             pages: &input.pages,
             fonts: &input.fonts,
             outline: &input.outline,
         })?,
         "json",
     )?;
-    let mut spans = Vec::new();
-    let options = layout::RenderOptions {
-        reading_edition: input.format == "pdf",
-        ..Default::default()
-    };
-    let text =
-        layout::markdown_with_sources(parsed, options, |range, e| spans.push((range, e.order)));
     let mut blocks = markdown_blocks(&text, "parser", 0);
     let mut cursor = 0;
     for block in &mut blocks {

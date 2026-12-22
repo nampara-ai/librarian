@@ -49,6 +49,7 @@ pub struct Library {
     pub root: PathBuf,
     pub db: Connection,
     access: Access,
+    pub(crate) tables: crate::passage::Tables,
 }
 pub struct RetainedInput {
     pub digest: String,
@@ -68,6 +69,60 @@ pub struct WorkerLock {
     _file: File,
 }
 
+fn check_workspace(db: &Connection) -> Result<()> {
+    let objects: i64 = db.query_row(
+        "SELECT COUNT(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
+        [],
+        |row| row.get(0),
+    )?;
+    if objects == 0 {
+        return Ok(());
+    }
+    let version_table: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_version')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !version_table {
+        bail!(
+            "The file library.sqlite3 is not a recognized Librarian database. Choose another folder."
+        );
+    }
+    let (count, version): (i64, Option<i64>) = db
+        .query_row(
+            "SELECT count(*), min(version) FROM schema_version",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .context("Cannot read the library schema version")?;
+    let Some(version) = version.filter(|_| count == 1) else {
+        bail!("The library has a missing or ambiguous schema version. Open a known good backup.");
+    };
+    if version != 1 {
+        bail!(
+            "Library schema {version} is unsupported by this binary. Open it with a compatible version."
+        );
+    }
+    let required: i64 = db.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('jobs','documents','accepted','observations')",
+        [], |row| row.get(0),
+    )?;
+    if required != 4 {
+        bail!("The library schema is incomplete. Open a known good backup.");
+    }
+    Ok(())
+}
+
+pub fn check_library_folder(root: &Path) -> Result<()> {
+    match root.join("librarian.sqlite").symlink_metadata() {
+        Ok(_) => bail!(
+            "This folder contains a legacy Librarian library. Keep it with the previous app and choose a separate folder for this version."
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 impl Library {
     pub fn open(root: &Path) -> Result<Self> {
         Self::open_with(root, Access::Native)
@@ -85,10 +140,8 @@ impl Library {
     fn open_with(root: &Path, access: Access) -> Result<Self> {
         std::fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
-        for folder in ["originals", "assets", "engines"] {
-            std::fs::create_dir_all(root.join(folder))?;
-        }
-        let db = Connection::open(root.join("library.sqlite3"))?;
+        check_library_folder(&root)?;
+        let mut db = Connection::open(root.join("library.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(15))?;
         if matches!(access, Access::SelectedFolder { .. }) {
             db.execute_batch("PRAGMA trusted_schema=OFF")?;
@@ -97,8 +150,16 @@ impl Library {
                 false,
             )?;
         }
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
-            CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
+        check_workspace(&db)?;
+        for folder in ["originals", "assets", "engines"] {
+            std::fs::create_dir_all(root.join(folder))?;
+        }
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;",
+        )?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        check_workspace(&tx)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
             INSERT INTO schema_version SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
             CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, destination TEXT NOT NULL,
               config TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', stage TEXT NOT NULL DEFAULT 'queued', done INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
@@ -120,8 +181,7 @@ impl Library {
             CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER NOT NULL, cache_key TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL, created INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS request_reservations(attempt INTEGER PRIMARY KEY REFERENCES attempts(id), job INTEGER NOT NULL REFERENCES jobs(id), output_tokens INTEGER NOT NULL, cost REAL, settled INTEGER NOT NULL DEFAULT 0);
             CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(job UNINDEXED, ordinal UNINDEXED, title, body, tokenize='unicode61 remove_diacritics 2');")?;
-        let version: i64 = db.query_row("SELECT version FROM schema_version", [], |r| r.get(0))?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS editorial_runs(job INTEGER PRIMARY KEY REFERENCES jobs(id), version TEXT NOT NULL, extraction_done INTEGER NOT NULL DEFAULT 0, extraction_error TEXT, provisional TEXT);
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS editorial_runs(job INTEGER PRIMARY KEY REFERENCES jobs(id), version TEXT NOT NULL, extraction_done INTEGER NOT NULL DEFAULT 0, extraction_error TEXT, provisional TEXT);
             CREATE TABLE IF NOT EXISTS editorial_pages(job INTEGER NOT NULL REFERENCES jobs(id), page INTEGER NOT NULL, observation INTEGER NOT NULL, part INTEGER NOT NULL, image TEXT NOT NULL, native TEXT NOT NULL, ocr TEXT, reading TEXT, cleaned TEXT, PRIMARY KEY(job,page), UNIQUE(job,observation,part));
             CREATE TABLE IF NOT EXISTS editorial_observations(job INTEGER NOT NULL, ordinal INTEGER NOT NULL, PRIMARY KEY(job,ordinal));
             CREATE TABLE IF NOT EXISTS editorial_stages(job INTEGER NOT NULL REFERENCES jobs(id), stage TEXT NOT NULL, unit TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(job,stage,unit));
@@ -132,7 +192,7 @@ impl Library {
             CREATE TABLE IF NOT EXISTS editor_sections(job INTEGER NOT NULL REFERENCES jobs(id), section INTEGER NOT NULL, state TEXT NOT NULL, round INTEGER NOT NULL, payload TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(job,section));
             CREATE TABLE IF NOT EXISTS clean_ledger(job INTEGER NOT NULL REFERENCES jobs(id), ordinal INTEGER NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(job,ordinal));
             CREATE TABLE IF NOT EXISTS budget_amendments(id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER NOT NULL REFERENCES jobs(id), field TEXT NOT NULL, previous TEXT NOT NULL, amended TEXT NOT NULL, requests INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cost REAL, origin TEXT NOT NULL, created INTEGER NOT NULL);")?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS editorial_sources(job INTEGER NOT NULL REFERENCES jobs(id), id TEXT NOT NULL, page INTEGER NOT NULL, kind TEXT NOT NULL, parent TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, sha256 TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(job,id));
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS editorial_sources(job INTEGER NOT NULL REFERENCES jobs(id), id TEXT NOT NULL, page INTEGER NOT NULL, kind TEXT NOT NULL, parent TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, sha256 TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(job,id));
             CREATE INDEX IF NOT EXISTS editorial_sources_page ON editorial_sources(job,page,kind);
             CREATE TABLE IF NOT EXISTS editorial_source_links(job INTEGER NOT NULL,child TEXT NOT NULL,parent TEXT NOT NULL,relation TEXT NOT NULL,PRIMARY KEY(job,child,parent,relation));
             CREATE TABLE IF NOT EXISTS editorial_packets(job INTEGER NOT NULL, stage TEXT NOT NULL, unit TEXT NOT NULL, round INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(job,stage,unit,round));
@@ -144,10 +204,13 @@ impl Library {
             CREATE TABLE IF NOT EXISTS editorial_revisions(id INTEGER PRIMARY KEY, job INTEGER NOT NULL, unit TEXT NOT NULL, target TEXT NOT NULL, before_hash TEXT NOT NULL, after_hash TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS editorial_interventions(id INTEGER PRIMARY KEY, job INTEGER NOT NULL, stage TEXT NOT NULL, unit TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS editorial_feedback(id INTEGER PRIMARY KEY, job INTEGER NOT NULL REFERENCES jobs(id), segment TEXT NOT NULL, original_source TEXT NOT NULL, model_text TEXT NOT NULL, corrected_text TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL);")?;
-        if version != 1 {
-            bail!("Library schema {version} is unsupported by this binary");
-        }
-        Ok(Self { root, db, access })
+        tx.commit()?;
+        Ok(Self {
+            root,
+            db,
+            access,
+            tables: Default::default(),
+        })
     }
     pub fn engine_root(&self) -> &Path {
         match &self.access {
@@ -452,17 +515,35 @@ impl Library {
         Ok(())
     }
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<serde_json::Value>> {
-        // Treat the query as ordinary words, not raw FTS syntax.
-        let query = query
-            .split_whitespace()
-            .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(" AND ");
+        let query = query.trim();
+        let quoted = |s: &str| {
+            let enclose = |t: &str| format!("\"{}\"", t.replace('"', "\"\""));
+            let raw = enclose(s);
+            let words = crate::passage::index_terms(s);
+            if words == s {
+                raw
+            } else {
+                format!("({raw} OR {})", enclose(&words))
+            }
+        };
+        let query = if let Some(phrase) = query.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        {
+            if phrase.trim().is_empty() {
+                return Ok(vec![]);
+            }
+            quoted(phrase)
+        } else {
+            query
+                .split_whitespace()
+                .map(quoted)
+                .collect::<Vec<_>>()
+                .join(" AND ")
+        };
         if query.is_empty() {
             return Ok(vec![]);
         }
         let mut statement = self.db.prepare(
-            "SELECT job,ordinal,title,snippet(search_index,3,'[',']',' … ',32)
+            "SELECT job,ordinal,title,snippet(search_index,3,'','',' … ',32)
              FROM search_index WHERE search_index MATCH ? ORDER BY rank LIMIT ?",
         )?;
         let rows = statement.query_map(params![query, limit.min(1000) as i64], |row| {

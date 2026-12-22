@@ -33,10 +33,13 @@ fn decode(bytes: &[u8]) -> Option<Request> {
 }
 
 async fn answer(desk: &mut library::Desk, r: Request) -> Vec<u8> {
-    let body = match desk.request(&r.action, r.params).await {
+    let mut body = match desk.request(&r.action, r.params).await {
         Ok(result) => json!({"id":r.id,"result":result}),
         Err(error) => json!({"id":r.id,"error":error.to_string()}),
     };
+    if desk.report_setup(&r.action) {
+        body["pending_setup"] = json!(desk.pending_setup());
+    }
     match serde_json::to_vec(&body) {
         Ok(bytes) if bytes.len() <= REPLY_LIMIT => bytes,
         _ => json!({
@@ -51,7 +54,7 @@ pub(super) async fn run(
     config: Option<PathBuf>,
     pipe: bool,
 ) -> Result<()> {
-    let mut desk = library::Desk::new(library, config);
+    let mut desk = library::Desk::new(library, config, pipe);
     if !pipe {
         return portal::run(&mut desk).await;
     }
@@ -61,9 +64,9 @@ pub(super) async fn run(
         );
     }
     let mut input = io::stdin().lock();
-    let mut line = Vec::new();
+    let mut line = zeroize::Zeroizing::new(Vec::with_capacity(REQUEST_LIMIT + 2));
     loop {
-        line.clear();
+        zeroize::Zeroize::zeroize(&mut *line);
         if input
             .by_ref()
             .take((REQUEST_LIMIT + 1) as u64)

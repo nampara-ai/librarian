@@ -15,6 +15,7 @@ pub(super) fn delimited(
         .from_path(path)?;
     let mut records = reader.records();
     let mut ordinal = 0;
+    let mut first_record = 1_u64;
     loop {
         let mut rows = Vec::new();
         let mut bytes = 0;
@@ -38,6 +39,11 @@ pub(super) fn delimited(
             .map(|r| r.iter().collect::<Vec<_>>().join("\t"))
             .collect::<Vec<_>>()
             .join("\n");
+        let padding = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| (row.len()..columns).map(move |c| (r * columns + c) as u32))
+            .collect();
         let cells = rows
             .iter()
             .enumerate()
@@ -64,7 +70,7 @@ pub(super) fn delimited(
                 caption: String::new(),
             },
         );
-        persist(
+        persist_with_grid(
             library,
             job,
             document,
@@ -77,7 +83,12 @@ pub(super) fn delimited(
                 visuals: vec![],
                 findings: vec![],
             },
+            Some(OriginalGrid {
+                first_record: Some(first_record),
+                padding,
+            }),
         )?;
+        first_record += rows.len() as u64;
         ordinal += 1;
     }
     Ok(())

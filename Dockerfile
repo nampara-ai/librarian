@@ -21,7 +21,8 @@ RUN adduser --disabled-password --gecos "" librarian \
 # was generated alongside the build context) so the dependency-install layer is
 # cached independently of source edits. `constraints*.txt` uses a glob so the
 # COPY does not fail when no constraints file is present.
-COPY pyproject.toml README.md constraints*.txt ./
+COPY pyproject.toml constraints*.txt ./
+COPY docs/LEGACY_README.md ./docs/
 COPY src ./src
 
 # Install with exact pins from constraints.txt when it is present (reproducible

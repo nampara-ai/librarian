@@ -731,7 +731,12 @@ fn search(terminal: &mut ratatui::DefaultTerminal, library: &Library) -> Result<
             let hit = &hits[index];
             let job = hit["job"].as_i64().context("Invalid search job")?;
             let block = hit["block"].as_u64().context("Invalid search block")?;
-            match library.passage(job, block, Some(&query)) {
+            let trimmed = query.trim();
+            let phrase = trimmed
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(trimmed);
+            match library.passage(job, block, Some(phrase)) {
                 Ok(passage) => crate::passage::read(terminal, library, passage)?,
                 Err(error) => ui::notice(terminal, "Read passage", &format!("{error:#}"))?,
             }
