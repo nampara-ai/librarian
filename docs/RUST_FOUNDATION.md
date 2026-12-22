@@ -139,7 +139,7 @@ A general worker started with the terminal's **q**, `run`, `clean` or a command 
 
 **Library** shows published editions. **Search all editions** returns up to 100 matching passages. Enter opens the first hit and Down focuses the list once the current search returns. Use Up and Down between entries. On a narrow screen, select an entry to open it and use **Back to list** to return.
 
-Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Esc dismisses the source and returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
+Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Close **Source** with the mouse or Esc to return to the marked cell. The arrow keys work from there. Without a marked cell, keyboard dismissal returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
 
 | Source result | Interpretation |
 | --- | --- |

@@ -29,7 +29,8 @@ entries stand under that name, and these entries belong to a different program.
 - Reasoning tokens that an endpoint reports only in its total are counted against the budget.
 - **See cell** now brings a verified PDF or image cell into view in the edition. A
   distant choice loads the target rows, keeping the header and previously drawn rows.
-  The arrow keys reach the adjacent Markdown row across a gap. The passage JSON
+  Closing **Source** by mouse or keyboard returns focus to the marked cell. The
+  arrow keys reach the adjacent Markdown row across a gap. The passage JSON
   includes an optional zero-based `display` address. The reader clears the previous
   mark if the next cell has no verified, visible position.
 - Setup wizard, system credential storage, live model discovery and a connection check.
