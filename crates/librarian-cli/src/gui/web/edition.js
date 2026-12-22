@@ -11,6 +11,7 @@
   var SPACE = /\s/;
   var PUNCT = /[\p{P}\p{S}]/u;
   var doc = window.document;
+  var tables = new WeakMap();
 
   function el(tag) {
     return doc.createElement(tag);
@@ -819,32 +820,98 @@
     }
     table.appendChild(body);
     parent.appendChild(table);
-    let at = 0;
+    const total = b.rows.length, lead = b.head ? 1 : 0;
     const batch = Math.max(1, Math.min(250, Math.floor(1500 / (b.head || b.rows[0]).length)));
+    const chunks = Math.ceil(total / batch), loaded = [], firsts = new Map();
     const more = el('button');
-    function append() {
-      const end = Math.min(b.rows.length, at + batch);
-      for (; at < end; at++) {
+    let shown = 0, gaps = [], jumps = null;
+    function load(k) {
+      let at = 0;
+      while (at < loaded.length && loaded[at] < k) at++;
+      const rows = doc.createDocumentFragment(), end = Math.min(total, (k + 1) * batch);
+      for (let r = k * batch; r < end; r++) {
         const tr = el('tr');
-        b.rows[at].forEach((s,c) => tr.appendChild(cell(b.head ? 'td' : s.tag,s,needle,b.line,at+(b.head ? 1 : 0),c)));
-        body.appendChild(tr);
+        b.rows[r].forEach((s,c) => tr.appendChild(cell(b.head ? 'td' : s.tag,s,needle,b.line,r+lead,c)));
+        rows.appendChild(tr);
       }
-      more.textContent = 'Show more rows · '+at+' of '+b.rows.length;
+      const first = rows.firstChild;
+      body.insertBefore(rows, at < loaded.length ? firsts.get(loaded[at]) : null);
+      loaded.splice(at, 0, k);
+      firsts.set(k, first);
+      shown += end - k * batch;
     }
-    append();
-    if (at < b.rows.length) {
+    function reach(td, k) {
+      const button = el('button');
+      button.type = 'button';
+      button.className = 'soft table-more';
+      button.textContent = 'Show rows '+(k * batch + 1 + lead)+'–'+(Math.min(total, (k + 1) * batch) + lead);
+      button.addEventListener('click', () => go(reveal(k)));
+      td.appendChild(button);
+    }
+    function arrange() {
+      gaps.forEach(g => g.remove());
+      gaps = [];
+      for (let j = 1; j < loaded.length; j++) {
+        const from = loaded[j - 1] + 1, to = loaded[j] - 1;
+        if (from > to) continue;
+        const tr = el('tr'), td = el('td');
+        td.colSpan = b.head ? b.head.length : b.rows[0].reduce((n, c) => n + c.colspan, 0);
+        reach(td, from);
+        if (to > from) {
+          td.appendChild(tx(' '));
+          reach(td, to);
+        }
+        tr.appendChild(td);
+        body.insertBefore(tr, firsts.get(loaded[j]));
+        gaps.push(tr);
+      }
+      if (loaded[loaded.length - 1] + 1 < chunks) more.textContent = 'Show more rows · '+shown+' of '+total;
+      else more.remove();
+      if (loaded.length === chunks) tables.delete(table);
+    }
+    function reveal(k) {
+      if (!firsts.has(k)) {
+        load(k);
+        arrange();
+      }
+      return firsts.get(k);
+    }
+    function go(tr) {
+      const next = tr?.cells[0];
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    }
+    if (!total) return;
+    load(0);
+    if (chunks > 1) {
       more.type = 'button';
       more.className = 'soft table-more';
-      more.addEventListener('click', () => {
-        const first = at;
-        append();
-        const next = body.rows[first]?.cells[0];
-        next?.focus({ preventScroll: true });
-        next?.scrollIntoView({block: 'nearest', inline: 'nearest'});
-        if (at >= b.rows.length) more.remove();
-      });
+      more.addEventListener('click', () => go(reveal(loaded[loaded.length - 1] + 1)));
       parent.appendChild(more);
+      arrange();
     }
+    if (chunks <= 1 || b.line == null) return;
+    tables.set(table, { line: b.line, show(row) {
+      const r = row - lead, k = Math.floor(r / batch);
+      if (r < 0 || r >= total || firsts.has(k)) return;
+      if (jumps === null) jumps = !!b.head || !b.rows.some(x => x.some(c => c.rowspan > 1));
+      if (jumps) reveal(k);
+    } });
+  }
+
+  function locate(root, line, row, column) {
+    if (![line, row, column].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+    const at = '[data-cell][data-line="'+line+'"][data-row="'+row+'"][data-column="'+column+'"]';
+    const found = root.querySelector(at);
+    if (found) return found;
+    for (const table of root.querySelectorAll('table')) {
+      const t = tables.get(table);
+      if (t && t.line === line) {
+        t.show(row);
+        return table.querySelector(at);
+      }
+    }
+    return null;
   }
 
   function draw(bs, parent, needle, tight) {
@@ -934,5 +1001,5 @@
     return frag;
   }
 
-  window.LibrarianEdition = Object.freeze({ render, findAll });
+  window.LibrarianEdition = Object.freeze({ render, findAll, locate });
 })();

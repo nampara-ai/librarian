@@ -101,10 +101,13 @@ function blockNode(view,b) {
     }
     if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;
     e.preventDefault();
-    const tr=cell.parentElement, rows=cell.closest("table").rows;
-    const y=tr.rowIndex+Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp");
+    const tr=cell.parentElement, rows=cell.closest("table").rows, step=Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp");
+    let row=rows[tr.rowIndex+step];
+    if(step && cell.dataset.line!=null && !row?.cells[0]?.hasAttribute("data-cell")) {
+      const adjacent=window.LibrarianEdition.locate(prose,Number(cell.dataset.line),Number(cell.dataset.row)+step,0);
+      row=adjacent?.parentElement;
+    }
     const x=e.key==="Home"?0:e.key==="End"?tr.cells.length-1:cell.cellIndex+Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft");
-    const row=rows[y];
     if(row)row.cells[Math.min(row.cells.length-1,x)]?.focus();
   }));
   prose.addEventListener("click",safe(e=>{
@@ -211,6 +214,23 @@ function locator(node,rect) {
   if(!rect)return;
   node.append(span("detail","x "+rect.x.toFixed(2)+"   y "+rect.y.toFixed(2)+"   "+rect.w.toFixed(2)+" × "+rect.h.toFixed(2)));
 }
+function clipBox(node) {
+  const r=node.getBoundingClientRect(), left=r.left+node.clientLeft, top=r.top+node.clientTop;
+  return {left,top,right:left+node.clientWidth,bottom:top+node.clientHeight};
+}
+function scrollDelta(a,b,lo,hi) {
+  if(a>=lo && b<=hi)return 0;
+  if(b-a>hi-lo)return a>=hi || b<=lo ? Math.floor(a-lo) : 0;
+  const inset=Math.min(4,(hi-lo-(b-a))/2);
+  return a<lo ? Math.floor(a-lo-inset) : Math.ceil(b-hi+inset);
+}
+function revealCell(article,cell) {
+  const table=cell.closest("table"), view=clipBox(article), box=clipBox(table);
+  let rect=cell.getBoundingClientRect();
+  table.scrollLeft+=scrollDelta(rect.left,rect.right,Math.max(box.left,view.left),Math.min(box.right,view.right));
+  rect=cell.getBoundingClientRect();
+  article.scrollTop+=scrollDelta(rect.top,rect.bottom,view.top,view.bottom);
+}
 async function sourceAt(view,block,find="",findings=[],interactive=true,selected=null,slot=null,cellOffset=0) {
   if(!currentReader(view))return;
   const {grid,article,rail}=view;
@@ -237,17 +257,7 @@ async function sourceAt(view,block,find="",findings=[],interactive=true,selected
   grid.classList.add("inspecting");
   if(pinned && article.clientWidth>0 && anchor!=null) {
     article.scrollTop+=pinned.getBoundingClientRect().top-anchor;
-    if(selected) {
-      const table=selected.closest("table"), bounds=table.getBoundingClientRect(), rect=selected.getBoundingClientRect();
-      table.scrollLeft+=Math.max(0,rect.right-bounds.right)+Math.min(0,rect.left-bounds.left);
-      const viewport=article.getBoundingClientRect();
-      const padding=Math.max(0,Math.min(12,(viewport.height-rect.height)/2));
-      if (rect.height<=viewport.height) {
-        article.scrollTop+=Math.max(0,rect.bottom-viewport.bottom+padding)+Math.min(0,rect.top-viewport.top-padding);
-      } else if (rect.top>=viewport.bottom || rect.bottom<=viewport.top) {
-        article.scrollTop+=rect.top-viewport.top;
-      }
-    }
+    if(selected)revealCell(article,selected);
   }
   view.toggle.setAttribute("aria-label","Hide source"); view.toggle.title="Hide source";
   if(keyboard && (!selected || trigger!==selected || !article.clientWidth))close.focus({preventScroll:true});
@@ -278,21 +288,34 @@ async function sourceAt(view,block,find="",findings=[],interactive=true,selected
       if(cell){
        const address=obj.record!=null?"Record "+obj.record:obj.observation!=null?"Observation "+(obj.observation+1):"Page "+obj.page;
        item.prepend(span("detail",address+"  ·  "+obj.element));
-       addresses.set(index,{address,loc});
+       addresses.set(index,{address,loc,display:obj.display});
      }
       if(cell && !obj.has_image && obj.observation==null)item.append(small("No cell image was recorded. Inspect the table under Passage sources."));
       else if(obj.region)locator(item,obj.region);
       if(obj.has_image) {
-        const jump=btn(cell?"See cell":"See original",()=>draw(target,index,item,obj.witness),"soft","eye");
+        const jump=btn(cell?"See cell":"See original",()=>draw(target,index,item,obj.witness,true),"soft","eye");
         item.append(jump);
       }
       choices.append(item);
       return item;
     };
     let showing=0;
-    async function draw(target,index,item,witness) {
+    const located=h("p",{className:"muted",role:"status",hidden:true});
+    const pickCell=d=>{
+      article.querySelector(".cell-picked")?.classList.remove("cell-picked");
+      const at=d && active?.isConnected ? window.LibrarianEdition.locate(active,d.line,d.row,d.column) : null;
+      located.textContent=at?"":d?"This cell is not drawn in the reading text. Nothing is marked.":"The reading text has no verified position for this cell. Nothing is marked.";
+      located.hidden=!!at;
+      view.sourceReturn=at;
+      if(!at)return;
+      at.classList.add("cell-picked");
+      if(article.clientWidth>0)revealCell(article,at);
+    };
+    async function draw(target,index,item,witness,chosen=false) {
       const call=++showing;
       const origin=target==="cell" && addresses.get(index);
+      if(chosen && origin)pickCell(origin.display);
+      else if(chosen)located.hidden=true;
       title.textContent=origin?origin.loc.replace('Column ','Col '):"Source";
       title.title=origin?origin.address+" · "+origin.loc:"";
       preview.replaceChildren(small("Rendering source…"));
@@ -325,7 +348,7 @@ async function sourceAt(view,block,find="",findings=[],interactive=true,selected
     else if(find && hits.size)body.append(small("Literal match in "+count(hits.size,"source excerpt")+"."));
     for(const f of findings)body.append(div("problem",typeof f==="string"?f:JSON.stringify(f)));
     for(const warning of evidence.source_warnings||[])body.append(div("problem",warning));
-    body.append(preview,choices);
+    body.append(located,preview,choices);
     let image=null;
     for(const [i,c] of cells.entries()) {
       const index=evidence.cell_offset+i;
