@@ -1,6 +1,36 @@
 # Changelog
 
-## Unreleased
+## Rust terminal program 0.1.0 - in development
+
+Rust terminal program, version 0.1.0, on the branch `codex/rust-foundation`. It is not released.
+The entries below this section describe the legacy Python/Swift application. This section is not
+named "Unreleased" because the release workflow of the legacy application refuses a tag while
+entries stand under that name, and these entries belong to a different program.
+
+- Command-line and terminal interface in Rust, with a shared core that also builds to WebAssembly.
+- `parse`: local PDF parsing into Markdown and a typed JSON layout model, with no model calls.
+  With `--ocr`, scanned pages are read by a local OCR engine.
+- `clean`: a queue with checkpoints, budgets and full-text search, and three pipelines. The fast
+  pipeline reads a PDF with the parser, cuts the text into sections at its headings, and has the
+  model repair each section with edit commands that the program carries out on numbered lines;
+  check rounds show the model its changes word by word until it confirms the section. The editorial pipeline reads page
+  images. The archival pipeline is kept so that older jobs can resume.
+- `changes`: the editing record of a job cleaned by the fast pipeline: rounds, commands and words changed.
+- Fast pipeline: the editor replaces one request per passage and the refusal of replies by word
+  counts. New settings `processing.section_words`, `processing.edit_rounds` and
+  `provider.temperature` (0 for Cerebras and Groq). New prompts `edit`, `check`, `survey` and
+  `brief`; the prompt `fast` is gone. A rate-limited request waits for the provider's reset
+  without using up an attempt.
+- Terminal interface: a key kept for one session is asked for again after a restart without a
+  billed request; the Save screen says when no system credential store can be used; the engines
+  are installed only for the documents that need them, and a missing OCR engine no longer stops
+  a queue of PDFs of the fast pipeline.
+- ONNX Runtime 1.22.0 is taken from Microsoft's NuGet package, because the release archives first pinned are no longer published.
+- Reasoning tokens that an endpoint reports only in its total are counted against the budget.
+- Setup wizard, system credential storage, live model discovery and a connection check.
+- Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64.
+
+See `docs/RUST_FOUNDATION.md` and `docs/PARSING_FOUNDATION.md`.
 
 ## 1.10.3 - 2026-11-06
 

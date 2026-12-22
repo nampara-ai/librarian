@@ -1,0 +1,50 @@
+[package]
+name = "librarian-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+librarian-app.workspace = true
+librarian-core.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+toml.workspace = true
+directories.workspace = true
+fs2.workspace = true
+futures.workspace = true
+base64.workspace = true
+image.workspace = true
+zip.workspace = true
+roxmltree.workspace = true
+scraper.workspace = true
+ego-tree.workspace = true
+pdfium-render.workspace = true
+sha2.workspace = true
+flate2.workspace = true
+tar.workspace = true
+ort.workspace = true
+serde_yaml.workspace = true
+pulldown-cmark = { workspace = true, features = ["html"] }
+schemars.workspace = true
+csv.workspace = true
+tiff.workspace = true
+keyring.workspace = true
+zeroize.workspace = true
+fontdue = "0.9.3"
+unicode-normalization = "0.1"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

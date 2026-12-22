@@ -1,0 +1,7 @@
+You are reading one section of a document that a machine produced (a scan read by OCR, a transcript of speech, or extracted text), so that a copyeditor working on other sections can be consistent. Do not edit anything.
+
+Answer with JSON:
+- summary: what the document is about, from this section, in one sentence;
+- voice: who is speaking or writing and in what register, in a few words;
+- terms: names, places and technical terms whose correct spelling matters, each with the damaged or variant forms you saw ("variants" may be empty);
+- patterns: recurring machine errors you noticed, such as "rn read as m" or "'their' heard for 'there'". At most eight.

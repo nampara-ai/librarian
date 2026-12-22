@@ -1,0 +1,1428 @@
+# Librarian reference
+
+This document covers the Rust program, the Mac app, the local browser interface, terminal screens, commands, settings, pipelines and known limits. For graphical controls and pairing see section 2.3. For terminal keys see section 5. For commands see section 6. The [PDF reference](PARSING_FOUNDATION.md) describes reconstruction and measurements. [Component notices](THIRD_PARTY.md) cover the bundled engines and models.
+
+The program version is 0.1.0. It is a development build. It has not been released.
+
+## 1. What the program does
+
+| Task | Result |
+| --- | --- |
+| Extract locally | A retained original and a searchable Markdown edition. Editing, classification and vision requests are off |
+| Clean with AI | An edition processed with the configured provider and the job's saved settings. New configurations use the fast pipeline. Section 9 covers all three pipelines |
+| PDF layout or Parse | A local Markdown file and JSON layout map. Local OCR is optional. This operation makes no provider requests and adds no edition to search |
+| Read, search and export | Accepted text, recorded source evidence and separate Markdown, plain text or Open Knowledge Format copies |
+
+The graphical interface and the terminal share the same library. Use terminal Setup or Change settings on the Mac for the provider, credentials and processing defaults. Terminal Setup also controls output preferences. A command without arguments opens the terminal interface.
+
+## 2. Installation
+
+### 2.1 Native packages
+
+Packages are built by the workflow "Librarian terminal builds" for four targets.
+
+| Target | Platform |
+| --- | --- |
+| `aarch64-apple-darwin` | macOS, Apple Silicon |
+| `x86_64-apple-darwin` | macOS, Intel |
+| `x86_64-pc-windows-msvc` | Windows, x64 |
+| `x86_64-unknown-linux-gnu` | Linux, x64, built on Ubuntu 22.04 |
+
+Each package contains the program, an `engines` folder, this document as `README.md`, `PARSING_FOUNDATION.md`, `THIRD_PARTY.md`, `LICENSE`, `RUST-LICENSES.txt`, a `licenses` folder, the prompt texts in `prompts/`, `Cargo.lock`, and `build.json`. The `engines` folder holds PDFium, ONNX Runtime, the two OCR models and a private LibreOffice. The Windows package also holds the Visual C++ runtime libraries.
+
+Unpack the package. Keep the program beside its `engines` folder. Run `./librarian`, or `.\librarian.exe` on Windows. No Python or Node installation is required.
+
+#### Install, upgrade and recover
+
+* On a Mac, keep the production `Librarian.app` and install a candidate under its distinct name in Applications. A development build can be used from its local output directory. The Swift window and Rust engine require macOS 13 or later. See section 12.1.
+* The earlier Python program uses `librarian.sqlite`. Its Mac application normally uses `~/Library/Application Support/Librarian/`. The Rust program uses `library.sqlite3`, separate settings and separate credential references. The default Mac data directory is `~/Library/Application Support/ai.nampara.librarian-terminal/`. The CLI and a development build of the Mac app share the Rust profile. The active Rust profile can point elsewhere.
+
+A candidate has a private default on the Mac at `~/Library/Application Support/IDENTIFIER.preview/Library/`, where IDENTIFIER is the bundle identifier. Its remembered list is in the adjacent `ai.nampara.librarian-desk/profiles.json`. Builds with the same identifier use the same defaults. Use a new identifier to isolate a second trial. Each entered key has a new account in the Rust credential service. An explicitly shared trusted profile can use the same saved credential. Selecting the same library for two builds exposes the same files to both. Close the first build and work on a copy for an upgrade trial.
+
+A candidate uses its bundled PDFium, OCR runtime and models, including when the library contains older engines. Setup can verify those files. Reinstall the complete candidate to repair them. An explicit trusted Office renderer setting takes precedence. Without one the candidate uses its bundled LibreOffice. Ordinary CLI and development installations still support installing workspace engines.
+* Keep a legacy library with its corresponding app. Open a separate empty folder for the Rust program. It refuses a folder containing `librarian.sqlite`, an unrecognized populated database and unsupported or ambiguous schema versions. It does not import the old queue, keys, annotations or history. Importing original documents again creates new jobs and editions.
+* Before opening a valued Rust workspace in a new build, finish or pause the workers and close other clients. Preserve the previous application, the complete library, its configuration, the profile records and any external outputs. Copy while the database is closed, keeping any SQLite companion files. Use a disposable library for first launch. Check search, a known source, OCR and Office before selecting the new build for ordinary work.
+* If the new build fails, quit it and any workers before returning to the earlier application and its matching library backup. Recover to a separate folder so the failed state remains available for diagnosis. Open it as a folder for local inspection. A restored or moved library can require fresh profile selection, credential entry and verification. An older executable may be unable to interpret a newer library. There is no automatic backup, downgrade or in-place conversion between the two generations.
+
+### 2.2 Building from source
+
+The Rust toolchain is pinned to 1.96.0 in `rust-toolchain.toml`.
+
+```sh
+cargo build --release --locked -p librarian-cli
+./target/release/librarian
+```
+
+A source build carries no engines. The terminal interface installs and verifies the PDF and OCR engines when needed. For command-line or graphical use, `librarian --library FOLDER engines install` installs PDFium, ONNX Runtime and the OCR models in that workspace. This requires a download. Use the same trusted folder at launch. To render Office pages, install LibreOffice or set `processing.office_renderer` to its `soffice` executable in the trusted profile.
+
+### 2.3 Graphical interface
+
+#### Open a window
+
+| Entry point | How to start |
+| --- | --- |
+| Mac app | Open `Librarian.app` on macOS 13 or later. The app contains a Rust executable, the interface files and a Swift window using AppKit and WebKit. It uses private pipes and opens no browser listener. See section 12.1 for the local build |
+| Local browser | In an interactive terminal run `librarian gui`. Open the exact address printed in the terminal in a browser on the same computer. Keep the terminal open |
+| Private Cursive Portal | Start `librarian gui` on the computer running the Portal's browser. Open the printed address as a top-level page in that Portal. The address must reach the same computer's loopback interface. Embedded frames are refused |
+
+If a launch library opens directly, start in **Library**. Otherwise choose **Choose a library**. See the profile options below. For an existing library, opening can prepare missing tables and managed directories. Select the library name in the toolbar or **Library settings** → **Open another** to switch. Switching clears the current selection and uncommitted review. Resolve any unsaved settings and wait for a PDF parse to finish first.
+
+Type an absolute path on the host computer or a path starting with `~/`. Keep the spaces in the path. File URLs and shell quoting are unnecessary. The Mac app has file and folder panels, accepts a single dropped file or folder for import and offers **Show in Finder** for available files. In a browser or Portal, enter host paths directly. Documents stay on the host during local processing. A paired page receives the settings, paths, text and image previews you request.
+
+#### Pair a browser or Portal
+
+1. Use a private terminal with interactive input and error output. The command listens on `127.0.0.1` at a port chosen for that run. Open the exact printed `http://127.0.0.1:PORT/` address, preserving the host and port. Keep the terminal and its contents private.
+2. Type the eight digits into **Connect to Librarian** and select **Connect**. Each code is good for one pairing, for five minutes and up to five attempts. The page keeps its session key in memory. Refreshing or leaving the page loses it.
+3. Press Return in the terminal to revoke the last page and generate another code. A session expires after 30 minutes without a library request or eight hours after code issuance. Live job and parse refreshes count. Checking whether a connection is still valid does not extend it. When a code is replaced, disconnected or expired, the next page starts with fresh file approvals. A visible page checks the connection every ten seconds and when you return to its tab. Already downloaded material may remain visible until the browser checks again. Use **Disconnect** on the welcome screen or in **Library settings** to revoke the session. Press Ctrl+C in the terminal to end the host.
+
+Treat a paired page like access to your library and files. It can choose host paths, read documents, write outputs, change jobs and authorize provider calls. Use a private browser or Portal you trust. Keep the loopback address local. The host accepts the exact local host and origin. It provides no public URL, TLS endpoint, shared account or remote file upload. Closing a tab alone leaves the host running. Revocation stops further requests. It cannot recall content already displayed or work already submitted.
+
+#### Libraries and profiles on the Mac
+
+Choose **New library…**, select an empty or new folder and choose **Create library**. The app creates a profile and remembers it on this Mac. In an existing installation you can open the default, an explicitly launched profile or a shortcut under **Profiles on this Mac**. Use these privileges only with folders and settings you trust.
+
+| How you opened the library | What the host can use |
+| --- | --- |
+| Trusted launch | `librarian --library FOLDER gui` selects that library for this invocation. The Mac app also accepts absolute `--library` and `--config` paths when launched directly. A custom configuration applies to the launch profile. A trusted profile can use its configured engines and, with verification and authorization, its provider |
+| New profile or remembered shortcut selected in the Mac app | The host can use that profile and change its settings. A shortcut checks the library identity and configuration digest. A moved, replaced or externally reconfigured library can fail this check |
+| Another folder entered in the chooser | Local extraction, PDF layout, reading, search, job inspection and export. No provider authorization, stored credential lookup, workspace engine execution, custom Office renderer or linked HTML images. The program can use the PDFium and Paddle engines beside the executable and Tesseract on the host search path |
+
+Entering the path of an arbitrary existing folder does not enroll it. Open an existing trusted profile under **Profiles on this Mac**, or launch it explicitly after checking the folder and its configuration. Use **Remember profile** in **Library settings** to save a trusted profile for later. **Make default…** asks for confirmation before changing the default for both the Mac app and terminal. Saving a configuration alone leaves that choice in place. **Forget** removes a nondefault shortcut. It leaves the files, keys and jobs in place. If the profile is open, switch libraries to end that session. The app stores up to 64 entries in `profiles.json` next to `profiles.lock` in the `ai.nampara.librarian-desk` folder beside the default library directory.
+
+In a browser or Portal, **Choose a library** accepts a host path. Check **Create a new library here if needed** for a fresh local folder. The host may run jobs with its already configured, trusted launch profile after your authorization. A paired page cannot manage profiles, enter keys, discover models, test the connection or install engines. A session key in a different terminal process stays in that process.
+
+#### Change settings on the Mac
+
+Open **Library settings** → **Change settings** in a trusted profile. Up and Down move between rows. Esc goes back. **Close** keeps a draft in the running host. **Discard…** asks before dropping your changes. Check for pending settings when you change libraries, reload or close the window. An active setup task blocks switching libraries. When it finishes, you can continue the switch you confirmed unless someone edited the draft again. On a normal quit the host stops the connection check, waits for its worker to exit and removes the check’s temporary database. Unsaved changes end with the draft. A request already sent may still be billed. A failed check of the saved connection can withdraw its verification. Discarding settings does not undo that finding.
+
+| Row | Use |
+| --- | --- |
+| Provider | Choose a preset or set a custom server address and protocol. Check the destination before supplying a key or requesting a model list |
+| API key | **Enter key…** and **Enter another key…** open the secure macOS sheet. A new key stays in memory until you save. Depending on the profile, you can return to a saved key, import the named environment variable or reconnect jobs that used a session key. **Remove the key from this setup** clears the draft reference and leaves existing system entries alone |
+| Models | **List models** or **List again** contacts the selected server with the applicable credential. It sends no document. Select the text model and, if needed, a separate vision model. Check the reported capabilities. A change of server or key can make the list stale |
+| Image reading | Choose whether new model jobs may send images. Check this separately from the model selection |
+| Processing | Choose the cleaning pipeline and available editing and OCR options. The app shows the inputs for the selected pipeline. Use a detected language for Tesseract |
+| Limits | Set requests and generated tokens per job, an optional dollar ceiling where prices are known, requests and tokens per minute, concurrency and timeout. Existing jobs keep their own limits |
+| Connection check | Review the server, model choices and billing notice. Accept the stated request count and choose **Send billed check** or **Check again**. A separate vision check can make this two requests. A change of provider, server, protocol, credential or model requires another check. Enabling image reading also requires one if the earlier check sent no image |
+| Local engines | Check **Needed** and **Missing**. In a development build, **Install engines** downloads missing pinned files and checks their digests. Candidates can verify their own engines. Installed files survive discarding the draft. With manifests present, **Verify engines** checks and tries to load local files without downloading |
+| Diagnosis | Inspect the saved profile, effective access, engines and verification. After an error, check the selected server, model, key availability and recorded coverage before sending another request |
+
+Choose **Review and save…**. Check the settings, verification and storage choice. Store a new key in the system credential store or choose **Use for this session only**. With no store, only session use is available. Reconnecting queued jobs keeps the replacement in memory. A session-only key has to be entered again after restart. **Save settings** uses the shared setup transaction. A stopped or failed check is not a successful verification. Keep the earlier configuration if the host reports an interrupted save. Reopen the same trusted profile to run recovery. See section 4 for the terminal procedure and credential rules.
+
+#### Import and run
+
+1. Choose **Import**. Select a file or folder and an output folder. The suggested folder is `Editions` inside the library. **Create the output folder if needed** is on by default. Under **Options**, **Include subfolders** recurses and **Body only** suppresses the title, front matter, summary, page markers and review notes.
+2. Leave **Extract locally** selected to publish and index without provider calls. **Clean with AI** uses the saved model settings. **Do not send page images** turns off vision. **Transcript editing** requires the fast pipeline with editing enabled.
+3. Select **Review files**. Check every filename, warning and destination. Folder scans skip symbolic links, managed storage and the chosen output subtree. Resolve any blocking message and review again. A change to the manifest, file metadata, effective configuration or destination can invalidate the review.
+4. For AI work, check the provider, server address, models, material that may be sent and ceilings **per job**. The provider and credential identity in the job must match the verified trusted profile. Check the authorization box even for **Queue only**. An unpriced profile cannot estimate a total charge. A missing dollar ceiling leaves requests and generated tokens subject to their own limits.
+5. **Queue only** saves the reviewed jobs. **Extract locally** or **Queue and run with AI** also starts the selected batch. The worker processes those job numbers in order, leaving other queued and interrupted jobs alone. A job normally snapshots its source on the first run. Leave the file in place until then.
+
+Only one worker can process a workspace's queue. If a worker is busy, wait for it to finish before submitting a new batch. If a start fails after queueing, check **Queue** before importing again. **Closing a window or disconnecting leaves started batches running.** Switching libraries or stopping the browser host sends no cancellation request to a selected batch. The worker starts in a separate process group on Unix. A system shutdown or terminal signal can still interrupt a worker. Check the queue after an interruption.
+
+A general worker started with the terminal's **q**, `run`, `clean` or a command with `--start` can process the entire queue, including earlier AI jobs. In particular, `clean --extract-only` sets the mode of the new jobs only.
+
+#### Queue and review
+
+| Control in Queue | Effect |
+| --- | --- |
+| Select a job | Show status, stage, progress, source, destination, latest events, requests, token counts, cache hits and recorded cost. **Refresh job** reads the current record |
+| Start this job or Resume | Review the exact saved source and destination, including for retained documents. Confirm the job and authorize AI again if required. Paused, failed and eligible limit-stopped jobs continue from saved work |
+| Pause or Cancel job | Apply to the selected document. A worker checks for the change at checkpoints. In-flight provider requests can still be billed. Originals and committed work remain. Cancel other jobs individually if needed |
+| Usage and limits | Inspect consumption, held amounts, current limits and amendments. For an eligible stopped job, expand **Raise limits**, enter higher values, select **Review higher limits** and confirm. This records the change without starting work or resetting consumption. A dollar ceiling can only be raised if one already exists |
+| New edition | Create a job with the retained original, earlier destination and current settings. Choose the method and review again. The previous edition remains available |
+| Edits | Inspect the saved fast editing rounds and confirmation status when present |
+| Read edition or Export | Open or export a published document. **Check edition** means the job published with findings |
+
+**Interrupted** means a job was recorded as running when the app found no active worker in this library. Select **Refresh job** to check its state. If it still shows **Interrupted**, select **Pause**, then **Resume** and review the job before continuing. To return a cancelled job to the queue use `librarian resume ID` in that workspace. This command by itself starts no worker.
+
+#### Read and export
+
+**Library** shows published editions. **Search all editions** returns up to 100 matching passages. Enter opens the first hit and Down focuses the list once the current search returns. Use Up and Down between entries. On a narrow screen, select an entry to open it and use **Back to list** to return.
+
+Click text, the margin or a table cell to open **Source**. Drag to select text. Tab to a margin button or into a table. Inside a table, move with the arrows, Home and End. Enter or Space inspects the focused entry. Esc dismisses the source and returns focus to its opener when available. In a small embedded reader, opening a source may temporarily fill the window. Close it to return to the book.
+
+| Source result | Interpretation |
+| --- | --- |
+| Original cell | The displayed slot leads to one recorded source position. Check the page or record and the original row and column. A spanned heading can cover a range. A blank can have a position and no image |
+| Combined entry | More than one original supplied this position, for example the same column heading printed on several pages. Choose which one to inspect |
+| Possible matches by text | The location could not be proved. Compare the candidates and their surrounding material. This can happen after editing or in an older edition |
+| No cell could be verified | Consult the contributing passages or verify the original. An unavailable or changed asset can prevent a cell lookup |
+
+Use **Find a word or cell** for another search within the source material. Checking a literal string is independent of inspecting a position. The pane distinguishes literal matches, formatting across a match and general contributors. It offers up to 60 matching cells at a time. Use **Previous** and **Next** for the remainder. **See original** and **See cell** show available evidence. Select the image to switch between **Actual size** and **Fit width**. A single verified selection can open its crop automatically. Changing editions, cells or source choices supersedes an earlier preview request. A flagged passage has a review button with its number of findings.
+
+Follow a recognized internal reference or footnote to its destination. Use **Back to text** to return to the referring passage. Missing or conflicting destinations leave the current passage in place. The DOCX reader keeps ordinary footnotes and endnotes, including number zero. It skips separator records. Missing or repeated definitions produce a review finding at the reference. A reference without a valid number is marked unresolved. In a table the cell carries the note label as plain text. A vertical merge continues through empty cells. If its continuation contains text, Librarian preserves that cell at its own row and column and flags the merge for review. The cell limit applies to spans recorded directly on a cell and to spans in its properties. A nested table does not set the span of its enclosing cell. An unreadable XML part stops extraction. A fresh DOCX import uses a new extraction key. Existing editions retain their earlier readings. Text and source images never run code from the document.
+
+**Edition details** includes **Verify original**, **Published Markdown**, **Activity and costs** and **New edition**. **Corrections** on editorial editions saves a replacement and a reason privately for a recorded review unit. The original, accepted body, search index and publication remain unchanged. **Export** writes a separate Markdown, plain text or Open Knowledge Format copy using the current presentation settings. No model runs.
+
+The reader displays accepted blocks from the database. Its formatted view supports common Markdown elements and can fall back to plain source for large or complex passages. It renders supported table markup and resolves internal references within the accepted edition. External links and other raw HTML stay inert. **Published Markdown** reads a regular file at the recorded destination and checks its BLAKE3 digest. If it has moved or changed, open the file separately or export the accepted edition. In a folder opened without profile privileges, the host limits external publication reads to the destination approved for that job in this session. Accepted text under **Library** remains available.
+
+#### PDF layout
+
+Choose **PDF layout** → **Parse a PDF**. Supply a PDF or folder and the results folder, initially `Layout` inside the library. Options cover subfolders, local OCR, positioned words, page boundaries, running headers and footers, and plain Markdown. Review the files and select **Parse PDF**. This process runs one batch at a time in the host. **Stop after this PDF** or closing the host requests a stop after the current file. Disconnecting a page leaves the host and parse running.
+
+Select a run in **Layout history** to see counts, failures and skipped files. Choose a file, use the page number or arrows to inspect reading order and coordinates, or open **Markdown**. The Mac app can reveal either output in Finder. History stores up to 20 results. The inspector verifies both outputs on first use and prepares one page index. It reuses the index while the files agree with that reading. For earlier records without a layout digest, the first successful reading in this open library supplies the comparison. Open a fresh parse if the inspector detects a change. For another folder selected in the window, earlier external outputs require a trusted profile. The host can still inspect outputs under that library and results it parsed this session.
+
+#### Keys and limits
+
+Use Command on the Mac and Ctrl in a browser where the browser passes the shortcut through. Browser and Portal shortcuts may take precedence.
+
+| Key | Action |
+| --- | --- |
+| Command or Ctrl with O, Shift+O or F | Import, open a library or search |
+| Command or Ctrl with 1, 2 or 3 | Library, Queue or PDF layout |
+| Esc | Back in setup, close a dialog, clear a search, close the source or return from the reading pane |
+| Enter or Down in Search | Open the first result or move to the list |
+| Up or Down in a list or the setup overview | Move between entries |
+| Arrows, Home or End in a table | Move between rendered entries, or to the first or last entry of the row |
+| Enter or Space on a cell or margin button | Inspect the source |
+| Mac app Command with =, - or 0 | Zoom in, zoom out or restore actual size. The range is 75% to 160% |
+| Mac app Command with Shift+/, M, H, W or Q | Help, minimize, hide, close the window or quit. Closing the last window quits the app |
+| Mac app Command with Z, Shift+Z, X, C, V or A | Undo, redo, cut, copy, paste or select all |
+
+The window accepts one file or folder per import. A preview holds up to 1,000 files and 2 MiB of expanded path text. Each typed path is limited to 4,096 UTF-8 bytes. Search and source queries allow 1,024 bytes. The library and queue show up to 50 items at a time and the reader requests 40 blocks per page. Markdown is read in chunks of up to 256 KiB. Previews are limited to 2,048 pixels on the longest side and 4 MiB of PNG data. The decoder accepts up to 128 MiB and 64 million pixels. Parse history reads allow 128 MiB and layout reads 512 MiB. A private correction allows 128 KiB for its replacement and 4 KiB for its reason. Requests allow 256 KiB and replies 8 MiB including their JSON. For a large result, open the file directly or choose a smaller batch.
+
+## 3. Workspace and files
+
+### 3.1 Location
+
+The workspace is the folder in which the program keeps its configuration, originals, queue and search index. Choose it in Setup or open one for the current graphical session.
+
+The default workspace is the per-user local application data folder for `librarian-terminal`. On Linux this is `~/.local/share/librarian-terminal`. The command `librarian config path` prints the configuration file in use.
+
+The file `active-profile.json` in the default workspace folder records the workspace and configuration file chosen in Setup. Later launches use this profile unless `--library FOLDER` selects another workspace and its `FOLDER/config.toml` for that invocation. If the workspace part, provider part or full sequence of Setup is saved in that invocation, the folder becomes the active workspace. The option `--config` selects a configuration file for one invocation. No Librarian environment variable selects the workspace. On Linux the default location follows `XDG_DATA_HOME`.
+
+Most commands create the workspace folder, its `originals`, `assets` and `engines` folders and its database if absent. `parse`, `convert`, `inspect`, `prompts` and `config` do not initialize a library. `setup` and `tui` prepare it after selection. `gui` opens an established explicit workspace or asks for a choice. Use **New library…** in the Mac app or the creation checkbox in a paired browser.
+
+### 3.2 Contents
+
+| Path in the workspace | Purpose |
+| --- | --- |
+| `config.toml` | Configuration |
+| `verification.json` | The last successful connection check for this workspace: the fingerprint of what it covered, the date, the model, the token counts, the estimated cost where prices are known, whether the check sent an image and whether a text model was checked separately |
+| `setup-complete.json` | Written by earlier releases. Read while the workspace has no `verification.json`, which the terminal interface and Setup write from it at their next start. No longer written |
+| `pending-credential.json` | Present while a key is being stored, and afterwards only if that was interrupted. Names the key's account and endpoint, never the key. See section 4.4 |
+| `library.sqlite3` | Queue, checkpoints, caches, catalog and search index. For the fast pipeline also the pad and its sections (`editor_documents`), the brief (`editor_briefs`), the rounds of every section (`editor_sections`) and the record of every finished section (`clean_ledger`). The files `library.sqlite3-wal` and `library.sqlite3-shm` beside it belong to the database |
+| `worker.lock` | Held by the one worker that may process the queue |
+| `edition-export.lock` | Serializes selection and publication of re-exported edition filenames |
+| `worker.log` | Error output of a worker started from the terminal interface |
+| `originals/` | One unmodified copy of every imported source, named by content hash |
+| `assets/` | Extracted and rendered images, named by content hash |
+| `engines/` | Installed PDF and OCR engines, each with `manifest.json` |
+| `.librarian-work/job-N/pages/` | Editorial pipeline. For each page of job N, numbered with six digits: the image (`.png`), a reduced copy for the model (`.model-WIDTH.png`), and `.ocr.json`, `.visual.md`, `.copyedited.md`, `.typeset.md` |
+| `.librarian-work/job-N/office/` | The PDF made from an office document, and `conversion.log` |
+| `.librarian-work/job-N/editorial-report.json` | Diagnostics of the editorial run |
+| `prepared/` | Destination used by the `prepare` command |
+| `setup-draft.json` | Answers of an unfinished run of the provider part or of the full sequence: the workspace chosen, the configuration and the step. Kept in the workspace that was active when Setup began. Holds the account name of a key, never the key. See section 4.3 |
+| `setup-profile-*.toml` and two unnamed temporary items | Present only while a connection check runs |
+| `import-draft.json` | Unsubmitted "Clean documents with AI" form |
+| `parse-draft.json` | Last state of the "Parse PDFs" form |
+| `parse-history.json` | The 20 most recent PDF layout results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
+| `Editions/` and `Layout/` | Suggested graphical output folders. Users may select other destinations |
+
+A source file is never modified. A published file is never replaced. Protect the workspace and output folders as copies of the source material. The database can contain document text, model inputs and replies, corrections and usage records. History and job records contain host paths. The graphical host checks the selected folder, database and managed directories again during use. Linked or replaced files can prevent opening the workspace or reading evidence. Reopen the library if its location changes.
+
+### 3.3 Environment variables
+
+| Variable | Use |
+| --- | --- |
+| The name held in `provider.key_env` | The API key, when the configuration holds no credential reference |
+| `LIBRARIAN_SESSION_<ACCOUNT>` | A session key, set by the terminal interface for the worker it starts |
+| `VISUAL`, `EDITOR` | The editor started by `config edit` |
+| `HOME`, `USERPROFILE` | The home folder that `~` stands for in a typed path |
+| `NO_COLOR` | Set to a value that is not empty, the terminal interface uses no color (section 5.11) |
+| `ProgramFiles`, `ProgramFiles(x86)`, `PATH` | Searched for LibreOffice |
+
+LibreOffice is started with `SAL_USE_VCLPLUGIN=svp` and, on Linux, with `LD_LIBRARY_PATH` set to its own libraries.
+
+## 4. Setup
+
+Setup is in parts. Each part is asked for when it is needed, and each can be opened on its own.
+
+| Part | Asked for | Steps |
+| --- | --- | --- |
+| Workspace | At the first start, after the welcome screen, before Home | Choose the folder; prepare it |
+| AI provider | When work that calls a model is first queued or started, and in the guided tour, on the quick path (section 4.1). From the Setup menu, with every question | Provider; key; whether to remember the key; model list; model; per-document limit; connection check; save. The quick path leaves out the questions on remembering the key, the model and the limit |
+| Processing defaults | From the Setup menu | One screen |
+| Markdown output defaults | From the Setup menu | One screen |
+| Local engines | When an engine is first needed, or from the Setup menu | One automatic step |
+| Every step in order | From the Setup menu, or `librarian setup` | All of the above |
+
+The terminal interface asks for the workspace whenever the configuration file it is to use does not exist: at the first start, and when `--library` names a new folder. It first shows the welcome screen, which offers "Guided start (recommended)" and "Skip — go to Home". Both continue with the workspace part. The guided start then continues with the guided tour (section 5.8); the other choice shows Home. Esc in the workspace part returns to the welcome screen, and Esc on the welcome screen closes the program. Nothing else is asked. PDFs can be parsed at once. No provider, key or payment is involved until work that calls a model is chosen.
+
+### 4.1 The quick path
+
+The provider part runs on the quick path when work that calls a model finds the provider not ready (sections 5.1 and 5.5), and in the guided tour. Its first screen proposes the recommended provider, Cerebras, and offers:
+
+| Entry | Effect |
+| --- | --- |
+| Keep PROVIDER · MODEL | Shown when another provider with a model is configured. The provider in force is kept |
+| Use Cerebras (recommended) · fast; model qwen-3.8-27b | The Cerebras preset is applied (section 4.6), and the model is chosen as stated below |
+| Choose another provider… | The full list of providers. The rest of the part then asks every question, as from the Setup menu |
+
+The key step follows as described in section 4.4. The other questions are not asked.
+
+| Question | On the quick path |
+| --- | --- |
+| Whether to remember the key | The key is remembered. The Save screen offers "Save, but keep the key for this session only" in addition to "Save" |
+| Model | The model in force is kept when the provider lists it. Otherwise the recommended model of the provider is taken when the provider lists it: `qwen-3.8-27b` for Cerebras. Otherwise the list of models is shown |
+| Per-document limit | The limits in force are kept |
+
+The model list, the connection check and Save are as on the full path. Going back from the connection check returns to the key step. The configuration, the key and the verification record are not changed until Save, as on the full path.
+
+### 4.2 The Setup menu
+
+Press **f** on Home. The menu shows three lines of state and the parts.
+
+| Line | Possible states |
+| --- | --- |
+| Workspace | The folder |
+| AI provider | "not connected"; the provider and model followed by "connection verified DATE", "not verified", or "the session key has not been entered in this session"; or a note that it is not used because editing, classification and visual reading are off |
+| Local engines | "PDF and OCR engines installed"; "PDF engine installed; OCR engine not installed"; "not installed; installed when first needed" |
+
+| Entry | Action |
+| --- | --- |
+| Connect an AI provider, or Change the AI provider, key or model | The provider part |
+| Test the connection again (billed) | Shown when a provider is connected. See section 4.5 |
+| Processing defaults | Copyediting, classification, image reading, OCR engine, Tesseract language, house style, pipeline, reasoning effort, pages read at once, class override, office renderer. See section 4.7 |
+| Markdown output defaults | Front matter, title, synopsis, page markers, review notes, file name pattern |
+| Install or check the local engines | Loads the engines the configuration uses and installs those that are missing |
+| Change the workspace | The workspace part |
+| Go through every step in order | The full sequence. It begins with a welcome screen when no workspace exists |
+| Take the guided tour | Returns to Home and starts the guided tour (section 5.8) |
+| Back to Home | Leaves the menu |
+
+### 4.3 Navigation and saving
+
+Esc means Back on every screen of Setup. It returns to the previous question. Esc at the first screen of a part leaves the part.
+
+An automatic step shows its progress. After it completes, **x**, Enter or Space continues, and Esc goes back and keeps the result. Going back never lands on an automatic step: a step whose result still holds is passed over in both directions, and one whose result no longer holds runs again on the way forward.
+
+Esc while an automatic step runs stops waiting for it and goes back.
+
+| Step | Esc while it runs |
+| --- | --- |
+| Workspace preparation | The folder and database are still created. Their result is not used |
+| Model list | The request is not interrupted. Its result is not used |
+| Engines | The download is abandoned. An engine already installed stays |
+| Connection check | The worker process is stopped. Nothing is recorded. The request may already have been sent and billed. The check question is shown again |
+| Reading a saved key | Returns to the key step |
+
+A result holds for as long as what it depends on is unchanged.
+
+| Result | Depends on |
+| --- | --- |
+| Workspace prepared | The workspace folder |
+| Model list | The preset, the protocol, the endpoint and the key's account (or the name of the environment variable) |
+| Engines loaded | The workspace folder and the OCR engine setting |
+| Connection check passed in this run | The fingerprint of section 4.5, and no key having been entered or reconnected since |
+| Connection check on record | The fingerprint, no key having been entered in this run, and the record belonging to the workspace now chosen. A record of a check that sent no image holds only while the pipeline is `fast` and image reading is off |
+
+A step that fails shows the reason and offers "Try this step again" and "Back". A failed step cannot be passed.
+
+Until a part is saved, the configuration file, the credential store, the verification record and the active workspace are unchanged. Three things are written earlier: the answers, in `setup-draft.json`; the workspace folder and its database, by the preparation step; and engines, by the engines step. The connection check writes temporary files in the workspace and removes them. Choosing "Reconnect the previous session key" replaces, in memory, the key held under the earlier reference.
+
+The provider part and the full sequence end with a summary and one entry, "Save". The single-screen parts end with "Save and return". The workspace part is saved when its preparation step is continued. The engines part has nothing to save; its effect is the installed engines. Leaving a part before it is saved leaves the configuration in force, its stored key and the queued jobs as they were. Each job keeps the configuration it was queued with; Setup never alters a queued job.
+
+The answers of the provider part and of the full sequence are written to `setup-draft.json` before each step. The file is removed when the part is saved, or when the part is left at its first step with nothing changed. Otherwise it remains, also after Ctrl+S, and the next run of that part asks "Resume the saved setup" or "Start from the current configuration". A key is never kept in the draft; a key entered before the interruption must be entered again.
+
+The workspace step offers "Use this workspace", "Browse for a workspace" and "Type a workspace path". A folder that already holds a configuration is offered as "Open this workspace with its settings" or "Choose another folder".
+
+The limit step offers $0.25, $1.00 or $5.00 per document, the current limit, or no dollar limit. Where the model has no prices it offers 100,000 or 1,000,000 output tokens per document, or the current limits.
+
+During the guided tour each step of Setup shows a caption that says what the step is for and which key continues.
+
+### 4.4 Keys
+
+The key step offers the entries that apply.
+
+| Entry | Shown when |
+| --- | --- |
+| Use the key entered a moment ago | The configuration still refers to a key entered in this run. Choosing another provider or endpoint discards that key |
+| Use the saved key | The configuration refers to a stored key, or to a session key present in this process, and no key entered in this run is in use. Choosing it reads the key in an automatic step; the system may ask to unlock its store |
+| Paste a new API key | Always |
+| Import the key from VARIABLE | The variable named by `provider.key_env` is set. Setup names one only for OpenAI (`OPENAI_API_KEY`) and Anthropic (`ANTHROPIC_API_KEY`). The value is copied and treated as a newly entered key |
+| This local server needs no key | The endpoint is on the local host. Choosing it clears `credential` and `key_env` |
+| Open the provider's API-key page | The preset has one. It is opened with the system's `open`, `xdg-open` or `rundll32` command |
+
+A pasted key is shown as dots. White space before and after it is removed; white space inside it is refused. It is held in the memory of the program under a new reference. The next step asks whether to remember it; on the quick path it is remembered unless the Save screen's session-only entry is chosen.
+
+| Choice | Effect |
+| --- | --- |
+| Remember it in the system credential store | When the part is saved, the key is written to the store under the service name `ai.nampara.librarian.terminal` and a new account name, and read back to confirm it. The stores are Keychain on macOS, Credential Manager on Windows and Secret Service on Linux |
+| Keep it for this session only | Nothing is stored. The key stays in memory, and a worker started from the terminal interface receives it through an environment variable of the worker process. It is not available after the program exits. When work that calls a model then finds it missing, the screen "The API key is needed again" asks for it (section 5.1); entering it there sends no request. It can also be entered again in the provider part, which requires a new connection check |
+| Reconnect the previous session key, including its queued jobs | Shown when the configuration in force uses a session key for the same endpoint; the selection then starts on it. The entered key is placed under that earlier reference at once, in memory, so that jobs queued under it can run. `namespace` is set to the earlier account |
+
+Saving proceeds in this order.
+
+1. An earlier interruption is settled, if there is one and the store can be reached.
+2. The configuration is validated and the workspace folder is created.
+3. If the key is to be remembered: the store is asked whether it is available; `pending-credential.json` is written; the key is written to the store and read back.
+4. The configuration is written.
+5. `pending-credential.json` is removed.
+6. `verification.json` is written.
+7. `active-profile.json` is written.
+
+The key and the configuration take effect together at step 4.
+
+| Failure | Outcome |
+| --- | --- |
+| The store is not available | Nothing is written. The earlier configuration and key stay in force |
+| The key cannot be written, or is not read back as written | The program attempts to remove the entry. The configuration is not written. The earlier configuration and key stay in force |
+| The configuration cannot be written | The key written a moment before is removed again. The earlier configuration and key stay in force |
+| The verification record or the active workspace cannot be written | The configuration and key are already in force. The screen says so and names the record that is missing. "Try again" writes it |
+| The program stops between step 3 and step 4 | `pending-credential.json` remains. See below |
+
+For the first three failures the screen is headed "The setup was not saved". It states the failure; where the system gave a cause in other words, it adds "The system reported:" and that cause. It offers "Try again" and "Back"; when a new key was to be stored it also offers "Keep the key for this session only, and save", and when the store is not available the selection starts on that entry.
+
+When a new key is to be remembered and the computer has no system credential store that the program can use, the Save screen says so before anything is saved: "This computer has no system credential store that Librarian can use, so the key can be kept for this session only. It is asked for again after a restart." Its selection then starts on the session-only entry.
+
+An interruption is settled when the terminal interface next opens Home in that workspace, when a part of Setup is next opened there, or at the next save, provided the store can be reached. If no configuration refers to the account named in `pending-credential.json` as a stored key, that key is removed from the store. The file is then removed. If the removal fails, or the store cannot be reached, the file stays and the attempt is repeated later. The commands `run`, `clean` and the others do not settle it.
+
+A key that existed before is never changed or removed. Every key entered, other than one reconnected to a session reference, has a new account name, so an earlier key stays available to jobs queued with it.
+
+The configuration file holds a reference to the key: the account name, the endpoint and whether it is a session key. The key itself is not written to the configuration file, job records, logs, drafts or command-line arguments. A saved key is bound to its endpoint and is refused for any other. For scripted use without Setup, the key may be supplied in the environment variable named by `provider.key_env`.
+
+### 4.5 The connection check
+
+A separate worker checks the provider. Treat the requests as billable. With separate text and vision models, an image check also checks the text model. The screen gives the maximum request count before you proceed.
+
+| Form | Sent when | Request | Confirms |
+| --- | --- | --- | --- |
+| Text check | `processing.pipeline` is `fast` and `processing.vision` is off | One built-in damaged sentence and at most 1,024 generated tokens. No image is sent | The key, the model and a structured reply. The reply must hold the repaired sentence |
+| Image check | In every other case | One small built-in image and at most 1,024 generated tokens | The key, image input and a structured reply |
+
+Neither form sends a document. Neither measures the quality of document processing. The screen states the billing, and what is sent, before the request is sent. The worker time limit is the configured timeout multiplied by the request count, plus 30 seconds. A request that has already left the host may still be billed when you stop waiting.
+
+A successful check is recorded in `verification.json` with a fingerprint and the field `image`, which is `true` for an image check and `false` for a text check. In the provider part and the full sequence it is recorded when the part is saved; the test in the Setup menu records it at once. The fingerprint covers the protocol (`kind`), the endpoint, the account name of the key (or the name of the environment variable when no key is stored), `model`, `vision_model` and `structured_output`. It does not cover `reasoning_effort`.
+
+A text check covers the fast pipeline with image reading off. An image check also covers text-only work with the same fingerprint. For two distinct models an image record must include a successful text check (`text_model_checked`). Older records without `image` count as image checks. Older records without `text_model_checked` carry no evidence of the separate request.
+
+| Change | New check required |
+| --- | --- |
+| Output defaults, processing defaults, house style, OCR settings, reasoning effort | No. Two exceptions. After a text check, turning image reading on or choosing the editorial or archival pipeline requires a new check. In a workspace set up by an earlier release, before the terminal interface or Setup has been started once with this release, a change of the OCR engine or language through `config set` or `config edit` requires a new check |
+| Request, token and cost limits; prices; concurrency; timeouts; rate limits | No |
+| Storing a session key in the credential store under the same account | No |
+| Provider, endpoint or protocol | Yes |
+| A key entered again, replaced or reconnected | Yes, including when a check was passed earlier in the same run |
+| Model, vision model, or structured-output mode | Yes |
+| A workspace that has no record of its own | Yes. An existing workspace opened in Setup is judged by its own record |
+
+The check step has two forms. When a check covers the configuration it shows the date and offers "Continue without a new request", "Test the connection again (billed)" and "Choose a different model". Otherwise it begins "Before this setup is saved, Librarian checks that the key and the model work." when the workspace has no check on record, and otherwise states that the provider, key or model is new or has changed, or that image reading was turned on after a check that sent no image. It offers "Run the connection check (billed)" and "Choose a different model", and, unless the pipeline is already `fast` with image reading off, "Use text only: the fast pipeline with image reading off". That entry is for a model that accepts no images. It sets `processing.pipeline` to `fast` and `processing.vision` to false in the answers and shows the check step again, which then sends the text check. The provider part, and the full sequence unless the provider is left for later, cannot be saved without a check that covers the configuration.
+
+"Test the connection again" in the Setup menu sends the check for the configuration in force, in the form that configuration calls for. A pass is recorded. A failure withdraws the record, and work that calls a model then asks for a successful check first. A failure here includes a timeout, an invalid configuration and a session key that is not present. Esc while the request is in flight records nothing.
+
+A test that fails inside the provider part means that no check covers that configuration in the part. If the configuration tested is the one in force, its record is withdrawn on disk as well.
+
+Verified provider access, installed local engines, and the quality of a processed document are three separate things. The first is recorded in `verification.json`. The second is read from the engine files each time it is shown. Nothing records the third.
+
+### 4.6 Other particulars
+
+- **Provider list.** Ten presets carry a published vision score dated 2026-11-06 from `arena.ai/leaderboard/chat/vision` and are sorted by it. The other fourteen (gateways, hosting providers, local servers and the custom endpoint) follow, labelled "unranked / catalog-dependent". The score is a sorting aid and not a statement of quality. Cerebras is labelled "(recommended for speed)": it is the provider the quick path proposes, because it serves open models at high speed. In the full sequence the list ends with "Leave the AI provider for later (parsing needs none)".
+- **Custom endpoint.** The entry asks for a URL and a protocol. Both open on the present values. Changing the URL clears the key and the model.
+- **Returning to the provider in force.** Choosing another preset and then the original one restores the original settings, including its key reference and model.
+- **Model list.** The list is requested from `{endpoint}/models` (xAI and Fireworks use their own list addresses), with a time limit of 45 seconds and at most 100 pages. Entries marked inactive, entries for embedding, image, audio, moderation or reranking models, and entries that produce no text are dropped. The list always comes from the provider. If the request fails, Setup reports the failure and does not substitute a stored list. Every remaining model is listed, with one of three labels: "image input reported", "text only" or "image support unverified". The recommended model of the provider, where it has one (`qwen-3.8-27b` for Cerebras), is labelled "(recommended)", and the selection starts on it when the model in force is not listed. A model labelled "image support unverified" is tested by the connection check when the check sends an image. Choosing a model labelled "text only" while image reading is on, or while the pipeline is not `fast`, sets `processing.pipeline` to `fast` and `processing.vision` to false and shows the notice "Image reading is now off". Both values take effect when the part is saved. A text-only model cannot read images. A model with a context below 16,384 tokens or an output limit below 1,024 tokens is refused. "Ask the provider for the list again" repeats the request.
+- **Prices.** Prices are shown only where the provider's list supplies them (OpenRouter, xAI) and for one Anthropic model with a recorded rate. A missing price is not treated as zero. Without prices no dollar limit can be set, and a limit on generated tokens is offered instead.
+- **Values set by the provider part.** Choosing a preset sets `catalog_id`, `base_url`, `kind`, `structured_output`, `key_env`, `prompt_cache`, `concurrency`, `requests_per_minute` and `tokens_per_minute`, and clears the prices, `max_cost` and `reasoning_effort`. It sets `temperature` to 0 for Cerebras and Groq and clears it for every other preset. A preset with a different endpoint also clears `credential`, `model` and `vision_model`. The Cerebras and Groq presets set `concurrency` to 16, `requests_per_minute` to 900 and `tokens_per_minute` to 450000. Every other preset sets them to the defaults 3, 60 and 120000. The custom protocol sets `prompt_cache` to `ephemeral` for Anthropic Messages and to `off` otherwise. Choosing a model sets `model` and `vision_model`, sets `reasoning_effort` to `low` for a model identifier containing `gpt-oss`, to `none` for one containing `qwen-3` or `qwen3`, and to empty otherwise, sets `context_tokens` to the reported context but at most 32,768, sets `max_output_tokens` to the reported limit within 256 to 8,192 and at most a quarter of the context, and copies any prices. Entering a key sets `credential` and sets `namespace` to the account name.
+- **Changing the workspace.** A folder that already holds a configuration is opened with its own settings, its own key reference and its own verification record. A new folder starts from the settings in force; it has no verification record, so its first use of the provider asks for a connection check.
+- **`librarian setup`.** The command runs the full sequence and exits when it is saved. It does not open Home.
+- **Workspaces set up by earlier releases.** The saved fingerprint must match and the check must cover the models in use. An earlier image check without a separate text result cannot verify a two-model configuration. The terminal interface and Setup write `verification.json` from it when they are next started.
+
+### 4.7 Processing defaults
+
+The screen lists the rows below. Enter or Space switches a box or opens a value. The values apply to documents queued after the part is saved.
+
+| Row | Configuration key | Notes |
+| --- | --- | --- |
+| Copyedit prose | `processing.edit` | A box |
+| Classify and describe documents | `processing.classify` | A box |
+| Read pictures and image files with the model | `processing.vision` | A box. This is the label while the pipeline is `fast`. Otherwise the label is "Visual reading of every page" |
+| OCR | `processing.ocr` | The bundled engine, Tesseract, none (the model reads the page images), or off |
+| Tesseract language | `processing.ocr_language` | Shown while the OCR engine is Tesseract. Chosen from the languages installed |
+| House style… | `processing.house_style` | Text |
+| Pipeline | `processing.pipeline` | Fast, Editorial or Archival |
+| Reasoning effort | `provider.reasoning_effort` | One word of at most 16 letters, stored in lower case, or nothing. Shown as "not sent; the model's default applies" when empty. Any other entry is refused and the value is unchanged |
+| Pages read at once | `processing.page_concurrency` | A whole number from 1 to 16. Not shown while the pipeline is `fast` |
+| Class override | `processing.classification_override` | A class code, or nothing |
+| Office renderer | `processing.office_renderer` | A path, or nothing |
+
+The last row saves the part, or continues in the full sequence. No row calls for a new connection check, with the exceptions stated in section 4.5.
+
+## 5. Terminal interface
+
+Start the terminal interface with `librarian` or `librarian tui`. It requires an interactive terminal. At the first start it shows the welcome screen and asks for the workspace (section 4), and then shows Home or, after "Guided start", the guided tour (section 5.8).
+
+Every screen has the same frame. The top line shows the name of the program and where you are, with parts separated by "›" and, in Setup, the step number at the right. The bottom lines list only the keys that apply on that screen, each with what it does. While the guided tour runs, its caption is shown above the keys. Colors are described in section 5.11. The smallest supported terminal is 80 columns by 24 lines.
+
+### 5.1 Home
+
+Home has a status line, two panes, a detail panel, a message line and the key hints. The status line shows the AI provider, marked "●" when it is ready and "○" when it is not, with the model and "ready", "not verified", "key needed this session" or "not connected · n connects it", and the counts of documents by state; a count of zero is left out. The left pane, "What do you want to do?", lists seven actions. The right pane, "Documents · newest first", lists the jobs of the workspace. The screen refreshes ten times a second. The 1,000 most recent jobs are listed and counted.
+
+Each document takes two lines. The first shows a mark of its state, the job number and the file name. The second shows the status and, while it differs from the status, the stage (section 9.6); for a running document it shows the stage, a bar and the counts done and in all instead. The marks are:
+
+| Mark | State |
+| --- | --- |
+| ✓ | complete |
+| ! | needs review |
+| ▶, or a turning spinner on Home | running |
+| … | queued |
+| ‖ | paused |
+| $ | stopped at a limit |
+| ✗ | failed |
+| × | cancelled |
+
+The detail panel of a document shows any error, the status, the source, the destination or the published file, and the requests, requests answered from the cache, tokens in and out, and the cost where prices are known. The detail panel of a document stopped at a limit begins "Stopped at a limit; r raises it and resumes." With no document selected, the detail panel shows the workspace folder, the state of the AI provider, the state of the local engines and the last parse. While the provider is not ready, the description of **n** reads "Asks for the API key when you queue." The descriptions of the actions are shown only when the terminal is tall enough. When the terminal interface opens, the message line shows the last parse.
+
+| Key | Action |
+| --- | --- |
+| Up, Down | Move within the focused pane |
+| Tab, Shift+Tab | Switch panes |
+| Left | Focus the actions pane |
+| Right | Focus the documents pane |
+| Enter, Space | Run the focused action, or open the menu of the focused document |
+| n | Clean documents with AI |
+| e | Extract to the library. Open the same import form with local extraction selected. |
+| a | Parse PDFs now |
+| q | Start the queue |
+| s | Search the library |
+| f | Setup |
+| g | Guided tour (section 5.8) |
+| h | Help. On the help page, **g** starts the guided tour |
+| w | Watch a document live (section 5.9): the selected document when the documents pane has focus; otherwise the running document, or else the newest |
+| p | Pause the selected document |
+| r | Resume the selected document, or run it again |
+| c | Cancel the selected document |
+| Esc | Close the terminal interface. A running worker continues |
+| Ctrl+S | Save drafts, pause all queued and running jobs in the workspace, and exit |
+
+Letter keys are lower case. They act from either pane. The keys **p**, **r** and **c** act on the document highlighted in the right pane, whichever pane has focus. The pane cannot be switched while the document list is empty. Ctrl+C has no function in the terminal interface.
+
+**q** starts one background worker for the workspace. If nothing is queued, no worker is started and the message line says so. If a worker is already running, none is started. Before the worker starts, the provider is checked. When a queued or running job calls a model, and the provider of the configuration in force is not ready, the screen "An AI provider is needed" is shown. It gives the reason (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back". If the provider is not ready afterwards, the worker is not started, the jobs stay queued, and the message line reads "The queue was not started: the AI provider is not connected." A job calls a model when copyediting, classification or image reading is on in the configuration it was queued with. Next, the engines the queued jobs need are installed if they are missing. The PDF engine is needed by a PDF, and by every job of the editorial pipeline that renders pages. The OCR runtime and models are needed, when the job's `ocr` is `paddle`, by such an editorial job and by an image file when Tesseract lacks the selected language. A text file needs no engine. If a needed engine cannot be installed the worker is not started and the jobs stay queued. A PDF of the fast or archival pipeline whose `ocr` is `paddle` would use the OCR engine for scanned pages but does not need it: when the bundled engine and a suitable Tesseract installation are both missing an installation is offered, and if that fails, the notice "The OCR engine could not be installed" says that the queue goes on without it and that scanned pages are reported in the result instead of being read. A failed download names the host that could not be reached. When the provider in force is not ready only because its session key has not been entered in this session, the screen "The API key is needed again" is shown instead of "An AI provider is needed". It offers "Enter the PROVIDER key for this session", "Connect a different provider or key…" and "Back". The first asks for the key, shown as dots, and places it under the reference that the configuration and the queued jobs already carry, in memory. No request is sent: the recorded connection check still covers that reference, and a wrong key shows at the first request. The second opens the provider part as above. If a queued job uses another session key that is not present, the worker is started and the message line gives the number of saved profiles that need a session key; those jobs fail with a credential error and the others proceed.
+
+**r** acts on the selected document according to its status.
+
+| Status | Action |
+| --- | --- |
+| Paused, cancelled | Returned to the queue; it continues from its last checkpoint |
+| Stopped at a limit | If a ceiling still stops it, the limits screen of section 5.3 opens. If none does, it is returned to the queue |
+| Complete, needs review, prepared, failed | A new job is queued from the retained original with the current configuration; the earlier result is kept. If that configuration calls a model and the provider is not ready, the provider is asked for first; if that is declined, nothing is queued |
+| Queued, running | Unchanged |
+
+The worker is then started as by **q**, with the same check of the provider, except when the limits screen is left without a raise or the provider question is declined.
+
+### 5.2 Document menu
+
+Enter or Space on a document opens its menu. The entries shown depend on the state of the job.
+
+| Entry | Shown when the job is |
+| --- | --- |
+| Read the result | Published |
+| Export this edition | Complete or needs review. Choose Clean Markdown, Listenable plain text or Open Knowledge Format bundle, then select or create the destination in the folder browser |
+| Watch live progress | Queued or running. Opens the live view (section 5.9) |
+| Read what the cleaning changed | Any state, when an editing record is kept for the job. The fast pipeline keeps one |
+| Open the result screen | Complete, needs review, prepared or failed (section 5.10) |
+| Read diagnostics and events | Any state |
+| Pause (committed work is kept) | Queued or running |
+| Raise a limit and resume | Stopped at a limit |
+| Resume from the last checkpoint | Paused, cancelled or stopped at a limit. For a document stopped at a limit this opens the limits screen, which explains why it cannot resume as it is |
+| Run again with current settings (keeps this result) | Complete, needs review, prepared or failed |
+| Cancel (the original is kept) | Queued, running or paused |
+| Back to Home | Any state |
+
+"Read the result" shows the first 64 KiB of the published file. "Read what the cleaning changed" shows the text that `librarian changes ID` prints (section 6.3). "Read diagnostics and events" shows the most recent events of the job, up to 60, leaving out records of page geometry.
+
+### 5.3 Limits of a document
+
+A document that reaches its request ceiling, its output-token ceiling or its cost ceiling stops with the status `budget_exhausted`. Its work is kept. It cannot continue until the ceiling is raised, because it keeps the ceilings it was queued with and its counts are never reset.
+
+The limits screen is opened by **r** on such a document, or from its menu. It states which ceiling was reached, and shows for requests, output tokens and estimated cost the ceiling and the amount used. An amount marked "held" is reserved for a request whose outcome the provider never reported; it counts against the ceiling.
+
+For each ceiling that stops the document the screen offers a suggested higher value and "another value", and it ends with "Back". The suggested value is the larger of double the present ceiling and what is used plus a margin: 100 requests; ten times the output allowance of one request; or $0.25, rounded up to a cent. It is arithmetic and not an estimate of what the document needs. A value typed as "another value" may carry `$` and commas, must be a positive number, and is cut to a whole number for requests and tokens. A value not above the present ceiling is refused when it is authorized, with the message "The ceiling was not changed". Choosing one opens a second screen, "Authorize a higher ceiling". It names the document, the old and new ceiling, the endpoint and the model of the document's stored configuration, to which further requests go, and what has been used. Its entries are "Authorize and resume" and "Back"; the selection starts on "Back". Nothing is changed until "Authorize and resume" is chosen.
+
+On authorization the ceiling is raised for that document only and the change is recorded with the document. If no ceiling stops the document any longer, it returns to the queue and the worker is started; it continues from its last checkpoint. Otherwise the limits screen is shown again. Completed work, cached replies and the counts of requests, tokens and cost are untouched. A ceiling can only be raised. The record of each change holds the ceiling, the old and new value, the requests, output tokens and cost used at the time, when, and whether it was authorized in the terminal interface or from the command line. Held amounts are not part of the record. It is shown by `librarian budget ID`, and as an event of the document.
+
+The command `librarian budget` does the same from the command line. See section 6.2.
+
+### 5.4 Parse PDFs
+
+Press **a** on Home. Parsing needs the workspace and the PDF engine only; reading scanned pages also needs a local OCR engine. If the PDF engine is neither supplied with the program nor installed in the workspace, it is downloaded and verified when "Parse now" is first chosen. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
+
+| Field | Meaning |
+| --- | --- |
+| 1 Source | A PDF file, or a folder of PDF files |
+| 2 Destination | The folder for the results. It is created if it does not exist |
+| Include PDFs in subfolders | Applies when the source is a folder |
+| Keep headers, footers and page numbers | Keeps them in the Markdown |
+| Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
+| Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
+| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1). The form installs no OCR engine. With none found, a line says so and such pages are reported and not read |
+| 3 Parse now | Runs the parser |
+| Earlier results (N) | Lists up to 20 earlier results of this workspace |
+
+After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file in hand. Esc stops the run before the next file; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
+
+The form has no control for page markers. The command `librarian parse --page-markers` provides them.
+
+### 5.5 Clean documents with AI
+
+Press **n** on Home. If the jobs to be queued call a model and the provider is not ready, "Queue import" first shows why (no provider connected, a session key not yet entered, or a provider not verified since it changed) and offers "Connect the AI provider now", which runs the provider part of Setup on the quick path (section 4.1), and "Back", which returns to the form. When only the session key is missing, the screen "The API key is needed again" of section 5.1 asks for it instead. An import with "Extraction only" set calls no model and needs no provider. When "Start processing as soon as it is queued" is set, the worker is started as by **q** (section 5.1).
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| 1 Source | empty | A file or folder |
+| 2 Destination | empty | The folder for the finished Markdown |
+| Include subfolders | off | Applies when the source is a folder |
+| Create the destination if it is missing | on | |
+| Extraction only (no model calls) | off | Turns off copyediting, classification and visual reading for these jobs |
+| Body-only Markdown (no title, summary or front matter) | off | Also omits page markers and review notes |
+| Start processing as soon as it is queued | on | Starts the worker after queueing |
+| 3 Queue import | | Queues one job per file |
+
+Every regular file under the source is queued, whatever its type. Symbolic links are skipped. The destination and the workspace are skipped if they lie inside the source. A source folder and the destination must differ. The destination must be a folder that can be written to. A file of an unsupported type fails when its job runs, and its original is kept. An empty file is refused.
+
+### 5.6 Search
+
+Press **s** on Home. Type the words and press Enter. Every word must occur in the same indexed passage, or in the title. Each result is one passage, so a document may appear more than once. Up to 30 results are shown with the job, zero-based block, title and excerpt. Enter or Space on a result opens its accepted Markdown. **s** opens the source evidence. **f** asks for a quotation or value in the passage and opens its source evidence. **o** opens the retained original in the system viewer from either screen. **i** on the evidence screen opens an image of a recorded region, page or table cell. When there are several, choose one from the list. Cells containing the query are listed first. Esc goes back one screen. The query field retains the search text.
+
+On Unix, disconnecting the terminal closes the interactive process. Background queue workers run independently and continue from their committed state.
+
+### 5.7 Keys common to all screens
+
+**Lists.**
+
+| Key | Action |
+| --- | --- |
+| Up, Down, Left, Right, Tab, Shift+Tab | Move |
+| Enter, Space | Choose |
+| Any other character | Add to the filter. Rows not containing the filter text are hidden. The key hints mention the filter only on lists of more than seven entries |
+| Backspace | Remove one filter character |
+| PgUp, PgDn | Scroll the text above the list |
+| Esc | Back |
+
+**Forms** (Parse PDFs, Clean documents with AI).
+
+| Key | Action |
+| --- | --- |
+| Up, Down, Left, Right, Tab, Shift+Tab | Move |
+| Enter, Space | Activate a button, switch a toggle, or browse from a path field |
+| Ctrl+B | Browse, when the source or destination field has focus |
+| e | Type a path, when the source or destination field has focus |
+| PgUp, PgDn | Scroll the text above the form |
+| Esc | Back. The form is saved |
+
+**File browser.**
+
+| Key | Action |
+| --- | --- |
+| Up, Down, Left, Right, Tab, Shift+Tab | Move |
+| Enter | Open the folder, or select the file |
+| Space | Select the folder currently shown |
+| Backspace | Go to the parent folder |
+| / | Type a path. `~` stands for the home folder |
+| n | Create a folder. Available when a destination or workspace is being chosen |
+| Esc | Return through the folders visited, then leave the browser |
+
+Symbolic links are not listed. Folders are listed first. When a destination or workspace is being chosen, only folders are listed. A folder that is created is entered at once. When a source is being chosen, a path typed after `/` may name a file.
+
+**Text fields.**
+
+| Key | Action |
+| --- | --- |
+| Enter | Accept |
+| Esc | Discard the edit |
+| Left, Right, Home, End | Move the cursor |
+| Backspace, Delete | Erase |
+| Ctrl+U | Clear the field |
+
+Spaces are ordinary characters. Home shortcuts do not act inside a field. Pasted text is accepted up to a field length of 16,384 bytes; a longer paste is ignored. A key field shows dots in place of the characters. A list filter holds at most 128 bytes.
+
+**Reading screens** (help, results, diagnostics, messages).
+
+| Key | Action |
+| --- | --- |
+| Up, Down, Left, Right, Tab, Shift+Tab | Scroll one line |
+| PgUp, PgDn | Scroll fifteen lines |
+| Home, End | Go to the top, to the end |
+| Enter, Space, Esc, x | Close |
+
+A reading screen longer than the terminal shows which lines are in view at its bottom edge.
+
+**Automatic steps.** After completion, **x**, Enter or Space continues. Esc while the step runs stops waiting for it and goes back; section 4.3 states what each step does then. Esc after it has completed goes back and keeps its result. Two cases differ: after an engine installation started by "Parse now" or by starting the queue, Esc continues; after a parse run, Esc returns to the form and the result is listed under "Earlier results".
+
+**Ctrl+S** acts on every screen. Accepted answers and saved forms are kept. An edit not yet accepted, and a key not yet saved, are lost. All queued and running jobs of the workspace are set to paused. The guided tour ends. The program exits with status 0. A running worker stops at its next checkpoint.
+
+### 5.8 The guided tour
+
+The guided tour teaches the interface by running its real screens. It is started by "Guided start" on the welcome screen, by **g** on Home or on the help page, and by "Take the guided tour" in the Setup menu. While it runs, every screen shows a caption, "Guide N of 6", above the key hints.
+
+| Step | What happens |
+| --- | --- |
+| 1 Your workspace | At the first start, the workspace part of Setup, with a caption on each screen. When the tour is started later, a card names the workspace folder |
+| 2 Connect the AI | When the provider is ready, a card says so. Otherwise the provider part of Setup on the quick path (section 4.1), with a caption on each step |
+| 3 Choose a document | The "Clean documents with AI" form (section 5.5). After "Queue import", the worker is started if it is not running |
+| 4 Watch it work | The live view (section 5.9) of the first document queued in step 3 |
+| 5 Your result | The result screen (section 5.10) of that document, when it has finished |
+| 6 Home | A card that explains Home and its keys |
+
+Before each step a card states what the step does and offers three entries: the first starts the step ("Continue", "Connect", "Open the form", "Keep watching" or "Finish the guide"), "Skip this step" moves to the next step, and "End the guide" ends the tour. Esc on a card ends the tour. Esc on a real screen leaves that screen as it does outside the tour; the card of the step is then shown again. When step 2 is left without saving, the message line says "Not connected yet." and the card is shown again. A step skipped, or a document not queued, leaves the steps that depend on it out. When the tour ends, Home is shown, and its message line says "Guide finished. Press g to take it again." or "Guide ended. Press g to take it again."
+
+The tour changes nothing that the screens it runs would not change: Setup saves only at its Save screen, and the form queues only at "Queue import".
+
+### 5.9 The live view
+
+The live view follows one document while it is processed. It is opened by **w** on Home, by "Watch live progress" in the document menu, and by the guided tour. It reads the job's record and its events in the workspace database, so it shows the work of a worker started from the terminal interface or from the command line. For a PDF on the fast pipeline, Reading the document shows how many pages have been checked for image text and how many pages the file contains. The worker checks for Pause between pages.
+
+The view shows the status and the file name; the stages of a run, with completed stages marked "✓", the present one "▶", and the present one of a paused document "‖"; the name of the present stage with a bar and, where the stage counts its work, the count done and in all; a sentence on what the stage does; the time since the run began; the requests, requests answered from the cache, tokens in and out, and the cost where prices are known; and the twelve most recent events, newest first, with their time in UTC. Records of page geometry are left out.
+
+| Stage recorded | Shown as | Counted |
+| --- | --- | --- |
+| `snapshotting` | copy | |
+| `extracting` | read | |
+| `interpreting` | pictures | |
+| `surveying` | survey | sections |
+| `editing` | edit | sections |
+| `checking` | check | sections |
+| `classifying` | classify | |
+| `exporting` | write | |
+| `cleaning` | edit, named "Cleaning" | passages |
+| `recovering` | named "Resuming" | |
+
+While the stage is `cleaning`, the stages survey and check are not listed. A stage the view does not know is shown by its recorded name. When a document is complete, the stages are replaced by "✓ all done", because the record of a finished job does not say which stages ran. A sentence states the outcome of a finished document.
+
+| Key | Action |
+| --- | --- |
+| p | Pause the document. Shown while it is queued or running |
+| Enter, Space | Open the result screen. Shown when the document has finished |
+| Esc | Back to Home. The work continues |
+| Ctrl+S | Save drafts, pause all work and exit |
+
+A document has finished when its status is complete, needs review, failed, cancelled, stopped at a limit, or prepared.
+
+### 5.10 The result screen
+
+The result screen opens from the live view when a document has finished, and from "Open the result screen" in the document menu. It states the outcome, the published file, the source, the time the run took and the usage, and offers:
+
+| Entry | Shown when | Action |
+| --- | --- | --- |
+| Read the result | The document is published | As in the document menu |
+| Read what the cleaning changed | An editing record is kept | As in the document menu |
+| Where everything is, and what to do next | Always | The published file, the original and the workspace, with what each holds, the keys to use next on Home, and the commands `librarian print ID` and `librarian changes ID` |
+| Read diagnostics and events | Always | As in the document menu |
+| Raise a limit and resume | The document is stopped at a limit | The limits screen of section 5.3 |
+| Back to Home | Always | |
+
+### 5.11 Colors
+
+The interface uses the terminal's own named colors, so that light and dark terminal themes keep their contrast. Cyan marks the program name, the keys and the focused pane; the selected row of the focused list is drawn in black on cyan. Green marks success, yellow a state that needs attention, red an error, and magenta the guided tour. Secondary text is dimmed.
+
+When the environment variable `NO_COLOR` is set to a value that is not empty, no color is used. The selected row is then drawn in reverse video and bold, and the marks and symbols carry the meaning.
+
+## 6. Commands
+
+```
+librarian [--library FOLDER] [--config FILE] [--json] [COMMAND]
+```
+
+With no command the terminal interface is started. `librarian COMMAND --help` prints the options of a command. Run `librarian gui` for the local browser interface described in section 2.3.
+
+The internal commands and options are hidden from help. `setup-verify` runs the connection check in a separate process. `parse --pdfium FILE` supplies a PDFium library to the measurement scripts. `gui --pipe` connects the Mac app over private input and output pipes. `gui-worker` receives a reviewed selection from its parent and runs that batch. These process connections are internal to the matching build.
+
+| Global option | Meaning |
+| --- | --- |
+| `--library FOLDER` | Use this workspace instead of the active one |
+| `--config FILE` | Use this configuration file instead of `config.toml` in the workspace |
+| `--json` | Print JSON in place of text. It changes the output of `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
+| `-V`, `--version` | Print the program version |
+| `-h`, `--help` | Print help |
+
+### 6.1 Parsing
+
+| Command | Action |
+| --- | --- |
+| `parse SOURCE` | Parse one PDF and print its Markdown. A JSON summary is printed on the error stream |
+| `parse SOURCE -o FOLDER` | Parse a PDF, or every PDF in a folder, and write `NAME.md` and `NAME.layout.json` |
+
+| Option | Meaning |
+| --- | --- |
+| `-o`, `--output FOLDER` | Folder for the results. Required when the source is a folder |
+| `--create-output` | Create the folder if it does not exist |
+| `-r`, `--recursive` | Include PDFs in subfolders |
+| `--furniture` | Keep running headers, footers and page numbers in the Markdown |
+| `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
+| `--plain` | Omit bold, italic, code and link markup and picture markers |
+| `--words` | Add positioned words, fonts and bookmarks to the JSON |
+| `--ocr` | Read scanned pages with a local OCR engine. See below |
+
+Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
+
+Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+
+### 6.2 Cleaning and the queue
+
+| Command | Action |
+| --- | --- |
+| `clean [SOURCE] [-o FOLDER]` | Queue the source, then process the whole queue with the pipeline each job was queued with. On a terminal, a missing source or destination is chosen in the file browser, and a destination that does not exist is created after a question |
+| `run` | Process the queue. Work interrupted earlier is resumed |
+| `status` | Print the 1,000 most recent jobs as JSON |
+| `status --watch` | Open the terminal interface |
+| `tui` | Open the terminal interface. The same as giving no command |
+| `gui` | Start a private loopback host in an interactive terminal. Pair a browser or private Portal on that computer. See section 2.3 |
+| `pause [ID]` | Pause one job, or every queued and running job |
+| `resume [ID]` | Return one job, or every paused, cancelled and failed job, to the queue. A job stopped at a ceiling is returned only if no ceiling stops it: requests used are below the request ceiling; tokens used and held, plus the output allowance of one request, are within the token ceiling; and cost used and held is below the cost ceiling and, after a stop at the cost ceiling, that ceiling has been raised since. Otherwise it is left as it is and listed under `blocked`, with the reason and the `budget` command that raises the ceiling. The size of the next request is not known in advance, so a job returned after a cost raise may stop again |
+| `budget ID` | Print as JSON: `explanation`; `state` (the job's `status`, `ceilings`, `used` including held amounts, `next_request_tokens`, `priced`, and `exhausted`, the ceilings that stop it); `amendments`, the record of every change; and `resumed` |
+| `budget ID --max-requests N` | Raise a ceiling of that job. Also `--max-generated-tokens N` and `--max-cost DOLLARS`. Naming the new ceiling is the authorization. Several ceilings may be named; they are applied together or not at all. A ceiling can only be raised; the job must not be running; a cost ceiling can be raised only where one exists; the amended configuration must still be valid |
+| `retry ID` | Queue a new job from the retained original with the current configuration |
+| `cancel [ID]` | Cancel one job, or every queued, running and paused job |
+| `prepare SOURCE` | Render page images and run local OCR only, for a file or for each file directly in a folder. No model call, no publication. The job ends as `prepared` |
+
+| Option | Command | Meaning |
+| --- | --- | --- |
+| `-o`, `--output FOLDER` | `clean` | Destination folder |
+| `--recursive` | `clean` | Include files in subfolders |
+| `--create-output` | `clean` | Create the destination if it does not exist |
+| `--extract-only` | `clean` | Disable copyediting, classification and image requests for these new jobs. A started general worker still processes other queued jobs with their own settings |
+| `--transcript` | `clean` | Apply the fast transcript copyedit to untimed speech. Requires fast editing and excludes `--extract-only`. SRT and VTT already identify themselves as speech |
+| `--no-vision` | `clean` | No image requests |
+| `--body-only` | `clean` | Omit front matter, title, synopsis, page markers and review notes |
+| `--queue-only` | `clean` | Queue without starting the worker |
+| `--quiet` | `run` | No progress display and no result lines |
+| `--start` | `resume`, `retry`, `budget` | Start the worker afterwards and wait for it. For `budget` it implies `--resume`. `resume ID --start` does not start the worker when that job is blocked |
+| `--resume` | `budget` | Return the job to the queue after raising its ceiling. Requires a ceiling option. The job is returned only if no ceiling stops it any longer; `resumed` is then 1, otherwise 0 |
+
+`pause` and `cancel` print the number of jobs changed; `resume` prints the number resumed and the jobs left blocked. A job not in a state the command can change is left as it is, and the exit status is 0. `clean`, `run` and `prepare` do not require Setup and are not stopped by an unverified provider; they require a usable configuration and, for model work, a key.
+
+A command that starts the worker prints one line that begins "Notice:" on the error stream when a queued or running job calls a model and the provider of the configuration in use is not ready. The line gives the reason: no provider, key or model is configured; a session key is not present; or the provider has not passed a connection check with its present settings. The command then proceeds. The commands are `clean` without `--queue-only`, `run` without `--quiet`, `prepare`, `resume --start`, `retry --start` and `budget --start`.
+
+Raising a ceiling changes that one job. Its completed work, its cached replies and its counts of requests, tokens and cost are untouched, and the change is recorded with the consumption at the time and the words "from the command line". `resume ID` for a job that a ceiling still stops prints the reason on the error stream and exits with status 1. `resume` without a job number prints the reason for each blocked job and exits with status 0.
+
+Only one worker may process a workspace at a time. Jobs run one at a time in order of job number. A foreground queue worker on a terminal shows a progress line. On an interrupt signal that worker pauses all queued and running jobs, keeps committed work and stops. Ctrl+C at a `gui` terminal stops the browser host. A selected worker started through that host can continue separately.
+
+### 6.3 Inspection
+
+| Command | Output |
+| --- | --- |
+| `show ID` | The job, its metadata, its page counts and its last 100 events, as JSON |
+| `pages ID` | A JSON array with one object per page: image path, size of the native text in bytes, and whether OCR, visual reading and copyedit are done |
+| `pages ID --page N` | The contents of page N: image path, native text, OCR, visual reading, copyedit |
+| `print ID` | The published Markdown |
+| `changes ID` | The editing record of a job of the fast pipeline, as text: the sections edited, the rounds, the commands applied and not applied, the sections not confirmed by a check, the source words, the words in the result, the count of source words in each class of section 9.3, and the words added. Each section follows with its number, the headings above it, its rounds and, when so, "not confirmed"; the notes of the model and the problems of its rounds; and its changes, as words that became others, words removed, and runs of two or more words added. With `--json` the record is printed as JSON. For a job without a record one line says "No editing record is kept for this job. Records are kept by the fast pipeline." |
+| `passage JOB BLOCK [--find TEXT] [--cell LINE,ROW,COLUMN] [--source-image N \| --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell` uses one-based display coordinates. `--cell-image` requires `--find` or `--cell`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
+| `search QUERY [-l N]` | Passages containing every word of the query. `-l` or `--limit` defaults to 20 and allows up to 1,000 |
+| `catalog` | Complete and needs-review jobs with metadata, class and accession number, as JSON |
+| `stats` | Documents, requests and tokens by status, and documents by class, as JSON |
+| `editorial ID` | The role contract, the reviewed segments with their `review:N` identifiers, the request packets, replies, revisions, interventions and expert feedback of an editorial run, as JSON |
+| `prompts` | The role names, versions and SHA-256 hashes |
+| `prompts ROLE` | The text of `copyeditor`, `reviewer` or `protocol` (the editorial pipeline), or of `edit`, `check`, `survey` or `brief` (the editor of the fast pipeline, section 9.3). The version name, such as `editor-edit-v2`, is also accepted |
+
+### 6.4 Publication and feedback
+
+| Command | Action |
+| --- | --- |
+| `export ID -o FOLDER [--format md\|txt\|okf] [--create-output]` | Write a finished edition from the workspace. The default is `md`. Create a missing destination with `--create-output`. Prints the resulting file or bundle directory. With `--json`, prints `job`, `document`, `format` and the absolute `path` |
+| `feedback ID --segment review:N --replacement FILE --reason TEXT` | Record an expert correction in the workspace database |
+
+Export reads the accepted blocks of a complete or needs-review job. It runs while workers process other jobs. It creates no job, accession or search entry and makes no model request. Markdown uses the current filename template, front matter, title, synopsis, page markers and review-note settings. Plain text (`txt`, also `text`) reads headings, paragraphs, link labels and image descriptions. It reads each table value with its header bands or column number and identifies blank cells. It omits long runs of leader dots after table labels. For recognized units in a heading or unit band it reads the printed value followed by the unit, retaining scales such as thousand or million. Explicitly linked header notes are read once. A baseline number is identified as a note only when multiple headings agree with the adjacent numbered definitions. Other numeric labels remain part of the header. A linked footnote is read at its first reference. Formulas use the supplied spoken description when available. Common arithmetic, powers, fractions and roots have spoken forms. Other formulas retain their source notation. Markdown (`md`, also `markdown`) and OKF copy referenced workspace images into an adjacent `assets` folder.
+
+An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` declares the format version. Classification folders contain indexes leading to the edition's concept. Unclassified editions use the unclassified folder. The concept carries YAML front matter with the source type and filename, title, document URN, edition job number and timestamp. Classification, tags and synopsis are included when available. Relative links work when the bundle is moved. The bundle appears as a complete tree. A matching file or bundle is reused. A conflicting name receives a numbered suffix. A conflict with the contents of a referenced image stops the export.
+
+`feedback` stores the source evidence, the model's text, the corrected text and the reason. It does not change the published file, any prompt or any model.
+
+### 6.5 Configuration and engines
+
+| Command | Action |
+| --- | --- |
+| `setup` | Go through every Setup step in order. See section 4 |
+| `config show` | Print the configuration as TOML |
+| `config path` | Print the path of the configuration file |
+| `config schema` | Print the JSON Schema of the configuration |
+| `config set KEY VALUE` | Set one value. The key has the form `section.field`, or `taxonomy.CODE`, `output.fields.NAME` or `processing.glossary.TERM`. A value that is valid JSON is read as JSON; other text is a string |
+| `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
+| `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
+| `engines install` | Download, verify and install the engines into the workspace |
+| `engines list` | Print the pinned engine assets for this platform |
+| `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
+| `doctor --load-engines` | In addition, load PDFium and the OCR models |
+
+### 6.6 Direct conversion
+
+| Command | Action |
+| --- | --- |
+| `convert SOURCE [-o FILE]` | Convert a `.txt`, `.md` or `.markdown` file of at most 16 MiB to normalized Markdown, without the queue. The output file must not exist and its name must end in `.md` |
+| `inspect SOURCE` | Print Markdown syntax counts for such a file |
+
+### 6.7 Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success. Also an exit by Ctrl+S, and output written to a closed pipe |
+| 1 | An error; a job that failed or stopped at a ceiling; `parse` with a file that failed; `resume ID` for a job that a ceiling still stops |
+| 2 | A job that needs review. Also an error in the command line |
+| 3 | A job that was paused or cancelled |
+
+Job statuses are returned by `clean`, `run`, `prepare`, `resume --start`, `retry --start` and `budget --start`. The jobs considered are: for `clean` and `prepare`, those queued by the command; for `run`, those queued or running when it started; for `resume --start`, all queued jobs; for `retry --start`, the new job; for `budget --start`, the named job. If any of them failed or stopped at its budget the status is 1. Otherwise it is 2 or 3 according to the last such job in the list.
+
+## 7. Configuration
+
+The configuration file is TOML. Unknown keys are rejected. A missing file yields the defaults. `version` must be 1.
+
+### 7.1 `[provider]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `catalog_id` | `openai` | The preset chosen in Setup |
+| `kind` | `responses` | Protocol: `responses`, `chat` or `anthropic` |
+| `base_url` | `https://api.openai.com/v1` | Endpoint. HTTPS is required except for a local host. It may hold no user name, password or query |
+| `structured_output` | `schema` | How structured replies are requested: `schema`, `json` or `prompt` |
+| `model` | empty | Model for text |
+| `vision_model` | empty | Model for image requests. When empty, `model` is used |
+| `temperature` | none | When set, sent as `temperature` with every request to a `chat` or `responses` endpoint. It is not sent to an `anthropic` endpoint. 0 to 2. Setup sets it to 0 for Cerebras and Groq and leaves it unset otherwise, because some reasoning models refuse a temperature (section 4.6) |
+| `reasoning_effort` | empty | When not empty, sent with every request: as `reasoning_effort` to a `chat` endpoint and as `reasoning.effort` to a `responses` endpoint. It is not sent to an `anthropic` endpoint. At most 16 lower-case ASCII letters, for example `none`, `low`, `medium` or `high`. The words a model accepts depend on the model. Setup sets the key when a model is chosen (section 4.6) |
+| `credential` | none | Reference to the stored key |
+| `key_env` | `OPENAI_API_KEY` | Environment variable read when no credential is stored |
+| `namespace` | `default` | Separates caches and rate limits of different uses |
+| `prompt_cache` | `implicit` | Provider prompt caching: `off`, `implicit`, `explicit` (Responses only) or `ephemeral` (Anthropic only) |
+| `cache_ttl_hours` | 168 | Lifetime of locally cached replies. 0 disables reading the cache |
+| `timeout_seconds` | 180 | Request timeout, 1 to 3600 |
+| `attempts` | 4 | Attempts per request, 1 to 8 |
+| `concurrency` | 3 | Requests in flight, 1 to 16. In the fast pipeline, the number of sections surveyed or edited at once |
+| `requests_per_minute` | 60 | Ceiling on the request rate, at least 1. See "Pacing" in section 8 |
+| `tokens_per_minute` | 120000 | Ceiling on the token rate, at least 1024. See "Pacing" in section 8 |
+| `context_tokens` | 32768 | Context budget. At least `max_output_tokens` + `chunk_bytes` + the length of `style` + 4096 |
+| `max_output_tokens` | 8192 | Output limit per request, at least 256. A request of the fast pipeline's editor carries a smaller limit of its own (section 9.3) |
+| `input_price_per_million`, `cached_input_price_per_million`, `output_price_per_million` | none | Prices for cost accounting |
+| `vision_input_price_per_million`, `vision_cached_input_price_per_million`, `vision_output_price_per_million` | none | Prices of a separate vision model |
+
+The defaults of `concurrency`, `requests_per_minute` and `tokens_per_minute` are those of a configuration that Setup has not touched. Choosing a provider preset in Setup sets all three: to 16, 900 and 450000 for Cerebras and Groq, and to 3, 60 and 120000 for every other preset.
+
+### 7.2 `[processing]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `pipeline` | `fast` | `fast`, `editorial` or `archival`. See section 9. A configuration file that holds the key keeps its value. A file without the key uses `fast` |
+| `edit` | true | Copyedit with the model |
+| `classify` | true | Title, synopsis, tags and class from the model |
+| `vision` | true | Send images to the model. In the fast pipeline these are pictures and image files; PDF pages are not sent |
+| `prepare_only` | false | Page images and OCR only. Read by the editorial pipeline only |
+| `ocr` | `paddle` | `paddle` or `tesseract` (local OCR), `vision` (no local OCR; in the fast and archival pipelines the model reads an image file, in the editorial pipeline the same as `off`), or `off`. In the fast pipeline the value also selects the engine that reads the scanned pages of a PDF (section 9.3) |
+| `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse --ocr` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes English, Chinese and Japanese without a setting |
+| `page_concurrency` | 3 | Pages read at once, 1 to 16. Read by the editorial pipeline only |
+| `chunk_bytes` | 6000 | Size of a source window, 512 to 32000. Not used by the editor of the fast pipeline |
+| `section_words` | 2500 | Fast pipeline: the largest size of a section, in words, 200 to 40000. A document is cut at its headings first (section 9.3) |
+| `edit_rounds` | 3 | Fast pipeline: the number of check rounds after the edit of a section, at most, 0 to 12 |
+| `evidence_rounds` | 3 | Evidence requests allowed per passage, 0 to 8. Read by the editorial pipeline only |
+| `transcript` | false | Fast copyediting treats untimed sources as speech when enabled. SRT and WebVTT select the speech contract automatically. |
+| `house_style` | empty | Editorial preferences. Given on the card of every request of the fast pipeline's editor, and added to the fixed role prompts of the editorial pipeline |
+| `style` | built-in | Prompt of the archival pipeline. In the editorial pipeline only a changed value is used, as house style. The fast pipeline does not use it |
+| `glossary` | empty | Terms passed to the prompts. The fast pipeline gives them on the card as the owner's terms, and to the merge of the brief |
+| `classification_override` | none | A class code that replaces the model's. Editorial pipeline only |
+| `office_renderer` | none | Path of the LibreOffice `soffice` executable |
+| `render_width` | 2000 | Page image width in pixels, 512 to 4096 |
+| `remove_page_furniture` | true | Remove repeated headers and footers from the text of a PDF of three or more pages. Not read by the fast pipeline, in which the parser leaves page furniture out |
+| `preserve_original_on_review` | true | Archival pipeline only: keep the source text when an edit raises a finding |
+| `max_file_bytes` | 2147483648 | Largest accepted source |
+| `max_requests` | 10000 | Requests allowed per job |
+| `max_generated_tokens` | 10000000 | Output tokens allowed per job |
+| `max_cost` | none | Cost allowed per job. Requires input and output prices, and vision prices when a separate vision model is set |
+
+### 7.3 `[output]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `frontmatter` | true | Write a front matter block |
+| `title` | true | Write the title as a first-level heading |
+| `summary` | true | Write a "Synopsis" paragraph |
+| `page_markers` | false | Write an HTML comment at source page boundaries |
+| `review_notes` | true | Write a "Review notes" list |
+| `filename` | `{class} - {title} - {number}.md` | File name pattern |
+| `fields` | identity for eight fields | Front matter key for each of `id`, `title`, `summary`, `tags`, `class_code`, `taxonomy`, `source`, `status`. `sequence` may be added. A field left out is not written. Keys must be unique and consist of ASCII letters, digits, `_` or `-` |
+
+File name placeholders:
+
+| Placeholder | Value |
+| --- | --- |
+| `{title}` | Title |
+| `{class}` | Class code. `unclassified` when there is none, which occurs only in the fast and archival pipelines; the editorial pipeline assigns `000` |
+| `{number}` | Job number, six digits |
+| `{sequence}` | Accession number within the class, six digits. The job number when there is none |
+| `{id}` | First 12 characters of the document identifier |
+
+Any other placeholder is rejected. Characters not allowed in file names are replaced by `_`. Leading and trailing spaces and dots are removed. A name is cut to 180 bytes. An empty name becomes `untitled`. A name reserved by Windows is given a leading `_`. `.md` is added when absent. If a file of that name exists, ` (2)`, ` (3)` and so on is added.
+
+### 7.4 `[taxonomy]`
+
+A table of class code to class name, given to the classification prompt. The default is ten classes, `000` to `900`, in the manner of the Dewey Decimal Classification.
+
+## 8. Providers
+
+These are presets in this build. A listing gives no guarantee of current model availability, price, retention policy or account access. Review the chosen provider and any gateway before sending documents. An authorized AI job can send text and, when enabled, images. Usage and cost records depend on the saved pricing and the provider's usage reports. Use the provider's account records for actual charges. A successful connection check covers the recorded request type and gives no measure of document quality.
+
+| Preset | Endpoint | Protocol |
+| --- | --- | --- |
+| Anthropic | `https://api.anthropic.com/v1` | anthropic |
+| Alibaba Qwen · International | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | chat |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | chat |
+| OpenAI | `https://api.openai.com/v1` | responses |
+| xAI / Grok | `https://api.x.ai/v1` | chat |
+| Z.ai / GLM | `https://api.z.ai/api/paas/v4` | chat |
+| Moonshot / Kimi | `https://api.moonshot.ai/v1` | chat |
+| DeepSeek | `https://api.deepseek.com` | chat |
+| MiniMax | `https://api.minimax.io/v1` | chat |
+| Mistral | `https://api.mistral.ai/v1` | chat |
+| OpenRouter · model gateway | `https://openrouter.ai/api/v1` | chat |
+| Together AI | `https://api.together.xyz/v1` | chat |
+| Fireworks AI | `https://api.fireworks.ai/inference/v1` | chat |
+| Cerebras | `https://api.cerebras.ai/v1` | chat |
+| Groq | `https://api.groq.com/openai/v1` | chat |
+| NVIDIA NIM | `https://integrate.api.nvidia.com/v1` | chat |
+| Hugging Face · inference gateway | `https://router.huggingface.co/v1` | chat |
+| Nebius Token Factory | `https://api.tokenfactory.nebius.com/v1` | chat |
+| Novita AI | `https://api.novita.ai/openai` | chat |
+| SiliconFlow · International | `https://api.siliconflow.com/v1` | chat |
+| SambaNova | `https://api.sambanova.ai/v1` | chat |
+| Ollama · local | `http://localhost:11434/v1` | chat |
+| LM Studio · local | `http://localhost:1234/v1` | chat |
+| Custom compatible endpoint | entered by the user | chosen by the user |
+
+Structured replies are requested in `json` mode for Qwen, Z.ai, Moonshot, DeepSeek, MiniMax, Cerebras, Groq, NVIDIA NIM, Novita AI, SiliconFlow and SambaNova, and in `schema` mode for the others. Every reply is also checked locally against the expected schema.
+
+The presets record each provider's published endpoint. The measurements of section 9.9 were made against Cerebras. The Gemini 4 Neon text editor was also exercised with a live key. When chosen in Setup it starts at low reasoning effort, which can be changed in processing defaults. The connection check of section 4.5 verifies the chosen provider, key and model.
+
+**Requests.** A request that receives a 5xx status, or that fails in transport, is tried at most `attempts` times in all, with increasing delay or the delay the provider states. A stated delay longer than `timeout_seconds` fails the request. A request that receives HTTP 429 waits and is sent again for as long as the job runs, and the wait does not use up an attempt. It waits for the time the provider states in `retry-after` or, failing that, in `x-ratelimit-reset-tokens-minute`, `x-ratelimit-reset-requests-minute`, `x-ratelimit-reset-tokens` or `x-ratelimit-reset-requests`; otherwise 2, 4, 8, 16 and then 32 seconds, with up to 2 seconds added. A wait is from 1 to 120 seconds. Pausing or cancelling the job ends the wait. The first wait of a request is recorded by the info event "The provider's rate limit was reached; waiting for it to reset". Each try counts as one request against `max_requests`. Any other HTTP error fails at once. Redirects are not followed. The connection time limit is 20 seconds. A reply may be at most 16 MiB. A request estimated to exceed `context_tokens`, or the whole of `tokens_per_minute`, is not sent. For this estimate the input is counted at one token per byte, and the input of a request of the fast pipeline's editor at one token per three bytes; for an Anthropic endpoint the provider's token-count service is consulted before such a request is refused. In the editorial and archival pipelines, a reply cut off at the output limit causes the source to be divided and the work continued from the source, not from generated text. In the fast pipeline the round is recorded without a reply and the next round is told to send fewer commands (section 9.3). When `reasoning_effort` is set and a request receives HTTP 400, the error message adds that the model may not accept that value.
+
+**Pacing.** Requests are spaced to `requests_per_minute`, and the tokens of the last 60 seconds are held to `tokens_per_minute`. When a response carries the provider's per-minute limits in its headers, the client uses 90 percent of each reported value in place of the configured one, where that is lower. The configured values are never exceeded. The request limit is read from `x-ratelimit-limit-requests-minute` or, when that is absent, `x-ratelimit-limit-requests`. The token limit is read from `x-ratelimit-limit-tokens-minute` or, when that is absent, `x-ratelimit-limit-tokens`. A request is entered at an estimate of its tokens. For a request of the fast pipeline's editor the estimate is one third of the request's size in bytes plus the request's ceiling on generated tokens. When a reply reports its token counts, the estimate is replaced by the billed count.
+
+**Budgets.** Before each try of a request a reservation is recorded against `max_requests`, `max_generated_tokens` and `max_cost`: one request, the output allowance of the request, and, where prices are configured, an estimated cost. The output allowance is `provider.max_output_tokens`, or, for a request of the fast pipeline's editor, that request's own ceiling on generated tokens (section 9.3). A job therefore stops at the token ceiling when less than one request's allowance remains. A request that would exceed a ceiling is not sent, and the job stops with status `budget_exhausted` and a message that names the ceiling. Reservations survive a restart. A reservation is released when the reply reports token counts, on HTTP 429 and on other HTTP errors below 500. It stays held, and counts against the ceiling, for a request that failed in transport, received a 5xx status, was answered without token counts, or was in flight when the job was paused or cancelled. The generated tokens of a reply are those it reports as output. When it also reports a total that exceeds input and output together, as Google's OpenAI-compatible endpoint does for a model's reasoning, the excess is counted as generated tokens as well. Cost is computed only when prices are configured and the provider reports token counts. A stopped job continues when its ceiling is raised (sections 5.3 and 6.2); nothing is reset.
+
+**Caches.** A completed reply is stored in the workspace database under a hash of the request. An identical later request is answered from the store without a provider call. This is separate from the provider's own prompt caching, which is selected by `prompt_cache`.
+
+**Images.** A page image of at most 3 MiB and at most 7,680 pixels on its longer side is sent unchanged. A larger image is converted to JPEG and reduced until it is within 3 MiB. The full page image remains in the workspace.
+
+## 9. Processing
+
+### 9.1 Input formats
+
+| Extensions | Handling |
+| --- | --- |
+| `pdf` | PDFium. Encrypted files are refused. The reading depends on the pipeline; see below |
+| `docx`, `pptx`, `ppt`, `doc`, `odt`, `odp`, `rtf`, `xlsx`, `ods` | Office formats. The handling depends on the pipeline; see below |
+| `txt`, `text`, `log` | UTF-8 text |
+| `md`, `markdown` | Markdown, at most 64 MiB |
+| `csv`, `tsv` | Tables, in batches of records |
+| `srt`, `vtt` | One unit per subtitle cue |
+| `html`, `htm`, `xhtml` | Headings, paragraphs, lists, tables, images, figures and mathematics, at most 32 MiB |
+| `png`, `jpg`, `jpeg`, `bmp`, `webp` | One page image |
+| `tif`, `tiff`, `gif` | One page image per frame |
+
+Any other extension is refused when the job runs, and the original is kept. Text must be UTF-8.
+
+HTML tables and tables read directly from DOCX XML can have up to 1,000,000 cell positions each. The limit counts the full width of every row, including merged cells and gaps in shorter rows. Overlapping HTML cells stop the import. Graphical imports keep HTML image captions and alternative text without opening linked image files.
+
+The handling of PDF and office formats follows the setting `processing.pipeline`, including for extraction-only jobs.
+
+| Format | `fast` | `editorial` | `archival` |
+| --- | --- | --- | --- |
+| `pdf` | Read by the deterministic parser. Scanned pages are read by local OCR when an engine is set and installed. See section 9.3 | Every page is rendered to an image and read. See section 9.4 | The text of each page is taken from PDFium. A page without usable text, or with a complex layout, is rendered to an image |
+| `docx` | Read directly from its XML | Converted to PDF by LibreOffice, then handled as PDF | Read directly from its XML |
+| The other office formats | Refused | Converted to PDF by LibreOffice, then handled as PDF | Refused |
+
+An office conversion is stopped after ten minutes.
+
+Further limits: an image may be at most 16,000 pixels on a side; a rendered page image is at most twice `render_width` in height; a CSV or TSV record may have at most 1,000 columns and 8 MiB; a subtitle line may be at most 1 MiB and a cue 8 MiB; a part of a DOCX file may be at most 64 MiB; Tesseract is allowed 120 seconds a page, and 180 seconds per raster region read by the position-aware parser.
+
+### 9.2 Engines
+
+| Engine | Version | Use |
+| --- | --- | --- |
+| PDFium | Chromium build 8066 | PDF text, geometry and page rendering |
+| ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
+| PP-OCRv5 mobile detector and recognizer | PaddleOCR | Local OCR |
+| LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
+| Tesseract | external | Optional OCR. Not supplied |
+
+Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each archive may be at most 512 MiB and its download is allowed 600 seconds.
+
+Outside a Mac candidate, the terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
+
+### 9.3 The fast pipeline
+
+A new configuration uses this pipeline. It is used when `pipeline` is `fast`. It reads the document locally and holds its text as numbered lines on a pad. It cuts the pad into sections along the document's headings. The model repairs each section by sending edit commands, which the program carries out on the pad; text that no command names is not retyped. Each section is edited once, then checked and repaired until the model confirms it or the rounds run out. Several sections are worked on at a time.
+
+1. When the job first runs, the source is copied to `originals/`.
+2. The source is read into blocks.
+   - A PDF is read by the deterministic parser described in `PARSING_FOUNDATION.md`. Page furniture is omitted and inline styles are retained. The reading edition embeds local figure images. On a searchable scan, an illustrated page can supply the image if the figure has no separate crop. Ordinary scanned prose keeps its page image in the source record. When only table headers span columns, their labels are combined into a Markdown column heading. Body cells that span rows or columns keep their original HTML representation. The Markdown is split into blocks. PDF pages with qualifying raster regions are rendered for local extraction. The cleaner retains each image crop, including regions with no recognized text.
+   - Any other format is read by the extractor named in section 9.1.
+   - An image file is read by local OCR. It is read by the model instead when `vision` is on and either the OCR reports uncertainty or `ocr` is `vision`. A picture taken from a document is described by the model when `vision` is on. This is the handling of the archival pipeline.
+3. With `edit` off, the plan of the archival pipeline is used and nothing is sent for editing. Otherwise the blocks are laid out on the pad, and the pad is cut into sections.
+4. When the document has more than one section, every section is surveyed and the surveys are merged into one brief.
+5. Every section is edited and checked. `provider.concurrency` sections are worked on at a time. A finished section is committed at once.
+6. If `classify` is set, title, synopsis, tags and class are requested once, from excerpts of the text. `classification_override` is not applied and no accession number is assigned.
+7. The Markdown is published and indexed.
+
+**PDF image regions and standalone scans.** The reader handles displayed raster regions in PDFs, including pages that also have selectable text. Fast cleaning of JPEG, PNG, BMP and WebP uses the same local reader. With vision enabled, a standalone image can then receive a model reading when local OCR found no text or a word scored below 0.8, or when vision itself was selected as the reader. A new block from that reading cites the retained source image. It retains the original image bytes and records positions in displayed pixels after applying the source orientation metadata. PDF positions use points from the top left of the displayed page. Source-map assets use `librarian-source-layout-v1` and contain the layout document, per-page words, raster readings, fonts and outline. Table cells retain their row, column, text, geometry and word references. OCR text and ruled tables carry review findings on their affected blocks.
+
+| `processing.ocr` | Engine |
+| --- | --- |
+| `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
+| `tesseract` | Tesseract |
+| `vision`, `off` | None |
+
+Tesseract uses the language `processing.ocr_language` of the job's configuration.
+
+An info event records how many PDF pages had raster regions read and which engine supplied the words. Review findings name the affected page. An unread image remains addressable through its retained crop. The parser reports an error when the document has no publishable content.
+
+**The pad.** Every block becomes one or more numbered lines, in order.
+
+| Block | Lines |
+| --- | --- |
+| Paragraph | Lines of about 60 words. A line ends after a sentence where one ends within the last third of that length; otherwise after 60 words. The lines after the first continue its paragraph |
+| Heading | One heading line with its level |
+| List item, quotation line | One line. Its prefix (`- `, `1. `, `> `) is kept apart from its text |
+| Markdown text of the parser | Read line by line into headings, list items and paragraphs |
+| Subtitle cues | The text of consecutive cues is gathered into one paragraph. Cue numbers and time codes are dropped |
+| Table, code, equation, picture mark, other structural Markdown | One locked line. A locked line is shown to the model shortened to 80 characters and cannot be edited. It is published as it was extracted |
+
+Before a line is placed on the pad, soft hyphens, zero-width spaces and byte-order marks are removed; the ligatures ff, fi, fl, ffi and ffl are written as separate letters; no-break spaces, tabs and line breaks become spaces; and a run of spaces becomes one space. A pad that no command changes is published as the extracted text in this state.
+
+The model reads the pad one line to a row: the number of the line, a marker, and the text. The markers are `¶` for a line that begins a paragraph, `+` for a line that continues the paragraph above, `H1` to `H6` for a heading, `•` with the prefix for a list item, and the kind in brackets, such as `[table]`, for a locked line. A deleted line is shown as "(deleted)" with its text, and a line taken into another as "(merged into N)".
+
+**Sections.** The pad is cut into sections of at most `processing.section_words` words. A part larger than that is cut at its highest headings first, then at lower headings. A part with no heading left is cut at paragraph starts into near-equal shares, and inside a paragraph only where the paragraph alone is larger than the limit. A section smaller than half the limit is then joined to its neighbour while the two together stay within the limit. Each section records the headings above it, outermost first. The pad and the sections are stored when the job is planned; a resumed job uses them unchanged.
+
+**The card.** Every request of the editor begins with a card of a few lines. Of the rows after `ROUND`, those with nothing to show are left out, and a survey's card holds no brief.
+
+| Row | Content |
+| --- | --- |
+| `DOCUMENT` | The file name of the source |
+| `SECTION` | The number of the section, the number of sections, and the headings above it |
+| `ROUND` | The round and the number of rounds |
+| `ABOUT`, `VOICE` | The summary and the voice of the brief |
+| `SPELLINGS` | Up to 40 terms of the brief, each with the variants to be corrected |
+| `ERRORS` | Up to 12 recurring errors of the brief |
+| `OWNER` | The terms of `processing.glossary` |
+| `STYLE` | `processing.house_style` |
+| `BEFORE`, `AFTER` | The last 40 words of the section before and the first 40 words of the section after, as extracted. They are context and are not edited |
+
+**The brief.** When the document has more than one section, every section is sent with its card and pad to the survey prompt, `provider.concurrency` at a time. The survey prompt asks for a one-sentence summary, the voice, the names and terms whose spelling matters with the damaged forms seen, and at most eight recurring machine errors. The surveys are merged by one request into the brief; the merge prompt asks for a summary of at most two sentences, the voice, at most forty terms and at most twelve errors. If the merge fails, the surveys are combined as they are. An info event records the brief, for example "Surveyed 4 sections: 12 spellings and 3 error patterns in the brief". If no section could be surveyed, a warning event says "No section could be surveyed; editing without a brief", and the sections are edited without one. The brief is stored, so a resumed job does not survey again. A survey may generate at most 1,500 tokens and the merge 3,000.
+
+**Rounds.** A section has at most 1 + `processing.edit_rounds` rounds. Each round is one request.
+
+| Round | Prompt | The request holds |
+| --- | --- | --- |
+| 1, the edit | `editor-edit-v2` | The card and the pad |
+| 2 and later, the checks | `editor-check-v2` | The card and the pad as it now stands. Under "CHANGES SO FAR", one line for each line that differs from its original: the words removed, added or replaced, the count of fillers and repeated words removed, numbers lost or added, a run of six or more words removed, a change of kind or of paragraph, a deletion with the text it had, a line merged into another, a line made by a split, or "punctuation or capitals only"; "none" when nothing differs. Under "LAST ROUND", what went wrong in the round before: why its reply could not be used, and each command that was not carried out, with the reason |
+
+The edit prompt asks the model to repair what the machine damaged (wrong words, punctuation, capitals, sentence and paragraph breaks, and debris such as fillers, stutters, page numbers and running heads), to keep the author's words, voice, meaning and spelling, including old or regional forms, and not to summarize, shorten, reorder or invent. The check prompt asks it to undo or correct wrong changes, to repair what is still damaged, and to send again any command that was not carried out. A reply is a JSON object: `ops`, the list of commands; `done`, true when the model finds the section finished; and `note`, one short line. The ceiling on generated tokens of an edit or check is twice the words of the section plus 1,024, and never above `provider.max_output_tokens`. Structured replies are requested as in section 8. When `structured_output` is `schema`, every field of a command is required; otherwise only `op` and `line`.
+
+A section is settled after a round when the reply could be used, every command was carried out, and either the model set `done` or the round changed nothing. An edit that changed anything is always followed by at least one check. A section that is settled is confirmed. A section whose rounds run out first is finished unconfirmed and receives the finding "The check rounds did not confirm section N after R rounds; read it". With `edit_rounds` 0, a section that the edit changed is finished unconfirmed. A finding makes the job end as `needs_review`. A section with no line that holds a letter or a digit outside locked lines is not sent.
+
+A reply that does not match the reply schema, that is not JSON, or that the provider reports as cut off at the output limit, is not used. The round is recorded with the reason, and the next round is told it. A cut-off reply is reported as "the reply was cut off at the output limit. Send fewer commands, the most important first; the rest can follow in the next round". The round counts towards the limit. Any other provider error ends the job as described in section 8.
+
+**Commands.**
+
+| Command | Fields | Effect |
+| --- | --- | --- |
+| `set` | `line`, `text`; `to` | The line's text becomes `text`. With `to`, the lines after it up to line `to` are marked as merged into it, and `text` stands for all of them |
+| `replace` | `line`, `find`, `text` | The one occurrence of `find` in the line is replaced by `text` |
+| `delete` | `line` | The line is deleted |
+| `restore` | `line` | The line is put back as it was on the original pad: its text, its kind and its paragraph |
+| `split` | `line`, `find` | A new paragraph line begins at `find`, with the next free line number |
+| `break` | `line` | The line begins a new paragraph |
+| `join` | `line` | The line continues the paragraph above |
+| `heading` | `line`, `level` | The line becomes a heading of that level, or plain text with level 0 |
+
+The commands of a reply are carried out in order. Nothing is refused for what it changes. A command is not carried out, and changes nothing, in these cases; the reason, which quotes the line as it now reads where that helps, goes to the next round.
+
+| Case | Reason given |
+| --- | --- |
+| The line is not in the section, or does not exist | "line N is not in this section", "line N does not exist" |
+| The line is locked | "line N is locked and cannot be edited" |
+| The line is deleted and the command is not `restore` or `delete` | "line N is deleted; restore it first" |
+| `find` of `replace` is empty and `text` is empty | "replace needs the exact text to find" |
+| `find` of `replace` is not in the line | `"FIND" is not in line N, which now reads: "TEXT"` |
+| `find` of `replace` occurs more than once | `"FIND" occurs N times in line N; quote more of it. The line reads: "TEXT"` |
+| `set` without text | "set needs the new text; use delete to remove a line" |
+| `to` of `set` is not a later line, or the range reaches a locked line or a line of another section | "line N does not follow line N on the pad", "the range reaches line N, which cannot be edited" |
+| `split` without text of the line at which to cut | "split needs text from inside line N at which the new paragraph begins" |
+| `restore` of a line made by a split | "line N was made by a split and has no original" |
+| Any other command | `unknown command "NAME"` |
+
+The program also reads each command for its evident intent.
+
+- A line number, or the line's marker, copied at the start of `text` is removed.
+- A `replace` with an empty `find` and a `text` is a `set`.
+- A `replace` whose `find` is no longer in the line, but whose `text` already is, is counted as carried out and changes nothing. An earlier round made the repair.
+- A `delete` of a deleted line is counted as carried out.
+- A `replace` whose `text` already holds the words on one side of `find` replaces the line through to that side, so that those words do not stand twice. The words are taken to be held when the last (or first) three words agree, or when there are three or more of them and at least 70 percent of them appear in `text` in the same order.
+- When a `set` or `replace` makes a line of 90 words or more, the lines after it whose last three words it now ends with are marked as merged into it, up to as many words as the line holds.
+- After the commands of a round, where a text line now ends with six or more words with which the next text line begins, nine words in ten agreeing in order, those words are removed from the next line. A line left without a letter or a digit is marked as merged. An overlap that the original lines already had is left alone.
+
+**Records.** After every round the state of the section is stored in the table `editor_sections` of the workspace database: its lines, the commands of every round with what became of each, the notes and the problems. A stopped job resumes each unfinished section at its next round. When a section is finished, its text is committed together with its record in the table `clean_ledger`: the rounds, whether it was confirmed, the commands carried out and not carried out, the notes, and the account below. When editing ends, an info event records the totals and the elapsed time. It reads "Edited N sections in S s: N commands applied, N not applied, N rounds in all; N confirmed by a check. Of N source words, N kept, N repaired, N removed as debris or filler, N otherwise removed; N added." The record is printed by `librarian changes ID` (section 6.3) and shown from the document menu (section 5.2).
+
+**The account.** The original text of a section and its result are aligned word by word. A word is a run of letters and digits. Words are compared without regard to case. An apostrophe inside a word is ignored. Digit groups joined by a comma or a point are one number. Every source word is placed in exactly one class.
+
+| Class | A source word that |
+| --- | --- |
+| Kept | Stands in the result |
+| Spelling repaired | Was replaced by a similar spelling. Two spellings are similar when the edit distance between them is at most two fifths of the length of the longer |
+| Split or joined, repaired | Was replaced by the same letters divided differently into words |
+| Replaced | Was replaced by a different word |
+| Filler or stutter removed | Was removed and is "um", "uh", "er", "erm", "ah", "hmm", "mm", "uhh" or "umm"; is part of "you know", "I mean", "sort of" or "kind of"; is "like", "so", "right", "well", "okay", "ok", "actually" or "basically"; or stands beside the same word in the source |
+| Repeated run removed | Was removed in a run of three or more words that stands elsewhere in the result |
+| Other removed | Was removed for no reason above |
+
+Words added by the result are counted. At most 60 changed places are recorded for a section. When the differing stretches of a section are too large to align (the product of their lengths in words is above 16,000,000), the section is accounted line by line and no places are recorded.
+
+The account decides nothing. It is shown to the check rounds, line by line, and to the reader. It does not establish that the meaning of a section was preserved. That requires a human reader.
+
+**Prompts.** The fast editor surveys and briefs with version 1. Its general copyedit uses `editor-edit-v1` and `editor-check-v1`. Subtitle files (SRT and WebVTT) automatically use the speech copyedit. For untimed speech, use `clean --transcript` or enable **Treat untimed text as transcribed speech** under Processing defaults. The speech instructions permit joining adjacent false starts while retaining purposeful repetition, qualifications and changes of mind. Each job saves its chosen contract with its pad. Earlier pads continue using the general instructions. Use `prompts edit` and `prompts check` for the general contract or `prompts transcript-edit` and `prompts transcript-check` for speech. The command accepts versioned prompt names too. `processing.style` and `processing.chunk_bytes` are not used. If the provider cuts off a reply at the short-section allowance, the worker retries with the configured output ceiling and uses that ceiling for the rest of the run. Each attempt uses the normal request and spending limits.
+
+### 9.4 The editorial pipeline
+
+It is used when `pipeline` is `editorial` and at least one of `edit`, `vision` or `prepare_only` is set.
+
+1. When the job first runs, the source is copied to `originals/`. A file changed between queueing and that moment is read as changed.
+2. Pages are prepared. A PDF page is rendered to an image. An office document is first converted to PDF. Text that has no page image is printed to page images in the bundled Noto Sans font, and every byte of the text is checked to belong to exactly one page.
+3. Local OCR is run on each page image. A failed OCR is recorded and does not stop the job.
+4. If `classify` is set, a first title, synopsis and class are requested from the first page.
+5. Three roles then work at the same time.
+   - The **Copyeditor** edits the native text of each page. It is skipped when `edit` is off or the page has no native text.
+   - The **visual reader** reads each page image together with its OCR. With `vision` off, the native text or the OCR text stands in for the reading.
+   - The **Typesetter** merges the copyedit and the reading of each page, in page order, into one Markdown text, and carries an unfinished paragraph to the next page.
+6. The **Reviewer** reads the assembled passages in order. It may revise an earlier passage; such a revision must quote the text to be replaced, give its current hash, cite evidence and state a reason. No other role may revise an earlier passage.
+
+   Each of the three roles may ask for source text or an earlier passage, and the Typesetter and the Reviewer for one page image, up to `evidence_rounds` times for each unit of work.
+7. Final title, synopsis, tags and class are requested. `classification_override` is applied. An accession number is assigned within the class.
+8. The Markdown is published and indexed.
+
+The Copyeditor and Reviewer prompts are fixed texts, `copyeditor-v2.txt` and `reviewer-v2.txt`. They are in the `prompts` folder of a package and in `crates/librarian-core/prompts/` of the repository. Their versions and hashes are recorded with each run. A run cannot be resumed by a build whose role prompts or protocol differ from those recorded for the run; it must be retried as a new job. A change of house style applies to new jobs only. A job begun under the earlier `editorial-v1` runner resumes with that runner's roles.
+
+Code, mathematics, tables, HTML, link destinations, reference definitions, front matter and recognizable literals (addresses, paths, variables, option names, identifiers, version numbers) are replaced by markers before a text is sent for editing and are restored afterwards. A reply that loses or duplicates a marker is rejected.
+
+The model must list every assigned unit of source text exactly once, as represented, merged or unresolved, with a reason, before a passage is accepted. This accounting detects a unit that was skipped or processed twice. It does not prove that the meaning was preserved. That requires a human reader.
+
+A job of this pipeline is published with status `complete`. Unresolved findings of the model are written to `editorial-report.json` and are not placed in the published file.
+
+### 9.5 The archival pipeline
+
+This pipeline is kept so that older jobs can resume. It is also the path taken when `pipeline` is `editorial` and `edit`, `vision` and `prepare_only` are all off, as with `clean --extract-only`. A job whose stored configuration names no pipeline uses it.
+
+It extracts blocks, interprets page images by OCR and, where OCR is uncertain, by the model, copyedits blocks in batches, classifies the document against the taxonomy, and publishes. An edit that changes numbers or quotations, changes the length greatly, or alters protected content raises a finding. With `preserve_original_on_review` the source text of that block is kept. A document with any finding is published with status `needs_review`. This pipeline does not apply `classification_override` and does not assign accession numbers.
+
+### 9.6 Job states
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | Waiting for the worker |
+| `running` | Being processed |
+| `paused` | Stopped at a checkpoint by request |
+| `cancelled` | Stopped by request. May be resumed |
+| `failed` | Stopped by an error. The message is kept with the job |
+| `budget_exhausted` | Stopped at a request, token or cost ceiling. Continues from its checkpoint once the ceiling is raised |
+| `prepared` | Page images and OCR are done. Nothing was published |
+| `complete` | Published |
+| `needs_review` | Published with findings |
+
+While a job runs, its stage is shown beside its status.
+
+| Stage | Pipeline |
+| --- | --- |
+| `recovering` | Any. A job returned to the queue after an interruption |
+| `snapshotting`, `extracting`, `extracting and rendering PDF`, `laying out office pages` | Any |
+| `preparing page images + OCR`, `quick look`, `reading pages + copyediting`, `assembling`, `reviewing with evidence`, `cataloging` | Editorial |
+| `interpreting`, `classifying` | Fast and archival |
+| `surveying`, `editing`, `checking` | Fast. Counted in sections: surveyed; edited once; finished |
+| `cleaning` | Archival. The fast pipeline records it for a moment before its editor starts |
+| `exporting` | Any |
+
+When a general worker acquires the workspace lock, it returns interrupted jobs marked `running` to the queue. A graphical worker recovers only jobs in its reviewed selection. Work is recorded page by page, passage by passage and, in the fast pipeline, round by round. Resume uses those checkpoints.
+
+### 9.7 Published files
+
+A published file has, in this order and each subject to its setting: a front matter block; the title; a synopsis; the body; a list of review notes. Images referred to by the body are copied to an `assets` folder in the destination. The writer stages bytes in the destination directory. On filesystems with exclusive publication it installs the complete file in one operation. On volumes such as exFAT it reserves a new file exclusively, copies and syncs it. A disconnected drive can leave an incomplete copy. The writer verifies retained originals by digest before reusing them. Conflicting user files keep their bytes.
+
+### 9.8 Search
+
+#### Search and verification
+
+| Operation | Question answered |
+| --- | --- |
+| Search | Which published title or passage contains the requested terms? SQLite FTS5 uses Unicode word tokens and ignores many accent differences. An unquoted query requires all its whitespace-separated terms in one entry, in any order. Enclose the entire query in straight double quotes for a token phrase. Each entry includes the edition title, so a title can account for a hit. Punctuation such as a decimal point can split a token |
+| Reading highlight | Where does this consecutive sequence occur in the displayed text? It can cross emphasis and line breaks. The reader marks the matching characters. An index candidate need not have a literal highlight |
+| Source check | Did the contributing excerpt contain that literal sequence? Formatting-only correspondence is reported separately. An edit can produce words missing from every excerpt. In that case examine the contributors |
+| Cell position | Which original cells supplied this displayed position? This lookup uses the recorded projection or a verified replay, even for a blank or repeated value |
+
+An empty search returns nothing. New entries and queries expand the common Latin typographic ligatures and remove soft hyphens. A query containing those characters also tries its original spelling. Existing library entries are not automatically rewritten. An older index can miss a new spelling, particularly a plain query for a ligature stored in an earlier edition.
+
+Reader and source comparisons lower case, decompose Unicode canonically, treat the two lower-case Greek sigmas alike, retain accents, expand the seven presentation ligatures from ﬀ through ﬆ, ignore soft hyphens and collapse whitespace. Curly single and double quotes correspond to their straight forms. A hyphen or nonbreaking hyphen (U+2010 or U+2011) corresponds to a hyphen-minus. An ordinary printed hyphen remains meaningful. Letters, numbers and combining marks belong to words. Punctuation normally separates words. A period, comma, Arabic decimal separator or Arabic thousands separator between two numbers keeps the digits together.
+
+| Query | Literal hits | Excluded |
+| --- | --- | --- |
+| `17` | `17`, `-17`, `17%`, `$17`, `17/48` | `217`, `170`, `17.0`, `17.50`, `117.50`, `0.17`, `1,700`, `17a`, `A17` |
+| `17.50` | `17.50`, `$17.50` | `117.50`, `17.500` |
+| `café` | `CAFÉ`, including a decomposed acute accent | `cafe` |
+| `office costs` | `oﬃce costs`, or the same words on successive lines | `office-costs` |
+
+Signs, currency symbols, percentages and fractions remain part of the surrounding text. This comparison makes no claim about numerical equality, units or currency conversion.
+
+Search JSON is an array. Each hit identifies its schema (`librarian-search-hit-v1`), job, zero-based block, title and snippet. The job and block address one edition in the current workspace, including when a later run publishes a different edition of the same document.
+
+`passage JOB BLOCK --json` returns `schema: "librarian-passage-v1"`, the job and block, document ID, format, title, edition path, retained original path and BLAKE3 digest, and the accepted block as Markdown. Its `sources` array contains the extracted blocks that contributed to the passage. A source block can span a section boundary. For a fast-edited section, `pad_lines` identifies the inclusive original editor line IDs of each contributing block. `edition_bytes` gives its half-open UTF-8 ranges in the accepted Markdown. A split or merged line can share sources. A source deleted from the edition has no accepted range. A job made before the fast editor saved these links can have an empty array. The retained original is still identified. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions. Passage lookup, image crops, resume and retry fail when the workspace has no intact copy with the recorded digest.
+
+Each source has an observation name and, when known, its zero-based observation ordinal, an excerpt, and the half-open UTF-8 byte range `start..end` in the text identified by `byte_basis`. The basis can be observation text, normalized subtitle body or label, OCR text, or unavailable. `original_bytes` gives a half-open range in the retained file when recorded for text or Markdown. A subtitle cue gives its printed start and end times. Page numbers start at one. Zero means there is no recorded page. Parser evidence can include an element ID, role, origin, confidence, source image and layout asset. Region rectangles have a top-left origin. PDF coordinates are points, and standalone image coordinates are source pixels.
+
+`--find TEXT` lists literal excerpt matches (`matching_sources`), contributing blocks behind matching edited lines (`edition_sources`) and matching table cells (`matching_cells`). A repeated value can have several matches. Each result uses the job and block of this edition. A new job can produce different blocks and cell positions for the same file.
+
+`--cell LINE,ROW,COLUMN` identifies the first line of the table in the accepted Markdown block, the displayed row and the entry within that row. All three start at one. Count a displayed header as a row. Skip the Markdown separator line and positions covered by an earlier merged cell. For example, `--cell 1,2,3` chooses the third entry on the first body row below a single header in a table that starts the block. Use `--find` as well for possible matches when positional evidence is insufficient.
+
+`cell_resolution` can be `exact`, `combined`, `candidates` or `unavailable`. Exact means the displayed position was verified. It does not certify OCR accuracy. Combined retains several known originals. Candidates use text without a proven position. Reordering, splitting or rewriting an entry can break the positional correspondence. A simple older rectangular table with a single source can be checked by replaying it in full. More complex older tables can require manual comparison. In new delimited tables, an explicitly empty field differs from padding beyond a short record. The padding has no original cell.
+
+Cell records identify the element, page, zero-based row and column, row and column spans and, where available, the region and unit or the observation and record. The text view numbers rows and columns from one. `--source-image N` and `--cell-image N` index their respective arrays from zero. For a verified cell with a rectangle, add `--cell-image 0` to request the first crop. Local PDF crops require PDFium. A passage source may have a page image or retained image instead of a region. The result's `image_path` locates the image. Missing or altered table assets are reported in `source_warnings`.
+
+The graphical reader binds each request to the open library, edition block and its revision. An image request also carries a digest of the selected evidence and the original file digest. The reader rejects a stale choice. A library keeps at most one verified layout projection for reuse, with a 12 MiB retention budget. File checks use the same rules as the layout inspector. The saved original remains separately verified.
+
+### 9.9 Measurements of the fast pipeline
+
+The figures below were taken on 2026-12-11 against Cerebras, with the editor of section 9.3. Each is the result of one run. The runs used synthetic damage of public-domain text. No run was made on the owner's documents.
+
+**Method.** The script `tools/bench/clean_corpus.py` builds documents from the public-domain reference passages in `examples/editorial_holdout_v*.json`, grouped by category. Cases at odd positions form the development half and cases at even positions the holdout half. Each half has five documents of 649 to 1,074 words. Each document is damaged in three ways, with a fixed seed.
+
+| Damage | Content |
+| --- | --- |
+| Speech transcript | No capitals and no punctuation; fillers, stutters, false starts and sound-alike words |
+| Subtitle file | The same transcript, cut into numbered and timed cues |
+| Scanner output | Look-alike characters, split and joined words, hard line breaks with hyphens, stray marks and running heads |
+
+The damaged files are cleaned with `librarian clean DIR -o RESULTS --body-only` and scored with `tools/bench/clean_score.py`. The truth is written to the subfolder `truth` of that folder, which `clean` does not enter; the scoring script reads it there. Word error is the word-level edit distance to the truth, divided by the length of the truth, after lower-casing and removal of punctuation. The settings were the fast pipeline with the defaults `section_words` 2500 and `edit_rounds` 3, `classify` and `vision` off, and the Cerebras preset (`concurrency` 16, `temperature` 0). The scripts need Python with the packages in `tools/bench/requirements.txt`. The scripts and the examples are in the repository and are not part of a package.
+
+**Word error, before and after cleaning.**
+
+| Model, reasoning effort | Half | Speech transcript | Subtitle file | Scanner output |
+| --- | --- | --- | --- | --- |
+| `qwen-3.8-27b`, `none` | Development | 0.121 → 0.019 | 1.361 → 0.020 | 0.059 → 0.001 |
+| `qwen-3.8-27b`, `none` | Holdout | 0.119 → 0.021 | 1.360 → 0.021 | 0.064 → 0.004 |
+| `qwen-3.8-27b`, `low` | Development | 0.121 → 0.121 | 1.361 → 0.121 | 0.059 → 0.048 |
+| `gpt-oss-120b`, `low` | Development | 0.121 → 0.150 | 1.361 → 0.199 | 0.059 → 0.065 |
+
+In each half one document, a subtitle file, ended as `needs_review` because its one section was not confirmed by a check. The rows for reasoning `low` and for `gpt-oss-120b` were taken the same day during the development of the editor, before its last changes. The word error of an uncleaned subtitle file is above 1 because its cue numbers and time codes count as extra words. The pipeline that the editor replaced, which sent each passage in one request and refused replies by word counts, gave 0.023, 0.033 and 0.002 on the development half and 0.032, 0.027 and 0.002 on the holdout half on 2026-11-19 with `qwen-3.8-27b`. The editor is better on speech and subtitles in both halves, and worse on the scanner output of the holdout half. With `gpt-oss-120b` the editor made the text worse than it was. The script also records a score that keeps capitals and punctuation. The truth uses nineteenth-century punctuation, so that score is not a measure of correctness and is not given here.
+
+**Choosing the editing instructions.** Applying the speech contract to every file increased word error on held-out scanner text from 0.004 to 0.014. General inputs therefore use the established copyedit, which already repairs stutters and damaged sentences. Timed subtitles and an explicit transcript request use the speech instructions. This choice depends on the input type or the reader’s instruction. File names and benchmark answers play no role.
+
+**Direct comparison.** A short transcript based on the USDA honey report was given to Gemini CLI and to Librarian with the same publication instructions, model (`gemini-4-neon`) and low reasoning setting. Both preserved the production figures, the qualification about multi-state colonies and the speaker’s purposeful repetition. Both put sentence punctuation inside a quoted field label. The direct CLI finished in 18 seconds with one request. Librarian’s explicit transcript run finished in 27 seconds and recorded the source, applied edits, a separate check and the accepted edition. In an earlier default-reasoning trial the model spent the small section allowance before producing usable commands. The worker now accounts for a truncated attempt and can retry within the configured output ceiling. These single-document timings do not predict throughput or cost.
+
+In a separate two-section run the shared brief connected the transcription “Aveline Queenby” to “Aveline Quenby” introduced earlier. The worker stopped at its authorized five-request limit after saving the repairs. A fresh process reused the brief, the finished first section and the edits in the second. One additional check published the edition. Comparison to source showed exactly two changes, the name correction and one removed duplicated phrase.
+
+**Longer documents.** Two longer documents were made outside the repository from the same reference passages and damaged in the same way: a speech transcript of 21,670 words of truth, and a scanner output in Markdown with chapter headings, of 8,688 words of truth. They were cleaned with `qwen-3.8-27b` and the settings above.
+
+| Document | Word error | Editing time | Requests | Input tokens | Output tokens | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| Speech transcript, 10 sections, 35 rounds | 0.121 → 0.019 | 125 s | 46 | 226,826 | 69,007 | `needs_review`: 3 sections not confirmed by a check |
+| Scanner output | 0.059 → 0.001 | 6.5 s | 14 | 61,094 | 25,368 | `complete` |
+
+The editing time of the speech transcript was held by the account's limit of 150,000 tokens per minute for that model, as the provider reported it in its response headers.
+
+**Time.** The 15 documents of the development half took 44 s with 36 requests, and those of the holdout half 33 s with 41 requests, one document at a time, with queueing and publication.
+
+**Recorded rounds.** The rounds of a run are kept in the table `editor_sections`. The example program `crates/librarian-core/examples/replay.rs` applies recorded rounds again with the harness as it is built, without a model, and prints the result (section 12). Applied to the recorded rounds of the speech transcript above, a change to how commands are carried out lowered its word error from 0.029 to 0.019 at no cost.
+
+**A scanned PDF.** On 2026-11-19, with the pipeline then in use, a two-page PDF of page images only, holding 811 words, was cleaned with `qwen-3.8-27b`. Its pages were read by Tesseract. The job completed in 4.9 s. The bundled OCR engine was not run on this path, because its models could not be downloaded in the development container. That run predates raster-region OCR.
+
+## 10. The WebAssembly package
+
+The crate `librarian-wasm` exports one function, `execute_json`. It gives access to the document model, the editorial prompts and reply schema, literal protection and restoration, revision checks, text planning and file naming. It performs no file access, OCR or provider request. It is built for Node and for the web by the workflow. No program in this repository uses it.
+
+## 11. Limits and known conditions
+
+- **Credential stores.** Storing a key in Keychain, Credential Manager or Secret Service has not been exercised by the automated tests, which use a stand-in store to test the order of operations, the rollback and the recovery. On a computer with no credential store the key can be kept for the session only.
+- **Session keys.** A session key is not available after the program exits. Home then shows "the session key has not been entered in this session". When work that calls a model is queued or started, the terminal interface asks for the key again (section 5.1), without a request; until it is entered, work that calls a model is not queued from the import form and the queue is not started from the terminal interface. The commands do not ask for it.
+- **Where the provider is checked.** In the terminal interface the provider is checked when work is queued from the import form, when **r** runs a finished document again, and whenever the worker is started. The check is of the configuration in force. A job keeps the configuration it was queued with, so a job queued under another provider is not covered by it. The commands `clean`, `run`, `prepare`, `resume --start`, `retry --start` and `budget --start` are not stopped by the check; they print a notice (section 6.2). A job whose provider or key is missing fails when it first calls the model, with a message that says so.
+- **OCR models.** The bundled OCR models recognize English, Chinese and Japanese. Other languages need Tesseract or the model's own reading of the page.
+- **Engines from the command line.** The commands install no engine by themselves; `librarian engines install` does.
+- **Print layout.** Text printed to page images is set in one font without complex-script shaping. The native text is kept separately and is not affected.
+- **Scanned PDFs.** `parse` reads scanned pages only with `--ocr` or the box of the Parse form, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.
+- **The fast pipeline.** No model reads a PDF page in this pipeline. PDF illustrations are published as local images with their printed labels when available. A captioned screenshot that OCR reads as a grid can appear as one local image with selectable printed callouts. The source layout retains the measured cells. For a scanned manual that needs descriptions of its diagrams, choose the editorial pipeline and enable image reading. Of the office formats only `docx` is read. A section that the check rounds do not confirm is published as the last round left it, with a finding. The account of section 9.3 counts words and does not establish that meaning was preserved. The editor was measured with `qwen-3.8-27b` only; with `gpt-oss-120b` it made the text worse (section 9.9).
+- **Quality.** A status of `complete` records that the pipeline ran to its end. It is not a statement that the document is correct. The paid field runs in section 9.9 used public-domain material and a short dictated-style example with authorized provider accounts. They establish results on those particular inputs. The two personal-document runs on record used an earlier version.
+- **Platforms.** The terminal workflow targets the four systems in section 2.1. The browser host is part of the Rust executable. The standalone graphical package requires macOS 13 or later. The graphical workflow has been exercised on a Mac with local PDF processing and Markdown export. This gives no result for other operating systems, every browser or Portal version, every engine or live provider work on personal documents.
+
+## 12. Building and checking
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --locked -p librarian-core -p librarian-native --lib --test persistence
+cargo build --release --locked -p librarian-cli --target aarch64-apple-darwin
+python3 tools/package.py aarch64-apple-darwin --check-engines
+```
+
+`tools/package.py` assembles a package from a built program. It downloads the pinned engines and LibreOffice, verifies their checksums, and copies the licenses. With `--check-engines` it loads PDFium and the OCR models through `doctor --load-engines`, then converts a two-page DOCX and a two-slide PPTX with `prepare` and checks the page order, the text and the OCR.
+
+The package is written to `dist/` as `librarian-TARGET.tar.gz`, or `.zip` on Windows, with a `.sha256` file. The options `--binary` and `--output` name another program and another folder; `--fetch-common` only downloads and verifies the OCR models.
+
+The workflow "Librarian terminal builds" starts on every pull request, on selected pushes and on request. Its push filters cover the Rust sources, Cargo files, toolchain, `tools/package.py`, `tools/office_bundle.py`, `tools/check_layout.py`, packaged documents, licenses and the workflow itself. The pull request change check chooses the applicable jobs. The tools lint covers changes under `tools/`, to `pyproject.toml` or to the workflow. A job that verifies the office renderer and fetches the OCR models precedes the builds. The last job, "Rust required", always runs and reports any required job that failed. The standalone Mac app has a separate local packaging step in section 12.1.
+
+For each target the build jobs run the linter with warnings as errors, a release build, the tests, and the package check. A pull request, a push to `main` and a run on request use all four targets. Any other push uses the Linux target only. The format check runs on Linux. The build jobs that run the Office and package scripts select Python 3.12. The scripts use the standard library TOML reader introduced in Python 3.11. The workflow also builds the WebAssembly package.
+
+The legacy Python application is checked by the workflow "CI" in the same manner: its jobs run when its files change, and "Legacy required" reports the result. The workflow "Mac App" builds the legacy macOS application on a version tag, on request, and on a pull request that changes `apps/macos/`, `src/librarian/`, `pyproject.toml` or the workflow file. It has no path filter on pull requests. Its job "Mac app changes" finds whether the build applies, and its last job, "Mac app required", always runs and reports the result. For a pull request the legacy Mac build signs locally with an ad hoc identity, checks the signed app, runs its launch probe and builds the DMG. Only tag and manual builds can import the Developer ID certificate and submit to Apple for notarization. A green pull request cannot establish Apple acceptance.
+
+The measurements of section 9.9 are made with the scripts `tools/bench/clean_corpus.py` and `tools/bench/clean_score.py`. The example program `crates/librarian-core/examples/replay.rs` applies the recorded rounds of the fast pipeline's editor again, with the harness as it is built and without a model, and prints the resulting Markdown:
+
+```sh
+cargo run --release -p librarian-core --example replay < rounds.json
+```
+
+Its input is a JSON array with one object per section: `lines`, the section's original pad lines; `steps`, the recorded rounds, each with `outcomes`, each with `op`; and `next_id`, the first number free for new lines. The rounds are read from the table `editor_sections` and the pad from `editor_documents`. A change to how commands are carried out can so be measured on real replies at no cost. The measurements of the parser are made with the other scripts in `tools/bench/`, as described in `PARSING_FOUNDATION.md`.
+
+The automated checks cover PDF reconstruction, fast editor commands and source ranges, text ownership across chunk boundaries, literal content, concurrent budget reservations and recovery, activation, connection checks, local OCR, image limits, page coverage, pause and resume, revisions and publication recovery. The selected-worker regression checks that local extraction leaves unrelated queued and interrupted model jobs alone. These checks do not establish editing quality or complete graphical platform coverage.
+
+### 12.1 Build the Mac app
+
+Use a Mac with Xcode command line tools, Python 3.11 or later, Cargo and the pinned Rust toolchain. Build the Rust program from the same checkout as the app and use a trusted, unpacked native package for that Mac's architecture. In the example replace the engines path with its actual location. Choose a new output path ending in `.app`.
+
+```sh
+cargo build --release --locked -p librarian-cli
+python3 tools/package_desk.py \
+  --program target/release/librarian \
+  --engines "/absolute/path/to/unpacked-package/engines" \
+  --output dist/Librarian.app
+open dist/Librarian.app
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--program FILE` | Required. Executable built with `gui` and the matching internal pipe and selected-worker commands |
+| `--engines FOLDER` | Copy `pdfium`, `onnxruntime`, `det`, `rec` and `office`. Omitting the option builds an app without bundled engines |
+| `--without-office` | Omit the `office` directory in a local development package |
+| `--output PATH.app` | Required. The destination must be unused. Its parent is created as needed |
+
+The script compiles `apps/librarian-desk/main.swift` for the architecture of the supplied single-architecture Rust program with a macOS 13 deployment target. Each invocation builds one architecture. Use a matching Rust executable and engines. The package step copies engine directories with their symbolic links. It checks the engine records against the pinned metadata. Supply a trusted matching distribution. This step does not download an engine archive. Keep the matching upstream notices. Cargo metadata supplies dependency information for the Rust notices and may need the dependency sources.
+
+The default app identifier is `com.nampara.librarian.desk`. The version comes from the Rust workspace. Under `Contents/Resources`, `Web/` holds local interface files and `Runtime/` holds `librarian`, any supplied engines, prompts, `Cargo.lock`, `LICENSE`, the reference documents and the license notices. The default build applies ad hoc signatures to the copied Rust executable and app and runs strict, deep signature verification. This produces a local development build.
+
+#### Test a complete Mac candidate
+
+Use a clean checkout. Prepare the matching CLI distribution with `tools/package.py` for this Mac, including the pinned private Office bundle. Verify the archive and unpack it. Pass its `engines` directory with the adjacent `build.json`. Use the same single-architecture executable that you packaged.
+
+```sh
+python3 tools/package_desk.py \
+  --program target/release/librarian \
+  --engines "/absolute/path/to/unpacked-package/engines" \
+  --candidate --name "Librarian Preview" \
+  --identifier com.nampara.librarian.preview \
+  --output "dist/Librarian Preview.app"
+```
+
+| Additional option | Effect |
+| --- | --- |
+| `--name NAME` | Name in the window title and application menu. Start with a letter or digit. Use 1 to 63 letters, digits, spaces, dots, hyphens, underscores or parentheses. The internal window executable remains `Librarian` |
+| `--identifier ID` | Reverse-DNS bundle identifier up to 180 characters. The production identifier `ai.nampara.librarian` is reserved. A candidate also requires an identifier distinct from `com.nampara.librarian.desk` |
+| `--candidate` | Require a distinct explicit name, matching unused output name, explicit identifier, Office and the matching package. Check program version and digest against the supplied package, target, pinned files, supplied notices and the Office signature. Check the isolated default profile. Load engines with an incompatible earlier library manifest and require that manifest to survive unmodified. Check DOCX and PPTX layout from the signed application. Refuse a changed input or engine set |
+| `--developer-id IDENTITY` | For a candidate, use a full Developer ID Application identity or its 40-character certificate fingerprint. Sign the staged executable, required engine libraries and app with a hardened runtime and timestamp. Verify the signed runtime and each signed library. Compare them with the supplied inputs by applying identical temporary signatures to disposable copies and hashing all bytes. This accounts for changes in the Mach-O link-edit segment when signature sizes differ. The supplied package stays unchanged |
+
+The bundle records version, target, source digests, engine and Office information, signing status and required checks in `Contents/Resources/provenance.json`. The manifest declares `notarized: false` at build time. A local signature check alone cannot establish acceptance on a different Mac. Before distributing a Developer ID build, the publisher must separately arrange notarization, staple and validate the ticket, and verify first launch from a quarantined download on each supported architecture. This command does not upload an app, publish a release or change the existing download.
+
+To open a trusted profile directly, launch the window executable with absolute paths. Omit `--config` for the workspace's own `config.toml`.
+
+```sh
+dist/Librarian.app/Contents/MacOS/Librarian \
+  --library "$HOME/Documents/My Library" \
+  --config "$HOME/Documents/My Library/config.toml"
+```
+
+The bundled CLI at `dist/Librarian.app/Contents/Resources/Runtime/librarian` also provides terminal Setup and `gui`. The older "Mac App" workflow builds the legacy Python and Swift application.
