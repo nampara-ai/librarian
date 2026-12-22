@@ -351,11 +351,16 @@ pub(super) fn extract(
                 }
             }
             "tbl" => {
-                let mut cells = Vec::new();
+                let mut cells: Vec<Cell> = Vec::new();
                 let mut rows = 0;
                 let mut columns = 0;
+                let mut previous = BTreeMap::<(u32, u32), usize>::new();
                 for row in node.children().filter(|n| n.tag_name().name() == "tr") {
-                    let mut col = 0;
+                    let mut current = BTreeMap::new();
+                    let header = row
+                        .descendants()
+                        .any(|n| n.tag_name().name() == "tblHeader");
+                    let mut col = 0u32;
                     for cell in row.children().filter(|n| n.tag_name().name() == "tc") {
                         let span = cell
                             .descendants()
@@ -364,42 +369,40 @@ pub(super) fn extract(
                             .and_then(|s| s.parse::<u32>().ok())
                             .unwrap_or(1)
                             .max(1);
-                        let vmerge = cell.descendants().find(|n| n.tag_name().name() == "vMerge");
-                        if vmerge.is_some_and(|v| attr(v, "val") != Some("restart")) {
-                            if let Some(prior) = cells.iter_mut().rev().find(|c: &&mut Cell| {
-                                c.column == col
-                                    && c.column_span == span
-                                    && c.row + c.row_span == rows
-                            }) {
-                                prior.row_span += 1;
-                            } else {
-                                findings.push("Unresolved vertical table merge".into());
-                                cells.push(Cell {
-                                    row: rows,
-                                    column: col,
-                                    row_span: 1,
-                                    column_span: span,
-                                    header: false,
-                                    text: text(cell),
-                                });
-                            }
+                        let end = col
+                            .checked_add(span)
+                            .context("DOCX table exceeds the cell limit")?;
+                        columns = columns.max(end);
+                        check_table_size("DOCX", rows + 1, columns)?;
+                        let continuing = cell
+                            .descendants()
+                            .find(|n| n.tag_name().name() == "vMerge")
+                            .is_some_and(|v| attr(v, "val") != Some("restart"));
+                        let position = (col, span);
+                        let index = if continuing && let Some(&prior) = previous.get(&position) {
+                            cells[prior].row_span += 1;
+                            prior
                         } else {
+                            if continuing {
+                                findings.push("Unresolved vertical table merge".into());
+                            }
                             cells.push(Cell {
                                 row: rows,
                                 column: col,
                                 row_span: 1,
                                 column_span: span,
-                                header: row
-                                    .descendants()
-                                    .any(|n| n.tag_name().name() == "tblHeader"),
+                                header: header && !continuing,
                                 text: text(cell),
                             });
-                        }
-                        col += span;
+                            cells.len() - 1
+                        };
+                        current.insert(position, index);
+                        col = end;
                     }
-                    columns = columns.max(col);
+                    previous = current;
                     rows += 1;
                 }
+                check_table_size("DOCX", rows, columns)?;
                 let occupied: std::collections::BTreeSet<_> = cells
                     .iter()
                     .flat_map(|c| {
@@ -408,9 +411,6 @@ pub(super) fn extract(
                         })
                     })
                     .collect();
-                if u64::from(rows) * u64::from(columns) > 1_000_000 {
-                    bail!("DOCX table exceeds cell limit");
-                }
                 for r in 0..rows {
                     for col in 0..columns {
                         if !occupied.contains(&(r, col)) {

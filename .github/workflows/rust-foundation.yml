@@ -19,6 +19,9 @@ on:
       - 'rust-toolchain.toml'
       - 'crates/**'
       - 'tools/package.py'
+      - 'tools/package_desk.py'
+      - 'apps/librarian-desk/**'
+      - 'apps/macos/Support/AppIcon.icns'
       - 'tools/office_bundle.py'
       - 'tools/check_layout.py'
       - 'docs/RUST_FOUNDATION.md'
@@ -101,6 +104,7 @@ jobs:
               # The program, its packaging tools and the documents it ships.
               case "$path" in
                 Cargo.toml|Cargo.lock|rust-toolchain.toml|crates/*) rust=true ;;
+                apps/librarian-desk/*|apps/macos/Support/AppIcon.icns|tools/package_desk.py) rust=true ;;
                 tools/package.py|tools/office_bundle.py|tools/check_layout.py) rust=true ;;
                 docs/RUST_FOUNDATION.md|docs/PARSING_FOUNDATION.md|docs/THIRD_PARTY.md) rust=true ;;
                 docs/licenses/*|LICENSE|.github/workflows/rust-foundation.yml) rust=true ;;
@@ -219,6 +223,9 @@ jobs:
         run: cargo build --release --locked -p librarian-cli --target ${{ matrix.target }}
       - name: Critical persistence and budget invariants
         run: cargo test --locked -p librarian-core -p librarian-native --lib --test persistence --target ${{ matrix.target }}
+      - name: Build and verify the Mac window
+        if: runner.os == 'macOS'
+        run: python tools/package_desk.py --program "target/${{ matrix.target }}/release/librarian" --output "$RUNNER_TEMP/Librarian.app"
       - name: Package executable, engines, models and licenses
         run: python tools/package.py ${{ matrix.target }} --check-engines
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

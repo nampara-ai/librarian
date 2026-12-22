@@ -1,51 +1,68 @@
 # Librarian
 
-Librarian is a terminal program that turns source documents into Markdown. It runs on the user's own machine. This branch, `codex/rust-foundation`, holds the program as rebuilt in Rust. The program version is 0.1.0. It is a development build and has not been released.
+Librarian turns documents into searchable Markdown editions on your computer. Open a library in the Mac app, a local browser, a private Cursive Portal or the terminal. All four use the same Rust program, workspace, queue and source records. Version 0.1.0 is a development build.
 
 ## Functions
 
 | Function | Description |
 | --- | --- |
-| Parse | Reads a PDF and writes a Markdown file and a JSON file of typed layout blocks. Local. No model is called. Scanned pages are read on request, by a local OCR engine |
-| Clean | Queues source documents, copyedits them with a language model through a configured provider, classifies them, and publishes Markdown. Three pipelines exist. The fast pipeline, which a new configuration uses, reads a PDF with the parser, cuts the text into sections at its headings, and has the model repair each section with edit commands that the program carries out; each section is then checked and repaired until the model confirms it. The editorial pipeline renders every page to an image and reads it with OCR and the model. The archival pipeline is kept so that older jobs can resume |
+| Extract locally | Keep the original, publish Markdown and index the edition for search. This uses no provider |
+| PDF layout | Read a PDF locally and write Markdown and a JSON layout map. Local OCR is optional. This creates no library entry |
+| Clean with AI | Use the saved provider and processing settings to edit, classify or read images. Provider requests can cost money. New configurations use the fast pipeline |
 | Search | Find a published passage, read its accepted text and inspect its source in the retained original |
-
-Both Parse and Clean are available from the command line and from the terminal interface. There is no graphical interface.
+| Export | Write a finished edition as Markdown, plain text or an Open Knowledge Format directory |
 
 ## Documents
 
 | Document | Contents |
 | --- | --- |
-| [docs/RUST_FOUNDATION.md](docs/RUST_FOUNDATION.md) | The terminal reference: installation, Setup, every screen and key, every command and option, every configuration key, the pipelines, the limits |
-| [docs/PARSING_FOUNDATION.md](docs/PARSING_FOUNDATION.md) | The PDF parser: output format, method, measurements, limits |
+| [docs/RUST_FOUNDATION.md](docs/RUST_FOUNDATION.md) | Installation, the graphical and terminal interfaces, Setup, commands, settings, pipelines and limits |
+| [docs/PARSING_FOUNDATION.md](docs/PARSING_FOUNDATION.md) | PDF layout files, method, measurements and limits |
 | [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Bundled engines, models and fonts, with versions and licenses |
 | [AGENTS.md](AGENTS.md) | Rules for work on this branch |
 | [docs/EDITORIAL_PIPELINE.md](docs/EDITORIAL_PIPELINE.md) | The owner's approved contract for the editorial pipeline, and the dated work log |
 | [docs/IMPLEMENTATION_PROGRESS.md](docs/IMPLEMENTATION_PROGRESS.md) | Dated ledger of the first terminal implementation. Historical |
 | [docs/TERMINAL_REBUILD.md](docs/TERMINAL_REBUILD.md) | Design notes written before the rebuild. Historical. Not a description of the program |
 
-The repository also holds the earlier Python and Swift application, version 1.10.3, under `src/`, `apps/` and `tests/`. It is kept for reference. The workflow "CI" checks it when its files change, and the workflow "Mac App" builds the Swift application when a pull request changes it. Its documents are [docs/LEGACY_README.md](docs/LEGACY_README.md), `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/OKF.md` and `docs/EDITORIAL_EVALUATION.md`. The commands and settings they name are not those of the Rust program.
+The earlier Python and Swift application, version 1.10.3, remains under `src/`, `apps/macos/` and `tests/`. The workflows "CI" and "Mac App" cover that application. Its documents are [docs/LEGACY_README.md](docs/LEGACY_README.md), `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/OKF.md` and `docs/EDITORIAL_EVALUATION.md`. The current Mac app lives in `apps/librarian-desk/`.
 
 ## Installation
 
-Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64 are produced by the workflow [Librarian terminal builds](https://github.com/nampara-ai/librarian/actions/workflows/rust-foundation.yml). Download the artifact for the platform, unpack it, and keep the program beside its `engines` folder. Run `./librarian`, or `.\librarian.exe` on Windows.
+The [Librarian terminal builds](https://github.com/nampara-ai/librarian/actions/workflows/rust-foundation.yml) workflow targets macOS on Apple Silicon and Intel, Windows x64 and Linux x64. Use a build that includes `gui`. Unpack the matching archive and keep the executable beside its `engines` folder. In the examples below, use `./librarian` on macOS or Linux and `.\librarian.exe` on Windows when running from that folder.
 
-To build from source:
+To build the Rust program from source, run the following commands in the repository.
 
 ```sh
 cargo build --release --locked -p librarian-cli
-./target/release/librarian
+./target/release/librarian gui
 ```
 
-A source build carries no engines. The terminal interface downloads and verifies an engine when it is first needed; from the command line, `librarian engines install` does. LibreOffice, which is needed for office documents, must be installed separately or named in `processing.office_renderer`.
+A source build carries no engines. For PDF and OCR support, run `librarian --library "/absolute/path/to/library" engines install` once and launch that trusted workspace with the same `--library` option. The graphical interface never downloads engines. The terminal interface can install missing PDF and OCR engines on first use. Rendering Office pages also needs LibreOffice.
 
-## First use
+### Open the graphical interface
 
-Run `librarian`. The first start shows a welcome screen with two choices, "Guided start (recommended)" and "Skip — go to Home". Both ask for a workspace folder first. The guided start then connects an AI provider, cleans a document you choose and shows the result, explaining each screen on the way; it asks only for an API key, the document and the folder for the result. It can be ended at any step and taken again with **g** on Home. With "Skip", Home is shown at once. Press **e** to extract documents into the searchable library locally. Press **a** for a PDF’s Markdown and layout map. Parsing needs no account, no key and no payment. If the program was built from source, the PDF engine is downloaded and verified the first time it is needed.
+**Mac app.** Open `Librarian.app` on macOS 13 or later. It runs independently and uses a private connection to the Rust executable inside the app. The local packaging instructions in [section 12.1](docs/RUST_FOUNDATION.md#121-build-the-mac-app) produce an app for the build Mac's architecture. The app is ad hoc signed for local use. It has no Apple notarization.
 
-Cleaning documents with AI needs a provider, a key and a model. Librarian asks for them when such work is first queued or started, or from Setup (**f**). When it asks, it proposes Cerebras, which is fast, chooses its model, and asks only for the key. Connecting a provider includes one test request that the provider bills, unless a recorded check still covers the provider, endpoint, key and model. The request sends a small built-in image. With the fast pipeline and image reading off it sends a built-in sentence and no image, and a model that accepts no images can then be used. The request is not repeated for other changes, with one exception: after a check that sent no image, turning image reading on or choosing another pipeline requires a new check.
+**Browser or Cursive Portal.** Run `librarian gui` in a private interactive terminal. Open the exact `http://127.0.0.1:PORT/` address it prints as a page in your browser or a private Portal on that computer. Enter the eight digits in the page within five minutes. The paired page can read files, write outputs and start jobs with your permissions. Keep the code and terminal private. Press Return in the terminal for a new code and to revoke the old page. Press Ctrl+C there to stop sharing.
 
-From the command line, without the terminal interface:
+### Make a searchable edition
+
+1. Select **Choose a library**, then choose a folder. For a new workspace, check **Create a new library here if needed**. The choice applies to this window. In a browser, enter full paths on the computer running Librarian. The Mac app also supports file panels and a single dropped file or folder.
+2. Select **Import**, choose a source and an output folder, and leave **Extract locally** selected. Use **Options** to include subfolders. Select **Review files**, check the list and destination, then **Extract locally**. **Queue only** saves the jobs for later.
+3. Follow progress in **Queue**. A graphical run processes only the reviewed jobs. Started batches continue after you close the app or stop sharing. Use **Pause** or **Cancel job** on each job you want to stop. A general terminal worker can process every queued job, including earlier AI work.
+4. Open the edition in **Library** or search for a phrase. Select a passage or table cell to inspect its source. **Edition details** offers **Verify original** and **Published Markdown**. **Export** writes a separate copy.
+
+Use **PDF layout** for a PDF's Markdown and layout JSON. This run stays with the host process. **Stop after this PDF** keeps completed files. See the [PDF reference](docs/PARSING_FOUNDATION.md) for the page and cell records.
+
+For **Clean with AI**, first use terminal Setup with a workspace you trust. Launch `librarian --library "/absolute/path/to/library" gui` or open the active profile. Other folders opened in the window support local work with bundled engines. Review the provider, server address, content and per-job ceilings before authorizing either queueing or running AI work. [Section 2.3](docs/RUST_FOUNDATION.md#23-graphical-interface) covers pairing, provider checks, saved jobs and limits.
+
+## First use in the terminal
+
+Run `librarian`. At the first start, **Guided start** and **Skip — go to Home** both ask for a workspace folder. The guided tour connects an AI provider, cleans a document you choose and shows the result. You can end the tour at any step and restart it with **g** on Home. Choose **Skip** to reach Home directly. Press **e** for local extraction into the searchable library or **a** for a PDF’s Markdown and layout map. Parsing needs no account, key or payment.
+
+When AI work needs a provider, the terminal interface offers Setup. You can also press **f** on Home. The quick path offers Cerebras. Verification sends a small built-in image or, for the fast pipeline with image reading off, a built-in sentence. The provider can charge for this check. Librarian reuses a recorded check while it covers the selected provider, endpoint, key, model and response format. Turning on image reading or leaving the fast pipeline after a text-only check requires a new check.
+
+To parse one PDF from the command line, use this command.
 
 ```sh
 librarian parse document.pdf -o results --create-output
@@ -53,7 +70,7 @@ librarian parse document.pdf -o results --create-output
 
 With a source build, run `librarian engines install` once before the first `parse` from the command line.
 
-## Home
+## Terminal Home
 
 | Key | Action |
 | --- | --- |
@@ -65,7 +82,7 @@ With a source build, run `librarian engines install` once before the first `pars
 | f | Setup |
 | g | Guided tour |
 | h | Help |
-| w | Watch a document live; when it has finished, its result screen |
+| w | Watch a document live or open its result after completion |
 | p, r, c | Pause, resume or run again, cancel the selected document |
 | Up, Down | Move within a pane |
 | Tab, Shift+Tab, Left, Right | Switch between the actions pane and the documents pane |
@@ -77,13 +94,17 @@ On Unix the dashboard exits when its terminal disconnects. Background queue work
 
 ## Commands
 
+Each line is a separate example. Check the queue before starting a general worker. `clean --extract-only` disables provider use for the new jobs. A general worker also picks up older jobs with their saved settings. Use **Extract locally** in the graphical interface for a run limited to the reviewed files.
+
 ```sh
+librarian gui
+librarian status
 librarian parse document.pdf -o results --create-output
 librarian parse folder -o results --create-output --recursive
 librarian parse scan.pdf -o results --ocr
+librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
-librarian status
 librarian show 12
 librarian print 12
 librarian changes 12
@@ -102,13 +123,13 @@ librarian --help
 
 Search reports the job and zero-based block for each hit. In the terminal, press Enter on a hit to read the passage, **s** for its source, **f** to locate another quotation or value in the passage and **o** to open the retained original. On the source screen, **i** opens a recorded page, region or matching table cell. On the command line, `passage JOB BLOCK --source-image N` produces the image of source N. `--find TEXT --cell-image N` produces an image of matching cell N. Add `--open-image` to view the image, or use `--open-original` to open the complete original. A passage with no recorded source coordinates gives the retained file path. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
 
-The complete list is in section 6 of the [terminal reference](docs/RUST_FOUNDATION.md).
+The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDATION.md).
 
 ## Properties
 
 - A source file is never modified. When a job first runs, a copy of its source is stored in the workspace.
 - A published file is never replaced. Retried PDF parses complete a missing companion file when the existing result matches. Originals retained on external drives are checked by digest before reuse.
-- An API key is stored in the system credential store, or held for the session only. A key held for the session only is asked for again after a restart, without a billed request. It is not written to the configuration file, job records, logs or command-line arguments. It is stored only when Setup is saved; leaving Setup earlier leaves the configuration and the stored keys unchanged.
+- Terminal Setup can save a key in the system credential store or keep it in the current process. The graphical interface cannot use a session key held by another process. Keys stay out of ordinary configuration, job records, logs and command-line arguments.
 - Work is recorded in a local database as it is done. An interrupted job resumes from its last checkpoint.
 - A job keeps the configuration it was queued with. Changing Setup does not alter queued jobs.
 - Request, token and cost ceilings apply to each job. A job that reaches a ceiling stops and keeps its work. Its ceiling can then be raised, with explicit authorization, and the job continues from its checkpoint. What was used is not reset, and each change is recorded.
@@ -120,7 +141,7 @@ The complete list is in section 6 of the [terminal reference](docs/RUST_FOUNDATI
 - A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
 - The editorial and archival pipelines do not use the parser.
 - A status of `complete` records that processing reached its end. It does not state that the published text is correct.
-- Section 9.9 of the [terminal reference](docs/RUST_FOUNDATION.md) records paid editing trials on damaged public-domain text and a short spoken example. The [parsing reference](docs/PARSING_FOUNDATION.md) records an independent cell-by-cell check of a published USDA report. Personal documents remain outside those trials.
+- Section 9.9 of the [Librarian reference](docs/RUST_FOUNDATION.md) records paid editing trials on damaged public-domain text and a short spoken example. The [parsing reference](docs/PARSING_FOUNDATION.md) records an independent cell-by-cell check of a published USDA report. Those trials do not cover the new graphical interface with personal documents.
 
 For a dictated transcript saved as ordinary text, use `librarian clean talk.txt --transcript -o editions --create-output`. SRT and WebVTT files already identify themselves as speech. General documents keep the standard copyedit.
 

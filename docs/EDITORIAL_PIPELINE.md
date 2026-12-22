@@ -44,7 +44,7 @@ Implement source/page/span provenance, content-aware literal protection with SHA
 - Carry provisional synopsis, terminology, source position and previous edited context. Independent page work can finish out of order; assembly cannot.
 - Keep structured artifacts intact through prose review. Audible narrative must explain their contents; raw CSV/Mermaid alone is insufficient.
 - Preserve prototype behaviors: resilient requests, long-document handling, useful live progress, catalog/stats/search, category sequence and classification override. Avoid unsafe prototype shortcuts: regex deletion of legitimate source, tail-only invented continuation, skipped failed chunks, non-atomic state.
-- CLI/TUI first; four native targets and shared WASM core. No GUI work, no Keychain deletion, no changes to Cursive or the read-only Desktop prototype.
+- CLI/TUI first; four native targets and shared WASM core. The new optional graphical client approved on December 21 uses the same Rust owners. No Keychain deletion and no changes to the read-only Desktop prototype.
 - NFT: only necessary checks for critical invariants and actual functionality; compilation/formatting/static analysis allowed. Real-document/model quality is validated with Jake, not claimed from compilation.
 
 ## Work log

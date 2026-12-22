@@ -1,12 +1,14 @@
 # Contributing
 
-This repository holds two implementations. The branch `codex/rust-foundation` carries the Rust
-terminal program under `crates/` and `tools/`. The Python/Swift application, version 1.10.3,
-remains under `src/`, `apps/` and `tests/` for reference.
+Target `codex/rust-foundation` for changes to the Rust program and its interfaces.
+The CLI, terminal dashboard, browser, Cursive Portal and Mac app share one Rust backend.
+The earlier Python/Swift release, version 1.10.3, lives in `src/`, `apps/macos/` and `tests/`.
 
-## Rust terminal program
+## Rust program and graphical interfaces
 
-The toolchain is pinned in `rust-toolchain.toml`. Run these before pushing:
+The Rust crates live in `crates/`. The shared graphical interface lives in
+`crates/librarian-cli/src/gui/web/` and the native Mac window in `apps/librarian-desk/`.
+Use the toolchain pinned in `rust-toolchain.toml` and run these checks before pushing.
 
 ```bash
 cargo fmt --all --check
@@ -16,6 +18,11 @@ cargo test --locked -p librarian-core -p librarian-native --lib --test persisten
 
 The Python scripts under `tools/` package and measure the program. Lint them with
 `ruff check tools`. Their lint settings are in `tools/ruff.toml`.
+
+For interface changes, record the platforms and entry points you exercised. See
+[browser and Portal pairing](docs/RUST_FOUNDATION.md#23-graphical-interface) and
+[local Mac packaging](docs/RUST_FOUNDATION.md#121-build-the-mac-app) with `tools/package_desk.py`.
+The Mac CI jobs compile and verify the app without extra engines. The Mac build uses ad hoc signing. The version-tag release workflow publishes the earlier application.
 
 The collaboration rules, including the testing policy and the rules for measuring changes to the
 PDF parser, are in `AGENTS.md`. The measurement scripts are in `tools/bench/`. Benchmark fixtures
@@ -71,14 +78,11 @@ docker compose up --build
 
 ## Pull request checks
 
-The workflows `Librarian terminal builds` and `CI` start on every pull request. Each compares
-the pull request with its merge base and runs only the jobs for the files that changed. A job
-that does not apply is reported as skipped.
+These workflows each report a final check on every pull request. The `changes` job in each
+workflow selects the applicable builds. A skipped build leaves its final check in place.
 
-| Workflow | File | Runs its jobs when these change | Final check |
+| Workflow | File | Scope | Final check |
 | --- | --- | --- | --- |
-| Librarian terminal builds | `.github/workflows/rust-foundation.yml` | `crates/`, the Cargo files, the packaging tools, the packaged documents. The lint job runs for any file under `tools/` and for `pyproject.toml` | `Rust required` |
-| CI | `.github/workflows/ci.yml` | `src/`, `tests/`, `apps/`, `examples/`, the Python packaging and container files, the workflows, and the documents the tests read | `Legacy required` |
-
-`Rust required` and `Legacy required` always run. Each fails if a job that had to run did
-not succeed. The exact path lists are in the job `changes` of each workflow.
+| Librarian terminal builds | `.github/workflows/rust-foundation.yml` | Rust builds, Mac window, packaging, WebAssembly and tools lint | `Rust required` |
+| CI | `.github/workflows/ci.yml` | Legacy Python application. Changes under `apps/`, to `README.md` or to `.gitignore` also trigger these checks | `Legacy required` |
+| Mac App | `.github/workflows/macapp.yml` | Legacy app in `apps/macos/` and its Python backend | `Mac app required` |

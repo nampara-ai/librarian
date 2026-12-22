@@ -36,6 +36,13 @@ pub struct Observation {
     pub findings: Vec<String>,
 }
 
+fn check_table_size(format: &str, rows: u32, columns: u32) -> Result<()> {
+    if u64::from(rows) * u64::from(columns) > 1_000_000 {
+        bail!("{format} table exceeds the limit of 1,000,000 cell positions");
+    }
+    Ok(())
+}
+
 pub fn format(path: &Path) -> String {
     path.extension()
         .and_then(|s| s.to_str())
@@ -49,7 +56,11 @@ pub fn snapshot(
     path: &Path,
     config: &Config,
 ) -> Result<(String, String, String)> {
-    let mut input = File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    let reviewed = crate::pipeline::selected::Source::load(library, job)?;
+    let mut input = match &reviewed {
+        Some(source) => source.open(path)?,
+        None => File::open(path).with_context(|| format!("Cannot read {}", path.display()))?,
+    };
     if !input.metadata()?.is_file() {
         bail!("Source is not a regular file");
     }
@@ -79,6 +90,10 @@ pub fn snapshot(
         bail!("Input is empty");
     }
     let digest = hash.finalize().to_hex().to_string();
+    if let Some(source) = &reviewed {
+        source.verify_file(path, &input)?;
+        source.check_digest(&digest, config)?;
+    }
     let extension = format(path);
     let extension = if extension.len() <= 16 && extension.bytes().all(|b| b.is_ascii_alphanumeric())
     {
@@ -329,7 +344,7 @@ fn parsed_pdf(
     path: &Path,
     mut reader: Option<&mut crate::parse::Reader>,
 ) -> Result<()> {
-    let engine = crate::parse::pdfium(&library.root, None)?;
+    let engine = crate::parse::pdfium(library.engine_root(), None)?;
     let mut last_report = None;
     let parsed = crate::parse::parse_retaining(
         &engine,
@@ -565,6 +580,10 @@ pub fn extract_file(
             "docx" | "pptx" | "ppt" | "doc" | "odt" | "odp" | "rtf" | "xlsx" | "ods"
         )
     {
+        anyhow::ensure!(
+            !library.restricted(),
+            "Office page rendering requires the launch or active profile"
+        );
         let pdf = crate::editorial::pages::office_pdf(library, job, path, config)?;
         return pdf::extract(library, job, document, &pdf, config);
     }
@@ -726,4 +745,33 @@ pub(super) fn bounded_read(path: &Path, limit: u64) -> Result<String> {
         bail!("Structured input exceeds parser limit");
     }
     Ok(text)
+}
+
+#[test]
+fn oversized_table_expansion_is_rejected() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let library = Library::open(folder.path())?;
+    let mut config = Config::default();
+    config.processing.pipeline = "fast".into();
+    let html = folder.path().join("ragged.html");
+    std::fs::write(
+        &html,
+        "<table><tr><td rowspan=1000>A</td><td colspan=1000>B</td></tr></table>",
+    )?;
+    let docx = folder.path().join("overflow.docx");
+    let mut archive = zip::ZipWriter::new(File::create(&docx)?);
+    archive.start_file(
+        "word/document.xml",
+        zip::write::SimpleFileOptions::default(),
+    )?;
+    archive.write_all(br#"<document><body><tbl><tr><tc/><tc><gridSpan val="4294967295"/></tc></tr></tbl></body></document>"#)?;
+    archive.finish()?;
+    for path in [html, docx] {
+        let job = library.enqueue(&path, folder.path(), &config)?;
+        library.start(job)?;
+        let error =
+            extract_file(&library, job, "table", &path, &format(&path), &config, None).unwrap_err();
+        assert!(error.to_string().contains("table exceeds"), "{error}");
+    }
+    Ok(())
 }

@@ -190,6 +190,16 @@ impl Amendment {
 /// work are untouched. Every change is recorded with the consumption at the
 /// time and with who authorized it.
 pub fn amend(library: &Library, job: i64, change: &Amendment, origin: &str) -> Result<State> {
+    amend_if(library, job, change, origin, || Ok(()))
+}
+
+pub fn amend_if(
+    library: &Library,
+    job: i64,
+    change: &Amendment,
+    origin: &str,
+    check: impl FnOnce() -> Result<()>,
+) -> Result<State> {
     if change.is_empty() {
         bail!("Name at least one ceiling to raise");
     }
@@ -197,6 +207,7 @@ pub fn amend(library: &Library, job: i64, change: &Amendment, origin: &str) -> R
         &library.db,
         rusqlite::TransactionBehavior::Immediate,
     )?;
+    check()?;
     let before = state(library, job)?;
     if before.status == "running" {
         bail!("Pause job {job} before changing its ceilings");

@@ -292,6 +292,15 @@ fn reader(request: &Request<'_>, progress: &mut impl FnMut(&str)) -> Option<pars
 /// between files; the file in hand is finished and its outputs are kept.
 pub fn execute(
     request: &Request<'_>,
+    progress: impl FnMut(&str),
+    each: impl FnMut(&Result<Parsed, (PathBuf, String)>),
+) -> Result<Outcome> {
+    execute_selected(request, None, progress, each)
+}
+
+pub(crate) fn execute_selected(
+    request: &Request<'_>,
+    selected: Option<Vec<PathBuf>>,
     mut progress: impl FnMut(&str),
     mut each: impl FnMut(&Result<Parsed, (PathBuf, String)>),
 ) -> Result<Outcome> {
@@ -310,7 +319,13 @@ pub fn execute(
         }
     }
     let mut sources = Vec::new();
-    if request.source.is_dir() {
+    if let Some(files) = selected {
+        anyhow::ensure!(
+            !files.is_empty() && files.iter().all(|p| parse::supported(p)),
+            "Select PDF files to parse"
+        );
+        sources = files;
+    } else if request.source.is_dir() {
         if request.output.is_none() {
             bail!("Parsing a folder needs an output folder");
         }

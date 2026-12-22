@@ -1,3 +1,4 @@
+mod gui;
 mod onboarding;
 mod parse_cmd;
 mod parse_tui;
@@ -47,6 +48,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    #[command(about = "Open a private local browser interface for a library")]
+    Gui {
+        #[arg(long, hide = true)]
+        pipe: bool,
+    },
+    #[command(hide = true)]
+    GuiWorker,
     /// Go through every Setup step in order: workspace, provider, key, model,
     /// limit, defaults, engines and the connection check. The configuration
     /// and the stored keys are not changed until the last step is saved.
@@ -366,6 +374,17 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<u8> {
+    match &cli.command {
+        Some(Command::Gui { pipe }) => {
+            gui::run(cli.library, cli.config, *pipe).await?;
+            return Ok(0);
+        }
+        Some(Command::GuiWorker) => {
+            gui::library::worker().await?;
+            return Ok(0);
+        }
+        _ => {}
+    }
     let mut location = match cli.library {
         Some(root) => librarian_native::profile::Location::for_root(if root.is_absolute() {
             root

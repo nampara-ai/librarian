@@ -10,7 +10,7 @@ pub(super) fn extract(
 ) -> Result<()> {
     let name = Pdfium::pdfium_platform_library_name();
     let lib = crate::assets::locate(
-        &library.root.join("engines"),
+        &library.engine_root().join("engines"),
         "pdfium",
         &name.to_string_lossy(),
     )?;

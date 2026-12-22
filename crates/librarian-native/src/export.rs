@@ -34,6 +34,29 @@ pub fn metadata(library: &Library, job: i64) -> Result<Metadata> {
     }
 }
 
+pub fn body_block(
+    block: &librarian_core::corpus::Segment,
+    ordinal: u64,
+    previous_list: bool,
+    continuous_editorial: bool,
+) -> Result<(&'static str, String, bool)> {
+    let mut content = render_content(&block.content).map_err(anyhow::Error::msg)?;
+    let is_list = matches!(block.content, Content::ListItem { .. });
+    let separator = if ordinal == 0 || continuous_editorial {
+        ""
+    } else if block.continuation {
+        if block.tight_join { "" } else { " " }
+    } else if previous_list && is_list {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    if !continuous_editorial {
+        content.truncate(content.trim_end_matches('\n').len());
+    }
+    Ok((separator, content, is_list))
+}
+
 struct Edition<'a> {
     library: &'a Library,
     state: Job,
@@ -169,32 +192,11 @@ impl<'a> Edition<'a> {
                 )?;
                 previous_page = page;
             }
-            let content = render_content(&block.content).map_err(anyhow::Error::msg)?;
-            let is_list = matches!(block.content, Content::ListItem { .. });
-            if ordinal > 0 && !continuous_editorial {
-                write!(
-                    temp,
-                    "{}",
-                    if block.continuation {
-                        if block.tight_join { "" } else { " " }
-                    } else if previous_list && is_list {
-                        "\n"
-                    } else {
-                        "\n\n"
-                    }
-                )?;
-            }
+            let (separator, content, is_list) =
+                body_block(&block, ordinal, previous_list, continuous_editorial)?;
             // V2 passages are already continuous, source-owned Markdown. Rejoining
             // them as independent blocks can change literal data or page continuity.
-            write!(
-                temp,
-                "{}",
-                if continuous_editorial {
-                    &content
-                } else {
-                    content.trim_end_matches('\n')
-                }
-            )?;
+            write!(temp, "{separator}{content}")?;
             previous_list = is_list;
             if output.is_some_and(|o| o.review_notes) && !block.findings.is_empty() {
                 review_notes.push(format!(
