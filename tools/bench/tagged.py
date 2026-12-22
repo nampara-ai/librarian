@@ -11,14 +11,16 @@ usage: tagged.py --librarian BIN --pdfs DIR --out DIR [--pdfium LIB]
 import argparse
 import collections
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 from rapidfuzz import fuzz
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_guard
+
 HERE = Path(__file__).resolve().parent
+
 
 def norm(s):
     return re.sub(r"[^0-9a-z\u00c0-\ud7ff]+","",s.lower())
@@ -64,30 +66,29 @@ def prf(truth,ours):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--librarian", required=True, type=Path)
     ap.add_argument("--pdfs", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path, help="new or empty directory outside the input tree")
     ap.add_argument("--pdfium", type=Path)
     args = ap.parse_args()
-    if args.out.exists():
-        shutil.rmtree(args.out)
-    (args.out / "truth").mkdir(parents=True)
-    for pdf in sorted(args.pdfs.glob("*.pdf")):
-        subprocess.run([sys.executable, "-I", str(HERE / "tags2md.py"), str(pdf),
-                        str(args.out / "truth" / (pdf.stem + ".md"))], check=True)
-    command = [str(args.librarian), "--library", str(args.out / "workspace"), "parse",
-               str(args.pdfs), "-o", str(args.out / "md"), "--create-output", "--plain"]
+    sources = run_guard.pdfs(args.pdfs)
+    out = run_guard.claim(args.out, args.pdfs)
+    (out / "truth").mkdir()
+    for pdf in sources:
+        run_guard.execute([sys.executable, "-I", HERE / "tags2md.py", pdf.absolute(),
+                           out / "truth" / (pdf.stem + ".md")])
+    command = [str(args.librarian), "--library", str(out / "workspace"), "parse",
+               str(args.pdfs), "-o", str(out / "md"), "--create-output", "--plain"]
     if args.pdfium:
         command += ["--pdfium", str(args.pdfium)]
-    run = subprocess.run(command, capture_output=True, text=True)
-    print(run.stdout.strip().splitlines()[0] if run.stdout.strip() else run.stderr.strip()[-300:])
+    run = run_guard.parse(command, sources, out / "md")
+    print(run.stdout.strip().splitlines()[0] if run.stdout.strip() else "")
     print(f"{'document':34} {'headings P/R (truth,ours)':28} {'list items P/R':22} "
           f"{'tables truth/ours':18} {'cell text P/R':14} text")
-    for truth in sorted((args.out / "truth").glob("*.md")):
-        ours = args.out / "md" / truth.name
-        if not ours.exists():
-            continue
+    for pdf in sources:
+        truth = out / "truth" / (pdf.stem + ".md")
+        ours = out / "md" / truth.name
         t, o = truth.read_text(encoding="utf-8"), ours.read_text(encoding="utf-8")
         th, tl, tt, tc = kinds(t)
         oh, ol, ot, oc = kinds(o)

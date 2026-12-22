@@ -8,6 +8,7 @@ import html
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 
 class Node:
@@ -106,11 +107,18 @@ def emit(node, out):
 
 
 def main():
-    dump = subprocess.run(["pdfinfo", "-struct-text", sys.argv[1]], capture_output=True, timeout=300).stdout.decode("utf-8", "replace")
-    root = parse(dump)
+    try:
+        run = subprocess.run(["pdfinfo", "-struct-text", Path(sys.argv[1]).absolute()],
+                             capture_output=True, timeout=300, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"Cannot read PDF structure: {error}") from error
+    root = parse(run.stdout.decode("utf-8"))
     out = []
     emit(root, out)
-    open(sys.argv[2], "w", encoding="utf-8").write("\n\n".join(out) + "\n")
+    if not any(item.strip() for item in out):
+        raise SystemExit("The PDF supplied no usable structure tags")
+    with Path(sys.argv[2]).open("x", encoding="utf-8") as destination:
+        destination.write("\n\n".join(out) + "\n")
     kinds = {"h": sum(1 for o in out if o.startswith("#")), "li": sum(1 for o in out if o.startswith("- ")), "table": sum(1 for o in out if o.startswith("<table>")), "blocks": len(out)}
     print(kinds)
 

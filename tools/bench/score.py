@@ -7,6 +7,7 @@ for Librarian's own regression runs. It reads only Markdown data files.
 
 usage: score.py <ground-truth-dir> <prediction-markdown-dir> [--json out.json] [--worst N]
 """
+import argparse
 import json
 import re
 import sys
@@ -20,6 +21,9 @@ from bs4 import BeautifulSoup
 from lxml import html
 from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_guard
 
 
 # ---- Markdown tables -> HTML -------------------------------------------------
@@ -279,10 +283,7 @@ def tables(gt, pred):
 
 # ---- Driver ------------------------------------------------------------------
 def read(path):
-    try:
-        return path.read_text(encoding="utf-8")
-    except (FileNotFoundError, UnicodeDecodeError):
-        return ""
+    return path.read_text(encoding="utf-8")
 
 
 def one(args):
@@ -297,23 +298,35 @@ def one(args):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    gt_dir, pred_dir = Path(args[0]), Path(args[1])
-    jobs = [(g, pred_dir / g.name) for g in sorted(gt_dir.glob("*.md"))]
-    with Pool(4) as pool:
-        docs = pool.map(one, jobs, chunksize=4)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("truth", type=Path)
+    parser.add_argument("predictions", type=Path)
+    parser.add_argument("--json", type=Path, help="new scores file")
+    parser.add_argument("--worst", type=int, help="show only odd-numbered development documents")
+    args = parser.parse_args()
+    truth = run_guard.markdown(args.truth)
+    jobs = list(zip(truth, run_guard.markdown(args.predictions, truth), strict=True))
+    try:
+        with Pool(min(2, len(jobs))) as pool:
+            docs = pool.map(one, jobs, chunksize=4)
+    except (OSError, ValueError) as error:
+        run_guard.fail(f"cannot score these inputs: {error}")
     keys = ["overall", "nid", "nid_s", "teds", "teds_s", "mhs", "mhs_s"]
     mean = {}
     for k in keys:
         vals = [d[k] for d in docs if d[k] is not None]
         mean[k] = fmean(vals) if vals else None
+    if args.json:
+        try:
+            with args.json.open("x", encoding="utf-8") as file:
+                json.dump({"mean": mean, "documents": docs}, file, indent=1, allow_nan=False)
+        except OSError as error:
+            run_guard.fail(f"cannot save scores: {error}")
     print("  ".join(f"{k}={mean[k]:.4f}" if mean[k] is not None else f"{k}=n/a" for k in keys))
-    if "--json" in sys.argv:
-        Path(sys.argv[sys.argv.index("--json") + 1]).write_text(json.dumps({"mean": mean, "documents": docs}, indent=1))
-    if "--worst" in sys.argv:
-        n = int(sys.argv[sys.argv.index("--worst") + 1])
+    if args.worst:
+        development = [d for d in docs if d["id"].isdecimal() and int(d["id"]) % 2]
         for k in ("nid", "teds", "mhs"):
-            ranked = sorted((d for d in docs if d[k] is not None), key=lambda d: d[k])[:n]
+            ranked = sorted((d for d in development if d[k] is not None), key=lambda d: d[k])[:args.worst]
             print(k, "worst:", " ".join(f"{d['id'][-4:]}:{d[k]:.2f}" for d in ranked))
 
 

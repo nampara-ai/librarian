@@ -1,80 +1,208 @@
 #!/usr/bin/env python3
-"""Parse the opendataloader-bench documents with Librarian and score the result.
+"""Compare Markdown from the same PDFs with one scorer. Inspect only aggregate holdout results."""
 
-The benchmark checkout is supplied by the caller and stays outside this
-repository. Odd-numbered documents are the development half. Even-numbered
-documents are the holdout half: read its aggregate only.
-
-usage: benchmark.py --librarian BIN --bench DIR --out DIR [--pdfium LIB]
-
-  --librarian  path of the librarian executable
-  --bench      checkout of opendataloader-bench (pdfs/, ground-truth/markdown/,
-               prediction/<engine>/evaluation.json)
-  --out        empty or new folder for the Markdown, JSON and scores
-  --pdfium     PDFium library to use instead of the installed engine
-"""
 import argparse
+import hashlib
 import json
+import math
+import re
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
+from statistics import fmean
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_guard as guard
 
 HERE = Path(__file__).resolve().parent
 METRICS = ("overall", "nid", "teds", "mhs")
 
 
-def mean(values):
-    values = [v for v in values if v is not None]
-    return sum(values) / len(values) if values else float("nan")
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def fingerprint(files):
+    pairs = [(p.name, digest(p)) for p in files]
+    return hashlib.sha256(json.dumps(pairs).encode()).hexdigest()
+
+
+def executable(path):
+    found = shutil.which(str(path))
+    if not found:
+        guard.fail(f"cannot find executable {path}")
+    return Path(found).absolute()
+
+
+def arguments():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--librarian", required=True, type=Path, help="Librarian executable")
+    ap.add_argument("--bench", required=True, type=Path, help="opendataloader-bench checkout")
+    ap.add_argument("--out", required=True, type=Path, help="new or empty folder outside the inputs")
+    ap.add_argument("--pdfium", type=Path, help="explicit PDFium library")
+    ap.add_argument("--compare", action="append", default=[], metavar="NAME=DIR",
+                    help="score a directory of saved Markdown with the same evaluator, repeatable")
+    ap.add_argument("--opendataloader-jar", type=Path,
+                    help="run this trusted local OpenDataLoader CLI JAR with java on PATH")
+    ap.add_argument("--upstream-evaluator", type=Path, metavar="FILE",
+                    help="execute this trusted evaluator.py instead of the independent scorer")
+    args = ap.parse_args()
+    saved = {}
+    for item in args.compare:
+        name, sep, folder = item.partition("=")
+        if not sep or not folder or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name):
+            ap.error("--compare needs NAME=DIR with a short lowercase engine name")
+        if name in {"librarian", "opendataloader"} or name in saved:
+            ap.error(f"reserved or repeated engine name: {name}")
+        saved[name] = Path(folder)
+    return args, saved
+
+
+def evaluate(truth, root, engine, upstream):
+    folder = root / engine
+    md = folder / "markdown"
+    scores = folder / "evaluation.json"
+    if upstream:
+        guard.execute([sys.executable, "-B", "-E", "-s", upstream.absolute(),
+                       "--ground-truth-dir", truth.absolute(), "--prediction-root", root,
+                       "--engine", engine, "--log-level", "CRITICAL"])
+    else:
+        guard.execute([sys.executable, "-BI", HERE / "score.py", truth, md, "--json", scores])
+    records = json.loads(scores.read_bytes())["documents"]
+    documents = {}
+    for record in records:
+        key = record["document_id" if upstream else "id"]
+        if key in documents or upstream and record["prediction_available"] is not True:
+            guard.fail(f"{engine} has duplicate or unavailable predictions")
+        row = record["scores"] if upstream else record
+        for metric in METRICS:
+            value = row[metric]
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+                guard.fail(f"{engine} returned an invalid {metric} score")
+        documents[key] = row
+    return documents
+
+
+def summarize(documents):
+    result = {}
+    for split, parity in (("development", 1), ("holdout", 0), ("all", None)):
+        rows = [v for k, v in documents.items() if parity is None or int(k) % 2 == parity]
+        summary = {"documents": len(rows)}
+        for key in METRICS:
+            values = [r[key] for r in rows if r[key] is not None]
+            summary[key] = {"mean": fmean(values) if values else None, "count": len(values)}
+        result[split] = summary
+    return result
+
+
+def display(engines):
+    for split in ("development", "holdout", "all"):
+        print(f"\n{split}   " + "  ".join(METRICS))
+        for name, run in engines.items():
+            summary = run["scores"][split]
+            fields = []
+            for key in METRICS:
+                value = summary[key]["mean"]
+                fields.append(f"{value:.5f} ({summary[key]['count']})" if value is not None else "n/a")
+            print(f"{name:32} " + "  ".join(fields))
+
+
+def convert(command, sources, folder):
+    started = time.monotonic()
+    guard.parse(command, sources, folder)
+    return {"source": "local", "seconds": time.monotonic() - started,
+            "arguments": ["<path>" if isinstance(arg, Path) else arg for arg in command[1:]]}
+
+
+def stage(files, folder):
+    folder.mkdir(parents=True)
+    for source in files:
+        shutil.copyfile(source, folder / source.name)
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--librarian", required=True, type=Path)
-    ap.add_argument("--bench", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--pdfium", type=Path)
-    args = ap.parse_args()
-
-    if args.out.exists():
-        shutil.rmtree(args.out)
-    (args.out / "json").mkdir(parents=True)
-    command = [str(args.librarian), "--library", str(args.out / "workspace"), "parse",
-               str(args.bench / "pdfs"), "-o", str(args.out / "md"), "--create-output",
-               "--plain", "--furniture", "--words"]
+    args, saved = arguments()
+    pdfs = args.bench / "pdfs"
+    sources = guard.pdfs(pdfs)
+    ids = {p.stem for p in sources}
+    if not all(re.fullmatch("[0-9]{1,32}", key) for key in ids) or len({int(k) for k in ids}) != len(ids):
+        guard.fail("expected one distinct numeric document ID per PDF")
+    truth = args.bench / "ground-truth" / "markdown"
+    references = guard.markdown(truth, sources)
+    if not all(p.read_text(encoding="utf-8").strip() for p in references):
+        guard.fail("empty reference Markdown")
+    supplied = {name: guard.markdown(path, sources) for name, path in saved.items()}
+    binary = executable(args.librarian)
+    upstream = args.upstream_evaluator
+    jar = args.opendataloader_jar
+    inputs = {"librarian": binary, "evaluator": upstream or HERE / "score.py",
+              "benchmark": Path(__file__).resolve(), "run_guard": HERE / "run_guard.py"}
     if args.pdfium:
-        command += ["--pdfium", str(args.pdfium)]
-    started = time.time()
-    run = subprocess.run(command, capture_output=True, text=True)
-    print(f"parse: exit {run.returncode}, {time.time() - started:.1f} s")
-    print(run.stdout.strip().splitlines()[0] if run.stdout.strip() else run.stderr.strip()[-300:])
-    for path in (args.out / "md").glob("*.layout.json"):
-        path.rename(args.out / "json" / path.name)
+        inputs["pdfium"] = args.pdfium
+    if jar:
+        inputs.update(jar=jar, java=executable("java"))
+    report = {
+        "pdfs": fingerprint(sources), "truth": fingerprint(references),
+        "evaluator": "upstream" if upstream else "independent",
+        "sha256": {k: digest(p) for k, p in inputs.items()},
+        "python": sys.version.split()[0], "engines": {},
+    }
+    out = guard.claim(args.out, args.bench, *saved.values(), *inputs.values())
+    root = out / "predictions"
+    md = out / "md"
+    command = [binary, "--library", out / "workspace", "parse", pdfs, "-o", md,
+               "--create-output", "--plain", "--furniture", "--words"]
+    if args.pdfium:
+        command.extend(["--pdfium", args.pdfium])
+    engines = report["engines"]
+    engines["librarian"] = convert(command, sources, md)
+    (out / "json").mkdir()
+    for path in md.glob("*.layout.json"):
+        path.rename(out / "json" / path.name)
+    stage(guard.markdown(md, sources), root / "librarian" / "markdown")
 
-    scores = args.out / "scores.json"
-    subprocess.run([sys.executable, "-I", str(HERE / "score.py"),
-                    str(args.bench / "ground-truth" / "markdown"), str(args.out / "md"),
-                    "--json", str(scores)], check=True, stdout=subprocess.DEVNULL)
-    ours = {d["id"]: d for d in json.loads(scores.read_text())["documents"]}
+    if jar:
+        dest = root / "opendataloader" / "markdown"
+        dest.parent.mkdir()
+        java = [inputs["java"], "-Xmx512m", "-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2",
+                "-Djava.awt.headless=true", "-jar", jar, "--threads", "1", "--output-dir", dest,
+                "--format", "markdown,json", "--table-method", "cluster", "--image-output", "off",
+                "--quiet", pdfs]
+        engines["opendataloader"] = convert(java, sources, dest)
+    for name, files in supplied.items():
+        stage(files, root / name / "markdown")
+        engines[name] = {"source": "saved"}
 
-    engines = {}
-    for path in sorted((args.bench / "prediction").glob("*/evaluation.json")):
-        docs = json.loads(path.read_text())["documents"]
-        engines[path.parent.name] = {d["document_id"]: d["scores"] for d in docs}
-
-    for split in ("development", "holdout", "all"):
-        ids = [i for i in sorted(ours)
-               if split == "all" or (int(i) % 2 == 1) == (split == "development")]
-        print(f"\n{split}: {len(ids)} documents")
-        print(f"{'engine':34}" + "".join(f"{m:>9}" for m in METRICS))
-        rows = [("librarian", [mean(ours[i][m] for i in ids) for m in METRICS])]
-        for name, docs in engines.items():
-            rows.append((name, [mean(docs[i][m] for i in ids if i in docs) for m in METRICS]))
-        for name, values in sorted(rows, key=lambda r: -r[1][0]):
-            print(f"{name:34}" + "".join(f"{v:9.4f}" for v in values))
+    applicable = None
+    for name, engine in engines.items():
+        predictions = guard.markdown(root / name / "markdown", sources)
+        for p in predictions:
+            p.read_text(encoding="utf-8")
+        engine["markdown"] = fingerprint(predictions)
+        documents = evaluate(truth, root, name, upstream)
+        if set(documents) != ids:
+            guard.fail(f"incomplete or unexpected document IDs for {name}")
+        coverage = {m: {k for k, row in documents.items() if row[m] is not None} for m in METRICS}
+        if not coverage["overall"] or applicable is not None and applicable != coverage:
+            guard.fail(f"inconsistent metric coverage for {name}")
+        applicable = coverage
+        engine["scores"] = summarize(documents)
+    if any(digest(p) != report["sha256"][k] for k, p in inputs.items()):
+        guard.fail("a converter, engine or scoring tool changed during the run")
+    if (report["pdfs"] != fingerprint(guard.pdfs(pdfs))
+            or report["truth"] != fingerprint(guard.markdown(truth, sources))):
+        guard.fail("benchmark inputs changed during the run")
+    shutil.copyfile(root / "librarian" / "evaluation.json", out / "scores.json")
+    with (out / "report.json").open("x", encoding="utf-8") as file:
+        json.dump(report, file, indent=2, allow_nan=False)
+    display(engines)
+    print(f"\nRun receipt: {out / 'report.json'}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        guard.fail(f"cannot complete benchmark: {error}")

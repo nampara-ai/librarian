@@ -35,6 +35,10 @@ entries stand under that name, and these entries belong to a different program.
   mark if the next cell has no verified, visible position.
 - Setup wizard, system credential storage, live model discovery and a connection check.
 - Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64.
+- The source checkout's PDF comparison tools preserve earlier outputs and stop
+  on an incomplete parse. The benchmark can run a local OpenDataLoader JAR and
+  score saved Markdown with the same evaluator. The run report includes the
+  applicable document counts and input and output fingerprints.
 
 See `docs/RUST_FOUNDATION.md` and `docs/PARSING_FOUNDATION.md`.
 

@@ -202,4 +202,4 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --locked -p librarian-core -p librarian-native --lib --test persistence
 ```
 
-A change to the PDF parser must also be measured as described in section 8 of the [parsing reference](docs/PARSING_FOUNDATION.md).
+Measure parser changes as described in section 8 of the [parsing reference](docs/PARSING_FOUNDATION.md). Section 7.1 gives the command for comparing Librarian, a local OpenDataLoader CLI and saved Markdown on the same PDFs with one evaluator. Use a new or empty directory outside the input trees for each run. Check `report.json` for the document counts behind each score.
