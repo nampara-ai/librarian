@@ -111,12 +111,12 @@ jobs:
       - name: Install system OCR tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr libjpeg-dev zlib1g-dev
       - name: Install
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev,all]"
+          .venv/bin/pip install -c .github/scripts/legacy-constraints.txt -e ".[dev,all]"
       - name: Doctor
         run: .venv/bin/librarian doctor --strict
       - name: Ruff
@@ -126,6 +126,10 @@ jobs:
         run: .venv/bin/ruff check . --extend-exclude ./tools
       - name: Dependency audit
         run: .venv/bin/pip-audit --progress-spinner off --skip-editable
+      - name: Audit upstream Pillow against OSV
+        run: |
+          .venv/bin/python -m pip list --format=freeze | grep -i '^pillow==' > "$RUNNER_TEMP/pillow.txt"
+          .venv/bin/pip-audit -s osv --strict --disable-pip --no-deps --progress-spinner off -r "$RUNNER_TEMP/pillow.txt"
       - name: Pytest
         run: .venv/bin/pytest
       - name: Pyright
@@ -160,12 +164,12 @@ jobs:
           python-version: "3.12"
       - name: Install system OCR tools
         # tesseract provides the OCR engine; poppler provides pdftoppm/pdfinfo.
-        run: brew install tesseract poppler
+        run: brew install tesseract poppler jpeg-turbo
       - name: Install
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/pip install -e ".[dev,all]"
+          .venv/bin/pip install -c .github/scripts/legacy-constraints.txt -e ".[dev,all]"
       - name: Pytest
         run: .venv/bin/pytest
 

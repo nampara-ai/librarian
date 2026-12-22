@@ -38,8 +38,18 @@ with the hexagonal boundaries in `docs/ARCHITECTURE.md`.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev,all]"
+pip install -c .github/scripts/legacy-constraints.txt -e ".[dev,all]"
 ```
+
+The optional Python image tools use the [upstream Pillow fix](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08)
+for [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+Until a patched wheel is available, this checkout and CI use a hash-pinned
+source archive. Install a compiler and the JPEG and zlib development headers.
+CI audits the installed packages and checks the development version of
+Pillow separately against OSV because PyPI has no record for that version.
+Remove the temporary constraint when a fixed release passes both checks.
+The existing Python release workflow still requires a clean release audit.
+The Rust program and its Mac app do not use this Python dependency.
 
 The full extras match CI and exercise optional extraction integrations. Install Tesseract and
 Poppler separately if you want to test scanned PDFs with an unbundled backend. On macOS, the
