@@ -1,6 +1,7 @@
 # Contributing
 
-Target `codex/rust-foundation` for changes to the Rust program and its interfaces.
+Start from the current `main` branch and open pull requests against `main`.
+Rust 0.1.0 is in development.
 The CLI, terminal dashboard, browser, Cursive Portal and Mac app share one Rust backend.
 The earlier Python/Swift release, version 1.10.3, lives in `src/`, `apps/macos/` and `tests/`.
 
@@ -22,7 +23,12 @@ The Python scripts under `tools/` package and measure the program. Lint them wit
 For interface changes, record the platforms and entry points you exercised. See
 [browser and Portal pairing](docs/RUST_FOUNDATION.md#23-graphical-interface) and
 [local Mac packaging](docs/RUST_FOUNDATION.md#121-build-the-mac-app) with `tools/package_desk.py`.
-The Mac CI jobs compile and verify the app without extra engines. The Mac build uses ad hoc signing. The version-tag release workflow publishes the earlier application.
+The Rust CI jobs on both Mac architectures compile the app without the optional
+bundled engines and use ad hoc signing. A local candidate can include the engines
+and use a Developer ID.
+
+**Reserve `v*` tags for the legacy application.** Pushing such a tag starts the
+Release and Mac App workflows. Neither publishes the Rust program.
 
 The collaboration rules, including the testing policy and the rules for measuring changes to the
 PDF parser, are in `AGENTS.md`. The measurement scripts are in `tools/bench/`. Benchmark fixtures
@@ -48,7 +54,11 @@ source archive. Install a compiler and the JPEG and zlib development headers.
 CI audits the installed packages and checks the development version of
 Pillow separately against OSV because PyPI has no record for that version.
 Remove the temporary constraint when a fixed release passes both checks.
-The existing Python release workflow still requires a clean release audit.
+
+The Release workflow installs its development dependencies without the CI
+constraint file and runs `ruff check .` across the repository. It requires a tag
+matching the Python package version, a matching changelog section and no pending
+`-` or `*` list entries under `## Unreleased`. Its separate `pip-audit` check must also pass.
 The Rust program and its Mac app do not use this Python dependency.
 
 The full extras match CI and exercise optional extraction integrations. Install Tesseract and
@@ -91,12 +101,18 @@ docker compose up --build
 These workflows each report a final check on every pull request. The `changes` job in each
 workflow selects the applicable builds. A skipped build leaves its final check in place.
 
+Check the pull request run for the proposed commit. A push to a working branch can
+report `Rust required` after a native build on Linux alone. For Rust changes, the pull
+request run checks Apple Silicon, Intel Mac, Linux and Windows. If the only changes
+are under `tools/bench/`, the pull request runs the tools linter and skips the
+native builds. That directory is outside the workflow’s push paths.
+
 | Workflow | File | Scope | Final check |
 | --- | --- | --- | --- |
 | Librarian terminal builds | `.github/workflows/rust-foundation.yml` | Rust builds, Mac window, packaging, WebAssembly and tools lint | `Rust required` |
-| CI | `.github/workflows/ci.yml` | Legacy Python application. Changes under `apps/`, to `README.md` or to `.gitignore` also trigger these checks | `Legacy required` |
+| CI | `.github/workflows/ci.yml` | Legacy Python application. Changes to `CHANGELOG.md`, `README.md`, `pyproject.toml`, `apps/`, `.gitignore`, `.github/workflows/` and Python files outside `tools/` are among the triggers | `Legacy required` |
 | Mac App | `.github/workflows/macapp.yml` | Legacy app in `apps/macos/` and its Python backend | `Mac app required` |
 
 The build jobs that run the Office and package scripts select Python 3.12. The scripts use the standard library TOML reader introduced in Python 3.11.
 
-For a pull request the legacy Mac build signs locally with an ad hoc identity, checks the signed app, runs its launch probe and builds the DMG. Only tag and manual builds can import the Developer ID certificate and submit to Apple for notarization. A green pull request cannot establish Apple acceptance.
+When a pull request triggers the legacy Mac build, it signs locally with an ad hoc identity, checks the signed app, runs its launch probe and builds the DMG. Only tag and manual builds can import the Developer ID certificate and submit to Apple for notarization. A green pull request cannot establish Apple acceptance.

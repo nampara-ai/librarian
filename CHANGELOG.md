@@ -2,7 +2,7 @@
 
 ## Rust terminal program 0.1.0 - in development
 
-Rust terminal program, version 0.1.0, on the branch `codex/rust-foundation`. It is not released.
+The Rust program and its graphical interfaces are on `main`. Version 0.1.0 remains in development.
 The entries below this section describe the legacy Python/Swift application. This section is not
 named "Unreleased" because the release workflow of the legacy application refuses a tag while
 entries stand under that name, and these entries belong to a different program.
@@ -27,14 +27,34 @@ entries stand under that name, and these entries belong to a different program.
   a queue of PDFs of the fast pipeline.
 - ONNX Runtime 1.22.0 is taken from Microsoft's NuGet package, because the release archives first pinned are no longer published.
 - Reasoning tokens that an endpoint reports only in its total are counted against the budget.
+- Read a prepared edition in the Mac app, a paired local browser or a private
+  Cursive Portal. Each uses the same Rust service as the CLI. In the Mac app,
+  configure provider profiles, discover models and check the connection.
+  The paired page cannot administer credentials or install processing engines.
+- The reader and `passage --cell` distinguish a verified position, a combined
+  entry and an unavailable position. Add `--find` for possible text matches.
+  The reader no longer picks the first equal value as the original. Check the
+  transcription against the source even at a verified position, especially after OCR.
+- The reader and source inspector apply the same numeric boundaries. Searching
+  for `17` can find `17%` without marking part of `217`. Full-text search still
+  returns candidates that need checking against the original.
+- The PDF layout inspector reuses a verified page index. A change to the saved
+  layout invalidates reuse. The initial inspection still reads the layout.
+- The PDF parser can distinguish aligned tables with the same column names
+  but different units, such as kilograms and pounds. Word extraction preserves
+  text in cells that continue a merge and distinguishes footnotes from endnotes
+  with the same number.
 - **See cell** now brings a verified PDF or image cell into view in the edition. A
   distant choice loads the target rows, keeping the header and previously drawn rows.
   Closing **Source** by mouse or keyboard returns focus to the marked cell. The
   arrow keys reach the adjacent Markdown row across a gap. The passage JSON
   includes an optional zero-based `display` address. The reader clears the previous
   mark if the next cell has no verified, visible position.
-- Setup wizard, system credential storage, live model discovery and a connection check.
-- Native packages for Apple Silicon macOS, Intel macOS, Windows x64 and Linux x64.
+- The setup wizard supports system credential storage.
+- Native command-line packages for Apple Silicon macOS, Intel macOS, Windows x64
+  and Linux x64. A private Mac candidate can bundle the engines under a separate
+  application identifier. See [installation and recovery](docs/RUST_FOUNDATION.md#install-upgrade-and-recover)
+  before using an existing library.
 - The source checkout's PDF comparison tools preserve earlier outputs and stop
   on an incomplete parse. The benchmark can run a local OpenDataLoader JAR and
   score saved Markdown with the same evaluator. The run report includes the
