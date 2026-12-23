@@ -139,6 +139,10 @@ Open **Review changes** with or without a proposal. To reopen a proposal, open i
 
 Without an attached edition, Studio can update just the marks after a confirmed save. With an edition attached, it reloads the review because clearing a mark can reveal a recommendation. A new project revision drops attached guidance. Finish comparing related choices before accepting. Refreshing or reopening can clear pending selections. Run cleaning again for guidance on the new revision. An empty review list does not rule out missing text.
 
+## Memory during export and cleaning
+
+At the start of Export or Clean, the app can request a second local renderer for the embedded OCR check. This requires at least four active CPU cores, 8 GiB of physical memory, Low Power Mode off, a nominal or fair thermal state and no reported memory pressure. The worker uses one renderer for PDFs over 32 MiB or fewer than two pages to check. To limit renderer memory, run the same command in Terminal with `--audit-workers 1`.
+
 ## Export and verify
 
 **Export Markdown** publishes the current saved revision without unapplied suggestions. Choose **Reading copy** for flowing paragraphs without running matter or **Transcript** for page markers and running matter. **Text only** skips image rendering and can omit form answers or other information visible only in pictures.

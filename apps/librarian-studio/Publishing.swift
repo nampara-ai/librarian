@@ -249,7 +249,13 @@ extension Workspace {
         guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
         var env = environment
         if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
-        let job = StudioJob(executable: cli, arguments: ["--json"] + args, environment: env,
+        // Decide at launch, after confirmation. The CLI checks the actual page
+        // count and limits the size of the snapshot shared with the renderer.
+        var arguments = ["--json"] + args
+        if (kind == "clean" || kind == "export") && canSplitAudit {
+            arguments += ["--audit-workers", "2"]
+        }
+        let job = StudioJob(executable: cli, arguments: arguments, environment: env,
                             watchHost: ["import", "reread", "clean", "export"].contains(kind))
         active = job
         let start = ProcessInfo.processInfo.systemUptime

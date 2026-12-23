@@ -11,6 +11,15 @@ final class Workspace {
     var current: Location?
     var worker: SessionWorker?
     var active: StudioJob?
+    private let pressure = DispatchSource.makeMemoryPressureSource(
+        eventMask: [.normal, .warning, .critical], queue: .main)
+    private var memoryPressure = false
+    var canSplitAudit: Bool {
+        let info = ProcessInfo.processInfo
+        return !memoryPressure && info.activeProcessorCount >= 4 &&
+            info.physicalMemory >= 8 * 1024 * 1024 * 1024 &&
+            !info.isLowPowerModeEnabled && [.nominal, .fair].contains(info.thermalState)
+    }
     var model: URL?
     #if !RANK_ONLY
     var service: StudioService?
@@ -76,6 +85,11 @@ final class Workspace {
         self.window = window
         self.runtime = runtime
         self.emit = emit
+        pressure.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.memoryPressure = self.pressure.data != .normal
+        }
+        pressure.activate()
     }
 
     var environment: [String: String] {

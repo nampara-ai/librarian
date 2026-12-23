@@ -297,6 +297,14 @@ An authorized service request rechecks the saved revision and bookmarks before e
 
 `studio export` and `studio clean` stop on these projects by default. Use `--sensitive-copy` only to create an internal working copy. This permits model requests during cleaning. The desk defaults to **Back to project**. **Continue with a sensitive working copy** allows one operation. The receipt records `sensitive_copy` and `coverage.sensitive_pages`. Neither changes or removes content. Import, search, local review, preview, edits and raw Markdown remain available and can expose covered text.
 
+## Check ink with a second renderer
+
+`studio audit`, `studio clean` and `studio export` take `--audit-workers 1` (default) or `--audit-workers 2`. The option limits how many pages can render at once during an embedded OCR check. It leaves scan workers, model threads and review decisions alone.
+
+With two or more pages to check and a PDF up to 32 MiB, two renderers can share the work. Each uses a verified copy of the same PDF in memory. A local pipe carries the source to the helper and returns grayscale pixels. The parent measures the ink and reports the pages in order. Larger files and smaller jobs use one renderer. If a worker fails, inspect the error and retry with `--audit-workers 1`.
+
+A clear ink check means the sampled regions passed the contrast rules. It cannot tell whether OCR missed a word or changed an amount. Compare independent readings with `studio audit --against` and inspect the source. Exit 2 signals a review hold even if the report reader has closed. Failure to deliver an otherwise clear report exits 1.
+
 ## Export and check coverage
 
 ```sh

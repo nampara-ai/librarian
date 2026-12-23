@@ -57,6 +57,8 @@ Studio stops `studio export` and `studio clean` by default for redaction marks, 
 
 On forms and marked pages, compare `edition.md` and its pictures with the PDF. `text.md` can omit answers, handwritten marks and signatures. Review the coverage lists in `receipt.json` for annotations, hidden text risks and incomplete inspections. The project retains the original PDF. Text under a mark can appear in an export. Treat all outputs as sensitive. [Coverage details](docs/PARSING_FOUNDATION.md#form-and-annotation-coverage)
 
+For a multi-page PDF with embedded OCR, `studio audit`, `studio clean` and `studio export` accept `--audit-workers 2` to run two local ink renderers. The default is one. The extra renderer uses more memory and only runs on PDFs up to 32 MiB.
+
 Check uncertain text against the PDF even when Studio reports no structural findings. The [PDF Studio guide](docs/PDF_STUDIO.md) covers all Studio commands and file formats. To connect an editor, use `studio session draft.librarian` and the [session protocol](docs/STUDIO_SESSION.md).
 
 ## Documents
