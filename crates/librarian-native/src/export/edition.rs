@@ -1,5 +1,6 @@
 //! Re-export a finished job from its accepted blocks and original metadata.
 mod okf;
+pub(crate) use okf::publish_directory;
 mod text;
 
 use super::{Edition, file_digest};

@@ -24,6 +24,181 @@ pub(crate) struct Draft {
 
 struct Block {
     lines: Vec<Line>,
+    indents: Vec<u8>,
+    mono_prose: bool,
+}
+
+/// Intersect the possible advances rather than treating tight ink as a cell.
+/// Each pair spans the first token and one space, with some uncertainty at
+/// both origins. Longer spans constrain the pitch more than short ones.
+fn code_indents(ctx: &Ctx, lines: &[Line]) -> Option<Vec<u8>> {
+    if lines.len() < 3 || !lines[0].mono {
+        return None;
+    }
+    let first_id = *lines[0].words.first()?;
+    let first = ctx.word(first_id);
+    // Do not absorb an unrelated title just because the rows below it fit.
+    let opening = ctx.word(*lines[0].words.last()?);
+    if !opening.text.ends_with([':', '{', '[', '(']) && !first.text.ends_with(':') {
+        return None;
+    }
+    let size = f64::from(first.size);
+    if !size.is_finite() || size < 1.0 || !ctx.font(first_id)?.mono {
+        return None;
+    }
+    let (mut low, mut high) = (0.45 * size, 0.8 * size);
+    let mut supported = 0;
+    let mut origin = f64::INFINITY;
+    for line in lines {
+        let text = line.text(ctx);
+        if line.ocr_typography || leader(&text) || folio_line(ctx, line) || caption_like(&text) {
+            return None;
+        }
+        origin = origin.min(f64::from(line.bbox.x));
+        supported += usize::from(line.words.len() > 1);
+        for (i, &id) in line.words.iter().enumerate() {
+            let word = ctx.word(id);
+            if word.font != first.font
+                || word.rotated
+                || word.ocr_typography()
+                || !word.size.is_finite()
+                || (f64::from(word.size) - size).abs() > 0.02 * size
+                || word.text.is_empty()
+                || !word.text.bytes().all(|b| b.is_ascii_graphic())
+                || !word.bbox.x.is_finite()
+                || !word.bbox.w.is_finite()
+                || word.bbox.w <= 0.0
+            {
+                return None;
+            }
+            // Ink can omit most of one cell across the two outer bearings.
+            let n = word.text.len() as f64;
+            let width = f64::from(word.bbox.w);
+            low = low.max(width / (n + 0.2));
+            high = high.min(width / (n - 0.95));
+            if let Some(&next) = line.words.get(i + 1) {
+                let span = f64::from(ctx.word(next).bbox.x) - f64::from(word.bbox.x);
+                low = low.max(span / (n + 1.3));
+                high = high.min(span / (n + 0.7));
+            }
+        }
+    }
+    if supported < 2 || low > high {
+        return None;
+    }
+
+    let mut indents = Vec::with_capacity(lines.len());
+    let mut previous = 0u8;
+    let mut dash_level = None;
+    for (i, line) in lines.iter().enumerate() {
+        let offset = f64::from(line.bbox.x) - origin;
+        let cells = offset / ((low + high) * 0.5);
+        if !(0.0..=64.0).contains(&cells)
+            || (cells - cells.round()).abs() > 0.3
+            || (offset / low).round() != (offset / high).round()
+        {
+            return None;
+        }
+        let indent = cells.round() as u8;
+        if indent.abs_diff(previous) > 8 {
+            return None;
+        }
+        // Require a visible block opener on each increase. A heading over
+        // ordinary hanging prose is not enough to establish nesting.
+        if indent > previous {
+            let parent = lines.get(i.checked_sub(1)?)?;
+            let last = ctx.word(*parent.words.last()?);
+            if !last.text.ends_with([':', '{', '[', '(']) {
+                return None;
+            }
+            dash_level = (parent.words.len() == 1 && last.text.ends_with(':')).then_some(indent);
+        }
+        let text = line.text(ctx);
+        if list_marker(&text).is_some() {
+            if !text.starts_with("- ") || dash_level != Some(indent) {
+                return None;
+            }
+        } else {
+            dash_level = None;
+        }
+        indents.push(indent);
+        previous = indent;
+    }
+    indents.iter().any(|&n| n > 0).then_some(indents)
+}
+
+/// Only override the literal reading for a whole flush-left native run.
+/// Count connected words across items and optional framing prose together.
+fn mono_list(ctx: &Ctx, run: &[Line], left: f32) -> bool {
+    if run.len() < 3 || !run[0].mono {
+        return false;
+    }
+    let mut previous = None;
+    let mut items = 0;
+    let mut closed = false;
+    let mut pairs = 0;
+    for line in run {
+        let text = line.text(ctx);
+        if line.ocr_typography
+            || (line.bbox.x - left).abs() > 0.3 * line.size
+            || leader(&text)
+            || folio_line(ctx, line)
+            || caption_like(&text)
+            || line.words.iter().any(|&id| {
+                let word = ctx.word(id);
+                word.rotated || word.ocr_typography() || !ctx.font(id).is_some_and(|f| f.mono)
+            })
+            || line
+                .words
+                .windows(2)
+                .any(|w| ctx.word(w[1]).bbox.x - ctx.word(w[0]).bbox.right() >= 1.5 * line.size)
+        {
+            return false;
+        }
+        let body = if let Some(end) = list_marker(&text) {
+            let label = text[..end].trim_end();
+            let digits = label.trim_start_matches('(').trim_end_matches(['.', ')']);
+            let Ok(number) = digits.parse::<u32>() else {
+                return false;
+            };
+            let style = (label.starts_with('('), label.ends_with(')'));
+            if closed || previous.is_some_and(|expected| expected != (number, style)) {
+                return false;
+            }
+            previous = Some((number + 1, style));
+            items += 1;
+            &text[end..]
+        } else {
+            closed = items > 0;
+            text.as_str()
+        };
+        // Exclude numeric fields, citation brackets, operators, quoted literals
+        // and docstring fences. Apostrophes and hyphens belong inside words.
+        if !body.starts_with(char::is_alphabetic)
+            || body.contains("''")
+            || body.contains("--")
+            || body
+                .chars()
+                .any(|c| !c.is_alphabetic() && !c.is_whitespace() && !".,:!?'-’".contains(c))
+            || matches!(
+                body.split_whitespace().next(),
+                Some("def" | "class" | "import" | "return" | "yield" | "let" | "fn" | "print")
+            )
+        {
+            return false;
+        }
+        let mut prior_word = false;
+        for token in body.split_whitespace() {
+            let word = token.trim_end_matches(['.', ',', ':', '!', '?']);
+            if word.contains(['.', ',', ':', '!', '?']) || word.starts_with(['-', '\'']) {
+                return false;
+            }
+            let natural = word.chars().any(char::is_lowercase);
+            pairs += usize::from(prior_word && natural);
+            prior_word = natural;
+        }
+    }
+    items >= 3 && pairs >= 2
 }
 
 impl Block {
@@ -92,9 +267,44 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
     let index = super::regions::index_entries(ctx, &lines);
 
     let mut blocks: Vec<Block> = Vec::new();
-    for line in lines {
+    let mut lines = lines.into_iter();
+    let mut ordinary = 0;
+    let mut mono_prose = false;
+    while !lines.as_slice().is_empty() {
+        // Examine each run once. A rejected run goes through the original
+        // paragraph rules in full, not a succession of shorter grid guesses.
+        if ordinary == 0 {
+            let run = lines
+                .as_slice()
+                .chunk_by(|a, b| {
+                    let step = b.baseline - a.baseline;
+                    a.mono
+                        && b.mono
+                        && a.bold == b.bold
+                        && a.italic == b.italic
+                        && (a.size - b.size).abs() <= 0.02 * a.size
+                        && step >= 0.4 * a.size
+                        && step <= 1.2 * pitch * a.size.max(b.size)
+                })
+                .next()
+                .unwrap();
+            if !index && let Some(indents) = code_indents(ctx, run) {
+                blocks.push(Block {
+                    lines: lines.by_ref().take(indents.len()).collect(),
+                    indents,
+                    mono_prose: false,
+                });
+                continue;
+            }
+            mono_prose = !index && mono_list(ctx, run, left);
+            ordinary = run.len();
+        }
+        ordinary -= 1;
+        let line = lines.next().unwrap();
         let starts_new = match blocks.last() {
             None => true,
+            Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
+            Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
                 let previous = block.last();
                 let first = block.first();
@@ -152,7 +362,11 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             }
         };
         if starts_new {
-            blocks.push(Block { lines: vec![line] });
+            blocks.push(Block {
+                lines: vec![line],
+                indents: Vec::new(),
+                mono_prose,
+            });
         } else if let Some(block) = blocks.last_mut() {
             block.lines.push(line);
         }
@@ -183,7 +397,12 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             spans,
             hyphens_removed,
             hyphens_kept,
-        } = compose(ctx, &refs, if mono { Join::Lines } else { Join::Flow });
+        } = super::text::compose_indented(
+            ctx,
+            &refs,
+            if mono { Join::Lines } else { Join::Flow },
+            &block.indents,
+        );
         let mut sizes: Vec<f32> = refs.iter().map(|l| l.size).collect();
         let size = quantile(&mut sizes, 0.5);
         let bold = refs.iter().all(|l| l.bold);
@@ -200,8 +419,21 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let scan_heading = !refs.iter().all(|l| l.ocr_typography)
             || (!ends_like_sentence && !text.starts_with(char::is_lowercase));
         let entry = contents && (ratio < 1.5 || folio_line(ctx, block.last()));
-        let compact =
-            refs.len() <= 3 && chars <= 200 && !leader(&text) && !caption_like(&text) && !entry;
+        // A stand-alone exhibit identifier in the top margin of a text
+        // sheet is often a filing label. Keep it in the body. Give mixed
+        // layouts and full-page scans the normal caption path.
+        let filing_label = refs.len() == 1
+            && bbox.cy() < 0.14 * page_height
+            && ctx.page.images.is_empty()
+            && ctx.page.rules.is_empty()
+            && ctx.page.drawings.is_empty()
+            && text.split_whitespace().count() == 2
+            && text
+                .split_whitespace()
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case("exhibit"));
+        let caption = !filing_label && caption_like(&text);
+        let compact = refs.len() <= 3 && chars <= 200 && !leader(&text) && !caption && !entry;
         let larger = ratio >= 1.15 && !(marker && !numbered && ratio < 1.3);
         let bold_title = bold
             && ratio >= 0.95
@@ -229,7 +461,13 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let note = ratio <= 0.88
             && bbox.y > 0.6 * page_height
             && text.chars().next().is_some_and(|c| "*†‡".contains(c));
-        let role = if mono && chars >= 2 {
+        let role = if block.mono_prose {
+            if marker {
+                Role::ListItem
+            } else {
+                Role::Paragraph
+            }
+        } else if mono && chars >= 2 {
             Role::Code
         } else if compact
             && scan_heading
@@ -242,7 +480,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             Role::Footnote
         } else if marker {
             Role::ListItem
-        } else if chars <= 600 && caption_like(&text) {
+        } else if chars <= 600 && caption {
             Role::Caption
         } else if ratio <= 0.88
             && bbox.y > 0.6 * page_height

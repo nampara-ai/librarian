@@ -103,7 +103,7 @@ pub(crate) struct App {
 }
 
 /// Home actions: shortcut, label, what it does.
-const ACTIONS: [(char, &str, &str); 8] = [
+const ACTIONS: [(char, &str, &str); 9] = [
     (
         'n',
         "Clean documents with AI",
@@ -128,6 +128,11 @@ const ACTIONS: [(char, &str, &str); 8] = [
     ),
     ('f', "Setup", "Provider, key, model, defaults, engines."),
     ('g', "Guided tour", "Every screen explained as you go."),
+    (
+        'v',
+        "PDF Studio",
+        "Open, edit, review or clean a PDF project locally.",
+    ),
     ('h', "Help", "Every key on one page."),
 ];
 
@@ -215,6 +220,7 @@ e  Extract to the library
    Import supported files, including photos and PDFs, with extraction only
    selected. The result can be searched and exported without a provider.
 
+v  PDF Studio · import, edit, review and clean a local project
 a  Parse PDFs now
    Local. No provider, no model call, no charge. Each PDF becomes a
    Markdown file and a JSON file of typed blocks: headings, paragraphs,
@@ -981,6 +987,7 @@ fn dashboard(
         };
         let outcome = (|| -> Result<Option<Location>> {
             match command {
+                Some('v') => crate::studio::desk::run(terminal, &library.root, None)?,
                 Some('a') => {
                     if let Some(message) = crate::parse_tui::run(terminal, &library.root)? {
                         app.message = message;

@@ -15,6 +15,14 @@ The local Mac packager copies the engine directories supplied with `--engines`. 
 
 Markdown diagrams use the common Mermaid flowchart syntax. The graphical reader displays diagram source. [Pele](https://pele.run/) is the preferred external renderer. Users can also open the source with other compatible renderers. Librarian supplies no Mermaid runtime. A syntactically valid diagram does not establish that a model has interpreted a figure correctly.
 
+## PDF Studio
+
+Librarian uses the public-domain American 2of12 and 6of12 spelling lists from Alan Beale's 12dicts 6.0.2. The spelling notice records the source, archive checksum and filtering rules. Both packages include `crates/librarian-core/data/README.md` unchanged as `licenses/12dicts-README.md`.
+
+The macOS CLI and Desk include `librarian-vision`. The worker uses the Apple Vision framework supplied by macOS. Neither package redistributes the framework.
+
+The optional local inference engine uses [llama.cpp](https://github.com/ggml-org/llama.cpp) under the MIT license. `tools/build_mac_inference.py` pins build b10470 at `34af94cd9ab277632e27caeec2d41de2fd091b31`. Stage the engine and its license separately for the Studio bundle. Neither the native CLI nor Desk includes it.
+
 ## Office renderer and print font
 
 Full native distributions include LibreOffice 26.8.2 as a private headless office-layout engine. The [Document Foundation archive](https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/) identifies this build as 26.8.2.2. Its platform archives and SHA-256 values are pinned in `tools/office_bundle.py`. Bundled licenses and notices travel with the engine. It runs with a separate profile and disabled document macros. [Command-line interface](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html).

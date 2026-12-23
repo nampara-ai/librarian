@@ -1,0 +1,189 @@
+# Librarian Studio on Mac
+
+Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 or later. It works on one project at a time. The PDF stays unchanged. Save corrections in the project and export a separate Markdown edition. You do not need a model to import, read scans, edit, review or export.
+
+## From PDF to finished copy
+
+1. Choose **Open PDF** or drop one PDF on the window. To resume work, open the `.librarian` project instead. Opening the PDF again starts a new project.
+2. Check **Pages** and **Source findings**. For scans or missing text, run **OCR** before editing. Choose **Open project** in the result to work on the new reading.
+3. Use **Compare** to check saved page text against the PDF. Switch to **Edit** to correct blocks in the inspector and save each one. Use **Review changes** for alternative readings. **Clean with AI** creates an optional proposal. Accepting a choice saves the correction.
+4. Check **Markdown**, then **Export**. Verify the edition and inspect its text and images before sharing.
+
+**Keep sensitive material in approved storage.** `raw.md` is unreviewed internal evidence. Covered text can appear in searches, previews, model requests and exports. Removing a block leaves the source intact. Inspect `receipt.json` even for **Text only**. It can reveal the source digest, sensitive page numbers and word positions involved in hyphen changes.
+
+## Open and locate files
+
+| Task | Where to go |
+| --- | --- |
+| Find an automatic import | **File → Show project in Finder** or the folder at the bottom of the left rail. Projects go in `~/Library/Application Support/com.nampara.librarian.studio/Projects/`. Studio adds a suffix if the name is taken. |
+| Choose where to import | **Choose import destination…** or **File → Import PDF to…**. Choose a PDF, then a new `.librarian` name and location. Choose **Create**. This applies to one import. |
+| Resume | **Open project** opens a project package or folder. Finder also accepts **Open With → Librarian Studio** for PDFs and projects. Drop one PDF or project at a time. |
+| Switch projects | Use the folder beside the document name or **Document actions**. The start screen and open menu offer recent projects from this session, up to four names. Use Finder to distinguish identical names. |
+| Keep the evidence | Copy the entire project together. It contains `source.pdf`, the original `raw.md`, `blocks.json`, schemas and history. Keep any assets, marks, reread records and caches with it. Treat caches as document material. |
+
+Import reads the PDF text layer without running OCR. The project opens on success. The footer result link reopens the latest report while available. Check page, word, block and finding counts. For a destination dialog, choose an unused name in a writable location. Studio does not replace an existing item.
+
+**Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, OCR, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
+
+## Navigate and compare
+
+Click a left rail button to open or collapse its panel. **Hide panel** frees space. Use the inspector button for the right panel. In a narrow window, opening review can hide the inspector and vice versa.
+
+| Panel | How to use it |
+| --- | --- |
+| Pages | Select a thumbnail. Labels distinguish native text, embedded or local OCR, image-only pages, findings and sensitive pages. Use the group arrows for long lists and **Current page** to return to its group. |
+| Page blocks | Filter the current page. Switch **Reading content** to **All layers and removed** to find running matter, hidden material or a removed block. Select a row to inspect it. |
+| Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. Use the group arrows for more matches. |
+| Source findings | Open an entry to inspect the PDF. Check redaction marks, covered words, incomplete surveys and signature fields. A field does not establish a valid signature. No findings does not establish safe disclosure. |
+| Review changes | Compare proposed readings with the PDF, record decisions or apply changes. |
+
+**Compare** shows the original PDF on the left and saved text for the same page on the right. Choose **Read** or **Transcript**. Turn the page to update both panes. Choose **Retry page text** if loading fails. The page preview omits joins across pages. Check **Markdown** for continuous text. Opening the inspector switches to **Source**.
+
+**Edit** approximates the saved layout. **Blocks** toggles boundaries. **Source** shows the original PDF with the text in its original position. Drag to pan in Source. **Markdown** provides a read-only preview of saved project text. Switch between **Show transcript** and **Show reading copy**. **Copy** selects and copies the preview. If prompted, press ⌘C. Export if the full preview is unavailable.
+
+Below the page, use the arrows or enter a page number starting at 1 and press Return. Escape restores the current number. Use minus, plus, **Fit page** or **Fit width**. The percentage menu also offers 50%, 75%, 100%, 125%, 150%, 200%, 300% and 400%.
+
+## Edit a block
+
+In **Edit**, choose **Select and place** and click a block. Option-click cycles overlapping blocks. Double-click to focus the editor. With nothing selected, the inspector shows page dimensions and block counts.
+
+| Inspector control | What changes |
+| --- | --- |
+| Block text | Correct the wording. Removed blocks and some evidence or background text are read only. Text fields and insertions must fit 1 MiB in UTF-8 without null characters. |
+| Role and Level | Choose Title, Heading, Paragraph, List item, Code, Caption, Footnote, Header, Footer or Page number. Heading levels run from 1 to 6. Changing structure resets continuation. Header, Footer and Page number become running matter. Other choices move to content. |
+| Cell text | Click a cell or enter **Row** and **Column** starting at 1 and choose **Go**. Any address in a merged cell selects its full range. Check the range and position above the text. **Previous cell** and **Next cell** follow row order and visit each merged cell once. From the editor, Shift-Tab reaches the previous button and Tab reaches the next when available. Save or discard edits before changing cells. |
+| Alternative text and Image source | Describe the picture. **Choose replacement…** stages a PNG or JPEG. Use **Cancel replacement** or **Save**. **Crop from PDF…** lets you move, resize or redraw the source rectangle. Choose **Cancel** or **Apply crop**. Confirm before replacing an attachment. A new image source moves the picture to content. |
+| Placement and order | Set **X**, **Y**, **Width** and **Height** in points from the top left. Keep a positive size inside the page. **Page position** counts live blocks across all layers, starting at 1. Moving a block does not change its source or set its reading order. |
+| Source and evidence | Check origin, evidence, word count, block ID and any crop coordinates. The saved preview may show a region, attachment or full page. **Show source words** locates available words in Source. |
+| Block actions | Save or discard pending edits first. **Remove block…** asks before removing the entire block, including all cells of a table. |
+
+**Save** commits the inspector changes together. **Discard** resets unsaved fields. When leaving a changed block, choose **Save block**, **Discard** or **Cancel** to stay. A new edit after undo replaces the redo history.
+
+Use **Draw image from PDF** for a new picture. Draw a rectangle or enter its coordinates. Choose **Add image** and confirm. The picture starts at the same position as its source. Existing blocks stay in place. Use **Crop from PDF…** and **Apply crop** to change an existing picture’s source.
+
+Both tools accept **X**, **Y**, **Width** and **Height** in PDF points from the top left. Tab between fields. Fractions are allowed. Keep the rectangle on the page and each dimension at least 0.001 pt. Return submits valid values or focuses the first invalid field. Escape cancels.
+
+**Direct page changes save separately.** Drag a selected block or its handles to move or resize it. Release to submit. For **Add text** or **Add image from file**, draw a box or choose **Center on page**. Enter a paragraph and choose **Insert**, or select a PNG or JPEG. Canceling entered text asks whether to discard it. Use project undo for saved placements, insertions, crops and removals.
+
+## Read scans with OCR
+
+Choose **OCR** to open **Read again with OCR**. Apple Vision runs on the Mac. **Coverage** also appears as **Additional OCR** in **Clean with AI**.
+
+| Choice | Use it for |
+| --- | --- |
+| Focused | Gaps and suspect existing text. This is the usual starting point. |
+| Missing | Gaps only. |
+| All unread image regions | A wider, slower pass limited to unread images. |
+| Off | Cleaning only. Use existing readings. This is preselected if any page already has local OCR. |
+
+Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast**. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save**. The same cache choices apply to cleaning. Turning reuse off does not delete earlier results.
+
+Choose **Choose destination…**, then **Create**. OCR suggests `Name — OCR.librarian`. The original revision remains available. Pages protected by edit history are skipped. Check eligible regions, list marker probes, protected pages, new calls, cache hits, words added and conflicts. Compare disagreements against Source. No new calls may mean cached readings or no eligible work.
+
+## Optional local model comparison
+
+Open **Local models** or click the selected model name. The same controls appear in **Clean with AI**. A selection takes effect immediately for this session. **Done** closes settings. Canceling a later operation does not undo a model selection. **Forget** clears the selection. Model files and saved results stay on disk.
+
+At startup Studio checks the bundled Runtime against `SHA256SUMS` and `build.json`. The installed tools determine which local methods appear. Rank-only includes `librarian-rank` alone for inference. It compares readings through a local pipe using **Likelihood**. Service settings are unavailable.
+
+Verify the external GGUF against its approved SHA-256 before first use. **Choose GGUF…** appears when a local engine is bundled. Selecting a file checks its extension. Startup and selection leave the weights untested. Cleaning can fingerprint the weights and executable for decision reuse. The scorer checks the GGUF header when it starts. The app requests two threads.
+
+### Local model service dialog
+
+In the full build, **Local service…** uses an existing service. The footer changes from **On this Mac** to **Local service selected**. Cleaning sends excerpts to that listener. It can log or forward them, even on loopback. A private network address can be another machine. For Mac-only work, do not select a network service.
+
+| Field | Entry |
+| --- | --- |
+| Endpoint | Use a protected absolute `unix:///` socket path or a numeric loopback address over HTTP or HTTPS. HTTP is unencrypted. Private IPv4 and unique-local IPv6 require HTTPS. Bracket IPv6. TCP permits a port from 1 to 65535 and an optional `/v1` path. Do not enter a hostname or credentials in the address. |
+| Model ID and Revision | Enter the service's model ID. Revision is optional, up to 256 UTF-8 bytes. Change it when weights change. |
+| Profile | Choose Portable, Structured or Scored to match service capabilities. |
+| Additional CA | For HTTPS, use **Choose…** for an approved PEM certificate bundle or **Remove** for standard trust roots only. The certificate must cover the IP address. |
+| Bearer token | Enter a visible ASCII token without spaces each time or explicitly select **Connect without a token**. The token stays in memory. Changing the endpoint, certificate or token option clears the field. |
+
+**Save** checks the entries. Studio contacts the service only when you start a task. **Cancel** leaves the previous choice. Confirm the service and document policy before sending excerpts.
+
+### Create a proposal
+
+Choose **Clean with AI**, check **Additional OCR** and expand **Advanced options**. **Comparison** appears for a GGUF with several available methods. Rank-only uses **Likelihood** automatically. A service uses its saved profile.
+
+| Method | Tradeoff |
+| --- | --- |
+| Likelihood | The local ranker scores both supplied readings in context without generating replacement prose. Scores are not accuracy percentages. |
+| Portable | Chat choices must agree across choice orders. Does not require token scores. |
+| Scored | Requires token log probabilities. Close results need review. |
+| Structured | Requires strict JSON Schema responses. The model can abstain. |
+
+Select **Choose destination…**. At **Check this document before continuing**, check flagged pages and any service destination. **Cancel** if unauthorized. For flagged exports and proposals, **Continue** allows one internal copy. Model requests can include protected text. The override provides no redaction or access control.
+
+Save the proposal in a new folder such as `Name — Proposal`. Additional OCR creates a separate project beside it named after the output with `.read.librarian` appended. Use **Review** in the result to open the correct project with the edition attached. Without additional OCR, review against the original project.
+
+Check suggested changes, unchanged readings, unresolved spans, invalid answers and abstentions. Marked and manual-only questions skip inference. Zero new requests can mean cached answers or no eligible choices.
+
+## Review and apply readings
+
+Open **Review changes** with or without a proposal. To reopen a proposal, open its matching project and choose **Document actions → Attach review edition…**. Select the edition folder. A mismatch can leave only the current review sheet available.
+
+1. Filter by **All questions**, **Open**, **Recommendations**, **Human assessment**, **Kept**, **Later**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
+2. Choose **Inspect**. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. A model preference held for review still needs a decision.
+3. Check unresolved and unaligned readings against the PDF. Some unaligned items may have no card. Correct the block in **Edit** if needed. Already present readings need no acceptance.
+4. **Matches** groups questions with the same source, review category and pair of readings. Clear unrelated checks first. Inspect each occurrence before checking it. **Back to all questions** leaves the group.
+
+| Action | Effect |
+| --- | --- |
+| Keep or Later | Immediately saves a mark and leaves the text intact. Both block acceptance and further model comparison for that question. Neither prevents manual edits. Use **Clear mark** to reconsider. |
+| Accept | Saves one located, unmarked alternative as a project revision. If other choices are checked, accepting just this one clears them after confirmation. |
+| Include in checked set or Check & next | Selects without saving text. **Check & next** advances across pages in the current filter, skipping marked and checked questions. Press Return once per reading when the button has focus. **Reset** clears the temporary set. |
+| Accept checked | Confirm the total across all filters, including choices outside the visible list. Studio applies them together as one revision. |
+
+Without an attached edition, Studio can update just the marks after a confirmed save. With an edition attached, it reloads the review because clearing a mark can reveal a recommendation. A new project revision drops attached guidance. Finish comparing related choices before accepting. Refreshing or reopening can clear pending selections. Run cleaning again for guidance on the new revision. An empty review list does not rule out missing text.
+
+## Export and verify
+
+**Export Markdown** publishes the current saved revision without unapplied suggestions. Choose **Reading copy** for flowing paragraphs without running matter or **Transcript** for page markers and running matter. **Text only** skips image rendering and can omit form answers or other information visible only in pictures.
+
+The OCR warning counts each page once if at least one unread image still needs recognition. **Export anyway…** saves the current revision’s output even if the text is incomplete. **Apple Vision first…** opens the OCR options. Check the new project and export from it separately.
+
+Choose a new folder such as `Name — Markdown`. Keep `edition.md` beside `assets/` when present. `text.md` is the image-free copy. Text-only output contains just `text.md` and `receipt.json`. Check the report for pages needing OCR and sensitive pages. Inspect the actual files with **Show in Finder**.
+
+Use **Verify** in the result to check against the publication project after a successful export or clean. For a separate check, choose **File → Verify edition…**, optionally enable **Also match the open project and replay any proposal**, then **Choose edition…** and open the folder. **Expected receipt digest** accepts a separately retained BLAKE3 digest of exactly 64 lowercase hexadecimal characters. Without it, the inventory is checked against the included receipt alone.
+
+Read the file and byte counts, digest, project comparison and any proposal or mark status. If marks changed, review them and regenerate the proposal. A matching inventory does not establish authorship, transcription accuracy or permission to share.
+
+## Interruptions and unsaved work
+
+| Alert or condition | What to do |
+| --- | --- |
+| Busy or stopping | Watch the phase, counts or elapsed time. **Stop** requests cancellation. Wait for the result before switching or quitting. A job can finish first. Use the footer link for **Completed**, **Stopped** or **Check result**. |
+| Incomplete report or failed operation | Check the source, settings, revision and destination. A folder alone is not proof of completion. Inspect any saved project and verify any edition. If combined cleaning left a usable OCR project, open it and retry with **Additional OCR → Off** and a new destination. |
+| Refresh required or uncertain save | Do not repeat the edit. Choose **Refresh from disk**. In **Check the last save**, choose **Keep draft and reopen**, **Discard and reopen** or **Cancel**. Compare the saved revision before editing again. If the source changed, reopen it explicitly. |
+| Recover drafts | Use **File → Recover drafts…**. Check the project, page and revision. Use **Next**, **Open saved project**, **Restore fields** or **Edit insertion** as offered. Check restored values and save or insert explicitly. If the revision or fields no longer match, copy needed values manually. **Close** leaves the draft waiting. **Discard** asks for confirmation. |
+| Damaged image or unavailable preview | Check the project assets and original PDF. Refresh before selecting a replacement. If word coordinates exceed the display limit, compare the page directly. |
+| The document view stopped | Choose **Reload workspace**. Reopen the project, check the last save and inspect any job destination. Only the last draft received by the app may be available. Select the model again if needed. |
+| Librarian Studio cannot start | Read the reason and choose **Quit**. Replace the entire app from verified media for the same edition. Keep your projects and libraries. |
+
+**Drafts only last for the session.** Recovery holds unsaved block fields or text insertions in memory only. Explicit retention stops at 12 waiting drafts. Remove a retained draft before keeping another. Copy important fields to approved storage if retention fails. Closing the window requests quit. **Keep editing** returns to work. **Discard and quit** loses unsaved and retained drafts. Saved revisions stay on disk. Use **Close project** to return to the start screen without quitting.
+
+## Menus and shortcuts
+
+| Menu or context | Commands and shortcuts |
+| --- | --- |
+| Librarian Studio | About Librarian Studio, Hide Librarian Studio ⌘H, Quit Librarian Studio ⌘Q, Local models ⌘Comma |
+| File | Open PDF ⌘O, Open project ⇧⌘O, Import PDF to, Show project in Finder, Save block ⌘S, Recover drafts, Read with OCR, Clean with AI, Export Markdown ⌘E, Verify edition, Close project ⌘W |
+| Edit | Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A, Find in document ⌘F |
+| Edit project history | Undo project change ⌥⌘Z, Redo project change ⇧⌥⌘Z. The toolbar arrows also step through revisions. Text fields have their own undo history. |
+| View | Go to page ⌘G, Toggle inspector ⇧⌘I, Actual size ⌘1, Fit page ⌘0, Zoom in ⌘=, Zoom out ⌘−, Refresh from disk ⌘R |
+| Window and Help | Minimize ⌘M, Zoom, Studio guide ⇧⌘/ |
+| Page | Page Up and Page Down outside fields and buttons. Hold Space and drag, use Pan or middle-drag. Escape cancels placement. ⌘Return saves from an inspector field. |
+| Pop-up menus and setup | Up and Down move through pop-up commands. Escape dismisses the menu. Tab and Shift-Tab move through setup controls. |
+
+## Packaging and transferring Studio
+
+Use a trusted local build. Both Studio packagers run the staged CLI during packaging. Finish the Cargo build before packaging and keep the inputs unchanged. `--binary target/release/librarian-studio` can share a hard link with a file in `release/deps`. The packager copies the bytes to a new file before changing permissions or signing. This exception applies only to the CLI input. Do not use symbolic links in the input path.
+
+Both packagers default to ad hoc signing (`--identity -`). This does not identify a publisher. To sign with a certificate, pass `--identity` with a signing identity available to `codesign` on the build Mac. The packagers verify signatures and check that the signed runtime components and, for the app build, the app use the same leaf certificate. Neither packager requests a signing timestamp or notarizes the result.
+
+Transfer the entire `.app` bundle or standalone runtime directory without changing its contents or executable permissions. Verify the source of the build independently. A successful check on the build Mac does not establish that Gatekeeper will allow the transferred copy to open. If macOS blocks it, obtain a build approved for the destination Mac rather than disabling security checks.
+
+## Technical references
+
+See [project files and evidence](PDF_STUDIO.md#keep-the-source-and-history-together), [model comparisons](PDF_STUDIO.md#interpret-the-comparison), [edition coverage](PDF_STUDIO.md#export-and-check-coverage) and [offline kit verification](STUDIO_OFFLINE.md#copy-and-verify). The terminal desk uses a different set of shortcuts.

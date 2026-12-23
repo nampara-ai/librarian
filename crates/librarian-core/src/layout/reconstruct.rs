@@ -347,8 +347,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
 
-    // Type far below reading size, set in clusters, is the content of an
-    // illustration (page thumbnails, dense diagrams), not text to read.
+    // Small clustered type can label a diagram. A sheet of fine print can
+    // also be half the document's usual font size, so retain large regions
+    // in the normal reading flow.
     let micro: Vec<Rect> = (0..total)
         .filter(|i| available[*i] && page.words[*i].size <= 0.55 * ctx.stats.body)
         .map(|i| page.words[i].bbox)
@@ -356,7 +357,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let mut micro_regions: Vec<Rect> = Vec::new();
     for region in merge_rects(&micro, 1.2 * ctx.stats.body) {
         let count = micro.iter().filter(|m| region.contains_center(m)).count();
-        if count >= 10 && region.area() >= 0.005 * page_area {
+        if count >= 10 && region.area() >= 0.005 * page_area && region.area() < 0.6 * page_area {
             micro_regions.push(region);
         }
     }
@@ -776,45 +777,314 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
 }
 
-fn furniture_key(text: &str) -> String {
-    let mut key = String::new();
-    for c in text.chars() {
-        if c.is_ascii_digit() {
-            if !key.ends_with('#') {
-                key.push('#');
-            }
-        } else if c.is_whitespace() {
-            if !key.ends_with(' ') {
-                key.push(' ');
-            }
-        } else {
-            key.extend(c.to_lowercase());
-        }
-    }
-    key.trim().to_owned()
-}
-
-/// The printed number of a folio ("12", "Page 12", "12 of 80"), if the text is one.
-fn folio_value(text: &str) -> Option<i64> {
-    let t = text.trim();
-    if t.is_empty() || t.chars().count() > 14 {
+// A folio is evidence only in a sequence. In particular, a Roman-looking
+// word or a number on a single sheet is not sufficient.
+fn numeral(token: &str) -> Option<(bool, i64)> {
+    static ROMAN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$")
+            .unwrap()
+    });
+    let s = token.trim_matches(['(', ')', '[', ']', '-', '–', '—', '|', '·']);
+    if s.is_empty() {
         return None;
     }
-    let lower = t.to_lowercase();
-    let body = lower.strip_prefix("page ").unwrap_or(&lower);
-    let first = body.split(" of ").next().unwrap_or(body).trim();
-    let digits = first.trim_matches(|c: char| " -–—|·.".contains(c));
-    if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
-        return digits.parse().ok();
+    if s.len() <= 5 && s.bytes().all(|b| b.is_ascii_digit()) {
+        let value = s.parse().ok()?;
+        return (value > 0).then_some((false, value));
     }
-    None
+    let lower = s.to_ascii_lowercase();
+    if !ROMAN.is_match(&lower) {
+        return None;
+    }
+    let (mut value, mut previous) = (0, 0);
+    for b in lower.bytes().rev() {
+        let digit = match b {
+            b'i' => 1,
+            b'v' => 5,
+            b'x' => 10,
+            b'l' => 50,
+            b'c' => 100,
+            b'd' => 500,
+            b'm' => 1000,
+            _ => return None,
+        };
+        value += if digit < previous { -digit } else { digit };
+        previous = digit;
+    }
+    Some((true, value))
 }
 
-fn roman_folio(text: &str) -> bool {
-    let t = text.trim();
-    !t.is_empty() && t.chars().count() <= 6 && t.chars().all(|c| "ivxlcdm".contains(c))
+struct PrintedNumber {
+    label: String,
+    roman: bool,
+    value: i64,
+    bare: bool,
 }
 
+fn printed_number(line: &str) -> Option<PrintedNumber> {
+    let mut tokens: Vec<_> = line
+        .trim_matches([' ', '-', '–', '—', '|', '·'])
+        .split_whitespace()
+        .collect();
+    let (index, bare) = match tokens.as_slice() {
+        [] => return None,
+        [_] => (0, true),
+        ["page", _] => (1, true),
+        [_, "of", total] if numeral(total).is_some() => (0, true),
+        ["page", _, "of", total] if numeral(total).is_some() => (1, true),
+        [.., "page", _] => (tokens.len() - 1, false),
+        [first, ..] if numeral(first).is_some() => (0, false),
+        _ => (tokens.len() - 1, false),
+    };
+    let (roman, value) = numeral(tokens.remove(index))?;
+    let label = tokens.join(" ");
+    let label = label.trim_matches([' ', '-', '–', '—', '|', '·']);
+    // A stable chapter heading may carry a separate folio. Do not mistake
+    // the chapter number itself (or a form value) for that folio.
+    let explicit_page = index > 0 && tokens.last() == Some(&"page");
+    if !bare && (!label.contains(char::is_alphabetic) || (!explicit_page && field_label(label))) {
+        return None;
+    }
+    Some(PrintedNumber {
+        label: label.to_owned(),
+        roman,
+        value,
+        bare,
+    })
+}
+
+fn field_label(label: &str) -> bool {
+    // A chapter label including its own number and subtitle can have
+    // a separate page counter. Keep the entire label in the match.
+    static TITLED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:chapter|part|appendix)\s+[a-z0-9]+[:.\-–—]\s+\p{L}").unwrap()
+    });
+    if TITLED.is_match(label) {
+        return false;
+    }
+    static FIELD: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"\b(?:exhibit|appendix|item|clause|section|schedule|article|figure|table|record|case|",
+            r"date|control|id|identifier|form|serial|reference|ref|number|no|annex|attachment|",
+            r"invoice)\b|\b(?:part|chapter)\W*$|§"
+        ))
+        .unwrap()
+    });
+    FIELD.is_match(label) || answer(label)
+}
+
+fn answer(line: &str) -> bool {
+    static ANSWER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"\b(?:question|answer|response|status|value|amount|total|yes|none|unknown|true|false|",
+            r"approved|denied|not applicable|n/a)\b|^(?:no|pass|fail|na|pending|[a-z])\W*$|[:=#]"
+        ))
+        .unwrap()
+    });
+    ANSWER.is_match(line)
+}
+
+/// Shared by reconstruction and Studio. Coordinates are relative to the page;
+/// physical input positions, not printed values or page IDs, measure distance.
+pub(crate) struct MarginRow {
+    full: String,
+    number: Option<PrintedNumber>,
+    y: f32,
+    height: f32,
+    left: f32,
+    right: f32,
+}
+
+impl MarginRow {
+    pub(crate) fn new(line: &str, bounds: Rect, page: &PageInput) -> Option<Self> {
+        let full = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lower = full.to_lowercase();
+        let number = printed_number(&lower);
+        if number.is_none() && !lower.contains(char::is_alphabetic) {
+            return None;
+        }
+        Some(Self {
+            full,
+            number,
+            y: bounds.cy() / page.height,
+            height: bounds.h / page.height,
+            left: bounds.x / page.width,
+            right: bounds.right() / page.width,
+        })
+    }
+
+    pub(crate) fn role(&self, text: &str) -> Role {
+        if self.number.is_some()
+            && printed_number(&text.trim().to_lowercase()).is_some_and(|n| n.bare)
+        {
+            Role::PageNumber
+        } else if self.y < 0.5 {
+            Role::Header
+        } else {
+            Role::Footer
+        }
+    }
+
+    fn compatible(&self, other: &Self) -> bool {
+        (self.y - other.y).abs() <= 0.012
+            && self.height.min(other.height) >= 0.5 * self.height.max(other.height)
+            && ((self.left - other.left).abs() < 0.045
+                || (self.right - other.right).abs() < 0.045
+                || (self.left + self.right - other.left - other.right).abs() < 0.065
+                || (self.left + other.right - 1.0).abs() < 0.055
+                || (self.right + other.left - 1.0).abs() < 0.055)
+    }
+
+    pub(crate) fn supported<'a>(
+        &self,
+        at: usize,
+        count: usize,
+        neighbour: impl Fn(usize) -> Option<&'a Self>,
+    ) -> bool {
+        // A separate page export has no neighbouring evidence. Accept a
+        // decimal folio or a small running head with an outer page number.
+        // The same field-label protection applies even on a single sheet.
+        if count == 1 {
+            return self.number.as_ref().is_some_and(|n| {
+                !n.roman
+                    && ((n.bare
+                        && (self.full.chars().all(|c| c.is_ascii_digit())
+                            || self.full.to_ascii_lowercase().starts_with("page ")))
+                        || (!n.bare
+                            && self.y < 0.1
+                            && self.height <= 0.02
+                            && !n.label.contains(char::is_numeric)
+                            && n.label.split_whitespace().count() <= 14
+                            && n.label.chars().filter(|c| c.is_alphabetic()).count() >= 4))
+            });
+        }
+        let mut aligned_folios = 0;
+        let repeatable = !self.number.as_ref().is_some_and(|n| n.bare)
+            && !field_label(&self.full.to_lowercase());
+        let mut repeats = 0;
+        let missing_counter = (repeatable && self.number.is_none() && self.y >= 0.925)
+            .then(|| self.full.to_lowercase());
+        let mut advances = [false; 9];
+        for i in at.saturating_sub(16)..count.min(at + 17) {
+            if i == at {
+                continue;
+            }
+            let Some(other) = neighbour(i) else {
+                continue;
+            };
+            // Opening pages often strip the footer back to a single number
+            // at a different inset. Require two advancing physical neighbours.
+            let loose_folio = self.y > 0.95
+                && other.y > 0.95
+                && self.number.as_ref().is_some_and(|n| n.bare)
+                && self.height < 0.02;
+            if !loose_folio && !self.compatible(other) {
+                continue;
+            };
+            // The text layer can omit just the number on a repeated line.
+            if repeatable
+                && (self.full == other.full
+                    || (other.y >= 0.925
+                        && missing_counter.as_ref().is_some_and(|title| {
+                            other
+                                .number
+                                .as_ref()
+                                .is_some_and(|n| !n.bare && n.label == *title)
+                        })))
+            {
+                repeats += 1;
+            }
+            let delta = i as i64 - at as i64;
+            if let (Some(a), Some(b)) = (&self.number, &other.number)
+                && a.roman == b.roman
+                && b.value - a.value == delta
+            {
+                // Section titles can alternate across a spread. At the
+                // foot of the page an advancing folio can be corroborated
+                // even across a chapter boundary or a missing counter.
+                if self.y >= 0.925
+                    && other.y >= 0.925
+                    && (a.bare || self.left < 0.16 || self.right > 0.84)
+                {
+                    aligned_folios += 1;
+                }
+                if delta.abs() <= 4 && a.label == b.label && a.bare == b.bare {
+                    advances[(4 + delta) as usize] = true;
+                }
+            }
+        }
+        // The row at slot 4 must itself be part of the run. A two-page
+        // document can only demonstrate one step; a singleton proves none.
+        aligned_folios >= 2
+            || repeats >= 2
+            || (count == 2 && (advances[3] || advances[5]))
+            || [1, 2].into_iter().any(|step| {
+                (advances[4 - step] && (advances[4 + step] || advances[4 - 2 * step]))
+                    || (advances[4 + step] && advances[4 + 2 * step])
+            })
+    }
+}
+
+fn margin_rows(
+    page: &PageInput,
+    elements: &[Element],
+    start: usize,
+) -> Vec<(MarginRow, Vec<usize>)> {
+    let mut ids: Vec<_> = (0..elements.len())
+        .filter(|&i| {
+            let e = &elements[i];
+            (e.bbox.bottom() < 0.11 * page.height || e.bbox.y > 0.89 * page.height)
+                && !e.text.trim().is_empty()
+        })
+        .collect();
+    ids.sort_by(|&a, &b| elements[a].bbox.cy().total_cmp(&elements[b].bbox.cy()));
+    let mut rows = Vec::new();
+    let mut remaining = ids.as_mut_slice();
+    while let Some(&first) = remaining.first() {
+        let b = elements[first].bbox;
+        let n = remaining
+            .iter()
+            .skip(1)
+            .take_while(|&&i| {
+                let next = elements[i].bbox;
+                next.cy() - b.cy() <= 0.55 * b.h.max(next.h)
+            })
+            .count()
+            + 1;
+        let (parts, tail) = remaining.split_at_mut(n);
+        remaining = tail;
+        if parts.len() > 8
+            || parts.iter().any(|&i| {
+                let e = &elements[i];
+                !matches!(
+                    e.role,
+                    Role::Paragraph
+                        | Role::Heading
+                        | Role::ListItem
+                        | Role::Footnote
+                        | Role::Caption
+                ) || e.text.contains(['\n', '\r'])
+                    || e.text.len() > 640
+            })
+        {
+            continue;
+        }
+        parts.sort_by(|&a, &b| elements[a].bbox.x.total_cmp(&elements[b].bbox.x));
+        let bounds = parts.iter().fold(b, |r, &i| r.union(&elements[i].bbox));
+        let line = parts
+            .iter()
+            .map(|&i| elements[i].text.trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if line.chars().count() <= 160
+            && let Some(row) = MarginRow::new(&line, bounds, page)
+        {
+            rows.push((row, parts.iter().map(|&i| start + i).collect()));
+        }
+    }
+    rows.sort_by(|(a, _), (b, _)| a.y.total_cmp(&b.y));
+    rows
+}
 pub(super) fn supported_header(table: &Element) -> bool {
     let mut labels = 0;
     let mut labelled_columns = HashSet::new();
@@ -920,109 +1190,58 @@ fn normalized(text: &str) -> String {
 }
 
 pub fn reconstruct(input: &DocumentInput) -> Document {
-    let stats = DocStats::measure(input);
+    let directions: Vec<_> = input.pages.iter().map(turns::direction).collect();
+    let reading: Vec<_> = input
+        .pages
+        .iter()
+        .zip(&directions)
+        .map(|(p, &d)| turns::reading(p, d))
+        .collect();
+    let stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
     let body = stats.body;
     let mut tally = Tally::default();
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<(u32, u32)> = Vec::new();
     let mut routing = Vec::new();
-    for page in &input.pages {
+    let mut margins = Vec::new();
+    for page in &reading {
         let ctx = Ctx {
             page,
             fonts: &input.fonts,
             stats: &stats,
         };
         let result = page_elements(&ctx, &mut tally);
+        let start = elements.len();
         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
             e.id = format!("p{}-e{index}", page.number);
             elements.push(e);
             flows.push((page.number, flow));
         }
+        margins.push(margin_rows(page, &elements[start..], start));
         routing.push(result.route);
     }
-    let heights: HashMap<u32, f32> = input.pages.iter().map(|p| (p.number, p.height)).collect();
+    let heights: HashMap<u32, f32> = reading.iter().map(|p| (p.number, p.height)).collect();
     let page_count = input.pages.len();
 
-    // Page furniture: margin text that recurs across pages, and folios whose
-    // printed number keeps a constant offset from the page index.
-    let band = |e: &Element| -> Option<bool> {
-        let height = heights.get(&e.page).copied().unwrap_or(792.0);
-        if e.bbox.bottom() < 0.11 * height {
-            Some(true)
-        } else if e.bbox.y > 0.89 * height {
-            Some(false)
-        } else {
-            None
-        }
-    };
-    let candidate = |e: &Element| {
-        matches!(
-            e.role,
-            Role::Paragraph | Role::Heading | Role::ListItem | Role::Footnote | Role::Caption
-        ) && e.text.chars().count() <= 160
-            && band(e).is_some()
-    };
-    let mut recurrence: HashMap<String, HashSet<u32>> = HashMap::new();
-    let mut offsets: HashMap<i64, usize> = HashMap::new();
-    for e in elements.iter().filter(|e| candidate(e)) {
-        match folio_value(&e.text) {
-            Some(value) => *offsets.entry(value - e.page as i64).or_default() += 1,
-            None if roman_folio(&e.text) => {}
-            None => {
-                recurrence
-                    .entry(furniture_key(&e.text))
-                    .or_default()
-                    .insert(e.page);
-            }
-        }
-    }
-    let threshold = 3.max(page_count / 10);
-    let folio_offset = offsets
-        .into_iter()
-        .filter(|(_, count)| *count >= 3)
-        .max_by_key(|(offset, count)| (*count, -offset.abs()))
-        .map(|(offset, _)| offset);
-    for e in elements.iter_mut() {
-        if !candidate(e) {
-            continue;
-        }
-        let top = band(e) == Some(true);
-        let folio = match folio_value(&e.text) {
-            Some(value) => {
-                if page_count >= 3 {
-                    Some(value - e.page as i64) == folio_offset
-                } else {
-                    // Too few pages to confirm an offset: a bare number alone
-                    // at the very edge of the page is its folio.
-                    e.text.trim().chars().all(|c| c.is_ascii_digit())
+    // Compare complete physical rows, including labels split from their values.
+    for (at, rows) in margins.iter().enumerate() {
+        for (row, indices) in rows {
+            let supported = row.supported(at, page_count, |i| {
+                // Rows are sorted by vertical centre. Only the nearest baseline
+                // on a physical page can corroborate this one.
+                let others = &margins[i];
+                let k = others.partition_point(|(other, _)| other.y < row.y);
+                others[k.saturating_sub(1)..others.len().min(k + 1)]
+                    .iter()
+                    .map(|(other, _)| other)
+                    .min_by(|a, b| (a.y - row.y).abs().total_cmp(&(b.y - row.y).abs()))
+            });
+            if supported {
+                for &index in indices {
+                    let e = &mut elements[index];
+                    e.role = row.role(&e.text);
                 }
             }
-            None => roman_folio(&e.text) && page_count >= 3 && (e.page as usize) < 40,
-        };
-        // A short document cannot show recurrence. Its running head is still
-        // recognisable: one small line at the very top carrying the folio.
-        let running_head = page_count < 3
-            && top
-            && !e.text.contains('\n')
-            && e.text.chars().count() <= 120
-            && e.font_size <= 1.05 * body
-            && {
-                let tokens: Vec<&str> = e.text.split_whitespace().collect();
-                let number = |t: &&str| {
-                    !t.is_empty() && t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit())
-                };
-                tokens.len() >= 2
-                    && (tokens.first().is_some_and(number) != tokens.last().is_some_and(number))
-            };
-        if folio {
-            e.role = Role::PageNumber;
-        } else if running_head {
-            e.role = Role::Header;
-        } else if recurrence
-            .get(&furniture_key(&e.text))
-            .is_some_and(|pages| pages.len() >= threshold)
-        {
-            e.role = if top { Role::Header } else { Role::Footer };
         }
     }
 
@@ -1207,6 +1426,23 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
         .enumerate()
         .map(|(i, p)| (p.number, i))
         .collect();
+    if directions.iter().any(|d| *d != 0) {
+        for element in &mut elements {
+            let Some(&i) = page_index.get(&element.page) else {
+                continue;
+            };
+            let view = |r| turns::display(r, &reading[i], directions[i]);
+            element.bbox = view(element.bbox);
+            for cell in &mut element.cells {
+                cell.bbox = view(cell.bbox);
+            }
+        }
+        for (i, route) in routing.iter_mut().enumerate() {
+            for rect in &mut route.regions {
+                *rect = turns::display(*rect, &reading[i], directions[i]);
+            }
+        }
+    }
     let mut chars_out = 0u64;
     for e in &elements {
         let Some(&page) = page_index.get(&e.page) else {

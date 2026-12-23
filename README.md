@@ -13,6 +13,50 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 | Search | Find a published passage, read its accepted text, and check a quotation or table cell against its source in the retained original |
 | Export | Write a finished edition as Markdown, plain text or an Open Knowledge Format directory |
 
+## PDF Studio
+
+Open the PDF for a fast first pass. Studio reports pages that still need OCR. In Export, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
+
+On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.
+
+Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Markdown and editable blocks in a project outside the library. Edits change project history and leave the PDF untouched. On a disconnected Mac, use the [restricted Studio kit](docs/STUDIO_OFFLINE.md) and run `./librarian` to open its desk. The existing full CLI keeps all library commands. When staging an image for an open document, pin `studio image PROJECT FILE --revision REV` to its displayed revision. [Terminal review](docs/PDF_STUDIO.md#review-and-mark-readings) separates saved evidence from your current marks.
+
+Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. Use `studio doctor` to check which local readers this installation can use. The restricted Mac package uses its Apple Vision helper for automatic recognition.
+
+Replace the quoted paths and choose output folders that do not yet exist. Use `studio desk` to edit blocks and undo changes. Exit the editor, review competing readings, then export the current revision as Markdown with local images and a receipt.
+
+```sh
+./librarian rip "/path/to/source.pdf" --output "draft.librarian"
+./librarian studio inspect "draft.librarian" --page 1 --words
+./librarian studio desk "draft.librarian"
+./librarian studio review "draft.librarian"
+./librarian studio export "draft.librarian" --output "reviewed-edition"
+./librarian studio verify "reviewed-edition" --project "draft.librarian"
+```
+
+Optional local AI compares alternative readings. It cannot recover text absent from all readings. For inference on this computer, supply a local GGUF model. The bundled `librarian-rank` scores the two candidates without generating text. Builds with chat support also accept a local `llama-server` executable or an approved private service. This path does not use the saved provider. It writes a separate edition and a proposed patch without applying the patch to the project.
+
+```sh
+./librarian studio clean "draft.librarian" --model-file "/path/to/model.gguf" --profile likelihood --output "ai-edition"
+./librarian studio review "draft.librarian" --edition "ai-edition"
+```
+
+Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.
+
+In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
+
+The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+
+In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
+
+`studio verify EDITION [--project PROJECT] [--expected-receipt HEX]` checks the exact file inventory, BLAKE3 digests and proposal consistency. `--project` also matches the source, original blocks and active revision and replays the proposed changes. A changed mark can block application without changing the text revision. Store the receipt digest separately. Verification cannot establish authorship or transcription accuracy.
+
+Studio stops `studio export` and `studio clean` by default for redaction marks, covered words and missing or incomplete annotation surveys. Inspect `sensitive_pages` with `studio inspect`. Use `--sensitive-copy` for an internal working copy only. That option permits model requests during cleaning and leaves the content intact.
+
+On forms and marked pages, compare `edition.md` and its pictures with the PDF. `text.md` can omit answers, handwritten marks and signatures. Review the coverage lists in `receipt.json` for annotations, hidden text risks and incomplete inspections. The project retains the original PDF. Text under a mark can appear in an export. Treat all outputs as sensitive. [Coverage details](docs/PARSING_FOUNDATION.md#form-and-annotation-coverage)
+
+Check uncertain text against the PDF even when Studio reports no structural findings. The [PDF Studio guide](docs/PDF_STUDIO.md) covers all Studio commands and file formats. To connect an editor, use `studio session draft.librarian` and the [session protocol](docs/STUDIO_SESSION.md).
+
 ## Documents
 
 | Document | Contents |

@@ -1,0 +1,697 @@
+//! Editable, source-backed projections. The raw word map and original PDF
+//! remain unchanged. Only the projected blocks participate in editing.
+pub mod clean;
+mod contents;
+mod covers;
+mod disagreements;
+mod edit;
+mod fields;
+mod figures;
+mod flow;
+mod index;
+pub mod lists;
+mod margins;
+mod numbered;
+mod openers;
+mod outline;
+mod project_art;
+mod reading;
+pub mod search;
+mod sections;
+mod signals;
+mod spelling;
+pub mod table_art;
+pub mod targets;
+mod variants;
+
+use crate::layout::{
+    Document, DocumentInput, Element, Evidence, Origin, PageInput, Rect, Role, Stats,
+};
+pub use edit::{Change, EditError, Patch, PatchFormat, digest};
+pub use reading::{
+    Edition, HyphenChange, JoinSide, LineJoin, ReadingRange, hyphen_changes, line_joins, markdown,
+    markdown_filtered, markdown_with_cells, page_markdown, page_markdown_ranges, text_markdown,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+pub use signals::{Finding, Reason};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+pub enum Format {
+    #[serde(rename = "librarian.blocks.v1")]
+    V1,
+}
+
+/// Immutable source in the root of the project. No external paths are resolved.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Source {
+    pub name: String,
+    pub bytes: u64,
+    pub blake3: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PageKind {
+    Native,
+    Mixed,
+    EmbeddedOcr,
+    LocalOcr,
+    ImageOnly,
+    VectorOnly,
+    Empty,
+}
+
+/// Counts cover source annotations, independently of reading-order edits.
+/// Signature fields are included in fields. Nothing here validates a signature
+/// or proves that a redaction has been applied.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OverlayCounts {
+    pub fields: usize,
+    pub signatures: usize,
+    pub annotations: usize,
+    pub redactions: usize,
+    pub complete: bool,
+}
+
+impl From<&crate::layout::Overlays> for OverlayCounts {
+    fn from(overlays: &crate::layout::Overlays) -> Self {
+        use crate::layout::OverlayKind;
+        let mut counts = Self {
+            complete: overlays.complete,
+            ..Self::default()
+        };
+        for item in &overlays.items {
+            if item.kind.is_field() {
+                counts.fields += 1;
+                counts.signatures += usize::from(item.kind == OverlayKind::Signature);
+            } else {
+                counts.annotations += 1;
+                counts.redactions += usize::from(item.kind == OverlayKind::Redaction);
+            }
+        }
+        counts
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Coverage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlays: Option<OverlayCounts>,
+    pub page: u32,
+    pub kind: PageKind,
+    pub native: usize,
+    pub embedded: usize,
+    pub local: usize,
+    pub excluded: usize,
+    pub images: usize,
+    pub unexamined_regions: usize,
+    pub index: bool,
+    #[serde(default)]
+    pub contents: bool,
+}
+
+impl Coverage {
+    fn classify(p: &PageInput, index: bool) -> Self {
+        let (mut native, mut embedded, mut local, mut excluded) = (0, 0, 0, 0);
+        for word in &p.words {
+            if word.excluded.is_some() {
+                excluded += 1;
+            } else if word.origin == Origin::Ocr {
+                local += 1;
+            } else if word.hidden || word.origin == Origin::OcrLayer {
+                embedded += 1;
+            } else {
+                native += 1;
+            }
+        }
+        let kind = match (native > 0, embedded > 0, local > 0) {
+            (false, false, false) if !p.images.is_empty() => PageKind::ImageOnly,
+            (false, false, false)
+                if p.rules.is_empty()
+                    && p.drawings.is_empty()
+                    && p.fills.is_empty()
+                    && p.overlays
+                        .as_ref()
+                        .is_none_or(|v| v.items.is_empty() && v.complete) =>
+            {
+                PageKind::Empty
+            }
+            (false, false, false) => PageKind::VectorOnly,
+            (false, true, false) => PageKind::EmbeddedOcr,
+            (false, false, true) => PageKind::LocalOcr,
+            (true, false, false) if p.raster_regions.is_empty() => PageKind::Native,
+            _ => PageKind::Mixed,
+        };
+        let unexamined_regions = p
+            .raster_regions
+            .iter()
+            .filter(|r| r.status == crate::layout::RasterStatus::Unread)
+            .count();
+        Self {
+            page: p.number,
+            kind,
+            native,
+            embedded,
+            local,
+            excluded,
+            images: p.images.len(),
+            unexamined_regions,
+            index,
+            contents: false,
+            overlays: p.overlays.as_ref().map(OverlayCounts::from),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    /// Main reading flow, including figures and captions.
+    Content,
+    /// Headers, footers and page numbers.
+    Running,
+    /// Page-size image under the text layer. Available for inspection.
+    Background,
+    /// Original pieces represented by another block, or excluded source words.
+    Evidence,
+    Index,
+    Contents,
+    Divider,
+}
+
+/// An editable projection. id and words are stable, even after a move.
+/// Word and cell references index the original page, not the edited text.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Block {
+    #[serde(flatten)]
+    pub element: Element,
+    pub layer: Layer,
+    /// Stable sibling ID of a caption detected alongside this picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_id: Option<String>,
+    /// Slot consumed by a recovered list marker instead of the body text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<u32>,
+    /// Destination box is element.bbox. Source crop stays put on move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indent: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    /// Do not silently send a human revision back through OCR correction.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// Populated during journal replay. A continuation cannot silently point
+    /// at a different paragraph after insertion, deletion or reordering.
+    #[serde(skip)]
+    pub(super) continuation: Option<String>,
+    #[serde(skip)]
+    source_position: flow::Position,
+}
+
+impl Block {
+    pub fn visible(&self) -> bool {
+        !self.removed
+            && matches!(
+                self.layer,
+                Layer::Content | Layer::Index | Layer::Contents | Layer::Divider
+            )
+    }
+
+    fn new(element: Element, layer: Layer) -> Self {
+        let crop = (element.role == Role::Picture).then_some(element.bbox);
+        Self {
+            element,
+            layer,
+            crop,
+            caption_id: None,
+            marker: None,
+            indent: None,
+            removed: false,
+            edited: false,
+            continuation: None,
+            source_position: Default::default(),
+        }
+    }
+}
+
+/// Array order is reading order. Dimensions and rectangles use points from
+/// the displayed top-left. Page numbers are one-based. Font, word and cell
+/// references are zero-based. Stats describe the underlying extraction.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct SourceMap {
+    pub schema: Format,
+    pub source: Source,
+    pub input: DocumentInput,
+    pub coverage: Vec<Coverage>,
+    /// Original parser routing, including unexamined raster placements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routing: Vec<crate::layout::Route>,
+    pub stats: Stats,
+    pub blocks: Vec<Block>,
+    pub findings: Vec<Finding>,
+}
+
+pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String) -> Element {
+    Element {
+        id,
+        page,
+        role,
+        text,
+        bbox,
+        image_asset: None,
+        level: None,
+        order: 0,
+        font_size: 0.,
+        bold: false,
+        spans: vec![],
+        cells: vec![],
+        rows: 0,
+        cols: 0,
+        continues: false,
+        tight: false,
+        origin: Origin::Native,
+        evidence: Evidence::Layout,
+        confidence: 1.,
+        words: vec![],
+    }
+}
+
+fn from_words(page: &PageInput, id: String, role: Role, words: Vec<u32>) -> Element {
+    let source = |&i: &u32| &page.words[i as usize];
+    let bbox = words
+        .iter()
+        .map(|i| source(i).bbox)
+        .reduce(|a, b| a.union(&b))
+        .unwrap_or_default();
+    let text = words
+        .iter()
+        .map(|i| source(i).text.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut e = piece(id, page.number, role, bbox, text);
+    if let Some(w) = words.first().map(source) {
+        e.origin = if w.hidden && w.origin == Origin::Native {
+            Origin::OcrLayer
+        } else {
+            w.origin
+        };
+        e.font_size = w.size;
+        e.confidence = words
+            .iter()
+            .map(|i| source(i).confidence)
+            .fold(1., f32::min);
+    }
+    e.words = words;
+    e
+}
+
+/// Project a parser result without rewriting source words or reducing them
+/// to a flat transcript. Raw parser accounting is checked before this pass.
+pub fn project(source: Source, input: DocumentInput, document: Document) -> SourceMap {
+    let convention = figures::convention(&input);
+    let headings = outline::infer(&input, &document);
+    let margins = margins::detect(&input, &document);
+    // The parser decides which invisible words are a scan's OCR layer. The
+    // directory readers must not reopen the words it kept out of the flow.
+    let mut hidden: Vec<Vec<bool>> = input
+        .pages
+        .iter()
+        .map(|p| vec![false; p.words.len()])
+        .collect();
+    for e in document.elements.iter().filter(|e| e.role == Role::Hidden) {
+        for &i in &e.words {
+            hidden[e.page as usize - 1][i as usize] = true;
+        }
+    }
+    let mut contents = contents::collect(&input, &hidden);
+    let mut pages = vec![Vec::new(); input.pages.len()];
+    for mut element in document.elements {
+        if element.role != Role::Hidden
+            && let Some(&role) = margins.get(&element.order)
+        {
+            element.role = role;
+            element.level = None;
+        }
+        pages[element.page as usize - 1].push(element);
+    }
+    let mut blocks = Vec::new();
+    let mut coverage = Vec::new();
+    for ((page, elements), hidden) in input.pages.iter().zip(pages).zip(&hidden) {
+        let toc = contents.remove(&page.number);
+        let index = if toc.is_none() {
+            index::index_page(page, hidden)
+        } else {
+            None
+        };
+        let directory = match (&toc, &index) {
+            (Some(_), _) => Some(Layer::Contents),
+            (_, Some(_)) => Some(Layer::Index),
+            _ => None,
+        };
+        // Slots already owned by a contents or index row.
+        let mut claimed = if directory.is_some() {
+            vec![false; page.words.len()]
+        } else {
+            Vec::new()
+        };
+        for &i in toc
+            .iter()
+            .flatten()
+            .flat_map(|e| &e.words)
+            .chain(index.iter().flatten().flat_map(|e| &e.words))
+        {
+            claimed[i as usize] = true;
+        }
+        let mut labels = Vec::new();
+        let mut stats = Coverage::classify(page, index.is_some());
+        stats.contents = toc.is_some();
+        let pictures = if toc.is_none()
+            && index.is_none()
+            && (stats.embedded + stats.local > 0)
+            && page
+                .images
+                .iter()
+                .any(|r| r.area() >= page.width * page.height * 0.72)
+        {
+            figures::locate(page, &elements, convention)
+        } else {
+            vec![]
+        };
+        let has_text = stats.native + stats.embedded + stats.local > 0;
+        let incomplete = page.raster_regions.iter().any(|r| {
+            matches!(
+                r.status,
+                crate::layout::RasterStatus::Unread | crate::layout::RasterStatus::NoText
+            ) && r.bbox.area() >= 0.4 * page.width * page.height
+                && page.needs_reading(r.bbox)
+        });
+        let start = blocks.len();
+        for mut e in elements {
+            if matches!(
+                e.role,
+                Role::Heading | Role::Paragraph | Role::Hidden | Role::Title
+            ) && !(e.role == Role::Hidden
+                && e.words
+                    .iter()
+                    .any(|&i| page.words[i as usize].excluded.is_some()))
+            {
+                if let Some(level) = headings.get(&e.order) {
+                    if e.role != Role::Title {
+                        e.role = Role::Heading;
+                    }
+                    e.level = Some(*level);
+                } else if e.role == Role::Heading {
+                    e.role = Role::Paragraph;
+                    e.level = None;
+                }
+            }
+            if let Some(layer) = directory {
+                // The rows own the lettering. Keep the artwork visible without
+                // printing it again, and the parser's picture as evidence.
+                if e.role == Role::Picture && e.words.iter().any(|&i| claimed[i as usize]) {
+                    let mut art = e.clone();
+                    art.id = format!("{}-art", e.id);
+                    art.words.retain(|&i| {
+                        !claimed[i as usize]
+                            && !hidden[i as usize]
+                            && page.words[i as usize].excluded.is_none()
+                    });
+                    art.text = art
+                        .words
+                        .iter()
+                        .map(|&i| page.words[i as usize].text.trim())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    blocks.push(Block::new(e, Layer::Evidence));
+                    blocks.push(Block::new(art, Layer::Content));
+                    continue;
+                }
+                // Vertical labels in a drawn grid are readable cell text, but
+                // directory rows hold horizontal words only.
+                for (n, cell) in e.cells.iter().enumerate() {
+                    let mut words = cell.words.clone();
+                    words.retain(|&i| {
+                        let w = &page.words[i as usize];
+                        w.rotated
+                            && !hidden[i as usize]
+                            && w.excluded.is_none()
+                            && !claimed[i as usize]
+                            && !w.text.trim().is_empty()
+                    });
+                    if !words.is_empty() {
+                        for &i in &words {
+                            claimed[i as usize] = true;
+                        }
+                        let id = format!("{}-r{n}", e.id);
+                        let label = from_words(page, id, Role::Paragraph, words);
+                        labels.push(Block::new(label, layer));
+                    }
+                }
+            }
+            let layer = match e.role {
+                Role::Picture
+                    if e.words.is_empty()
+                        && has_text
+                        && !incomplete
+                        && e.bbox.area() >= page.width * page.height * 0.72 =>
+                {
+                    Layer::Background
+                }
+                Role::Picture => Layer::Content,
+                Role::Hidden => Layer::Evidence,
+                // Directory projections own their margin words too. The
+                // parser's copy remains inspectable, outside both editions.
+                _ if directory.is_some() => Layer::Evidence,
+                r if r.furniture() => Layer::Running,
+                _ => Layer::Content,
+            };
+            blocks.push(Block::new(e, layer));
+        }
+        if let Some(entries) = toc {
+            for (i, entry) in entries.into_iter().enumerate() {
+                let mut e = from_words(
+                    page,
+                    format!("p{}-t{i}", page.number),
+                    if entry.heading {
+                        Role::Heading
+                    } else {
+                        Role::ListItem
+                    },
+                    entry.words,
+                );
+                if entry.heading {
+                    e.level = Some(1);
+                }
+                if entry.footer {
+                    e.role = Role::Footer;
+                    blocks.push(Block::new(e, Layer::Running));
+                    continue;
+                }
+                let mut row = Block::new(e, Layer::Contents);
+                if !entry.heading {
+                    row.indent = Some(entry.depth);
+                }
+                blocks.push(row);
+            }
+        } else if index.is_none() {
+            project_art::project(page, &mut blocks, start, pictures);
+            if stats.local > 0 {
+                place_local_pictures(page, &mut blocks[start..]);
+            }
+            openers::project(page, &mut blocks, start);
+        }
+        if let Some(entries) = index {
+            for (i, entry) in entries.into_iter().enumerate() {
+                let mut e = from_words(
+                    page,
+                    format!("p{}-i{i}", page.number),
+                    if entry.note {
+                        Role::Paragraph
+                    } else if entry.divider {
+                        Role::Heading
+                    } else {
+                        Role::ListItem
+                    },
+                    entry.words,
+                );
+                if entry.running {
+                    e.role = if e.bbox.cy() < 0.5 * page.height {
+                        Role::Header
+                    } else {
+                        Role::Footer
+                    };
+                    blocks.push(Block::new(e, Layer::Running));
+                    continue;
+                }
+                let layer = if entry.divider {
+                    e.level = Some(if e.text.chars().count() == 1 { 2 } else { 1 });
+                    Layer::Divider
+                } else {
+                    Layer::Index
+                };
+                let mut row = Block::new(e, layer);
+                if !entry.note && !entry.divider {
+                    row.indent = Some(entry.depth);
+                }
+                blocks.push(row);
+            }
+        }
+        // After the rows, so a label never splits the printed list.
+        blocks.extend(labels);
+        let survey_unknown = page.overlays.as_ref().is_some_and(|s| !s.complete);
+        let needs_view = survey_unknown
+            && !blocks[start..].iter().any(|b| {
+                b.visible()
+                    && b.element.role == Role::Picture
+                    && b.crop.is_some_and(|r| {
+                        r.x <= 0.
+                            && r.y <= 0.
+                            && r.right() >= page.width
+                            && r.bottom() >= page.height
+                    })
+            });
+        if needs_view
+            || (blocks.len() == start && !matches!(stats.kind, PageKind::Empty))
+            || (incomplete
+                && !blocks[start..].iter().any(|b| {
+                    b.visible()
+                        && b.element.role == Role::Picture
+                        && b.element.bbox.area() >= 0.4 * page.width * page.height
+                }))
+        {
+            let e = piece(
+                format!("p{}-view", page.number),
+                page.number,
+                Role::Picture,
+                Rect::new(0., 0., page.width, page.height),
+                if survey_unknown {
+                    format!("Source page {} with unexamined annotations", page.number)
+                } else if page
+                    .overlays
+                    .as_ref()
+                    .is_some_and(|s| s.items.iter().any(|i| !i.hidden && i.kind.is_field()))
+                {
+                    format!("Form fields as shown on source page {}", page.number)
+                } else {
+                    String::new()
+                },
+            );
+            blocks.push(Block::new(e, Layer::Content));
+        }
+        fields::project(page, &mut blocks, start);
+        coverage.push(stats);
+    }
+    covers::project(&input, &mut blocks);
+    lists::recover(&input, &mut blocks);
+    numbered::recover(&input, &mut blocks);
+    sections::promote(&input, &mut blocks);
+    lists::join_wraps(&input, &mut blocks);
+    flow::stitch(&input, &mut blocks);
+    // Placement can extend beyond CropBox. Keep the original rectangle and
+    // source words as evidence, but never offer an impossible source crop.
+    for block in &mut blocks {
+        let Some(r) = block.crop else { continue };
+        let page = &input.pages[block.element.page as usize - 1];
+        let clipped = Rect::from_edges(
+            r.x.max(0.),
+            r.y.max(0.),
+            r.right().min(page.width),
+            r.bottom().min(page.height),
+        );
+        if clipped.finite() && clipped.area() > 0. {
+            block.crop = Some(clipped);
+        } else {
+            block.layer = Layer::Evidence;
+            block.crop = None;
+        }
+    }
+    renumber(&mut blocks);
+    let findings = signals::assess(&input, &blocks, &coverage);
+    SourceMap {
+        schema: Format::V1,
+        source,
+        input,
+        coverage,
+        routing: document.routing,
+        stats: document.stats,
+        blocks,
+        findings,
+    }
+}
+
+// Reconstruction emits uncaptioned recognized placements before the flow,
+// alongside page scans. Follow their OCR in reading order.
+fn place_local_pictures(page: &PageInput, blocks: &mut [Block]) {
+    let leading = blocks
+        .iter()
+        .take_while(|b| b.element.role == Role::Picture && b.element.words.is_empty())
+        .count();
+    let mut i = 0;
+    for _ in 0..leading {
+        let picture = &blocks[i];
+        let rect = picture.element.bbox;
+        if !picture.visible()
+            || picture.caption_id.is_some()
+            || rect.area() >= 0.72 * page.width * page.height
+            || !page.raster_regions.iter().any(|r| {
+                r.status == crate::layout::RasterStatus::Recognized && rect.contains_center(&r.bbox)
+            })
+        {
+            i += 1;
+            continue;
+        }
+        let anchor = blocks[i + 1..].iter().position(|b| {
+            b.visible()
+                && b.element.role != Role::Picture
+                && b.element.words.iter().any(|&id| {
+                    let w = &page.words[id as usize];
+                    w.origin == Origin::Ocr && w.excluded.is_none() && rect.contains_center(&w.bbox)
+                })
+        });
+        if let Some(offset) = anchor {
+            // Move only the picture. Its OCR stays owned by the original block.
+            blocks[i..=i + offset].rotate_left(1);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn renumber(blocks: &mut [Block]) {
+    for (n, b) in blocks.iter_mut().enumerate() {
+        b.element.order = n as u32;
+    }
+}
+
+impl SourceMap {
+    /// Reprojection can change running matter detection even on distant
+    /// pages. A partial read must leave every untouched block addressable.
+    /// Only full placements may introduce new visible text or geometry.
+    pub fn keep_layout(&mut self, previous: &mut Self, rebuild: &std::collections::BTreeSet<u32>) {
+        self.blocks.retain(|b| rebuild.contains(&b.element.page));
+        self.blocks.extend(
+            previous
+                .blocks
+                .drain(..)
+                .filter(|b| !rebuild.contains(&b.element.page)),
+        );
+        self.blocks.sort_by_key(|b| b.element.page);
+        renumber(&mut self.blocks);
+        for ((page, next), old) in self
+            .input
+            .pages
+            .iter()
+            .zip(&mut self.coverage)
+            .zip(&previous.coverage)
+        {
+            if !rebuild.contains(&page.number) {
+                *next = Coverage::classify(page, old.index);
+                next.contents = old.contents;
+            }
+        }
+        self.findings = signals::assess(&self.input, &self.blocks, &self.coverage);
+    }
+}

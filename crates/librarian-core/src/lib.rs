@@ -8,6 +8,7 @@ pub mod editor;
 pub mod editorial;
 pub mod layout;
 mod markdown;
+pub mod studio;
 
 pub use document::*;
 pub use markdown::*;

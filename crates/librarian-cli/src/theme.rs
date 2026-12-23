@@ -60,7 +60,8 @@ pub fn selected() -> Style {
         Style::default()
             .fg(Color::Black)
             .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+            // Bold ANSI black often becomes bright black on colored rows.
+            .remove_modifier(Modifier::BOLD | Modifier::DIM)
     }
 }
 /// The selected row of a list that does not have the focus.

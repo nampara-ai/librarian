@@ -88,8 +88,20 @@ impl Paddle {
     pub fn recognize(
         &mut self,
         image: &DynamicImage,
-        mut checkpoint: impl FnMut() -> Result<()>,
+        checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<OcrResult> {
+        self.recognize_with_words(image, checkpoint)
+            .map(|(raw, _)| raw)
+    }
+
+    /// Return unmodified line evidence and its word projection in one inference pass.
+    /// Word indices refer to `lines`, not to the detector's unfiltered regions.
+    pub fn recognize_with_words(
+        &mut self,
+        image: &DynamicImage,
+        mut checkpoint: impl FnMut() -> Result<()>,
+    ) -> Result<(OcrResult, Vec<OcrWord>)> {
+        let mut words = Vec::new();
         checkpoint()?;
         let rgb = image.to_rgb8();
         let scale = (960.0 / rgb.width().max(rgb.height()) as f32).min(1.0);
@@ -129,7 +141,7 @@ impl Paddle {
                 p[0] *= rgb.width() as f32 / out_w as f32;
                 p[1] *= rgb.height() as f32 / out_h as f32;
             }
-            let crop = crop_quad(&rgb, polygon);
+            let (crop, crop_polygon) = crop_quad(&rgb, polygon);
             if crop.width() < 2 || crop.height() < 2 {
                 continue;
             }
@@ -163,25 +175,35 @@ impl Paddle {
                     self.alphabet.len()
                 );
             }
+            if steps == 0 || steps.checked_mul(classes) != Some(values.len()) {
+                bail!("Invalid OCR recognition tensor length");
+            }
             let mut previous = 0;
             let mut text = String::new();
             let mut confidence = 0f32;
-            let mut count = 0;
-            for step in 0..steps {
-                let row = &values[step * classes..(step + 1) * classes];
-                let (index, score) = row
+            let mut runs: Vec<Emission> = Vec::new();
+            for (step, row) in values.chunks_exact(classes).enumerate() {
+                let (index, &score) = row
                     .iter()
                     .enumerate()
                     .max_by(|(_, a), (_, b)| a.total_cmp(b))
                     .context("Empty OCR result")?;
                 if index != 0 && index != previous {
-                    text.push_str(&self.alphabet[index - 1]);
-                    confidence += *score;
-                    count += 1;
+                    let token = &self.alphabet[index - 1];
+                    text.push_str(token);
+                    confidence += score;
+                    runs.push(Emission {
+                        token,
+                        start: step,
+                        end: step + 1,
+                        score,
+                    });
+                } else if index != 0 {
+                    runs.last_mut().context("Missing OCR emission")?.end = step + 1;
                 }
                 previous = index;
             }
-            let score = confidence / (count as f32).max(1.0);
+            let score = confidence / runs.len().max(1) as f32;
             if text.trim().is_empty() {
                 findings.push("Detected text region was not recognized".into());
                 continue;
@@ -189,11 +211,21 @@ impl Paddle {
             if score < 0.8 {
                 findings.push("Low OCR recognition score; needs review".into());
             }
-            lines.push(OcrLine {
+            // The recognizer sees right padding, not a stretched crop.
+            let active = steps as f32 * resized_w as f32 / rec_w as f32;
+            let line = OcrLine {
                 text,
                 score,
                 polygon,
-            });
+            };
+            words.extend(ctc_words(
+                &runs,
+                active,
+                self.height as f32 * active / resized_w as f32,
+                crop_polygon,
+                lines.len() as u32,
+            ));
+            lines.push(line);
         }
         if lines.is_empty() {
             findings.push(
@@ -202,11 +234,12 @@ impl Paddle {
         }
         findings.sort();
         findings.dedup();
-        Ok(OcrResult {
+        let raw = OcrResult {
             lines,
             findings,
             engine: "PP-OCRv5_mobile/onnxruntime-1.22.0/cpu".into(),
-        })
+        };
+        Ok((raw, words))
     }
 }
 
@@ -298,7 +331,9 @@ fn components(scores: &[f32], w: usize, h: usize) -> Vec<[[f32; 2]; 4]> {
     result
 }
 
-fn crop_quad(image: &RgbImage, p: [[f32; 2]; 4]) -> RgbImage {
+type Quad = [[f32; 2]; 4];
+
+fn crop_quad(image: &RgbImage, p: Quad) -> (RgbImage, Quad) {
     let distance =
         |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
     let w = distance(p[0], p[1])
@@ -338,10 +373,110 @@ fn crop_quad(image: &RgbImage, p: [[f32; 2]; 4]) -> RgbImage {
         }
     }
     if h > w * 2 {
-        image::imageops::rotate90(&result)
+        (image::imageops::rotate90(&result), [p[3], p[0], p[1], p[2]])
     } else {
-        result
+        (result, p)
     }
+}
+
+// One nonblank class run. Match the original greedy decoder's score at
+// the first step, even when the winning class persists for several steps.
+struct Emission<'a> {
+    token: &'a str,
+    start: usize,
+    end: usize,
+    score: f32,
+}
+
+// Map a strip of the rectified crop back through the same bilinear map as
+// crop_quad. Axis-aligned bounds of tilted strips can overlap in page space.
+fn strip_bounds(p: Quad, left: f32, right: f32) -> [f32; 4] {
+    let extent = |axis: usize| {
+        let mut lo = f32::INFINITY;
+        let mut hi = f32::NEG_INFINITY;
+        for (a, b) in [(p[0][axis], p[1][axis]), (p[3][axis], p[2][axis])] {
+            for t in [left, right] {
+                let v = (a + (b - a) * t).clamp(a.min(b), a.max(b));
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+        }
+        (lo, hi - lo)
+    };
+    let (x, w) = extent(0);
+    let (y, h) = extent(1);
+    [x, y, w, h]
+}
+
+fn ctc_words(
+    runs: &[Emission<'_>],
+    active: f32,
+    height_steps: f32,
+    polygon: Quad,
+    line: u32,
+) -> Vec<OcrWord> {
+    // CTC spikes are anchors, not ink boundaries. Share blank steps with
+    // adjacent emissions (including spaces), but don't absorb wide gutters.
+    let reach = height_steps * 0.25;
+    let mut words = Vec::new();
+    let mut spans = Vec::new();
+    let mut separated = true;
+    let mut units = 0usize;
+    for (i, run) in runs.iter().enumerate() {
+        let start = run.start as f32;
+        let end = run.end as f32;
+        let prev = if i == 0 { 0.0 } else { runs[i - 1].end as f32 };
+        let next = runs.get(i + 1).map_or(active, |r| r.start as f32);
+        let left = start - ((start - prev) * 0.5).min(reach);
+        let right = end + ((next - end).max(0.0) * 0.5).min(reach);
+        let score = if run.score.is_finite() {
+            run.score.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        for ch in run.token.chars() {
+            units += 1;
+            if ch.is_whitespace() {
+                separated = true;
+                continue;
+            }
+            if separated {
+                words.push(OcrWord {
+                    text: String::new(),
+                    rect: [0.0; 4],
+                    line,
+                    score,
+                });
+                spans.push((left, right, units - 1, units));
+                separated = false;
+            }
+            let word = words.last_mut().unwrap();
+            word.text.push(ch);
+            // A single uncertain digit matters even inside a long amount.
+            word.score = word.score.min(score);
+            let span = spans.last_mut().unwrap();
+            span.1 = right;
+            span.3 = units;
+        }
+    }
+    // A class straddling two words has no internal timing. Likewise, an
+    // emission in right padding cannot be placed by clipping to the edge.
+    let timed = spans
+        .iter()
+        .all(|&(l, r, _, _)| l < r.min(active) && r <= active.ceil())
+        && spans.windows(2).all(|pair| pair[0].1 <= pair[1].0);
+    let single = words.len() == 1;
+    for (word, (left, right, start, end)) in words.iter_mut().zip(spans) {
+        let (l, r) = if single {
+            (0.0, 1.0)
+        } else if timed {
+            (left / active, (right / active).min(1.0))
+        } else {
+            (start as f32 / units as f32, end as f32 / units as f32)
+        };
+        word.rect = strip_bounds(polygon, l, r);
+    }
+    words
 }
 
 /// The language names in the output of `tesseract --list-langs`. The first
@@ -356,9 +491,15 @@ pub fn parse_tesseract_languages(output: &str) -> Vec<String> {
         .collect()
 }
 
+fn tesseract_command() -> std::process::Command {
+    let mut command = std::process::Command::new("tesseract");
+    command.env_remove("LIBRARIAN_LOCAL_TOKEN");
+    command
+}
+
 /// The languages for which Tesseract has data on this machine.
 pub fn tesseract_languages() -> Result<Vec<String>> {
-    let output = std::process::Command::new("tesseract")
+    let output = tesseract_command()
         .arg("--list-langs")
         .stdin(std::process::Stdio::null())
         .output()
@@ -415,7 +556,8 @@ fn resolved_tesseract_language(configured: &str) -> Result<String> {
 
 /// One recognized word: text, box (x, y, width, height) in image pixels with
 /// the height of its line, the number of its line, and a score from 0 to 1.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OcrWord {
     pub text: String,
     pub rect: [f32; 4],
@@ -423,9 +565,8 @@ pub struct OcrWord {
     pub score: f32,
 }
 
-/// Words out of recognized lines. A line's box is shared among its words in
-/// proportion to their lengths, which is exact enough to place words in
-/// columns and rows; the recognizer reports no finer positions.
+/// Legacy estimate for stored lines without CTC timing or word scores.
+/// For fresh Paddle evidence use `Paddle::recognize_with_words` instead.
 pub fn words_from_lines(lines: &[OcrLine]) -> Vec<OcrWord> {
     let mut words = Vec::new();
     for (number, line) in lines.iter().enumerate() {
@@ -464,7 +605,7 @@ pub fn words_from_lines(lines: &[OcrLine]) -> Vec<OcrWord> {
 /// the top and height of its line, so that words of a line share a baseline.
 pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     let language = resolved_tesseract_language(language)?;
-    let mut child = std::process::Command::new("tesseract")
+    let mut child = tesseract_command()
         .arg(image)
         .args(["stdout", "-l", &language, "tsv"])
         .stdin(std::process::Stdio::null())
@@ -537,7 +678,7 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
 pub async fn tesseract(image: &Path, language: &str) -> Result<OcrResult> {
     let language = resolved_tesseract_language(language)?;
     let language = language.as_str();
-    let mut command = tokio::process::Command::new("tesseract");
+    let mut command = tokio::process::Command::from(tesseract_command());
     command
         .arg(image)
         .args(["stdout", "-l", language, "tsv"])

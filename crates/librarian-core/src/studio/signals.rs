@@ -1,0 +1,255 @@
+//! Specific, addressable extraction findings. Origin and verification status
+//! belong on evidence, never as a repeated task for every OCR block.
+use super::{Block, Coverage, DocumentInput, PageKind};
+use crate::layout::{Exclusion, Origin, Role};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    NoTextLayer,
+    UnreadRaster,
+    UnplacedOcr,
+    /// Located source words absent from content, figures or running matter.
+    UnplacedText,
+    DuplicatePlacement,
+    VectorPage,
+    FormFields,
+    SignatureFields,
+    Annotations,
+    RedactionAnnotations,
+    RedactionOverlap,
+    RedactionCheckIncomplete,
+    OverlaySurveyIncomplete,
+    CoveredText,
+    NoTextRecognized,
+    UnmappedGlyphs,
+    ConflictingReadings,
+    LowConfidence,
+    AmbiguousTable,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Finding {
+    pub page: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<String>,
+    pub reason: Reason,
+    /// Number of relevant characters, words or cells.
+    pub count: usize,
+    /// Word indexes within the original page, including displaced readings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<u32>,
+}
+
+pub(super) fn assess(
+    input: &DocumentInput,
+    blocks: &[Block],
+    coverage: &[Coverage],
+) -> Vec<Finding> {
+    let mut issues = Vec::new();
+    let mut by_page = blocks.iter().peekable();
+    for (p, c) in input.pages.iter().zip(coverage) {
+        let mut add = |reason, count, words| {
+            issues.push(Finding {
+                page: p.number,
+                block: None,
+                reason,
+                count,
+                words,
+            })
+        };
+        if let Some(survey) = &c.overlays {
+            for (reason, count) in [
+                (
+                    Reason::FormFields,
+                    survey.fields.saturating_sub(survey.signatures),
+                ),
+                (Reason::SignatureFields, survey.signatures),
+                (
+                    Reason::Annotations,
+                    survey.annotations.saturating_sub(survey.redactions),
+                ),
+                (Reason::RedactionAnnotations, survey.redactions),
+                (
+                    Reason::OverlaySurveyIncomplete,
+                    usize::from(!survey.complete),
+                ),
+            ] {
+                if count > 0 {
+                    add(reason, count, Vec::new());
+                }
+            }
+        }
+        // A source map can be intact while its readable projection silently
+        // drops a whole paragraph. Account for slots after all projections.
+        // An annotation can contain lettering, be transparent or be pending.
+        // Flag possible exposure independently of the pixel exclusion rule.
+        if let Some(survey) = &p.overlays {
+            let areas: Vec<_> = survey
+                .items
+                .iter()
+                .filter(|a| a.kind == crate::layout::OverlayKind::Redaction)
+                .filter_map(|a| a.bbox)
+                .collect();
+            if !areas.is_empty() {
+                let mut hit = Vec::new();
+                let mut budget = 4_000_000usize;
+                'scan: for (i, word) in p.words.iter().enumerate() {
+                    for area in &areas {
+                        if budget == 0 {
+                            add(Reason::RedactionCheckIncomplete, 1, vec![]);
+                            break 'scan;
+                        }
+                        budget -= 1;
+                        if area.intersection_area(&word.bbox) > 0. {
+                            hit.push(i as u32);
+                            break;
+                        }
+                    }
+                }
+                if !hit.is_empty() {
+                    add(Reason::RedactionOverlap, hit.len(), hit);
+                }
+            }
+        }
+        let mut owners = vec![0_u8; p.words.len()];
+        while let Some(b) = by_page.next_if(|b| b.element.page == p.number) {
+            if b.visible() || b.layer == super::Layer::Running {
+                for &i in &b.element.words {
+                    if let Some(n) = owners.get_mut(i as usize) {
+                        *n = n.saturating_add(1);
+                    }
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        let mut repeated = Vec::new();
+        for (i, (word, owners)) in p.words.iter().zip(owners).enumerate() {
+            if word.excluded.is_some() || word.text.trim().is_empty() {
+                continue;
+            }
+            if owners == 0 {
+                missing.push(i as u32);
+            }
+            if owners > 1 {
+                repeated.push(i as u32);
+            }
+        }
+        for (reason, ids) in [
+            (Reason::UnplacedText, missing),
+            (Reason::DuplicatePlacement, repeated),
+        ] {
+            if !ids.is_empty() {
+                add(reason, ids.len(), ids);
+            }
+        }
+        if c.kind == PageKind::ImageOnly {
+            let read = p
+                .raster_regions
+                .iter()
+                .any(|r| r.status == crate::layout::RasterStatus::NoText);
+            add(
+                if read {
+                    Reason::NoTextRecognized
+                } else {
+                    Reason::NoTextLayer
+                },
+                c.images,
+                vec![],
+            );
+        }
+        if c.kind == PageKind::VectorOnly {
+            add(Reason::VectorPage, 1, vec![]);
+        }
+        if c.kind != PageKind::ImageOnly {
+            use crate::layout::RasterStatus;
+            let (mut unread, mut missed) = (0, 0);
+            for r in &p.raster_regions {
+                if !p.needs_reading(r.bbox) {
+                    continue;
+                }
+                match r.status {
+                    RasterStatus::Unread => unread += 1,
+                    RasterStatus::NoText => missed += 1,
+                    _ => {}
+                }
+            }
+            if unread > 0 {
+                add(Reason::UnreadRaster, unread, vec![]);
+            }
+            if missed > 0 {
+                add(Reason::NoTextRecognized, missed, vec![]);
+            }
+        }
+        let excluded = |reason| {
+            p.words
+                .iter()
+                .enumerate()
+                .filter_map(|(i, w)| (w.excluded == Some(reason)).then_some(i as u32))
+                .collect::<Vec<_>>()
+        };
+        for (reason, words) in [
+            (Reason::CoveredText, excluded(Exclusion::Covered)),
+            (Reason::UnplacedOcr, excluded(Exclusion::UnanchoredOcr)),
+        ] {
+            if !words.is_empty() {
+                add(reason, words.len(), words);
+            }
+        }
+        if p.bad_chars > 0 {
+            add(Reason::UnmappedGlyphs, p.bad_chars as usize, vec![]);
+        }
+    }
+    for b in blocks {
+        let e = &b.element;
+        let p = &input.pages[e.page as usize - 1];
+        let mut add = |reason, count, words| {
+            issues.push(Finding {
+                page: e.page,
+                block: Some(e.id.clone()),
+                reason,
+                count,
+                words,
+            })
+        };
+        let conflicts: Vec<_> = e
+            .words
+            .iter()
+            .copied()
+            .filter(|&i| {
+                matches!(
+                    p.words[i as usize].excluded,
+                    Some(Exclusion::OcrConflict(_))
+                )
+            })
+            .collect();
+        if !conflicts.is_empty() {
+            add(Reason::ConflictingReadings, conflicts.len(), conflicts);
+        }
+        if !b.visible() {
+            continue;
+        }
+        let low: Vec<_> = e
+            .words
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let w = &p.words[i as usize];
+                w.origin == Origin::Ocr && w.excluded.is_none() && w.confidence < 0.70
+            })
+            .collect();
+        if !low.is_empty() {
+            add(Reason::LowConfidence, low.len(), low);
+        }
+        if e.role == Role::Table {
+            let empty = e.cells.iter().filter(|c| c.text.trim().is_empty()).count();
+            if e.cells.is_empty() || empty * 2 > e.cells.len() {
+                add(Reason::AmbiguousTable, empty, vec![]);
+            }
+        }
+    }
+    issues.sort_by_key(|i| i.page);
+    issues
+}

@@ -4,7 +4,9 @@ mod parse_cmd;
 mod parse_tui;
 mod passage;
 mod progress;
+mod proof;
 mod setup;
+mod studio;
 mod terminal;
 mod theme;
 mod tour;
@@ -48,6 +50,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
+    Rip(studio::Rip),
+    /// Inspect, edit, undo, preview and publish an editable PDF project.
+    Studio {
+        #[command(subcommand)]
+        action: studio::Action,
+    },
     #[command(about = "Open a private local browser interface for a library")]
     Gui {
         #[arg(long, hide = true)]
@@ -358,8 +367,16 @@ enum EngineCommand {
     List,
 }
 
+fn main() -> ExitCode {
+    #[cfg(unix)]
+    if let Some(code) = librarian_native::studio::supervisor::supervise_if_requested() {
+        return code;
+    }
+    cli_main()
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn cli_main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
@@ -411,6 +428,8 @@ async fn run(cli: Cli) -> Result<u8> {
     let config_path = location.config.clone();
     let command = cli.command.unwrap_or(Command::Tui);
     match command {
+        Command::Rip(args) => return args.run(&root, cli.json).await,
+        Command::Studio { action } => return action.run(&root).await,
         Command::Prompts { ref role } => {
             use librarian_core::editorial;
             let roles = [

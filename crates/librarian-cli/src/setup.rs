@@ -4,29 +4,7 @@ use std::{
     path::PathBuf,
 };
 
-pub fn expand_path(value: &str) -> PathBuf {
-    // Only paired outer quotes are syntax. Apostrophes and spaces in a path
-    // selected by the browser belong to the actual filename.
-    let value = if value.len() >= 2
-        && ((value.starts_with('\"') && value.ends_with('\"'))
-            || (value.starts_with('\'') && value.ends_with('\'')))
-    {
-        &value[1..value.len() - 1]
-    } else {
-        value
-    };
-    if (value == "~" || value.starts_with("~/") || value.starts_with("~\\"))
-        && let Some(home_dir) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
-    {
-        let root = PathBuf::from(home_dir);
-        return if value == "~" {
-            root
-        } else {
-            root.join(&value[2..])
-        };
-    }
-    PathBuf::from(value)
-}
+pub use crate::ui::expand_path;
 
 pub fn configure(
     location: librarian_native::profile::Location,

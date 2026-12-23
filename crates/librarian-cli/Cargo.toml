@@ -1,5 +1,6 @@
 [package]
 name = "librarian-cli"
+default-run = "librarian"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +10,15 @@ license.workspace = true
 [[bin]]
 name = "librarian"
 path = "src/main.rs"
+
+[features]
+studio-offline = []
+rank-only = ["studio-offline", "librarian-native/rank-only"]
+
+[[bin]]
+name = "librarian-studio"
+path = "src/offline.rs"
+required-features = ["studio-offline"]
 
 [dependencies]
 blake3.workspace = true

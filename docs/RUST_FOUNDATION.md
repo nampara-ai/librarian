@@ -493,6 +493,7 @@ The detail panel of a document shows any error, the status, the source, the dest
 | n | Clean documents with AI |
 | e | Extract to the library. Open the same import form with local extraction selected. |
 | a | Parse PDFs now |
+| v | Open PDF Studio to import or edit a portable PDF project |
 | q | Start the queue |
 | s | Search the library |
 | f | Setup |
@@ -741,9 +742,82 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 | --- | --- |
 | `--library FOLDER` | Use this workspace instead of the active one |
 | `--config FILE` | Use this configuration file instead of `config.toml` in the workspace |
-| `--json` | Print JSON in place of text. It changes the output of `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
+| `--json` | Print JSON in place of text. It changes the output of `rip`, `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
 | `-V`, `--version` | Print the program version |
 | `-h`, `--help` | Print help |
+
+### PDF Studio
+
+The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.
+
+A resident session can retain the ordered bookmark keys and pins of its last successful plan up to 16,384 questions. Mark requests matching both pins reuse those keys. The project still checks the current source, map, history and bookmark stamp under lock. A fresh plan with independent checks drives acceptance. After an acknowledged mark without an attached edition, the Mac app updates its local marks and stamp. Attached decisions are reloaded from the receipt.
+
+The [Mac workbench](STUDIO_MAC.md) uses the restricted CLI for workspace sessions and background work. Its native shell and bundled web interface live in `apps/librarian-studio`. For build inputs see [offline packaging](STUDIO_OFFLINE.md#build-the-mac-app).
+
+Pin `studio image` to a displayed revision before staging an image. Review shows the saved decision origin and the current selection separately. The restricted Mac CLI can monitor a host pipe for background publications with `--watch-host`. See [stopping and resuming](PDF_STUDIO.md#stop-and-resume) for supported commands and the publication boundary.
+
+Press **v** on Home or run `librarian studio desk`. [PDF Studio](PDF_STUDIO.md) works in portable project folders. It does not queue library jobs. Use `parse` for standalone layout files and top-level `clean` for the library workflow.
+
+```
+librarian rip book.pdf
+librarian studio inspect book.librarian --page 1 --words
+librarian studio reread book.librarian --plan-only
+librarian studio desk book.librarian
+librarian studio export book.librarian -o reading --text-only
+librarian studio verify reading --project book.librarian
+```
+
+`rip` needs PDFium. `--pdfium FILE` selects it explicitly. The default output replaces `.pdf` with `.librarian`. For a folder use `librarian rip PDFs -o projects --recursive`. The destination parent is required and `--recursive` includes subfolders. `--progress` writes JSON progress to standard error.
+
+| Task | Command |
+| --- | --- |
+| Read missing raster text during import | `librarian rip book.pdf -o scan.librarian --ocr missing --reader auto` |
+| Check selected regions in a new project | `librarian studio reread book.librarian -o checked.librarian --mode focused` |
+| Inspect extraction problems or compare readings without a model | `librarian studio findings book.librarian`, `librarian studio plan book.librarian`, `librarian studio review book.librarian` |
+| Publish a reading edition with local images | `librarian studio export book.librarian -o illustrated` |
+
+Studio does not fetch missing engines. Use `studio doctor` to inspect installed readers. On macOS `auto` tries the sibling Vision worker first. The full CLI can fall back to PaddleOCR and Tesseract. The [restricted Mac program](STUDIO_OFFLINE.md) requires Vision for automatic OCR. It exposes only `rip`, `studio` and the desk. It disables Tesseract. Select `paddle` or `tesseract` explicitly, or `vision` or `vision-fast` on macOS. Without PDFium you can still edit an existing project and export `text.md` and `receipt.json` with `--text-only`. Rendering source crops and page previews requires PDFium. Add `--transcript` to export page markers and running matter.
+
+Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.
+
+In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
+
+The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+
+In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
+
+For folder imports, Studio checks a waiting PDF's length and modification time against discovery. On Unix it also compares device, inode and change time. A difference fails that item. A check cannot freeze an open file. Use a stable input folder. The terminal uses the revision displayed when you choose Clean or Export. Refresh the project after another writer changes it.
+
+Studio renders original crops from the verified source during publication. It ignores older `renders/` entries. Within one export it reuses the last page in memory for adjacent crops. A single crop on a raster page can use a smaller bitmap when the overlay survey is complete and empty and the map reports no native text, links, rules, fills or drawings. `studio export --no-cache` releases the page after each crop. `--text-only` skips rendering. Review `receipt.json` coverage before using the text alone.
+
+Check `form_widget_pages`, `signature_field_pages`, `annotation_pages` and `redaction_annotation_pages` against the source. These report presence. Signature validity, field contents and comment bodies require separate inspection. Visible controls can appear as images. The text copy can omit their answers. Check `incomplete_overlay_pages` and `unexamined_overlay_pages` for gaps, including older projects. Text under marks can survive in every output. Studio does not sanitize files for disclosure.
+
+`studio verify EDITION [--project PROJECT] [--expected-receipt HEX]` checks the exact file inventory, BLAKE3 digests and proposal consistency. `--project` also matches the source, original blocks and active revision and replays the proposed changes. A changed mark can block application without changing the text revision. Store the receipt digest separately. Verification cannot establish authorship or transcription accuracy.
+
+Use Ctrl+C during a CLI import to request a stop. Check the partial JSON and exit status 130. Folder results include `outcomes` and `stop_reason`. An existing target remains unverified and is reported in `failed`.
+
+The [command guide](PDF_STUDIO.md) describes Studio options, desk keys, project members, receipts and diagnostic fields. Use the [session protocol](STUDIO_SESSION.md) with `studio session PROJECT [--edition DIR]` for an interactive client. The session accepts JSON lines on stdin. It opens one verified project and services repeated page, preview, search, review and editing requests. Page reads include `source_boxes` for original block geometry, including removed blocks, alongside the current destinations. An insertion has no original rectangle. `studio inspect --page N` returns the same map.
+
+`studio plan` supplies `plan_id` and `mark_revision`. Use these with `--plan-id`, `--mark-revision` and `--questions 1,2` on `studio mark`, `studio select` and `studio accept`. Add `--status keep|later|clear` for marking. Selection returns a patch. Acceptance commits a transaction. Clear a Keep or Later mark before accepting a reading. Send the original `mark_revision` when applying a guarded patch. The current project revision can be required with `--revision` during reread, clean and export. Clean can also check `--mark-revision`.
+
+#### Sensitive working copies
+
+`studio inspect` and the session snapshot include `sensitive_pages`. Check these page numbers against the PDF. A page appears when Studio found a redaction annotation or covered word, could not finish an annotation survey or opened a project without that survey. An empty list cannot certify disclosure safety.
+
+`studio export` and `studio clean` stop on these projects by default. Use `--sensitive-copy` only to create an internal working copy. This permits model requests during cleaning. The desk defaults to **Back to project**. **Continue with a sensitive working copy** allows one operation. The receipt records `sensitive_copy` and `coverage.sensitive_pages`. Neither changes or removes content. Import, search, local review, preview, edits and raw Markdown remain available and can expose covered text.
+
+#### Local clean
+
+```
+librarian studio clean checked.librarian -o proof --model-file model.gguf --profile likelihood
+librarian studio review checked.librarian --edition proof
+```
+
+The example uses the bundled `librarian-rank`. In a rank-only kit use `--model-file` with the bundled helper. External executables and service options below require a chat-capable build.
+
+For a local GGUF, `--ranker PATH --profile likelihood` selects a helper that compares the likelihoods of the supplied readings. A sibling `librarian-rank` is preferred by default. `--llama-server PATH` selects local chat scoring. `--endpoint URL --model ID` sends comparisons to a selected service. Use a Unix socket, loopback or private HTTPS. `--page 1` limits decisions to the first page but exports the whole document. `--reread focused` first creates `proof.read.librarian` for this output name. If cleaning then stops, run `studio clean` on that project without `--reread` or `--reader`. Reread and clean reuse cached work by default. `--fresh` skips reuse and saves new results. `--no-cache` disables both.
+
+Clean compares source-linked alternatives. Marked and review-only questions bypass model scoring. The separate edition includes recommendations, `review.json` and `changes.patch.json`. It does not apply the patch to the project. Review the choices before saving edits. Export and clean stage their files, recheck the project revision and publish to an unused directory.
 
 ### 6.1 Parsing
 

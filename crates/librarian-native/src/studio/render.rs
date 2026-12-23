@@ -1,0 +1,805 @@
+use super::{
+    Project,
+    plates::{Render, png},
+    storage,
+};
+use crate::parse;
+use anyhow::{Context, Result, ensure};
+
+use librarian_core::{
+    layout::Role,
+    studio::{self, Edition},
+};
+use pdfium_render::prelude::*;
+use std::{collections::HashMap, fs, io::Seek, path::Path};
+
+/// One serial session's last PDF block frame. Never stored in a Project.
+#[derive(Default)]
+pub struct PreviewCache(Option<CachedFrame>);
+
+struct CachedFrame {
+    key: blake3::Hash,
+    image: image::DynamicImage,
+}
+
+impl Drop for CachedFrame {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        match &mut self.image {
+            image::DynamicImage::ImageRgba8(buf) => buf.as_flat_samples_mut().samples.zeroize(),
+            image::DynamicImage::ImageRgb8(buf) => buf.as_flat_samples_mut().samples.zeroize(),
+            _ => {}
+        }
+    }
+}
+
+fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
+    use librarian_core::layout::{Exclusion, OverlayKind};
+    page.overlays.as_ref().is_none_or(|survey| {
+        !survey.complete
+            || survey
+                .items
+                .iter()
+                .any(|item| item.kind == OverlayKind::Redaction)
+    }) || page
+        .words
+        .iter()
+        .any(|w| w.excluded == Some(Exclusion::Covered))
+}
+
+// A content digest alone cannot distinguish a replacement with identical bytes.
+#[cfg(unix)]
+fn file_stamp(file: &fs::File) -> Option<[u64; 5]> {
+    use std::os::unix::fs::MetadataExt;
+    let m = file.metadata().ok()?;
+    Some([
+        m.dev(),
+        m.ino(),
+        m.size(),
+        m.ctime() as u64,
+        m.ctime_nsec() as u64,
+    ])
+}
+
+#[cfg(not(unix))]
+fn file_stamp(_: &fs::File) -> Option<[u64; 5]> {
+    None // No portable stable file identity: render without retaining pixels.
+}
+
+pub struct Preview {
+    pub png: Vec<u8>,
+    pub info: PreviewInfo,
+}
+
+/// Pixel coordinates start at the top left of the full rendered frame.
+/// For an attached image the frame is the entire, possibly resized, PNG.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct PreviewInfo {
+    pub width_px: u32,
+    pub height_px: u32,
+    pub frame_width_px: u32,
+    pub frame_height_px: u32,
+    pub x_px: u32,
+    pub y_px: u32,
+    pub page_width_pt: f32,
+    pub page_height_pt: f32,
+    /// Display-space pixel edges in page points. None for an image asset.
+    pub source_rect: Option<librarian_core::layout::Rect>,
+    /// A text block was requested but only the whole source page could be shown.
+    pub whole_page_fallback: bool,
+}
+
+// Place changes the destination without setting `edited`. Split and Join
+// redistribute the original slots, so use those for every text role, including
+// running matter. Page words already include the PDF-to-display transform.
+fn text_source_bounds(
+    page: &librarian_core::layout::PageInput,
+    block: &studio::Block,
+) -> Option<librarian_core::layout::Rect> {
+    use librarian_core::layout::Rect;
+
+    let e = &block.element;
+    let slots = e.words.iter().chain(e.cells.iter().flat_map(|c| &c.words));
+    let mut bounds: Option<Rect> = None;
+    for &slot in slots
+        .filter(|&&id| Some(id) != block.marker)
+        .chain(block.marker.iter())
+    {
+        // A marker alone cannot locate the body of an unsourced list item.
+        if Some(slot) == block.marker && bounds.is_none() {
+            return None;
+        }
+        let word = page.words.get(slot as usize)?;
+        if word.excluded.is_some() {
+            continue;
+        }
+        let r = word.bbox;
+        if !r.finite() || !r.right().is_finite() || !r.bottom().is_finite() {
+            return None;
+        }
+        let visible = Rect::from_edges(
+            r.x.max(0.),
+            r.y.max(0.),
+            r.right().min(page.width),
+            r.bottom().min(page.height),
+        );
+        if visible.w <= 0. || visible.h <= 0. {
+            return None;
+        }
+        bounds = Some(bounds.map_or(visible, |b| b.union(&visible)));
+    }
+    bounds
+}
+
+pub(super) struct ReviewFiles<'a> {
+    pub parent: Option<&'a super::CleanParent>,
+    pub mark_revision: &'a str,
+    pub audit: &'a [u8],
+    pub patch: &'a [u8],
+    pub page: Option<u32>,
+    pub recommended: usize,
+}
+
+// Only reuse a page rendered from this export's verified PDF stream.
+struct Pages<'a> {
+    engine: &'a std::cell::OnceCell<Pdfium>,
+    library: &'a Path,
+    document: Option<PdfDocument<'a>>,
+    current: Option<(u32, image::DynamicImage)>,
+    reuse_page: bool,
+    crop_counts: HashMap<u32, usize>,
+}
+
+impl Pages<'_> {
+    fn crop(
+        &mut self,
+        project: &Project,
+        number: u32,
+        area: librarian_core::layout::Rect,
+    ) -> Result<image::DynamicImage> {
+        let index = number.checked_sub(1).context("Page numbers start at one")?;
+        let page = project
+            .map
+            .input
+            .pages
+            .get(index as usize)
+            .context("Page outside this PDF")?;
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != number)
+        {
+            if self.document.is_none() {
+                let engine = self.engine;
+                if engine.get().is_none() {
+                    let _ = engine.set(parse::pdfium(self.library, None)?);
+                }
+                self.document = Some(project.pdf(engine.get().context("Missing PDF renderer")?)?);
+            }
+            let pdf = self.document.as_ref().context("Missing source document")?;
+            let source = pdf.pages().get(i32::try_from(index)?)?;
+            // An origin shift can change a channel by one level in antialiased
+            // vector art and form appearances. Restrict it to raster pages with
+            // a complete, empty survey and no native text or drawn objects.
+            self.current = None;
+            if self.crop_counts.get(&number) == Some(&1)
+                && !page.images.is_empty()
+                && page
+                    .overlays
+                    .as_ref()
+                    .is_some_and(|o| o.complete && o.items.is_empty())
+                && page.rules.is_empty()
+                && page.fills.is_empty()
+                && page.drawings.is_empty()
+                && page.links.is_empty()
+                && project
+                    .map
+                    .coverage
+                    .get(index as usize)
+                    .is_some_and(|c| c.native == 0)
+                && let Some(crop) = parse::try_render_crop(&source, page.width, page.height, area)
+            {
+                return Ok(crop);
+            }
+            let image = parse::render_page(&source, page.width)?;
+            self.current = Some((number, image));
+        }
+        let image = &self.current.as_ref().context("Missing source page")?.1;
+        let crop = parse::crop_region(image, page.width, page.height, area);
+        if !self.reuse_page {
+            self.current = None;
+        }
+        crop.context("Crop outside the source page")
+    }
+}
+
+impl Project {
+    pub(super) fn pdf<'a>(&self, engine: &'a Pdfium) -> Result<PdfDocument<'a>> {
+        let file = self.verified_source()?;
+        Ok(engine.load_pdf_from_reader(file, None)?)
+    }
+
+    fn verified_source(&self) -> Result<fs::File> {
+        let mut file = storage::regular(&self.dir.join("source.pdf"))?;
+        ensure!(
+            crate::export::stream_digest(&mut file)? == self.version.source_blake3,
+            "Source changed before rendering"
+        );
+        file.rewind()?;
+        Ok(file)
+    }
+
+    fn frame_key(&self, library: &Path, page: u32, width: u32, stamp: [u64; 5]) -> blake3::Hash {
+        let mut key = blake3::Hasher::new();
+        for field in [
+            self.dir.as_os_str().as_encoded_bytes(),
+            library.as_os_str().as_encoded_bytes(),
+            self.base_digest().as_bytes(),
+            self.version.source_blake3.as_bytes(),
+            self.version.revision.as_bytes(),
+        ] {
+            key.update(&field.len().to_le_bytes());
+            key.update(field);
+        }
+        for value in stamp {
+            key.update(&value.to_le_bytes());
+        }
+        key.update(&page.to_le_bytes());
+        key.update(&width.to_le_bytes());
+        key.finalize()
+    }
+
+    pub fn import_image(&self, path: &Path) -> Result<String> {
+        let source = storage::regular(path)?;
+        ensure!(
+            source.metadata()?.len() <= 64 * 1024 * 1024,
+            "Choose an image smaller than 64 MiB"
+        );
+        let mut image =
+            image::ImageReader::new(std::io::BufReader::new(source)).with_guessed_format()?;
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        limits.max_image_width = Some(12_000);
+        limits.max_image_height = Some(12_000);
+        image.limits(limits);
+        let bytes = png(&image.decode()?)?;
+        ensure!(
+            bytes.len() <= 64 * 1024 * 1024,
+            "The decoded PNG exceeds 64 MiB"
+        );
+        self.publish_png(&bytes)
+    }
+
+    pub fn preview(
+        &self,
+        library: &Path,
+        page: u32,
+        width: u32,
+        block: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        Ok(self.preview_with_info(library, page, width, block)?.png)
+    }
+
+    pub fn preview_with_info(
+        &self,
+        library: &Path,
+        page: u32,
+        width: u32,
+        block: Option<&str>,
+    ) -> Result<Preview> {
+        self.preview_in_session(library, page, width, block, None)
+    }
+
+    pub fn preview_in_session(
+        &self,
+        library: &Path,
+        page: u32,
+        width: u32,
+        block: Option<&str>,
+        mut cache: Option<&mut PreviewCache>,
+    ) -> Result<Preview> {
+        // Take before validation. Only a successful request can restore the frame.
+        let mut previous = cache.as_mut().and_then(|slot| slot.0.take());
+        let index = page.checked_sub(1).context("Page numbers start at one")? as usize;
+        let p = self
+            .map
+            .input
+            .pages
+            .get(index)
+            .context("Page outside this PDF")?;
+        let item = block
+            .map(|id| {
+                self.map
+                    .blocks
+                    .iter()
+                    .find(|b| !b.removed && b.element.page == page && b.element.id == id)
+                    .context("This page does not contain the selected block")
+            })
+            .transpose()?;
+        ensure!(
+            (100..=4096).contains(&width),
+            "Use a preview width between 100 and 4096 pixels"
+        );
+        ensure!(
+            p.width.is_finite() && p.height.is_finite() && p.width > 0. && p.height > 0.,
+            "Invalid page dimensions"
+        );
+        let asset = item.and_then(|b| b.element.image_asset.as_ref());
+        let owned;
+        let frame = if let Some(asset) = asset {
+            drop(previous.take());
+            let bytes = self.asset_bytes(asset)?;
+            let mut reader = image::ImageReader::with_format(
+                std::io::Cursor::new(bytes),
+                image::ImageFormat::Png,
+            );
+            let mut limits = image::Limits::default();
+            limits.max_alloc = Some(128 * 1024 * 1024);
+            limits.max_image_width = Some(12_000);
+            limits.max_image_height = Some(12_000);
+            reader.limits(limits);
+            let original = reader.decode()?;
+            owned = if original.width() <= width && original.height() <= 5500 {
+                original
+            } else {
+                original.thumbnail(width, 5500)
+            };
+            &owned
+        } else {
+            let engine = parse::pdfium(library, None)?;
+            let file = self.verified_source()?;
+            let key = if cache.is_some() && item.is_some() && !sensitive(p) {
+                file_stamp(&file).map(|stamp| self.frame_key(library, page, width, stamp))
+            } else {
+                None
+            };
+            previous = previous.filter(|entry| Some(entry.key) == key);
+            if let Some(hit) = &previous {
+                &hit.image
+            } else {
+                let monitor = key.and_then(|_| file.try_clone().ok());
+                let pdf = engine.load_pdf_from_reader(file, None)?;
+                let source = pdf.pages().get(i32::try_from(index)?)?;
+                owned = source
+                    .render_with_config(
+                        &PdfRenderConfig::new()
+                            .set_target_width(width as i32)
+                            .set_maximum_height(5500),
+                    )?
+                    .as_image()?;
+                let capacity = match &owned {
+                    image::DynamicImage::ImageRgba8(buf) => buf.as_raw().capacity(),
+                    image::DynamicImage::ImageRgb8(buf) => buf.as_raw().capacity(),
+                    _ => usize::MAX,
+                };
+                if let Some(key) = key
+                    && capacity <= 16 * 1024 * 1024 - std::mem::size_of::<PreviewCache>()
+                    && let Some(stamp) = monitor.as_ref().and_then(file_stamp)
+                    && key == self.frame_key(library, page, width, stamp)
+                {
+                    &previous.insert(CachedFrame { key, image: owned }).image
+                } else {
+                    &owned
+                }
+            }
+        };
+        let (frame_width_px, frame_height_px) = (frame.width(), frame.height());
+        ensure!(frame_width_px > 0 && frame_height_px > 0, "Empty preview");
+        let crop = match (item, asset) {
+            (Some(b), None) if b.element.role == Role::Picture => {
+                let rect = b.crop.unwrap_or(b.element.bbox);
+                Some(
+                    parse::crop_region_with_origin(frame, p.width, p.height, rect)
+                        .context("Block lies outside the source")?,
+                )
+            }
+            (Some(b), None) => text_source_bounds(p, b)
+                .and_then(|rect| parse::crop_region_with_origin(frame, p.width, p.height, rect)),
+            _ => None,
+        };
+        let whole_page_fallback = item.is_some() && asset.is_none() && crop.is_none();
+        let (image, x_px, y_px) = crop
+            .as_ref()
+            .map_or((frame, 0, 0), |(image, x, y)| (image, *x, *y));
+        let (width_px, height_px) = (image.width(), image.height());
+        // PageInput and PDFium's frame are both in display orientation. Map
+        // each axis separately after pixel rounding and the render height cap.
+        let source_rect = asset.is_none().then(|| {
+            let x = |px| (f64::from(px) / f64::from(frame_width_px) * f64::from(p.width)) as f32;
+            let y = |px| (f64::from(px) / f64::from(frame_height_px) * f64::from(p.height)) as f32;
+            librarian_core::layout::Rect::from_edges(
+                x(x_px),
+                y(y_px),
+                x(x_px + width_px),
+                y(y_px + height_px),
+            )
+        });
+        let png = png(image)?;
+        if let Some(slot) = cache {
+            slot.0 = previous;
+        }
+        Ok(Preview {
+            png,
+            info: PreviewInfo {
+                width_px,
+                height_px,
+                frame_width_px,
+                frame_height_px,
+                x_px,
+                y_px,
+                page_width_pt: p.width,
+                page_height_pt: p.height,
+                source_rect,
+                whole_page_fallback,
+            },
+        })
+    }
+
+    /// Pages with at least one unread placement that still needs local OCR.
+    /// A page-sized scan under an adequate text layer is tracked separately in the receipt.
+    pub fn pending_ocr_pages(&self) -> Vec<u32> {
+        self.map
+            .input
+            .pages
+            .iter()
+            .filter(|page| {
+                page.raster_regions.iter().any(|r| {
+                    r.status == librarian_core::layout::RasterStatus::Unread
+                        && page.needs_reading(r.bbox)
+                })
+            })
+            .map(|p| p.number)
+            .collect()
+    }
+
+    fn text_coverage(&self, edition: Edition) -> serde_json::Value {
+        let mut present = std::collections::BTreeSet::new();
+        let mut pictures = Vec::new();
+        for b in &self.map.blocks {
+            if b.removed
+                || !(b.visible()
+                    || (edition == Edition::Transcript && b.layer == studio::Layer::Running))
+            {
+                continue;
+            }
+            let e = &b.element;
+            if e.role == Role::Picture {
+                pictures.push(&e.id);
+            }
+            if (e.role != Role::Picture && !e.text.trim().is_empty())
+                || e.cells.iter().any(|c| !c.text.trim().is_empty())
+            {
+                present.insert(e.page);
+            }
+        }
+        // Report presence, even for hidden items or missing geometry. A field
+        // or annotation says nothing about its state or rendered appearance.
+        use librarian_core::layout::OverlayKind;
+        let mut widgets = Vec::new();
+        let mut annotations = Vec::new();
+        let mut signatures = Vec::new();
+        let mut redactions = Vec::new();
+        let mut incomplete = Vec::new();
+        let mut unexamined = Vec::new();
+        for page in &self.map.input.pages {
+            let Some(survey) = &page.overlays else {
+                unexamined.push(page.number);
+                continue;
+            };
+            if !survey.complete {
+                incomplete.push(page.number);
+            }
+            let mut field = false;
+            let mut annotation = false;
+            let mut signature = false;
+            let mut redaction = false;
+            for item in &survey.items {
+                let is_field = item.kind.is_field();
+                field |= is_field;
+                annotation |= !is_field;
+                signature |= item.kind == OverlayKind::Signature;
+                redaction |= item.kind == OverlayKind::Redaction;
+            }
+            if field {
+                widgets.push(page.number);
+            }
+            if annotation {
+                annotations.push(page.number);
+            }
+            if signature {
+                signatures.push(page.number);
+            }
+            if redaction {
+                redactions.push(page.number);
+            }
+        }
+        serde_json::json!({
+            "pictures_omitted_from_text": pictures,
+            "pages_without_text": self.map.coverage.iter().map(|c|c.page).filter(|n|!present.contains(n)).collect::<Vec<_>>(),
+            "unexamined_raster_pages": self.map.coverage.iter().filter(|c|c.unexamined_regions>0).map(|c|c.page).collect::<Vec<_>>(),
+            "pages_needing_ocr": self.pending_ocr_pages(),
+            "form_widget_pages": widgets,
+            "annotation_pages": annotations,
+            "signature_field_pages": signatures,
+            "redaction_annotation_pages": redactions,
+            "redaction_word_overlap_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionOverlap).map(|f|f.page).collect::<Vec<_>>(),
+            "incomplete_redaction_check_pages": self.map.findings.iter().filter(|f| f.reason==studio::Reason::RedactionCheckIncomplete).map(|f|f.page).collect::<Vec<_>>(),
+            "incomplete_overlay_pages": incomplete,
+            "unexamined_overlay_pages": unexamined
+        })
+    }
+
+    /// Review before release. Raw projects, interactive views and acknowledged
+    /// working copies can all contain sensitive or visually covered text.
+    pub fn sensitive_pages(&self) -> Vec<u32> {
+        self.map
+            .input
+            .pages
+            .iter()
+            .filter(|p| sensitive(p))
+            .map(|p| p.number)
+            .collect()
+    }
+
+    pub fn check_publication(&self, sensitive_copy: bool) -> Result<()> {
+        self.check_publication_at(None, sensitive_copy, |_| Ok(()))
+    }
+
+    pub fn check_publication_at(
+        &self,
+        library: Option<&Path>,
+        sensitive_copy: bool,
+        tick: impl FnMut(u32) -> Result<()>,
+    ) -> Result<()> {
+        self.check_readings()?;
+        if !sensitive_copy {
+            let pages = self.sensitive_pages();
+            ensure!(
+                pages.is_empty(),
+                "Review {} page(s) for redaction marks, covered text or missing annotation checks. Affected pages include {:?}. Outputs can reveal hidden material. For an internal working copy only, repeat with --sensitive-copy.",
+                pages.len(),
+                &pages[..pages.len().min(10)]
+            );
+        }
+        self.check_layers(library, tick)
+    }
+
+    /// Derive a reading copy from this revision. None skips image publication.
+    pub fn publish(
+        &self,
+        library: Option<&Path>,
+        out: &Path,
+        edition: Edition,
+        reuse_page: bool,
+        sensitive_copy: bool,
+    ) -> Result<usize> {
+        self.export_with(library, out, edition, reuse_page, sensitive_copy, None)
+    }
+
+    pub fn export(&self, library: &Path, out: &Path, edition: Edition) -> Result<usize> {
+        self.export_caching(library, out, edition, true)
+    }
+
+    pub fn export_caching(
+        &self,
+        library: &Path,
+        out: &Path,
+        edition: Edition,
+        reuse_page: bool,
+    ) -> Result<usize> {
+        self.export_with(Some(library), out, edition, reuse_page, false, None)
+    }
+
+    /// Structural Markdown, without image assets. Embedded OCR still requires PDFium.
+    pub fn export_text(&self, out: &Path, edition: Edition) -> Result<()> {
+        self.export_with(None, out, edition, false, false, None)?;
+        Ok(())
+    }
+
+    pub(super) fn export_with(
+        &self,
+        library: Option<&Path>,
+        out: &Path,
+        edition: Edition,
+        reuse_page: bool,
+        sensitive_copy: bool,
+        proof: Option<ReviewFiles<'_>>,
+    ) -> Result<usize> {
+        self.check_publication_at(library, sensitive_copy, |_| Ok(()))?;
+        let stage = storage::stage(out)?;
+        let dir = stage.path();
+        let assets = dir.join("assets");
+        let mut paths = HashMap::new();
+        let mut derivatives = std::collections::BTreeMap::new();
+        let mut blank = std::collections::BTreeSet::new();
+        let mut symbols = std::collections::BTreeMap::new();
+        let mut cell_paths = HashMap::new();
+        let mut published = Vec::new();
+        if edition == Edition::Reading && library.is_some() {
+            for b in self
+                .map
+                .blocks
+                .iter()
+                .filter(|b| b.visible() && b.element.role == Role::Table)
+            {
+                super::host::check()?;
+                let page = &self.map.input.pages[b.element.page as usize - 1];
+                let cells = studio::table_art::symbols(page, b);
+                if !cells.is_empty() {
+                    symbols.insert(b.element.id.as_str(), cells);
+                }
+            }
+        }
+        let mut pictures = self
+            .map
+            .blocks
+            .iter()
+            .filter(|b| {
+                b.visible()
+                    && (b.element.role == Role::Picture
+                        || symbols.contains_key(b.element.id.as_str()))
+            })
+            .peekable();
+        if let Some(library) = library
+            && pictures.peek().is_some()
+        {
+            fs::create_dir(&assets)?;
+            let engine = std::cell::OnceCell::new();
+            let mut crop_counts = HashMap::<u32, usize>::new();
+            for b in pictures.clone() {
+                super::host::check()?;
+                let e = &b.element;
+                let count = symbols
+                    .get(e.id.as_str())
+                    .map_or(usize::from(e.image_asset.is_none()), Vec::len);
+                *crop_counts.entry(e.page).or_default() += count;
+            }
+            let mut pages = Pages {
+                crop_counts,
+                engine: &engine,
+                library,
+                document: None,
+                current: None,
+                reuse_page,
+            };
+            for b in pictures {
+                super::host::check()?;
+                let e = &b.element;
+                if let Some(cells) = symbols.get(e.id.as_str()) {
+                    for &studio::table_art::Symbol { row, col, crop } in cells {
+                        let plate = Render {
+                            trim: false,
+                            inspect: true,
+                        }
+                        .encode(pages.crop(self, e.page, crop)?)?;
+                        if plate.detail.likely_blank {
+                            continue;
+                        }
+                        let name = format!("{}.cell.{row}.{col}.png", e.id);
+                        storage::member(&stage, &assets.join(&name), &plate.bytes)?;
+                        let path = format!("assets/{name}");
+                        published.push(serde_json::json!({"block":e.id,"page":e.page,"row":row,"col":col,"path":path,"crop":crop,"png_blake3":plate.detail.png_blake3}));
+                        cell_paths.insert((e.id.as_str(), row, col), path);
+                    }
+                    continue;
+                }
+                let bytes = if let Some(hash) = &e.image_asset {
+                    self.asset_bytes(hash)?
+                } else {
+                    let page = &self.map.input.pages[e.page as usize - 1];
+                    let crop = b.crop.context("Missing image source rectangle")?;
+                    let reading = edition == Edition::Reading && !b.edited;
+                    let render = Render {
+                        trim: reading && b.caption_id.is_some(),
+                        inspect: reading
+                            && e.text.is_empty()
+                            && page.words.is_empty()
+                            && crop.area() >= page.width * page.height * 0.95,
+                    };
+                    let plate =
+                        render.encode(pages.crop(self, e.page, crop).with_context(|| {
+                            format!("Check the source crop on block {}", e.id)
+                        })?)?;
+                    if plate.detail.likely_blank {
+                        blank.insert(e.id.as_str());
+                    }
+                    derivatives.insert(e.id.as_str(), plate.detail);
+                    plate.bytes
+                };
+                let name = format!("{}.png", e.id);
+                storage::member(&stage, &assets.join(&name), &bytes)?;
+                paths.insert(e.id.as_str(), format!("assets/{name}"));
+            }
+        }
+        let include = |b: &studio::Block| !blank.contains(b.element.id.as_str());
+        let text = studio::text_markdown(&self.map, edition, include);
+        storage::member(&stage, &dir.join("text.md"), text.as_bytes())?;
+        let image_count = paths.len() + cell_paths.len();
+        let mut receipt = serde_json::json!({"source_blake3":self.version.source_blake3,"revision":self.version.revision,
+            "sequence":self.version.sequence,"images":image_count,"text_blake3":blake3::hash(text.as_bytes()).to_hex().to_string()});
+        if library.is_some() {
+            if !published.is_empty() {
+                receipt["table_symbols"] = serde_json::to_value(published)?;
+            }
+            let md = studio::markdown_with_cells(
+                &self.map,
+                edition,
+                |b| paths.get(b.element.id.as_str()).cloned(),
+                include,
+                |b, row, col| cell_paths.get(&(b.element.id.as_str(), row, col)).cloned(),
+            );
+            storage::member(&stage, &dir.join("edition.md"), md.as_bytes())?;
+            receipt["markdown_blake3"] = blake3::hash(md.as_bytes()).to_hex().to_string().into();
+        }
+        if edition == Edition::Reading {
+            receipt["line_end_hyphens_removed"] =
+                serde_json::to_value(studio::line_joins(&self.map))?;
+        }
+        receipt["hyphen_changes"] =
+            serde_json::to_value(studio::hyphen_changes(&self.map, edition, include))?;
+        receipt["coverage"] = self.text_coverage(edition);
+        receipt["sensitive_copy"] = sensitive_copy.into();
+        receipt["coverage"]["sensitive_pages"] = serde_json::to_value(self.sensitive_pages())?;
+        receipt["source_crops"] = serde_json::to_value(&derivatives)?;
+        receipt["likely_blank_images_retained_in_assets"] = serde_json::to_value(&blank)?;
+        receipt["edition"] = if edition == Edition::Transcript {
+            "transcript"
+        } else {
+            "reading"
+        }
+        .into();
+        let expected_marks = proof.as_ref().map(|r| r.mark_revision);
+        let parent = proof.as_ref().and_then(|r| r.parent);
+        if let Some(snapshot) = parent {
+            receipt["parent_revision"] = snapshot.version.revision.clone().into();
+        }
+        if let Some(ReviewFiles {
+            parent: _,
+            mark_revision,
+            audit,
+            patch,
+            page,
+            recommended,
+        }) = proof
+        {
+            receipt["mark_revision"] = mark_revision.into();
+            receipt["base_revision"] = self.version.revision.clone().into();
+            receipt["proposed_changes"] = recommended.into();
+            receipt["applied_to_project"] = false.into();
+            receipt["model_page"] = serde_json::json!(page);
+            ensure!(
+                audit.len() as u64 <= super::review::REVIEW_LIMIT,
+                "Review exceeds the supported size. Clean a smaller selection"
+            );
+            storage::member(&stage, &dir.join("review.json"), audit)?;
+            storage::member(&stage, &dir.join("changes.patch.json"), patch)?;
+            receipt["review_blake3"] = blake3::hash(audit).to_hex().to_string().into();
+            receipt["patch_blake3"] = blake3::hash(patch).to_hex().to_string().into();
+        }
+        super::verify::inventory(dir, &mut receipt, self.base_digest())?;
+        let receipt = serde_json::to_vec_pretty(&receipt)?;
+        ensure!(
+            receipt.len() as u64 <= super::review::RECEIPT_LIMIT,
+            "Edition receipt exceeds the supported size"
+        );
+        storage::seal(&stage, "receipt.json", &receipt, assets.is_dir())?;
+        // Always lock the parent before the child. Release both after the
+        // final directory rename. Neither lock spans OCR or inference.
+        let _parent = match (parent, expected_marks) {
+            (Some(parent), Some(expected)) => Some(parent.lock(expected)?),
+            _ => None,
+        };
+        // Keep the last bookmark check and publication under the same lock.
+        // An operator can verify a word while the model is still running.
+        self.with_current(false, || {
+            if let Some(expected) = expected_marks {
+                ensure!(
+                    self.marks_for(&[])?.1 == expected,
+                    "Review marks changed. Run cleanup again."
+                );
+            }
+            storage::finish(stage, out)
+        })?;
+        Ok(image_count)
+    }
+}

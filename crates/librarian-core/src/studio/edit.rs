@@ -1,0 +1,900 @@
+//! The same optimistic, all-or-nothing edit contract for CLI and GUI clients.
+use super::{Block, Layer, SourceMap, piece, renumber};
+use crate::layout::{Rect, Role};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+pub enum PatchFormat {
+    #[serde(rename = "librarian.patch.v1")]
+    V1,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Patch {
+    pub schema: PatchFormat,
+    /// Digest of the immutable PDF.
+    pub source_blake3: String,
+    /// Opaque token of the specific base projection and its history.
+    pub revision: String,
+    /// Review-generated patches also depend on the operator decisions at selection time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark_revision: Option<String>,
+    pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Change {
+    Text {
+        id: String,
+        before: String,
+        after: String,
+    },
+    /// Keep the prefix under id. Offset counts UTF-8 bytes in the exact before text.
+    Split {
+        id: String,
+        new_id: String,
+        offset: usize,
+        before: String,
+    },
+    /// Absorb the next visible paragraph on this page, reserving its ID for history.
+    Join {
+        id: String,
+        next: String,
+        before: String,
+        next_before: String,
+    },
+    /// Zero-based top-left address of the cell, including merged cells.
+    Cell {
+        id: String,
+        row: u32,
+        col: u32,
+        before: String,
+        after: String,
+    },
+    /// Move or resize the block. Its evidence remains anchored on the source.
+    Place {
+        id: String,
+        bbox: Rect,
+    },
+    /// Read from this area of the original page instead of the existing image.
+    Crop {
+        id: String,
+        bbox: Rect,
+    },
+    /// Digest returned by importing the local image, never a filesystem path.
+    ReplaceImage {
+        id: String,
+        asset: String,
+    },
+    /// Update the alternative text of a picture.
+    Alt {
+        id: String,
+        text: String,
+    },
+    /// Use 'heading' and a level from 1 through 6 for a section.
+    Structure {
+        id: String,
+        role: Role,
+        level: Option<u8>,
+    },
+    /// Put the block after another block on this page, or first if null.
+    Reorder {
+        id: String,
+        after: Option<String>,
+    },
+    Remove {
+        id: String,
+    },
+    InsertText {
+        id: String,
+        page: u32,
+        bbox: Rect,
+        text: String,
+    },
+    /// Add a picture of a rectangle of the original PDF. Its initial placement
+    /// and source coincide. A later Place moves the picture independently.
+    InsertCrop {
+        id: String,
+        page: u32,
+        bbox: Rect,
+        alt: String,
+    },
+    InsertImage {
+        id: String,
+        page: u32,
+        bbox: Rect,
+        asset: String,
+        alt: String,
+    },
+}
+
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct EditError(pub String);
+type Result<T> = std::result::Result<T, EditError>;
+
+impl Change {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Split { id, .. }
+            | Self::Join { id, .. }
+            | Self::Text { id, .. }
+            | Self::Cell { id, .. }
+            | Self::Place { id, .. }
+            | Self::Crop { id, .. }
+            | Self::ReplaceImage { id, .. }
+            | Self::Alt { id, .. }
+            | Self::Structure { id, .. }
+            | Self::Reorder { id, .. }
+            | Self::Remove { id }
+            | Self::InsertText { id, .. }
+            | Self::InsertImage { id, .. }
+            | Self::InsertCrop { id, .. } => id,
+        }
+    }
+    pub fn asset(&self) -> Option<&str> {
+        match self {
+            Self::ReplaceImage { asset, .. } | Self::InsertImage { asset, .. } => Some(asset),
+            _ => None,
+        }
+    }
+}
+
+pub fn digest(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn box_in(map: &SourceMap, page: u32, b: Rect) -> Result<()> {
+    let within = map
+        .input
+        .pages
+        .get(page.wrapping_sub(1) as usize)
+        .is_some_and(|p| {
+            b.finite()
+                && b.x >= 0.
+                && b.y >= 0.
+                && b.w > 0.
+                && b.h > 0.
+                && b.right() <= p.width + 0.001
+                && b.bottom() <= p.height + 0.001
+        });
+    if !within {
+        return Err(EditError(format!(
+            "Use a positive rectangle inside page {page}"
+        )));
+    }
+    Ok(())
+}
+
+fn text(s: &str) -> Result<String> {
+    if s.len() > 1_048_576 || s.contains('\0') {
+        return Err(EditError(
+            "The replacement contains NUL or exceeds 1 MiB".into(),
+        ));
+    }
+    Ok(s.to_owned())
+}
+
+/// A replacement in original byte coordinates, with its end in the new text.
+struct TextEdit {
+    start: usize,
+    end: usize,
+    new_end: usize,
+}
+
+fn trimmed_edit(old: &str, new: &str, base: usize, new_base: usize) -> TextEdit {
+    let prefix: usize = old
+        .chars()
+        .zip(new.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let suffix: usize = old[prefix..]
+        .chars()
+        .rev()
+        .zip(new[prefix..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    TextEdit {
+        start: base + prefix,
+        end: base + old.len() - suffix,
+        new_end: new_base + new.len() - suffix,
+    }
+}
+
+fn anchor_words(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        rest = rest.trim_start_matches(|c: char| !c.is_alphanumeric());
+        if rest.is_empty() {
+            return None;
+        }
+        let at = text.len() - rest.len();
+        let len = rest
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(rest.len());
+        let (word, tail) = rest.split_at(len);
+        rest = tail;
+        Some((at, word))
+    })
+}
+
+fn unique_words(text: &str) -> HashMap<&str, Option<usize>> {
+    let mut words = HashMap::new();
+    for (at, word) in anchor_words(text) {
+        words
+            .entry(word)
+            .and_modify(|v| *v = None)
+            .or_insert(Some(at));
+    }
+    words
+}
+
+/// A block patch has no operator offsets. Split only on whole words unique in
+/// both versions, in source order. Never pick a subsequence of crossed matches.
+fn local_edits(old: &str, new: &str, outer: &TextEdit) -> Option<Vec<TextEdit>> {
+    const MAX_INDEX_BYTES: usize = 64 * 1024;
+    const MAX_CHANGE_BYTES: usize = 64;
+    if old.len().max(new.len()) > MAX_INDEX_BYTES
+        || outer.start == outer.end
+        || outer.start == outer.new_end
+    {
+        return None;
+    }
+    let before = unique_words(old);
+    let after = unique_words(new);
+    let mut edits = Vec::new();
+    let (mut left, mut right) = (outer.start, outer.start);
+    for (at, word) in anchor_words(old) {
+        if at < outer.start || at + word.len() > outer.end || before[word].is_none() {
+            continue;
+        }
+        let Some(&Some(to)) = after.get(word) else {
+            continue;
+        };
+        if to < right || to + word.len() > outer.new_end {
+            return None;
+        }
+        if old[left..at] != new[right..to] {
+            edits.push(trimmed_edit(&old[left..at], &new[right..to], left, right));
+        }
+        left = at + word.len();
+        right = to + word.len();
+    }
+    if edits.is_empty() {
+        return None;
+    }
+    edits.push(trimmed_edit(
+        &old[left..outer.end],
+        &new[right..outer.new_end],
+        left,
+        right,
+    ));
+    // The unchanged bytes between edits have identical lengths on both sides.
+    let (mut prev, mut new_prev) = (0, 0);
+    for edit in &edits {
+        let new_start = new_prev + (edit.start - prev);
+        if (edit.end - edit.start).max(edit.new_end - new_start) > MAX_CHANGE_BYTES {
+            return None;
+        }
+        (prev, new_prev) = (edit.end, edit.new_end);
+    }
+    Some(edits)
+}
+
+/// A boundary inside a replacement is ambiguous. Enclosing styles inherit
+/// the replacement; insertions exactly at either edge stay outside the style.
+fn style_boundary(edits: &[TextEdit], pos: usize, is_start: bool) -> Option<usize> {
+    let count = edits.partition_point(|e| e.start < pos || (is_start && e.end == pos));
+    let Some(edit) = edits[..count].last() else {
+        return Some(pos);
+    };
+    Some(edit.new_end + pos.checked_sub(edit.end)?)
+}
+
+fn update_text(e: &mut crate::layout::Element, after: &str) -> Result<()> {
+    let value = text(after)?;
+    if !e.spans.is_empty() && value != e.text {
+        let old = e.text.as_str();
+        let outer = trimmed_edit(old, &value, 0, 0);
+        let local = local_edits(old, &value, &outer);
+        let edits = local.as_deref().unwrap_or(std::slice::from_ref(&outer));
+        e.spans.retain_mut(|span| {
+            let (a, b) = (span.start as usize, span.end as usize);
+            if b <= a || old.get(a..b).is_none() {
+                return false;
+            }
+            let Some(start) = style_boundary(edits, a, true) else {
+                return false;
+            };
+            let Some(end) = style_boundary(edits, b, false) else {
+                return false;
+            };
+            span.start = start as u32;
+            span.end = end as u32;
+            end > start
+        });
+    }
+    e.text = value;
+    Ok(())
+}
+
+fn positions(blocks: &[Block]) -> HashMap<String, usize> {
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.element.id.clone(), i))
+        .collect()
+}
+
+fn unused_id(pos: &HashMap<String, usize>, id: &str) -> Result<()> {
+    if !id.starts_with("user-")
+        || !(6..=96).contains(&id.len())
+        || pos.contains_key(id)
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(EditError(
+            "Choose an unused user- ID with letters, digits, _ or -".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn positive(r: Rect) -> bool {
+    r.finite()
+        && r.w > 0.
+        && r.h > 0.
+        && r.right().is_finite()
+        && r.bottom().is_finite()
+        && r.right() > r.x
+        && r.bottom() > r.y
+}
+
+// Clip only derived placements. Source rectangles can straddle the PDF CropBox.
+fn placement(page: &crate::layout::PageInput, r: Rect) -> Result<Rect> {
+    let clipped = Rect::from_edges(
+        r.x.max(0.),
+        r.y.max(0.),
+        r.right().min(page.width),
+        r.bottom().min(page.height),
+    );
+    if !positive(r) || !positive(clipped) {
+        return Err(EditError(format!(
+            "No usable placement on page {}",
+            page.number
+        )));
+    }
+    Ok(clipped)
+}
+
+// Lists have marker slots and nesting; captions can be linked even after a role edit.
+// Never clone or consume either relationship as ordinary paragraph text.
+fn paragraph<'a>(
+    map: &'a SourceMap,
+    blocks: &[Block],
+    index: usize,
+    before: &str,
+    seen: &mut std::collections::HashSet<u32>,
+) -> Result<&'a crate::layout::PageInput> {
+    let b = &blocks[index];
+    let e = &b.element;
+    let fail = |why: &str| EditError(format!("Block {} · {why}", e.id));
+    if e.text != before {
+        return Err(fail("Text changed since selection. Refresh and retry"));
+    }
+    if !b.visible()
+        || b.layer != Layer::Content
+        || e.role != Role::Paragraph
+        || e.level.is_some()
+        || b.marker.is_some()
+        || b.indent.is_some()
+        || b.crop.is_some()
+        || b.caption_id.is_some()
+        || !e.cells.is_empty()
+        || e.rows != 0
+        || e.cols != 0
+        || e.image_asset.is_some()
+        || blocks
+            .iter()
+            .any(|other| other.caption_id.as_deref() == Some(e.id.as_str()))
+    {
+        return Err(fail("Select an unlinked content paragraph"));
+    }
+    if e.id.trim().is_empty()
+        || e.text.trim().is_empty()
+        || e.text.contains('\0')
+        || e.text.len() > 1_048_576
+        || blocks
+            .iter()
+            .filter(|other| other.element.id == e.id)
+            .count()
+            != 1
+    {
+        return Err(fail(
+            "Expected a unique block ID and nonblank text of at most 1 MiB without NUL",
+        ));
+    }
+    if e.spans
+        .iter()
+        .any(|s| s.start >= s.end || e.text.get(s.start as usize..s.end as usize).is_none())
+    {
+        return Err(fail("Invalid UTF-8 style range"));
+    }
+    if (e.tight && !e.continues)
+        || (e.continues
+            && !blocks[index + 1..]
+                .iter()
+                .find(|b| b.visible())
+                .is_some_and(|b| {
+                    b.element.role == Role::Paragraph && !b.element.text.trim().is_empty()
+                }))
+    {
+        return Err(fail("Invalid paragraph continuation"));
+    }
+    let page = map
+        .input
+        .pages
+        .get(e.page.wrapping_sub(1) as usize)
+        .filter(|p| {
+            e.page != 0
+                && p.number == e.page
+                && p.width.is_finite()
+                && p.width > 0.
+                && p.height.is_finite()
+                && p.height > 0.
+        })
+        .ok_or_else(|| fail("Invalid page"))?;
+    placement(page, e.bbox)?;
+    for &id in &e.words {
+        if !seen.insert(id)
+            || !page
+                .words
+                .get(id as usize)
+                .is_some_and(|w| w.excluded.is_none() && positive(w.bbox))
+        {
+            return Err(fail("Invalid or repeated source word"));
+        }
+    }
+    Ok(page)
+}
+
+// Match the entire ordered evidence stream, allowing layout whitespace only.
+// Never guess a slot by text length or search ahead through repeated words.
+fn split_geometry(
+    page: &crate::layout::PageInput,
+    e: &crate::layout::Element,
+    offset: usize,
+) -> Result<(usize, Rect, Rect)> {
+    if e.words.is_empty() {
+        // No evidence for a spatial cut. Keep the placement for both editable pieces.
+        let r = placement(page, e.bbox)?;
+        return Ok((0, r, r));
+    }
+    let ambiguous = || {
+        EditError(format!(
+            "Block {} · Cannot align this split to whole source words",
+            e.id
+        ))
+    };
+    let mut tail = e.text.as_str();
+    let mut cut = 0;
+    for &id in &e.words {
+        let token = page.words[id as usize].text.trim();
+        if token.is_empty() {
+            return Err(ambiguous());
+        }
+        tail = tail.trim_start();
+        let start = e.text.len() - tail.len();
+        tail = tail.strip_prefix(token).ok_or_else(ambiguous)?;
+        if e.text.len() - tail.len() <= offset {
+            cut += 1;
+        } else if start < offset {
+            return Err(ambiguous());
+        }
+    }
+    if !tail.trim().is_empty() {
+        return Err(ambiguous());
+    }
+    let bounds = |ids: &[u32]| {
+        ids.iter()
+            .map(|&i| page.words[i as usize].bbox)
+            .reduce(|a, b| a.union(&b))
+            .ok_or_else(ambiguous)
+    };
+    let left = bounds(&e.words[..cut])?;
+    let right = bounds(&e.words[cut..])?;
+    let source = left.union(&right);
+    if !positive(source) {
+        return Err(ambiguous());
+    }
+    // Respect Place edits: carry each word union into the current destination frame.
+    let dest = e.bbox;
+    let project = |r: Rect| {
+        if dest == source {
+            return placement(page, r);
+        }
+        let x = |v: f32| dest.x + (v - source.x) / source.w * dest.w;
+        let y = |v: f32| dest.y + (v - source.y) / source.h * dest.h;
+        placement(
+            page,
+            Rect::from_edges(x(r.x), y(r.y), x(r.right()), y(r.bottom())),
+        )
+    };
+    Ok((cut, project(left)?, project(right)?))
+}
+
+fn slots(b: &Block) -> impl Iterator<Item = u32> + '_ {
+    b.element
+        .words
+        .iter()
+        .copied()
+        .chain(
+            b.element
+                .cells
+                .iter()
+                .flat_map(|cell| cell.words.iter().copied()),
+        )
+        .chain(b.marker)
+}
+
+fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
+    let block = &blocks[idx];
+    let fail = |why: &str| EditError(format!("Block {} · {why}", block.element.id));
+    match change {
+        Change::Text { .. } | Change::Cell { .. }
+            if matches!(block.layer, Layer::Evidence | Layer::Background) =>
+        {
+            return Err(fail(
+                "Select the visible text or table instead of its hidden original",
+            ));
+        }
+        Change::Structure { .. } if !block.visible() && block.element.role != Role::Picture => {
+            // Inspect the current candidate: an earlier change may have released or claimed slots.
+            let claimed: std::collections::HashSet<_> = slots(block).collect();
+            if !claimed.is_empty()
+                && blocks
+                    .iter()
+                    .filter(|b| b.visible() && b.element.page == block.element.page)
+                    .flat_map(slots)
+                    .any(|slot| claimed.contains(&slot))
+            {
+                return Err(fail("Some source words are already visible on this page"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl SourceMap {
+    /// The caller verifies the revision token under the project write lock.
+    /// Discard the private candidate in full on the first invalid operation.
+    pub fn changed(&self, changes: &[Change]) -> Result<Vec<Block>> {
+        if changes.is_empty() || changes.len() > 16_384 {
+            return Err(EditError(
+                "Choose between 1 and 16,384 changes per revision".into(),
+            ));
+        }
+        self.apply_changes(changes, true)
+    }
+
+    /// Replay already committed revisions on the original map in one pass.
+    pub fn replayed<'a>(
+        &self,
+        changes: impl IntoIterator<Item = &'a Change>,
+    ) -> Result<Vec<Block>> {
+        self.apply_changes(changes, false)
+    }
+
+    fn apply_changes<'a>(
+        &self,
+        changes: impl IntoIterator<Item = &'a Change>,
+        new_edits: bool,
+    ) -> Result<Vec<Block>> {
+        let mut blocks = self.blocks.clone();
+        // Bind before the first mutation. A projected map may already carry a
+        // severed edge; never infer its target again from the changed order.
+        let mut next_visible = "";
+        for (index, (original, block)) in self.blocks.iter().zip(&mut blocks).enumerate().rev() {
+            block.source_position.bind(index);
+            if original.element.continues && block.continuation.is_none() {
+                block.continuation = Some(next_visible.to_owned());
+            }
+            if original.visible() {
+                next_visible = &original.element.id;
+            }
+        }
+        let mut pos = positions(&blocks);
+        for c in changes {
+            let id = c.id();
+            let fail = |msg: &str| EditError(format!("Block {id} · {msg}"));
+            if c.asset().is_some_and(|s| !digest(s)) {
+                return Err(fail("Expected an imported image digest"));
+            }
+            if let Change::InsertText { page, bbox, .. }
+            | Change::InsertImage { page, bbox, .. }
+            | Change::InsertCrop { page, bbox, .. } = c
+            {
+                unused_id(&pos, id)?;
+                box_in(self, *page, *bbox)?;
+                let mut e = match c {
+                    Change::InsertText { text: t, .. } => {
+                        piece(id.to_string(), *page, Role::Paragraph, *bbox, text(t)?)
+                    }
+                    Change::InsertImage { alt, .. } | Change::InsertCrop { alt, .. } => {
+                        piece(id.to_string(), *page, Role::Picture, *bbox, text(alt)?)
+                    }
+                    _ => unreachable!(),
+                };
+                e.image_asset = c.asset().map(str::to_owned);
+                let mut block = Block::new(e, Layer::Content);
+                if block.element.image_asset.is_some() {
+                    block.crop = None;
+                }
+                let dest = blocks.partition_point(|b| b.element.page <= *page);
+                blocks.insert(dest, block);
+                pos = positions(&blocks);
+                continue;
+            }
+            let Some(&idx) = pos.get(id) else {
+                return Err(fail("Unknown ID"));
+            };
+            if blocks[idx].removed {
+                return Err(fail("Already removed"));
+            }
+            if new_edits {
+                check_new_edit(&blocks, idx, c)?;
+            }
+            let block = &mut blocks[idx];
+            if let Change::Text { before, after, .. } = c {
+                block.source_position.revise(before, after);
+            } else {
+                block.source_position = super::flow::Position::Changed;
+            }
+            let e = &mut block.element;
+            match c {
+                Change::Split {
+                    new_id,
+                    offset,
+                    before,
+                    ..
+                } => {
+                    unused_id(&pos, new_id)?;
+                    if blocks.iter().any(|b| b.caption_id.as_ref() == Some(new_id)) {
+                        return Err(fail("The new ID is reserved by a caption link"));
+                    }
+                    let page = paragraph(self, &blocks, idx, before, &mut Default::default())?;
+                    let (prefix, suffix) = before
+                        .split_at_checked(*offset)
+                        .ok_or_else(|| fail("Choose a UTF-8 byte boundary within the paragraph"))?;
+                    if prefix.trim().is_empty() || suffix.trim().is_empty() {
+                        return Err(fail("Both parts must contain non-whitespace text"));
+                    }
+                    let left = &mut blocks[idx];
+                    let (cut, a, b) = split_geometry(page, &left.element, *offset)?;
+                    left.edited = true;
+                    let mut right = left.clone();
+                    left.continuation = None;
+                    let (l, r) = (&mut left.element, &mut right.element);
+                    r.id.clone_from(new_id);
+                    l.text.truncate(*offset);
+                    r.text = suffix.to_owned();
+                    l.words.truncate(cut);
+                    r.words.drain(..cut);
+                    l.bbox = a;
+                    r.bbox = b;
+                    // The old outgoing edge belongs to the suffix, not the new break.
+                    l.continues = false;
+                    l.tight = false;
+                    let at = *offset as u32; // validated 1 MiB maximum
+                    l.spans.retain_mut(|s| {
+                        s.end = s.end.min(at);
+                        s.start < s.end
+                    });
+                    r.spans.retain_mut(|s| {
+                        s.start = s.start.saturating_sub(at);
+                        s.end = s.end.saturating_sub(at);
+                        s.start < s.end
+                    });
+                    blocks.insert(idx + 1, right);
+                    pos = positions(&blocks);
+                }
+                Change::Join {
+                    next,
+                    before,
+                    next_before,
+                    ..
+                } => {
+                    let mut seen = std::collections::HashSet::new();
+                    let page = paragraph(self, &blocks, idx, before, &mut seen)?;
+                    let j = (idx + 1..blocks.len())
+                        .find(|&i| blocks[i].visible())
+                        .filter(|&i| {
+                            blocks[i].element.page == page.number && &blocks[i].element.id == next
+                        })
+                        .ok_or_else(|| fail("Select the next visible paragraph on this page"))?;
+                    paragraph(self, &blocks, j, next_before, &mut seen)?;
+                    if new_edits {
+                        // Check both the edge consumed by the join and the one it inherits.
+                        for i in [idx, j] {
+                            let part = &blocks[i];
+                            if part.element.continues
+                                && !blocks[i + 1..]
+                                    .iter()
+                                    .find(|b| b.visible())
+                                    .is_some_and(|b| {
+                                        part.continuation.as_ref() == Some(&b.element.id)
+                                    })
+                            {
+                                return Err(fail(
+                                    "Restore the original paragraph continuation before joining",
+                                ));
+                            }
+                        }
+                    }
+                    let (head, tail) = blocks.split_at_mut(j);
+                    let (left, right) = (&mut head[idx], &mut tail[0]);
+                    let (l, r) = (&mut left.element, &mut right.element);
+                    if l.origin != r.origin || l.evidence != r.evidence || l.bold != r.bold {
+                        return Err(fail("Incompatible paragraph provenance or emphasis"));
+                    }
+                    let space = !l.tight
+                        && !l.text.ends_with(char::is_whitespace)
+                        && !r.text.starts_with(char::is_whitespace);
+                    let shift = l.text.len() + usize::from(space);
+                    if shift + r.text.len() > 1_048_576 {
+                        return Err(fail("Joined paragraph exceeds 1 MiB"));
+                    }
+                    l.bbox = placement(page, l.bbox.union(&r.bbox))?;
+                    if space {
+                        l.text.push(' ');
+                    }
+                    l.text.push_str(&r.text);
+                    l.spans.extend(r.spans.iter().cloned().map(|mut s| {
+                        s.start += shift as u32;
+                        s.end += shift as u32;
+                        s
+                    }));
+                    // Keep a tombstone with the old ID, placement, text and styles.
+                    // Transfer ownership of each page slot exactly once.
+                    l.words.append(&mut r.words);
+                    left.continuation = right.continuation.take();
+                    l.continues = r.continues;
+                    l.tight = r.tight;
+                    r.continues = false;
+                    r.tight = false;
+                    left.edited = true;
+                    right.removed = true;
+                }
+                Change::Text { before, after, .. } => {
+                    if matches!(e.role, Role::Table | Role::Picture) {
+                        return Err(fail("Use cell or image operations here"));
+                    }
+                    if &e.text != before {
+                        return Err(fail("Text changed since selection. Refresh and retry"));
+                    }
+                    update_text(e, after)?;
+                    block.edited = true;
+                }
+                Change::Cell {
+                    row,
+                    col,
+                    before,
+                    after,
+                    ..
+                } => {
+                    if e.role != Role::Table {
+                        return Err(fail("Expected a table"));
+                    }
+                    let cell = e
+                        .cells
+                        .iter_mut()
+                        .find(|v| v.row == *row && v.col == *col)
+                        .ok_or_else(|| fail("Select the top-left address of a cell"))?;
+                    if &cell.text != before {
+                        return Err(fail("Cell changed since selection. Refresh and retry"));
+                    }
+                    cell.text = text(after)?;
+                    block.edited = true;
+                    let mut table = String::new();
+                    let mut previous = None;
+                    for v in &e.cells {
+                        if let Some(last) = previous {
+                            table.push_str(if last == v.row { " | " } else { "\n" });
+                        }
+                        table.push_str(&v.text);
+                        previous = Some(v.row);
+                    }
+                    e.text = table;
+                    e.spans.clear();
+                }
+                Change::Place { bbox, .. } => {
+                    box_in(self, e.page, *bbox)?;
+                    e.bbox = *bbox;
+                }
+                Change::Alt { text: t, .. } => {
+                    if e.role != Role::Picture {
+                        return Err(fail("Expected an image"));
+                    }
+                    e.text = text(t)?;
+                    // A supplied description belongs to the operator even if it matches the caption.
+                    block.edited = true;
+                }
+                Change::Crop { bbox, .. } => {
+                    if e.role != Role::Picture {
+                        return Err(fail("Expected an image"));
+                    }
+                    box_in(self, e.page, *bbox)?;
+                    block.crop = Some(*bbox);
+                    block.edited = true;
+                    e.image_asset = None;
+                    block.layer = Layer::Content;
+                }
+                Change::ReplaceImage { asset, .. } => {
+                    if e.role != Role::Picture {
+                        return Err(fail("Expected an image"));
+                    }
+                    e.image_asset = Some(asset.clone());
+                    block.edited = true;
+                    block.crop = None;
+                    block.layer = Layer::Content;
+                }
+                Change::Structure { role, level, .. } => {
+                    if matches!(e.role, Role::Table | Role::Picture)
+                        || matches!(role, Role::Table | Role::Picture | Role::Hidden)
+                    {
+                        return Err(fail("Choose a text block and a visible text role"));
+                    }
+                    if (*role == Role::Heading && !matches!(level, Some(1..=6)))
+                        || (*role != Role::Heading && level.is_some())
+                    {
+                        return Err(fail("Only a heading takes a level from 1 through 6"));
+                    }
+                    block.layer = if role.furniture() {
+                        Layer::Running
+                    } else {
+                        Layer::Content
+                    };
+                    e.level = *level;
+                    e.role = *role;
+                    block.continuation = None;
+                    e.continues = false;
+                    e.tight = false;
+                }
+                Change::Reorder { after, .. } => {
+                    let page = e.page;
+                    let dest = if let Some(anchor) = after {
+                        let Some(&n) = pos.get(anchor) else {
+                            return Err(fail("Unknown anchor"));
+                        };
+                        if n == idx || blocks[n].element.page != page || blocks[n].removed {
+                            return Err(fail("Select another live block on the same page"));
+                        }
+                        n + 1
+                    } else {
+                        blocks.partition_point(|b| b.element.page < page)
+                    };
+                    let item = blocks.remove(idx);
+                    blocks.insert(dest - usize::from(idx < dest), item);
+                    pos = positions(&blocks);
+                }
+                Change::Remove { .. } => block.removed = true,
+                Change::InsertText { .. }
+                | Change::InsertImage { .. }
+                | Change::InsertCrop { .. } => unreachable!(),
+            }
+        }
+        renumber(&mut blocks);
+        Ok(blocks)
+    }
+}

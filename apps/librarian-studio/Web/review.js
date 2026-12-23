@@ -1,0 +1,601 @@
+(function () {
+  'use strict';
+
+  const size = 24;
+  const sources = new Map([
+    ['document', 'Document'], ['english', 'English'],
+    ['alternative_ocr', 'Other OCR'], ['recovery', 'Recovery']
+  ]);
+  const advice = new Map([
+    ['recommend', 'change suggested'], ['keep', 'keep current text'], ['review', 'needs review']
+  ]);
+  const marks = new Map([['keep', 'Keep'], ['later', 'Later'], [null, 'none']]);
+
+  function prior(origin, decision) {
+    const outcome = advice.get(decision);
+    switch (origin?.kind) {
+      case 'manual': return 'Manual review only';
+      case 'human_mark': return `Human mark: ${marks.get(origin.mark_then) || 'unknown'}`;
+      case 'abstain': return 'No verdict (abstained or skipped)';
+      case 'invalid_answer': return 'No verdict (invalid answer)';
+      case 'votes': return outcome ? `${outcome} (model votes recorded)` : 'Model votes recorded';
+      case 'likelihood': return outcome ? `${outcome} (model score recorded)` : 'Model score recorded';
+      default: return outcome ? `${outcome} (origin unknown)` : '';
+    }
+  }
+  const filters = new Map([
+    ['questions', 'All questions'], ['open', 'Open'], ['recommend', 'Recommendations'],
+    ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
+    ['unresolved', 'Unresolved'], ['unaligned', 'Unaligned'], ['settled', 'Already present']
+  ]);
+
+  function node(tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function excerpt(text, limit = 1024, tail = false) {
+    if (text.length <= limit) return text;
+    return tail ? '…' + text.slice(-limit) : text.slice(0, limit) + '…';
+  }
+
+  const previewLimit = 160;
+  function reading(label, text, proposed, full = false) {
+    const line = node('span', proposed ? 'rv-reading rv-alt' : 'rv-reading');
+    const value = full ? text : excerpt(text, previewLimit);
+    if (full) {
+      line.setAttribute('role', 'group');
+      line.setAttribute('aria-label', `${label} reading`);
+    }
+    line.append(node('span', 'rv-label', label), node('bdi', 'rv-text', value || '∅'));
+    return line;
+  }
+
+  function samePair(a, b) {
+    return a && b && a.page === b.page && a.block === b.block && a.offset === b.offset &&
+      a.current === b.current && a.alternative === b.alternative;
+  }
+
+  window.studioReview = function studioReview(root, api) {
+    const pane = node('div', 'rv-pane');
+    const head = node('div', 'rv-head');
+    const list = node('div', 'rv-list');
+    const foot = node('div', 'rv-foot');
+    pane.append(head, list, foot);
+    root.replaceChildren(pane);
+
+    let plan, attached, groups, filter, start, selected, target, listeners;
+    let manualRows = [];
+    const inspections = new Map(); // Keyed by row object, independent of display order.
+    let inspectionSummary = '';
+    let blocked = false, pending = false, spent = false, generation = 0;
+    const checked = new Set();
+    let verified = -1, locationEpoch = 0;
+
+    // Navigation revokes only the current inspection, not the checked set or sheet.
+    function leaveLocation() {
+      locationEpoch++;
+      if (verified < 0) return;
+      verified = -1;
+      render();
+    }
+
+    function current(i) {
+      return i >= 0 && selected === i && verified === i && api.showing(rows()[i], plan);
+    }
+    let returnTo = null;
+
+    let recovery = null;
+
+    // Keep the previous sheet only for matching choices when show installs a fresh one.
+    function suspend(message, {retry, detach, focus = false} = {}) {
+      generation++;
+      verified = -1;
+      pending = spent = false;
+      recovery = {message, retry, detach, focus};
+      returnTo = retry ? 'retry' : null;
+      render();
+    }
+
+    function invalidate() {
+      generation++;
+      recovery = null;
+      returnTo = null;
+      listeners?.abort();
+      checked.clear();
+      verified = -1;
+      pending = spent = false;
+    }
+
+    function clear() {
+      invalidate();
+      plan = groups = target = listeners = null;
+      manualRows = [];
+      inspections.clear();
+      inspectionSummary = '';
+      attached = false;
+      filter = 'questions';
+      start = 0;
+      selected = -1;
+      for (const part of [head, list, foot]) part.replaceChildren();
+      // The workspace owns pane visibility, including while a sheet is loading.
+    }
+
+    function rows() {
+      if (filter === 'unresolved' || filter === 'unaligned') return manualRows;
+      return filter === 'settled' ? plan.settled : plan.questions;
+    }
+
+    // Bind only explicit, unique references into the original OCR array.
+    function indexInspections(indices) {
+      inspections.clear();
+      const data = plan.inspections;
+      inspectionSummary = 'Inspection status unavailable.';
+      if (typeof data?.error === 'string') {
+        inspectionSummary += ` ${excerpt(data.error, 200)}`;
+        return;
+      }
+      if (!Array.isArray(data?.entries) || typeof data.stamp !== 'string' || !data.stamp.trim()) return;
+
+      const alignmentCounts = new Map(), rowCounts = new Map(), pairCounts = new Map();
+      const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+      for (const i of indices) count(alignmentCounts, i);
+      for (const entry of data.entries) {
+        count(rowCounts, entry?.unresolved_index);
+        count(pairCounts, entry?.pair_id);
+      }
+      let remaining = 0;
+      for (const entry of data.entries) {
+        const i = entry?.unresolved_index;
+        if (!Number.isSafeInteger(i) || i < 0 || !plan.unresolved[i] ||
+            alignmentCounts.get(i) !== 1 || rowCounts.get(i) !== 1 ||
+            typeof entry.pair_id !== 'string' || !entry.pair_id.trim() ||
+            pairCounts.get(entry.pair_id) !== 1 || typeof entry.reviewed !== 'boolean') continue;
+        inspections.set(manualRows[i], entry);
+        if (!entry.reviewed) remaining++;
+      }
+      inspectionSummary = `${remaining} of ${inspections.size} eligible OCR pairs left to inspect.`;
+      if (inspections.size !== data.entries.length) inspectionSummary += ' Some entries could not be matched.';
+    }
+
+    function groupSheet() {
+      groups = new Map();
+      for (const key of filters.keys()) groups.set(key, []);
+      plan.questions.forEach((q, i) => {
+        const decision = attached && plan.decisions[i];
+        groups.get('questions').push(i);
+        groups.get(plan.marks[i] ?? 'open').push(i);
+        if (decision === 'recommend') groups.get('recommend').push(i);
+        if (q.review || decision === 'review') groups.get('human').push(i);
+      });
+      groups.set('settled', plan.settled.map((_, i) => i));
+      // The OCR list and alignment totals overlap. These references never
+      // participate in question numbering, marks or the checked set.
+      const indices = plan.alignment?.unresolved_indices || [];
+      const affected = new Set(indices);
+      manualRows = plan.unresolved.map((q, i) => ({...q, unaligned: affected.has(i)}));
+      indexInspections(indices);
+      for (const q of plan.alignment?.non_ocr || []) manualRows.push({...q, unaligned: true});
+      manualRows.sort((a, b) => a.page - b.page);
+      manualRows.forEach((q, i) => {
+        groups.get('unresolved').push(i);
+        if (q.unaligned) groups.get('unaligned').push(i);
+      });
+    }
+
+    function sameReading(a, b) {
+      return a && b && a.source === b.source && a.review === b.review &&
+        a.current === b.current && a.alternative === b.alternative;
+    }
+
+    // Start at the inspected occurrence, then visit the rest in circular document order.
+    function matching(anchor) {
+      const q = plan.questions[anchor];
+      const ids = groups.get('questions').filter(i => sameReading(q, plan.questions[i]));
+      const pivot = ids.indexOf(anchor);
+      return ids.slice(pivot).concat(ids.slice(0, pivot));
+    }
+
+    function withinMatches(ids, matches) {
+      const anchor = plan.questions[matches[0]];
+      return ids.every(i => sameReading(anchor, plan.questions[i]));
+    }
+
+    function switchView(matches) {
+      if (locked() || (matches && !withinMatches([...checked], matches))) return;
+      filter = matches ? 'matches' : 'questions';
+      if (matches) groups.set(filter, matches);
+      start = matches || selected < 0 ? 0 : Math.floor(selected / size) * size;
+      list.scrollTop = 0;
+      render();
+      list.querySelector('.rv-current')?.scrollIntoView({block: 'start'});
+      focus();
+    }
+
+    function show(sheet, withEdition) {
+      const same = plan && plan.source_blake3 === sheet.source_blake3;
+      const old = same && rows()[selected];
+      const oldPairId = inspections.get(old)?.pair_id;
+      const slot = old ? groups.get(filter).indexOf(selected) : -1;
+      // The plan pins question order. A mark refresh never grants inspection permission.
+      const retain = same && plan.source_blake3 && plan.revision && plan.revision === sheet.revision &&
+        plan.plan_id && plan.plan_id === sheet.plan_id;
+      const saved = retain ? [...checked].filter(i => sheet.marks[i] === null &&
+        samePair(plan.questions[i], sheet.questions[i])) : [];
+      const matches = retain && groups.get('matches');
+      const restoreFocus = recovery?.focus || (retain && returnTo === 'mark');
+      invalidate();
+      if (restoreFocus) returnTo = 'entry';
+      for (const i of saved) checked.add(i);
+      plan = sheet;
+      attached = withEdition;
+      groupSheet();
+      if (filter === 'matches') {
+        if (matches && withinMatches(matches, matches) && withinMatches(saved, matches)) {
+          groups.set(filter, matches);
+        } else {
+          filter = 'questions';
+          start = list.scrollTop = 0;
+        }
+      }
+      if (!same || (!attached && filter === 'recommend')) {
+        filter = plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
+        start = list.scrollTop = 0;
+      }
+      const indices = groups.get(filter);
+      selected = old ? indices.find(i => oldPairId ?
+        inspections.get(rows()[i])?.pair_id === oldPairId : samePair(rows()[i], old)) ??
+        indices[Math.min(slot, indices.length - 1)] ?? -1 : -1;
+      const anchor = selected < 0 ? Math.min(start, indices.length - 1) : indices.indexOf(selected);
+      start = Math.floor(Math.max(0, anchor) / size) * size;
+      render();
+    }
+
+    function locked() { return blocked || pending || spent; }
+    function busy(value) {
+      if (blocked === Boolean(value)) return;
+      blocked = Boolean(value);
+      if (plan || recovery) render();
+    }
+    function focus() { target?.focus(); }
+
+    function button(label, run, cls = '', disabled = false) {
+      const b = node('button', cls, label);
+      b.type = 'button';
+      b.disabled = disabled || locked();
+      b.addEventListener('click', run, {signal: listeners.signal});
+      return b;
+    }
+
+    function changePage(offset) {
+      selected = verified = -1;
+      start = offset;
+      list.scrollTop = 0;
+      render();
+      focus();
+    }
+
+    function header() {
+      if (filter === 'matches') {
+        const total = groups.get(filter).length;
+        target = button('Back to all questions', () => switchView(null), 'rv-filter');
+        head.replaceChildren(node('div', 'rv-meta', `${total} matches · ${checked.size} checked`), target,
+          node('div', 'rv-note', `Inspect another card to skip. ${impact()}`));
+        return;
+      }
+      const select = node('select', 'rv-filter');
+      select.setAttribute('aria-label', 'Review filter');
+      select.disabled = locked();
+      for (const [key, name] of filters) {
+        if (key === 'unaligned' && !groups.get(key).length && filter !== key) continue;
+        const option = node('option', '', `${name} (${groups.get(key).length})`);
+        option.value = key;
+        option.selected = key === filter;
+        select.append(option);
+      }
+      select.addEventListener('change', () => {
+        filter = select.value;
+        changePage(0);
+      }, {signal: listeners.signal});
+      const summary = `${plan.questions.length} ${plan.questions.length === 1 ? 'question' : 'questions'} · ${manualRows.length} unresolved`;
+      const hint = filter === 'settled' ? 'These readings are already in the text.' :
+        rows() === manualRows ? 'Inspect the source before editing the block by hand.' :
+        `${impact()} Use Check & next, then Accept checked to apply changes together.`;
+      head.replaceChildren(node('div', 'rv-meta', summary), select, node('div', 'rv-note', hint));
+      if (plan.unaligned > 0) {
+        const count = groups.get('unaligned').length;
+        const detail = count === plan.unaligned ?
+          `Unaligned readings included in unresolved · ${count} of ${manualRows.length}` :
+          `${plan.unaligned} unaligned. Some may have no review row.`;
+        head.append(node('div', 'rv-note', detail));
+      }
+      if (rows() === manualRows && (groups.get('unaligned').length || plan.unaligned || plan.inspections?.error)) {
+        head.append(node('div', 'rv-note', inspectionSummary));
+      }
+      target = select;
+    }
+
+    function impact() {
+      return attached ? 'Accept creates a revision and removes attached edition guidance.' :
+        'Accept creates a revision.';
+    }
+
+    function canCheck() {
+      return !locked() && rows() === plan.questions && current(selected) &&
+        plan.marks[selected] === null && !checked.has(selected);
+    }
+
+    function checkNext() {
+      if (!canCheck()) return;
+      checked.add(selected);
+      const indices = groups.get(filter);
+      for (let slot = indices.indexOf(selected, start) + 1; slot < indices.length; slot++) {
+        const i = indices[slot];
+        if (checked.has(i) || plan.marks[i] !== null) continue;
+        start = Math.floor(slot / size) * size;
+        return inspect(i);
+      }
+      render();
+      focus();
+    }
+
+    async function inspect(i) {
+      if (locked()) return;
+      const token = generation;
+      selected = i;
+      verified = -1;
+      const epoch = ++locationEpoch, q = rows()[i];
+      pending = true;
+      render();
+      try {
+        if (await api.locate(q) && token === generation && epoch === locationEpoch && api.showing(q, plan)) {
+          verified = i;
+        }
+      } catch (error) {
+        if (token === generation) api.error(error);
+      } finally {
+        if (token === generation) {
+          pending = false;
+          render();
+          if (epoch === locationEpoch && !pane.hidden) {
+            list.querySelector('.rv-current')?.scrollIntoView({block: 'start'});
+            focus();
+          }
+        }
+      }
+    }
+
+    async function setInspection(i, entry) {
+      const token = generation, epoch = locationEpoch;
+      const valid = () => token === generation && epoch === locationEpoch && !blocked &&
+        rows() === manualRows && inspections.get(manualRows[i]) === entry && current(i);
+      if (locked() || !valid()) return;
+      const action = {op: 'inspection', plan_id: plan.plan_id, mark_revision: plan.mark_revision,
+        stamp: plan.inspections.stamp, pair_id: entry.pair_id, reviewed: !entry.reviewed, attach: !!attached};
+      returnTo = 'mark';
+      pending = true;
+      render();
+      try {
+        if (!valid()) return;
+        const ok = await api.decide(action, plan, valid);
+        if (token === generation && ok) spent = true;
+      } finally {
+        if (token === generation) {
+          pending = false;
+          render();
+        }
+      }
+    }
+
+    async function decide(status, batch = false) {
+      if (locked() || (!batch && (!current(verified) || rows() !== plan.questions))) return;
+      const ids = batch ? [...checked] : [verified];
+      if (!ids.length || (!status && ids.some(i => plan.marks[i] !== null))) return;
+      if (filter === 'matches') {
+        const allowed = new Set(groups.get(filter));
+        if (ids.some(i => !allowed.has(i))) return;
+      }
+      const others = checked.size - Number(checked.has(verified));
+      const token = generation, epoch = locationEpoch;
+      const valid = () => token === generation && !blocked &&
+        (batch || (epoch === locationEpoch && current(ids[0])));
+      const action = {op: status ? 'mark' : 'accept', plan_id: plan.plan_id,
+        mark_revision: plan.mark_revision, questions: ids.map(i => i + 1)};
+      if (status) action.status = status;
+      returnTo = status ? 'mark' : batch ? 'batch' : 'single';
+      pending = true;
+      render();
+      try {
+        if (batch && !await api.confirm(`Accept ${ids.length} checked ${ids.length === 1 ? 'change' : 'changes'}?`,
+          filter === 'matches' ? `Apply checked matches across all pages of this set. ${impact()}` :
+            `Apply all checked readings, including those outside this view. ${impact()}`)) return;
+        if (!batch && !status && others && !await api.confirm('Accept only this change?',
+          `${impact()} Your other ${others === 1 ? 'checked choice' : `${others} checked choices`} will be cleared. Cancel to use Accept checked instead.`)) return;
+        if (!valid()) return;
+        const ok = await api.decide(action, plan, valid);
+        if (token === generation && ok) spent = true;
+      } finally {
+        if (token === generation) {
+          pending = false;
+          render();
+        }
+      }
+    }
+
+    function controls(card, i, mark) {
+      const actions = node('div', 'rv-actions');
+      if (mark === null) {
+        const box = node('input', 'rv-check');
+        box.type = 'checkbox';
+        box.checked = checked.has(i);
+        box.disabled = locked();
+        box.addEventListener('change', () => {
+          if (locked() || !current(i)) return render();
+          if (box.checked) checked.add(i);
+          else checked.delete(i);
+          render();
+          list.querySelector('.rv-check')?.focus();
+        }, {signal: listeners.signal});
+        const label = node('label', 'rv-batch');
+        label.append(box, node('span', '', 'Include in checked set'));
+        card.append(label);
+        actions.append(button('Accept', () => decide(), 'primary'));
+      } else actions.append(button('Clear mark', () => decide('clear')));
+      if (mark !== 'keep') actions.append(button('Keep', () => decide('keep')));
+      if (mark !== 'later') actions.append(button('Later', () => decide('later')));
+      card.append(actions);
+      if (filter === 'matches') return;
+      const matches = matching(i);
+      if (matches.length < 2) return;
+      const outside = !withinMatches([...checked], matches);
+      const row = node('div', 'rv-match');
+      row.append(button(`Matches (${matches.length})`, () => switchView(matches), '', outside));
+      if (outside) row.append(node('span', 'rv-note', 'Uncheck unrelated choices or reset before viewing matches.'));
+      card.append(row);
+    }
+
+    function item(i) {
+      const q = rows()[i], question = rows() === plan.questions, settled = filter === 'settled';
+      const active = selected === i;
+      const card = node('div', active ? 'rv-card rv-current' : 'rv-card');
+      const open = settled ? node('div', 'rv-open') : button('', () => inspect(i), 'rv-open');
+      const meta = node('span', 'rv-meta', `Page ${q.page} · ${sources.get(q.source) || 'Other OCR'}`);
+      if (!settled) {
+        const label = question && checked.has(i) ? 'Checked' : active && verified === i ? (question ? 'Located' : 'Page shown') : 'Inspect';
+        meta.append(node('span', 'rv-link', label));
+        if (active || target.classList.contains('rv-filter')) target = open;
+      }
+      const current = settled ? 'Original' : question ? 'Current' : 'Source';
+      const other = settled ? 'In text' : question ? 'Proposed' : q.source ? 'Suggestion' : 'Other OCR';
+      open.append(meta, reading(current, q.current), reading(other, q.alternative, !settled));
+      if (question) {
+        const context = node('span', 'rv-context', excerpt(q.left, 220, true));
+        context.append(node('strong', '', excerpt(q.current, previewLimit)), document.createTextNode(excerpt(q.right, 220)));
+        open.append(context);
+      }
+      const entry = inspections.get(q);
+      if (q.unaligned) {
+        const status = !entry ? 'No inspection status' : entry.reviewed ? 'Reviewed' : 'Not reviewed';
+        open.append(node('span', 'rv-warn', `Unaligned · ${status}`));
+        if (entry || !q.source) open.append(node('span', 'rv-note', 'Raw evidence. The saved reading may differ.'));
+      }
+      if (q.reason) open.append(node('span', 'rv-note', excerpt(q.reason)));
+      if (!settled) {
+        const boxes = `${q.words.length} source words` + (q.other_words.length ? ` · ${q.other_words.length} other OCR words` : '');
+        open.append(node('span', 'rv-note', boxes));
+      }
+      card.append(open);
+      if (q.current.length > previewLimit || q.alternative.length > previewLimit) {
+        const details = node('details', 'rv-full');
+        details.append(node('summary', 'rv-link', 'Full readings'));
+        details.addEventListener('toggle', () => {
+          if (!details.open || details.childElementCount > 1) return;
+          const text = node('div', 'rv-scroll');
+          text.tabIndex = 0;
+          text.setAttribute('role', 'region');
+          text.setAttribute('aria-label', `Full readings on page ${q.page}: ${current} and ${other}`);
+          text.append(reading(current, q.current, false, true), reading(other, q.alternative, !settled, true));
+          details.append(text);
+        }, {signal: listeners.signal});
+        card.append(details);
+      }
+      if (question) {
+        const mark = plan.marks[i];
+        const tags = node('div', 'rv-tags');
+        const origin = attached ? plan.origins?.[i] : null;
+        const hint = attached && prior(origin, plan.decisions[i]);
+        if (mark || origin?.mark_then) tags.append(node('strong', '', `Mark now: ${marks.get(mark)}`));
+        if (hint) tags.append(node('span', 'rv-link', `At cleanup: ${hint}`));
+        if (origin?.held === 'recommend' || origin?.held === 'keep') {
+          const favored = origin.held === 'recommend' ? 'alternative' : 'current text';
+          tags.append(node('span', 'rv-warn', `Model favored ${favored}. Check the scan to decide.`));
+        }
+        if (origin?.mark_then && origin.kind !== 'human_mark') {
+          tags.append(node('span', 'rv-note', `Mark then: ${marks.get(origin.mark_then)}`));
+        }
+        if (q.review && origin?.kind !== 'manual') tags.append(node('span', 'rv-warn', 'Manual review only'));
+        if (tags.childElementCount) card.append(tags);
+        if (verified === i) controls(card, i, mark);
+      } else if (entry && active && verified === i && api.showing(q, plan)) {
+        const actions = node('div', 'rv-actions');
+        actions.append(button(entry.reviewed ? 'Reopen' : 'Reviewed', () => setInspection(i, entry)));
+        card.append(node('div', 'rv-note', 'Inspection only. Neither reading is accepted or changed.'), actions);
+      }
+      return card;
+    }
+
+    function footer(count) {
+      foot.replaceChildren();
+      if (count > size) {
+        const range = `${start + 1}–${Math.min(start + size, count)} of ${count}`;
+        const nav = node('div', 'rv-meta');
+        nav.append(button('Prev', () => changePage(start - size), '', !start), node('span', '', range),
+          button('Next', () => changePage(start + size), '', start + size >= count));
+        foot.append(nav);
+      }
+      if (checked.size) {
+        const bar = node('div', 'rv-actions');
+        bar.append(button(`Accept checked (${checked.size})`, () => decide(null, true), 'primary'),
+          button('Reset', () => {
+            checked.clear();
+            returnTo = 'entry';
+            render();
+          }));
+        foot.append(bar);
+      }
+      if (rows() === plan.questions && count && filter !== 'keep' && filter !== 'later') {
+        const next = button('Check & next', checkNext, 'rv-next', !canCheck());
+        next.addEventListener('keydown', event => {
+          if (event.repeat && event.key === 'Enter') event.preventDefault();
+        }, {signal: listeners.signal});
+        if (!next.disabled) {
+          const q = plan.questions[selected];
+          next.setAttribute('aria-label', `Check & next · Page ${q.page}: ${excerpt(q.current, previewLimit)} → ${excerpt(q.alternative, previewLimit)}`);
+          target = next;
+        }
+        foot.append(next);
+      }
+    }
+
+    function render() {
+      const scroll = list.scrollTop;
+      listeners?.abort();
+      listeners = new AbortController();
+      if (recovery) {
+        head.replaceChildren(node('div', 'rv-note', recovery.message));
+        list.replaceChildren();
+        foot.replaceChildren();
+        target = null;
+        if (recovery.retry) {
+          target = button('Retry review', recovery.retry, 'primary');
+          foot.append(target);
+          if (recovery.detach) foot.append(button('Use readings only', recovery.detach));
+        }
+      } else {
+        header();
+        const indices = groups.get(filter);
+        list.replaceChildren(...indices.slice(start, start + size).map(item));
+        if (!indices.length) list.append(node('p', 'rv-empty', 'No items in this view.'));
+        footer(indices.length);
+        list.scrollTop = scroll;
+      }
+
+      // The host may release its busy lock after the decision settles.
+      if (!returnTo || locked()) return;
+      const destination = returnTo;
+      returnTo = null;
+      if (!pane.isConnected || pane.closest('[hidden], [inert], [aria-hidden="true"]') || !pane.getClientRects().length) return;
+      if (recovery) return focus();
+      const accept = destination === 'batch' ? foot.querySelector('button.primary') :
+        destination === 'single' ? list.querySelector('.rv-current button.primary') : null;
+      const entry = list.querySelector('.rv-current button.rv-open');
+      (accept ?? entry ?? head.querySelector('.rv-filter')).focus();
+    }
+
+    clear();
+    return {show, busy, focus, clear, leaveLocation, suspend, suspended: () => !!recovery,
+      checkedCount: () => recovery || spent ? 0 : checked.size};
+  };
+})();

@@ -1,6 +1,6 @@
 //! Lines, document statistics and text composition.
 use super::geom::{median, quantile, union_all};
-use super::{DocumentInput, Font, PageInput, Rect, Span, Word};
+use super::{Font, PageInput, Rect, Span, Word};
 use std::collections::{HashMap, HashSet};
 
 /// Statistics measured on the document itself. Most thresholds in the layout
@@ -70,13 +70,13 @@ pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
 }
 
 impl DocStats {
-    pub fn measure(input: &DocumentInput) -> Self {
+    pub fn measure<'a>(pages: impl Iterator<Item = &'a PageInput>) -> Self {
         // Character-weighted mode of half-point sizes.
         let mut histogram: HashMap<i32, usize> = HashMap::new();
         let mut vocab = HashSet::new();
         let mut ratios = Vec::new();
         let (mut line_count, mut hyphen_ends) = (0usize, 0usize);
-        for page in &input.pages {
+        for page in pages {
             let mut previous: Option<(u32, f32, f32, Rect)> = None; // line, baseline, size, bbox
             let mut current: Option<(u32, f32, f32, Rect)> = None;
             let mut last_text: &str = "";
@@ -520,6 +520,10 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
 
 /// Join lines into text with inline style spans and repaired line breaks.
 pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
+    compose_indented(ctx, lines, join, &[])
+}
+
+pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: &[u8]) -> Composed {
     let mut out = Composed::default();
     let mut run: Option<(Style, u32)> = None;
     let style_of = |id: u32| -> Style {
@@ -549,6 +553,7 @@ pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
                 bold: style.bold,
                 italic: style.italic,
                 code: style.code,
+                superscript: false,
                 link: style.link,
             });
         }
@@ -567,7 +572,6 @@ pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
                     separator = "\n";
                 } else {
                     let left = ctx.word(before);
-                    let _ = line_index;
                     if ends_with_break_hyphen(&left.text) {
                         if keep_hyphen(ctx.stats, &left.text, left.hyphen, &word.text) {
                             out.hyphens_kept += 1;
@@ -590,10 +594,52 @@ pub(crate) fn compose(ctx: &Ctx, lines: &[&Line], join: Join) -> Composed {
                 close(&mut run, out.text.len(), &mut out.spans);
             }
             out.text.push_str(separator);
+            if word_index == 0
+                && let Some(&spaces) = indents.get(line_index)
+            {
+                out.text
+                    .extend(std::iter::repeat_n(' ', usize::from(spaces)));
+            }
             if run.is_none() {
                 run = Some((style, out.text.len() as u32));
             }
             out.text.push_str(&word.text);
+            // Split only the style run. The source word and its bytes stay intact.
+            if let Some(offset) = word.superscript_start
+                && offset > 0
+                && word.origin == super::Origin::Native
+                && !word.hidden
+                && word.excluded.is_none()
+                && !word.rotated
+                && word.quarter_turns == 0
+                && join == Join::Flow
+                && !line.mono
+                && let Some((style, _)) = &run
+                && !style.code
+                && style.link.is_none()
+                && let Some(digits) = word.text.get(offset as usize..)
+                && !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && !ctx
+                    .page
+                    .links
+                    .iter()
+                    .any(|l| l.rect.contains_center(&word.bbox))
+                && let Ok(end) = u32::try_from(out.text.len())
+            {
+                let start = end - digits.len() as u32;
+                let suffix = Span {
+                    start,
+                    end,
+                    bold: style.bold,
+                    italic: style.italic,
+                    code: false,
+                    superscript: true,
+                    link: None,
+                };
+                close(&mut run, start as usize, &mut out.spans);
+                out.spans.push(suffix);
+            }
             previous = Some(id);
         }
     }

@@ -1,0 +1,349 @@
+import AppKit
+
+/// File capabilities live as long as this workspace. Page scripts only receive opaque tickets.
+/// All CLI calls use a private executable and individually constructed arguments.
+@MainActor
+final class Workspace {
+    let window: NSWindow
+    let runtime: RuntimeInventory.Verified
+    var cli: URL { runtime.cli }
+    let emit: (Object) -> Void
+    var current: Location?
+    var worker: SessionWorker?
+    var active: StudioJob?
+    var model: URL?
+    #if !RANK_ONLY
+    var service: StudioService?
+    #endif
+    var revision = ""
+    var sensitive: [Int] = []
+    var dirty = false
+    var writing = false
+    var switching = false
+    private var locations = [Location]()
+    private var generation = UUID()
+
+    // The page process is disposable. Keep the most recent unsaved form on
+    // the native side as well. Never journal drafts, expose paths to WebKit
+    // or replay a change automatically after a lost acknowledgement.
+    private struct Draft {
+        let key = UUID().uuidString
+        let location: Location
+        let revision: String
+        let fields: Object
+    }
+    private var editing: Draft?
+    private var recovered: [Draft] = []
+    var recoveredCount: Int { recovered.count }
+
+    private func setDraft(_ data: Object, _ reply: Reply) {
+        guard matches(data), let current else { return reply(nil,"This project is no longer open.") }
+        dirty = data["value"] as? Bool == true
+        guard dirty else {
+            editing = nil
+            return reply(true,nil)
+        }
+        guard let fields = data["draft"] as? Object,
+              let kind = fields["kind"] as? String, ["block","insert"].contains(kind),
+              let expected = data["revision"] as? String, expected == revision else {
+            return reply(nil,"The project changed. Copy this draft before leaving.")
+        }
+        editing = Draft(location: current, revision: expected, fields: fields)
+        reply(true,nil)
+    }
+
+    private func keepDraft() {
+        if let editing {
+            recovered.append(editing)
+            self.editing = nil
+        }
+        dirty = false
+    }
+
+    private func readDraft(_ data: Object, _ reply: Reply) {
+        let index = data["index"] as? Int ?? 0
+        guard recovered.indices.contains(index) else { return reply(NSNull(),nil) }
+        let item = recovered[index]
+        let same = current?.url.standardizedFileURL == item.location.url.standardizedFileURL
+        let body: Object = ["key":item.key, "draft":item.fields, "count":recovered.count,
+                            "project":item.location.brief, "revision":item.revision,
+                            "here":same, "matches":same && revision == item.revision]
+        reply(body,nil)
+    }
+
+
+    init(window: NSWindow, runtime: RuntimeInventory.Verified, emit: @escaping (Object) -> Void) {
+        self.window = window
+        self.runtime = runtime
+        self.emit = emit
+    }
+
+    var environment: [String: String] {
+        // Don't pass provider keys, runtime overrides, loader paths or proxy configuration.
+        ["PATH":"/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(),
+         "TMPDIR": NSTemporaryDirectory(), "LANG":"en_US.UTF-8", "RAYON_NUM_THREADS":"2"]
+    }
+
+    @discardableResult
+    func remember(_ url: URL, as kind: ItemKind, edition: URL? = nil) -> Location {
+        let location = Location(url: url, kind: kind, edition: edition)
+        locations.append(location)
+        if locations.count > 96 { locations.removeFirst() }
+        return location
+    }
+
+    func resolve(_ ticket: Any?) -> Location? {
+        guard let key = ticket as? String else { return nil }
+        if current?.ticket == key { return current }
+        if let draft = recovered.last(where: { $0.location.ticket == key }) { return draft.location }
+        return locations.last { $0.ticket == key }
+    }
+
+    private var pendingOffer: Location?
+
+    func sendPendingOffer() {
+        if let item = pendingOffer { emit(["type":"offer","item":item.brief]) }
+    }
+
+    func offer(_ urls: [URL]) {
+        guard pendingOffer == nil else {
+            return emit(["type":"notice","message":"A document is already waiting. Try opening this one after it."])
+        }
+        guard !busy else { return emit(["type":"notice","message":"Finish the current operation before opening another document."]) }
+        guard urls.count == 1, let url = urls.first, url.isFileURL,
+              ["pdf","librarian"].contains(url.pathExtension.lowercased()) else {
+            return emit(["type":"notice", "message":"Drop one PDF or Librarian project. Use the terminal queue for a folder of PDFs."])
+        }
+        let item = remember(url, as: url.pathExtension.lowercased() == "pdf" ? .pdf : .project)
+        pendingOffer = item
+        sendPendingOffer()
+    }
+
+    var busy: Bool { active != nil || switching || writing || window.attachedSheet != nil }
+
+    func dispatch(_ op: String, _ data: Object, _ reply: @escaping Reply) {
+        switch op {
+        case "takeOffer":
+            guard let pendingOffer, pendingOffer.ticket == data["ticket"] as? String else {
+                return reply(nil, "Open the document again.")
+            }
+            self.pendingOffer = nil
+            reply(true, nil)
+        case "dirty":
+            setDraft(data,reply)
+        case "recover":
+            readDraft(data,reply)
+        case "retainDraft":
+            guard matches(data), let editing, editing.revision == data["revision"] as? String else {
+                return reply(nil,"No saved draft matches this version. Copy the fields before leaving.")
+            }
+            guard recovered.count < 12 else {
+                return reply(nil,"Open Recover drafts and remove a draft before keeping another.")
+            }
+            keepDraft()
+            reply(recovered.count,nil)
+        case "discardDraft":
+            guard let key = data["key"] as? String else { return reply(nil,"Select the draft again.") }
+            recovered.removeAll { $0.key == key }
+            reply(recovered.count,nil)
+        case "cancel":
+            active?.cancel()
+            reply(active != nil, nil)
+        case "session":
+            guard matches(data), let worker, let request = data["request"] as? Object else {
+                return reply(nil, "Open this project again.")
+            }
+            let action = (request["action"] as? Object)?["op"] as? String ?? ""
+            let write = ["edit", "mark", "inspection", "accept", "undo", "redo"].contains(action)
+            let refresh = request["op"] as? String == "refresh"
+            guard !switching, !(write || refresh) || !busy else { return reply(nil, "The project is busy.") }
+            if write { writing = true }
+            if refresh { switching = true }
+            worker.send(request) { [weak self] response in
+                guard let self, self.worker === worker else { return reply(nil, "The project changed.") }
+                if write { self.writing = false }
+                if refresh { self.switching = false }
+                if let result = response["result"] as? Object, write || refresh {
+                    self.adoptVersion(result)
+                }
+                reply(response, nil)
+            }
+        case "reveal":
+            guard let item = resolve(data["ticket"]) else { return reply(nil, "That item is no longer open.") }
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+            reply(true, nil)
+        default:
+            guard !busy else { return reply(nil, "Finish the current operation first.") }
+            switch op {
+            case "pick":
+                guard let name = data["kind"] as? String, let kind = ItemKind(rawValue: name),
+                      [.pdf,.project,.edition].contains(kind) else { return reply(nil, "Choose a supported item.") }
+                Panels.pick(kind, in: window) { url in
+                    guard let url else { return reply(NSNull(),nil) }
+                    reply(self.remember(url, as: kind).brief, nil)
+                }
+            case "open":
+                guard let target = resolve(data["ticket"]), target.kind == .project else {
+                    return reply(nil, "Select the project again.")
+                }
+                var edition = target.edition
+                if let supplied = data["edition"] {
+                    guard let folder = resolve(supplied), folder.kind == .edition else {
+                        return reply(nil, "Select an edition folder.")
+                    }
+                    edition = folder.url
+                }
+                if data["detach"] as? Bool == true { edition = nil }
+                let draft = data["draftAction"] as? String
+                if let draft {
+                    guard target.ticket == current?.ticket, ["keep","discard"].contains(draft) else {
+                        return reply(nil,"The project changed. Check the draft and try again.")
+                    }
+                    if draft == "keep" {
+                        guard let editing, editing.location.ticket == target.ticket else {
+                            return reply(nil,"Copy the fields before leaving. The saved draft is unavailable.")
+                        }
+                        guard recovered.count < 12 else {
+                            return reply(nil,"Remove a retained draft before keeping another.")
+                        }
+                    }
+                }
+                open(target.url, edition: edition, draftAction: draft, reply)
+            case "close":
+                guard matches(data) else { return reply(nil, "This project has changed.") }
+                close()
+                reply(true,nil)
+            case "configure":
+                configure(data, reply)
+            case "job":
+                runJob(data, reply)
+            default:
+                reply(nil, "Unsupported Studio action.")
+            }
+        }
+    }
+
+    func matches(_ data: Object) -> Bool {
+        guard let item = current else { return false }
+        return item.ticket == data["project"] as? String
+    }
+
+    private func adoptVersion(_ summary: Object) {
+        if let value = (summary["version"] as? Object)?["revision"] as? String { revision = value }
+        if let pages = summary["sensitive_pages"] as? [Int] { sensitive = pages }
+    }
+
+    private func open(_ url: URL, edition: URL?, draftAction: String?, _ reply: @escaping Reply) {
+        let pending = editing?.key
+        switching = true
+        let epoch = generation
+        var args = ["--json","studio","session",url.path]
+        if let edition { args += ["--edition",edition.path] }
+        let next = SessionWorker(executable: cli, arguments: args, environment: environment)
+        next.send(["op":"snapshot"]) { [self] response in
+            guard epoch == generation else { next.close(); return reply(nil, "The view was closed.") }
+            switching = false
+            guard let summary = response["result"] as? Object, let pages = summary["pages"] as? [Object],
+                  !pages.isEmpty, (summary["version"] as? Object)?["revision"] is String else {
+                next.close()
+                let error = (response["error"] as? Object)?["message"] as? String ?? "Check the project files in Finder."
+                return reply(nil, "Could not open the project. \(error)")
+            }
+            guard pending == editing?.key else {
+                next.close()
+                return reply(nil, "The draft changed. Check the fields and try again.")
+            }
+            // Commit the choice only when the replacement session is ready.
+            // A failed reopen leaves the same unsaved fields available for retry.
+            if draftAction == "discard" { editing = nil }
+            worker?.close()
+            worker = next
+            let item = remember(url, as: .project, edition: edition)
+            current = item
+            sensitive = []
+            adoptVersion(summary)
+            keepDraft()
+            window.title = item.url.lastPathComponent + " — Librarian Studio"
+            reply(["project":item.brief, "summary":summary, "drafts":recovered.count], nil)
+        }
+    }
+
+    private func forgetModel() {
+        model = nil
+        #if !RANK_ONLY
+        service = nil
+        #endif
+    }
+
+    private func configure(_ data: Object, _ reply: @escaping Reply) {
+        switch data["kind"] as? String {
+        case "standalone":
+            guard !runtime.localProfiles.isEmpty else {
+                return reply(nil, "This installation has no bundled GGUF engine.")
+            }
+            Panels.pick(.model, in: window) { url in
+                guard let url else { return reply(NSNull(),nil) }
+                guard url.isFileURL, url.pathExtension.lowercased() == "gguf" else { return reply(nil,"Choose a GGUF file.") }
+                self.forgetModel()
+                self.model = url
+                reply(["kind":"standalone","name":url.lastPathComponent],nil)
+            }
+        #if !RANK_ONLY
+        case "service":
+            StudioService.configure(in: window, current: service) { configured in
+                guard let configured else { return reply(NSNull(),nil) }
+                self.model = nil
+                self.service = configured
+                reply(["kind":"service","name":configured.model, "profile":configured.profile],nil)
+            }
+        #endif
+        case "forget":
+            forgetModel()
+            reply(true,nil)
+        default: reply(nil, runtime.rankOnly ? "Choose a GGUF file on this Mac." : "Choose a local runtime.")
+        }
+    }
+
+    func close() {
+        keepDraft()
+        generation = UUID()
+        worker?.close()
+        current = nil
+        worker = nil
+        writing = false
+        switching = false
+        dirty = false
+        revision = ""
+        sensitive = []
+        window.title = "Librarian Studio"
+    }
+
+    func interrupted() -> String {
+        let location = current
+        var message = editing != nil ? "The last received draft is in memory. Check it after reloading. " : dirty ? "Unsaved changes may have been lost. " : ""
+        if writing { message += "A save may have finished. Check the project before editing again. " }
+        if let active {
+            active.cancel()
+            message += "The running job was asked to stop. Check its destination before starting again. "
+        }
+        close()
+        forgetModel()
+        if let location { message += "\nOpen this project again to inspect saved changes.\n\(location.url.path)" }
+        return message.isEmpty ? "Reload to open a document." : message
+    }
+
+    func canExit() -> Bool {
+        guard !busy else {
+            emit(["type":"notice","message":"Finish or cancel the current operation before quitting."])
+            return false
+        }
+        guard dirty || !recovered.isEmpty else { return true }
+        let box = NSAlert()
+        box.messageText = "Discard unsaved edits and quit?"
+        box.informativeText = recovered.isEmpty ? "Saved revisions stay in the project." :
+            "Recover drafts contains unsaved work. It is held only in memory until you quit. Saved revisions stay in the project."
+        box.addButton(withTitle: "Keep editing")
+        box.addButton(withTitle: "Discard and quit")
+        return box.runModal() == .alertSecondButtonReturn
+    }
+}

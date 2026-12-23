@@ -87,14 +87,73 @@ pub(super) fn clipped(rect: Rect, width: f32, height: f32) -> Option<Rect> {
     (r.finite() && r.w > 0. && r.h > 0.).then_some(r)
 }
 
+const MAX_HEIGHT: i32 = 4200;
+
+fn target_width(width: f32) -> i32 {
+    ((width / 72. * 200.) as i32).clamp(900, 2600)
+}
+
+fn page_config(target: i32) -> PdfRenderConfig {
+    PdfRenderConfig::new()
+        .set_target_width(target)
+        .set_maximum_height(MAX_HEIGHT)
+}
+
 pub(crate) fn render_page(page: &PdfPage<'_>, width: f32) -> Result<DynamicImage> {
     Ok(page
-        .render_with_config(
-            &PdfRenderConfig::new()
-                .set_target_width(((width / 72. * 200.) as i32).clamp(900, 2600))
-                .set_maximum_height(4200),
-        )?
+        .render_with_config(&page_config(target_width(width)))?
         .as_image()?)
+}
+
+/// Use a smaller bitmap for a single export crop, or return None to render the page.
+pub(crate) fn try_render_crop(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+) -> Option<DynamicImage> {
+    let (pw, ph) = (page.width().value, page.height().value);
+    if ![width, height, pw, ph]
+        .iter()
+        .all(|&v| v.is_finite() && v > 0.)
+        || !rect.finite()
+        || !rect.right().is_finite()
+        || !rect.bottom().is_finite()
+    {
+        return None;
+    }
+    // Match pdfium-render 0.9.5's full display frame, including f32 rounding.
+    let target = target_width(width);
+    let mut scale = target as f32 / pw;
+    if ph * scale > MAX_HEIGHT as f32 {
+        scale = MAX_HEIGHT as f32 / ph;
+    }
+    let fw = (pw * scale).round() as u32;
+    let fh = (ph * scale).round() as u32;
+    if !(1..=target as u32).contains(&fw) || !(1..=MAX_HEIGHT as u32).contains(&fh) {
+        return None;
+    }
+    let (x, y, w, h) = crop_pixels(fw, fh, width, height, rect)?;
+    // Keep antialiasing edges outside the crop. All sums and products below
+    // are bounded by the 2600 x 4200 frame and a four-pixel gutter.
+    const PAD: u32 = 4;
+    let left = x.saturating_sub(PAD);
+    let top = y.saturating_sub(PAD);
+    let bw = (x + w + PAD).min(fw) - left;
+    let bh = (y + h + PAD).min(fh) - top;
+    if bw * bh * 4 >= fw * fh * 3 {
+        return None;
+    }
+    // Translate the normal page and form draws together. Clipping disables forms.
+    let config = page_config(target).set_origin(-(left as i32), -(top as i32));
+    let mut bitmap = PdfBitmap::empty(bw as i32, bh as i32, PdfBitmapFormat::default()).ok()?;
+    page.render_into_bitmap_with_config(&mut bitmap, &config)
+        .ok()?;
+    let image = bitmap.as_image().ok()?;
+    if image.width() != bw || image.height() != bh {
+        return None;
+    }
+    Some(image.crop_imm(x - left, y - top, w, h))
 }
 
 pub(crate) fn crop_region(
@@ -103,12 +162,33 @@ pub(crate) fn crop_region(
     height: f32,
     rect: Rect,
 ) -> Option<DynamicImage> {
+    crop_region_with_origin(image, width, height, rect).map(|(crop, _, _)| crop)
+}
+
+/// Return the crop and its top-left pixel in the rendered page.
+pub(crate) fn crop_region_with_origin(
+    image: &DynamicImage,
+    width: f32,
+    height: f32,
+    rect: Rect,
+) -> Option<(DynamicImage, u32, u32)> {
+    let (x, y, w, h) = crop_pixels(image.width(), image.height(), width, height, rect)?;
+    Some((image.crop_imm(x, y, w, h), x, y))
+}
+
+fn crop_pixels(
+    fw: u32,
+    fh: u32,
+    width: f32,
+    height: f32,
+    rect: Rect,
+) -> Option<(u32, u32, u32, u32)> {
     let r = clipped(rect, width, height)?;
-    let sx = image.width() as f32 / width;
-    let sy = image.height() as f32 / height;
+    let sx = fw as f32 / width;
+    let sy = fh as f32 / height;
     let x = (r.x * sx).floor() as u32;
     let y = (r.y * sy).floor() as u32;
-    let right = ((r.right() * sx).ceil() as u32).min(image.width());
-    let bottom = ((r.bottom() * sy).ceil() as u32).min(image.height());
-    (right > x && bottom > y).then(|| image.crop_imm(x, y, right - x, bottom - y))
+    let right = ((r.right() * sx).ceil() as u32).min(fw);
+    let bottom = ((r.bottom() * sy).ceil() as u32).min(fh);
+    (right > x && bottom > y).then(|| (x, y, right - x, bottom - y))
 }

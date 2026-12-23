@@ -1,0 +1,297 @@
+//! Recover line-end evidence without changing the saved layout or its spans.
+use super::super::{clean, spelling};
+use super::{Block, Edition, Element, Layer, Plan, Role, SourceMap};
+use crate::layout::Word;
+
+/// Original page slot and UTF-8 offset in the unprojected block. The left
+/// offset locates the mark (or insertion point), the right starts the tail.
+#[derive(serde::Serialize)]
+pub struct JoinSide<'a> {
+    pub block: &'a str,
+    pub page: u32,
+    pub word: u32,
+    pub byte_offset: usize,
+}
+
+/// None means absent. Only changes from saved layout to output are logged.
+#[derive(serde::Serialize)]
+pub struct HyphenChange<'a> {
+    pub left: JoinSide<'a>,
+    pub right: JoinSide<'a>,
+    pub printed: char,
+    pub original: Option<char>,
+    pub output: Option<char>,
+}
+
+fn word<'a>(map: &'a SourceMap, e: &Element, id: u32) -> Option<&'a Word> {
+    let page = map.input.pages.get(e.page.checked_sub(1)? as usize)?;
+    let w = page.words.get(id as usize)?;
+    (page.number == e.page && !w.rotated && w.quarter_turns == 0 && w.excluded.is_none())
+        .then_some(w)
+}
+
+fn eligible(b: &Block) -> bool {
+    b.layer == Layer::Content && !b.edited && !b.removed && !b.element.spans.iter().any(|s| s.code)
+}
+
+fn compound(head: &str, tail: &str) -> bool {
+    // recognized's suffix rules operate on ASCII byte indices.
+    let (a, b) = (head.to_ascii_lowercase(), tail.to_ascii_lowercase());
+    spelling::recognized(&a)
+        && spelling::recognized(&b)
+        && !spelling::recognized(&format!("{a}{b}"))
+}
+
+struct Edge<'a> {
+    element: &'a Element,
+    id: u32,
+    source: &'a Word,
+    text: &'a str,
+    start: usize,
+}
+
+impl<'a> Edge<'a> {
+    fn side(&self, offset: usize) -> JoinSide<'a> {
+        JoinSide {
+            block: &self.element.id,
+            page: self.element.page,
+            word: self.id,
+            byte_offset: self.start + offset,
+        }
+    }
+}
+
+fn decide<'a>(left: Edge<'a>, right: Edge<'a>, separated: bool) -> Option<HyphenChange<'a>> {
+    let raw = left.source.text.as_str();
+    let mark = raw.chars().next_back()?;
+    if !matches!(mark, '-' | '‐' | '\u{ad}' | '‑') || right.text != right.source.text {
+        return None;
+    }
+    let stem = raw.strip_suffix(mark)?;
+    let original = if left.text == raw {
+        Some(mark)
+    } else if left.text == stem {
+        None
+    } else {
+        return None;
+    };
+    // A single embedded OCR box can cover a full line. Check the complete
+    // box above, but pass only the two touching tokens to the dictionary.
+    let head = stem
+        .rsplit(char::is_whitespace)
+        .next()?
+        .trim_start_matches(['“', '‘', '"', '\'', '(', '[', '«']);
+    let tail = right
+        .text
+        .split(char::is_whitespace)
+        .next()?
+        .trim_end_matches([
+            ',', '.', ';', ':', '!', '?', ')', ']', '”', '’', '"', '\'', '»', '…',
+        ]);
+    if head.is_empty()
+        || tail.is_empty()
+        || !head.chars().chain(tail.chars()).all(char::is_alphabetic)
+    {
+        return None;
+    }
+    let output = if separated {
+        // A transcript page break or an excluded successor cannot complete a word.
+        Some(mark)
+    } else if mark == '\u{ad}' {
+        None
+    } else if original.is_some() {
+        if mark == '‑' || !spelling::split_word(head, tail) {
+            return None;
+        }
+        None
+    } else {
+        if head.len() > 32
+            || tail.len() > 32
+            || !head.is_ascii()
+            || !tail.is_ascii()
+            || !compound(head, tail)
+        {
+            return None;
+        }
+        Some(mark)
+    };
+    (original != output).then(|| HyphenChange {
+        left: left.side(stem.len()),
+        right: right.side(0),
+        printed: mark,
+        original,
+        output,
+    })
+}
+
+fn boundary<'a>(
+    map: &'a SourceMap,
+    b: &'a Block,
+    next: &'a Block,
+    separated: bool,
+) -> Option<HyphenChange<'a>> {
+    let (a, z) = (&b.element, &next.element);
+    if !eligible(next)
+        || z.role != Role::Paragraph
+        || b.continuation.as_deref().is_some_and(|id| id != z.id)
+    {
+        return None;
+    }
+    let (i, j) = (*a.words.last()?, *z.words.first()?);
+    let (l, r) = (word(map, a, i)?, word(map, z, j)?);
+    let end = a.text.trim_end();
+    let start = z.text.trim_start();
+    let raw = l.text.as_str();
+    let token = if end.ends_with(raw) {
+        raw
+    } else {
+        raw.strip_suffix(raw.chars().next_back()?)?
+    };
+    let prefix = end.strip_suffix(token)?;
+    let suffix = start.strip_prefix(r.text.as_str())?;
+    if !(prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+        || !(suffix.is_empty() || suffix.starts_with(char::is_whitespace))
+    {
+        return None;
+    }
+    decide(
+        Edge {
+            element: a,
+            id: i,
+            source: l,
+            text: token,
+            start: prefix.len(),
+        },
+        Edge {
+            element: z,
+            id: j,
+            source: r,
+            text: &r.text,
+            start: z.text.len() - start.len(),
+        },
+        separated,
+    )
+}
+
+fn internal<'a>(map: &'a SourceMap, b: &'a Block, changes: &mut Vec<HyphenChange<'a>>) {
+    let e = &b.element;
+    // A legacy tight continuation can also have lost the final mark of
+    // this block. Reconstruct it only for alignment, never as a decision
+    // about the output. All earlier byte offsets are unchanged.
+    if !e
+        .words
+        .iter()
+        .take(e.words.len().saturating_sub(1))
+        .any(|&id| word(map, e, id).is_some_and(|w| w.text.ends_with(['-', '‐', '\u{ad}', '‑'])))
+    {
+        return;
+    }
+    let ranges = clean::ranges(map, b).or_else(|| {
+        if !e.continues || !e.tight {
+            return None;
+        }
+        let last = &word(map, e, *e.words.last()?)?.text;
+        let mark = last.chars().next_back()?;
+        if !matches!(mark, '-' | '‐' | '\u{ad}' | '‑') {
+            return None;
+        }
+        let mut aligned = b.clone();
+        aligned.element.text.push(mark);
+        let mut ranges = clean::ranges(map, &aligned)?;
+        ranges.last_mut()?.end = e.text.len();
+        Some(ranges)
+    });
+    let Some(ranges) = ranges else { return };
+    for (ids, at) in e.words.windows(2).zip(ranges.windows(2)) {
+        if at[0].end != at[1].start || at[0].is_empty() {
+            continue;
+        }
+        let (Some(l), Some(r)) = (word(map, e, ids[0]), word(map, e, ids[1])) else {
+            continue;
+        };
+        let (a, z) = (l.bbox, r.bbox);
+        let h = a.h.max(z.h);
+        if !a.finite()
+            || !z.finite()
+            || h <= 0.0
+            || z.x >= a.x
+            || !(0.7..=3.2).contains(&((z.cy() - a.cy()) / h))
+        {
+            continue;
+        }
+        let edge = |i: usize, source: &'a Word| Edge {
+            element: e,
+            id: ids[i],
+            source,
+            text: &e.text[at[i].clone()],
+            start: at[i].start,
+        };
+        if let Some(change) = decide(edge(0, l), edge(1, r), false) {
+            changes.push(change);
+        }
+    }
+}
+
+// Apply from right to left. Insertions inherit the preceding character's
+// face; a span starting on the next word stays on that word.
+fn revise(e: &mut Element, change: &HyphenChange<'_>) {
+    let at = change.left.byte_offset;
+    let width = change.printed.len_utf8() as u32;
+    if let Some(mark) = change.output {
+        e.text.insert(at, mark);
+        for s in &mut e.spans {
+            if s.start as usize >= at {
+                s.start += width;
+                s.end += width;
+            } else if s.end as usize >= at {
+                s.end += width;
+            }
+        }
+    } else {
+        e.text.remove(at);
+        for s in &mut e.spans {
+            for pos in [&mut s.start, &mut s.end] {
+                if *pos as usize > at {
+                    *pos = pos.saturating_sub(width).max(at as u32);
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn apply<'a>(map: &'a SourceMap, edition: Edition, plan: &mut Plan<'a>) {
+    for (i, b) in map.blocks.iter().enumerate() {
+        let e = &b.element;
+        if !plan.included[i] || !eligible(b) || !matches!(e.role, Role::Paragraph | Role::ListItem)
+        {
+            continue;
+        }
+        let first = plan.changes.len();
+        if edition == Edition::Reading {
+            internal(map, b, &mut plan.changes);
+        }
+        // Find the actual successor before applying the export filter. Only
+        // a bridge accepted by the renderer can skip a visible footnote.
+        let link = plan.joins.get(&i).unwrap_or(e);
+        if e.role == Role::Paragraph
+            && link.continues
+            && link.tight
+            && let Some(j) = (i + 1..map.blocks.len())
+                .find(|j| map.blocks[*j].visible() && !plan.moved.contains(j))
+            && let Some(change) = boundary(
+                map,
+                b,
+                &map.blocks[j],
+                edition == Edition::Transcript || !plan.included[j],
+            )
+        {
+            plan.changes.push(change);
+        }
+        if first != plan.changes.len() {
+            let copy = plan.joins.entry(i).or_insert_with(|| e.clone());
+            for change in plan.changes[first..].iter().rev() {
+                revise(copy, change);
+            }
+        }
+    }
+}
