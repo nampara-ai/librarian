@@ -691,6 +691,7 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         } else {
             format!("\nPossible unread text on {n} page(s). Check receipt.json or run Reread.")
         };
+        let dest = format!("{dest}\n{RECEIPT_SCOPE}");
         if kind >= 2 {
             project.check_publication_at(Some(&lib), sensitive_copy, |_| Ok(()))?;
             project.publish(None, &out, mode, false, sensitive_copy)?;
@@ -729,9 +730,17 @@ fn verify_edition(t: &mut Term, path: &Path) -> Result<()> {
             rows.push("Review marks changed. Run Clean again before applying the patch.".into());
         }
     }
-    rows.push(format!("\nReceipt BLAKE3\n{}\n\nCompare with an independently saved digest. This check cannot establish authorship or transcription accuracy.",check.receipt_blake3));
+    rows.push(format!(
+        "\nReceipt BLAKE3\n{}\n\nCompare with an independently saved digest. This does not prove authorship.",
+        check.receipt_blake3
+    ));
+    rows.push(RECEIPT_SCOPE.into());
     ui::notice(t, "Edition check", &rows.join("\n"))
 }
+
+const RECEIPT_SCOPE: &str = "The receipt checks file integrity. Check wording against the PDF.\n\
+    studio audit --against reports both revision IDs separately.\n\
+    It compares original source words. Review saved edits separately.";
 
 fn require_unused(path: &Path) -> Result<()> {
     // Unlike exists(), this also rejects a dangling symlink.
