@@ -358,6 +358,24 @@ pub struct OpticalAudit {
     pages: Vec<Detail>,
 }
 
+impl OpticalAudit {
+    /// Counts refer to uniquely paired original input slots. A pairing says
+    /// nothing about saved edits or a word the scan could not locate.
+    pub fn comparison(&self) -> (&'static str, usize) {
+        let paired = self.counts.exact + self.counts.different;
+        let status = if self.counts.selected == 0 {
+            "no_selected_embedded_words"
+        } else if paired == 0 {
+            "no_unique_optical_pairs"
+        } else if self.counts.different > 0 {
+            "compared_pairs_differ"
+        } else {
+            "compared_pairs_exact"
+        };
+        (status, paired)
+    }
+}
+
 #[derive(serde::Serialize)]
 struct Detail {
     page: u32,

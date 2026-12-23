@@ -332,27 +332,11 @@ fn initialize_with_events(
     events: Vec<Event>,
 ) -> Result<Revision> {
     let dir = stage.path();
-    let bytes = serde_json::to_vec(map)?;
-    ensure!(
-        bytes.len() <= MAP_LIMIT,
-        "The block map exceeds 512 MiB. Split the PDF into smaller volumes"
-    );
-    let mut history = History {
-        base_blake3: blake3::hash(&bytes).to_hex().to_string(),
-        events,
-        history_blake3: None,
-    };
+    let (bytes, mut history) = encode_map(map, events)?;
     member(stage, &dir.join(MAP), &bytes)?;
     drop(bytes);
-    let events = history.sealed_bytes()?;
+    let events = seal_history(&mut history)?;
     let revision = version(&map.source.blake3, &history, &events)?;
-    ensure!(
-        events
-            .len()
-            .saturating_add(history.active()?.0.len().saturating_mul(32))
-            <= HISTORY_LIMIT,
-        "The sealed history leaves insufficient space for undo"
-    );
     member(stage, &dir.join(LOG), &events)?;
     member(
         stage,
@@ -365,6 +349,32 @@ fn initialize_with_events(
         &serde_json::to_vec_pretty(&schemars::schema_for!(Patch))?,
     )?;
     Ok(revision)
+}
+
+fn encode_map(map: &SourceMap, events: Vec<Event>) -> Result<(Vec<u8>, History)> {
+    let bytes = serde_json::to_vec(map)?;
+    ensure!(
+        bytes.len() <= MAP_LIMIT,
+        "The block map exceeds 512 MiB. Split the PDF into smaller volumes"
+    );
+    let history = History {
+        base_blake3: blake3::hash(&bytes).to_hex().to_string(),
+        events,
+        history_blake3: None,
+    };
+    Ok((bytes, history))
+}
+
+fn seal_history(history: &mut History) -> Result<Vec<u8>> {
+    let events = history.sealed_bytes()?;
+    ensure!(
+        events
+            .len()
+            .saturating_add(history.active()?.0.len().saturating_mul(32))
+            <= HISTORY_LIMIT,
+        "The sealed history leaves insufficient space for undo"
+    );
+    Ok(events)
 }
 
 pub(super) struct Branch {
@@ -866,6 +876,34 @@ impl Project {
             blake3::hash(&base).to_hex().as_str() == history.base_blake3,
             "The original block map changed. Open an intact copy of the project"
         );
+        Self::from_encoded(dir, base, history, &bytes)
+    }
+
+    /// Keep the same map round trip and source verification as a reopened import.
+    pub(super) fn staged(
+        stage: &TempDir,
+        map: SourceMap,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<Self> {
+        let dir = stage.path();
+        check_dir(dir)?;
+        let (base, mut history) = encode_map(&map, Vec::new())?;
+        check()?;
+        check_readings(&map)?;
+        drop(map);
+        check()?;
+        let bytes = seal_history(&mut history)?;
+        let (mut project, _) = Self::from_encoded(dir, base, history, &bytes)?;
+        project.screen_readings();
+        Ok(project)
+    }
+
+    fn from_encoded(
+        dir: &Path,
+        base: Vec<u8>,
+        history: History,
+        bytes: &[u8],
+    ) -> Result<(Self, History)> {
         let map: SourceMap =
             serde_json::from_slice(&base).context("Cannot decode the block map")?;
         drop(base);
@@ -876,7 +914,7 @@ impl Project {
                 && crate::export::stream_digest(&mut original)? == map.source.blake3,
             "The PDF no longer matches the project. Restore the original copy"
         );
-        let version = version(&map.source.blake3, &history, &bytes)?;
+        let version = version(&map.source.blake3, &history, bytes)?;
         Ok((
             Self {
                 dir: dir.to_owned(),

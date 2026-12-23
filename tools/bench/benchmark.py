@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -44,12 +45,16 @@ def arguments():
     ap.add_argument("--pdfium", type=Path, help="explicit PDFium library")
     ap.add_argument("--compare", action="append", default=[], metavar="NAME=DIR",
                     help="score a directory of saved Markdown with the same evaluator, repeatable")
+    ap.add_argument("--studio-run", type=Path, metavar="OUT_DIR",
+                    help="verify a successful Studio run and score md as studio and text as studio_text")
     ap.add_argument("--opendataloader-jar", type=Path,
                     help="run this trusted local OpenDataLoader CLI JAR with java on PATH")
     ap.add_argument("--upstream-evaluator", type=Path, metavar="FILE",
                     help="execute this trusted evaluator.py instead of the independent scorer")
     args = ap.parse_args()
     saved = {}
+    if args.studio_run:
+        saved.update(studio=args.studio_run / "md", studio_text=args.studio_run / "text")
     for item in args.compare:
         name, sep, folder = item.partition("=")
         if not sep or not folder or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name):
@@ -116,10 +121,39 @@ def convert(command, sources, folder):
             "arguments": ["<path>" if isinstance(arg, Path) else arg for arg in command[1:]]}
 
 
-def stage(files, folder):
+def studio_report(folder, corpus):
+    path = folder / "report.json"
+    if path.is_symlink() or not path.is_file():
+        guard.fail("expected a regular Studio report.json")
+    run = json.loads(path.read_bytes())
+    if not isinstance(run, dict) or run.get("status") != "ok" or run.get("pdfs") != corpus:
+        guard.fail("expected a successful Studio run on this PDF corpus")
+    # Copy only known settings and hashes, never arbitrary report strings or paths.
+    ocr = run.get("ocr")
+    reader = run.get("reader")
+    if not ((ocr == "off" and reader is None and run.get("vision_helper_sha256") is None)
+            or (ocr == "missing" and reader in ("vision", "vision-fast"))):
+        guard.fail("invalid Studio OCR settings")
+    result = {"ocr": ocr, "reader": reader, "standalone": run.get("standalone") is True}
+    for key in ("markdown", "text", "librarian_sha256", "vision_helper_sha256", "pdfium_override_sha256"):
+        value = run.get(key)
+        if value is None and (key == "pdfium_override_sha256" or key == "vision_helper_sha256" and not reader):
+            continue
+        if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
+            guard.fail(f"missing or invalid Studio {key} digest")
+        result[key] = value
+    return result
+
+
+def stage(files, folder, truth_ids=()):
     folder.mkdir(parents=True)
     for source in files:
-        shutil.copyfile(source, folder / source.name)
+        with source.open("rb") as src:
+            info = os.fstat(src.fileno())
+            if (info.st_dev, info.st_ino) in truth_ids:
+                guard.fail("comparison Markdown aliases ground truth")
+            with (folder / source.name).open("xb") as dest:
+                shutil.copyfileobj(src, dest)
 
 
 def main():
@@ -149,8 +183,20 @@ def main():
         "sha256": {k: digest(p) for k, p in inputs.items()},
         "python": sys.version.split()[0], "engines": {},
     }
-    out = guard.claim(args.out, args.bench, *saved.values(), *inputs.values())
+    if args.studio_run:
+        report["studio_run"] = studio_report(args.studio_run, report["pdfs"])
+    out = guard.claim(args.out, args.bench, *saved.values(), *inputs.values(),
+                      *([args.studio_run] if args.studio_run else []))
     root = out / "predictions"
+    truth_ids = {(s.st_dev, s.st_ino) for s in map(Path.stat, references)}
+    for name, files in supplied.items():
+        stage(files, root / name / "markdown", truth_ids)
+    if args.studio_run:
+        for name, key in (("studio", "markdown"), ("studio_text", "text")):
+            staged = guard.markdown(root / name / "markdown", sources)
+            if fingerprint(staged) != report["studio_run"][key]:
+                guard.fail(f"staged {name} predictions do not match the Studio report")
+
     md = out / "md"
     command = [binary, "--library", out / "workspace", "parse", pdfs, "-o", md,
                "--create-output", "--plain", "--furniture", "--words"]
@@ -171,8 +217,7 @@ def main():
                 "--format", "markdown,json", "--table-method", "cluster", "--image-output", "off",
                 "--quiet", pdfs]
         engines["opendataloader"] = convert(java, sources, dest)
-    for name, files in supplied.items():
-        stage(files, root / name / "markdown")
+    for name in supplied:
         engines[name] = {"source": "saved"}
 
     applicable = None
@@ -181,6 +226,10 @@ def main():
         for p in predictions:
             p.read_text(encoding="utf-8")
         engine["markdown"] = fingerprint(predictions)
+        if args.studio_run and name in ("studio", "studio_text"):
+            key = "markdown" if name == "studio" else "text"
+            if engine["markdown"] != report["studio_run"][key]:
+                guard.fail(f"staged {name} predictions changed before scoring")
         documents = evaluate(truth, root, name, upstream)
         if set(documents) != ids:
             guard.fail(f"incomplete or unexpected document IDs for {name}")

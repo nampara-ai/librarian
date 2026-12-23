@@ -90,8 +90,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let e = &b.element;
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
     let cols = e.cols as usize;
-    if b.edited
-        || b.removed
+    if b.removed
         || b.layer != Layer::Content
         || b.crop.is_some()
         || e.role != Role::Table
@@ -192,6 +191,17 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let mut owned = vec![false; page.words.len()];
     for (i, row) in rows().enumerate() {
         let cell = &row[col];
+        // Edits are tracked per block. Only an unchanged single source token
+        // can still stand for a glyph; reject the whole column on doubt.
+        if b.edited {
+            let &[id] = cell.words.as_slice() else {
+                return None;
+            };
+            let word = page.words.get(id as usize)?;
+            if cell.text != word.text || cell.text.contains(char::is_whitespace) {
+                return None;
+            }
+        }
         let y = ys[i];
         let crop = Rect::new(x - half, y - half, half * 2.0, half * 2.0);
         if !inside(crop, sheet)

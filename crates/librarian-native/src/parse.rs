@@ -331,7 +331,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if index > 0 {
                 progress(index, pages)?;
             }
-            let regions = raster::placements(&input.pages[index]);
+            let regions = raster::placements(&input.pages[index], pass != RasterPass::Legacy);
             if regions.is_empty() {
                 continue;
             }

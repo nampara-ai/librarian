@@ -3,9 +3,8 @@
 use super::{LocalReader, Ocr, emit, import_worker};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use librarian_core::studio::{Edition, text_markdown};
-use librarian_native::studio::{Import, ImportCancelled, Project};
-use serde_json::{Value, json};
+use librarian_native::studio::{Import, ImportCancelled};
+use serde_json::Value;
 use std::{
     fs,
     io::Write,
@@ -84,21 +83,8 @@ impl Transcript {
             pdfium: None,
             ocr: self.ocr.mode(),
         }
-        .run_with_stop(
-            self.reader.unwrap_or(LocalReader::Auto).engine(),
-            stop,
-            |_, _| Ok(()),
-        )?;
-        let project = Project::open(&project_path)?;
-        ensure!(
-            project.version.revision == report.version.revision,
-            "Imported project changed"
-        );
-        project.check_publication_at(Some(root), false, |_| {
-            ensure!(!stop.load(Ordering::Acquire), ImportCancelled);
-            Ok(())
-        })?;
-        let markdown = text_markdown(&project.map, Edition::Transcript, |_| true);
+        .transcript(self.reader.unwrap_or(LocalReader::Auto).engine(), stop)?;
+        let markdown = report.markdown;
         ensure!(
             markdown.len() <= LIMIT,
             "Transcript exceeds 4 MiB. Use rip to keep an editable project."
@@ -110,17 +96,7 @@ impl Transcript {
             report.pages > 0 && markdown.matches("<!--").count() == report.pages,
             "Ambiguous page markers in transcript. Use rip to inspect the original blocks."
         );
-        let receipt = json!({
-            "source_blake3": project.version.source_blake3,
-            "pages": report.pages,
-            "bytes": markdown.len(),
-            "blocks": report.blocks,
-            "pixels_only": project.pixels_only(),
-            "pages_needing_ocr": project.pending_ocr_pages(),
-            "local_ocr_pages": report.local_ocr_pages,
-            "reader": report.reader,
-        });
-        drop(project);
+        let receipt = report.receipt;
         scratch
             .close()
             .context("Cannot remove private transcript workspace")?;

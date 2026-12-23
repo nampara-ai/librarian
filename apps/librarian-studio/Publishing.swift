@@ -215,6 +215,14 @@ extension Workspace {
             } else {
                 guard counts(raw, ["sensitive_page_count","recommended","kept","review","unresolved",
                                    "questions","requests","cached","invalid_answers","abstentions"]) else { return nil }
+                if let coverage = raw["coverage"] as? Object {
+                    guard counts(coverage, ["manual_only","human_kept","human_deferred","eligible",
+                                            "fresh_comparisons","cached_comparisons","model_kept",
+                                            "withheld_recommendations","withheld_keeps","inconclusive",
+                                            "document_protected_blocks"]),
+                          let pending = coverage["document_pages_pending_ocr"] as? [Int] else { return nil }
+                    result["pages_needing_ocr"] = pending.count
+                }
             }
         case "verify":
             guard counts(raw, ["files","bytes"]), let receipt = raw["receipt_blake3"] as? String,

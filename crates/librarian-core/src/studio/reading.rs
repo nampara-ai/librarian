@@ -483,9 +483,13 @@ fn table<'a>(
         .iter()
         .any(|c| c.rowspan > 1 || c.colspan > 1 || (c.header && c.row > 0));
     // Retain the original grid for linkage, Transcript and subsequent edits.
-    // Only describe the candidate status when no image can be published.
-    // The selector requires a dense, row-major grid with no spans.
-    if reading && !html {
+    // Edited tables keep literal text unless a freshly validated crop is published.
+    let edited_slots = if b.edited && reading && !html && cell_asset.is_some() {
+        super::table_art::symbols(page, b)
+    } else {
+        Vec::new()
+    };
+    if !b.edited && reading && !html {
         for slot in super::table_art::symbols(page, b) {
             let cell = &mut safe.cells[slot.row as usize * e.cols as usize + slot.col as usize];
             if !cell.header {
@@ -525,14 +529,22 @@ fn table<'a>(
             cell.row += 1;
         }
     }
-    let cell_asset = cell_asset.filter(|_| !b.edited && !html);
     let row_offset = u32::from(data_only);
+    // The selector emits one slot per body row, starting at source row 1.
+    let validated = |row: u32, col: u32| {
+        !b.edited
+            || row
+                .checked_sub(1)
+                .and_then(|i| edited_slots.get(i as usize))
+                .is_some_and(|s| s.row == row && s.col == col)
+    };
     for cell in &mut safe.cells {
         cell.text = if html {
             cell.text.replace("\r\n", "\n").replace('\r', "\n")
         } else if cell.row > 0
             && !cell.header
             && let Some(publish) = cell_asset
+            && validated(cell.row - row_offset, cell.col)
             && let Some(path) = publish(b, cell.row - row_offset, cell.col).and_then(destination)
         {
             format!("![Symbol]({path})")

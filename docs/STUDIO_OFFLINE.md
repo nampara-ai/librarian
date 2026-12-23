@@ -96,7 +96,9 @@ The audit checks visible contrast at retained embedded OCR and hidden native wor
 
 Two workers require at least two pages, reported parallelism of at least four and an actual Apple Vision reader. Otherwise scanning proceeds serially. PDFium renders on one thread. Two independent helpers use the same Vision mode on adjacent pages. Each helper has a 120-second frame deadline and an 8 MiB reply limit. Results stay in page order. If the second helper fails to start, retry with `--scan-workers 1`. The import report gives the actual `reader` and `optical_workers` (0 for no optical reading, 1 for serial, 2 for paired reading).
 
-`studio audit` reports `optical: null` without `--against`. Supply the independent scan as the second project. The source digest, page count and each page's coordinate frame must match. The comparison uses source positions and strings, not edited prose. Read the totals under `optical` and the same counts for each page in `optical.pages`.
+`studio audit --against` compares original input words. Saved edits stay outside this check. Supply an independent scan of the same PDF. The source digest, page count and each page's coordinate frame must match. See `optical` for totals and `optical.pages` for page counts.
+
+`source_words_compared` counts unique pairs (`exact` + `different`). `comparison_status` is `not_requested` without `--against` (`optical: null`), `no_selected_embedded_words`, `no_unique_optical_pairs`, `compared_pairs_exact` or `compared_pairs_differ`. Exact applies only to compared pairs. Other findings can still require review.
 
 | Count | What it covers |
 | --- | --- |
@@ -116,7 +118,7 @@ A page requires review for a different, ambiguous or unlocated selected word, an
 
 Use `raw.librarian` only if its wording is reliable and no contrast hold remains. Export checks contrast even with `--sensitive-copy`. It does not enforce the separate optical comparison. If the layer is stale or held, review and correct `scan.librarian` against the PDF instead. If neither reading is reliable, stop.
 
-Keep the comparison's `version` and `optical.scan` with the review record. Recheck after edits. Replace `REVISION` with `version.revision` from `studio inspect` on the chosen project. Run only the matching command.
+Receipt verification checks file integrity. To verify the wording, compare the text with the source page. Keep the separate `--against` report with both revision IDs (`version.revision` and `optical.scan.revision`). Check saved edits against the PDF. Replace `REVISION` with `version.revision` from `studio inspect` on the chosen project. Run only the matching command.
 
 ```sh
 "$app/librarian" studio export raw.librarian --revision REVISION --output original-edition
@@ -138,6 +140,10 @@ Rank-only requires `--model-file` and supports only `likelihood`, the default. T
 The focused reread checks suspect and missing text in a new `edition.read.librarian` project. Omit both reread flags to use existing readings alone. Restricted Studio on this Mac requires the bundled Vision helper for automatic OCR. Use the full CLI if you need an installed Tesseract.
 
 Likelihood scores two fixed readings through local process pipes without generating text. Compare `edition/edition.md` and `review.json` in that folder with the PDF. Check unresolved readings, reused decisions and submitted calls. Keep the assets, `text.md`, `receipt.json` and `changes.patch.json` together. The edition includes proposed changes. Cleaning leaves project edits unapplied.
+
+The JSON `coverage` object counts questions. Manual-only items and prior human decisions are outside the eligible set. An eligible question can have a fresh or cached comparison, an abstention, or an invalid response. One question can take more than one model request. A withheld recommendation or keep means both readings remained plausible. Check these against the page even when the model expressed a preference.
+
+Counts of protected blocks and pages pending OCR cover the whole project, including on a page-scoped run. A complete set of comparisons does not certify the rest of the document.
 
 ## Check content before transfer
 

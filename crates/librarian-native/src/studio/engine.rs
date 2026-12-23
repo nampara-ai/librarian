@@ -28,7 +28,37 @@ enum Active {
     Apple(super::vision::Vision),
 }
 
+/// One serial import sequence with a fixed reader choice. Only the primary
+/// Vision process can outlive a document, never its session or scan partner.
+pub struct ImportBatch {
+    choice: Engine,
+    #[cfg(target_os = "macos")]
+    idle: Option<super::vision::Vision>,
+}
+
+impl ImportBatch {
+    pub fn new(choice: Engine) -> Self {
+        Self {
+            choice,
+            #[cfg(target_os = "macos")]
+            idle: None,
+        }
+    }
+
+    pub(super) fn session<'a>(&mut self, root: &'a Path, scan_limit: u8) -> Session<'a> {
+        let mut session = Session::new(root, self.choice);
+        session.scan_limit = scan_limit;
+        #[cfg(target_os = "macos")]
+        {
+            session.idle = self.idle.take();
+        }
+        session
+    }
+}
+
 pub(super) struct Session<'a> {
+    #[cfg(target_os = "macos")]
+    idle: Option<super::vision::Vision>,
     root: &'a Path,
     choice: Engine,
     active: Option<Active>,
@@ -41,15 +71,24 @@ impl<'a> Session<'a> {
         Self {
             root,
             choice,
+            #[cfg(target_os = "macos")]
+            idle: None,
             active: None,
             scan_limit: 1,
             paired: false,
         }
     }
 
-    pub(super) fn with_scan_limit(mut self, limit: u8) -> Self {
-        self.scan_limit = limit;
-        self
+    pub(super) fn into_batch(self) -> ImportBatch {
+        ImportBatch {
+            choice: self.choice,
+            #[cfg(target_os = "macos")]
+            idle: match self.active {
+                Some(Active::Apple(worker)) => Some(worker),
+                Some(Active::Standard(_)) => None,
+                None => self.idle,
+            },
+        }
     }
 
     pub(super) fn workers(&self) -> u8 {
@@ -69,7 +108,12 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn start(&self) -> Result<Active> {
+    fn start(&mut self) -> Result<Active> {
+        // An idle helper counts only when this document requests OCR.
+        #[cfg(target_os = "macos")]
+        if let Some(worker) = self.idle.take() {
+            return Ok(Active::Apple(worker));
+        }
         if super::diagnostics::restricted() {
             match self.choice {
                 Engine::Tesseract => anyhow::bail!(

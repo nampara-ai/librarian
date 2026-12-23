@@ -449,7 +449,8 @@ pub enum Action {
     /// Check whether embedded OCR regions contain visible contrast. Holds exit 2.
     Audit {
         project: PathBuf,
-        /// Independent rip --ocr scan project from this exact PDF.
+        /// Compare original input words with an independent rip --ocr scan
+        /// of this PDF. The report includes both revisions. Saved edits are outside this check.
         #[arg(long)]
         against: Option<PathBuf>,
         /// Include differing original and optical word indices. Both are zero-based.
@@ -498,7 +499,7 @@ pub enum Action {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Check all files in a Studio edition against its receipt without changing the project.
+    /// Check edition files against the receipt for integrity.
     Verify {
         /// Edition folder produced by export or clean.
         edition: PathBuf,
@@ -510,6 +511,7 @@ pub enum Action {
         expected_receipt: Option<String>,
     },
     /// Save a new Markdown edition, its local images and a revision receipt.
+    /// Use studio audit --against to compare original input words with an optical reading.
     Export {
         project: PathBuf,
         /// Refuse to export if this revision is no longer current.
@@ -720,7 +722,14 @@ impl Action {
                 .await?;
                 let held = !report.held_pages.is_empty()
                     || optical.as_ref().is_some_and(|o| o.requires_review);
-                emit(&json!({"version":version,"audit":report,"optical":optical}))?;
+                let (status, compared) = optical
+                    .as_ref()
+                    .map_or(("not_requested", 0), |o| o.comparison());
+                emit(&json!({
+                    "version": version, "audit": report, "optical": optical,
+                    "comparison_status": status,
+                    "source_words_compared": compared,
+                }))?;
                 return Ok(if held { 2 } else { 0 });
             }
             Self::Inspect {

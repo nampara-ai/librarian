@@ -80,8 +80,27 @@ pub struct Progress {
     pub cached: usize,
 }
 
+/// Counts questions, not HTTP requests or individual candidate scores.
+/// The document fields cover the entire project even on a page-scoped run.
+#[derive(Default, Serialize)]
+pub struct CleanCoverage {
+    pub manual_only: usize,
+    pub human_kept: usize,
+    pub human_deferred: usize,
+    pub eligible: usize,
+    pub fresh_comparisons: usize,
+    pub cached_comparisons: usize,
+    pub model_kept: usize,
+    pub withheld_recommendations: usize,
+    pub withheld_keeps: usize,
+    pub inconclusive: usize,
+    pub document_protected_blocks: usize,
+    pub document_pages_pending_ocr: Vec<u32>,
+}
+
 #[derive(Serialize)]
 pub struct CleanReport {
+    pub coverage: CleanCoverage,
     pub project: PathBuf,
     pub sensitive_copy: bool,
     pub sensitive_page_count: usize,
@@ -498,6 +517,11 @@ impl Project {
             super::ProjectError::MarksChanged
         );
         let mut report = CleanReport {
+            coverage: CleanCoverage {
+                document_protected_blocks: plan.protected_blocks,
+                document_pages_pending_ocr: self.pending_ocr_pages(),
+                ..Default::default()
+            },
             // The receipt covers the whole published project, even for --page.
             sensitive_copy: options.sensitive_copy,
             sensitive_page_count: self.sensitive_pages().len(),
@@ -576,6 +600,7 @@ impl Project {
             let mut first_only = None;
             let mut likelihood = None;
             let mut skipped = false;
+            let before_cache = report.cached;
             let human_mark = marks[i];
             let votes = if !eligible((i, q)) {
                 None
@@ -684,6 +709,33 @@ impl Project {
                     reason: "plausible_readings",
                     model_decision: decision,
                 });
+            // Count while the actual marks, cache hit and final gate are in
+            // scope. Reopening after publication can see a newer revision.
+            let coverage = &mut report.coverage;
+            if q.review {
+                coverage.manual_only += 1;
+            } else if let Some(mark) = human_mark {
+                match mark {
+                    super::Mark::Keep => coverage.human_kept += 1,
+                    super::Mark::Later => coverage.human_deferred += 1,
+                }
+            } else {
+                coverage.eligible += 1;
+                if disposition.is_none() && compared {
+                    if report.cached == before_cache {
+                        coverage.fresh_comparisons += 1;
+                    } else {
+                        coverage.cached_comparisons += 1;
+                    }
+                    match (decision, held.is_some()) {
+                        (Decision::Keep, true) => coverage.withheld_keeps += 1,
+                        (Decision::Recommend, true) => coverage.withheld_recommendations += 1,
+                        (Decision::Keep, false) => coverage.model_kept += 1,
+                        (Decision::Review, _) => coverage.inconclusive += 1,
+                        (Decision::Recommend, false) => {}
+                    }
+                }
+            }
             let decision = if held.is_some() {
                 Decision::Review
             } else {

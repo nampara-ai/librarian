@@ -120,6 +120,14 @@
       if (report.sensitive_copy) detail.push('Internal copy only. Affected pages: '+report.sensitive_page_count+'. Covered text or other sensitive material may be visible. Check before sharing.');
       if (kind==='import' && ok) detail.push('The project includes the original PDF and unreviewed extraction. Keep it with your working files.');
       if (kind==='clean' && ok) {
+        if (Number.isInteger(report.eligible)) {
+          const compared = report.fresh_comparisons + report.cached_comparisons;
+          const held = report.withheld_keeps + report.withheld_recommendations;
+          detail.push(`Completed ${compared} of ${report.eligible} eligible comparisons. ${report.manual_only} questions required manual review.`);
+          if (report.human_kept || report.human_deferred) detail.push(`Your review decisions kept ${report.human_kept} readings and deferred ${report.human_deferred}.`);
+          if (held) detail.push(`Both readings were plausible in ${held} cases. Check them against the page.`);
+          if (report.pages_needing_ocr) detail.push(`Pages still needing OCR in this project · ${report.pages_needing_ocr}`);
+        }
         if (report.requests===0) detail.push('No new model comparisons were requested.');
         detail.push(report.recommended?'Review proposed changes against the PDF. They have not been applied to the project.':'No changes were recommended.');
         if (report.review || report.unresolved) detail.push('Some readings still need human review.');

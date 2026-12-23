@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure offline Studio imports and reading exports. Score both copies with:
 
-python3 tools/bench/benchmark.py --librarian BIN --bench BENCH --out SCORES --compare studio=OUT/md --compare studio_text=OUT/text
+python3 tools/bench/benchmark.py --librarian BIN --bench BENCH --out SCORES --studio-run OUT --upstream-evaluator BENCH/src/evaluator.py
 
 OUT/md and OUT/text copy edition.md and text.md unchanged from the same export.
 Image references are checked in the complete export. Neither scoring folder
@@ -64,7 +64,7 @@ def invoke(command, cwd, timeout, times, stage):
         raise Failure(stage + ' invalid JSON') from None
 
 
-def evidence(project, rip, pdf):
+def evidence(project, rip, pdf, reader):
     data = json.loads((project / 'blocks.json').read_bytes())
     require(data['schema'] == 'librarian.blocks.v1', 'unsupported evidence schema')
     source = data['source']
@@ -77,6 +77,17 @@ def evidence(project, rip, pdf):
             'rip totals mismatch')
     totals = Counter(pages=len(pages), blocks=rip['blocks'], visible=count(rip['visible']),
                      findings=rip['findings'], words=count(stats['words']))
+    attempted = rip['local_ocr_pages']
+    require(isinstance(attempted, list) and all(1 <= count(n) <= len(pages) for n in attempted)
+            and attempted == sorted(set(attempted)), 'invalid local OCR pages')
+    if attempted:
+        require(reader and rip['reader'] == reader.replace('-', '_'), 'unexpected OCR reader')
+    else:
+        require(rip['reader'] is None, 'unexpected OCR reader')
+    # A read can return no new words, or only corroborate native text.
+    read_pages = set(attempted)
+    if reader:
+        totals.update(local_ocr_pages=len(read_pages), supplied_ocr_pages=0)
     seen = {}
     for n, (page, row) in enumerate(zip(pages, coverage, strict=True), 1):
         require(count(page['number']) == n == count(row['page']) and isinstance(page['words'], list),
@@ -84,7 +95,23 @@ def evidence(project, rip, pdf):
         size = len(page['words'])
         seen[n] = bytearray(size)
         parts = {key: count(row[key]) for key in ('native', 'embedded', 'excluded', 'local')}
-        require(sum(parts.values()) == size and not parts['local'], 'word coverage mismatch or local OCR')
+        observed = dict.fromkeys(parts, 0)
+        for word in page['words']:
+            origin = word['origin']
+            require(origin in ('native', 'ocr_layer', 'ocr'), 'unexpected word origin')
+            if origin == 'ocr' or word.get('corroborated'):
+                require(n in read_pages, 'unreported OCR page')
+            if word.get('excluded') is not None:
+                observed['excluded'] += 1
+            elif origin == 'ocr':
+                observed['local'] += 1
+            elif word.get('hidden') or origin == 'ocr_layer':
+                observed['embedded'] += 1
+            else:
+                observed['native'] += 1
+        require(sum(parts.values()) == size and observed == parts, 'word coverage mismatch')
+        if parts['local']:
+            totals['supplied_ocr_pages'] += 1
         totals.update(parts)
         totals['unexamined_regions'] += count(row['unexamined_regions'])
     require(sum(map(len, seen.values())) == totals['words'] == count(rip['words']), 'word total mismatch')
@@ -163,15 +190,20 @@ def measure(args, out, pdf):
     with tempfile.TemporaryDirectory(dir=out, prefix='studio-') as scratch:
         root = Path(scratch)
         project, folder = root / 'input.librarian', root / 'export'
-        base = [args.librarian, '--library', args.workspace or root / 'library', '--json']
-        command = base + ['rip', pdf, '--output', project, '--ocr', 'off']
+        base = [args.librarian]
+        if not args.standalone:
+            base.extend(['--library', args.workspace or root / 'library'])
+        base.append('--json')
+        command = base + ['rip', pdf, '--output', project, '--ocr', args.ocr]
+        if args.reader:
+            command.extend(['--reader', args.reader])
         if args.pdfium:
             command.extend(['--pdfium', args.pdfium])
         stage = 'import evidence'
         try:
             rip = invoke(command, root, args.timeout, times, 'rip')
-            require(Path(rip['project']) == project and rip['local_ocr_pages'] == [], 'unexpected import')
-            totals.update(evidence(project, rip, pdf))
+            require(Path(rip['project']) == project, 'unexpected import')
+            totals.update(evidence(project, rip, pdf, args.reader))
             stage = 'reading export'
             exported = invoke(base + ['studio', 'export', project, '--output', folder],
                               root, args.timeout, times, 'export')
@@ -212,13 +244,29 @@ def main():
     ap.add_argument('--bench', required=True, type=Path)
     ap.add_argument('--out', required=True, type=Path)
     ap.add_argument('--pdfium', type=Path, help='explicit library for rip only')
-    ap.add_argument('--workspace', type=Path, help='existing read-only engine lookup root for both commands')
+    cli = ap.add_mutually_exclusive_group()
+    cli.add_argument('--workspace', type=Path, help='existing read-only engine lookup root for both commands')
+    cli.add_argument('--standalone', action='store_true', help='use the standalone Studio CLI without --library')
+    ap.add_argument('--ocr', choices=('off', 'missing'), default='off')
+    ap.add_argument('--reader', choices=('vision', 'vision-fast'),
+                    help='required for missing OCR; needs macOS and the sibling librarian-vision executable')
     ap.add_argument('--timeout', type=int, default=300, help='seconds per CLI invocation')
     args = ap.parse_args()
     if args.timeout <= 0 or args.out.exists() or args.out.is_symlink() or '..' in args.out.parts:
         ap.error('use a positive timeout and a new output path without parent traversal')
+    if (args.ocr == 'missing') != bool(args.reader):
+        ap.error('use --ocr missing and --reader together')
     args.librarian = benchmark.executable(args.librarian)
     inputs = [args.librarian]
+    if args.reader:
+        if sys.platform != 'darwin':
+            ap.error('Vision requires macOS')
+        # Match Vision::start: sibling of current_exe, not of a launcher symlink.
+        args.librarian = args.librarian.resolve(strict=True)
+        helper = args.librarian.with_name('librarian-vision')
+        if helper.is_symlink() or not helper.is_file():
+            ap.error('expected a regular sibling librarian-vision executable')
+        inputs.extend([args.librarian, benchmark.executable(helper)])
     if args.workspace:
         args.workspace = args.workspace.resolve(strict=True)
         if not args.workspace.is_dir():
@@ -237,9 +285,13 @@ def main():
     out = guard.claim(args.out, args.bench, folder, *inputs)
     (out / 'md').mkdir()
     (out / 'text').mkdir()
-    report = dict(ocr='off', timeout_seconds=args.timeout, pdfs=benchmark.fingerprint(sources),
+    report = dict(ocr=args.ocr, timeout_seconds=args.timeout, pdfs=benchmark.fingerprint(sources),
                   librarian_sha256=benchmark.digest(args.librarian),
                   pdfium_override_sha256=benchmark.digest(args.pdfium) if args.pdfium else None)
+    if args.standalone:
+        report['standalone'] = True
+    if args.reader:
+        report.update(reader=args.reader, vision_helper_sha256=benchmark.digest(helper))
     rows = []
     started = time.perf_counter()
     try:
@@ -248,10 +300,12 @@ def main():
         report['status'] = 'failed' if any(row[3] for row in rows) else 'ok'
         if (benchmark.fingerprint(guard.pdfs(folder)) != report['pdfs']
                 or benchmark.digest(args.librarian) != report['librarian_sha256']
-                or args.pdfium and benchmark.digest(args.pdfium) != report['pdfium_override_sha256']):
+                or args.pdfium and benchmark.digest(args.pdfium) != report['pdfium_override_sha256']
+                or args.reader and (helper.is_symlink() or not helper.is_file()
+                                     or benchmark.digest(helper) != report['vision_helper_sha256'])):
             report['status'] = 'inputs changed'
         if report['status'] == 'ok':
-            guard.markdown(out / 'text', sources)
+            report['text'] = benchmark.fingerprint(guard.markdown(out / 'text', sources))
             report['markdown'] = benchmark.fingerprint(guard.markdown(out / 'md', sources))
     except KeyboardInterrupt:
         report['status'] = 'interrupted'
@@ -264,7 +318,8 @@ def main():
             if report['status'] == 'ok' and not report[name]['totals']['words_exactly_once']:
                 report['status'] = 'insufficient word evidence'
         if report['all']['failures'].get('export nonzero exit'):
-            report['hint'] = 'Check staged PDFium in --workspace or beside the binary; --pdfium only affects rip.'
+            location = 'beside the binary' if args.standalone else 'in --workspace or beside the binary'
+            report['hint'] = f'Check staged PDFium {location}; --pdfium only affects rip.'
     else:
         # A partial split could identify a single holdout by subtraction.
         report['completed_attempts'] = len(rows)

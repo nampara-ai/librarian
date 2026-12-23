@@ -1,6 +1,6 @@
 //! Shared, serial folder import. Discovery never creates output directories.
 use anyhow::{Context, Result, ensure};
-use librarian_native::studio::{Import, Recognize, Report};
+use librarian_native::studio::{Import, ImportBatch, Recognize, Report};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -379,6 +379,7 @@ impl Settings<'_> {
     ) -> Batch {
         let total = jobs.len();
         let mut batch = Batch::pending(jobs);
+        let mut imports = ImportBatch::new(self.engine);
         for (i, item) in batch.outcomes.iter_mut().enumerate() {
             if self.stop.load(Ordering::Acquire) {
                 batch.stop_reason = Some(StopReason::Cancelled);
@@ -401,8 +402,8 @@ impl Settings<'_> {
                     pdfium: self.pdfium,
                     ocr: self.ocr,
                 }
-                .run_with_workers(
-                    self.engine,
+                .run_in_batch(
+                    &mut imports,
                     self.stop,
                     self.scan_workers,
                     |page, pages| {
@@ -427,6 +428,8 @@ impl Settings<'_> {
                     break;
                 }
                 Err(error) => {
+                    // Preflight failures never enter run_in_batch.
+                    imports = ImportBatch::new(self.engine);
                     if item.status != Status::ExistingUnverified {
                         item.status = Status::Failed;
                     }
