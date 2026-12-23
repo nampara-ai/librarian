@@ -1,0 +1,290 @@
+import AppKit
+
+extension Workspace {
+    /// Requests carry a closed set of choices. Paths and the optional token stay in the host.
+    func runJob(_ data: Object, _ reply: @escaping Reply) {
+        guard let kind = data["kind"] as? String else { return reply(nil, "Choose an operation.") }
+        let target = resolve(data["ticket"])
+        let route: [String] = ["studio",kind]
+        switch kind {
+        case "doctor":
+            return launch(kind, route, reply: reply)
+        case "import":
+            guard let source = target, source.kind == .pdf, source.url.pathExtension.lowercased() == "pdf" else {
+                return reply(nil, "Choose a PDF file.")
+            }
+            let scan = data["scan"] as? Bool == true
+            let ocr = scan ? ["--ocr","scan","--reader","auto"] : ["--ocr","off"]
+            let start: (URL) -> Void = { [self] destination in
+                let args = ["rip",source.url.path] + ocr + ["--progress","--output",destination.path]
+                launch(kind, args, output: destination, reply: reply)
+            }
+            if scan || data["custom"] as? Bool == true {
+                return savePanel(source.url, ".librarian", "Import PDF to", reply, start)
+            }
+            do { start(try Panels.localProject(for: source.url)) }
+            catch { reply(nil, "Cannot create a local project. Use Import PDF to… to choose a writable folder.") }
+            return
+        case "verify":
+            guard let item = target, item.kind == .edition else { return reply(nil, "Choose an edition to verify.") }
+            var args = route + [item.url.path]
+            if let issued = data["publicationSource"] as? String {
+                guard let source = resolve(issued), source.kind == .project else {
+                    return reply(nil,"Select the edition and its project again to compare them.")
+                }
+                args += ["--project",source.url.path]
+            } else if data["withProject"] as? Bool == true {
+                guard matches(data), let project = current else { return reply(nil, "Reopen the source project.") }
+                args += ["--project",project.url.path]
+            }
+            if let digest = data["digest"] as? String, !digest.isEmpty {
+                guard isDigest(digest) else { return reply(nil,"Enter a 64-character lowercase receipt digest.") }
+                args += ["--expected-receipt",digest]
+            }
+            return launch(kind,args,reply:reply)
+        default: break
+        }
+
+        guard matches(data), let project = current, let pin = data["revision"] as? String, pin == revision else {
+            return reply(nil, "Project revision changed. Refresh and inspect it before continuing.")
+        }
+        if kind == "image" {
+            return Panels.pick(.image, in: window) { [self] url in
+                guard let url else { return reply(NSNull(),nil) }
+                guard matches(data), revision == pin else { return reply(nil,"Project changed during image selection.") }
+                guard isDigest(pin) else { return reply(nil,"Refresh the project before staging an image.") }
+                launch(kind, route + [project.url.path,url.path,"--revision",pin], imageRevision:pin, reply:reply)
+            }
+        }
+        var args = route + [project.url.path,"--revision",pin]
+        var title = "", suffix = ""
+        var confirm: [String] = []
+        var child = false
+        #if RANK_ONLY
+        let access: String? = nil
+        #else
+        var access: String?
+        #endif
+        let mode = data["mode"] as? String ?? "focused"
+        if kind == "clean" || kind == "reread" {
+            let modes = ["focused","missing","all"]
+            let reader = data["reader"] as? String ?? "vision"
+            guard ["vision", "vision-fast"].contains(reader) else { return reply(nil,"Choose a bundled reader.") }
+            if modes.contains(mode) {
+                args += [(kind == "clean" ? "--reread" : "--mode"),mode,"--reader",reader]
+                child = kind == "clean"
+            } else if kind != "clean" || mode != "off" {
+                return reply(nil,"Choose a recognition mode.")
+            }
+            switch data["cache"] as? String {
+            case "fresh": args += ["--fresh"]
+            case "off": args += ["--no-cache"]
+            default: break
+            }
+            args += ["--progress"]
+        }
+        switch kind {
+        case "clean":
+            title = "Save proposed edition"
+            suffix = " — Proposal"
+            guard let marks = data["marks"] as? String, isDigest(marks) else {
+                return reply(nil,"Refresh the review list before cleaning.")
+            }
+            args += ["--mark-revision",marks]
+            if let model {
+                guard model.isFileURL, model.pathExtension.lowercased() == "gguf" else {
+                    return reply(nil, "Choose a GGUF file on this Mac first.")
+                }
+                let requested = data["profile"]
+                guard let profile = requested == nil ? runtime.localProfiles.first : requested as? String,
+                      runtime.localProfiles.contains(profile) else {
+                    return reply(nil, "This installation does not support that GGUF comparison method.")
+                }
+                args += ["--model-file",model.path,"--threads","2","--profile",profile]
+                break
+            }
+            #if RANK_ONLY
+            return reply(nil, "Choose a GGUF file on this Mac first.")
+            #else
+            if let service {
+                guard data["profile"] == nil || (data["profile"] as? String) == service.profile else {
+                    return reply(nil, "The comparison method does not match the configured service.")
+                }
+                confirm.append("Studio will send text excerpts from this project to \(service.model) at \(service.endpoint). Confirm this is the approved local service for this document.")
+                args += ["--endpoint",service.endpoint,"--model",service.model,"--profile",service.profile]
+                if !service.revision.isEmpty { args += ["--service-revision",service.revision] }
+                if let ca = service.ca { args += ["--ca",ca.path] }
+                if !service.token.isEmpty { args += ["--use-local-token"]; access = service.token }
+            } else {
+                return reply(nil, "Choose a local model or configure an approved service first.")
+            }
+            #endif
+        case "reread":
+            title = "Create a project with additional OCR"
+            suffix = " — OCR.librarian"
+            if data["planOnly"] as? Bool == true {
+                return launch(kind,args + ["--plan-only"],reply:reply)
+            }
+        case "export":
+            title = "Export Markdown"
+            suffix = " — Markdown"
+            if data["transcript"] as? Bool == true { args.append("--transcript") }
+            if data["textOnly"] as? Bool == true { args.append("--text-only") }
+        default: return reply(nil, "Unknown operation.")
+        }
+
+        if kind != "reread", !sensitive.isEmpty {
+            let pages = sensitive.prefix(14).map(String.init).joined(separator: ", ") + (sensitive.count > 14 ? "…" : "")
+            let AI = kind == "clean" ? " Model requests can include this material." : ""
+            confirm.append("Check pages \(pages). Redactions, covered text or incomplete checks mean this internal copy may expose protected material.\(AI) Studio does not remove confidential information.")
+            args += ["--sensitive-copy"]
+        }
+        let proceed = { [self] in
+            savePanel(project.url, suffix, title, reply) { [self] output in
+                guard matches(data), revision == pin else { return reply(nil,"The project changed. Refresh it first.") }
+                let read = child ? URL(fileURLWithPath: output.path + ".read.librarian") : nil
+                guard read.map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true else {
+                    return reply(nil,"An OCR project with that name exists. Choose a new name.")
+                }
+                launch(kind,args + ["--output",output.path],output:output,read:read,token:access,reply:reply)
+            }
+        }
+        if !confirm.isEmpty {
+            Panels.confirm("Check this document before continuing",confirm.joined(separator: "\n\n"),
+                           button:"Continue",in:window) { ok in
+                if ok { proceed() } else { reply(NSNull(),nil) }
+            }
+        } else { proceed() }
+    }
+
+    private func isDigest(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    private func savePanel(_ source: URL, _ suffix: String, _ title: String, _ reply: @escaping Reply,
+                           _ next: @escaping (URL) -> Void) {
+        Panels.destination(for: source, suffix: suffix, title: title, in: window) { target, error in
+            guard let target else { return reply(NSNull(),error) }
+            next(target)
+        }
+    }
+
+    // Reduce bare CLI reports to scalar facts. Page jobs include geometry and
+    // observations; the result dialog needs counts, not the underlying evidence.
+    private func publicReport(_ kind: String, _ raw: Object, planOnly: Bool, imageRevision: String?) -> Object? {
+        var result: Object = [:]
+        func counts(_ source: Object, _ keys: [String]) -> Bool {
+            for key in keys {
+                guard let n = source[key] as? Int, n >= 0 else { return false }
+                result[key] = n
+            }
+            return true
+        }
+        switch kind {
+        case "doctor":
+            guard raw["rip_ready"] as? Bool == true else { return nil }
+            result["rip_ready"] = true
+        case "import":
+            guard counts(raw, ["pages","words","blocks","findings"]) else { return nil }
+        case "image":
+            guard let pin = imageRevision, revision == pin,
+                  (raw["version"] as? Object)?["revision"] as? String == pin,
+                  let asset = raw["asset"] as? String, isDigest(asset) else { return nil }
+            result["version"] = ["revision":pin]
+            result["asset"] = asset
+        case "reread":
+            let selectedPlan: Object? = planOnly ? raw : (raw["plan"] as? Object)
+            guard let plan = selectedPlan,
+                  let pages = plan["pages"] as? [Any], let protected = plan["protected"] as? [Any],
+                  counts(plan, ["regions","marker_probes"]) else { return nil }
+            result["plan_only"] = planOnly
+            result["pages"] = pages.count
+            result["protected"] = protected.count
+            if !planOnly {
+                guard counts(raw, ["cached","recognized","words_added","new_conflicts","pages_rendered",
+                                   "list_markers_found","marker_pages_cached"]) else { return nil }
+            }
+        case "clean", "export":
+            guard let sensitiveCopy = raw["sensitive_copy"] as? Bool, counts(raw, ["images"]) else { return nil }
+            result["sensitive_copy"] = sensitiveCopy
+            if kind == "export" {
+                guard let pending = raw["pages_needing_ocr"] as? [Any],
+                      let affected = raw["sensitive_pages"] as? [Any] else { return nil }
+                result["pages_needing_ocr"] = pending.count
+                result["sensitive_page_count"] = affected.count
+            } else {
+                guard counts(raw, ["sensitive_page_count","recommended","kept","review","unresolved",
+                                   "questions","requests","cached","invalid_answers","abstentions"]) else { return nil }
+            }
+        case "verify":
+            guard counts(raw, ["files","bytes"]), let receipt = raw["receipt_blake3"] as? String,
+                  isDigest(receipt), let pinned = raw["pinned"] as? Bool,
+                  let checked = raw["project_checked"] as? Bool, let proposal = raw["proposal"] as? Bool else { return nil }
+            result["receipt_blake3"] = receipt
+            result["pinned"] = pinned
+            result["project_checked"] = checked
+            result["proposal"] = proposal
+            if proposal {
+                guard counts(raw, ["proposed_changes"]) else { return nil }
+                if checked {
+                    guard let current = raw["marks_current"] as? Bool else { return nil }
+                    result["marks_current"] = current
+                }
+            }
+        default: return nil
+        }
+        return result
+    }
+
+    private func launch(_ kind: String, _ args: [String], output: URL? = nil, read: URL? = nil,
+                        token: String? = nil, imageRevision: String? = nil, reply: @escaping Reply) {
+        guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
+        var env = environment
+        if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
+        let job = StudioJob(executable: cli, arguments: ["--json"] + args, environment: env,
+                            watchHost: ["import", "reread", "clean", "export"].contains(kind))
+        active = job
+        let start = ProcessInfo.processInfo.systemUptime
+        let origin = current
+        job.start(progress: { [weak self] record in
+            guard let self, self.active === job else { return }
+            self.emit(["type":"progress", "kind":kind, "record":record])
+        }) { [self] outcome in
+            active = nil
+            let cancelled = outcome["cancelled"] as? Bool == true
+            let raw = outcome["output"] as? Object
+            let report = outcome["ok"] as? Bool == true ? raw.flatMap {
+                publicReport(kind, $0, planOnly: output == nil, imageRevision: imageRevision)
+            } : nil
+            let success = report != nil
+            var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
+                                  "elapsed": Int((ProcessInfo.processInfo.systemUptime - start)*1000),
+                                  "cancelled":cancelled]
+            if !success {
+                // Neither stderr nor arbitrary command output is a public diagnostic.
+                if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
+                else if kind == "image" { response["message"] = "Could not confirm the image for this revision. Refresh the project and check the image." }
+                else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }
+                else if outcome["ok"] as? Bool == true { response["message"] = "The command finished but its report was incomplete or unexpected." }
+                else { response["message"] = "Check the source, current project revision, settings and destination before retrying." }
+            }
+            // A stop or a late publication failure can still leave a durable OCR child.
+            // Never infer successful publication only from the presence of that directory.
+            if let output, FileManager.default.fileExists(atPath: output.path) {
+                if kind == "import" || kind == "reread" {
+                    response["project"] = remember(output,as:.project).brief
+                } else {
+                    response["edition"] = remember(output,as:.edition).brief
+                }
+            }
+            if let read {
+                if FileManager.default.fileExists(atPath: read.appendingPathComponent("blocks.json").path) {
+                    response["project"] = remember(read,as:.project,edition:success ? output : nil).brief
+                }
+            } else if let origin, success && kind == "clean" {
+                response["project"] = remember(origin.url, as:.project, edition:output).brief
+            }
+            reply(response,nil)
+        }
+    }
+}

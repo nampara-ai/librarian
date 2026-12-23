@@ -1,0 +1,1010 @@
+//! Interactive entry to the same portable projects used by the CLI.
+use super::{batch, blocks, decide};
+use crate::ui;
+use anyhow::{Context, Result, ensure};
+use librarian_core::studio::Edition;
+use librarian_native::studio::{
+    Backend, CacheMode, CleanOptions, Engine, Profile, Project, Recognize, RereadMode,
+    RereadOptions,
+};
+use ratatui::DefaultTerminal as Term;
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
+    time::Duration,
+};
+
+pub(super) fn terminal(work: impl FnOnce(&mut Term) -> Result<()>) -> Result<()> {
+    match ui::with_terminal(work) {
+        Err(e) if e.is::<ui::SaveExit>() => Ok(()),
+        r => r,
+    }
+}
+
+fn menu(
+    t: &mut Term,
+    title: &str,
+    hint: &str,
+    labels: &[&str],
+    focus: usize,
+) -> Result<Option<usize>> {
+    ui::choose(
+        t,
+        title,
+        hint,
+        &labels.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        focus,
+    )
+}
+
+pub(super) fn error(t: &mut Term, e: anyhow::Error) -> Result<()> {
+    if e.is::<ui::SaveExit>() {
+        return Err(e);
+    }
+    ui::notice(
+        t,
+        "PDF Studio · could not complete",
+        &ui::clean(&format!("{e:#}")),
+    )
+}
+
+fn display(p: &Path) -> String {
+    match p.to_str().filter(|name| typed_path(name)) {
+        Some(name) => name.to_owned(),
+        None => format!("{p:?}"),
+    }
+}
+
+fn typed_path(name: &str) -> bool {
+    !name
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+fn folder(t: &mut Term, start: &Path, title: &str) -> Result<Option<PathBuf>> {
+    let Some(mode) = menu(
+        t,
+        title,
+        "Enter opens a folder. Space selects it.",
+        &["Browse folders", "Type a path"],
+        0,
+    )?
+    else {
+        return Ok(None);
+    };
+    if mode == 0 {
+        return ui::browse(t, start, true);
+    }
+    let path = ui::input(
+        t,
+        title,
+        "Enter the full path. No shell expansion.",
+        // Never turn an escaped or lossy display path into a destination.
+        start
+            .to_str()
+            .filter(|name| typed_path(name))
+            .unwrap_or_default(),
+        false,
+    )?;
+    Ok(path
+        .filter(|s| !s.trim().is_empty())
+        .map(|p| PathBuf::from(p.as_str())))
+}
+
+fn destination(t: &mut Term, p: &Path, label: &str) -> Result<Option<PathBuf>> {
+    let base = p.parent().unwrap_or(Path::new("."));
+    let Some(parent) = folder(t, base, "PDF Studio · destination parent")? else {
+        return Ok(None);
+    };
+    let stem = p
+        .file_stem()
+        .context("Select a named project or PDF")?
+        .to_str()
+        .filter(|name| typed_path(name))
+        .unwrap_or("Document");
+    let Some(name) = ui::input(
+        t,
+        "New folder",
+        &format!("New folder in {}. Choose an unused name.", display(&parent)),
+        &format!("{stem}{label}"),
+        false,
+    )?
+    else {
+        return Ok(None);
+    };
+    ensure!(
+        !name.trim().is_empty()
+            && typed_path(name.as_str())
+            && Path::new(name.as_str()).file_name() == Some(name.as_str().as_ref()),
+        "Choose a simple folder name"
+    );
+    let result = parent.join(name.as_str());
+    ensure!(
+        !result.try_exists()?,
+        "That folder already exists. Choose a new name."
+    );
+    Ok(Some(result))
+}
+
+fn reader(t: &mut Term) -> Result<Option<(&'static str, Engine)>> {
+    let restricted = librarian_native::studio::restricted();
+    let mut readers = vec![
+        #[cfg(target_os = "macos")]
+        (
+            if restricted {
+                "Automatic  · Apple Vision"
+            } else {
+                "Automatic  · Vision, PaddleOCR, Tesseract"
+            },
+            Engine::Auto,
+        ),
+        #[cfg(not(target_os = "macos"))]
+        (
+            if restricted {
+                "Automatic  · Bundled PaddleOCR"
+            } else {
+                "Automatic  · PaddleOCR, then Tesseract"
+            },
+            Engine::Auto,
+        ),
+        ("PaddleOCR  · Bundled reader", Engine::Paddle),
+        ("Tesseract  · Installed locally", Engine::Tesseract),
+        #[cfg(target_os = "macos")]
+        ("Apple Vision  · Accurate", Engine::Vision),
+        #[cfg(target_os = "macos")]
+        ("Apple Vision  · Fast", Engine::VisionFast),
+    ];
+    if restricted {
+        readers.retain(|r| r.1 != Engine::Tesseract);
+    }
+    Ok(menu(
+        t,
+        "PDF Studio · reader",
+        "Runs on this computer.",
+        &readers.iter().map(|r| r.0).collect::<Vec<_>>(),
+        0,
+    )?
+    .map(|i| readers[i]))
+}
+
+fn import_totals(report: &batch::Batch) -> String {
+    use batch::Status;
+    let count = |status| {
+        report
+            .outcomes
+            .iter()
+            .filter(|o| o.status == status)
+            .count()
+    };
+    let mut message = format!("{} saved", report.completed.len());
+    for (status, label) in [
+        (Status::Failed, "failed"),
+        (Status::ExistingUnverified, "existing, unchecked"),
+        (Status::Cancelled, "cancelled"),
+        (Status::NotStarted, "not started"),
+    ] {
+        let n = count(status);
+        if n != 0 {
+            message.push_str(&format!(" · {n} {label}"));
+        }
+    }
+    message
+}
+
+fn import(t: &mut Term, library: &Path, source: PathBuf) -> Result<Option<PathBuf>> {
+    let directory = source.is_dir();
+    let Some(index) = menu(
+        t,
+        "PDF Studio · recognition",
+        &display(&source),
+        &[
+            "Embedded text  · Fast. Keep scans available as pictures.",
+            "Missing regions  · Run local OCR only where text is missing.",
+            "All raster regions  · Slower. Compare the competing readings.",
+            "Scan from pixels  · OCR every page and ignore PDF text. Keeps the PDF.",
+        ],
+        0,
+    )?
+    else {
+        return Ok(None);
+    };
+    let ocr = [
+        Recognize::Off,
+        Recognize::Missing,
+        Recognize::All,
+        Recognize::Scan,
+    ][index];
+    let engine = if ocr == Recognize::Off {
+        Engine::Auto
+    } else {
+        let Some((_, engine)) = reader(t)? else {
+            return Ok(None);
+        };
+        engine
+    };
+    let (out, recursive) = if directory {
+        let Some(scope) = menu(
+            t,
+            "Import PDFs",
+            "Process one document at a time.",
+            &["This folder only", "Include subfolders"],
+            0,
+        )?
+        else {
+            return Ok(None);
+        };
+        let Some(out) = folder(t, &source, "Folder to receive projects")? else {
+            return Ok(None);
+        };
+        (out, scope == 1)
+    } else {
+        let Some(out) = destination(t, &source, ".librarian")? else {
+            return Ok(None);
+        };
+        (out, false)
+    };
+    let library = library.to_owned();
+    let ended = ui::studio_task(
+        t,
+        "PDF Studio · Import",
+        "Esc requests a stop. Completed projects remain available.",
+        move |tx, cancel| {
+            let jobs = if directory {
+                let _ = tx.send("Looking for PDFs…".into());
+                match batch::queue(&source, &out, recursive, &cancel)? {
+                    batch::Discovery::Interrupted(partial) => return Ok(partial),
+                    batch::Discovery::Ready(jobs) => jobs,
+                }
+            } else {
+                batch::explicit(source, out)
+            };
+            ensure!(!jobs.is_empty(), "No eligible PDFs in this folder");
+            let result = batch::run(
+                jobs,
+                &library,
+                None,
+                ocr,
+                engine,
+                &cancel,
+                |i, n, path, page, pages| {
+                    if page == 0 || page % 8 == 0 || ocr != Recognize::Off {
+                        let file = path.file_name().unwrap_or_default().to_string_lossy();
+                        let _ = tx.send(format!(
+                            "File {i}/{n} · {} · page {}/{pages}",
+                            ui::clean(&file),
+                            page + 1
+                        ));
+                    }
+                    Ok(())
+                },
+            )?;
+            let _ = tx.send(import_totals(&result));
+            Ok(result)
+        },
+    )?;
+    let (report, back) = match ended {
+        ui::Ended::Continue(value) => (value, false),
+        ui::Ended::Back(Some(value)) => (value, true),
+        ui::Ended::Back(None) => return Ok(None),
+    };
+    if back || report.stop_reason.is_some() || !report.failed.is_empty() {
+        let mut lines = vec![import_totals(&report)];
+        if report.stop_reason == Some(batch::StopReason::DiscoveryInterrupted) {
+            lines.push("Search stopped early. More files may remain.".into());
+        }
+        for row in &report.outcomes {
+            let label = match row.status {
+                batch::Status::Completed => "Saved",
+                batch::Status::Failed => "Failed",
+                batch::Status::ExistingUnverified => "Exists, unchecked",
+                batch::Status::Cancelled => "Cancelled",
+                batch::Status::NotStarted => "Not started",
+            };
+            lines.push(format!(
+                "{label} · {} → {}",
+                display(&row.source),
+                display(&row.target)
+            ));
+            if row.status == batch::Status::Failed
+                && let Some(reason) = row.index.and_then(|i| report.failed.get(i))
+            {
+                lines.push(ui::clean(&reason.message));
+            }
+        }
+        ui::notice(t, "PDF Studio · Import report", &lines.join("\n"))?;
+        if back || report.stop_reason.is_some() {
+            return Ok(None);
+        }
+    }
+    if report.completed.len() <= 1 {
+        return Ok(report.completed.into_iter().next().map(|r| r.project));
+    }
+    let files: Vec<_> = report
+        .completed
+        .iter()
+        .map(|r| format!("{}  · {} pages", display(&r.project), r.pages))
+        .collect();
+    Ok(ui::choose(
+        t,
+        "PDF Studio · saved projects",
+        "Select a project to open.",
+        &files,
+        0,
+    )?
+    .map(|i| report.completed[i].project.clone()))
+}
+
+pub(super) fn review(
+    t: &mut Term,
+    library: &Path,
+    project: &Path,
+    edition: Option<&Path>,
+) -> Result<()> {
+    let p = Project::open(project)?;
+    let (mut sheet, history) = p.review_with_history(edition)?;
+    decide::review(t, &mut sheet, &history, &p, library, edition)
+}
+
+#[cfg(feature = "rank-only")]
+fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
+    if menu(
+        t,
+        "Clean with AI · likelihood",
+        "Bundled librarian-rank scores fixed choices locally. You must review the result.",
+        &["Select a local GGUF model", "Back"],
+        0,
+    )? != Some(0)
+    {
+        return Ok(None);
+    }
+    let start = project.parent().unwrap_or(Path::new("."));
+    ui::browse(t, start, false)?
+        .map(|model| crate::proof::likelihood(model, 3))
+        .transpose()
+}
+
+#[cfg(not(feature = "rank-only"))]
+fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
+    let bundled = crate::proof::bundled_ranker();
+    let mut choices = vec![
+        "Scored · Local GGUF with llama-server",
+        "Private service · Unix socket, loopback or private HTTPS",
+        "Likelihood · Local GGUF with a custom librarian-rank path",
+    ];
+    let default = match &bundled {
+        Ok(Some(_)) => {
+            choices.push("Likelihood · Fast local GGUF scoring with bundled librarian-rank");
+            choices.len() - 1
+        }
+        Ok(None) => 0,
+        Err(error) => {
+            ui::notice(t, "Bundled librarian-rank unavailable", &error.to_string())?;
+            0
+        }
+    };
+    let Some(mode) = menu(
+        t,
+        "Clean with AI · choose a runtime",
+        "The model sees fixed choices and nearby text. You must review the result.",
+        &choices,
+        default,
+    )?
+    else {
+        return Ok(None);
+    };
+    let start = project.parent().unwrap_or(Path::new("."));
+    if mode != 1 {
+        let Some(model) = ui::browse(t, start, false)? else {
+            return Ok(None);
+        };
+        ensure!(model.is_file(), "Select a local GGUF model file");
+        let installed = match mode {
+            0 => crate::proof::standalone_binary().ok(),
+            2 => None,
+            _ => Some(bundled?.context("Bundled librarian-rank unavailable")?),
+        };
+        let executable = if let Some(file) = installed {
+            file
+        } else {
+            let title = if mode == 0 {
+                "Select a trusted llama-server executable"
+            } else {
+                "Select a trusted librarian-rank executable"
+            };
+            ui::notice(t, title, "Use a verified offline installation.")?;
+            let Some(binary) = ui::browse(t, start, false)? else {
+                return Ok(None);
+            };
+            if menu(
+                t,
+                "Confirm executable",
+                &display(&binary),
+                &["Go back", "Run this trusted program"],
+                0,
+            )? != Some(1)
+            {
+                return Ok(None);
+            }
+            binary
+        };
+        if mode != 0 {
+            return crate::proof::likelihood(executable, model, 3).map(Some);
+        }
+        return Ok(Some((
+            Backend::Standalone {
+                model,
+                executable,
+                threads: 3,
+            },
+            Profile::Scored,
+        )));
+    }
+    let Some(address) = ui::input(
+        t,
+        "Private service",
+        "Literal address only. The assistant never chooses a server.",
+        "http://127.0.0.1:8080",
+        false,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(model) = ui::input(
+        t,
+        "Model ID",
+        "Enter the model alias served by this installation.",
+        "",
+        false,
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(revision) = ui::input(
+        t,
+        "Service revision",
+        "Use a different label when weights change under the same alias. Optional.",
+        "",
+        false,
+    )?
+    else {
+        return Ok(None);
+    };
+    let revision = (!revision.trim().is_empty()).then(|| revision.to_string());
+    let Some(protocol) = menu(
+        t,
+        "Service capabilities",
+        "Choose a mode the server supports.",
+        &[
+            "Single token",
+            "Single token with log probabilities",
+            "Structured JSON response",
+        ],
+        0,
+    )?
+    else {
+        return Ok(None);
+    };
+    let profile = [Profile::Portable, Profile::Scored, Profile::Structured][protocol];
+    let Some(auth) = menu(
+        t,
+        "Service authentication",
+        "Credentials are used only for this run.",
+        &["No token", "Use LIBRARIAN_LOCAL_TOKEN from the environment"],
+        0,
+    )?
+    else {
+        return Ok(None);
+    };
+    let bearer = if auth == 1 {
+        Some(
+            std::env::var("LIBRARIAN_LOCAL_TOKEN")
+                .context("Set LIBRARIAN_LOCAL_TOKEN before starting Studio")?,
+        )
+    } else {
+        None
+    };
+    let ca = if address.starts_with("https://") {
+        let Some(trust) = menu(
+            t,
+            "Service trust",
+            "Select server trust roots.",
+            &["Standard roots", "Add a trusted PEM file"],
+            0,
+        )?
+        else {
+            return Ok(None);
+        };
+        if trust == 1 {
+            let Some(path) = ui::browse(t, start, false)? else {
+                return Ok(None);
+            };
+            ensure!(
+                path.is_file() && path.metadata()?.len() <= 1_048_576,
+                "Select a PEM file up to 1 MiB"
+            );
+            Some(std::fs::read(path)?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    Ok(Some((
+        Backend::Service {
+            endpoint: address.to_string(),
+            model: model.to_string(),
+            ca,
+            bearer,
+            revision,
+        },
+        profile,
+    )))
+}
+
+fn internal_copy(t: &mut Term, project: &Project, output: &Path) -> Result<Option<bool>> {
+    let pages = project.sensitive_pages();
+    if pages.is_empty() {
+        return Ok(Some(false));
+    }
+    let hint = format!(
+        "{} page(s) have covered text, redaction marks or incomplete annotation checks. Check {:?}. Text, images and AI requests can reveal hidden material. Studio cannot remove or certify redactions.\nDestination  {}",
+        pages.len(),
+        &pages[..pages.len().min(10)],
+        display(output)
+    );
+    Ok(
+        match menu(
+            t,
+            "Check sensitive content",
+            &hint,
+            &["Back to project", "Continue with a sensitive working copy"],
+            0,
+        )? {
+            Some(1) => Some(true),
+            _ => None,
+        },
+    )
+}
+
+fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<()> {
+    let Some((backend, profile)) = backend(t, path)? else {
+        return Ok(());
+    };
+    let Some(out) = destination(t, path, " - Reading")? else {
+        return Ok(());
+    };
+    let Some(sensitive_copy) = internal_copy(t, &project, &out)? else {
+        return Ok(());
+    };
+    let target = match &backend {
+        Backend::Ranker { model, .. } => format!("Likelihood · {}", display(model)),
+        #[cfg(feature = "rank-only")]
+        _ => anyhow::bail!("This build requires bundled librarian-rank"),
+        #[cfg(not(feature = "rank-only"))]
+        Backend::Standalone { model, .. } => display(model),
+        #[cfg(not(feature = "rank-only"))]
+        Backend::Service {
+            model, endpoint, ..
+        } => format!("{} at {}", ui::clean(model), ui::clean(endpoint)),
+    };
+    let hint = format!(
+        "A reusable local decision cache may be written in the original project.\n{target}\nPublish to {}.",
+        display(&out)
+    );
+    let cache = match menu(
+        t,
+        "Clean with AI",
+        &hint,
+        &[
+            "Run or resume",
+            "Recompute decisions and cache them",
+            "Run without cache",
+            "Back",
+        ],
+        0,
+    )? {
+        Some(0) => CacheMode::Reuse,
+        Some(1) => CacheMode::Fresh,
+        Some(2) => CacheMode::Off,
+        _ => return Ok(()),
+    };
+    let options = CleanOptions {
+        sensitive_copy,
+        parent: None,
+        mark_revision: project.marks_for(&[])?.1,
+        backend,
+        profile,
+        output: out.clone(),
+        page: None,
+        cache,
+    };
+    let lib = library.to_owned();
+    let hint = match cache {
+        CacheMode::Off => "Esc stops work. Decisions are not cached.",
+        _ => "Esc stops work. Completed decisions can be reused.",
+    };
+    let saved = ui::studio_task(t, "Clean with AI", hint, move |tx, cancel| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let run = project.clean(&lib, options, |p| {
+                ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
+                let _ = tx.send(format!(
+                    "{} · {}/{} choices · {} cached",
+                    p.phase, p.done, p.total, p.cached
+                ));
+                Ok(())
+            });
+            let stop = async {
+                while !cancel.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                }
+            };
+            let r = tokio::select! {biased; r=run=>r?,_=stop=>anyhow::bail!(ui::StudioStopped)};
+            let _ = tx.send(format!(
+                "{} proposed · {} kept · {} for review · {} unresolved. Saved {}",
+                r.recommended,
+                r.kept,
+                r.review,
+                r.unresolved,
+                display(&r.output)
+            ));
+            Ok(r)
+        })
+    })?;
+    if matches!(saved, ui::Ended::Continue(_)) {
+        review(t, library, path, Some(&out))?;
+    }
+    Ok(())
+}
+
+fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<()> {
+    let Some(kind) = menu(
+        t,
+        "Export project",
+        "Export the current revision. A model is never started.",
+        &[
+            "Reading copy  · Flowing Markdown and local images",
+            "Transcript  · Keep page markers and running matter",
+            "Text only  · Reading copy for search and indexing",
+            "Text only  · Transcript with page markers",
+        ],
+        0,
+    )?
+    else {
+        return Ok(());
+    };
+    let mode = [Edition::Reading, Edition::Transcript][kind % 2];
+    let Some(out) = destination(t, path, " - Export")? else {
+        return Ok(());
+    };
+    let Some(sensitive_copy) = internal_copy(t, &project, &out)? else {
+        return Ok(());
+    };
+    let lib = library.to_owned();
+    let dest = display(&out);
+    ui::studio_publish(t, move || {
+        let n = project.pending_ocr_pages().len();
+        let caution = if n == 0 {
+            String::new()
+        } else {
+            format!("\nPossible unread text on {n} page(s). Check receipt.json or run Reread.")
+        };
+        if kind >= 2 {
+            project.check_publication_at(Some(&lib), sensitive_copy, |_| Ok(()))?;
+            project.publish(None, &out, mode, false, sensitive_copy)?;
+            return Ok(format!("Saved text.md and receipt.json{caution}\n{dest}"));
+        }
+        let images = project.publish(Some(&lib), &out, mode, true, sensitive_copy)?;
+        Ok(format!(
+            "Saved {images} images, edition.md, text.md and receipt.json{caution}\n{dest}"
+        ))
+    })
+}
+
+fn verify_edition(t: &mut Term, path: &Path) -> Result<()> {
+    let Some(dir) = folder(
+        t,
+        path.parent().unwrap_or(Path::new(".")),
+        "Choose an edition with a receipt",
+    )?
+    else {
+        return Ok(());
+    };
+    let check = librarian_native::studio::verify(&dir, None, Some(path))?;
+    let mut rows = vec![
+        display(&dir),
+        format!(
+            "{} files match the receipt. The project revision matches.",
+            check.files
+        ),
+    ];
+    if check.proposal {
+        rows.push(format!(
+            "Replayed proposed readings against the project ({})",
+            check.proposed_changes
+        ));
+        if check.marks_current == Some(false) {
+            rows.push("Review marks changed. Run Clean again before applying the patch.".into());
+        }
+    }
+    rows.push(format!("\nReceipt BLAKE3\n{}\n\nCompare with an independently saved digest. This check cannot establish authorship or transcription accuracy.",check.receipt_blake3));
+    ui::notice(t, "Edition check", &rows.join("\n"))
+}
+
+fn require_unused(path: &Path) -> Result<()> {
+    // Unlike exists(), this also rejects a dangling symlink.
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+        Ok(_) => anyhow::bail!("Already exists: {}. Choose another name.", display(path)),
+    }
+}
+
+fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<Option<PathBuf>> {
+    let Some(i) = menu(
+        t,
+        "PDF Studio · reread locally",
+        "Whole project. Protected pages are skipped. Source text and history are preserved.",
+        &[
+            "Focused  · Recommended",
+            "Missing  · Only where text is missing",
+            "All  · All eligible regions",
+        ],
+        0,
+    )?
+    else {
+        return Ok(None);
+    };
+    let mode = [RereadMode::Focused, RereadMode::Missing, RereadMode::All][i];
+    let plan = project.plan_reread(mode, &[])?;
+    let counts = format!(
+        "{} pages · {} OCR regions · {} bullet checks · {} protected pages skipped",
+        plan.pages.len(),
+        plan.regions,
+        plan.marker_probes,
+        plan.protected.len()
+    );
+    if plan.pages.is_empty() {
+        ui::notice(t, "PDF Studio · nothing to reread", &counts)?;
+        return Ok(None);
+    }
+    let (label, engine) = if plan.regions == 0 {
+        ("Marker check", Engine::Auto)
+    } else {
+        let Some(chosen) = reader(t)? else {
+            return Ok(None);
+        };
+        chosen
+    };
+    let source = path.canonicalize()?;
+    let parent = source.parent().context("Select a named project folder")?;
+    let stem = source
+        .file_stem()
+        .context("Select a named project folder")?
+        .to_str()
+        .filter(|name| typed_path(name))
+        .unwrap_or("Document");
+    let hint = format!(
+        "New sibling in {}. Enter a folder name only.",
+        display(parent)
+    );
+    let Some(name) = ui::input(
+        t,
+        "Reread · new project",
+        &hint,
+        &format!("{stem} - Reread.librarian"),
+        false,
+    )?
+    else {
+        return Ok(None);
+    };
+    let name = name.as_str();
+    ensure!(
+        !name.trim().is_empty()
+            && !name.chars().any(char::is_control)
+            && Path::new(name).file_name() == Some(name.as_ref()),
+        "Choose a simple folder name"
+    );
+    let output = parent.join(name);
+    require_unused(&output)?;
+    let summary = format!(
+        "{mode:?} · {label}\n{counts}\nA reusable local OCR cache may be written in the original project.\nNo AI edition carried over. New project: {}",
+        display(&output)
+    );
+    let cache = match menu(
+        t,
+        "Confirm local reread",
+        &summary,
+        &[
+            "Back",
+            "Reread and open new project",
+            "Reread fresh and update cache",
+            "Reread without cache",
+        ],
+        0,
+    )? {
+        Some(1) => CacheMode::Reuse,
+        Some(2) => CacheMode::Fresh,
+        Some(3) => CacheMode::Off,
+        _ => return Ok(None),
+    };
+
+    let root = library.to_owned();
+    let ended = ui::studio_task(
+        t,
+        "PDF Studio · local reread",
+        "Esc stops at the next progress check.",
+        move |tx, cancel| {
+            require_unused(&output)?;
+            ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
+            let options = RereadOptions {
+                mode,
+                engine,
+                pages: &[],
+                cache,
+            };
+            let report = project.reread(&root, &output, options, |done, total, page| {
+                ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
+                let _ = tx.send(format!("Page {page} · {done}/{total} complete"));
+                Ok(())
+            })?;
+            Project::open(&output)
+                .with_context(|| format!("Could not reopen {}", display(&output)))?;
+            let _ = tx.send(format!(
+                "{} cached · {} recognized · Saved {}",
+                report.cached,
+                report.recognized,
+                display(&output)
+            ));
+            Ok(output)
+        },
+    )?;
+    Ok(match ended {
+        ui::Ended::Continue(output) => Some(output),
+        ui::Ended::Back(_) => None,
+    })
+}
+
+fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
+    let mut active = path.to_owned();
+    let mut last = 0;
+    loop {
+        let path = active.as_path();
+        let p = Project::open(path)?;
+        let mut hint = format!(
+            "{} · {} pages · revision {} · {} findings",
+            display(path),
+            p.map.input.pages.len(),
+            p.version.sequence,
+            p.map.findings.len()
+        );
+        let unread = p.pending_ocr_pages().len();
+        if unread > 0 {
+            hint.push_str(&format!(" · Pages needing OCR ({unread})"));
+        }
+        if p.version.legacy_history {
+            hint.push_str(" · earlier history has no checksum");
+        }
+        if !p.damaged_images().is_empty() {
+            hint.push_str(" · damaged images");
+        }
+        let labels = [
+            "Inspect and edit blocks",
+            "Review OCR choices",
+            "Clean with AI",
+            "Review a saved AI edition",
+            "Export current revision",
+            "Inspect findings",
+            "Reread locally  · New sibling project",
+            "Check a saved edition",
+            "Close project",
+        ];
+        let Some(n) = menu(t, "PDF Studio", &hint, &labels, last)? else {
+            return Ok(());
+        };
+        last = n;
+        let result = match n {
+            0 => blocks::run(t, library, path),
+            1 => review(t, library, path, None),
+            2 => clean(t, library, path, p),
+            3 => {
+                if let Some(folder) = folder(
+                    t,
+                    path.parent().unwrap_or(Path::new(".")),
+                    "Select a saved AI edition",
+                )? {
+                    review(t, library, path, Some(&folder))
+                } else {
+                    Ok(())
+                }
+            }
+            4 => export(t, library, path, p),
+            5 => {
+                let body = p
+                    .map
+                    .findings
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "Page {} · {:?} · {}",
+                            f.page,
+                            f.reason,
+                            f.block.as_deref().unwrap_or("page")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                ui::notice(
+                    t,
+                    "PDF Studio · extraction findings",
+                    if body.is_empty() {
+                        "No structural findings. OCR and text may still contain errors."
+                    } else {
+                        &body
+                    },
+                )
+            }
+            6 => reread(t, library, path, p).map(|next| {
+                if let Some(output) = next {
+                    active = output;
+                    last = 0;
+                }
+            }),
+            7 => verify_edition(t, path),
+            _ => return Ok(()),
+        };
+        if let Err(e) = result {
+            error(t, e)?;
+        }
+    }
+}
+
+pub(crate) fn run(t: &mut Term, library: &Path, path: Option<PathBuf>) -> Result<()> {
+    if let Some(project) = path {
+        return workspace(t, library, &project);
+    }
+    let start = std::env::current_dir()?;
+    let mut last = 0;
+    loop {
+        let Some(n) = menu(
+            t,
+            "PDF Studio",
+            "Create a portable project or open its folder. Import never calls a model.",
+            &[
+                "Open a project folder",
+                "Import a PDF",
+                "Import a folder of PDFs",
+                "Back",
+            ],
+            last,
+        )?
+        else {
+            return Ok(());
+        };
+        if n == 3 {
+            return Ok(());
+        }
+        last = n;
+        let result = (|| -> Result<()> {
+            let Some(path) = ui::browse(t, &start, n != 1)? else {
+                return Ok(());
+            };
+            if n == 0 {
+                return workspace(t, library, &path);
+            }
+            ensure!(
+                path.is_dir() == (n == 2),
+                "Choose the requested file or folder"
+            );
+            if let Some(project) = import(t, library, path)? {
+                workspace(t, library, &project)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            error(t, e)?;
+        }
+    }
+}

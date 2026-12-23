@@ -1,0 +1,317 @@
+# PDF Studio for offline operators and editor integrations
+
+The [Mac workbench](STUDIO_MAC.md) uses these projects and commands. Finish editing in one window before changing the same revision from a terminal.
+
+Use `rip` to copy a local PDF into a project outside the library queue. Open the project with `studio desk`, compare the extracted blocks with the PDF and export a new edition. Keep the whole project for source checks, corrections and undo. Editing an exported Markdown file creates no history event.
+
+For a disconnected installation, see [the offline operator guide](STUDIO_OFFLINE.md). A visual editor can hold a verified working copy open with [the local JSONL session](STUDIO_SESSION.md).
+
+## Choose the executable
+
+| Installation | How to start | Engine location |
+| --- | --- | --- |
+| Restricted Studio | The Cargo binary is `librarian-studio`. `tools/package_studio.py` installs it in the staged directory as `librarian`. Run `./librarian` with terminal input and output to open the desk. Its public commands are `rip` and `studio`. | The executable directory is the root. Studio opens no library or runtime profile. Keep `engines/pdfium` and the sibling helpers in place. |
+| Existing full Librarian CLI | Press `v` on terminal Home or run `./librarian studio desk`. The same `rip` and `studio` commands are available. | The full CLI resolves its data root before dispatching these commands. Run `studio doctor` with the executable and root you intend to use. |
+
+Run the examples from the chosen executable directory on macOS. Substitute `./librarian-studio` when using the unrenamed binary. Keep the two installations separate. Use private local storage for projects, temporary files, drafts, reports and editions. Choose unused output names. Shell redirection can overwrite reports.
+
+### Check an offline installation
+
+For a staged Apple silicon Mac runtime, authenticate the inventory against a trusted copy before checking the files. Stop on a mismatch. `build.json` records the target, executable, Vision worker, PDFium and any bundled inference build. `SHA256SUMS` covers the staged files. The default signing identity is ad hoc.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+./librarian --help
+./librarian studio doctor
+```
+
+`doctor` loads PDFium and reports `engines_path`, `pdfium`, `ocr`, `ranker` and `llama_server`. Exit status 0 means `rip_ready` is true. Status 1 can accompany a report with a PDFium failure. The helper inventory starts no OCR or inference job. Check the reported paths and run a representative local document through each stage you need.
+
+For offline staging, `tools/package_studio.py --binary PATH --pdfium DIR --output NEWDIR` takes a compiled restricted binary and an installed PDFium directory with its manifest and notices. It requires native arm64 macOS, Python 3.11 or later, local build tools and a populated Cargo cache. It builds `librarian-vision`. Optional `--identity ID` selects a signer. Optional `--inference DIR` takes the static arm64 bundle from `tools/build_mac_inference.py --source CHECKOUT --build NEWDIR --output BUNDLE`. The builder pins the llama.cpp checkout and options. For a rank-only package, pass `--rank-only` with `--inference DIR` and a CLI built with the `rank-only` feature. Supply model weights separately.
+
+## Import without network access
+
+Raw import uses PDFium on the project copy. It requires no account, provider, network service or language model. Install the engine before disconnecting or pass `rip --pdfium PATH` to a trusted local dynamic library for that import. Later rendering uses the installed engine.
+
+```sh
+umask 077
+pdf="$HOME/Documents/Source.pdf"
+work="$(mktemp -d "$HOME/PDF-Studio.XXXXXXXX")"
+p="$work/draft.librarian"
+./librarian --json rip "$pdf" --output "$p" --ocr off --progress > "$work/import.json"
+./librarian studio inspect "$p"
+./librarian studio inspect "$p" --page 1 --words > "$work/page.json"
+./librarian studio findings "$p" --page 1
+./librarian studio preview "$p" --page 1 --output "$work/page.png"
+open -a Preview "$work/page.png"
+```
+
+For one PDF, omitting `--output` replaces the filename extension with `.librarian` beside the input. `--ocr off` is the default. It retains the PDF text layer, including embedded OCR. A scan may appear only as a picture. `--ocr missing` reads raster placements without adequate words. `--ocr all` also reads placements with text and can produce competing readings. These modes operate on raster regions. They give no guarantee of a new transcription of each page.
+
+Choose a local reader with `--reader` when OCR is enabled. On macOS, `vision` uses the sibling Apple Vision worker with language correction. `vision-fast` uses its fast mode without language correction. In restricted Studio on macOS, `auto` requires the sibling Vision worker. A missing worker stops recognition. Restricted Studio disables Tesseract. The full CLI can also use `paddle` with installed assets or `tesseract` with English data. Use `studio doctor` to inspect the actual `auto_order` and installation before selecting a reader.
+
+```sh
+./librarian rip "$pdf" --ocr missing --reader vision --output "$work/scan.librarian"
+./librarian --json rip "$HOME/Documents/Intake" --recursive --output "$work/projects" > "$work/batch.json"
+```
+
+Folder import requires `--output` for the destination parent. It processes sorted PDFs one at a time and preserves relative paths. `--recursive` descends into nonhidden subfolders. Discovery skips links and recognized project directories. Before importing each queued PDF, Studio checks that it is still a regular file and compares its size and modification time with the discovery record. On Unix it also checks the device, inode and status change time. A mismatch fails that item. Keep inputs stable during copying. The discovery check does not compare file contents. Existing or conflicting names can fail individual imports. A completed batch with failures returns status 1 and keeps successful projects. Read both `completed` and `failed`.
+
+Folder JSON adds ordered `outcomes`. Each item gives `source`, `target` and `status`. The zero-based `index` selects the corresponding entry in `completed` for `completed` status, or in `failed` for `failed` and `existing_unverified`. The last status means an occupied or conflicting name. No earlier output was verified or overwritten. `cancelled` and `not_started` have no index. A cancelled discovery reports only confirmed jobs.
+
+The `stop_reason` is null on a normal return. Interrupts produce `discovery_interrupted` or `cancelled` and status 130. A progress write failure stops the batch with `progress_failed` and status 1. A single success retains its report. A stopped single import also uses the batch envelope. A validation error may exit before any report.
+
+For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread` and `studio clean` writes JSON lines to stderr. Allow other diagnostics there. Check the final result and output before continuing.
+
+For a client that already displays a project, pass `--revision REV` to `studio image`, `studio reread`, `studio clean` or `studio export`. Read the opaque revision from `studio inspect`. For `studio clean`, pass `--mark-revision ID` from the review plan as well to require the displayed marks. A mismatch at open fails before the job runs. This check does not lock the project for the duration of the job. Use the returned source and revision to label the result. Reload if the working copy has moved on.
+
+## Work at the desk
+
+```sh
+./librarian studio desk "$p"
+```
+
+Omit the project to open a project folder, import one PDF or import a folder. Move with Up/Down or Tab/Shift+Tab. Enter or Space activates a menu choice. In the browser, Enter opens a folder or selects a file. Space selects the folder. Esc goes back. Typed paths need the full path without shell expansion. Choose recognition, the reader when needed and the destination. For a batch, choose whether to include subfolders and open a saved project from the results.
+
+| Project action | Controls and result |
+| --- | --- |
+| Inspect and edit blocks | Left/Right changes page. `g` goes to a page. Up/Down or Tab/Shift+Tab moves by block. Page Up/Down jumps through the list. Home/End goes to either end. `/` and `?` search forward and backward. `n` and `N` repeat. `p` saves a page PNG. |
+| Block actions | Enter or Space opens the selected block. Read it, correct text or a cell, change structure, move, resize, reorder or remove it. Picture actions include alternative text, source crop and PNG replacement. Save a block preview to compare with the source. |
+| Text editing | Enter inserts a line break. Ctrl+E or F2 submits the edit. Esc asks before dropping changed or recovered text. Ctrl+D or F3 saves a separate UTF-8 copy outside the project. Saving a recovery copy closes recovery. Pasting checks for NULs and the 1 MiB UTF-8 limit. Ctrl+S with changed text offers to save a draft copy and exit. Only a successful project edit enters history. Use `u` and `r` in the block list to undo and redo. |
+| Check a saved edition | Select the edition folder. Check its inventory and project revision and replay its proposed changes. Compare the displayed receipt digest with a separate record. |
+| Inspect findings | Read extraction reasons by page and block. A page can contain transcription errors with no structural findings. |
+| Reread locally | Choose a scope, inspect the planned work and select a reader and new destination. On the completed report, continue to open the child project. Back keeps the current project selected and leaves the saved child on disk. Check the displayed path. |
+| Review OCR choices | Compare alternatives and save marks or apply a selection. Use **Review a saved AI edition** to load decisions from its edition folder. |
+| Clean with AI | Choose a local GGUF file for bundled likelihood scoring. Builds with chat support also offer a selected ranker, `llama-server` or a local service. Select weights or service settings, an unused edition folder and a cache policy. Check the target before choosing **Run or resume**. |
+| Export current revision | Choose reading copy or transcript, with images or text only. Select a new folder. Check the parent path above the new folder name. The desk uses the revision shown when you chose Export. If the revision changes before publication, reopen the project and review the changes before exporting again. Close the project to leave it. |
+
+## Keep the source and history together
+
+| Project member | Contents |
+| --- | --- |
+| `source.pdf` | Copied PDF used for previews, rereading and source crops. |
+| `raw.md` | Initial transcript for this project's extraction, with page markers, running matter and picture links back to `source.pdf`. Later edits leave it unchanged. |
+| `blocks.json` | Source identity, input format, pages, words, geometry, fonts, outline, routing, coverage, statistics, findings and initial blocks. |
+| `blocks.schema.json`, `patch.schema.json` | Schemas saved at project creation. Later workers can support additional operations. |
+| `history.json` | Map identity and ordered apply, undo and redo events. Opening the project replays active changes. |
+| `assets/` | Imported PNGs stored by digest. Retain images required by earlier transactions. |
+| `marks.json` | Saved human bookmarks with an independent revision. |
+| `reread.json` | Evidence and work report from an optical reread, when present. |
+| `observations/`, `.marker-cache/`, `decisions/` | Optional reusable OCR results, marker samples and model choices. Protect them as document material. |
+
+`inspect` returns `source` with `name`, `bytes` and `blake3`, plus `version`, `pages`, `stats`, block and finding counts and `damaged_images`. Coverage distinguishes native, embedded OCR, locally recognized and excluded words. Extraction statistics and findings describe the underlying reading. Use `inspect --page N` for current blocks including removed and evidence blocks. `--words` requires `--page` and adds the source word array. Page output includes `source_boxes` keyed by the original block IDs. Compare these rectangles with the current `bbox` after moving, cropping or removing an element. Inserted blocks have no entry. The [session guide](STUDIO_SESSION.md#page-and-evidence) describes the coordinates.
+
+When writing a reading edition, Studio protects leading punctuation that could start a Markdown list. A style change in the middle of a line no longer makes a following page reference such as `62.` look like the start of a numbered list to the writer.
+
+Pages start at 1. Word, font and cell references start at 0. Array order gives reading order. Rectangles use `x`, `y`, `w`, `h` in points from the displayed top left. Page inspection includes dimensions, optional `pdf_to_view` and routing. Keep the page and block ID with each selection. Word references point to source evidence even after text or placement edits.
+
+`studio preview` renders the source page. `--block ID` shows an imported image or crops a source picture using its crop or box. For text and tables the original words determine the source region, even after a move. Where the region cannot be located, a full-page PNG and `whole_page_fallback` flag identify the fallback. `--width` accepts 100 through 4096 pixels and defaults to 1300. Use actual PNG dimensions for overlays. Previews cannot show reflowed edits.
+
+### Check forms and covered text
+
+`inspect --page N` can include an `overlays` survey. Each item records the annotation index, kind, hidden flag and optional page rectangle. Links are read separately. The survey records widget and annotation presence without copying field values or note contents into the survey. A signature field can be empty. Studio does not verify signatures or establish that a redaction was applied.
+
+Studio can add one picture of the visible form fields and nearby labels without assigning words to fields. An existing page view or large picture covering the fields can serve instead. An incomplete survey calls for a full-page view. Compare the rendered appearance with the PDF. A text-only export can omit answers shown only in the picture.
+
+Studio can exclude a word as `covered` when a fill or visible markup or redaction rectangle encloses the whole word and the rendered pixels are nearly uniform. Hidden words also require a dark surface. Partial covers and uneven backgrounds can escape this check. Excluded words remain in the source evidence. Check the PDF, extracted text and images for confidential material before sharing any project or edition.
+
+## Gather more optical evidence
+
+```sh
+./librarian studio reread "$p" --plan-only > "$work/regions.json"
+./librarian studio reread "$p" --mode focused --reader vision --output "$work/second.librarian"
+```
+
+Inspect the plan first. `--plan-only` excludes `--output` and loads no reader. `--mode missing` selects unread placements needing text. The default `focused` adds suspect text crops to check existing word positions. `all` selects every unread placement. Both `focused` and `all` can probe list markers. `--pages 1,3` limits work and retains all pages in the child. Check `protected` for pages skipped because of edit history.
+
+The child gets its own PDF copy, rebuilt extraction and raw transcript, retained history, assets and copied marks. A rebuild that would redirect saved edits fails. The parent can acquire cache entries. Inspect the child and use its path, revision and new plan for further work. The remaining examples use the original `$p` unless you change it.
+
+## Review and mark readings
+
+```sh
+./librarian studio plan "$p" > "$work/plan.json"
+./librarian studio review "$p"
+```
+
+Compare the current and alternative readings with the PDF. `source` distinguishes `alternative_ocr`, `document`, `english` and `recovery`. The last group includes damaged short words and split words in running text on scans. These require human confirmation. An alternative may be wrong or the source may contain the printed spelling. `offset` counts UTF-8 bytes within a block. Use `review`, context, page, word references, reason and support. `unresolved` holds optical disagreements that cannot be anchored safely. Inspect `unaligned`, `conflicts` and `protected_blocks` separately. The question count measures available choices only. A project with no questions can still contain OCR errors or missing text.
+
+For private diagnostics use `studio plan PROJECT --include-alignment` or set `include_alignment` to `true` in the session plan request. `alignment.unresolved_indices` gives zero-based positions in `unresolved`. `alignment.non_ocr` supplies additional failed matches with their source. Keep this material local. Evidence rows have no question numbers and cannot be accepted.
+
+The current status line shows your mark or selection. The saved line gives the decision, how it arose and any bookmark in effect when cleanup ran. An unknown source is possible with earlier editions. Filters for saved decisions refer to the edition. A new mark changes your current review. Bulk selection excludes manual questions, existing marks and choices that came from saved marks.
+
+In review, move with Up/Down or Tab/Shift+Tab. Left/Right jumps ten in long lists. Page Up and Page Down scroll. Press `p` to save the original page as a PNG outside the project. `u` switches between questions and read-only Evidence when both are available. Evidence includes unresolved OCR and unaligned non-OCR proposals. Return to questions to make decisions. `f` cycles filters. Review opens on Pending when any question has neither a live mark nor a selection. Marking or selecting a row removes it from Pending. When Pending empties, press `f` for All. Use `k` to keep, `d` to defer and `c` to clear a mark on an unselected question. Marks save immediately. Enter or Space toggles an unmarked alternative. `s` offers to add eligible recommendations across filters. `z` reverses a selection step. `a` asks to apply all selected alternatives together. Confirm with `y`. Esc or Ctrl+S asks before discarding pending selections. Saved marks remain. Applying a selection advances the revision and closes this edition for review. Check unselected recommendations first. Undo the applied transaction in the block list.
+
+For scripts, preserve one-based positions in the original `questions` array across sorting and filtering. For example, defer question 1 if present. Refresh the plan after any interactive changes.
+
+```sh
+./librarian studio plan "$p" > "$work/current.json"
+plan=$(plutil -extract plan_id raw -o - "$work/current.json")
+marks=$(plutil -extract mark_revision raw -o - "$work/current.json")
+./librarian studio mark "$p" --plan-id "$plan" --mark-revision "$marks" --questions 1 --status later
+```
+
+`--status` accepts `keep`, `later` or `clear`. Reload after each mark or conflict. Keep and Later both prevent selection and skip model comparison for that question. Clear a mark before selecting its alternative. Already saved editions remain historical. The review screen labels an earlier suggestion excluded by a live mark. The plan output suppresses that recommendation. Clearing a live mark restores eligibility for a previously assessed question. Marks refer to particular readings. They do not prevent manual text edits.
+
+Use `studio accept "$p" --plan-id "$plan" --mark-revision "$marks" --questions 1` to commit a reviewed alternative immediately. Supply the two identifiers from the same fresh plan. For a separate proposal, `studio select "$p" --plan-id "$plan" --mark-revision "$marks" --questions 1` emits a patch using the displayed marks. Use comma-separated numbers for multiple choices. Inspect the patch and apply it separately. Preserve its `mark_revision`. A subsequent change to marks will invalidate the patch. A partial edit in the same block can leave another choice available when the original reading still aligns unambiguously. Always refresh offsets and question numbers after saving.
+
+## Save a source-linked transaction
+
+```sh
+./librarian studio template "$p" > "$work/edit.json"
+open -e "$work/edit.json"
+```
+
+Run `./librarian studio schema` without a project or send the session `schema` action. Use the worker’s current `blocks` and `patch` schemas to build the editor. Keep the project’s saved schemas intact. Runtime checks also apply.
+
+Save plain UTF-8 JSON. Preserve `schema` (`librarian.patch.v1`), `source_blake3` and `revision`. Verify that the revision matches the page you edited. Fill `changes` in execution order. Substitute the inspected ID and exact current text in this example array.
+
+```json
+[{"op":"text","id":"BLOCK_ID","before":"CURRENT TEXT","after":"CORRECTED TEXT"}]
+```
+
+| Operation | Editor rule |
+| --- | --- |
+| `text`, `cell` | Supply exact `before` and replacement `after`. Address a merged cell by its top-left `row` and `col`. |
+| `split`, `join` | Split at a UTF-8 byte boundary in `before` with a `new_id`. Join the next visible paragraph on the page using `next` and `next_before`. |
+| `structure`, `reorder`, `remove` | Supply a role and heading level 1–6 for headings. Reorder after a same-page ID or use `null` for first. Removal retains evidence. |
+| `place`, `crop` | Set the destination box or the source image crop separately with `bbox`. |
+| `insert_crop` | Supply a new `id`, `page`, `bbox` and `alt`. The rectangle sets both the original PDF crop and its initial placement. Use `place` to move it independently. No PNG staging is needed. Check the entire crop for sensitive material. |
+| `insert_text`, `alt` | Insert a text block or edit a picture label. |
+| `insert_image`, `replace_image` | Use `studio image PROJECT FILE --revision REV` first for image data. Pass the returned `asset` digest. Staging alone leaves the revision unchanged. |
+
+New IDs start with `user-`, contain 6–96 ASCII letters, digits, underscores or hyphens in total and must be unused. Unknown patch fields fail decoding. Submit 1–16,384 changes in at most 16 MiB. Use `-` as the patch path for stdin.
+
+```sh
+./librarian studio apply "$p" "$work/edit.json" > "$work/saved.json"
+rev=$(plutil -extract revision raw -o - "$work/saved.json")
+./librarian studio undo "$p" --revision "$rev" > "$work/undone.json"
+rev=$(plutil -extract revision raw -o - "$work/undone.json")
+./librarian studio redo "$p" --revision "$rev"
+```
+
+Run each step only after the previous one succeeds. `apply` validates the source, revision and operations as one transaction. `apply`, `undo` and `redo` return the version directly. `inspect` nests it under `version`. Treat `revision` as opaque. `sequence` counts events including undo and redo. Use `can_undo` and `can_redo` for controls. A new apply clears redo.
+
+On a stale revision, preserve the draft, reload the blocks and reconcile. After a lost response or unconfirmed durability, inspect before retrying. A write may already have committed. Studio checks the PDF against the map, the map against history and the history checksum when present. `legacy_history` flags an earlier history without that checksum. Restore an intact copy on mismatch. Digests alone cannot establish authorship.
+
+## Verify optional standalone inference locally
+
+Check `./librarian studio clean --help` on the installed executable. A `rank-only` build requires `--model-file PATH` and defaults to its sole profile, `likelihood`. It uses the sibling `librarian-rank`. A missing helper has no chat fallback. The desk asks for a local GGUF file. Verify the executable and weights against trusted digests before use.
+
+Builds with chat support also accept `--ranker PATH` for a trusted likelihood helper or `--llama-server PATH` for standalone chat. Choose one. With `--model-file` alone these builds prefer the sibling ranker and default to scored chat when it is absent. Specify `--profile likelihood` to require ranking. Helpers run with the operator’s file permissions.
+
+```sh
+model="$HOME/Models/reader.gguf"
+shasum -a 256 "$model"
+```
+
+Use a document whose plan contains an unmarked choice eligible for inference. In the following example, the helper and the weights have already been verified. Check `review.json` for requests, reused decisions and comparison evidence. A cached choice or an empty queue does not exercise the model.
+
+```sh
+./librarian studio clean "$p" --output "$work/proof" --fresh \
+  --model-file "$model" --profile likelihood --threads 3 --progress
+./librarian studio plan "$p" --edition "$work/proof" > "$work/assessed.json"
+./librarian studio review "$p" --edition "$work/proof"
+```
+
+Restricted Studio discovers inference tools beside its executable. With the full CLI, a server can also be found under `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin`. Inspect `doctor` for candidates. `--threads` defaults to 3 and accepts 1–64. The local comparison helper uses process pipes. Studio launches a chat helper on a private temporary Unix socket with `--offline`, one parallel slot and reasoning disabled.
+
+The local ranker scores the two supplied readings in context. It generates no replacement text. The chat backend prompts for a choice between the same readings. Studio constructs changes from the plan. Review-only and marked questions bypass inference. `--page N` limits decisions while exporting the full edition. Optional `--reread focused` creates `<output>.read.librarian` first. `missing` and `all` are also available. `--reader` requires `--reread` on `clean`. `--page` limits that reread too. Review the resulting edition against the child project. During combined cleanup, changes to either project or its marks can prevent publication. The receipt records `parent_revision` for a successful combined run. A new run directly on the child is independent of the parent.
+
+### Optional private service
+
+This path requires a build with chat support. For a disconnected workflow keep the bundled ranker. To use an authorized service, choose `--endpoint` and `--model` together. The selected service receives document excerpts. Authorize transfer and verify isolation, logging and retention before use. For an existing Unix socket use an absolute path without whitespace, empty components, dot segments, URL escapes, backslashes, query or fragment.
+
+```sh
+./librarian studio clean "$p" --output "$work/socket-proof" \
+  --endpoint "unix://$HOME/run/reader.sock" --model reader
+./librarian studio clean "$p" --output "$work/private-proof" \
+  --endpoint https://10.0.0.8:8443/v1 --model reader --service-revision r2 \
+  --ca "$HOME/Certificates/reader-ca.pem"
+```
+
+TCP requires literal IPv4 or bracketed IPv6, optional port 1–65535 and at most the `/v1` base path. HTTP requires loopback. HTTPS also allows RFC 1918 and IPv6 unique-local addresses. Use a certificate valid for the IP. HTTPS `--ca` adds PEM trust roots up to 2 MiB in the CLI or 1 MiB in the desk. `--use-local-token` reads a nonempty printable ASCII bearer token without whitespace from `LIBRARIAN_LOCAL_TOKEN`. Keep secrets out of arguments and reports.
+
+The client posts nonstreaming requests to `/v1/chat/completions` with proxies, redirects and automatic retries disabled. Connection timeout is 10 seconds, request timeout 300 seconds and reply limit 4 MiB. A returned model ID must match. An omitted ID leaves the model unconfirmed. Change `--service-revision` when weights change under an alias. Use a nonblank label up to 256 bytes without control characters. Service identity depends on the endpoint, model, revision and added CA. It cannot verify remote weights.
+
+### Interpret the comparison
+
+In `likelihood`, scores are differences in log likelihood. A total difference of at least 6 and a difference over the changed tokens of at least 2 recommend the alternative. Differences of at most −6 and −2 keep the original. Otherwise Studio requests review. Scores depend on weights, tokenizer and context. They are not probabilities of transcription accuracy.
+
+For chat, Studio checks both choice orders unless the first answer is invalid or abstains. `--profile scored` requests one token with log probabilities. Mean signed log odds of at least 0.8 recommend the alternative and at most −0.8 keep the current reading. Intermediate scores need review. `portable` defaults on services and requires consistent single-token choices across orders. `structured` requests strict JSON Schema with a 32-token limit and allows `?`. Invalid answers and abstentions need review. Publication fails if every newly attempted question returns an invalid answer.
+
+These thresholds give preliminary decisions. When both readings remain plausible, Studio can hold either `recommend` or `keep` for human review. `review.json` records `held.reason` as `plausible_readings` and preserves `held.model_decision`. The attached plan reports the preference in `origins[i].held` and the final disposition in `decisions[i]` as `review`.
+
+For automated proposals use only final `recommend` decisions on unmarked questions with `review` false. Exclude saved human marks. A model `keep` leaves the text in place and supplies no human verification. Leave held and manual questions for individual review. Pending tracks current marks and selections independently of model decisions.
+
+If no in-scope reading is eligible, cleanup skips the weight digest, vote cache and model. It records an unused backend. Normal option validation and output checks still apply.
+
+## Stop and resume
+
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+
+During desk import, reread or clean, press Esc to request a stop. Wait for the current operation to return. Completed projects remain available. Esc after completion keeps the result. During desk export, Esc does not request a stop. Wait for publication to finish. In the CLI, Ctrl+C requests a stop during `rip`, `studio reread` and `studio clean`. The desk waits for the Studio worker, then reports finished and remaining imports. A stop during publication may still leave a completed project. Unix also handles termination and hangup signals for these jobs. Reread checks at progress boundaries. Inspect the destination after interruption, including any completed batch projects.
+
+Reread and clean reuse cached work by default. `--fresh` skips reuse of OCR observations or model decisions and saves new ones. `--no-cache` disables caching for the run. Choose only one. Retry without `--fresh` to reuse completed work. If the combined reread finished, run `studio clean` on the saved child without `--reread` or `--reader`. Choose an unused edition destination.
+
+## Sensitive working copies
+
+A **reading hold** means that an active block, table cell or marker refers to an unsupported word. Inspect its private source page and preserve the old project. Import its `source.pdf` as a new project and compare any edits before carrying them across. An OCR branch also needs a usable unedited transcript. A sensitive-copy override cannot release a hold. Existing exports and raw Markdown remain on disk. Older projects may already classify nonprinting material as embedded OCR. An accepted OCR layer can still differ from the page image. Check sensitive passages against the original.
+
+An authorized service request rechecks the saved revision and bookmarks before each vote, including the source project when cleaning a derived reread. The checks release their locks before sending. They cannot retract text already in flight. A comparison report includes `sensitive_copy` and `sensitive_page_count` so clients can display the disclosure after publication.
+
+`studio inspect` and the session snapshot include `sensitive_pages`. Check these page numbers against the PDF. A page appears when Studio found a redaction annotation or covered word, could not finish an annotation survey or opened a project without that survey. An empty list cannot certify disclosure safety.
+
+`studio export` and `studio clean` stop on these projects by default. Use `--sensitive-copy` only to create an internal working copy. This permits model requests during cleaning. The desk defaults to **Back to project**. **Continue with a sensitive working copy** allows one operation. The receipt records `sensitive_copy` and `coverage.sensitive_pages`. Neither changes or removes content. Import, search, local review, preview, edits and raw Markdown remain available and can expose covered text.
+
+## Export and check coverage
+
+```sh
+./librarian studio export "$p" --output "$work/reviewed"
+./librarian studio export "$p" --transcript --text-only --output "$work/index"
+```
+
+`export` publishes the current project revision without inference. The default reading copy flows paragraphs and omits running matter. It can join a clipped continuation or place an intervening footnote after the continued passage. Check joins and note placement against the page. These reading adjustments leave saved blocks and source words intact. `--transcript` keeps page markers and running matter and includes current edits. `--text-only` works with either mode and writes just `text.md` and `receipt.json` without image rendering. Studio checks the project revision again before publishing the edition.
+
+Studio renders source crops from the project PDF without reading or writing a disk cache. It keeps one rendered page in memory for successive crops on that page. A single crop on a raster page can use a smaller bitmap when the overlay survey is complete and empty and the map reports no native text, links, rules, fills or drawings. `export --no-cache` drops the page after each crop.
+
+| Edition member | What to check |
+| --- | --- |
+| `edition.md` | Illustrated Markdown with relative image links. Keep it beside the exported assets. |
+| `assets/` | Created for exported pictures. Contains block-named PNGs from PDF crops or staged images. A likely blank image can be omitted from the reading while its PNG remains here. |
+| `text.md` | Image-free Markdown. Picture labels and extracted figure words can remain. Check the PDF for content conveyed by images alone. |
+| `receipt.json` | Inventory, producer version, source, original map and revision, sequence, edition mode, Markdown digests, image count, `source_crops`, `hyphen_changes`, reading-mode `line_end_hyphens_removed`, likely blank images and `coverage`. |
+| `review.json` | Clean only. Questions, votes, dispositions, decisions, backend identity, profile, submitted calls, reuse and unresolved evidence. |
+| `changes.patch.json` | Clean only. Proposed project edits. Check for an empty change list before applying. |
+
+`clean` includes recommendations in its separate reading copy. Project text stays unchanged until a transaction is applied. The clean receipt adds `mark_revision`, `base_revision`, `proposed_changes`, `applied_to_project`, `model_page`, `review_blake3` and `patch_blake3`. `plan --edition` and `review --edition` check the source, revision, review digest and question alignment. Any edit, undo or redo changes the revision and invalidates the attached review. Export again after applying approved changes. Keep the original review and receipt together. A digest detects mismatched files within a set and cannot establish who made them.
+
+| Receipt coverage field | Meaning |
+| --- | --- |
+| `pictures_omitted_from_text` | Picture block IDs in the selected edition scope. Image pixels are absent from `text.md`. |
+| `pages_without_text` | Pages without nonblank block or cell text in scope. Picture text counts. Transcript scope includes running matter. This check does not measure how much of the page was transcribed. |
+| `unexamined_raster_pages` | Pages with unexamined raster regions, including possible scans behind usable text. |
+| `pages_needing_ocr` | Pages with an unread placement that still lacks adequate text. An empty list can coexist with unexamined images. |
+| `form_widget_pages`, `signature_field_pages` | Pages with widgets and the subset with identified signature fields. |
+| `annotation_pages`, `redaction_annotation_pages` | Pages with non-widget annotations other than links and the subset with redaction annotations. |
+| `redaction_word_overlap_pages` | A recorded redaction rectangle intersects a source word box. |
+| `incomplete_redaction_check_pages` | The page reached the comparison limit before the word overlap check finished. |
+| `incomplete_overlay_pages`, `unexamined_overlay_pages` | The survey was partial or absent, respectively. Presence lists can include findings from a partial survey. |
+
+Treat missing survey data in older projects and missing coverage fields in older receipts as unknown. An incomplete survey can miss items. An empty overlap list cannot establish that the text is safe to disclose.
+
+Compare reading order, tables, figures, names, numbers and line joins with the copied PDF. Check unresolved readings and excluded words separately before distributing an edition.
+
+### Verify an edition
+
+```sh
+./librarian studio verify "$work/proof" --project "$p"
+./librarian studio verify "$work/proof" --expected-receipt "$digest"
+```
+
+Use the project that supplied the final readings. For `clean --reread`, this is the new `.read.librarian` project. Both options work together. Run against an idle, private directory. Keep the exact `receipt_blake3` value from publication separately when later checks must detect replacement of the receipt itself.
+
+`studio verify EDITION` checks the `librarian.edition.v1` inventory, sizes, BLAKE3 digests and coverage references. For a proposal it checks the identities and reconstructs the recorded replacements. With `--project PROJECT` it also checks the PDF, immutable block map digest and active revision and recreates the patch from that project's questions. With `--expected-receipt HEX` it requires the supplied digest to match the receipt bytes. The digest alone cannot prove authenticity. Verification does not rerender the PDF, judge accuracy or call a model.
+
+JSON includes `files` and `bytes` excluding the receipt, `source_blake3`, `base_blake3`, `revision`, `receipt_blake3`, `pinned`, `project_checked`, `proposal`, `proposed_changes` and `marks_current`. The last field is null unless a proposal was checked against a project. A later mark can leave the text revision unchanged and prevent application. An empty proposal is valid. Skip Apply when its count is zero.
+
+Keep the folder contents exact. Extra files including Finder metadata, missing members and symbolic links cause failure. Limits are 100,000 files, 512 MiB per member, 32 GiB in all, a 64 MiB receipt, a 128 MiB review and a 16 MiB patch. Older editions without the inventory need a fresh export for verification. Keep earlier editions for reference.

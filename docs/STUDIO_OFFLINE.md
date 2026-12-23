@@ -1,0 +1,228 @@
+# PDF Studio on a disconnected Mac
+
+Use an Apple Silicon Mac running macOS 14 or later for the local model tools. Disconnect network interfaces before handling documents. Use a private local account and storage outside synced folders. The restricted `librarian` program offers `rip` and `studio`. It opens no library or provider profile. Legacy parsing jobs and copyediting queues stay separate. Operators need no developer tools, source checkout or downloads.
+
+## Request the complete kit
+
+You can use the [Mac app](STUDIO_MAC.md) or the terminal program. Keep local models and projects outside the app bundle. The default app can also use a service you select. Leave that option off on standalone machines.
+
+For the **rank-only kit**, request `librarian-rank` as the sole model tool. The Mac app and terminal desk use a separately approved local GGUF for likelihood comparisons. The CLI omits service arguments (`--endpoint`, `--model`, `--service-revision`, `--ca`, `--use-local-token`) and executable overrides (`--ranker`, `--llama-server`). The kit includes no model server and has no HTTP model path. Maintain physical and network isolation. Verify the packaging source and contents through an independent trusted channel.
+
+Ask the distributor for the following folders on approved media. The examples use `/Volumes/Kit` and the filenames below. The two-executable row applies to the standard kit only. For model-free work, skip the `Model/` transfer, model checks and `model` assignment.
+
+| Location | Contents to check |
+| --- | --- |
+| `Studio/` | `librarian`, `librarian-vision` for Apple Vision OCR, `engines/pdfium/lib/libpdfium.dylib`, PDFium manifest and licenses, `build.json`, `SHA256SUMS`, manuals and notices |
+| `Studio/` with rank-only inference | Require `librarian-rank` and reject a kit containing `llama-server`. Check the `rank_only` flag and the `ranker` entry in `build.json`. |
+| `Studio/` with chat and ranking tools | Expect both `librarian-rank` and `llama-server`. For either inference package check `inference.revision` against the approved llama.cpp build, here b10470 at `34af94cd9ab277632e27caeec2d41de2fd091b31`. |
+| `Model/` supplied by the operator | Qwen3 0.6B Q8_0 GGUF weights named `Qwen3-0.6B-Q8_0.gguf` here, the license for those weights as `LICENSE`, and any required notices. Check the source, revision and permitted use before transfer. Studio packaging collects no models. |
+
+Obtain the approved SHA-256 values for `Studio/SHA256SUMS`, the GGUF and the model license through an independent trusted channel. Record the expected signer. Packaging signs the CLI, Vision worker, PDFium and included model tools without a timestamp. The default signature is ad hoc. It provides no publisher identity. Signature checks alone establish neither provenance nor notarization.
+
+## Copy and verify
+
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+
+In Terminal, run each step separately. Stop on any error or mismatch. Start with a new folder. Keep this Terminal open for the remaining examples.
+
+```sh
+umask 077
+export PATH=/usr/bin:/bin
+base="$HOME/StudioOffline"
+mkdir "$base"
+cd "$base"
+ditto /Volumes/Kit/Studio Studio
+ditto /Volumes/Kit/Model Model
+shasum -a 256 Studio/SHA256SUMS Model/Qwen3-0.6B-Q8_0.gguf Model/LICENSE
+```
+
+Compare the digests with the approved record before using the inventory. Check for unexpected files and links separately. `shasum` checks only listed files. For rank-only, check that `rank_only` and `cli_rank_only` are both true in `build.json`. Match `inference.ranker.sha256` to the `librarian-rank` entry in `SHA256SUMS`. Confirm `llama-server` is absent. Omit absent tools from the signature command.
+
+```sh
+(cd Studio && shasum -a 256 -c SHA256SUMS)
+codesign --verify --strict --all-architectures Studio/librarian Studio/librarian-vision Studio/engines/pdfium/lib/libpdfium.dylib Studio/librarian-rank
+codesign -dv --verbose=4 Studio/librarian
+```
+
+For a chat kit that includes `llama-server`, also run `codesign --verify --strict --all-architectures Studio/llama-server`. On a rank-only kit stop if this helper is present. Repeat the display command for each signed file and compare the signing details. If macOS blocks execution, request an approved package. Leave system protections enabled.
+
+```sh
+app="$base/Studio"
+model="$base/Model/Qwen3-0.6B-Q8_0.gguf"
+"$app/librarian" --help
+"$app/librarian" studio doctor
+```
+
+Keep the executable folder intact. Doctor loads PDFium. Check that `rip_ready` is true and `pdfium.path` points to the verified copy. Check `ocr.apple.path` and the model tool paths. Doctor runs no OCR, inference or service trial.
+
+For rank-only, check that `rank_only`, `cli_rank_only`, `ranker.sibling_present` and `ranker.execute_bit` are true. Expect `disabled_rank_only` in `llama_server.status`. Check that `ranker.sibling_path` names the regular executable beside `librarian`.
+
+Before opening the workspace, the Mac app checks Runtime files against `SHA256SUMS`, rejects links and unlisted files and checks tool permissions and `build.json`. It checks the app version, protocols, model mode and inference tool hashes. At **Librarian Studio cannot start**, read the reason and choose **Quit**. Replace the whole app from verified media for the same edition. Keep projects and libraries.
+
+Check the external GGUF against its approved SHA-256 before first use. Startup and Doctor leave weights unchecked. Cleaning fingerprints the local executable and weights when it needs a model identity. The scorer checks the GGUF header at launch. Try a nonsensitive PDF and check for new calls. Cached decisions can skip inference.
+
+## Make one edition
+
+`studio export` and `studio clean` normally stop for redaction marks, covered words or incomplete annotation checks. Check `sensitive_pages` with `studio inspect`. `--sensitive-copy` allows one internal copy and permits cleaning requests to include protected text. It provides no redaction or access control.
+
+Place `source.pdf` in `StudioOffline`. Use new destinations. Keep the whole project. For an existing project, skip `rip` and substitute its folder below.
+
+```sh
+"$app/librarian" rip source.pdf --ocr off --output raw.librarian
+```
+
+`--ocr off` is the default. It keeps embedded OCR. Treat `raw.librarian/raw.md` as unreviewed internal evidence. It can include covered text. A reading hold requires a fresh import from the original and independent comparison of saved edits. A clear status cannot authenticate an embedded layer.
+
+### Check a suspect embedded layer
+
+Neither kit needs a model or service for this check. Start with the project that uses the PDF text.
+
+```sh
+"$app/librarian" studio inspect raw.librarian
+"$app/librarian" studio audit raw.librarian
+```
+
+The audit checks visible contrast at retained embedded OCR and hidden native word positions. `audit.held_pages` lists pages with suspect or uncertain support. An empty `audit.pages` means there was nothing to check. Even well-positioned text can be stale. If you suspect it, read the exact same PDF into a new project even if contrast passed.
+
+```sh
+"$app/librarian" rip source.pdf --ocr scan --reader vision --output scan.librarian
+"$app/librarian" studio audit raw.librarian --against scan.librarian
+"$app/librarian" studio audit raw.librarian --against scan.librarian --include-alignment
+```
+
+`scan` keeps the PDF but reads each rendered page without using PDF text, links or bookmarks. It does not inherit edits.
+
+`rip --ocr scan` accepts `--scan-workers 1` or `--scan-workers 2`. This caps concurrent page readers per import, not files or independent imports. On macOS, `auto`, `vision` and `vision-fast` default to a cap of 2. Other configurations default to 1 and reject an explicit 2. Desk imports stay serial.
+
+Two workers require at least two pages, reported parallelism of at least four and an actual Apple Vision reader. Otherwise scanning proceeds serially. PDFium renders on one thread. Two independent helpers use the same Vision mode on adjacent pages. Each helper has a 120-second frame deadline and an 8 MiB reply limit. Results stay in page order. If the second helper fails to start, retry with `--scan-workers 1`. The import report gives the actual `reader` and `optical_workers` (0 for no optical reading, 1 for serial, 2 for paired reading).
+
+`studio audit` reports `optical: null` without `--against`. Supply the independent scan as the second project. The source digest, page count and each page's coordinate frame must match. The comparison uses source positions and strings, not edited prose. Read the totals under `optical` and the same counts for each page in `optical.pages`.
+
+| Count | What it covers |
+| --- | --- |
+| `live_original` | All non-excluded original words, including unselected neighbors that can prevent a unique match. |
+| `selected` | Retained embedded OCR and hidden native words. Each is `exact`, `different`, `ambiguous` or `unlocated`. |
+| `optical` | Live OCR words in the scan. `optical_matched` counts reciprocal one-to-one matches (`exact` plus `different`). |
+| `optical_unmatched` | No spatial correspondence to a live original. |
+| `optical_ambiguous` | A live scan word has competing overlaps, or its geometry or search window prevents a unique reciprocal match. |
+| `optical_out_of_scope` | A scan word has a reciprocal one-to-one match to an unselected original. No textual comparison was made for the pair. |
+| `original_conflicts`, `optical_conflicts` | Excluded OCR alternates with different text targeting selected originals or matched optical words, respectively. Counts are records, not distinct targets. They do not enter the live word counts. |
+
+`--include-alignment` requires `--against`. It adds nonempty per-page lists. `pairs` gives differing matches as `{original,optical,numeric}`, numeric first. `numeric_differences` includes punctuation changes when either word contains a numeric character. `optical_unmatched_slots`, `optical_ambiguous_slots` and `optical_out_of_scope_slots` identify unpaired scan words. `original_conflict_slots` and `optical_conflict_slots` give `{alternate,target}` in the respective project. Use `studio inspect PROJECT --page N --words` there. Pages start at 1 and word slots at 0 within each page. Keep both projects and reports private.
+
+A page requires review for a different, ambiguous or unlocated selected word, an ambiguous optical word or either kind of conflict. Any unmatched optical word requires review, including on pages with visible native text and no selected words. A selected count of zero means no embedded words were compared on that page. Out-of-scope words alone do not trigger review. For a complete report, exit 2 means `audit.held_pages` is nonempty or at least one page set `optical.requires_review`. Exit 0 means neither condition held. A command error without a report is not a finding.
+
+### Export the reviewed project
+
+Use `raw.librarian` only if its wording is reliable and no contrast hold remains. Export checks contrast even with `--sensitive-copy`. It does not enforce the separate optical comparison. If the layer is stale or held, review and correct `scan.librarian` against the PDF instead. If neither reading is reliable, stop.
+
+Keep the comparison's `version` and `optical.scan` with the review record. Recheck after edits. Replace `REVISION` with `version.revision` from `studio inspect` on the chosen project. Run only the matching command.
+
+```sh
+"$app/librarian" studio export raw.librarian --revision REVISION --output original-edition
+"$app/librarian" studio export scan.librarian --revision REVISION --output scan-edition
+```
+
+### Optional local cleaning
+
+For cleaning with either kit, use the bundled scorer. The following example assumes you chose the original project. A focused reread is not an independent scan. Before sending material to a separate model host, confirm the destination and approval for that content.
+
+```sh
+"$app/librarian" studio clean raw.librarian --output edition \
+  --reread focused --reader vision \
+  --model-file "$model" --profile likelihood
+```
+
+Rank-only requires `--model-file` and supports only `likelihood`, the default. The standard kit also accepts `--ranker "$app/librarian-rank"` for this command and the retry below.
+
+The focused reread checks suspect and missing text in a new `edition.read.librarian` project. Omit both reread flags to use existing readings alone. Restricted Studio on this Mac requires the bundled Vision helper for automatic OCR. Use the full CLI if you need an installed Tesseract.
+
+Likelihood scores two fixed readings through local process pipes without generating text. Compare `edition/edition.md` and `review.json` in that folder with the PDF. Check unresolved readings, reused decisions and submitted calls. Keep the assets, `text.md`, `receipt.json` and `changes.patch.json` together. The edition includes proposed changes. Cleaning leaves project edits unapplied.
+
+## Check content before transfer
+
+Keep input folders under your control until import finishes. For queued folder imports, Studio rechecks source identity before import. It opens the path separately. The terminal desk exports the project revision you selected. Compare `source_blake3` and `revision` in `receipt.json` with the intended project before transferring an edition.
+
+Inspect `receipt.json` even for text-only exports. It can reveal the source digest, sensitive page numbers and word positions involved in hyphen changes. Check `coverage` against the PDF. The optional survey records the presence of form widgets, signature fields, annotations and redaction marks. Items may be hidden. A signature field can be empty. Studio does not validate PDF signatures or confirm field values. Treat missing survey data in older projects or receipts and pages listed in `unexamined_overlay_pages` or `incomplete_overlay_pages` as unknown.
+
+Review `redaction_word_overlap_pages` and `incomplete_redaction_check_pages`. Studio checks word boxes against available redaction rectangles. It can miss covered text even when neither list contains a page. Excluding a word from the reading copy leaves the original evidence in the project. Inspect the exported text, review files, patches and images for confidential material. Images inside PDF form objects can appear in page crops. A matching receipt does not establish that redaction was effective.
+
+## Alternative model choices
+
+This section applies only to the standard kit. For local chat voting on the same reread, use a new destination.
+
+```sh
+"$app/librarian" studio clean edition.read.librarian --output chat \
+  --model-file "$model" --llama-server "$app/llama-server" --profile scored
+```
+
+`scored` requires token log probabilities. With `--model-file` alone, Studio selects likelihood when the sibling ranker is available and otherwise defaults to scored chat. Restricted Studio checks for helpers beside the CLI. Supply the absolute path of an approved executable to select another one.
+
+For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID.
+
+```sh
+"$app/librarian" studio clean edition.read.librarian --output service \
+  --endpoint unix:///private/var/run/studio.sock --model local-model \
+  --service-revision release-1 --profile portable
+```
+
+- On a disconnected Mac use a protected absolute Unix socket path without spaces or escapes, or numeric loopback such as `http://127.0.0.1:8080`. Verify who controls the listener. HTTP provides no TLS protection.
+- A separate private network installation can use HTTPS to a literal RFC1918 or bracketed IPv6 unique-local address. Use a certificate valid for that IP. `--ca FILE` adds PEM certificates to standard trust roots. TCP accepts an optional `/v1` base. Studio posts to `/v1/chat/completions` without proxies or redirects.
+- `portable` is the service default. `structured` requires strict JSON Schema support. Likelihood is local only. `--use-local-token` reads `LIBRARIAN_LOCAL_TOKEN` from the environment. Keep secrets out of commands. Protect the process environment.
+- Services receive document excerpts and may log or forward them. Studio cannot verify retention or the declared model. Change `--service-revision` when weights change under one name. Address restrictions and offline launch options provide no system-wide network isolation.
+
+## Recover an interrupted clean
+
+Keep the original project and any completed reread. Combined reread and cleanup check the original and derived histories and bookmarks before publishing. A change in either can stop publication. Reopen both projects to compare changes. A separate run on the child cannot see newer edits or marks in the parent. If those changes are needed, run a new combined cleanup from the current parent.
+
+After an interruption, use the child directly only if it is the revision you want to continue.
+
+```sh
+"$app/librarian" studio inspect edition.read.librarian
+"$app/librarian" studio clean edition.read.librarian --output retry \
+  --model-file "$model" --profile likelihood
+```
+
+If no child was published, repeat the original clean from `raw.librarian` with a new output name. Preserve any unreadable child for investigation.
+
+## Retain and protect working files
+
+Studio normally reuses matching project caches (`observations`, `decisions`, `.marker-cache`). For cleaning and rereading, `--fresh` skips reuse and saves new results. `--no-cache` disables OCR and decision cache reads and writes for that run. Neither option erases existing data. Protect caches as document material, including any `renders` left by older versions.
+
+Studio renders published source crops from the checked project PDF without a disk cache. It can reuse one rendered page in memory. On `studio export`, `--no-cache` drops that page after each crop. The exported image files remain on disk.
+
+After cancellation or interruption, check for completed projects and cached results before retrying. Temporary output folders sit beside destinations. Standalone chat uses a private mode `0700` folder under `/tmp` for its socket, home and temporary files. Vision and the ranker each get an individual temporary working folder. A crash can leave files behind. Check for running workers before handling leftovers under local retention rules. Studio provides no secure erasure guarantee.
+
+## Install for multiple accounts
+
+The Mac app and standalone Studio package are staged inside a private temporary directory. Published program directories and executables use mode `0755` and data files use `0644`, even when the builder uses a private umask. Install the verified package in a location the intended accounts can read and traverse. Only a trusted administrator should be able to replace the program in a shared installation. Model files, projects and exports remain separate. Set their permissions for the intended users.
+
+## Build the Mac app
+
+On an Apple silicon build Mac with Python 3.11 or later, Xcode command line tools, Rust and preloaded dependencies, supply trusted PDFium and inference directories from the same kit. Use a new output path under a private directory.
+
+```sh
+cargo build --locked --offline --release -p librarian-cli --features studio-offline --bin librarian-studio
+python3 tools/package_workbench.py --binary target/release/librarian-studio \
+  --pdfium "$PDFIUM" --inference "$INFERENCE" --output "$OUT/Librarian Studio.app"
+codesign --verify --strict --deep "$OUT/Librarian Studio.app"
+(cd "$OUT/Librarian Studio.app/Contents/Resources/Runtime" && shasum -a 256 -c SHA256SUMS)
+```
+
+For the standard app, omit `--inference` to ship without bundled model tools. The default ad hoc signature is for local evaluation. Use a trusted signing identity with `--identity` and follow the receiving organization’s distribution and verification procedure before deployment. Transport the full bundle and verify it again at the destination.
+
+### Rank-only app and terminal kit
+
+Build the rank-only CLI immediately before packaging. Both Cargo builds write the same binary path. Choose a new destination for each package. `tools/package_workbench.py --rank-only` compiles the Swift app with `-D RANK_ONLY`.
+
+```sh
+cargo build --locked --offline --release -p librarian-cli --features rank-only --bin librarian-studio
+python3 tools/package_workbench.py --rank-only --binary target/release/librarian-studio \
+  --pdfium "$PDFIUM" --inference "$INFERENCE" --output "$OUT/Librarian Studio.app"
+python3 tools/package_studio.py --rank-only --binary target/release/librarian-studio \
+  --pdfium "$PDFIUM" --inference "$INFERENCE" --output "$OUT/Studio"
+```
+
+Both packagers require the static arm64 `--inference` build with server and scorer records. They check the CLI mode through `studio doctor`, compare the recorded scorer source hash with `tools/rank.cpp`, require distinct server and scorer hashes and ship only the scorer for inference. They check for consistent ad hoc signatures or a common signing certificate.
+
+Repeat the app signature and inventory checks above. Run the copy and doctor checks for `Studio/` in the terminal kit and `Librarian Studio.app/Contents/Resources/Runtime/` in the app.

@@ -1,0 +1,163 @@
+use super::{LocalReader, emit};
+use anyhow::{Context, Result};
+use clap::{Args, ValueEnum};
+use librarian_native::studio::{
+    CacheMode, Engine, Project, RereadMode, RereadOptions, RereadReport,
+};
+use std::{
+    future::Future,
+    pin::Pin,
+    task::{Poll, Waker},
+};
+
+#[derive(Args)]
+pub(crate) struct CacheArgs {
+    /// Skip reuse but save new OCR observations and model decisions where applicable.
+    #[arg(long, conflicts_with = "no_cache")]
+    fresh: bool,
+    /// Neither read nor write OCR or model caches.
+    #[arg(long)]
+    no_cache: bool,
+}
+
+impl CacheArgs {
+    pub(crate) fn mode(&self) -> CacheMode {
+        if self.no_cache {
+            CacheMode::Off
+        } else if self.fresh {
+            CacheMode::Fresh
+        } else {
+            CacheMode::Reuse
+        }
+    }
+}
+use std::{
+    io::{self, IsTerminal, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub(crate) enum Scope {
+    /// Check suspected OCR defects and missing text.
+    Focused,
+    /// Only read the placements that lack a usable text layer.
+    Missing,
+    /// Read all still-unexamined raster placements.
+    All,
+}
+
+impl From<Scope> for RereadMode {
+    fn from(scope: Scope) -> Self {
+        match scope {
+            Scope::Focused => Self::Focused,
+            Scope::Missing => Self::Missing,
+            Scope::All => Self::All,
+        }
+    }
+}
+
+#[derive(Args)]
+pub struct Reread {
+    /// Existing project. A reusable local OCR cache may be written here.
+    project: PathBuf,
+    /// Require the displayed project revision before planning or doing any work.
+    #[arg(long)]
+    revision: Option<String>,
+    #[command(flatten)]
+    cache: CacheArgs,
+    /// A new project with its own copy of the PDF and retained history.
+    #[arg(
+        short,
+        long,
+        required_unless_present = "plan_only",
+        conflicts_with = "plan_only"
+    )]
+    output: Option<PathBuf>,
+    #[arg(long, value_enum, default_value = "focused")]
+    mode: Scope,
+    #[arg(long, value_enum)]
+    reader: Option<LocalReader>,
+    /// Comma-separated one-based PDF page numbers. The child retains all pages.
+    #[arg(long, value_delimiter = ',')]
+    pages: Vec<u32>,
+    /// Show the selected regions without loading a reader or writing any files.
+    #[arg(long)]
+    plan_only: bool,
+    /// Emit JSON progress records on stderr.
+    #[arg(long)]
+    progress: bool,
+}
+
+impl Reread {
+    pub fn run(self, root: &Path) -> Result<()> {
+        let project = Project::open(&self.project)?;
+        anyhow::ensure!(
+            self.revision
+                .as_deref()
+                .is_none_or(|rev| rev == project.version.revision),
+            librarian_native::studio::ProjectError::Stale
+        );
+        if self.plan_only {
+            return emit(&project.plan_reread(self.mode.into(), &self.pages)?);
+        }
+        let output = self.output.context("Choose a new project with --output")?;
+        let options = RereadOptions {
+            mode: self.mode.into(),
+            engine: self.reader.map_or(Engine::Auto, LocalReader::engine),
+            pages: &self.pages,
+            cache: self.cache.mode(),
+        };
+        let shutdown = std::pin::pin!(crate::proof::shutdown_signal());
+        emit(&run(
+            &project,
+            root,
+            &output,
+            options,
+            self.progress,
+            shutdown,
+        )?)
+    }
+}
+
+pub(crate) fn run(
+    project: &Project,
+    root: &Path,
+    output: &Path,
+    options: RereadOptions<'_>,
+    progress: bool,
+    mut shutdown: Pin<&mut impl Future<Output = Result<()>>>,
+) -> Result<RereadReport> {
+    // Register before staging. The CLI's multithreaded runtime drives signal delivery;
+    // the synchronous reader checks the same future at each safe rollback point.
+    let mut check = || -> Result<()> {
+        librarian_native::studio::host::check()?;
+        let mut cx = std::task::Context::from_waker(Waker::noop());
+        if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {
+            status?;
+            anyhow::bail!("Local reread stopped");
+        }
+        Ok(())
+    };
+    check()?;
+    let tty = !progress && io::stderr().is_terminal();
+    let result = tokio::task::block_in_place(|| {
+        project.reread(root, output, options, |done, total, page| {
+            check()?;
+            if progress {
+                writeln!(
+                    io::stderr().lock(),
+                    "{}",
+                    serde_json::json!({"phase":"reread","done":done,"total":total,"page":page})
+                )?;
+            } else if tty {
+                eprint!("\rLocal reread · page {page} · {done}/{total} complete    ");
+                io::stderr().flush()?;
+            }
+            Ok(())
+        })
+    });
+    if tty {
+        eprintln!();
+    }
+    result
+}

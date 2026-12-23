@@ -1,0 +1,948 @@
+//! Marks persist immediately. Alternatives stay pending until confirmed acceptance.
+use crate::{theme, ui};
+use anyhow::{Context, Result, ensure};
+use crossterm::event::{KeyCode, KeyModifiers};
+use librarian_core::studio::clean::{SourceKind, Unresolved};
+use librarian_native::studio::{Disposition, Mark, Project, ProjectError, ReviewSheet};
+use ratatui::{
+    DefaultTerminal,
+    layout::{Constraint, Layout},
+    text::Line,
+    widgets::{Paragraph, Wrap},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+fn save_original(
+    terminal: &mut DefaultTerminal,
+    project: &Project,
+    library: &Path,
+    page: u32,
+) -> Result<()> {
+    let Some(name) = ui::input(
+        terminal,
+        &format!("Save full original PDF page {page} as PNG"),
+        "Enter an unused .png path in a private folder outside the project. Esc cancels.",
+        "",
+        false,
+    )?
+    else {
+        return Ok(());
+    };
+    let path = Path::new(name.as_str());
+    let filename = path.file_name().context("Expected a filename")?;
+    ensure!(
+        name.ends_with(filename.to_str().context("Invalid filename")?)
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("png")),
+        "Use a .png filename"
+    );
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    ensure!(
+        !parent.starts_with(project.path().canonicalize()?),
+        "Choose a location outside the project"
+    );
+    let out = parent.join(filename);
+    let png = project.preview(library, page, 1600, None)?;
+    librarian_native::write_new_file(&out, &png)?;
+    ui::notice(
+        terminal,
+        "Original page saved",
+        &ui::clean(&out.to_string_lossy()),
+    )
+}
+
+fn assessment(value: Option<Disposition>) -> &'static str {
+    match value {
+        Some(Disposition::Recommend) => "Saved: recommend edit",
+        Some(Disposition::Keep) => "Saved: keep current",
+        Some(Disposition::Review) => "Saved: review",
+        None => "No saved decision",
+    }
+}
+
+fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
+    use librarian_native::studio::GuidanceKind;
+
+    let origin = sheet.origins[i];
+    let mut label = assessment(sheet.decisions[i]).to_owned();
+    let source = match origin.map(|g| g.kind) {
+        _ if sheet.questions[i].review => "protected: manual only",
+        Some(GuidanceKind::Manual) => "manual only",
+        Some(GuidanceKind::HumanMark) => "carried human mark",
+        Some(GuidanceKind::Abstain) => "abstention",
+        Some(GuidanceKind::InvalidAnswer) => "invalid answer",
+        Some(GuidanceKind::Votes) => "model votes",
+        Some(GuidanceKind::Likelihood) => "model likelihood",
+        None if sheet.decisions[i].is_none() => return label,
+        Some(GuidanceKind::Unknown) | None => "source unknown",
+    };
+    label.push_str(" · ");
+    label.push_str(source);
+    match origin.and_then(|g| g.held) {
+        Some(librarian_native::studio::Disposition::Recommend) => {
+            label.push_str(" · favored alternative, check scan")
+        }
+        Some(librarian_native::studio::Disposition::Keep) => {
+            label.push_str(" · favored current, check scan")
+        }
+        _ => {}
+    }
+    match origin.and_then(|g| g.mark_then) {
+        Some(Mark::Keep) => label.push_str(" · human mark then: keep"),
+        Some(Mark::Later) => label.push_str(" · human mark then: defer"),
+        None => {}
+    }
+    label
+}
+
+#[derive(Clone, Copy)]
+enum Filter {
+    All,
+    Pending,
+    Deferred,
+    Verified,
+    Selected,
+    Assessment(Option<Disposition>),
+}
+
+impl Filter {
+    fn name(self) -> &'static str {
+        match self {
+            Self::All => "All questions",
+            Self::Pending => "Pending",
+            Self::Deferred => "Deferred",
+            Self::Verified => "Verified",
+            Self::Selected => "Selected",
+            Self::Assessment(value) => assessment(value),
+        }
+    }
+
+    fn matches(self, sheet: &ReviewSheet, i: usize, selected: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Pending => !selected && sheet.marks[i].is_none(),
+            Self::Deferred => sheet.marks[i] == Some(Mark::Later),
+            Self::Verified => sheet.marks[i] == Some(Mark::Keep),
+            Self::Selected => selected,
+            Self::Assessment(value) => sheet.decisions[i] == value,
+        }
+    }
+}
+
+struct View {
+    filter: Filter,
+    // Original zero-based sheet positions, never positions in a filtered list.
+    indices: Vec<usize>,
+    cursor: usize,
+}
+
+impl View {
+    fn new(filter: Filter) -> Self {
+        Self {
+            filter,
+            indices: Vec::new(),
+            cursor: 0,
+        }
+    }
+
+    fn refresh(&mut self, sheet: &ReviewSheet, selected: &BTreeSet<usize>) {
+        let anchor = self.indices.get(self.cursor).copied().unwrap_or(0);
+        self.indices.clear();
+        self.indices.extend(
+            (0..sheet.questions.len())
+                .filter(|&i| self.filter.matches(sheet, i, selected.contains(&i))),
+        );
+        // A question leaving this filter exposes its successor, not row one.
+        self.cursor = self
+            .indices
+            .partition_point(|&i| i < anchor)
+            .min(self.indices.len().saturating_sub(1));
+    }
+}
+
+fn question_views(sheet: &ReviewSheet) -> Vec<View> {
+    let mut views = vec![
+        View::new(Filter::All),
+        View::new(Filter::Pending),
+        View::new(Filter::Deferred),
+        View::new(Filter::Verified),
+        View::new(Filter::Selected),
+    ];
+    for value in [
+        Some(Disposition::Recommend),
+        Some(Disposition::Keep),
+        Some(Disposition::Review),
+        None,
+    ] {
+        if sheet.decisions.contains(&value) && sheet.decisions.iter().any(|&d| d != value) {
+            views.push(View::new(Filter::Assessment(value)));
+        }
+    }
+    views
+}
+
+fn confirm(terminal: &mut DefaultTerminal, prompt: &str) -> Result<bool> {
+    let mut scroll = 0u16;
+    loop {
+        let mut max_scroll = 0;
+        terminal.draw(|f| {
+            let mut keys = vec![("y", "Yes"), ("n/Esc", "Back")];
+            if theme::rows(prompt, f.area().width) > f.area().height.saturating_sub(4) {
+                keys.push(("PgUp/PgDn", "Scroll"));
+            }
+            let area = theme::frame(f, "Proof sheet · Confirm", &keys);
+            max_scroll = theme::rows(prompt, area.width).saturating_sub(area.height);
+            scroll = scroll.min(max_scroll);
+            f.render_widget(
+                Paragraph::new(prompt)
+                    .scroll((scroll, 0))
+                    .style(theme::strong())
+                    .wrap(Wrap { trim: false }),
+                area,
+            );
+        })?;
+        if let Some(key) = ui::key()? {
+            match key.code {
+                KeyCode::PageDown => scroll = scroll.saturating_add(1).min(max_scroll),
+                KeyCode::PageUp => scroll = scroll.saturating_sub(1),
+                KeyCode::Char('y') if key.modifiers.is_empty() => return Ok(true),
+                KeyCode::Esc | KeyCode::Char('n') => return Ok(false),
+                _ => {}
+            }
+        }
+    }
+}
+
+// Keep the OCR list in its original order. Its unaligned entries are annotations,
+// not extra rows. Only the disjoint non-OCR failures extend the cursor range.
+fn reading(sheet: &ReviewSheet, i: usize) -> Reading<'_> {
+    let alignment = &sheet.alignment;
+    if let Some(row) = sheet.unresolved.get(i) {
+        Reading {
+            row,
+            source: SourceKind::AlternativeOcr,
+            unaligned: alignment.unresolved_indices.binary_search(&i).ok(),
+        }
+    } else {
+        let offset = i - sheet.unresolved.len();
+        let failure = &alignment.non_ocr[offset];
+        Reading {
+            row: failure.review_row(),
+            source: failure.source,
+            unaligned: Some(alignment.unresolved_indices.len() + offset),
+        }
+    }
+}
+
+struct Reading<'a> {
+    row: &'a Unresolved,
+    source: SourceKind,
+    unaligned: Option<usize>,
+}
+
+fn source_label(source: SourceKind) -> &'static str {
+    match source {
+        SourceKind::AlternativeOcr => "Another OCR reading",
+        SourceKind::Document => "Elsewhere in this document",
+        SourceKind::English => "English spelling",
+        SourceKind::Recovery => "Possible word or spacing repair",
+    }
+}
+
+fn evidence(sheet: &ReviewSheet, unresolved: bool, i: usize) -> String {
+    let (page, block, current, alternative, reason, source) = if unresolved {
+        let item = reading(sheet, i);
+        let u = item.row;
+        (
+            u.page,
+            u.block.as_deref().unwrap_or("unknown"),
+            &u.current,
+            &u.alternative,
+            u.reason,
+            item.source,
+        )
+    } else {
+        let q = &sheet.questions[i];
+        (
+            q.page,
+            q.block.as_str(),
+            &q.current,
+            &q.alternative,
+            q.reason,
+            q.source,
+        )
+    };
+    let current = ui::clean(current);
+    let (primary, other) = if unresolved && i < sheet.unresolved.len() {
+        ("Raw primary", "Raw alternative")
+    } else {
+        ("    Current", "Alternative")
+    };
+    let mut text = format!(
+        "Source page {page}   Block {}\n\n{primary}: “{current}”\n{other}: “{}”\n\nReason: {}\nAlternative source: {}",
+        ui::clean(block),
+        ui::clean(alternative),
+        ui::clean(reason),
+        source_label(source),
+    );
+    if !unresolved {
+        let q = &sheet.questions[i];
+        text.push_str(&format!(
+            "\n\nContext: {}⟦{current}⟧{}",
+            ui::clean(&q.left),
+            ui::clean(&q.right),
+        ));
+    }
+    text.retain(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'));
+    text
+}
+
+#[derive(serde::Deserialize, PartialEq)]
+struct Pair {
+    unresolved_index: usize,
+    pair_id: String,
+    reviewed: bool,
+}
+
+struct Inspections {
+    stamp: String,
+    pairs: BTreeMap<usize, Pair>,
+    reviewed: usize,
+}
+
+impl Inspections {
+    fn load(project: &Project, sheet: &ReviewSheet) -> Result<Self> {
+        #[derive(serde::Deserialize)]
+        struct Snapshot {
+            stamp: String,
+            entries: Vec<Pair>,
+        }
+        let Snapshot { stamp, entries } = serde_json::from_value(project.inspections(sheet)?)?;
+        let mut ids = BTreeSet::new();
+        let mut pairs = BTreeMap::new();
+        let mut reviewed = 0;
+        for pair in entries {
+            let i = pair.unresolved_index;
+            ensure!(
+                i < sheet.unresolved.len()
+                    && sheet.alignment.unresolved_indices.binary_search(&i).is_ok()
+                    && ids.insert(pair.pair_id.clone())
+                    && !pairs.contains_key(&i),
+                "Ambiguous inspection list"
+            );
+            reviewed += usize::from(pair.reviewed);
+            pairs.insert(i, pair);
+        }
+        Ok(Self {
+            stamp,
+            pairs,
+            reviewed,
+        })
+    }
+
+    fn toggle(
+        &mut self,
+        project: &Project,
+        edition: Option<&Path>,
+        sheet: &ReviewSheet,
+        i: usize,
+    ) -> Result<()> {
+        let pair = self
+            .pairs
+            .get_mut(&i)
+            .context("No inspection for this row")?;
+        let live = Project::open(project.path())?;
+        let (fresh, _) = live.review_with_history(edition)?;
+        ensure!(
+            fresh.source_blake3 == sheet.source_blake3
+                && fresh.revision == sheet.revision
+                && fresh.plan_id == sheet.plan_id
+                && fresh.mark_revision == sheet.mark_revision,
+            "Project, plan or marks changed. Reopen the proof sheet."
+        );
+        // The plan ID pins questions, not the position of an unresolved pair.
+        let current = Self::load(&live, &fresh)?;
+        ensure!(
+            current.stamp == self.stamp && current.pairs.get(&i) == Some(&*pair),
+            ProjectError::InspectionsChanged
+        );
+        self.stamp = live.set_inspection(&fresh, &self.stamp, &pair.pair_id, !pair.reviewed)?;
+        pair.reviewed = !pair.reviewed;
+        if pair.reviewed {
+            self.reviewed += 1;
+        } else {
+            self.reviewed -= 1;
+        }
+        Ok(())
+    }
+}
+
+// Resolve only on explicit inspection. Native eligibility pins the unique owner
+// and both sets of raw word slots; neither raw reading is necessarily saved text.
+fn location(project: &Project, row: &Unresolved) -> Option<String> {
+    let id = row.block.as_deref()?;
+    let block = project.map.blocks.iter().find(|b| b.element.id == id)?;
+    let page = project
+        .map
+        .input
+        .pages
+        .get(row.page.checked_sub(1)? as usize)?;
+    if page.number != row.page || block.element.page != row.page {
+        return None;
+    }
+    let mut text = format!("Source page {} · Block {}", row.page, ui::clean(id));
+    for (label, slots, raw) in [
+        ("Raw primary", &row.words, &row.current),
+        ("Raw alternative", &row.other_words, &row.alternative),
+    ] {
+        text.push_str(&format!("\n{label}: “{}”", ui::clean(raw)));
+        for &slot in slots {
+            let rect = page.words.get(slot as usize)?.bbox;
+            text.push_str(&format!(
+                "\n  Slot {slot}: x {} y {} w {} h {}",
+                rect.x, rect.y, rect.w, rect.h
+            ));
+        }
+    }
+    let label = if block.visible() {
+        "Saved block"
+    } else {
+        "Hidden block"
+    };
+    text.push_str(&format!("\n\n{label}: {}", ui::clean(&block.element.text)));
+    text.retain(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'));
+    Some(text)
+}
+
+#[derive(Default)]
+struct Selection {
+    indices: BTreeSet<usize>,
+    // Each action flips these indices; undo a group as one action.
+    history: Vec<Vec<usize>>,
+}
+
+impl Selection {
+    fn flip(&mut self, i: usize) {
+        if !self.indices.insert(i) {
+            self.indices.remove(&i);
+        }
+    }
+
+    fn mark(
+        &mut self,
+        project: &Project,
+        sheet: &mut ReviewSheet,
+        i: usize,
+        mark: Option<Mark>,
+    ) -> Result<()> {
+        ensure!(!self.indices.contains(&i), "Deselect the alternative first");
+        let revision = project
+            .mark_sheet(sheet, &[i + 1], mark)
+            .context("Cannot save review mark. Reopen the proof sheet before retrying")?;
+        sheet.mark_revision = revision;
+        sheet.marks[i] = mark;
+        // Undo must never resurrect a selection superseded by a persisted mark.
+        for action in &mut self.history {
+            action.retain(|&j| j != i);
+        }
+        self.history.retain(|action| !action.is_empty());
+        Ok(())
+    }
+}
+
+fn discard(terminal: &mut DefaultTerminal, count: usize) -> Result<bool> {
+    let prompt = format!(
+        "Discard pending selections ({count}) across all filters and leave? Saved marks remain."
+    );
+    loop {
+        match confirm(terminal, &prompt) {
+            Err(e) if e.is::<ui::SaveExit>() => continue,
+            result => return result,
+        }
+    }
+}
+
+pub(super) fn review(
+    terminal: &mut DefaultTerminal,
+    sheet: &mut ReviewSheet,
+    history: &[Option<Mark>],
+    project: &Project,
+    library: &Path,
+    edition: Option<&Path>,
+) -> Result<()> {
+    let total = sheet.questions.len();
+    ensure!(
+        total == sheet.decisions.len()
+            && total == sheet.origins.len()
+            && total == sheet.marks.len()
+            && total == history.len(),
+        "Proof sheet question, assessment, origin and mark counts differ"
+    );
+    let mut selected = Selection::default();
+    loop {
+        // Ctrl+S can also arrive inside a prompt or notice.
+        let result = select(
+            terminal,
+            sheet,
+            history,
+            project,
+            library,
+            edition,
+            &mut selected,
+        );
+        match result {
+            Err(e) if e.is::<ui::SaveExit>() && !selected.indices.is_empty() => {
+                if discard(terminal, selected.indices.len())? {
+                    return Err(e);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+fn select(
+    terminal: &mut DefaultTerminal,
+    sheet: &mut ReviewSheet,
+    history: &[Option<Mark>],
+    project: &Project,
+    library: &Path,
+    edition: Option<&Path>,
+    selected: &mut Selection,
+) -> Result<()> {
+    let has_pairs = !sheet.alignment.unresolved_indices.is_empty();
+    let mut inspections = if has_pairs {
+        Inspections::load(project, sheet).ok()
+    } else {
+        None
+    };
+    let total = sheet.questions.len();
+    let pending = project.pending_ocr_pages().len();
+    let limited = pending > 0 || sheet.protected_blocks > 0 || sheet.unaligned > 0;
+    let coverage = format!(
+        "{pending} pages need OCR · {} protected blocks · {} unaligned",
+        sheet.protected_blocks, sheet.unaligned,
+    );
+    let mut views = question_views(sheet);
+    let mut filter = usize::from(
+        (0..total).any(|i| Filter::Pending.matches(sheet, i, selected.indices.contains(&i))),
+    );
+    let evidence_count = sheet.unresolved.len() + sheet.alignment.non_ocr.len();
+    let mut unresolved = total == 0 && evidence_count > 0;
+    let mut unresolved_cursor = 0usize;
+    let can_switch = total > 0 && evidence_count > 0;
+    let mut additions = Vec::new();
+    let mut overview = String::new();
+    let mut dirty = true;
+    let mut scroll = 0u16;
+    loop {
+        if dirty {
+            for view in &mut views {
+                view.refresh(sheet, &selected.indices);
+            }
+            additions.clear();
+            additions.extend(sheet.questions.iter().enumerate().filter_map(|(i, q)| {
+                (!q.review
+                    && history[i].is_none()
+                    && sheet.decisions[i] == Some(Disposition::Recommend)
+                    && sheet.marks[i].is_none()
+                    && !selected.indices.contains(&i))
+                .then_some(i)
+            }));
+            overview = views[1..5]
+                .iter()
+                .map(|v| format!("{} {}", v.filter.name(), v.indices.len()))
+                .collect::<Vec<_>>()
+                .join("   ");
+            dirty = false;
+        }
+        let view = &views[filter];
+        let (name, cursor, count, index) = if unresolved {
+            (
+                "Evidence",
+                unresolved_cursor,
+                evidence_count,
+                Some(unresolved_cursor),
+            )
+        } else {
+            (
+                view.filter.name(),
+                view.cursor,
+                view.indices.len(),
+                view.indices.get(view.cursor).copied(),
+            )
+        };
+        let inspection = inspections
+            .as_ref()
+            .filter(|_| unresolved)
+            .and_then(|state| state.pairs.get(&cursor))
+            .map(|pair| pair.reviewed);
+        let mut keys = Vec::new();
+        if inspection.is_some() {
+            keys.push(("i", "Inspect pair"));
+        }
+        if index.is_some() {
+            keys.push(("p", "Save original page PNG"));
+        }
+        if count > 1 {
+            keys.push(("↑/↓ Tab/Shift+Tab", "Move"));
+        }
+        if count > 10 {
+            keys.push(("←/→", "Jump 10"));
+        }
+        if index.is_some() {
+            keys.push(("PgUp/PgDn", "Scroll"));
+        }
+        if !unresolved && total > 0 {
+            if let Some(i) = index {
+                if sheet.marks[i].is_some() {
+                    keys.push(("c", "Clear mark"));
+                } else {
+                    keys.push(("Space/Enter", "Toggle edit"));
+                }
+                if !selected.indices.contains(&i) {
+                    if sheet.marks[i] != Some(Mark::Keep) {
+                        keys.push(("k", "Verified current"));
+                    }
+                    if sheet.marks[i] != Some(Mark::Later) {
+                        keys.push(("d", "Defer"));
+                    }
+                }
+            }
+            keys.push(("f", "Filter"));
+            if !additions.is_empty() {
+                keys.push(("s", "Select suggested"));
+            }
+            if !selected.history.is_empty() {
+                keys.push(("z", "Undo selection"));
+            }
+            if !selected.indices.is_empty() {
+                keys.push(("a", "Apply"));
+            }
+        }
+        if can_switch {
+            keys.push(("u", if unresolved { "Questions" } else { "Evidence" }));
+        }
+        keys.push(("Esc", "Back"));
+        let mut max_scroll = 0;
+        terminal.draw(|f| {
+            let area = theme::frame(f, "Proof sheet", &keys);
+            let coverage_line = if pending > 0 {
+                Line::styled(coverage.as_str(), theme::warning())
+            } else {
+                Line::raw(coverage.as_str())
+            };
+            if total == 0 && !unresolved {
+                let mut lines = vec![coverage_line];
+                if pending > 0 {
+                    lines.push(Line::styled(
+                        "Review incomplete. Unread regions need local OCR.",
+                        theme::warning(),
+                    ));
+                }
+                lines.push(Line::raw(
+                    "No questions or unresolved readings in this sheet.",
+                ));
+                f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
+                return;
+            }
+            let saved = index
+                .filter(|_| !unresolved)
+                .map(|i| saved_choice(sheet, i));
+            let saved_rows = saved.as_ref().map_or(0, |s| theme::rows(s, area.width));
+            let [summary, counts, scope, status, provenance, note, body] = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(if limited {
+                    theme::rows(&coverage, area.width)
+                } else {
+                    0
+                }),
+                Constraint::Length(1),
+                Constraint::Length(saved_rows),
+                Constraint::Length(u16::from(!unresolved)),
+                Constraint::Min(1),
+            ])
+            .areas(area);
+            if limited {
+                f.render_widget(
+                    Paragraph::new(coverage_line).wrap(Wrap { trim: false }),
+                    scope,
+                );
+            }
+            let heading = format!(
+                "{name} {}/{}  Questions {total}  Unresolved OCR {}  Settled {}",
+                cursor + usize::from(index.is_some()),
+                count,
+                sheet.unresolved.len(),
+                sheet.settled.len(),
+            );
+            f.render_widget(Line::styled(heading, theme::strong()), summary);
+            let summary_line = if unresolved && has_pairs {
+                match &inspections {
+                    Some(state) => Line::raw(format!(
+                        "OCR inspections · {} remaining · {} reviewed · Text unchanged",
+                        state.pairs.len() - state.reviewed,
+                        state.reviewed
+                    )),
+                    None => Line::styled("Inspections unavailable · View only", theme::warning()),
+                }
+            } else {
+                Line::raw(overview.as_str())
+            };
+            f.render_widget(summary_line, counts);
+            let Some(i) = index else {
+                let message = if matches!(view.filter, Filter::Pending) {
+                    "Nothing pending. Press f for all questions, including marks and selections."
+                } else {
+                    "No matches. Press f for the next filter."
+                };
+                f.render_widget(Line::raw(message), status);
+                return;
+            };
+            let (label, hint) = if unresolved {
+                let item = reading(sheet, i);
+                let status = match inspection {
+                    Some(true) => "Reviewed",
+                    Some(false) => "Not reviewed",
+                    None => "View only",
+                };
+                let mut label = format!("{status} · {}", source_label(item.source));
+                if let Some(rank) = item.unaligned {
+                    label.push_str(&format!(" · Unaligned {}/{}", rank + 1, sheet.unaligned));
+                }
+                (Line::styled(label, theme::warning()), "")
+            } else {
+                let (choice, hint) = match sheet.marks[i] {
+                    Some(Mark::Keep) => ("Verified current", "Clear mark before selecting."),
+                    Some(Mark::Later) => ("Deferred", "Clear mark before selecting."),
+                    None if selected.indices.contains(&i) => {
+                        ("[x] Use alternative", "Deselect before marking.")
+                    }
+                    None => ("[ ] Pending", "Space selects the alternative."),
+                };
+                let label = format!("#{}  Now: {choice}", i + 1);
+                (Line::styled(label, theme::accent()), hint)
+            };
+            f.render_widget(label, status);
+            if let Some(saved) = saved {
+                f.render_widget(Paragraph::new(saved).wrap(Wrap { trim: false }), provenance);
+                let help = format!("Marks save now for review only. {hint}");
+                f.render_widget(Line::styled(help, theme::muted()), note);
+            }
+            let text = evidence(sheet, unresolved, i);
+            max_scroll = theme::rows(&text, body.width).saturating_sub(body.height);
+            scroll = scroll.min(max_scroll);
+            f.render_widget(
+                Paragraph::new(text)
+                    .wrap(Wrap { trim: false })
+                    .scroll((scroll, 0)),
+                body,
+            );
+        })?;
+        let Some(key) = ui::key()? else { continue };
+        if !(key.modifiers - KeyModifiers::SHIFT).is_empty() {
+            continue;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                if selected.indices.is_empty() || discard(terminal, selected.indices.len())? {
+                    return Ok(());
+                }
+                continue;
+            }
+            KeyCode::Char('p') if key.modifiers.is_empty() => {
+                let Some(i) = index else { continue };
+                let page = if unresolved {
+                    reading(sheet, i).row.page
+                } else {
+                    sheet.questions[i].page
+                };
+                if let Err(e) = save_original(terminal, project, library, page) {
+                    super::desk::error(terminal, e)?;
+                }
+                continue;
+            }
+            KeyCode::PageUp => {
+                scroll = scroll.saturating_sub(1);
+                continue;
+            }
+            KeyCode::PageDown => {
+                scroll = scroll.saturating_add(1).min(max_scroll);
+                continue;
+            }
+            code if count > 1 && ui::movement(code).is_some() => {
+                let next = match code {
+                    KeyCode::Left | KeyCode::Right if count <= 10 => continue,
+                    KeyCode::Left => cursor.saturating_sub(10),
+                    KeyCode::Right => (cursor + 10).min(count - 1),
+                    KeyCode::Up | KeyCode::BackTab => ui::advance(cursor, -1, count),
+                    _ => ui::advance(cursor, 1, count),
+                };
+                if unresolved {
+                    unresolved_cursor = next;
+                } else {
+                    views[filter].cursor = next;
+                }
+            }
+            KeyCode::Char('i') if key.modifiers.is_empty() && unresolved => {
+                let (Some(reviewed), Some(state)) = (inspection, inspections.as_mut()) else {
+                    continue;
+                };
+                let Some(detail) = location(project, &sheet.unresolved[cursor]) else {
+                    ui::notice(
+                        terminal,
+                        "Inspection unavailable",
+                        "Cannot locate this pair.",
+                    )?;
+                    continue;
+                };
+                let action = if reviewed {
+                    "Reopen"
+                } else {
+                    "Record as reviewed"
+                };
+                let prompt = format!(
+                    "{action}? Status only. Neither reading is accepted. Text stays unchanged.\n\n{detail}"
+                );
+                if confirm(terminal, &prompt)?
+                    && let Err(e) = state.toggle(project, edition, sheet, cursor)
+                {
+                    let message = match e.downcast_ref::<ProjectError>() {
+                        Some(ProjectError::InspectionsChanged) => {
+                            inspections = Inspections::load(project, sheet).ok();
+                            "Inspection status changed. Check the current status before retrying."
+                        }
+                        Some(ProjectError::InspectionsPublished(_)) => {
+                            inspections = None;
+                            "Inspection published, durability uncertain. Reopen before retrying."
+                        }
+                        _ => {
+                            inspections = None;
+                            "Cannot save inspection. Reopen the proof sheet before retrying."
+                        }
+                    };
+                    super::desk::error(terminal, e.context(message))?;
+                }
+                continue;
+            }
+            KeyCode::Char('u') if can_switch => unresolved = !unresolved,
+            _ if unresolved || total == 0 => continue,
+            KeyCode::Char('f') => {
+                // Require an explicit move before another decision can affect a saved row.
+                filter = match view.filter {
+                    Filter::Pending if count == 0 => 0,
+                    Filter::All if views[1].indices.is_empty() => 2,
+                    _ => (filter + 1) % views.len(),
+                };
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let Some(i) = index.filter(|&i| sheet.marks[i].is_none()) else {
+                    continue;
+                };
+                selected.flip(i);
+                selected.history.push(vec![i]);
+                dirty = true;
+            }
+            KeyCode::Char(ch @ ('k' | 'd' | 'c')) if key.modifiers.is_empty() => {
+                let Some(i) = index.filter(|i| !selected.indices.contains(i)) else {
+                    continue;
+                };
+                let mark = match ch {
+                    'k' => Some(Mark::Keep),
+                    'd' => Some(Mark::Later),
+                    _ => None,
+                };
+                if sheet.marks[i] == mark {
+                    continue;
+                }
+                if let Err(e) = selected.mark(project, sheet, i, mark) {
+                    if matches!(
+                        e.downcast_ref::<ProjectError>(),
+                        Some(ProjectError::MarksPublished(_))
+                    ) {
+                        return Err(e);
+                    }
+                    super::desk::error(terminal, e)?;
+                    continue;
+                }
+                dirty = true;
+            }
+            KeyCode::Char('z') => {
+                let Some(action) = selected.history.pop() else {
+                    continue;
+                };
+                for i in action {
+                    selected.flip(i);
+                }
+                dirty = true;
+            }
+            KeyCode::Char('s') if !additions.is_empty() => {
+                let prompt = format!(
+                    "Add all eligible recommendations ({}) across all filters?\nProtected and marked questions are excluded. Existing selections stay selected.\nTotal after selection: {}. Nothing is applied yet.",
+                    additions.len(),
+                    selected.indices.len() + additions.len(),
+                );
+                if !confirm(terminal, &prompt)? {
+                    continue;
+                }
+                selected.indices.extend(additions.iter().copied());
+                selected.history.push(std::mem::take(&mut additions));
+                dirty = true;
+            }
+            KeyCode::Char('a') if !selected.indices.is_empty() => {
+                let protected = selected
+                    .indices
+                    .iter()
+                    .filter(|&&i| sheet.questions[i].review)
+                    .count();
+                let mut prompt = format!(
+                    "Apply all selected corrections ({}) across all filters?\nProtected selections: {protected}.\nMarked, unselected and unresolved readings will not be changed.",
+                    selected.indices.len(),
+                );
+                // Use the same live, sheet-wide set as bulk selection.
+                if !additions.is_empty() {
+                    prompt.push_str(&format!(
+                        "\n\nUnselected recommendations ({}). This edition closes for review after applying. Run Clean again to reassess them.\nPress n or Esc to review them first.",
+                        additions.len(),
+                    ));
+                }
+                if confirm(terminal, &prompt)? {
+                    let indices: Vec<_> = selected.indices.iter().map(|&i| i + 1).collect();
+                    // Never rebase pending positions onto a newer plan or mark stamp.
+                    // Every retry needs fresh confirmation and native validation.
+                    match project.accept(&sheet.plan_id, &sheet.mark_revision, &indices) {
+                        Ok(v) => {
+                            selected.indices.clear();
+                            return ui::notice(
+                                terminal,
+                                "PDF Studio · saved",
+                                &format!(
+                                    "Saved changes ({}) in revision {}. Undo in the block editor.",
+                                    indices.len(),
+                                    v.sequence
+                                ),
+                            );
+                        }
+                        Err(e) if matches!(e.downcast_ref::<ProjectError>(), Some(ProjectError::Published(_))) => return Err(e),
+Err(e) => super::desk::error(
+                            terminal,
+                            e.context("Selections retained. If the project or marks changed, reopen to review the current state."),
+                        )?,
+                    }
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        scroll = 0;
+    }
+}

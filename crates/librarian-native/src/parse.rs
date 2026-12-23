@@ -3,8 +3,9 @@
 //! model calls.
 mod illustrations;
 mod pictures;
-mod raster;
-pub(crate) use pictures::{crop_region, render_page};
+pub(crate) mod raster;
+mod scans;
+pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
@@ -35,16 +36,20 @@ pub struct Parsed {
     pub timing: Timing,
 }
 
+pub(crate) fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
+    crate::studio::bundled_asset(
+        &crate::studio::engines_path(library_root)?,
+        "pdfium",
+        &Pdfium::pdfium_platform_library_name().to_string_lossy(),
+    )
+}
+
 /// Bind PDFium: an explicit library path, the managed engine folder, or the
 /// engines folder bundled beside the executable.
 pub fn pdfium(library_root: &Path, explicit: Option<&Path>) -> Result<Pdfium> {
     let path: PathBuf = match explicit {
         Some(path) => path.to_owned(),
-        None => crate::assets::locate(
-            &library_root.join("engines"),
-            "pdfium",
-            &Pdfium::pdfium_platform_library_name().to_string_lossy(),
-        )?,
+        None => pdfium_engine(library_root)?,
     };
     crate::assets::bind_pdfium(&path)
         .with_context(|| format!("Cannot load PDFium from {}", path.display()))
@@ -87,6 +92,25 @@ impl Reader {
             Reader::Tesseract(_) => "Tesseract",
         }
     }
+}
+
+impl ReadRaster for Box<dyn ReadRaster + Send> {
+    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        (**self).read(image)
+    }
+}
+
+pub(crate) trait ReadRaster {
+    /// A second reader with the same settings for whole-page scanning.
+    /// Engines with shared state remain on the PDF thread.
+    fn companion(&mut self) -> Result<Option<Box<dyn ReadRaster + Send>>> {
+        Ok(None)
+    }
+
+    fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>>;
+}
+
+impl ReadRaster for Reader {
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         match self {
             Reader::Paddle(engine) => Ok(crate::ocr::words_from_lines(
@@ -101,7 +125,7 @@ impl Reader {
     }
 }
 
-fn ocr_font(input: &mut DocumentInput) -> u32 {
+pub(crate) fn ocr_font(input: &mut DocumentInput) -> u32 {
     let font = input.fonts.len() as u32;
     input.fonts.push(Font {
         name: "ocr".into(),
@@ -175,7 +199,15 @@ pub fn parse_bound(
         snapshot.rewind()?;
         snapshot
     };
-    let parsed = parse_open(pdfium, path, file.try_clone()?, reader, None, |_, _| Ok(()))?;
+    let parsed = parse_open(
+        pdfium,
+        path,
+        file.try_clone()?,
+        reader,
+        None,
+        |_, _| Ok(()),
+        RasterPass::Legacy,
+    )?;
     file.rewind()?;
     let digest = crate::export::stream_digest(&mut file)?;
     let after = path.metadata()?;
@@ -213,16 +245,53 @@ pub(crate) fn parse_retaining(
         reader,
         save_crop,
         progress,
+        RasterPass::Legacy,
     )
 }
 
-fn parse_open(
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum RasterPass {
+    Legacy,
+    Studio { only_missing: bool },
+    Pixels,
+}
+
+fn pixel_input(pdf: &PdfDocument<'_>, pages: usize) -> Result<DocumentInput> {
+    let mut input = DocumentInput {
+        format: "pdf-pixels".into(),
+        ..Default::default()
+    };
+    // Index explicitly: a failed page load must not truncate the scan.
+    for index in 0..pages {
+        let page = pdf.pages().get(index as i32)?;
+        let (width, height, display) = page_geometry(&page);
+        let sheet = Rect::new(0., 0., width, height);
+        anyhow::ensure!(
+            sheet.finite() && width > 0. && height > 0.,
+            "Invalid scan dimensions on page {}",
+            index + 1
+        );
+        input.pages.push(PageInput {
+            number: index as u32 + 1,
+            pdf_to_view: Some(display.matrix()),
+            width,
+            height,
+            images: vec![sheet],
+            overlays: Some(pdf_overlays(&page, display, width)),
+            ..Default::default()
+        });
+    }
+    Ok(input)
+}
+
+pub(crate) fn parse_open<R: ReadRaster>(
     pdfium: &Pdfium,
     path: &Path,
     input: std::fs::File,
-    mut reader: Option<&mut Reader>,
+    mut reader: Option<&mut R>,
     mut save_crop: Option<SaveCrop<'_>>,
     mut progress: impl FnMut(usize, usize) -> Result<()>,
+    pass: RasterPass,
 ) -> Result<Parsed> {
     if !supported(path) {
         bail!("parse currently reads PDF files; other formats use `librarian clean`");
@@ -246,45 +315,77 @@ fn parse_open(
     let opened = started.elapsed();
     let pages = pdf.pages().len() as usize;
     progress(0, pages)?;
-    let mut input = pdf_input(&pdf)?;
-    let mut read = Vec::new();
-    let mut font = None;
-    for index in 0..input.pages.len() {
-        if index > 0 {
-            progress(index, pages)?;
+    let mut input = if pass == RasterPass::Pixels {
+        anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
+        pixel_input(&pdf, pages)?
+    } else {
+        mine_pdf(&pdf, pass != RasterPass::Legacy)?
+    };
+    let read = if pass == RasterPass::Pixels {
+        let scanner = reader.context("Scan requires an OCR reader")?;
+        scans::read(&pdf, &mut input, scanner, &mut progress)?
+    } else {
+        let mut read = Vec::new();
+        let mut font = None;
+        for index in 0..input.pages.len() {
+            if index > 0 {
+                progress(index, pages)?;
+            }
+            let regions = raster::placements(&input.pages[index]);
+            if regions.is_empty() {
+                continue;
+            }
+            // A region may lack text even on a page with a good text layer.
+            // Decide from the original words before adding any local OCR.
+            let page = &input.pages[index];
+            let selected: Vec<bool> = regions
+                .iter()
+                .map(|r| {
+                    reader.is_some()
+                        && (pass != RasterPass::Studio { only_missing: true }
+                            || page.needs_reading(*r))
+                })
+                .collect();
+            let needs_ocr = selected.iter().any(|&s| s);
+            let font = if needs_ocr {
+                *font.get_or_insert_with(|| ocr_font(&mut input))
+            } else {
+                0
+            };
+            let page = &mut input.pages[index];
+            let image = if needs_ocr || save_crop.is_some() {
+                Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
+            } else {
+                None
+            };
+            for (rect, read_this) in regions.into_iter().zip(selected) {
+                let active = if read_this {
+                    reader.as_deref_mut()
+                } else {
+                    None
+                };
+                match pass {
+                    RasterPass::Legacy => {
+                        raster::read_region(page, rect, image.as_ref(), active, font, |crop| {
+                            save_crop.as_mut().map(|save| save(crop)).transpose()
+                        })?
+                    }
+                    RasterPass::Studio { .. } | RasterPass::Pixels => {
+                        raster::read_for_studio(page, rect, image.as_ref(), active, font, |_| {
+                            Ok(None)
+                        })?
+                    }
+                }
+            }
+            if needs_ocr {
+                read.push(page.number);
+            }
         }
-        let regions = raster::placements(&input.pages[index]);
-        if regions.is_empty() {
-            continue;
-        }
-        let font = if reader.is_some() {
-            *font.get_or_insert_with(|| ocr_font(&mut input))
-        } else {
-            0
-        };
-        let page = &mut input.pages[index];
-        let image = if reader.is_some() || save_crop.is_some() {
-            Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
-        } else {
-            None
-        };
-        for rect in regions {
-            raster::read_region(
-                page,
-                rect,
-                image.as_ref(),
-                reader.as_deref_mut(),
-                font,
-                |crop| save_crop.as_mut().map(|save| save(crop)).transpose(),
-            )?;
-        }
-        if reader.is_some() {
-            read.push(page.number);
-        }
-    }
+        read
+    };
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
-    if let Some(save) = save_crop {
+    if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
         pictures::retain(&pdf, &input, &mut document, save)?;
     }
     let finished = started.elapsed();
@@ -300,7 +401,7 @@ fn parse_open(
     })
 }
 
-fn reconstruct(input: &DocumentInput) -> Result<Document> {
+pub(crate) fn reconstruct(input: &DocumentInput) -> Result<Document> {
     let document = layout::reconstruct(input);
     if !document.stats.accounted() {
         bail!(
@@ -425,6 +526,8 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 
 struct Pending {
     text: String,
+    first_index: usize,
+    small_digit_end: Option<usize>,
     bbox: Rect,
     /// Right edge of the last glyph's advance box.
     cell_right: f32,
@@ -434,6 +537,81 @@ struct Pending {
     hyphen: bool,
     hidden: bool,
     rotated: bool,
+    quarter_turns: u32,
+}
+
+// Only remeasure tokens ending in a size drop. Require two stable runs in
+// contiguous PDFium order; neither the ink bottom nor a fallback size is evidence.
+fn raised_digits(p: &Pending, chars: &PdfPageTextChars<'_>, display: Display) -> Option<u32> {
+    let end = p.small_digit_end?;
+    if p.hidden
+        || p.rotated
+        || !display.upright
+        || p.text
+            .contains(['/', '⁄', '∕', char::REPLACEMENT_CHARACTER])
+        || end.checked_sub(p.first_index)? != p.text.chars().count()
+    {
+        return None;
+    }
+    let mut previous: Option<(f32, f32)> = None;
+    let mut base = None;
+    let mut raised = None;
+    let mut base_count = 0;
+    for (index, (byte, c)) in (p.first_index..end).zip(p.text.char_indices()) {
+        let ch = chars.get(index).ok()?;
+        if ch.unicode_char()? != c
+            || ch.is_generated().ok()?
+            || matches!(
+                ch.render_mode().ok()?,
+                PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping
+            )
+        {
+            return None;
+        }
+        let m = ch.matrix().ok()?;
+        let h = ch.unscaled_font_size().value * m.c().hypot(m.d());
+        let (x, y) = ch.origin().ok()?;
+        let (x, y) = display.point(x.value, y.value);
+        if !(m.a().is_finite()
+            && m.a() > 0.0
+            && m.d() > 0.0
+            && m.b().abs() <= 0.001 * m.a()
+            && m.c().abs() <= 0.001 * m.d()
+            && h.is_finite()
+            && h > 0.0
+            && x.is_finite()
+            && y.is_finite())
+        {
+            return None;
+        }
+        let (size, baseline) = *base.get_or_insert((h, y));
+        let cell = ch.loose_bounds().ok()?;
+        if let Some((last_x, right)) = previous
+            && !(x > last_x && (cell.left().value - right).abs() <= 0.15 * size)
+        {
+            return None;
+        }
+        previous = Some((x, cell.right().value));
+        let stable = |height: f32, origin: f32| {
+            (h - height).abs() <= 0.06 * height && (y - origin).abs() <= 0.05 * height
+        };
+        if raised.is_none() && stable(size, baseline) {
+            base_count += 1;
+            continue;
+        }
+        if base_count < 2
+            || !c.is_ascii_digit()
+            || !(0.4..=0.8).contains(&(h / size))
+            || !(0.2..=0.65).contains(&((baseline - y) / size))
+        {
+            return None;
+        }
+        let (_, height, baseline) = *raised.get_or_insert((byte, h, y));
+        if !stable(height, baseline) {
+            return None;
+        }
+    }
+    u32::try_from(raised?.0).ok()
 }
 
 /// A typeset fraction can put a raised digit directly after the whole
@@ -534,6 +712,7 @@ fn read_stacked_fraction(
 /// Maps unrotated page user space to the displayed page with a top-left origin.
 #[derive(Clone, Copy)]
 struct Display {
+    upright: bool,
     rotation: u8,
     left: f32,
     bottom: f32,
@@ -551,6 +730,17 @@ impl Display {
             _ => (x - self.left, y - self.bottom),
         };
         (dx, self.height - dy)
+    }
+
+    fn matrix(&self) -> [f32; 6] {
+        let (e, f) = self.point(0., 0.);
+        let [a, b, c, d] = match self.rotation {
+            1 => [0., 1., 1., 0.],
+            2 => [-1., 0., 0., 1.],
+            3 => [0., -1., -1., 0.],
+            _ => [1., 0., 0., -1.],
+        };
+        [a, b, c, d, e, f]
     }
 
     fn rect(&self, corners: [(f32, f32); 4]) -> Rect {
@@ -762,31 +952,338 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
     items
 }
 
+// The appearance is what an operator can compare to the rest of the page.
+// Never read raw annotation contents, control values or signature payloads.
+fn pdf_overlays(
+    page: &PdfPage<'_>,
+    display: Display,
+    width: f32,
+) -> librarian_core::layout::Overlays {
+    use PdfFormFieldType as F;
+    use PdfPageAnnotationType as A;
+    use librarian_core::layout::{MAX_ANNOTATION_SLOTS, MAX_OVERLAY_ITEMS};
+    use librarian_core::layout::{OverlayKind as Kind, Overlays, PageOverlay};
+    let annotations = page.annotations();
+    let count = annotations.len();
+    let mut survey = Overlays {
+        complete: count <= MAX_ANNOTATION_SLOTS,
+        items: Vec::new(),
+    };
+    for index in 0..count.min(MAX_ANNOTATION_SLOTS) {
+        let Ok(a) = annotations.get(index) else {
+            survey.complete = false;
+            continue;
+        };
+        let kind = match a.annotation_type() {
+            A::Link => continue, // Surveyed by the link reader.
+            A::Text | A::Popup => Kind::Note,
+            A::FileAttachment => Kind::Attachment,
+            A::Redacted => Kind::Redaction,
+            A::Widget | A::XfaWidget => match a.as_form_field().map(|f| f.field_type()) {
+                Some(F::Checkbox) => Kind::Checkbox,
+                Some(F::RadioButton) => Kind::Radio,
+                Some(F::Text) => Kind::TextField,
+                Some(F::ComboBox | F::ListBox) => Kind::Choice,
+                Some(F::Signature) => Kind::Signature,
+                _ => Kind::Widget,
+            },
+            A::FreeText
+            | A::Line
+            | A::Square
+            | A::Circle
+            | A::Polygon
+            | A::Polyline
+            | A::Highlight
+            | A::Underline
+            | A::Squiggly
+            | A::Strikeout
+            | A::Stamp
+            | A::Caret
+            | A::Ink => Kind::Markup,
+            _ => Kind::Other,
+        };
+        if survey.items.len() == MAX_OVERLAY_ITEMS {
+            survey.complete = false;
+            break;
+        }
+        let hidden = a.is_hidden() || a.is_printable_but_not_viewable();
+        let bbox = a.bounds().ok().and_then(|r| {
+            let (x0, y0, x1, y1) = (
+                r.left().value,
+                r.bottom().value,
+                r.right().value,
+                r.top().value,
+            );
+            if ![x0, y0, x1, y1].into_iter().all(f32::is_finite) {
+                return None;
+            }
+            let r = display.rect([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+            let clipped = Rect::from_edges(
+                r.x.max(0.),
+                r.y.max(0.),
+                r.right().min(width),
+                r.bottom().min(display.height),
+            );
+            (clipped.finite() && clipped.w > 0. && clipped.h > 0.).then_some(clipped)
+        });
+        if bbox.is_none() && !hidden {
+            survey.complete = false;
+        }
+        survey.items.push(PageOverlay {
+            index: index as u32,
+            kind,
+            hidden,
+            bbox,
+        });
+    }
+    survey
+}
+
+/// Guard a common PDF failure mode: text is still selectable, but a solid
+/// vector fill obscures it. Retain the original words for inspection. This
+/// cannot establish that a document is redacted or suitable for disclosure.
+fn check_covered_text(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    words: &mut [Word],
+    fills: &[Rect],
+) -> Result<()> {
+    if fills.is_empty() || width <= 0. || height <= 0. {
+        return Ok(());
+    }
+    let boxes: Vec<_> = fills
+        .iter()
+        .filter(|r| r.finite() && r.h > 1. && r.w > 1.)
+        .collect();
+    let covered: Vec<_> = words
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| {
+            let r = w.bbox;
+            (w.excluded.is_none()
+                && r.area() > 0.
+                && boxes.iter().any(|b| {
+                    b.x <= r.x && b.y <= r.y && b.right() >= r.right() && b.bottom() >= r.bottom()
+                }))
+            .then_some(i)
+        })
+        .collect();
+    if covered.is_empty() {
+        return Ok(());
+    }
+    let preview = page
+        .render_with_config(
+            &PdfRenderConfig::new()
+                .set_target_width(((width * 2.5).ceil() as i32).clamp(720, 2200))
+                .set_maximum_height(3200)
+                .limit_render_image_cache_size(true),
+        )?
+        .as_image()?;
+    let (sx, sy) = (
+        preview.width() as f32 / width,
+        preview.height() as f32 / height,
+    );
+    use image::GenericImageView;
+    for i in covered {
+        let word = &mut words[i];
+        let r = word.bbox;
+        if r.x < 0. || r.y < 0. || r.right() > width || r.bottom() > height {
+            continue;
+        }
+        let (x, y) = ((r.x * sx).floor() as u32, (r.y * sy).floor() as u32);
+        let right = ((r.right() * sx).ceil() as u32).min(preview.width());
+        let bottom = ((r.bottom() * sy).ceil() as u32).min(preview.height());
+        if right <= x || bottom <= y || u64::from(right - x) * u64::from(bottom - y) < 12 {
+            continue;
+        }
+        let sample = preview.get_pixel(x, y).0;
+        let uniform = (y..bottom).all(|v| {
+            (x..right).all(|u| {
+                let color = preview.get_pixel(u, v).0;
+                (0..3).all(|j| color[j].abs_diff(sample[j]) <= 6)
+            })
+        });
+        // An inaccurate OCR rectangle often lies entirely on white paper.
+        // For hidden text, act only on a distinctly dark, uniform surface.
+        if uniform && (!word.hidden || sample[..3].iter().all(|&v| v <= 48)) {
+            word.excluded = Some(Exclusion::Covered);
+        }
+    }
+    Ok(())
+}
+
+// A sparse title sheet cannot establish an OCR layer by word count. Check
+// individual image placements, not the bounding union of unrelated tiles.
+fn recognize_sparse_layer(page: &PdfPage<'_>, input: &mut PageInput) -> Result<()> {
+    let sheet = Rect::new(0., 0., input.width, input.height);
+    if !(1..=7).contains(&input.words.len())
+        || !input
+            .words
+            .iter()
+            .all(|w| w.hidden && matches!(w.origin, Origin::Native))
+        || !sheet.area().is_finite()
+        || sheet.w < 1.
+        || sheet.h < 1.
+    {
+        return Ok(());
+    }
+    let mut preview = None;
+    // Isolated letters and digits may be a single stroke. Require independent
+    // multi-stroke support on the same line, regardless of source word order.
+    let mut anchors = Vec::new();
+    let mut singles = Vec::new();
+    for (index, word) in input.words.iter_mut().enumerate() {
+        let r = word.bbox;
+        if word.excluded.is_some()
+            || !r.finite()
+            || r.w <= 0.
+            || r.h <= 0.
+            || r.x < 0.
+            || r.y < 0.
+            || r.right() > sheet.w
+            || r.bottom() > sheet.h
+            || !input.images.iter().any(|image| {
+                image.intersection_area(&sheet) >= 0.9 * sheet.area()
+                    && image.x <= r.x
+                    && image.y <= r.y
+                    && image.right() >= r.right()
+                    && image.bottom() >= r.bottom()
+            })
+        {
+            continue;
+        }
+        let pixels = match &preview {
+            Some(pixels) => pixels,
+            None => preview.insert(
+                page.render_with_config(
+                    &PdfRenderConfig::new()
+                        .set_target_width((sheet.w * 2.5).ceil().min(2048.) as i32)
+                        .set_maximum_height(2048)
+                        .limit_render_image_cache_size(true),
+                )?
+                .as_image()?
+                .into_luma8(),
+            ),
+        };
+        let single = word.text.chars().count() == 1 && word.text.starts_with(char::is_alphanumeric);
+        if text_like_ink(pixels, sheet, r, false) {
+            word.origin = Origin::OcrLayer;
+            anchors.push((word.line, r));
+        } else if single && text_like_ink(pixels, sheet, r, true) {
+            singles.push(index);
+        }
+    }
+    for index in singles {
+        let word = &mut input.words[index];
+        let r = word.bbox;
+        if anchors.iter().any(|(line, a)| {
+            let gap = (r.x - a.right()).max(a.x - r.right());
+            *line == word.line
+                && (0.0..=a.h * 1.5).contains(&gap)
+                && a.overlap_y(&r) >= 0.6 * a.h.min(r.h)
+        }) {
+            word.origin = Origin::OcrLayer;
+        }
+    }
+    Ok(())
+}
+
+// Look for separated strokes across several scan lines inside the word.
+// Contrast alone can be the edge of a solid rectangle or a stray speck.
+fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool) -> bool {
+    let sx = pixels.width() as f32 / sheet.w;
+    let sy = pixels.height() as f32 / sheet.h;
+    let left = (r.x * sx).floor() as u32;
+    let top = (r.y * sy).floor() as u32;
+    let right = ((r.right() * sx).ceil() as u32).min(pixels.width());
+    let bottom = ((r.bottom() * sy).ceil() as u32).min(pixels.height());
+    let width = right.saturating_sub(left);
+    let height = bottom.saturating_sub(top);
+    if width < 4 || height < 4 {
+        return false;
+    }
+    let mut ink = 0;
+    let mut stroke_rows = 0;
+    let mut isolated_rows = 0;
+    for y in top..bottom {
+        let mut runs = 0;
+        let mut dark = false;
+        for x in left..right {
+            let value = pixels.get_pixel(x, y).0[0];
+            if value < 144 {
+                ink += 1;
+                if !dark {
+                    runs += 1;
+                    dark = true;
+                }
+            } else if value > 192 {
+                dark = false;
+            }
+        }
+        if single && runs > 0 {
+            // Check both sides of the stroke, beyond the tight PDF box.
+            // An edge of a larger fill is insufficient.
+            let inset = width.div_ceil(2);
+            if right + inset < pixels.width()
+                && left >= inset
+                && pixels.get_pixel(left - inset, y).0[0] > 192
+                && pixels.get_pixel(right + inset, y).0[0] > 192
+            {
+                isolated_rows += 1;
+            }
+        }
+        if runs >= 2 {
+            stroke_rows += 1;
+        }
+    }
+    let area = width * height;
+    let shape = if single {
+        isolated_rows * 2 >= height
+    } else {
+        stroke_rows >= 2 && stroke_rows * 6 >= height
+    };
+    shape && ink * 50 >= area && ink * 3 <= area * 2
+}
+
 pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
+    mine_pdf(pdf, false)
+}
+
+fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
+    let (width, height) = (page.width().value, page.height().value);
+    let page_rotation = page.rotation();
+    let rotation_known = page_rotation.is_ok();
+    let rotation = match page_rotation {
+        Ok(PdfPageRenderRotation::Degrees90) => 1,
+        Ok(PdfPageRenderRotation::Degrees180) => 2,
+        Ok(PdfPageRenderRotation::Degrees270) => 3,
+        _ => 0,
+    };
+    let user = page
+        .boundaries()
+        .bounding()
+        .map(|b| b.bounds)
+        .unwrap_or_else(|_| page.page_size());
+    let display = Display {
+        upright: rotation_known && rotation == 0,
+        rotation,
+        left: user.left().value,
+        bottom: user.bottom().value,
+        right: user.right().value,
+        top: user.top().value,
+        height,
+    };
+    (width, height, display)
+}
+
+fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index: HashMap<String, u32> = HashMap::new();
     let mut pages = Vec::new();
     for (index, page) in pdf.pages().iter().enumerate() {
-        let (width, height) = (page.width().value, page.height().value);
-        let rotation = match page.rotation() {
-            Ok(PdfPageRenderRotation::Degrees90) => 1,
-            Ok(PdfPageRenderRotation::Degrees180) => 2,
-            Ok(PdfPageRenderRotation::Degrees270) => 3,
-            _ => 0,
-        };
-        let user = page
-            .boundaries()
-            .bounding()
-            .map(|b| b.bounds)
-            .unwrap_or_else(|_| page.page_size());
-        let display = Display {
-            rotation,
-            left: user.left().value,
-            bottom: user.bottom().value,
-            right: user.right().value,
-            top: user.top().value,
-            height,
-        };
+        let (width, height, display) = page_geometry(&page);
+        let rotation = display.rotation;
         // Text positions are reported in page user space; the visible page may
         // be an offset or rotated window onto it.
         let to_rect = |r: PdfRect| {
@@ -800,10 +1297,13 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
         let mut words = Vec::new();
         let mut pale = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
+        let text = page.text()?;
+        let chars = text.chars();
         let mut current: Option<Pending> = None;
         let flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(p) = current.take() {
                 words.push(Word {
+                    superscript_start: raised_digits(&p, &chars, display),
                     text: p.text,
                     excluded: None,
                     bbox: p.bbox,
@@ -814,19 +1314,38 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                     hyphen: p.hyphen,
                     hidden: p.hidden,
                     rotated: p.rotated,
+                    quarter_turns: p.quarter_turns,
+                    corroborated: false,
                     origin: Origin::Native,
                     confidence: 1.0,
                 });
             }
         };
-        let text = page.text()?;
-        let chars = text.chars();
         let mut fraction_end = 0;
         for character in chars.iter() {
             if character.index() < fraction_end {
                 continue;
             }
-            let c = character.unicode_char().unwrap_or('\0');
+            let mut c = character.unicode_char().unwrap_or('\0');
+            // Some subset fonts map a painted glyph to a control code. A
+            // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
+            // printed but undecodable glyph so a local reread can address it.
+            // U+0002 is PDFium's end-of-line hyphen marker.
+            if (c.is_control() && c != '\u{2}') || c == char::REPLACEMENT_CHARACTER {
+                let printed = matches!(character.is_generated(), Ok(false))
+                    && !unpainted(&character)
+                    && character.tight_bounds().is_ok_and(|bounds| {
+                        let r = to_rect(bounds);
+                        r.finite() && r.w > 0.05 && r.h > 0.05
+                    });
+                if printed {
+                    c = char::REPLACEMENT_CHARACTER;
+                } else if !c.is_whitespace() {
+                    text_chars += 1;
+                    bad_chars += 1;
+                    continue;
+                }
+            }
             if c == '\n' || c == '\r' {
                 flush(&mut current, &mut words, line);
                 if c == '\n' {
@@ -839,9 +1358,8 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                 continue;
             }
             text_chars += 1;
-            if c == '\0' || c == '\u{fffd}' {
+            if c == char::REPLACEMENT_CHARACTER {
                 bad_chars += 1;
-                continue;
             }
             // PDFium replaces every line-end hyphen with a marker, whether it is
             // a word break or part of a compound; only U+00AD is truly soft.
@@ -884,7 +1402,12 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                 flush(&mut current, &mut words, line);
                 line += 1;
             }
-            let size = character.scaled_font_size().value;
+            // Font scale along the glyph's y axis is a vector. Using only
+            // d collapses text at 90° and gives a negative size at 180°.
+            let size = character.matrix().map_or_else(
+                |_| character.scaled_font_size().value.abs(),
+                |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
+            );
             // Some files carry no space characters at all. The advance boxes
             // of neighbouring letters touch; a clear gap between them is a
             // word space the file left implicit.
@@ -902,6 +1425,8 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                 // A style change inside a word keeps the word whole; the first
                 // glyph describes it.
                 Some(p) => {
+                    p.small_digit_end = (glyph.is_ascii_digit() && size <= 0.8 * p.size)
+                        .then(|| character.index() + 1);
                     p.text.push(glyph);
                     p.cell_right = cell_right;
                     p.bbox = p.bbox.union(&bbox);
@@ -933,8 +1458,16 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                         + 90.0 * f32::from(rotation))
                     .rem_euclid(360.0);
                     let rotated = angle > 5.0 && angle < 355.0;
+                    let cardinal = (angle / 90.0).round();
+                    let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {
+                        cardinal as u32 % 4
+                    } else {
+                        0
+                    };
                     current = Some(Pending {
                         text: glyph.to_string(),
+                        first_index: character.index(),
+                        small_digit_end: None,
                         bbox,
                         cell_right,
                         baseline,
@@ -943,6 +1476,7 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                         hyphen: soft,
                         hidden,
                         rotated,
+                        quarter_turns,
                     });
                 }
             }
@@ -960,6 +1494,27 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
             &mut drawn,
             0,
         );
+        let overlays = studio.then(|| pdf_overlays(&page, display, width));
+        if let Some(survey) = &overlays {
+            // Annotation rectangles are only candidates. Require the actual
+            // page pixels to be uniform before excluding a covered word.
+            let mut covers = drawn.fills.clone();
+            covers.extend(
+                survey
+                    .items
+                    .iter()
+                    .filter(|a| {
+                        !a.hidden
+                            && matches!(
+                                a.kind,
+                                librarian_core::layout::OverlayKind::Redaction
+                                    | librarian_core::layout::OverlayKind::Markup
+                            )
+                    })
+                    .filter_map(|a| a.bbox),
+            );
+            check_covered_text(&page, width, height, &mut words, &covers)?;
+        }
         let mut links = Vec::new();
         for link in page.links().iter().take(2000) {
             let Ok(rect) = link.rect() else {
@@ -991,20 +1546,43 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
                 });
             }
         }
-        pages.push(PageInput {
+        let mut input = PageInput {
             number: index as u32 + 1,
+            pdf_to_view: Some(display.matrix()),
             width,
             height,
             words,
             images: drawn.images,
             raster_regions: vec![],
+            list_markers: vec![],
+            markers_checked: false,
+            overlays,
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
             links,
             text_chars,
             bad_chars,
-        });
+        };
+        if studio {
+            recognize_sparse_layer(&page, &mut input)?;
+            input.screen_invisible();
+        }
+        for word in &mut input.words {
+            if word.superscript_start.is_some()
+                && (word.excluded.is_some()
+                    || word.hidden
+                    || fonts[word.font as usize].mono
+                    || input.links.iter().any(|link| {
+                        word.bbox.x < link.rect.right()
+                            && word.bbox.right() > link.rect.x
+                            && word.bbox.overlap_y(&link.rect) > 0.0
+                    }))
+            {
+                word.superscript_start = None;
+            }
+        }
+        pages.push(input);
     }
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
     Ok(DocumentInput {

@@ -18,6 +18,7 @@ pub mod pipeline;
 pub mod profile;
 pub mod provider;
 pub mod store;
+pub mod studio;
 
 use librarian_app::{AppError, InputFormat, convert};
 use librarian_core::{MAX_SOURCE_BYTES, RenderedDocument};

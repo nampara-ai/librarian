@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; media-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Librarian Studio</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="paper.css">
+<link rel="stylesheet" href="inspector.css">
+<link rel="stylesheet" href="review.css">
+<link rel="stylesheet" href="jobs.css">
+<script defer src="icons.js"></script>
+<script defer src="actions.js"></script>
+<script defer src="ink.js"></script>
+<script defer src="typeset.js"></script>
+<script defer src="paper.js"></script>
+<script defer src="review.js"></script>
+<script defer src="inspector.js"></script>
+<script defer src="jobs.js"></script>
+<script defer src="navigator.js"></script>
+<script defer src="run.js"></script>
+<script defer src="drafts.js"></script>
+<script defer src="workspace.js"></script>
+</head>
+<body>
+<header id="bar">
+  <div class="brand"><span data-icon="logo"></span><b>Librarian</b><span>Studio</span></div>
+  <div id="crumb" hidden>
+    <button data-cmd="openMenu" data-icon="folder" class="quiet icon-only" title="Open a document"></button>
+    <div id="name"></div><span id="rev"></span>
+  </div>
+  <div id="rightbar">
+    <button class="quiet" data-cmd="models" id="runtime" data-icon="cpu">Local models</button>
+    <button class="quiet icon-only" data-cmd="help" data-icon="help" title="Studio guide"></button>
+    <div id="publish" hidden>
+      <button data-cmd="reread" data-icon="source">OCR</button>
+      <button data-cmd="clean" id="clean" data-icon="spark">Clean with AI</button>
+      <button data-cmd="export" data-icon="download" class="primary">Export</button>
+      <button data-cmd="more" data-icon="more" title="Document actions" class="quiet icon-only"></button>
+    </div>
+  </div>
+</header>
+<main id="start">
+  <section id="intro">
+    <div class="copy">
+      <div class="eyebrow">Document workspace</div>
+      <h1>Open a PDF</h1>
+      <p>Drop a file here to extract text, images and tables into an editable project.</p>
+      <div class="welcome-actions">
+        <button data-cmd="open" class="primary" data-icon="plus">Open PDF<kbd>⌘O</kbd></button>
+        <button data-cmd="project" data-icon="folder">Open project</button>
+      </div>
+      <button data-cmd="importTo" class="quiet small" data-icon="folder">Choose import destination…</button>
+    </div>
+    <svg class="blueprint" aria-hidden="true" viewBox="0 0 440 364" fill="none" stroke-width="1.25">
+      <defs>
+        <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">
+          <stop stop-color="#385370"/><stop offset="1" stop-color="#192a3f"/>
+        </linearGradient>
+        <linearGradient id="fg" x1="0" y1="0" x2="1" y2="0">
+          <stop stop-color="#8ebfed" stop-opacity=".28"/><stop offset="1" stop-color="#3291ee" stop-opacity=".06"/>
+        </linearGradient>
+        <pattern id="dots" width="9" height="9" patternUnits="userSpaceOnUse">
+          <circle cx="1.5" cy="1.5" r=".75" fill="#7db3dd" fill-opacity=".38"/>
+        </pattern>
+        <g id="lines" stroke-linecap="round" stroke="#849fbc" stroke-width="2.5">
+          <path d="M0 0H94 M0 9H102 M0 18H86 M0 27H100 M0 36H52"/>
+        </g>
+        <g id="frame" stroke="#7abbff">
+          <path d="M0 0h8M0 0v8 M0 100h8M0 100v-8 M120 0h-8M120 0v8 M120 100h-8M120 100v-8"/>
+        </g>
+      </defs>
+      <circle cx="226" cy="185" r="163" stroke="#5588b4" stroke-dasharray="2 6" opacity=".35"/>
+      <path d="M17 226L346 61M80 329L425 156 M22 121L337 278M90 38L420 203" stroke="#6d98bc" stroke-dasharray="4 6" opacity=".35"/>
+      <g transform="matrix(.97 .47 -.83 .53 212 116)" stroke-linejoin="round">
+        <rect width="204" height="223" rx="4" fill="#172638" stroke="#456d95"/>
+        <rect width="204" height="223" rx="4" y="-2" fill="url(#dots)"/>
+        <path d="M14 14h176v195H14z" stroke="#3a6089" stroke-dasharray="4 5"/>
+      </g>
+      <g stroke="#7cb4e9" stroke-dasharray="3 4" opacity=".55"><path d="M212 26v90M410 122v90M27 144v90M225 240v90"/></g>
+      <g transform="matrix(.97 .47 -.83 .53 212 71)" stroke-linejoin="round">
+        <rect width="204" height="223" rx="4" fill="url(#pg)" stroke="#77a4cc" stroke-width="1.8"/>
+        <path fill="#d6e5f3" d="M19 20h111v8H19z M19 34h74v4H19z"/>
+        <use href="#lines" x="19" y="63"/>
+        <use href="#lines" x="19" y="113"/>
+        <use href="#lines" x="19" y="163"/>
+        <path stroke="#99b1d0" stroke-width="2.5" d="M137 140h48M137 149h37M137 158h48M137 167h41M137 176h48M137 185h22"/>
+        <rect x="137" y="63" width="49" height="60" fill="#3d709f" stroke="#74b0e9"/>
+        <path d="M140 118l15-29 10 13 6-9 12 25z" fill="#8abeee"/>
+        <circle cx="173" cy="78" r="5" fill="#cfe6fe"/>
+      </g>
+      <g transform="matrix(.97 .47 -.83 .53 212 26)" stroke-linejoin="round">
+        <rect width="204" height="223" rx="4" fill="url(#fg)" stroke="#79b6f6" stroke-width="1.6"/>
+        <path d="M14 15h176v29H14z M14 57h111v46H14z M14 108h111v45H14z M14 158h111v46H14z M133 134h57v70h-57z" stroke="#84bded" opacity=".62"/>
+        <rect x="133" y="57" width="57" height="70" fill="#60aaff" fill-opacity=".38" stroke="#96ceff" stroke-width="2"/>
+        <use href="#frame" transform="translate(-2 -2) scale(1.73 2.27)" stroke-width="1.5"/>
+        <path d="M129 53h8v8h-8zM186 53h8v8h-8zM129 123h8v8h-8zM186 123h8v8h-8z" fill="#c0e2ff"/>
+      </g>
+      <path d="M23 52h12M29 46v12M396 275h12M402 269v12M65 295h12M71 289v12" stroke="#7d99b8"/>
+    </svg>
+  </section>
+  <div id="localHistory" hidden></div>
+</main>
+<main id="desk" hidden>
+  <nav id="rail" aria-label="Document panels">
+    <button data-tab="pages" data-icon="pages" title="Pages"></button>
+    <button data-tab="blocks" data-icon="layers" title="Page blocks"></button>
+    <button data-tab="find" data-icon="search" title="Find text (⌘F)"></button>
+    <div class="rule"></div>
+    <button data-tab="issues" data-icon="issues" title="Source findings"><i></i></button>
+    <button data-tab="review" data-icon="review" title="Review changes"><i></i></button>
+    <div class="spacer"></div>
+    <button data-cmd="reveal" data-icon="folder" title="Show project in Finder"></button>
+    <button data-cmd="more" data-icon="settings" title="Document actions"></button>
+  </nav>
+  <aside id="navigator">
+    <div class="side-title"><h2 id="navTitle">Pages</h2><span id="navCount"></span><span class="spacer"></span>
+      <button data-cmd="sidebar" class="quiet icon-only" data-icon="sidebar" title="Hide panel"></button>
+    </div>
+    <div id="navContent"></div>
+    <div id="reviewPane" hidden></div>
+  </aside>
+  <div id="center">
+    <div id="tools">
+      <div id="modes" class="group" role="group" aria-label="Document view">
+        <button data-mode="edit">Edit</button>
+        <button data-mode="source">Source</button>
+        <button data-mode="compare" title="Compare the original PDF with saved page text">Compare</button>
+        <button data-mode="markdown">Markdown</button>
+      </div>
+      <div class="rule"></div>
+      <div id="editTools">
+        <button data-cmd="cursor" title="Select and place" data-icon="cursor"></button>
+        <button data-cmd="hand" title="Pan (space)" data-icon="hand"></button>
+        <button data-cmd="addText" title="Add text" data-icon="addText"></button>
+        <button data-cmd="addImage" title="Add image from file" data-icon="image"></button>
+        <button data-cmd="drawImage" title="Draw image from PDF" aria-label="Draw image from PDF" data-icon="crop"><span>Draw image from PDF</span></button>
+      </div>
+      <span class="spacer"></span>
+      <button data-cmd="undo" title="Undo project change" data-icon="undo"></button>
+      <button data-cmd="redo" title="Redo project change" data-icon="redo"></button>
+      <div class="rule"></div>
+      <button data-cmd="inspector" data-icon="inspector" title="Toggle inspector"></button>
+    </div>
+    <div id="pagesView">
+      <div id="pdfPane">
+        <div class="compare-head" id="originalHead" hidden>Original PDF <span id="originalPage"></span></div>
+        <div id="surface" tabindex="0" role="region" aria-label="Document page"></div>
+      </div>
+      <section id="readingPane" hidden aria-labelledby="readingPage">
+        <div class="compare-head">
+          <h2 id="readingPage">Page text</h2>
+          <div class="group" role="group" aria-label="Page text version">
+            <button data-reading="read">Read</button>
+            <button data-reading="transcript">Transcript</button>
+          </div>
+        </div>
+        <div id="readingScroll" tabindex="0" role="region" aria-labelledby="readingPage" aria-describedby="readingNote">
+          <p id="readingNote">Click a passage or the original to locate its source. Only saved text appears here. Joins across pages appear in the final reading.</p>
+          <p id="readingStatus" role="status"></p>
+          <button id="retryReading" hidden>Retry page text</button>
+          <div id="readingText" dir="auto"></div>
+        </div>
+      </section>
+    </div>
+    <div id="markdown" hidden>
+      <div class="md-head"><strong>Project Markdown</strong><button data-cmd="transcript">Show transcript</button><span class="spacer"></span><button data-cmd="copyText" data-icon="copy">Copy</button></div>
+      <pre id="mdText" tabindex="0"></pre>
+    </div>
+    <div id="bottom">
+      <button data-cmd="prev" data-icon="prev" title="Previous page"></button>
+      <label><input type="text" inputmode="numeric" id="page" size="4" autocomplete="off" spellcheck="false" aria-label="Page number"><span id="total"></span></label>
+      <button data-cmd="next" data-icon="next" title="Next page"></button>
+      <div class="rule"></div>
+      <button data-cmd="zoomOut" data-icon="minus" title="Zoom out"></button>
+      <button data-cmd="scale" id="zoom" title="Zoom options">Fit</button>
+      <button data-cmd="zoomIn" data-icon="plus" title="Zoom in"></button>
+      <button data-cmd="fit" data-icon="fit" title="Fit page"></button>
+      <button data-cmd="width" data-icon="width" title="Fit width"></button>
+      <span class="spacer"></span>
+      <button data-cmd="outlines" id="outlines" data-icon="grid" title="Show block boundaries">Blocks</button>
+    </div>
+  </div>
+  <aside id="inspector" aria-label="Inspector"></aside>
+</main>
+<footer id="status">
+  <span id="local"><i></i>On this Mac</span>
+  <span id="context">Original PDFs stay unchanged</span>
+  <span class="spacer"></span>
+  <button id="resultLink" data-cmd="result" class="quiet" hidden></button>
+  <span id="statusText" aria-live="polite">Starting…</span>
+</footer>
+<section id="progress" hidden aria-label="Active operation">
+  <div><b id="phase"></b><span id="step"></span></div>
+  <progress id="jobMeter"></progress>
+  <button data-cmd="cancel" data-icon="stop">Stop</button>
+</section>
+<div id="message" role="status" aria-live="polite" hidden></div>
+<div id="menu" role="menu" hidden></div>
+</body></html>

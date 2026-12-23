@@ -11,13 +11,15 @@ mod geom;
 mod lattice;
 mod reconstruct;
 mod regions;
-mod render;
+pub(crate) mod render;
 mod tables;
 #[cfg(test)]
 mod tests;
 mod text;
+mod turns;
 
 pub use geom::Rect;
+pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::reconstruct;
 pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
@@ -26,7 +28,7 @@ pub use render::{
 
 pub const SCHEMA: &str = "librarian-layout-v2";
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Font {
     pub name: String,
     pub bold: bool,
@@ -35,7 +37,9 @@ pub struct Font {
 }
 
 /// How a word was obtained. Native text is decoded from the source file itself.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     #[default]
@@ -46,14 +50,20 @@ pub enum Origin {
     Model,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Exclusion {
     OcrConflict(u32),
+    /// Nonprinting PDF words without a supported embedded OCR layer.
+    Invisible,
     NoContrast,
+    /// Unplaced OCR over an already transcribed sheet.
+    UnanchoredOcr,
+    /// Visible pixels do not support the underlying text in a filled box.
+    Covered,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Word {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded: Option<Exclusion>,
@@ -78,6 +88,17 @@ pub struct Word {
     /// Not horizontal (axis labels, margin stamps, watermarks).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rotated: bool,
+    /// Text direction in clockwise quarter turns in displayed coordinates.
+    /// Omitted when upright or when no cardinal direction is available.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub quarter_turns: u32,
+    /// First UTF-8 byte of a terminal raised digit run measured in the PDF.
+    /// The source text and word index are preserved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superscript_start: Option<u32>,
+    /// A local reader returned this exact word at the same source position.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub corroborated: bool,
     #[serde(default)]
     pub origin: Origin,
     #[serde(default = "full_confidence")]
@@ -94,7 +115,7 @@ fn full_confidence() -> f32 {
     1.0
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Link {
     pub rect: Rect,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,7 +126,7 @@ pub struct Link {
 }
 
 /// Local reading of one displayed raster placement. Bounds are in page coordinates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RasterRegion {
     pub bbox: Rect,
     pub status: RasterStatus,
@@ -114,7 +135,7 @@ pub struct RasterRegion {
     pub asset: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RasterStatus {
     Unread,
@@ -123,9 +144,78 @@ pub enum RasterStatus {
     Recognized,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// A list marker located in the source image. Both indices are word slots
+/// on this page. A missing OCR marker has first == body and consumes no word.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ListMarker {
+    pub first: u32,
+    pub body: u32,
+    pub bbox: Rect,
+}
+
+/// Studio records the position and category of PDF overlays. The rendered
+/// appearance stays in the source. Never copy a value, note body, password,
+/// signature payload or attachment into a text field here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayKind {
+    Checkbox,
+    Radio,
+    TextField,
+    Choice,
+    Signature,
+    Widget,
+    Note,
+    Markup,
+    Redaction,
+    Attachment,
+    Other,
+}
+
+pub const MAX_OVERLAY_ITEMS: usize = 2048;
+/// Bound traversal separately. Links occupy PDF annotation slots.
+pub const MAX_ANNOTATION_SLOTS: usize = 16_384;
+
+impl OverlayKind {
+    pub fn is_field(self) -> bool {
+        matches!(
+            self,
+            Self::Checkbox
+                | Self::Radio
+                | Self::TextField
+                | Self::Choice
+                | Self::Signature
+                | Self::Widget
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PageOverlay {
+    /// Original zero-based PDF annotation position, including skipped links.
+    pub index: u32,
+    pub kind: OverlayKind,
+    pub bbox: Option<Rect>,
+    /// PDF flags request that the viewer omit the annotation.
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Overlays {
+    /// False when the inspection hit its limit or geometry could not be read.
+    pub complete: bool,
+    pub items: Vec<PageOverlay>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlays: Option<Overlays>,
     pub number: u32,
+    /// Affine transform from original PDF user space to top-left display points.
+    /// [a,b,c,d,e,f] maps (x,y) to (a*x+c*y+e, b*x+d*y+f).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_to_view: Option<[f32; 6]>,
     pub width: f32,
     pub height: f32,
     /// Words in source content order.
@@ -134,6 +224,10 @@ pub struct PageInput {
     pub images: Vec<Rect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raster_regions: Vec<RasterRegion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list_markers: Vec<ListMarker>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub markers_checked: bool,
     /// Axis-aligned line segments: horizontal when `h` is ~0, vertical when `w` is ~0.
     pub rules: Vec<Rect>,
     /// Filled rectangles (cell shading, callout boxes).
@@ -150,6 +244,82 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    /// Decide on the original placement, not on the output of earlier crops.
+    /// Count vertical support independently of PDF line ids (often one per run).
+    pub fn needs_reading(&self, region: Rect) -> bool {
+        if !(region.finite() && region.area() > 0. && region.area().is_finite()) {
+            return false;
+        }
+        let sheet = region.area() >= 0.4 * self.width * self.height;
+        let mut rows = Vec::new();
+        for w in &self.words {
+            if w.excluded.is_none()
+                && matches!(w.origin, Origin::Native | Origin::OcrLayer)
+                && w.bbox.finite()
+                && w.bbox.area() > 0.
+                && !w.rotated
+                && region.contains_center(&w.bbox)
+                && !w.text.contains('\u{fffd}')
+                && w.text.contains(char::is_alphanumeric)
+            {
+                // Visible text can be answers typed on top of a scanned
+                // form. It supplies no evidence that the form was read.
+                if !sheet || w.hidden || w.origin == Origin::OcrLayer {
+                    rows.push(w.bbox);
+                }
+            }
+        }
+        if rows.is_empty() {
+            return true;
+        }
+        // A compact label can fill a small placement, but neither a stamp nor a
+        // long connected title establishes coverage of a sheet.
+        if !sheet && rows.iter().any(|r| r.h >= 0.35 * region.h) {
+            return false;
+        }
+        rows.sort_unstable_by(|a, b| a.cy().total_cmp(&b.cy()));
+        let mut last = rows[0];
+        let mut lines = 1;
+        let mut interior = 0;
+        for &r in &rows {
+            let y = (r.cy() - region.y) / region.h;
+            if (0.1..0.9).contains(&y) {
+                interior += 1;
+            }
+            if r.cy() - last.cy() >= 0.75 * r.h.max(last.h) {
+                lines += 1;
+                last = r;
+            }
+        }
+        if sheet {
+            lines < 3 || interior < 4 || rows.len() < 8
+        } else {
+            lines < 2 || interior == 0
+        }
+    }
+
+    /// Scope native hidden text once, before OCR can mistake proximity for
+    /// confirmation. Preserve every original slot, including any more specific
+    /// exclusion. Legacy extraction outside Studio keeps its own policy.
+    pub fn screen_invisible(&mut self) {
+        let layer = self.has_hidden_ocr_layer();
+        for word in &mut self.words {
+            if word.hidden
+                && word.origin == Origin::Native
+                && word.excluded.is_none()
+                && !(layer
+                    && word.bbox.finite()
+                    && word.bbox.w > 0.0
+                    && word.bbox.h > 0.0
+                    && (0.0..self.width).contains(&word.bbox.cx())
+                    && (0.0..self.height).contains(&word.bbox.cy())
+                    && self.images.iter().any(|r| r.contains_center(&word.bbox)))
+            {
+                word.excluded = Some(Exclusion::Invisible);
+            }
+        }
+    }
+
     /// Older miners marked an embedded OCR layer only as invisible text.
     fn has_hidden_ocr_layer(&self) -> bool {
         let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
@@ -167,7 +337,7 @@ impl PageInput {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct OutlineItem {
     pub level: u8,
     pub title: String,
@@ -178,7 +348,7 @@ pub struct OutlineItem {
     pub y: Option<f32>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DocumentInput {
     pub format: String,
     pub fonts: Vec<Font>,
@@ -188,7 +358,19 @@ pub struct DocumentInput {
     pub outline: Vec<OutlineItem>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Title,
@@ -235,7 +417,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Cell {
     pub row: u32,
     pub col: u32,
@@ -260,9 +442,11 @@ fn is_one(value: &u32) -> bool {
 }
 
 /// Inline styling over a byte range of an element's text.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Span {
     pub start: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub superscript: bool,
     pub end: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bold: bool,
@@ -275,7 +459,9 @@ pub struct Span {
 }
 
 /// Where the evidence for an element's role came from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Evidence {
     /// Geometry and typography measured on the document.
@@ -287,7 +473,7 @@ pub enum Evidence {
     Declared,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Element {
     /// Retained crop of this picture when the library publishes a reading edition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,7 +518,19 @@ fn is_zero(value: &u32) -> bool {
 }
 
 /// Processing depth a page needs after deterministic reconstruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
     /// Native text and layout were reconstructed with confidence; no model needed.
@@ -356,7 +554,7 @@ impl Tier {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Route {
     pub page: u32,
     pub tier: Tier,
@@ -366,7 +564,7 @@ pub struct Route {
     pub regions: Vec<Rect>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageSummary {
     pub number: u32,
     pub width: f32,
@@ -375,7 +573,7 @@ pub struct PageSummary {
     pub tier: Tier,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Stats {
     pub pages: u32,
     pub words: u32,
@@ -406,7 +604,7 @@ impl Stats {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ReadingFigure {
     pub caption_order: u32,
     /// Measured source elements represented by the printed illustration.
@@ -415,7 +613,7 @@ pub struct ReadingFigure {
     pub parts: Vec<Element>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Document {
     pub schema: String,
     pub format: String,

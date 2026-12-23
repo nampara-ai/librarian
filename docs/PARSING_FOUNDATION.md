@@ -4,6 +4,58 @@ This document covers PDF input, output, page reconstruction, measurements and li
 
 Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose **Import** → **Extract locally** for a searchable edition with a retained original. **Clean with AI** can also create an edition using a verified provider. The fast pipeline uses this parser when importing a PDF. A published edition can be exported again through **Export** or `librarian export ID -o FOLDER --format md|txt|okf`.
 
+## PDF Studio projects
+
+### Nonprinting text and image evidence
+
+For Studio, unpainted native words outside a supported embedded text layer receive the `invisible` exclusion. The original slots, strings and boxes stay in the private source map. An inferred dense layer needs at least eight embedded words, at least four fifths hidden, and image support at the word center on the page. Sparse pages with one through seven hidden native words can qualify individually on a nearly page-sized scan after a bounded pixel check. A narrow letter or digit can use evidence from an adjacent multi-stroke word on its line. Explicit OCR-layer labels and prior exclusions retain their meaning. These checks can miss faint glyphs or accept stale OCR aligned over other ink.
+
+The contents and index projections respect the hidden slots identified by reconstruction. Rotated text outside the directory survives. A figure label incorporated into a directory is accounted for once. Unplaced and unsupported words remain inspectable. Studio excludes unsupported slots from OCR matching, alternative readings and spelling evidence. A newly opened historical working view applies the geometry check after replay. It does not rewrite the archived base, its journal or existing editions.
+
+Staging an image under the project lock can require an exact `--revision` pin. It only prepares the asset. Publishing the placement or replacement takes a separate history transaction. Review sheets keep saved decision origins alongside current marks. See [the editor protocol](STUDIO_SESSION.md).
+
+Use [PDF Studio](PDF_STUDIO.md) for an editable project outside the library queue. `librarian rip book.pdf` copies the PDF into `book.librarian` and runs PDFium on that copy. It does not call a language model. The standalone `parse` and library workflows below retain their own outputs and OCR settings.
+
+### What the editor reads
+
+Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.
+
+In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
+
+The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+
+On import, Studio can link adjacent paragraphs in an embedded OCR layer when the sentence remains open, margins and line spacing agree and the next word fits the wrap. Reading follows these links. Transcript and the editable blocks keep the source boundaries. Existing projects keep their original layout.
+
+Keep `source.pdf`, `blocks.json`, `history.json` and the assets together. The block map holds the original page words, geometry, extraction findings and initial blocks. On open, Studio checks the PDF against the map and the map against the history, then replays active edits. Word and table cell references still point into the source page after edits. The page view returns original rectangles keyed by block ID in `source_boxes`, alongside the replayed `blocks`. Insertions have no parser box. A new source crop records its own source rectangle. The map is derived in memory and does not change the stored schema. `raw.md` is the initial transcript. Editing it does not modify the project. Keep `blocks.schema.json` and `patch.schema.json` for clients. The [local session](STUDIO_SESSION.md) supports revision-checked queries, source previews and changes without reopening the book for every read.
+
+Use `librarian studio template book.librarian` to start a patch for the current source and revision. Check the live patch schema and submit the patch with `librarian studio apply book.librarian edits.json`. The changes form one transaction. `studio undo` and `studio redo` take the project and `--revision` with the current revision from `studio inspect`.
+
+### Optical evidence and coverage
+
+`rip --ocr off` is the default. It retains embedded OCR. `--ocr missing` reads raster placements without adequate text. `--ocr all` also checks placements with text. Neither option requests a fresh transcription of every page. A local reader can supply missing words or record competing readings for review.
+
+Run `librarian studio reread book.librarian --plan-only` before choosing a new project destination. The default `--mode focused` adds checks of suspect text to missing regions. Those extra crops check existing word positions. Identical readings can corroborate an existing word. Conflicts retain both readings. On the [restricted Mac runtime](STUDIO_OFFLINE.md), automatic OCR uses the sibling Vision worker. `--mode missing` limits work to unread placements needing text. `--mode all` selects all unread placements. Focused and all can also check list markers. Reread skips pages protected by edit history and checks that replay will not redirect saved edits. The new project retains all pages even with `--pages 1,3`.
+
+`studio inspect` counts native, embedded, locally recognized and excluded words separately. In the export receipt, `unexamined_raster_pages` can include scans behind usable text. `pages_needing_ocr` lists only pages with unread regions that still need text. Check `pages_without_text` and `pictures_omitted_from_text` before relying on `text.md`. Empty lists do not establish transcription accuracy or completeness. `studio clean` compares eligible alternatives from `studio plan`. Human-only and marked questions skip inference. A likelihood comparison scores the supplied text directly. Chat comparisons ask the selected model to choose. Both publish a separate edition and a proposed patch. Neither changes the original map or the working text.
+
+### Form and annotation coverage
+
+Studio stops `studio export` and `studio clean` by default for redaction marks, covered words and missing or incomplete annotation surveys. Inspect `sensitive_pages` with `studio inspect`. Use `--sensitive-copy` for an internal working copy only. That option permits model requests during cleaning and leaves the content intact. `coverage.sensitive_pages` and `sensitive_copy` appear in the publication receipt.
+
+New Studio page inputs have an `overlays` inventory. The survey examines at most 16,384 annotation slots. It skips links and retains up to 2,048 other items per page. Each has an original index, kind, visibility flag and optional clipped view rectangle. Missing geometry on a visible item, an unreadable slot or reaching a limit before completing the survey leaves `complete` false. Absent inventories in older inputs mean unknown coverage.
+
+A visible form control can add a picture with nearby labels. Incomplete surveys can keep a full page picture. Check the appearance in the source, especially when fields depend on a viewer. The inventory reads no field value, note body, signature payload or attachment. Other PDF layers, the original and rendered images can contain these data.
+
+The Studio export receipt lists affected pages. `redaction_word_overlap_pages` reports intersections between surveyed redaction rectangles and original word boxes. `redaction_overlap` findings supply page word indices. Hidden redaction annotations also count. `incomplete_redaction_check_pages` lists pages that exceeded the four million word and rectangle comparison limit. Check inventory gaps separately. Unmarked pages may still contain covered text. Keep all files private. Studio cannot apply or certify redactions.
+
+Use `studio review` to inspect individual readings, or `studio mark` with the plan and mark revisions to save progress. `studio select` builds a guarded patch and `studio accept` commits a choice immediately. Reopen the current plan after changes. An edition is tied to its original revision. An unambiguous remaining reading in a partly corrected block can still be reviewed.
+
+Treat an unreadable native glyph with visible ink as unresolved evidence. On supported pages a local reread can supply an alternative that requires human approval. Text previews follow the original word coordinates when blocks move. A preview with `whole_page_fallback` covers the page.
+
+`studio verify EDITION [--project PROJECT] [--expected-receipt HEX]` checks the exact file inventory, BLAKE3 digests and proposal consistency. `--project` also matches the source, original blocks and active revision and replays the proposed changes. A changed mark can block application without changing the text revision. Store the receipt digest separately. Verification cannot establish authorship or transcription accuracy.
+
+In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
+
 ## 1. Purpose
 
 The parser reads a PDF file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. It works from the text and drawing instructions in the file. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.

@@ -10,6 +10,11 @@ entries stand under that name, and these entries belong to a different program.
 - Command-line and terminal interface in Rust, with a shared core that also builds to WebAssembly.
 - `parse`: local PDF parsing into Markdown and a typed JSON layout model, with no model calls.
   With `--ocr`, scanned pages are read by a local OCR engine.
+- `rip` and `studio` create editable PDF projects. Inspect word geometry, figures, tables and reading
+  order in the terminal or the Mac workbench. Preserve the PDF, compare independent OCR with
+  embedded text and export Markdown with source references and optional illustrations.
+- The restricted Studio build supports local OCR and optional local model review. The editor
+  can apply or reject proposed changes. The original extraction remains available.
 - `clean`: a queue with checkpoints, budgets and full-text search, and three pipelines. The fast
   pipeline reads a PDF with the parser, cuts the text into sections at its headings, and has the
   model repair each section with edit commands that the program carries out on numbered lines;

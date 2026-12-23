@@ -21,6 +21,11 @@ on:
       - 'tools/package.py'
       - 'tools/package_desk.py'
       - 'apps/librarian-desk/**'
+      - 'apps/librarian-studio/**'
+      - 'tools/package_workbench.py'
+      - 'tools/package_studio.py'
+      - 'tools/build_mac_inference.py'
+      - 'tools/llama_bundle.py'
       - 'apps/macos/Support/AppIcon.icns'
       - 'tools/office_bundle.py'
       - 'tools/check_layout.py'
@@ -105,6 +110,8 @@ jobs:
               case "$path" in
                 Cargo.toml|Cargo.lock|rust-toolchain.toml|crates/*) rust=true ;;
                 apps/librarian-desk/*|apps/macos/Support/AppIcon.icns|tools/package_desk.py) rust=true ;;
+                apps/librarian-studio/*|tools/package_workbench.py|tools/package_studio.py) rust=true ;;
+                tools/build_mac_inference.py|tools/llama_bundle.py) rust=true ;;
                 tools/package.py|tools/office_bundle.py|tools/check_layout.py) rust=true ;;
                 docs/RUST_FOUNDATION.md|docs/PARSING_FOUNDATION.md|docs/THIRD_PARTY.md) rust=true ;;
                 docs/licenses/*|LICENSE|.github/workflows/rust-foundation.yml) rust=true ;;
@@ -229,6 +236,23 @@ jobs:
         run: cargo build --release --locked -p librarian-cli --target ${{ matrix.target }}
       - name: Critical persistence and budget invariants
         run: cargo test --locked -p librarian-core -p librarian-native --lib --test persistence --target ${{ matrix.target }}
+      - name: Check Studio CLI feature variants
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: |
+          cargo check --locked -p librarian-cli --bin librarian-studio --target ${{ matrix.target }} --features studio-offline
+          cargo check --locked -p librarian-cli --bin librarian-studio --target ${{ matrix.target }} --features rank-only
+      - name: Compile both Studio workbench variants without staging a runtime
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from tools.package_workbench import compile_app
+
+          with TemporaryDirectory() as tmp:
+              compile_app(Path(tmp) / 'Studio', debug=True, rank_only=False)
+              compile_app(Path(tmp) / 'StudioRankOnly', debug=True, rank_only=True)
+          PY
       - name: Build and verify the Mac window
         if: runner.os == 'macOS'
         run: python tools/package_desk.py --program "target/${{ matrix.target }}/release/librarian" --output "$RUNNER_TEMP/Librarian.app"

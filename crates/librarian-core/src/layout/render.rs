@@ -49,7 +49,9 @@ fn escape_html(text: &str) -> String {
 
 /// Apply inline spans to `text[from..]`. A span that covers the whole text
 /// carries no information beyond the element's role and is dropped.
-fn styled(text: &str, spans: &[Span], from: usize, options: RenderOptions) -> String {
+fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+    let text = element.text.as_str();
+    let spans = &element.spans;
     if !options.styles || spans.is_empty() {
         return text[from..].to_owned();
     }
@@ -76,10 +78,26 @@ fn styled(text: &str, spans: &[Span], from: usize, options: RenderOptions) -> St
         }
         out.push_str(&text[cursor..start]);
         let inner = &text[start..end];
+        // Never promote a clipped range or source markup to HTML.
+        if span.superscript
+            && element.origin == Origin::Native
+            && !span.code
+            && span.link.is_none()
+            && start > from
+            && end == span.end as usize
+            && inner.bytes().all(|b| b.is_ascii_digit())
+        {
+            out.push_str("<sup>");
+            out.push_str(inner);
+            out.push_str("</sup>");
+            cursor = end;
+            continue;
+        }
         // Markers must hug the text they wrap.
-        let lead = inner.len() - inner.trim_start().len();
-        let trail = inner.len() - inner.trim_end().len();
-        let core = &inner[lead..inner.len() - trail];
+        let trimmed = inner.trim_start();
+        let core = trimmed.trim_end();
+        let lead = inner.len() - trimmed.len();
+        let trail = trimmed.len() - core.len();
         if core.is_empty() {
             out.push_str(inner);
             cursor = end;
@@ -121,7 +139,7 @@ pub struct CellSlot {
     pub cell: u32,
 }
 
-fn table(
+pub(crate) fn table(
     element: &Element,
     reading_edition: bool,
     mut place: impl FnMut(u32, u32, usize),
@@ -383,7 +401,7 @@ pub fn markdown_with_locations(
             }
         }
         let text = element.text.as_str();
-        let body = |from: usize| styled(text, &element.spans, from, options);
+        let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
         let piece = match element.role {
             Role::Title => format!("# {}", text.trim()),

@@ -1,0 +1,845 @@
+//! Scriptable project editor. No library writes or provider setup on this path.
+mod batch;
+mod blocks;
+mod decide;
+pub(crate) mod desk;
+pub(crate) mod reread;
+mod session;
+mod transcript;
+mod wire;
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand, ValueEnum};
+use librarian_core::studio::{Edition, Patch};
+use librarian_native::studio::{Engine, PATCH_LIMIT, Project, Recognize, Revision};
+use serde::Serialize;
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    io::{self, IsTerminal, Read, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, ValueEnum, Debug)]
+enum Ocr {
+    /// Use the existing PDF text layer, including embedded OCR.
+    Off,
+    /// Run a local engine only in raster regions without usable words.
+    Missing,
+    /// Read every raster region, preserving competing readings.
+    All,
+    /// OCR every rendered page. Ignore PDF text, links and bookmarks.
+    Scan,
+}
+
+impl Ocr {
+    fn mode(self) -> Recognize {
+        match self {
+            Self::Off => Recognize::Off,
+            Self::Missing => Recognize::Missing,
+            Self::All => Recognize::All,
+            Self::Scan => Recognize::Scan,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum, Debug)]
+pub(crate) enum LocalReader {
+    /// Try Vision on macOS, then bundled PaddleOCR and local Tesseract.
+    Auto,
+    /// Require the bundled engine with word timings.
+    Paddle,
+    /// Require the local Tesseract executable and English data.
+    Tesseract,
+    /// Use the accurate Apple Vision worker.
+    #[cfg(target_os = "macos")]
+    Vision,
+    /// Use the fast Apple Vision worker.
+    #[cfg(target_os = "macos")]
+    VisionFast,
+}
+
+impl LocalReader {
+    pub(crate) fn engine(self) -> Engine {
+        match self {
+            Self::Auto => Engine::Auto,
+            Self::Paddle => Engine::Paddle,
+            Self::Tesseract => Engine::Tesseract,
+            #[cfg(target_os = "macos")]
+            Self::Vision => Engine::Vision,
+            #[cfg(target_os = "macos")]
+            Self::VisionFast => Engine::VisionFast,
+        }
+    }
+}
+
+#[derive(Args)]
+pub struct Rip {
+    /// A local PDF or folder of PDFs.
+    source: PathBuf,
+    /// Include subfolders for a folder import.
+    #[arg(long)]
+    recursive: bool,
+    /// New project for a PDF, or destination parent for a folder of PDFs.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// Additional local recognition. Never uses model or network services.
+    #[arg(long,value_enum,default_value_t=Ocr::Off)]
+    ocr: Ocr,
+    /// Local reader for --ocr missing, --ocr all or --ocr scan.
+    #[arg(long, value_enum)]
+    reader: Option<LocalReader>,
+    /// Cap concurrent page workers for --ocr scan (1 or 2). Defaults to 2 for Apple Vision, 1 otherwise.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=2))]
+    scan_workers: Option<u8>,
+    /// Emit per-page JSON progress records on stderr.
+    #[arg(long)]
+    progress: bool,
+    /// Explicit PDFium dynamic library, otherwise use the installed engine.
+    #[arg(long)]
+    pdfium: Option<PathBuf>,
+}
+
+fn emit(value: &impl Serialize) -> Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    serde_json::to_writer(&mut out, value)?;
+    writeln!(out)?;
+    out.flush()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_progress(record: &serde_json::Value, stop: &AtomicBool) -> Result<()> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+    let err = io::stderr();
+    let line = format!("{record}\n");
+    if !err.is_terminal() {
+        // Wait without locking stderr or changing the inherited file status flags.
+        // This assumes a single pipe writer: readiness does not reserve capacity.
+        let mut fds = [PollFd::new(&err, PollFlags::OUT)];
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: 50_000_000,
+        };
+        loop {
+            if stop.load(Ordering::Acquire) {
+                // Import checks stop immediately after the callback. Returning an
+                // error here would classify cancellation as a progress failure.
+                return Ok(());
+            }
+            match poll(&mut fds, Some(&timeout)) {
+                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+                Ok(_) => break, // Let write report a closed pipe or invalid fd.
+            }
+        }
+    }
+    // The fixed fields and four integers fit below even the POSIX PIPE_BUF minimum.
+    err.lock().write_all(line.as_bytes())?;
+    Ok(())
+}
+
+async fn import_worker<T: Send + 'static>(
+    work: impl FnOnce(&AtomicBool) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    use std::sync::Arc;
+    use std::task::Poll;
+    // Poll once before discovery: constructing the async listener does not register it.
+    let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
+    let initial = std::future::poll_fn(|cx| Poll::Ready(shutdown.as_mut().poll(cx))).await;
+    let listening = initial.is_pending();
+    if let Poll::Ready(status) = initial {
+        status.context("Cannot register import shutdown listener")?;
+    }
+    let stop = Arc::new(AtomicBool::new(!listening));
+    let worker_stop = Arc::clone(&stop);
+    let mut worker = tokio::task::spawn_blocking(move || work(&worker_stop));
+    let result = tokio::select! {
+        result = &mut worker => result,
+        signal = &mut shutdown, if listening => {
+            stop.store(true, Ordering::Release);
+            let result = worker.await;
+            signal.context("Import shutdown listener failed")?;
+            result
+        }
+    };
+    result.context("Import worker failed")?
+}
+
+impl Rip {
+    pub async fn run(self, root: &Path, json: bool) -> Result<u8> {
+        ensure!(
+            self.reader.is_none() || !matches!(self.ocr, Ocr::Off),
+            "Choose --ocr missing, --ocr all or --ocr scan to use a reader"
+        );
+        let root = root.to_owned();
+        let (report, single) = import_worker(move |stop| self.import(&root, json, stop)).await?;
+        match report.write_result(single, json) {
+            Ok(code) => Ok(code),
+            Err(error) => {
+                // A closed progress or result pipe must not turn a failed import into success.
+                let _ = writeln!(io::stderr().lock(), "Cannot write import result: {error:#}");
+                Ok(report.exit_code().max(1))
+            }
+        }
+    }
+
+    fn import(self, root: &Path, json: bool, stop: &AtomicBool) -> Result<(batch::Batch, bool)> {
+        let reader = self.reader.unwrap_or(LocalReader::Auto);
+        let engine = reader.engine();
+        let ocr = self.ocr.mode();
+        ensure!(
+            self.scan_workers.is_none() || ocr == Recognize::Scan,
+            "--scan-workers requires --ocr scan"
+        );
+        let can_use_vision = cfg!(target_os = "macos")
+            && !matches!(reader, LocalReader::Paddle | LocalReader::Tesseract);
+        ensure!(
+            self.scan_workers != Some(2) || can_use_vision,
+            "--scan-workers 2 requires Apple Vision on macOS (reader auto, vision or vision-fast)"
+        );
+        let scan_workers = if ocr == Recognize::Scan && can_use_vision {
+            self.scan_workers.unwrap_or(2)
+        } else {
+            1
+        };
+        let folder = self.source.is_dir();
+        let live = !json && !self.progress && io::stderr().is_terminal();
+        let progress = |i: usize, n: usize, path: &Path, p: usize, total: usize| -> Result<()> {
+            if self.progress {
+                let record = json!({
+                    "phase": "read", "file": i, "files": n,
+                    "page": (p + 1).min(total), "pages": total
+                });
+                #[cfg(unix)]
+                write_progress(&record, stop)?;
+                #[cfg(not(unix))]
+                writeln!(io::stderr().lock(), "{record}")?;
+            } else if live && (p == 0 || ocr != Recognize::Off) {
+                let mut err = io::stderr().lock();
+                if folder {
+                    write!(
+                        err,
+                        "\r{i} of {n} · page {} of {total} · {}   ",
+                        p + 1,
+                        crate::ui::clean(&path.to_string_lossy())
+                    )?;
+                } else if p == 0 {
+                    writeln!(err, "Reading {total} pages locally…")?;
+                } else {
+                    write!(err, "\rPreparing page {} of {total}  ", p + 1)?;
+                }
+                err.flush()?;
+            }
+            Ok(())
+        };
+        let settings = batch::Settings {
+            library: root,
+            pdfium: self.pdfium.as_deref(),
+            ocr,
+            engine,
+            scan_workers,
+            stop,
+        };
+        let report = if folder {
+            let out = self
+                .output
+                .context("Choose a folder for the projects with --output")?;
+            match batch::queue(&self.source, &out, self.recursive, stop)? {
+                batch::Discovery::Interrupted(partial) => partial,
+                batch::Discovery::Ready(jobs) => {
+                    ensure!(!jobs.is_empty(), "No eligible PDFs in this folder");
+                    batch::run_with_settings(jobs, settings, progress)?
+                }
+            }
+        } else {
+            ensure!(!self.recursive, "--recursive requires a folder");
+            let target = self
+                .output
+                .unwrap_or_else(|| self.source.with_extension("librarian"));
+            settings.single(self.source, target, progress)
+        };
+        Ok((report, !folder))
+    }
+}
+
+impl batch::Batch {
+    fn exit_code(&self) -> u8 {
+        use batch::StopReason;
+        match self.stop_reason {
+            Some(StopReason::DiscoveryInterrupted | StopReason::Cancelled) => 130,
+            Some(StopReason::ProgressFailed) => 1,
+            None => u8::from(!self.failed.is_empty()),
+        }
+    }
+
+    fn write_result(&self, single: bool, json: bool) -> Result<u8> {
+        let code = self.exit_code();
+        if let Some(report) = self.completed.first().filter(|_| single) {
+            if json {
+                emit(report)?;
+            } else {
+                let mut out = io::stdout().lock();
+                writeln!(
+                    out,
+                    "{} pages · {} words · {} blocks · {} findings · {} ms",
+                    report.pages, report.words, report.blocks, report.findings, report.elapsed_ms
+                )?;
+                writeln!(
+                    out,
+                    "Saved {}\nEdit with librarian studio desk or inspect blocks.json and the two schemas.",
+                    report.project.display()
+                )?;
+            }
+        } else if json || code == 130 {
+            emit(self)?;
+        } else {
+            let mut out = io::stdout().lock();
+            writeln!(
+                out,
+                "\n{} projects saved · {} failed",
+                self.completed.len(),
+                self.failed.len()
+            )?;
+            for r in &self.completed {
+                writeln!(
+                    out,
+                    "{} · {} pages",
+                    crate::ui::clean(&r.project.to_string_lossy()),
+                    r.pages
+                )?;
+            }
+            for err in &self.failed {
+                writeln!(
+                    io::stderr().lock(),
+                    "{} · {}",
+                    crate::ui::clean(&err.source.to_string_lossy()),
+                    crate::ui::clean(&err.message)
+                )?;
+            }
+        }
+        Ok(code)
+    }
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum Bookmark {
+    Keep,
+    Later,
+    Clear,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum InspectionStatus {
+    Reviewed,
+    Open,
+}
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Write a new, text-only Markdown file from one PDF. No persistent project.
+    Transcript(transcript::Transcript),
+    /// Keep a single verified project open. Commands and replies are bounded JSON lines.
+    Session {
+        project: PathBuf,
+        /// Permit the plan action to attach this reviewed local edition.
+        #[arg(long)]
+        edition: Option<PathBuf>,
+    },
+    /// Find current text and original UTF-8 byte offsets, including table cells.
+    Search {
+        project: PathBuf,
+        /// A literal phrase. Matching ignores case and runs of whitespace.
+        query: String,
+        #[arg(long)]
+        page: Option<u32>,
+        #[arg(long)]
+        include_hidden: bool,
+        #[arg(long)]
+        include_removed: bool,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        /// Number of hits to return (up to 200). The total includes all matches.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// Apply operator-selected corrections while checking both the plan and review marks.
+    Accept {
+        project: PathBuf,
+        #[arg(long)]
+        plan_id: String,
+        #[arg(long)]
+        mark_revision: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        questions: Vec<usize>,
+    },
+    /// Check PDFium and inventory offline OCR and inference helpers. No network or jobs.
+    Doctor,
+    /// Print the live JSON schemas for source blocks and edit patches.
+    Schema,
+    /// Reveal the exact source-linked decisions, without starting any model.
+    Plan {
+        project: PathBuf,
+        /// Include unaligned source references for private review, including non-OCR proposals.
+        #[arg(long)]
+        include_alignment: bool,
+        #[arg(long)]
+        edition: Option<PathBuf>,
+    },
+    /// Build a patch from one-based question numbers. Does not apply it.
+    Select {
+        project: PathBuf,
+        #[arg(long)]
+        plan_id: String,
+        #[arg(long)]
+        mark_revision: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        questions: Vec<usize>,
+    },
+    /// Record a source inspection without selecting either OCR reading.
+    Inspection {
+        project: PathBuf,
+        #[arg(long)]
+        revision: String,
+        #[arg(long)]
+        plan_id: String,
+        #[arg(long)]
+        mark_revision: String,
+        #[arg(long)]
+        stamp: String,
+        #[arg(long)]
+        pair_id: String,
+        #[arg(long, value_enum)]
+        status: InspectionStatus,
+        #[arg(long)]
+        edition: Option<PathBuf>,
+    },
+    /// Record human review progress without changing the text.
+    Mark {
+        project: PathBuf,
+        #[arg(long)]
+        plan_id: String,
+        #[arg(long)]
+        mark_revision: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        questions: Vec<usize>,
+        #[arg(long, value_enum)]
+        status: Bookmark,
+    },
+    /// Review alternatives interactively. Optionally show a saved AI edition.
+    Review {
+        project: PathBuf,
+        #[arg(long)]
+        edition: Option<PathBuf>,
+    },
+    /// Open the interactive PDF project editor and local cleanup tools.
+    Desk { project: Option<PathBuf> },
+    /// Inspect selected ink locally and publish a new project with its own history.
+    Reread(reread::Reread),
+    /// Compare alternate readings locally and publish a separate reading edition.
+    Clean(Box<crate::proof::Clean>),
+    /// Show the current revision and page coverage, or one page with all its blocks.
+    Inspect {
+        project: PathBuf,
+        #[arg(long)]
+        page: Option<u32>,
+        #[arg(long)]
+        words: bool,
+    },
+    /// Check whether embedded OCR regions contain visible contrast. Holds exit 2.
+    Audit {
+        project: PathBuf,
+        /// Independent rip --ocr scan project from this exact PDF.
+        #[arg(long)]
+        against: Option<PathBuf>,
+        /// Include differing original and optical word indices. Both are zero-based.
+        #[arg(long, requires = "against")]
+        include_alignment: bool,
+    },
+    /// Return specific extraction findings, separate from the transcript.
+    Findings {
+        project: PathBuf,
+        #[arg(long)]
+        page: Option<u32>,
+    },
+    /// Start a JSON patch at the current source and revision.
+    Template { project: PathBuf },
+    /// Apply a JSON patch atomically. Use - to read from stdin.
+    Apply { project: PathBuf, patch: PathBuf },
+    /// Undo one transaction at the requested revision.
+    Undo {
+        project: PathBuf,
+        #[arg(long)]
+        revision: String,
+    },
+    /// Restore an undone transaction at the requested revision.
+    Redo {
+        project: PathBuf,
+        #[arg(long)]
+        revision: String,
+    },
+    /// Stage a replacement image locally and return its asset digest.
+    Image {
+        project: PathBuf,
+        image: PathBuf,
+        /// Refuse to import the image if this revision is no longer current.
+        #[arg(long)]
+        revision: Option<String>,
+    },
+    /// Render a page or a block into a new PNG, without editing the original.
+    Preview {
+        project: PathBuf,
+        #[arg(long)]
+        page: u32,
+        #[arg(long)]
+        block: Option<String>,
+        #[arg(long, default_value_t = 1300)]
+        width: u32,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Check all files in a Studio edition against its receipt without changing the project.
+    Verify {
+        /// Edition folder produced by export or clean.
+        edition: PathBuf,
+        /// Match source, block map and revision. Replay proposal choices against this project.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// BLAKE3 digest of receipt.json obtained independently.
+        #[arg(long)]
+        expected_receipt: Option<String>,
+    },
+    /// Save a new Markdown edition, its local images and a revision receipt.
+    Export {
+        project: PathBuf,
+        /// Refuse to export if this revision is no longer current.
+        #[arg(long)]
+        revision: Option<String>,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Keep page markers and running matter.
+        #[arg(long)]
+        transcript: bool,
+        /// Publish text.md and its receipt without rendering image assets.
+        #[arg(long)]
+        text_only: bool,
+        /// Allow an internal working copy despite redaction marks, covered text or missing annotation checks.
+        #[arg(long)]
+        sensitive_copy: bool,
+        /// Drop the in-memory source page after each crop. Export never trusts a disk cache.
+        #[arg(long)]
+        no_cache: bool,
+    },
+}
+
+fn read_patch(source: &Path) -> Result<Patch> {
+    let file: Box<dyn Read> = if source == Path::new("-") {
+        Box::new(io::stdin())
+    } else {
+        Box::new(std::fs::File::open(source)?)
+    };
+    let mut bytes = Vec::new();
+    file.take(PATCH_LIMIT + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= PATCH_LIMIT,
+        "A patch may contain at most 16 MiB. Use fewer changes and refresh the revision after applying them."
+    );
+    serde_json::from_slice(&bytes)
+        .context("Invalid patch. Use studio schema for the current edit contract")
+}
+
+fn summary(p: &Project) -> serde_json::Value {
+    let reading_hold = p.check_readings().err().and_then(|error| {
+        use librarian_native::studio::ProjectError;
+        match error.downcast_ref::<ProjectError>() {
+            Some(issue @ ProjectError::UnsupportedReading(_)) => Some(issue.to_string()),
+            _ => None,
+        }
+    });
+    json!({"version":p.version,"pixels_only":p.pixels_only(),"embedded_pages":p.embedded_pages().ok(),"pending_ocr_pages":p.pending_ocr_pages(),"reading_hold":reading_hold,"damaged_images":p.damaged_images(),"source":p.map.source,"pages":p.map.coverage,"sensitive_pages":p.sensitive_pages(),"stats":p.map.stats,"blocks":p.map.blocks.len(),"visible":p.map.blocks.iter().filter(|b|b.visible()).count(),"findings":p.map.findings.len()})
+}
+
+impl Action {
+    pub async fn run(self, root: &Path) -> Result<u8> {
+        let version: Revision = match self {
+            Self::Transcript(args) => return args.run(root).await,
+            Self::Session { project, edition } => {
+                session::run(root, &project, edition.as_deref())?;
+                return Ok(0);
+            }
+            Self::Search {
+                project,
+                query,
+                page,
+                include_hidden,
+                include_removed,
+                offset,
+                limit,
+            } => {
+                use librarian_core::studio::search::{SearchOptions, search};
+                let p = Project::open(&project)?;
+                let results = search(
+                    &p.map,
+                    &query,
+                    SearchOptions {
+                        page,
+                        include_hidden,
+                        include_removed,
+                        offset,
+                        limit,
+                    },
+                )
+                .map_err(anyhow::Error::msg)?;
+                emit(&json!({"version":p.version,"results":results}))?;
+                return Ok(0);
+            }
+            Self::Accept {
+                project,
+                plan_id,
+                mark_revision,
+                questions,
+            } => Project::open(&project)?.accept(&plan_id, &mark_revision, &questions)?,
+            Self::Schema => {
+                emit(&librarian_native::studio::schemas())?;
+                return Ok(0);
+            }
+            Self::Doctor => {
+                let mut report = librarian_native::studio::readiness(root)?;
+                report["cli_rank_only"] = json!(cfg!(feature = "rank-only"));
+                report["studio_version"] = json!(env!("CARGO_PKG_VERSION"));
+                report["studio_protocol"] = json!(1);
+                emit(&report)?;
+                return Ok(if report["rip_ready"] == true { 0 } else { 1 });
+            }
+            Self::Plan {
+                project,
+                edition,
+                include_alignment,
+            } => {
+                let p = Project::open(&project)?;
+                let sheet = p.review(edition.as_deref())?;
+                if include_alignment {
+                    emit(&p.private_plan(&sheet)?)?;
+                } else {
+                    emit(&sheet)?;
+                }
+                return Ok(0);
+            }
+            Self::Select {
+                project,
+                plan_id,
+                mark_revision,
+                questions,
+            } => {
+                let p = Project::open(&project)?;
+                emit(&p.select(&plan_id, &mark_revision, &questions)?)?;
+                return Ok(0);
+            }
+            Self::Inspection {
+                project,
+                revision,
+                plan_id,
+                mark_revision,
+                stamp,
+                pair_id,
+                status,
+                edition,
+            } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    p.version.revision == revision,
+                    librarian_native::studio::ProjectError::Stale
+                );
+                let sheet = p.inspection_sheet(edition.as_deref(), &plan_id, &mark_revision)?;
+                let next = p.set_inspection(
+                    &sheet,
+                    &stamp,
+                    &pair_id,
+                    matches!(status, InspectionStatus::Reviewed),
+                )?;
+                emit(&json!({"version":p.version,"stamp":next}))?;
+                return Ok(0);
+            }
+            Self::Mark {
+                project,
+                plan_id,
+                mark_revision,
+                questions,
+                status,
+            } => {
+                use librarian_native::studio::Mark;
+                let p = Project::open(&project)?;
+                let mark = match status {
+                    Bookmark::Keep => Some(Mark::Keep),
+                    Bookmark::Later => Some(Mark::Later),
+                    Bookmark::Clear => None,
+                };
+                let revision = p.mark(&plan_id, &mark_revision, &questions, mark)?;
+                emit(
+                    &json!({"mark_revision":revision,"plan_id":plan_id,"questions":questions,"status":mark}),
+                )?;
+                return Ok(0);
+            }
+            Self::Review { project, edition } => {
+                desk::terminal(|t| desk::review(t, root, &project, edition.as_deref()))?;
+                return Ok(0);
+            }
+            Self::Desk { project } => {
+                desk::terminal(|t| desk::run(t, root, project))?;
+                return Ok(0);
+            }
+            Self::Reread(args) => {
+                args.run(root)?;
+                return Ok(0);
+            }
+            Self::Clean(args) => {
+                emit(&args.run(root).await?)?;
+                return Ok(0);
+            }
+            Self::Audit {
+                project,
+                against,
+                include_alignment,
+            } => {
+                let root = root.to_owned();
+                let (version, report, optical) = import_worker(move |stop| {
+                    let p = Project::open(&project)?;
+                    let poll = |_| {
+                        ensure!(!stop.load(Ordering::Acquire), "Audit cancelled");
+                        Ok(())
+                    };
+                    let optical = if let Some(path) = against {
+                        let other = Project::open(&path)?;
+                        Some(p.compare_layers(&other, include_alignment, poll)?)
+                    } else {
+                        None
+                    };
+                    let audit = p.audit_layers(&root, poll)?;
+                    Ok((p.version, audit, optical))
+                })
+                .await?;
+                let held = !report.held_pages.is_empty()
+                    || optical.as_ref().is_some_and(|o| o.requires_review);
+                emit(&json!({"version":version,"audit":report,"optical":optical}))?;
+                return Ok(if held { 2 } else { 0 });
+            }
+            Self::Inspect {
+                project,
+                page,
+                words,
+            } => {
+                let p = Project::open(&project)?;
+                if let Some(n) = page {
+                    emit(&p.page(n, words)?)?;
+                } else {
+                    ensure!(!words, "Choose --page N to include --words");
+                    emit(&summary(&p))?;
+                }
+                return Ok(0);
+            }
+            Self::Findings { project, page } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    page.is_none_or(|n| n > 0 && n as usize <= p.map.input.pages.len()),
+                    "Page outside this PDF"
+                );
+                emit(
+                    &p.map
+                        .findings
+                        .iter()
+                        .filter(|f| page.is_none_or(|n| n == f.page))
+                        .collect::<Vec<_>>(),
+                )?;
+                return Ok(0);
+            }
+            Self::Template { project } => {
+                emit(&Project::open(&project)?.template())?;
+                return Ok(0);
+            }
+            Self::Apply { project, patch } => Project::apply(&project, read_patch(&patch)?)?,
+            Self::Undo { project, revision } => Project::undo(&project, &revision)?,
+            Self::Redo { project, revision } => Project::redo(&project, &revision)?,
+            Self::Image {
+                project,
+                image,
+                revision,
+            } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    revision
+                        .as_deref()
+                        .is_none_or(|rev| rev == p.version.revision),
+                    librarian_native::studio::ProjectError::Stale
+                );
+                emit(&json!({"asset":p.import_image(&image)?,"version":p.version}))?;
+                return Ok(0);
+            }
+            Self::Preview {
+                project,
+                output,
+                page,
+                width,
+                block,
+            } => {
+                let p = Project::open(&project)?;
+                let preview = p.preview_with_info(root, page, width, block.as_deref())?;
+                librarian_native::write_new_file(&output, &preview.png)?;
+                emit(
+                    &json!({"output":output,"page":page,"version":p.version,"info":preview.info}),
+                )?;
+                return Ok(0);
+            }
+            Self::Verify {
+                edition,
+                project,
+                expected_receipt,
+            } => {
+                emit(&librarian_native::studio::verify(
+                    &edition,
+                    expected_receipt.as_deref(),
+                    project.as_deref(),
+                )?)?;
+                return Ok(0);
+            }
+            Self::Export {
+                project,
+                revision,
+                output,
+                transcript,
+                text_only,
+                no_cache,
+                sensitive_copy,
+            } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    revision
+                        .as_deref()
+                        .is_none_or(|rev| rev == p.version.revision),
+                    librarian_native::studio::ProjectError::Stale
+                );
+                let mode = if transcript {
+                    Edition::Transcript
+                } else {
+                    Edition::Reading
+                };
+                if text_only {
+                    p.check_publication_at(Some(root), sensitive_copy, |_| Ok(()))?;
+                }
+                let images = p.publish(
+                    (!text_only).then_some(root),
+                    &output,
+                    mode,
+                    !no_cache,
+                    sensitive_copy,
+                )?;
+                let file = if text_only { "text.md" } else { "edition.md" };
+                emit(
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":p.pending_ocr_pages(),"sensitive_pages":p.sensitive_pages(),"sensitive_copy":sensitive_copy,"version":p.version}),
+                )?;
+                return Ok(0);
+            }
+        };
+        emit(&version)?;
+        Ok(0)
+    }
+}

@@ -13,12 +13,20 @@ import tomllib
 from pathlib import Path, PurePosixPath
 
 from office_bundle import BUNDLE_REVISION, SPECS, VERSION
-from package import PLATFORMS, ROOT, digest, rust_licenses
+from package import (
+    MINIMUM_SYSTEM,
+    PLATFORMS,
+    ROOT,
+    VISION_SOURCE,
+    compile_swift,
+    copy_studio_docs,
+    digest,
+    rust_licenses,
+)
 
 DEFAULT_NAME = "Librarian"
 DEFAULT_IDENTIFIER = "com.nampara.librarian.desk"
 LEGACY_IDENTIFIER = "ai.nampara.librarian"
-MINIMUM_SYSTEM = "13.0"
 ENGINES = ["pdfium", "onnxruntime", "det", "rec"]
 TARGETS = {"arm64": "aarch64-apple-darwin", "x86_64": "x86_64-apple-darwin"}
 CPU = {0x01000007: "x86_64", 0x0100000C: "arm64"}
@@ -196,7 +204,9 @@ def verify_office(folder, target, arch, developer):
 
 
 def require_notices(runtime, engines, office):
-    required = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "RUST-LICENSES.txt", "licenses/PaddleOCR-LICENSE.txt", "licenses/NotoSans-LICENSE.txt"]
+    required = ["LICENSE", "NOTICE", "THIRD_PARTY.md", "PDF_STUDIO.md", "STUDIO_OFFLINE.md", "STUDIO_SESSION.md",
+                "RUST-LICENSES.txt",
+                "licenses/PaddleOCR-LICENSE.txt", "licenses/NotoSans-LICENSE.txt", "licenses/12dicts-README.md"]
     if engines:
         required += ["engines/onnxruntime/LICENSE", "engines/onnxruntime/ThirdPartyNotices.txt"]
     missing = [name for name in required if not (runtime / name).is_file() or (runtime / name).stat().st_size == 0]
@@ -303,6 +313,7 @@ def populate(app, args):
     shutil.copytree(ROOT / "crates/librarian-core/prompts", runtime / "prompts")
     for item in ["LICENSE", "NOTICE", "docs/THIRD_PARTY.md", "docs/RUST_FOUNDATION.md", "docs/PARSING_FOUNDATION.md", "Cargo.lock"]:
         shutil.copy2(ROOT / item, runtime)
+    copy_studio_docs(runtime)
     rust_licenses(runtime / "RUST-LICENSES.txt")
     require_notices(runtime, args.engines is not None, office)
     shutil.copy2(ROOT / "apps/macos/Support/AppIcon.icns", resources)
@@ -329,17 +340,30 @@ def populate(app, args):
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
     }))
-    subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-O", "-target",
-                    f"{arch}-apple-macosx{MINIMUM_SYSTEM}",
-                    str(ROOT / "apps/librarian-desk/main.swift"), "-o", str(mac / "Librarian")], check=True)
-    if macho_archs(mac / "Librarian") != [arch]:
-        raise Refused(f"The window executable was not built for {arch} alone")
+    vision = runtime / "librarian-vision"
+    swift_sources = {"apps/librarian-desk/main.swift": mac / "Librarian",
+                     VISION_SOURCE: vision}
+    for source, output in swift_sources.items():
+        compile_swift(source, output, arch)
+        if macho_archs(output) != [arch] or not os.access(output, os.X_OK):
+            raise Refused(f"{output.name} must be executable and built for {arch} alone")
+    sign(vision, args.developer_id)
+    subprocess.run(["codesign", "--verify", "--strict", str(vision)], check=True)
+    vision_signature = signature(vision)
+    if args.developer_id:
+        if not developer_signed(vision_signature, team):
+            raise Refused("librarian-vision needs a timestamped hardened Developer ID signature from the runtime's team")
+    elif not vision_signature or not vision_signature["adhoc"]:
+        raise Refused("librarian-vision did not receive an ad hoc signature")
+    vision_sha = digest(vision)
     swift = subprocess.run(["xcrun", "swiftc", "--version"], check=True, capture_output=True, text=True)
     office_tree = tree_digest(office) if office is not None else None
     checks = ["engine manifests against pins", "required notices", "JavaScript syntax", "strict code signature"] if args.engines else ["required notices", "JavaScript syntax", "strict code signature"]
+    checks.append("librarian-vision architecture, signature, executable mode and signed digest")
     if args.developer_id:
         checks.append("runtime and engine signatures verified and full comparison copies match after deterministic re-signing")
     if args.candidate:
+        checks.append("librarian-vision startup and clean EOF from the signed app")
         checks += ["isolated preview profile", "older library engine manifest preserved", "program version", "package target and Office record", "Office pin and signature", "doctor --load-engines from the signed app", "DOCX and PPTX layout from the signed app", "engines, Office and supplied program unchanged after the checks"]
     (resources / "provenance.json").write_text(json.dumps({
         "schema": 1,
@@ -354,11 +378,13 @@ def populate(app, args):
         "team": team,
         "notarized": False,
         "created": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
-        "sources": {item: digest(ROOT / item) for item in ["Cargo.toml", "Cargo.lock", "apps/librarian-desk/main.swift", "crates/librarian-native/src/engine-assets.json", "tools/office_bundle.py"]},
+        "sources": {item: digest(ROOT / item) for item in ["Cargo.toml", "Cargo.lock", *swift_sources, "crates/librarian-native/src/engine-assets.json", "tools/office_bundle.py"]},
         "swift": (swift.stdout or swift.stderr).strip(),
         "program": {"sha256": program_sha, "reported_version": reported, "matches_package": package is not None and package.get("binary_sha256") == program_sha},
         "package": package,
         "window": {"path": "Contents/MacOS/Librarian", "architectures": [arch], "sealed_by": "bundle signature"},
+        "vision": {"path": vision.relative_to(app).as_posix(), "architectures": [arch],
+                   "sha256": vision_sha, "signature": vision_signature},
         "office": None if office_record is None else {**office_record, **office_tree},
         "files": inventory(app, office),
         "required_checks": checks,
@@ -371,6 +397,7 @@ def populate(app, args):
         with tempfile.TemporaryDirectory(dir=app.parent) as scratch:
             home = Path(scratch).resolve()
             env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home))
+            subprocess.run([str(vision), "accurate"], stdin=subprocess.DEVNULL, env=env, check=True, timeout=60)
             profile = subprocess.run([str(binary), "doctor"], env=env, capture_output=True, check=True, timeout=60)
             expected_root = home / "Library/Application Support" / (args.identifier + ".preview") / "Library"
             if Path(json.loads(profile.stdout)["library"]).resolve() != expected_root:
@@ -392,6 +419,8 @@ def populate(app, args):
         if tree_digest(office) != office_tree:
             raise Refused("LibreOffice.app changed during packaging or checks")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    if vision.is_symlink() or not vision.is_file() or not os.access(vision, os.X_OK) or digest(vision) != vision_sha:
+        raise Refused("librarian-vision changed or lost executable access during packaging or checks")
     if digest(args.program) != program_sha:
         raise Refused("The supplied program changed during packaging")
 

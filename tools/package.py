@@ -30,6 +30,35 @@ PLATFORMS = {
 }
 
 
+MINIMUM_SYSTEM = "13.0"
+VISION_SOURCE = "apps/librarian-desk/vision-worker.swift"
+
+
+def compile_swift(source, output, arch):
+    subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-O", "-target",
+                    f"{arch}-apple-macosx{MINIMUM_SYSTEM}",
+                    str(ROOT / source), "-o", str(output)], check=True)
+
+
+def package_vision(folder, target):
+    arch = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}[target]
+    worker = folder / "librarian-vision"
+    compile_swift(VISION_SOURCE, worker, arch)
+    archs = subprocess.check_output(["xcrun", "lipo", "-archs", str(worker)], text=True).split()
+    if archs != [arch] or not os.access(worker, os.X_OK):
+        raise RuntimeError(f"{worker.name} must be executable and built for {arch} alone")
+    subprocess.run(["codesign", "--sign", "-", "--timestamp=none", "--force", str(worker)], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", str(worker)], check=True)
+    return {"path": worker.name, "architectures": archs, "minimum_system": MINIMUM_SYSTEM,
+            "signing": "adhoc", "sha256": digest(worker)}
+
+
+def copy_studio_docs(folder):
+    for name in ("PDF_STUDIO.md", "STUDIO_OFFLINE.md", "STUDIO_SESSION.md"):
+        shutil.copy2(ROOT / "docs" / name, folder)
+    shutil.copy2(ROOT / "crates/librarian-core/data/README.md", folder / "licenses/12dicts-README.md")
+
+
 def digest(path):
     checksum=hashlib.sha256()
     with path.open("rb") as stream:
@@ -119,8 +148,11 @@ def extract(archive, spec, destination):
     (destination / "manifest.json").write_text(json.dumps({"asset": spec, "files": records}, indent=2), encoding="utf-8")
 
 
-def rust_licenses(destination):
-    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT))
+def rust_licenses(destination, *, target=None):
+    command = ["cargo", "metadata", "--format-version", "1", "--locked"]
+    if target:
+        command.extend(["--filter-platform", target])
+    metadata = json.loads(subprocess.check_output(command, cwd=ROOT))
     notices = []
     for package in metadata["packages"]:
         if not package["source"]:
@@ -203,7 +235,20 @@ def main():
         shutil.copytree(ROOT / "crates/librarian-core/prompts", folder / "prompts")
         shutil.copy2(ROOT / "crates/librarian-native/resources/NotoSans-LICENSE.txt",folder / "licenses/NotoSans-LICENSE.txt")
         shutil.copy2(ROOT / "Cargo.lock", folder / "Cargo.lock")
-        (folder / "build.json").write_text(json.dumps({"target": args.target, "version": tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"], "git": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(), "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(), "binary_sha256": digest(folder / executable), "engines": assets,"office":json.loads((office / "librarian-office.json").read_text()),"windows_runtime":runtime}, indent=2), encoding="utf-8")
+        copy_studio_docs(folder)
+        build = {
+            "target": args.target,
+            "version": tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"],
+            "git": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+            "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+            "binary_sha256": digest(folder / executable),
+            "engines": assets,
+            "office": json.loads((office / "librarian-office.json").read_text()),
+            "windows_runtime": runtime,
+        }
+        if args.target.endswith("-apple-darwin"):
+            build["vision"] = package_vision(folder, args.target)
+        (folder / "build.json").write_text(json.dumps(build, indent=2), encoding="utf-8")
         if args.check_engines:
             subprocess.run([str(folder/executable),"--library",str(Path(staging)/"engine-check"),"doctor","--load-engines"],check=True,stdout=subprocess.DEVNULL)
             print("Initialized bundled PDFium and both OCR model sessions",flush=True)

@@ -225,7 +225,7 @@ fn same_tree(staged: &Path, path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn publish_directory(staged: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn publish_directory(staged: &Path, path: &Path) -> io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use rustix::fs::{CWD, RenameFlags, renameat_with};

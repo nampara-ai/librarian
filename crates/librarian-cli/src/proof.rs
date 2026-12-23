@@ -1,0 +1,396 @@
+//! Local proofreader. Everything selecting a model comes from the operator.
+use crate::studio::{LocalReader, reread};
+use anyhow::{Context, Result, ensure};
+use clap::{Args, ValueEnum};
+use librarian_native::studio::{
+    Backend, CacheMode, CleanOptions, CleanReport, Engine, Profile, Project, RereadOptions,
+};
+use std::{
+    io::{IsTerminal, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Protocol {
+    #[cfg(not(feature = "rank-only"))]
+    Scored,
+    #[cfg(not(feature = "rank-only"))]
+    Portable,
+    #[cfg(not(feature = "rank-only"))]
+    Structured,
+    /// Score two fixed readings locally without generation. You must review the result.
+    Likelihood,
+}
+
+#[cfg(not(feature = "rank-only"))]
+impl Protocol {
+    fn server_profile(self) -> Result<Profile> {
+        match self {
+            Self::Scored => Ok(Profile::Scored),
+            Self::Portable => Ok(Profile::Portable),
+            Self::Structured => Ok(Profile::Structured),
+            Self::Likelihood => anyhow::bail!("--profile likelihood requires --model-file"),
+        }
+    }
+}
+
+#[derive(Args)]
+#[cfg_attr(
+    not(feature = "rank-only"),
+    command(group=clap::ArgGroup::new("engine").required(true).args(["model_file","endpoint"]))
+)]
+pub struct Clean {
+    /// Existing project. Local OCR or decision caches may be written here.
+    project: PathBuf,
+    /// Require the displayed project revision before planning or doing any work.
+    #[arg(long)]
+    revision: Option<String>,
+    /// Require the displayed bookmark revision, including across an optical reread.
+    #[arg(long)]
+    mark_revision: Option<String>,
+    /// Allow an internal working copy and model requests despite redaction or survey risks.
+    #[arg(long)]
+    sensitive_copy: bool,
+    /// A new directory for the edition, assets, audit and proposed patch.
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Read selected ink into a new <output>.read.librarian project before AI.
+    #[arg(long, value_enum)]
+    reread: Option<reread::Scope>,
+    /// Offline OCR engine used only with --reread.
+    #[arg(long, value_enum, requires = "reread")]
+    reader: Option<LocalReader>,
+    /// Absolute or relative path to a local GGUF model.
+    #[arg(long)]
+    #[cfg_attr(feature = "rank-only", arg(required = true))]
+    model_file: Option<PathBuf>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Trusted standalone llama-server. Defaults to scored. Cannot use likelihood.
+    #[arg(long, requires = "model_file")]
+    llama_server: Option<PathBuf>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Trusted librarian-rank path. Requires --model-file and implies likelihood only.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "model_file",
+        conflicts_with = "llama_server"
+    )]
+    ranker: Option<PathBuf>,
+    /// Worker threads for the standalone process.
+    #[arg(long,requires="model_file",value_parser=clap::value_parser!(u8).range(1..=64))]
+    threads: Option<u8>,
+    #[cfg(not(feature = "rank-only"))]
+    /// OpenAI-compatible local server via unix:///path.sock, loopback or private HTTPS.
+    #[arg(long, requires = "model")]
+    endpoint: Option<String>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Model ID on the explicitly selected private service.
+    #[arg(long, requires = "endpoint")]
+    model: Option<String>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Distinguish revisions when a service replaces weights under the same alias.
+    #[arg(long, requires = "endpoint")]
+    service_revision: Option<String>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Trust a local PEM certificate in addition to standard trust roots.
+    #[arg(long, requires = "endpoint")]
+    ca: Option<PathBuf>,
+    #[cfg(not(feature = "rank-only"))]
+    /// Use the LIBRARIAN_LOCAL_TOKEN environment variable for this service.
+    #[arg(long, requires = "endpoint")]
+    use_local_token: bool,
+    #[cfg(not(feature = "rank-only"))]
+    /// Services default to portable. With --model-file alone, use likelihood if
+    /// librarian-rank is beside Librarian, otherwise scored. Likelihood requires
+    /// --model-file and scores fixed candidates locally. You must review the result.
+    #[arg(long, value_enum)]
+    profile: Option<Protocol>,
+    #[cfg(feature = "rank-only")]
+    /// Bundled librarian-rank scores fixed choices locally. Review the result.
+    #[arg(long, value_enum, default_value = "likelihood")]
+    profile: Protocol,
+    #[command(flatten)]
+    cache: reread::CacheArgs,
+    /// Limit AI decisions to a single page. Still export the full edition.
+    #[arg(long)]
+    page: Option<u32>,
+    /// Emit progress records as JSON lines on stderr.
+    #[arg(long)]
+    progress: bool,
+}
+
+#[cfg(not(feature = "rank-only"))]
+pub(crate) fn standalone_binary() -> Result<PathBuf> {
+    librarian_native::studio::standalone_binary()
+        .context("Install llama-server offline or select a trusted executable with --llama-server")
+}
+
+#[cfg(not(feature = "rank-only"))]
+pub(crate) fn bundled_ranker() -> Result<Option<PathBuf>> {
+    let path = std::env::current_exe()?
+        .with_file_name(format!("librarian-rank{}", std::env::consts::EXE_SUFFIX));
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+        Ok(_) => {
+            check_ranker(&path)?;
+            Ok(Some(path))
+        }
+    }
+}
+
+#[cfg(not(feature = "rank-only"))]
+fn check_ranker(path: &Path) -> Result<()> {
+    let metadata = path
+        .symlink_metadata()
+        .context("Cannot inspect librarian-rank")?;
+    ensure!(metadata.is_file(), "Select a trusted librarian-rank file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        ensure!(
+            metadata.permissions().mode() & 0o111 != 0,
+            "librarian-rank is not executable"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn likelihood(
+    #[cfg(not(feature = "rank-only"))] executable: PathBuf,
+    model: PathBuf,
+    threads: u8,
+) -> Result<(Backend, Profile)> {
+    #[cfg(not(feature = "rank-only"))]
+    check_ranker(&executable)?;
+    ensure!(model.is_file(), "Select a local GGUF model file");
+    #[cfg(feature = "rank-only")]
+    let executable = {
+        use std::io::Read;
+        let mut magic = [0; 4];
+        std::fs::File::open(&model)?
+            .read_exact(&mut magic)
+            .context("Cannot read the GGUF header")?;
+        ensure!(&magic == b"GGUF", "Select a local GGUF model file");
+        librarian_native::studio::bundled_ranker()?
+    };
+    Ok((
+        Backend::Ranker {
+            executable: std::path::absolute(executable)?,
+            model: std::path::absolute(model)?,
+            threads,
+        },
+        Profile::Likelihood,
+    ))
+}
+
+impl Clean {
+    pub async fn run(self, root: &Path) -> Result<CleanReport> {
+        #[cfg(feature = "rank-only")]
+        let (backend, profile) = match self.profile {
+            Protocol::Likelihood => likelihood(
+                self.model_file.context("Choose --model-file")?,
+                self.threads.unwrap_or(3),
+            )?,
+        };
+        let project = Project::open(&self.project)?;
+        anyhow::ensure!(
+            self.revision
+                .as_deref()
+                .is_none_or(|rev| rev == project.version.revision),
+            librarian_native::studio::ProjectError::Stale
+        );
+        project.check_publication_at(Some(root), self.sensitive_copy, |_| Ok(()))?;
+        let mark_revision = project.marks_for(&[])?.1;
+        ensure!(
+            self.mark_revision
+                .as_deref()
+                .is_none_or(|id| id == mark_revision),
+            librarian_native::studio::ProjectError::MarksChanged
+        );
+        #[cfg(not(feature = "rank-only"))]
+        let (backend, profile) = if let Some(model) = self.model_file {
+            let threads = self.threads.unwrap_or(3);
+            let ranker =
+                match (self.ranker, self.profile, &self.llama_server) {
+                    (_, Some(Protocol::Likelihood), Some(_)) => {
+                        anyhow::bail!("--profile likelihood cannot use --llama-server")
+                    }
+                    (Some(path), None | Some(Protocol::Likelihood), None) => Some(path),
+                    (Some(_), _, _) => {
+                        anyhow::bail!("--ranker requires likelihood without --llama-server")
+                    }
+                    (None, Some(Protocol::Likelihood), None) => Some(bundled_ranker()?.context(
+                        "Install librarian-rank beside Librarian or specify --ranker PATH",
+                    )?),
+                    (None, None, None) => bundled_ranker()?,
+                    _ => None,
+                };
+            if let Some(executable) = ranker {
+                likelihood(executable, model, threads)?
+            } else {
+                let executable = match self.llama_server {
+                    Some(path) => path,
+                    None => standalone_binary()?,
+                };
+                (
+                    Backend::Standalone {
+                        executable,
+                        model,
+                        threads,
+                    },
+                    self.profile.unwrap_or(Protocol::Scored).server_profile()?,
+                )
+            }
+        } else {
+            let profile = self
+                .profile
+                .unwrap_or(Protocol::Portable)
+                .server_profile()?;
+            let endpoint = self.endpoint.context("Choose --endpoint or --model-file")?;
+            let model = self.model.context("Choose the model on that server")?;
+            let ca = if let Some(p) = self.ca {
+                let m = p.metadata()?;
+                ensure!(
+                    m.is_file() && m.len() <= 2 * 1024 * 1024,
+                    "Choose a local PEM file under 2 MiB"
+                );
+                Some(std::fs::read(p)?)
+            } else {
+                None
+            };
+            let bearer = if self.use_local_token {
+                Some(
+                    std::env::var("LIBRARIAN_LOCAL_TOKEN")
+                        .context("Set LIBRARIAN_LOCAL_TOKEN for this local server")?,
+                )
+            } else {
+                None
+            };
+            (
+                Backend::Service {
+                    endpoint,
+                    model,
+                    revision: self.service_revision,
+                    ca,
+                    bearer,
+                },
+                profile,
+            )
+        };
+        let cache = self.cache.mode();
+        let mut shutdown = std::pin::pin!(shutdown_signal());
+        let (project, parent) = if let Some(mode) = self.reread {
+            ensure!(
+                matches!(self.output.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                "Choose a new output directory"
+            );
+            let mut name = self
+                .output
+                .file_name()
+                .context("Choose a named edition folder")?
+                .to_os_string();
+            name.push(".read.librarian");
+            let child = self.output.with_file_name(name);
+            ensure!(
+                matches!(child.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                "Choose a new edition name. To resume an earlier reread, inspect {} and run studio clean on that project without --reread",
+                child.display()
+            );
+            let options = RereadOptions {
+                mode: mode.into(),
+                engine: self.reader.map_or(Engine::Auto, LocalReader::engine),
+                pages: self.page.as_slice(),
+                cache,
+            };
+            let report = reread::run(
+                &project,
+                root,
+                &child,
+                options,
+                self.progress,
+                shutdown.as_mut(),
+            )?;
+            let parent = project.into_clean_parent();
+            let fresh = Project::open(&child)?;
+            ensure!(
+                fresh.version.revision == report.version.revision
+                    && fresh.version.source_blake3 == report.version.source_blake3,
+                librarian_native::studio::ProjectError::Stale
+            );
+            (fresh, Some(parent))
+        } else {
+            (project, None)
+        };
+        let derived = self.reread.map(|_| project.path().to_owned());
+        let job = project.clean(
+            root,
+            CleanOptions {
+                sensitive_copy: self.sensitive_copy,
+                parent,
+                mark_revision,
+                backend,
+                profile,
+                output: self.output,
+                cache,
+                page: self.page,
+            },
+            |p| {
+                if self.progress {
+                    writeln!(std::io::stderr().lock(), "{}", serde_json::to_string(&p)?)?;
+                } else if std::io::stderr().is_terminal() {
+                    eprint!(
+                        "\r{} · {}/{} · {} cached    ",
+                        p.phase, p.done, p.total, p.cached
+                    );
+                    std::io::stderr().flush()?;
+                }
+                Ok(())
+            },
+        );
+        let result = tokio::select! {
+            biased;
+            signal=shutdown.as_mut()=>signal.and_then(|()| match cache {
+                CacheMode::Off=>Err(anyhow::anyhow!("Stopped. Decisions were not cached.")),
+                _=>Err(anyhow::anyhow!("Stopped. Run again without --fresh to reuse completed decisions.")),
+            }),
+            result=job=>result,
+        };
+        if !self.progress && std::io::stderr().is_terminal() {
+            eprintln!();
+        }
+        if let Some(child) = derived {
+            result.with_context(|| {
+                format!(
+                    "Reread saved in {}. Check edits and bookmarks in both projects. To resume independently on the reread, omit --reread and --reader",
+                    child.display()
+                )
+            })
+        } else {
+            result
+        }
+    }
+}
+
+pub(crate) async fn shutdown_signal() -> Result<()> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut hangup = signal(SignalKind::hangup())?;
+        tokio::select! {
+            status=tokio::signal::ctrl_c()=>status?,
+            _=terminate.recv()=>(),
+            _=hangup.recv()=>(),
+            _=async {
+                while !librarian_native::studio::host::disconnected() {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            }, if librarian_native::studio::host::watching()=>(),
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await?;
+    Ok(())
+}

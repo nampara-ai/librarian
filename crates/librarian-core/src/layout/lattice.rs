@@ -25,7 +25,7 @@ pub(crate) struct Grid {
 }
 
 /// One merged straight line: fixed coordinate plus an extent on the other axis.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Stroke {
     at: f32,
     from: f32,
@@ -183,9 +183,133 @@ fn edges(values: Vec<f32>) -> Vec<f32> {
         .collect()
 }
 
+/// Two common ends alone could just be a box. Require two interior dividers
+/// through a populated three-column body, then assess each open band alone.
+fn open_ends(
+    page: &PageInput,
+    captions: &[(Rect, bool)],
+    hs: &[Stroke],
+    vs: &[Stroke],
+    left: f32,
+    right: f32,
+) -> [Option<f32>; 2] {
+    let none = [None; 2];
+    let [a, b] = vs else { return none };
+    // Physical strokes retain coordinate order within a component.
+    let xs = [left, a.at, b.at, right];
+    let top = hs[0].at;
+    let bottom = hs[hs.len() - 1].at;
+    if xs.windows(2).any(|x| x[1] - x[0] <= 2.0 * SNAP)
+        || vs
+            .iter()
+            .any(|v| v.from > top + SNAP || v.to < bottom - SNAP)
+        || hs
+            .iter()
+            .any(|h| h.from > left + SNAP || h.to < right - SNAP)
+        || hs.windows(2).any(|h| h[1].at - h[0].at <= 6.0)
+    {
+        return none;
+    }
+    let mut heights: Vec<_> = hs.windows(2).map(|h| h[1].at - h[0].at).collect();
+    let typical = median(&mut heights);
+    let candidate = |p: f32, q: f32, edge: f32, direction: f32| {
+        let end = (p + q) * 0.5;
+        ((p - q).abs() <= SNAP
+            && (p - edge) * direction > 6.0
+            && (q - edge) * direction > 6.0
+            && (end - edge).abs() <= 3.0 * typical)
+            .then_some(end)
+    };
+    let above = candidate(a.from, b.from, top, -1.0);
+    let below = candidate(a.to, b.to, bottom, 1.0);
+    if above.is_none() && below.is_none() {
+        return none;
+    }
+
+    let words = || {
+        page.words
+            .iter()
+            .filter(|w| w.excluded.is_none() && w.bbox.finite() && !w.text.trim().is_empty())
+    };
+    let column = |r: Rect| usize::from(r.cx() >= a.at) + usize::from(r.cx() >= b.at);
+    let fits = |r: Rect, c: usize| r.x >= xs[c] - SNAP && r.right() <= xs[c + 1] + SNAP;
+    let mut body = vec![0u8; hs.len() - 1];
+    for w in words() {
+        let r = w.bbox;
+        if r.cy() <= top || r.cy() >= bottom || r.cx() < left || r.cx() > right {
+            continue;
+        }
+        let c = column(r);
+        if fits(r, c) && w.text.chars().any(char::is_alphanumeric) {
+            let row = hs.partition_point(|h| h.at <= r.cy()) - 1;
+            body[row] |= 1 << c;
+        }
+    }
+    if body.iter().filter(|mask| mask.count_ones() >= 2).count() < 2
+        || body.iter().fold(0u8, |all, &mask| all | mask) != 0b111
+    {
+        return none;
+    }
+
+    let aligned = |start: f32, stop: f32, header: bool| {
+        if captions
+            .iter()
+            .any(|(r, _)| r.x < right && r.right() > left && r.y < stop && r.bottom() > start)
+        {
+            return false;
+        }
+        // Compare vertical spans, not individual baselines: a wrapped label
+        // can straddle the line occupied by its single-line neighbours.
+        let mut spans = [(f32::MAX, f32::MIN); 3];
+        let mut labels = 0u8;
+        let mut occupied = 0u8;
+        let mut numeric = false;
+        for w in words() {
+            let r = w.bbox;
+            if r.cy() < start || r.cy() >= stop || r.cx() < left || r.cx() > right {
+                continue;
+            }
+            let c = column(r);
+            if !fits(r, c) || r.y < start - SNAP || r.bottom() > stop + SNAP {
+                return false;
+            }
+            spans[c].0 = spans[c].0.min(r.y);
+            spans[c].1 = spans[c].1.max(r.bottom());
+            occupied |= 1 << c;
+            if w.text.chars().any(char::is_alphabetic) {
+                labels |= 1 << c;
+            }
+            numeric |= c == 2 && w.text.chars().any(char::is_numeric);
+        }
+        let first = if header {
+            if labels != 0b111 {
+                return false;
+            }
+            0
+        } else {
+            if occupied != 0b110 || labels & 0b010 == 0 || !numeric {
+                return false;
+            }
+            1
+        };
+        let latest = spans[first..].iter().map(|s| s.0).fold(start, f32::max);
+        let earliest = spans[first..].iter().map(|s| s.1).fold(stop, f32::min);
+        // Do not bridge a whole empty body row to reach distant text.
+        latest < earliest
+            && spans[first..]
+                .iter()
+                .all(|&(y, end)| y - start < typical && stop - end < typical)
+    };
+    [
+        above.filter(|&y| aligned(y, top, true)),
+        below.filter(|&y| aligned(bottom, y, false)),
+    ]
+}
+
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let (mut horizontal, h_breaks) = strokes(&page.rules, true);
     let (mut vertical, v_breaks) = strokes(&page.rules, false);
+    let (drawn_h, drawn_v) = (horizontal.len(), vertical.len());
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
@@ -321,6 +445,26 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         let right = hs.iter().map(|s| s.to).fold(f32::MIN, f32::max);
         let mut top = hs.iter().map(|s| s.at).fold(f32::MAX, f32::min);
         let mut bottom = hs.iter().map(|s| s.at).fold(f32::MIN, f32::max);
+        // Keep this separate from the three-support rule. Inferred crossings
+        // must not provide evidence for another inference. Reserve both edges
+        // under the existing row limit so extending cannot drop the grid.
+        if vs.len() == 2
+            && (3..=398).contains(&hs.len())
+            && right - left >= 20.0
+            && !hs.iter().any(|h| horizontal[drawn_h..].contains(h))
+            && !vs.iter().any(|v| vertical[drawn_v..].contains(v))
+        {
+            let [above, below] = open_ends(page, captions, &hs, &vs, left, right);
+            for at in [above, below].into_iter().flatten() {
+                hs.push(Stroke {
+                    at,
+                    from: left,
+                    to: right,
+                });
+                top = top.min(at);
+                bottom = bottom.max(at);
+            }
+        }
         // Borders that run past the outermost drawn line to a common end close
         // a row whose own edge was not drawn as a line (a shaded header band).
         for above in [true, false] {

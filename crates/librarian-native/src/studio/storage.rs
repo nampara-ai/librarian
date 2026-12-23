@@ -1,0 +1,1193 @@
+//! Private project directory. Publish snapshots once, then atomically replace
+//! the single journal under a stable advisory lock. No input path is writable.
+use crate::export::edition::publish_directory;
+use anyhow::{Context, Result, ensure};
+use librarian_core::studio::{Block, Change, Patch, SourceMap, digest};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::{NamedTempFile, TempDir};
+
+const MAP: &str = "blocks.json";
+const LOG: &str = "history.json";
+const MAP_LIMIT: usize = 512 * 1024 * 1024;
+const HISTORY_LIMIT: usize = 64 * 1024 * 1024;
+
+pub(super) fn check_dir(path: &Path) -> Result<()> {
+    ensure!(
+        path.symlink_metadata()?.is_dir(),
+        "Expected a local directory, not a link at {}",
+        path.display()
+    );
+    Ok(())
+}
+
+pub(super) fn regular(path: &Path) -> Result<File> {
+    ensure!(
+        path.symlink_metadata()
+            .with_context(|| format!("Cannot inspect {}", path.display()))?
+            .is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    ensure!(
+        file.metadata()?.is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    Ok(file)
+}
+
+/// The returned file owns the lock. Closing it releases the lock on every exit path.
+fn lock_project(dir: &Path, exclusive: bool) -> Result<File> {
+    use std::time::{Duration, Instant};
+
+    check_dir(dir)?;
+    let path = dir.join(MAP);
+    let anchor = regular(&path)?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let contention = fs2::lock_contended_error().raw_os_error();
+    loop {
+        let attempt = if exclusive {
+            fs2::FileExt::try_lock_exclusive(&anchor)
+        } else {
+            fs2::FileExt::try_lock_shared(&anchor)
+        };
+        match attempt {
+            Ok(()) => break,
+            Err(e) if contention.is_some() && e.raw_os_error() == contention => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(super::ProjectError::Busy.into());
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+            Err(e) => return Err(e).with_context(|| format!("Cannot lock {}", path.display())),
+        }
+    }
+
+    // A rename during the wait can leave us holding an unrelated lock.
+    check_dir(dir)?;
+    let held = anchor.metadata()?;
+    let current = path.symlink_metadata()?;
+    #[cfg(unix)]
+    let matches = {
+        use std::os::unix::fs::MetadataExt;
+        held.dev() == current.dev() && held.ino() == current.ino()
+    };
+    // Portable metadata can detect some replacements but cannot prove identity.
+    #[cfg(not(unix))]
+    let matches = held.len() == current.len() && held.modified()? == current.modified()?;
+    ensure!(
+        held.is_file() && current.is_file() && matches,
+        "The project block map changed while locking. Reopen the project and retry"
+    );
+    Ok(anchor)
+}
+
+fn bounded(mut file: File, limit: usize) -> Result<Vec<u8>> {
+    let size = file.metadata()?.len();
+    ensure!(
+        size <= limit as u64,
+        "Project file exceeds the {} MiB processing limit",
+        limit / (1024 * 1024)
+    );
+    let mut bytes = Vec::with_capacity(size as usize);
+    (&mut file).take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= limit, "Project file grew during read");
+    Ok(bytes)
+}
+
+pub(super) fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+pub(super) fn stage(output: &Path) -> Result<TempDir> {
+    ensure!(
+        output.file_name().is_some() && !output.try_exists()?,
+        "Choose a new output directory. {} already exists or is invalid",
+        output.display()
+    );
+    fs::create_dir_all(parent(output))?;
+    let dir = tempfile::Builder::new()
+        .prefix(".librarian-")
+        .tempdir_in(parent(output))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(dir)
+}
+
+fn sync_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+pub(super) fn finish(dir: TempDir, output: &Path) -> Result<()> {
+    sync_dir(dir.path())?;
+    // Last reversible boundary. After the rename always report the commit.
+    super::host::check()?;
+    publish_directory(dir.path(), output)
+        .with_context(|| format!("Cannot publish {}. Choose an unused name", output.display()))?;
+    let _ = dir.keep();
+    sync_dir(parent(output)).with_context(|| {
+        format!(
+            "Published {} but could not confirm durability. Check the saved output before retrying",
+            output.display()
+        )
+    })
+}
+
+pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut temp = NamedTempFile::new_in(parent(path))?;
+    temp.write_all(bytes)?;
+    crate::persist_new(temp, path)?;
+    Ok(())
+}
+
+// Only private, disposable packages may defer the macOS drive flush. Install
+// each member exclusively after fsync; the copy fallback still syncs its own
+// destination. No file handles accumulate while rendering pictures.
+fn install(stage: &TempDir, temp: NamedTempFile, path: &Path, last: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            temp.as_file().metadata()?.dev() == stage.path().metadata()?.dev(),
+            "Studio package crosses volumes"
+        );
+        rustix::fs::fsync(temp.as_file())?;
+        if last {
+            temp.as_file().sync_all()?;
+        }
+        crate::publish_synced(temp, path).map_err(|failure| failure.error)?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (stage, last);
+        crate::persist_new(temp, path)?;
+    }
+    Ok(())
+}
+
+pub(super) fn member(stage: &TempDir, path: &Path, bytes: &[u8]) -> Result<()> {
+    let root = stage.path();
+    let dir = parent(path);
+    if dir != root {
+        ensure!(dir == root.join("assets"), "Invalid Studio asset path");
+        check_dir(dir)?;
+    }
+    let mut temp = NamedTempFile::new_in(dir)?;
+    temp.write_all(bytes)?;
+    install(stage, temp, path, false)
+}
+
+// Every package ends with a mandatory root file, even without pictures.
+pub(super) fn seal(stage: &TempDir, name: &str, bytes: &[u8], assets: bool) -> Result<()> {
+    let path = stage.path().join(name);
+    ensure!(parent(&path) == stage.path(), "Invalid final package path");
+    let mut temp = NamedTempFile::new_in(stage.path())?;
+    temp.write_all(bytes)?;
+    install(stage, temp, &path, true)?;
+    if assets {
+        let dir = stage.path().join("assets");
+        check_dir(&dir)?;
+        sync_dir(&dir)?;
+    }
+    Ok(())
+}
+
+pub(super) fn copy_source(src: &Path, stage: &TempDir) -> Result<(u64, String)> {
+    let dir = stage.path();
+    let mut input = regular(src)?;
+    let before = input.metadata()?;
+    let mut out = NamedTempFile::new_in(dir)?;
+    let size = io::copy(&mut input, &mut out)?;
+    let after = input.metadata()?;
+    ensure!(
+        size == before.len()
+            && size == after.len()
+            && before.modified().ok() == after.modified().ok(),
+        "PDF changed during import. Retry once it is stable"
+    );
+    let path = dir.join("source.pdf");
+    install(stage, out, &path, false)?;
+    let hash = crate::export::file_digest(&path)?;
+    Ok((size, hash))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Event {
+    Apply { changes: Vec<Change> },
+    Undo,
+    Redo,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct History {
+    base_blake3: String,
+    events: Vec<Event>,
+    #[serde(
+        default,
+        deserialize_with = "read_checksum",
+        skip_serializing_if = "Option::is_none"
+    )]
+    history_blake3: Option<String>,
+}
+
+// Only absence denotes a legacy journal. An explicit null is corruption.
+fn read_checksum<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
+}
+
+impl History {
+    fn checksum(&self) -> Result<String> {
+        let mut hash = blake3::Hasher::new();
+        serde_json::to_writer(&mut hash, &(&self.base_blake3, &self.events))?;
+        Ok(hash.finalize().to_hex().to_string())
+    }
+
+    fn sealed_bytes(&mut self) -> Result<Vec<u8>> {
+        self.history_blake3 = Some(self.checksum()?);
+        Ok(serde_json::to_vec(self)?)
+    }
+
+    fn active(&self) -> Result<(Vec<usize>, Vec<usize>)> {
+        self.walk(|_, _| Ok(()))
+    }
+
+    fn walk<'a>(
+        &'a self,
+        mut visit: impl FnMut(&[usize], &'a [Change]) -> Result<()>,
+    ) -> Result<(Vec<usize>, Vec<usize>)> {
+        let (mut active, mut redo) = (vec![], vec![]);
+        for (i, event) in self.events.iter().enumerate() {
+            match event {
+                Event::Apply { changes } => {
+                    ensure!(
+                        !changes.is_empty() && changes.len() <= 16_384,
+                        "Invalid project revision"
+                    );
+                    active.push(i);
+                    redo.clear();
+                    visit(&active, changes)?;
+                }
+                Event::Undo => redo.push(active.pop().context("Nothing to undo")?),
+                Event::Redo => active.push(redo.pop().context("Nothing to redo")?),
+            }
+        }
+        Ok((active, redo))
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct Revision {
+    pub source_blake3: String,
+    pub revision: String,
+    pub legacy_history: bool,
+    pub sequence: usize,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+fn version(source: &str, history: &History, bytes: &[u8]) -> Result<Revision> {
+    let (undo, redo) = history.active()?;
+    Ok(Revision {
+        source_blake3: source.into(),
+        revision: blake3::hash(bytes).to_hex().to_string(),
+        legacy_history: history.history_blake3.is_none(),
+        sequence: history.events.len(),
+        can_undo: !undo.is_empty(),
+        can_redo: !redo.is_empty(),
+    })
+}
+
+pub(super) fn initialize(stage: &TempDir, map: &SourceMap) -> Result<Revision> {
+    initialize_with_events(stage, map, Vec::new())
+}
+
+fn initialize_with_events(
+    stage: &TempDir,
+    map: &SourceMap,
+    events: Vec<Event>,
+) -> Result<Revision> {
+    let dir = stage.path();
+    let bytes = serde_json::to_vec(map)?;
+    ensure!(
+        bytes.len() <= MAP_LIMIT,
+        "The block map exceeds 512 MiB. Split the PDF into smaller volumes"
+    );
+    let mut history = History {
+        base_blake3: blake3::hash(&bytes).to_hex().to_string(),
+        events,
+        history_blake3: None,
+    };
+    member(stage, &dir.join(MAP), &bytes)?;
+    drop(bytes);
+    let events = history.sealed_bytes()?;
+    let revision = version(&map.source.blake3, &history, &events)?;
+    ensure!(
+        events
+            .len()
+            .saturating_add(history.active()?.0.len().saturating_mul(32))
+            <= HISTORY_LIMIT,
+        "The sealed history leaves insufficient space for undo"
+    );
+    member(stage, &dir.join(LOG), &events)?;
+    member(
+        stage,
+        &dir.join("blocks.schema.json"),
+        &serde_json::to_vec_pretty(&schemars::schema_for!(SourceMap))?,
+    )?;
+    member(
+        stage,
+        &dir.join("patch.schema.json"),
+        &serde_json::to_vec_pretty(&schemars::schema_for!(Patch))?,
+    )?;
+    Ok(revision)
+}
+
+pub(super) struct Branch {
+    pub base: Project,
+    pub protected: std::collections::BTreeSet<u32>,
+    history: History,
+    targets: blake3::Hash,
+}
+
+impl History {
+    // Record each target's page in journal order, not just the set: swapping
+    // two original IDs between protected pages must not redirect their edits.
+    fn footprint(
+        &self,
+        map: &SourceMap,
+    ) -> Result<(std::collections::BTreeSet<u32>, blake3::Hash)> {
+        use std::collections::{BTreeSet, HashMap};
+        let mut pages = BTreeSet::new();
+        let mut targets = blake3::Hasher::new();
+        let originals: HashMap<_, _> = map
+            .blocks
+            .iter()
+            .map(|b| (b.element.id.as_str(), b.element.page))
+            .collect();
+        let mut created: HashMap<&str, (usize, usize, u32)> = HashMap::new();
+        self.walk(|active, changes| {
+            // A definition lives exactly while its creating Apply occupies
+            // this stack slot. Reuse requires a new Apply, which cuts off redo.
+            let depth = active.len() - 1;
+            for change in changes {
+                let resolve = |id: &str| {
+                    originals.get(id).copied().or_else(|| {
+                        let &(slot, event, page) = created.get(id)?;
+                        (active.get(slot) == Some(&event)).then_some(page)
+                    })
+                };
+                let id = change.id();
+                let (page, definition) = match change {
+                    Change::InsertText { page, .. }
+                    | Change::InsertImage { page, .. }
+                    | Change::InsertCrop { page, .. } => (*page, Some(id)),
+                    Change::Split { new_id, .. } => (
+                        resolve(id).context("Unknown split target")?,
+                        Some(new_id.as_str()),
+                    ),
+                    Change::Join { next: anchor, .. }
+                    | Change::Reorder {
+                        after: Some(anchor),
+                        ..
+                    } => {
+                        let page = resolve(id).context("Unknown history target")?;
+                        ensure!(
+                            resolve(anchor) == Some(page),
+                            "Missing or cross-page history link for {id}"
+                        );
+                        (page, None)
+                    }
+                    Change::Text { .. }
+                    | Change::Cell { .. }
+                    | Change::Place { .. }
+                    | Change::Crop { .. }
+                    | Change::ReplaceImage { .. }
+                    | Change::Alt { .. }
+                    | Change::Structure { .. }
+                    | Change::Reorder { after: None, .. }
+                    | Change::Remove { .. } => (
+                        resolve(id).with_context(|| format!("Unknown history target {id}"))?,
+                        None,
+                    ),
+                };
+                ensure!(
+                    page != 0 && page as usize <= map.input.pages.len(),
+                    "Invalid history page {page}"
+                );
+                if let Some(key) = definition {
+                    ensure!(resolve(key).is_none(), "History ID {key} is already in use");
+                    created.insert(key, (depth, active[depth], page));
+                }
+                pages.insert(page);
+                targets.update(&page.to_le_bytes());
+            }
+            Ok(())
+        })?;
+        // Picture/caption pairs are page-local. Do not let a reread leave
+        // either end of a protected link pointing into a regenerated page.
+        for block in &map.blocks {
+            if let Some(id) = block.caption_id.as_deref() {
+                let page = block.element.page;
+                let linked = originals.get(id).copied();
+                if pages.contains(&page)
+                    || linked.is_some_and(|p| pages.contains(&p))
+                    || created.contains_key(id)
+                {
+                    ensure!(
+                        linked == Some(page),
+                        "Missing or cross-page caption link {id}"
+                    );
+                }
+            }
+        }
+        Ok((pages, targets.finalize()))
+    }
+}
+
+impl Branch {
+    pub(super) fn capture(parent: &Project) -> Result<Self> {
+        check_dir(&parent.dir)?;
+        let (mut base, history) = Project::load(&parent.dir, regular(&parent.dir.join(MAP))?)?;
+        ensure!(
+            base.version.source_blake3 == parent.version.source_blake3
+                && base.version.revision == parent.version.revision,
+            "The project changed. Reopen it before rereading"
+        );
+        let (protected, targets) = history.footprint(&base.map)?;
+        // Reread writes a new raw transcript from the base, even if an edit
+        // removed the affected block. Check both views before doing any OCR.
+        parent.check_readings()?;
+        base.screen_readings();
+        base.check_readings()?;
+        Ok(Self {
+            base,
+            protected,
+            history,
+            targets,
+        })
+    }
+
+    pub(super) fn initialize(self, parent: &Project, stage: &TempDir) -> Result<Revision> {
+        let staged = stage.path();
+        let Self {
+            base,
+            protected,
+            history,
+            targets,
+        } = self;
+        let map = &base.map;
+        ensure!(
+            parent.dir == base.dir
+                && parent.version.revision == base.version.revision
+                && parent.version.source_blake3 == base.version.source_blake3
+                && map.source.blake3 == base.version.source_blake3
+                && map.input.format == parent.map.input.format
+                && map.input.pages.len() == parent.map.input.pages.len(),
+            "Reread requires the captured project and source PDF"
+        );
+        check_dir(staged)?;
+        check_dir(&parent.dir)?;
+        let assets = staged.join("assets");
+        fs::create_dir(&assets)?;
+        let mut copied = std::collections::HashSet::new();
+        for event in &history.events {
+            if let Event::Apply { changes } = event {
+                for hash in changes.iter().filter_map(Change::asset) {
+                    if copied.insert(hash) {
+                        let bytes = parent
+                            .asset_bytes(hash)
+                            .with_context(|| format!("Cannot retain image {hash}"))?;
+                        member(stage, &assets.join(format!("{hash}.png")), &bytes)?;
+                    }
+                }
+            }
+        }
+        let revision = initialize_with_events(stage, map, history.events)?;
+        drop(base);
+        let (mut child, journal) = Project::load(staged, regular(&staged.join(MAP))?)?;
+        ensure!(
+            child.version.revision == revision.revision
+                && journal.footprint(&child.map)? == (protected, targets),
+            "Rereading would redirect saved edits. The new project was not published"
+        );
+        // Continue from the current state in redo order, not from the base
+        // for every prefix. The stored cursor and unedited map stay intact.
+        let (active, mut redo) = journal.active()?;
+        if !active.is_empty() {
+            child.map.blocks = child.replayed_blocks(&journal, active)?;
+        }
+        if !redo.is_empty() {
+            redo.reverse();
+            child.replayed_blocks(&journal, redo)?;
+        }
+        Ok(revision)
+    }
+}
+
+// A combined reread and clean must publish against the original project
+// as well as its derived copy. Only the snapshot identities must stay in memory.
+pub struct CleanParent {
+    dir: PathBuf,
+    base_blake3: String,
+    pub(super) version: Revision,
+}
+
+fn lock_snapshot(
+    dir: &Path,
+    version: &Revision,
+    base_blake3: &str,
+    exclusive: bool,
+) -> Result<File> {
+    let mut anchor = lock_project(dir, exclusive)?;
+    let bytes = bounded(regular(&dir.join(LOG))?, HISTORY_LIMIT)?;
+    ensure!(
+        blake3::hash(&bytes).to_hex().as_str() == version.revision,
+        super::ProjectError::Stale
+    );
+    ensure!(
+        crate::export::stream_digest(&mut anchor)? == base_blake3,
+        "The original block map changed. Open an intact copy"
+    );
+    ensure!(
+        crate::export::stream_digest(&mut regular(&dir.join("source.pdf"))?)?
+            == version.source_blake3,
+        "The source changed. Open an intact copy"
+    );
+    Ok(anchor)
+}
+
+impl CleanParent {
+    pub(super) fn lock(&self, marks: &str) -> Result<File> {
+        let anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, false)?;
+        super::review::ensure_current(&self.dir, marks)?;
+        Ok(anchor)
+    }
+}
+
+impl Project {
+    pub fn into_clean_parent(self) -> CleanParent {
+        CleanParent {
+            dir: self.dir,
+            base_blake3: self.base_blake3,
+            version: self.version,
+        }
+    }
+}
+
+struct SourceBox {
+    page: u32,
+    id: String,
+    bbox: librarian_core::layout::Rect,
+}
+
+pub struct Project {
+    base_blake3: String,
+    // None while map.blocks itself is the validated, page-sorted original.
+    source_boxes: Option<Vec<SourceBox>>,
+    pub(super) layer_audit: std::sync::OnceLock<(blake3::Hash, super::LayerAudit)>,
+    pub(super) dir: PathBuf,
+    pub map: SourceMap,
+    pub version: Revision,
+}
+
+pub(super) fn check_readings(map: &SourceMap) -> Result<()> {
+    visit_readings(map, |_, _, _| {})
+}
+
+pub(super) fn visit_readings(
+    map: &SourceMap,
+    mut visit: impl FnMut(u32, u32, &librarian_core::layout::Word),
+) -> Result<()> {
+    use librarian_core::{layout::Exclusion, studio::Layer};
+    for block in &map.blocks {
+        if block.removed || matches!(block.layer, Layer::Evidence | Layer::Background) {
+            continue;
+        }
+        let e = &block.element;
+        let page = map
+            .input
+            .pages
+            .get(e.page.wrapping_sub(1) as usize)
+            .context("Invalid reading page")?;
+        let references = e
+            .words
+            .iter()
+            .chain(block.marker.iter())
+            .chain(e.cells.iter().flat_map(|cell| &cell.words));
+        for &slot in references {
+            let word = page
+                .words
+                .get(slot as usize)
+                .filter(|w| w.excluded != Some(Exclusion::Invisible))
+                .ok_or(super::ProjectError::UnsupportedReading(e.page))?;
+            visit(e.page, slot, word);
+        }
+    }
+    Ok(())
+}
+
+fn validate_pixel_page(
+    p: &librarian_core::layout::PageInput,
+    coverage: &librarian_core::studio::Coverage,
+    fonts: usize,
+) -> Result<()> {
+    use librarian_core::{
+        layout::{Exclusion, Origin, RasterStatus, Rect},
+        studio::PageKind,
+    };
+    let sheet = Rect::new(0., 0., p.width, p.height);
+    ensure!(
+        p.images.as_slice() == [sheet]
+            && p.overlays.is_some()
+            && p.pdf_to_view
+                .is_some_and(|m| m.into_iter().all(f32::is_finite))
+            && p.text_chars == 0
+            && p.bad_chars == 0
+            && p.links.is_empty()
+            && p.fills.is_empty()
+            && p.drawings.is_empty(),
+        "Invalid scan input on page {}",
+        p.number
+    );
+    // Coverage skips excluded slots; inspect the entire sealed word array.
+    let mut local = 0;
+    for (slot, w) in p.words.iter().enumerate() {
+        ensure!(
+            w.origin == Origin::Ocr
+                && !w.hidden
+                && (w.font as usize) < fonts
+                && match w.excluded {
+                    None | Some(Exclusion::UnanchoredOcr) => true,
+                    Some(Exclusion::OcrConflict(target)) =>
+                        (target as usize) < slot && p.words[target as usize].excluded.is_none(),
+                    _ => false,
+                },
+            "Invalid scan word {slot} on page {}",
+            p.number
+        );
+        local += usize::from(w.excluded.is_none());
+    }
+    // Only the initial sheet contributes grid rules and readable words.
+    // Focused rereads append observations, including NativeCovered for agreement.
+    let (status, kind) = if local == 0 {
+        (RasterStatus::NoText, PageKind::ImageOnly)
+    } else {
+        (RasterStatus::Recognized, PageKind::LocalOcr)
+    };
+    ensure!(
+        p.raster_regions.first().is_some_and(|r| r.bbox == sheet
+            && r.status == status
+            && r.ruled != p.rules.is_empty())
+            && p.raster_regions.iter().all(|r| {
+                let b = r.bbox;
+                r.asset.is_none()
+                    && r.status != RasterStatus::Unread
+                    && b.finite()
+                    && b.w > 0.
+                    && b.h > 0.
+                    && b.x >= 0.
+                    && b.y >= 0.
+                    && b.right() <= p.width + 0.01
+                    && b.bottom() <= p.height + 0.01
+            }),
+        "Invalid scan observation on page {}",
+        p.number
+    );
+    ensure!(
+        coverage.page == p.number
+            && coverage.kind == kind
+            && coverage.native == 0
+            && coverage.embedded == 0
+            && coverage.local == local
+            && coverage.excluded == p.words.len() - local
+            && coverage.images == 1
+            && coverage.unexamined_regions == 0,
+        "Invalid scan coverage on page {}",
+        p.number
+    );
+    Ok(())
+}
+
+pub(super) fn validate(map: &SourceMap) -> Result<()> {
+    use std::collections::HashSet;
+    let mut ids = HashSet::new();
+    ensure!(
+        digest(&map.source.blake3)
+            && !map.input.pages.is_empty()
+            && map.input.pages.len() == map.coverage.len(),
+        "Invalid source or page map"
+    );
+    let pixels = map.input.format == "pdf-pixels";
+    if pixels {
+        let fonts = &map.input.fonts;
+        ensure!(
+            map.input.outline.is_empty()
+                && !fonts.is_empty()
+                && fonts
+                    .iter()
+                    .all(|f| f.name == "ocr" && !f.bold && !f.italic && !f.mono),
+            "Invalid scan outline or fonts"
+        );
+    }
+    for (i, p) in map.input.pages.iter().enumerate() {
+        if pixels {
+            validate_pixel_page(p, &map.coverage[i], map.input.fonts.len())?;
+        }
+        ensure!(
+            p.number as usize == i + 1
+                && p.width > 0.
+                && p.height > 0.
+                && p.width.is_finite()
+                && p.height.is_finite(),
+            "Invalid page geometry"
+        );
+        ensure!(
+            p.overlays
+                .as_ref()
+                .map(librarian_core::studio::OverlayCounts::from)
+                == map.coverage[i].overlays,
+            "Inconsistent overlay counts on page {}",
+            p.number
+        );
+        if let Some(s) = &p.overlays {
+            ensure!(
+                s.items.len() <= librarian_core::layout::MAX_OVERLAY_ITEMS
+                    && s.items.windows(2).all(|w| w[0].index < w[1].index)
+                    && s.items.iter().all(|a| a.index
+                        < librarian_core::layout::MAX_ANNOTATION_SLOTS as u32
+                        && a.bbox.map_or(a.hidden || !s.complete, |r| r.finite()
+                            && r.w > 0.
+                            && r.h > 0.
+                            && r.x >= 0.
+                            && r.y >= 0.
+                            && r.right() <= p.width + 0.01
+                            && r.bottom() <= p.height + 0.01)),
+                "Invalid overlay map on page {}",
+                p.number
+            );
+        }
+        ensure!(
+            p.list_markers.iter().all(|m| {
+                let b = m.bbox;
+                p.markers_checked
+                    && (m.first as usize) < p.words.len()
+                    && (m.body as usize) < p.words.len()
+                    && b.finite()
+                    && b.x >= 0.
+                    && b.y >= 0.
+                    && b.w > 0.
+                    && b.h > 0.
+                    && b.right() <= p.width + 0.01
+                    && b.bottom() <= p.height + 0.01
+            }),
+            "Invalid list marker on page {}",
+            p.number
+        );
+    }
+    let mut last = 0;
+    for (n, b) in map.blocks.iter().enumerate() {
+        let e = &b.element;
+        let page = map
+            .input
+            .pages
+            .get(e.page.wrapping_sub(1) as usize)
+            .context("Invalid page reference")?;
+        ensure!(
+            e.page >= last
+                && n == e.order as usize
+                && ids.insert(&e.id)
+                && !e.id.is_empty()
+                && e.id.len() <= 128
+                && e.id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')),
+            "Invalid block identity or sequence"
+        );
+        ensure!(
+            e.image_asset.is_none()
+                && e.bbox.finite()
+                && e.words
+                    .iter()
+                    .chain(e.cells.iter().flat_map(|c| c.words.iter()))
+                    .all(|&id| (id as usize) < page.words.len()),
+            "Invalid source reference"
+        );
+        ensure!(
+            u64::from(e.rows) * u64::from(e.cols) <= 1_000_000
+                && e.cells.iter().all(|c| c.rowspan > 0
+                    && c.colspan > 0
+                    && c.row.checked_add(c.rowspan).is_some_and(|n| n <= e.rows)
+                    && c.col.checked_add(c.colspan).is_some_and(|n| n <= e.cols)),
+            "Invalid or unsupported table dimensions"
+        );
+        last = e.page;
+    }
+    Ok(())
+}
+
+impl Project {
+    fn load(dir: &Path, file: File) -> Result<(Self, History)> {
+        let bytes = bounded(regular(&dir.join(LOG))?, HISTORY_LIMIT)?;
+        let history: History =
+            serde_json::from_slice(&bytes).context("Cannot decode the project history")?;
+        if let Some(expected) = history.history_blake3.as_deref() {
+            ensure!(
+                history.checksum()? == expected,
+                "Project history checksum mismatch. Open an intact copy of the project"
+            );
+        }
+        let base = bounded(file, MAP_LIMIT)?;
+        ensure!(
+            blake3::hash(&base).to_hex().as_str() == history.base_blake3,
+            "The original block map changed. Open an intact copy of the project"
+        );
+        let map: SourceMap =
+            serde_json::from_slice(&base).context("Cannot decode the block map")?;
+        drop(base);
+        validate(&map)?;
+        let mut original = regular(&dir.join("source.pdf"))?;
+        ensure!(
+            original.metadata()?.len() == map.source.bytes
+                && crate::export::stream_digest(&mut original)? == map.source.blake3,
+            "The PDF no longer matches the project. Restore the original copy"
+        );
+        let version = version(&map.source.blake3, &history, &bytes)?;
+        Ok((
+            Self {
+                dir: dir.to_owned(),
+                map,
+                version,
+                base_blake3: history.base_blake3.clone(),
+                source_boxes: None,
+                layer_audit: std::sync::OnceLock::new(),
+            },
+            history,
+        ))
+    }
+
+    pub fn open(dir: &Path) -> Result<Self> {
+        let mut project = Self::open_archive(dir)?;
+        project.screen_readings();
+        Ok(project)
+    }
+
+    /// Integrity checks on a historic edition replay its original inputs. This
+    /// view is never used for a new reading, a model request or publication.
+    pub(super) fn open_archive(dir: &Path) -> Result<Self> {
+        check_dir(dir)?;
+        let (mut project, history) = Self::load(dir, regular(&dir.join(MAP))?)?;
+        project.replay(&history)?;
+        Ok(project)
+    }
+
+    // Always replay against the original word slots first. This working
+    // projection is never written back to the sealed base or its journal.
+    fn screen_readings(&mut self) {
+        for page in &mut self.map.input.pages {
+            page.screen_invisible();
+        }
+    }
+
+    /// Do not try to remove individual strings from an edited paragraph.
+    /// A mixed block may no longer match its source text. The private page
+    /// inspector and history remain available for recovery.
+    pub fn check_readings(&self) -> Result<()> {
+        check_readings(&self.map)
+    }
+
+    fn replay(&mut self, history: &History) -> Result<()> {
+        let (active, _) = history.active()?;
+        if !active.is_empty() {
+            self.install_blocks(self.replayed_blocks(history, active)?);
+        }
+        Ok(())
+    }
+
+    fn install_blocks(&mut self, blocks: Vec<Block>) {
+        // Replay and a new edit can both install blocks during one commit.
+        // Move IDs out of the original only once, never out of a replay.
+        if self.source_boxes.is_none() {
+            let mut boxes = Vec::with_capacity(self.map.blocks.len());
+            for b in self.map.blocks.drain(..) {
+                boxes.push(SourceBox {
+                    page: b.element.page,
+                    id: b.element.id,
+                    bbox: b.element.bbox,
+                });
+            }
+            self.source_boxes = Some(boxes);
+        }
+        self.map.blocks = blocks;
+    }
+
+    pub(super) fn page_source_boxes<'a>(
+        &'a self,
+        n: u32,
+        blocks: &[&'a Block],
+    ) -> std::collections::BTreeMap<&'a str, &'a librarian_core::layout::Rect> {
+        if let Some(boxes) = &self.source_boxes {
+            let start = boxes.partition_point(|b| b.page < n);
+            boxes[start..]
+                .iter()
+                .take_while(|b| b.page == n)
+                .map(|b| (b.id.as_str(), &b.bbox))
+                .collect()
+        } else {
+            blocks
+                .iter()
+                .map(|&b| (b.element.id.as_str(), &b.element.bbox))
+                .collect()
+        }
+    }
+
+    fn replayed_blocks(&self, history: &History, active: Vec<usize>) -> Result<Vec<Block>> {
+        let changes = active.into_iter().flat_map(|id| match &history.events[id] {
+            Event::Apply { changes } => changes.iter(),
+            _ => unreachable!(),
+        });
+        Ok(self.map.replayed(changes)?)
+    }
+
+    /// A damaged replacement must not prevent inspecting or undoing the edit.
+    pub fn base_digest(&self) -> &str {
+        &self.base_blake3
+    }
+    pub fn damaged_images(&self) -> Vec<&str> {
+        self.map
+            .blocks
+            .iter()
+            .filter(|b| {
+                !b.removed
+                    && b.element
+                        .image_asset
+                        .as_ref()
+                        .is_some_and(|hash| self.asset_bytes(hash).is_err())
+            })
+            .map(|b| b.element.id.as_str())
+            .collect()
+    }
+
+    /// Verify the exact immutable snapshot under the same lock used by
+    /// edits. Reading through the locked handle also works on Windows.
+    pub(super) fn with_current<T>(
+        &self,
+        exclusive: bool,
+        run: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let _anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, exclusive)?;
+        run()
+    }
+
+    pub fn template(&self) -> Patch {
+        Patch {
+            schema: librarian_core::studio::PatchFormat::V1,
+            source_blake3: self.version.source_blake3.clone(),
+            revision: self.version.revision.clone(),
+            mark_revision: None,
+            changes: vec![],
+        }
+    }
+
+    /// Return the projection checked under the write lock. It matches a fresh
+    /// open of the published journal. A failed final sync returns no projection.
+    fn commit(
+        dir: &Path,
+        revision: &str,
+        source: Option<&str>,
+        marks: Option<&str>,
+        event: Event,
+    ) -> Result<Self> {
+        let anchor = lock_project(dir, true)?;
+        let (mut project, mut history) = Self::load(dir, anchor.try_clone()?)?;
+        ensure!(
+            source.is_none_or(|s| s == project.map.source.blake3),
+            "This patch belongs to another source PDF"
+        );
+        ensure!(
+            revision == project.version.revision,
+            super::ProjectError::Stale
+        );
+        if let Some(expected) = marks {
+            ensure!(
+                project.marks_for(&[])?.1 == expected,
+                super::ProjectError::MarksChanged
+            );
+        }
+        // Check the exact numbers that a subsequent replay will decode.
+        let event: Event = serde_json::from_slice(&serde_json::to_vec(&event)?)
+            .context("This edit could not be encoded for the journal")?;
+        let applying = matches!(&event, Event::Apply { .. });
+        if let Event::Apply { changes } = &event {
+            project.replay(&history)?;
+            let candidate = project.map.changed(changes)?;
+            project.check_assets(&candidate)?;
+            // Continuations bind once, on the original map. Applying the new
+            // changes last therefore equals one replay of the whole journal.
+            project.install_blocks(candidate);
+        }
+        // Replay both states from the original map. A digest on another block
+        // (or a removed block) must not excuse a newly broken reference.
+        let mut retained = std::collections::HashMap::new();
+        if matches!(&event, Event::Undo) {
+            let active = history.active()?.0;
+            ensure!(!active.is_empty(), "Nothing to undo");
+            for b in project.replayed_blocks(&history, active)? {
+                if !b.removed
+                    && let Some(hash) = b.element.image_asset
+                {
+                    retained.insert(b.element.id, hash);
+                }
+            }
+        }
+        history.events.push(event);
+        let bytes = history.sealed_bytes()?;
+        // Reserve enough space for one Undo record per applied revision.
+        let remaining = history.active()?.0.len();
+        ensure!(
+            bytes.len().saturating_add(remaining.saturating_mul(32)) <= HISTORY_LIMIT,
+            "History limit reached. The edit was not saved"
+        );
+        let next = version(&project.version.source_blake3, &history, &bytes)?;
+        if !applying {
+            project.replay(&history)?;
+            project.check_assets_except(&project.map.blocks, &retained)?;
+        }
+        let mut file = NamedTempFile::new_in(dir)?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist(dir.join(LOG))?;
+        sync_dir(dir).with_context(|| super::ProjectError::Published(next.revision.clone()))?;
+        project.version = next;
+        project.screen_readings();
+        drop(anchor);
+        Ok(project)
+    }
+
+    pub fn apply(dir: &Path, patch: Patch) -> Result<Revision> {
+        Ok(Self::apply_and_open(dir, patch)?.version)
+    }
+
+    pub fn undo(dir: &Path, revision: &str) -> Result<Revision> {
+        Ok(Self::undo_and_open(dir, revision)?.version)
+    }
+
+    pub fn redo(dir: &Path, revision: &str) -> Result<Revision> {
+        Ok(Self::redo_and_open(dir, revision)?.version)
+    }
+
+    /// For a resident client that continues from the committed projection.
+    pub fn apply_and_open(dir: &Path, patch: Patch) -> Result<Self> {
+        Self::commit(
+            dir,
+            &patch.revision,
+            Some(&patch.source_blake3),
+            patch.mark_revision.as_deref(),
+            Event::Apply {
+                changes: patch.changes,
+            },
+        )
+    }
+
+    pub fn undo_and_open(dir: &Path, revision: &str) -> Result<Self> {
+        Self::commit(dir, revision, None, None, Event::Undo)
+    }
+
+    pub fn redo_and_open(dir: &Path, revision: &str) -> Result<Self> {
+        Self::commit(dir, revision, None, None, Event::Redo)
+    }
+
+    pub(super) fn check_assets(&self, blocks: &[Block]) -> Result<()> {
+        self.check_assets_except(blocks, &std::collections::HashMap::new())
+    }
+
+    fn check_assets_except(
+        &self,
+        blocks: &[Block],
+        retained: &std::collections::HashMap<String, String>,
+    ) -> Result<()> {
+        let mut seen = std::collections::HashSet::new();
+        for b in blocks.iter().filter(|b| !b.removed) {
+            if let Some(asset) = b.element.image_asset.as_ref()
+                && retained.get(&b.element.id) != Some(asset)
+                && seen.insert(asset)
+            {
+                self.asset_bytes(asset)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn publish_png(&self, bytes: &[u8]) -> Result<String> {
+        let hash = blake3::hash(bytes).to_hex().to_string();
+        let _anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, true)?;
+        let dir = self.dir.join("assets");
+        check_dir(&dir)?;
+        let path = dir.join(format!("{hash}.png"));
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => write(&path, bytes)?,
+            Err(e) => return Err(e.into()),
+            Ok(_) => {
+                // Only a proven mismatch warrants replacement, not a read error.
+                let existing = regular(&path)?;
+                if existing.metadata()?.len() == bytes.len() as u64
+                    && bounded(existing, 64 * 1024 * 1024)? == bytes
+                {
+                    return Ok(hash);
+                }
+                let mut temp = NamedTempFile::new_in(&dir)?;
+                temp.write_all(bytes)?;
+                temp.as_file().sync_all()?;
+                check_dir(&dir)?;
+                ensure!(
+                    path.symlink_metadata()?.is_file(),
+                    "Image destination is no longer a regular file"
+                );
+                temp.persist(&path)?;
+            }
+        }
+        sync_dir(&dir).context("Image published but durability is unconfirmed")?;
+        self.asset_bytes(&hash)?;
+        Ok(hash)
+    }
+
+    pub(super) fn asset_bytes(&self, hash: &str) -> Result<Vec<u8>> {
+        ensure!(digest(hash), "Invalid image identifier");
+        let assets = self.dir.join("assets");
+        check_dir(&assets)?;
+        let bytes = bounded(
+            regular(&assets.join(format!("{hash}.png")))?,
+            64 * 1024 * 1024,
+        )?;
+        ensure!(
+            blake3::hash(&bytes).to_hex().as_str() == hash
+                && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "Image does not match its saved digest"
+        );
+        Ok(bytes)
+    }
+}

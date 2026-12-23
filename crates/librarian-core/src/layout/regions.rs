@@ -424,19 +424,25 @@ impl Segmenter<'_, '_> {
                     self.split(after, depth + 1);
                     return;
                 }
-                Kind::Table(table) => {
+                Kind::Table(mut table) => {
+                    // Match against the whole local region before cutting the run.
+                    // The header may be in the prefix or trimmed from the run itself.
+                    let mut taken: std::collections::HashSet<u32> = table.words().collect();
+                    let middle = table.bbox.cy();
+                    if let Some(expanded) = self.with_header(&table, &entries, &rows, &taken) {
+                        taken.extend(expanded.words());
+                        table = expanded;
+                    }
                     let (mut before, mut after) =
                         outside(&entries, &rows, candidate.first, candidate.last);
-                    // Words of the run that the table did not take (trimmed
-                    // rows above and below) go back to their side.
-                    let taken: std::collections::HashSet<u32> = table.words().collect();
+                    before.retain(|e| !matches!(e.item, Item::Word(id) if taken.contains(&id)));
                     for row in run {
                         for &i in &row.members {
                             let entry = entries[i];
                             if let Item::Word(id) = entry.item
                                 && !taken.contains(&id)
                             {
-                                if entry.bbox.cy() < table.bbox.cy() {
+                                if entry.bbox.cy() < middle {
                                     before.push(entry);
                                 } else {
                                     after.push(entry);
@@ -452,6 +458,182 @@ impl Segmenter<'_, '_> {
             }
         }
         self.leaf(entries);
+    }
+
+    // A wide label can close a body gutter. Match word starts, not gutter midpoints.
+    fn with_header(
+        &self,
+        table: &TableNode,
+        entries: &[Entry],
+        rows: &[Row],
+        taken: &std::collections::HashSet<u32>,
+    ) -> Option<TableNode> {
+        let ctx = self.ctx;
+        let cols = table.cols as usize;
+        if table.ruled || cols < 4 || table.rows < 3 {
+            return None;
+        }
+        let owned = |i: &usize| matches!(entries[*i].item, Item::Word(id) if taken.contains(&id));
+        let first = rows.iter().position(|r| r.members.iter().any(owned))?;
+        let above = rows.get(first.checked_sub(1)?)?;
+        let body = rows.get(first..first + table.rows as usize)?;
+        // from_strips emits row-major cells and flags row zero even for pure data.
+        // Require a complete grid and the exact local words on each baseline.
+        if table.cells.len() != body.len().checked_mul(cols)? {
+            return None;
+        }
+        let mut strips: Vec<Vec<Line>> = (0..cols).map(|_| Vec::new()).collect();
+        let mut seen = std::collections::HashSet::new();
+        for (r, cells) in table.cells.chunks_exact(cols).enumerate() {
+            let mut local = std::collections::HashSet::new();
+            for &i in &body[r].members {
+                let Item::Word(id) = entries[i].item else {
+                    return None;
+                };
+                if !seen.insert(id) {
+                    return None;
+                }
+                local.insert(id);
+            }
+            let mut right = f32::MIN;
+            for (c, cell) in cells.iter().enumerate() {
+                if cell.row as usize != r
+                    || cell.col as usize != c
+                    || cell.colspan != 1
+                    || cell.rowspan != 1
+                    || !(1..=2).contains(&cell.words.len())
+                    || !cell.words.iter().all(|id| local.remove(id))
+                {
+                    return None;
+                }
+                let line = Line::build(ctx, cell.words.clone());
+                let value = ctx.word(line.words[0]);
+                if value.bbox.x <= right
+                    || !value.text.chars().any(char::is_numeric)
+                    || value.text.chars().any(char::is_alphabetic)
+                {
+                    return None;
+                }
+                // A suffix must be close to the value and repeat verbatim down the column.
+                let suffix = |l: &Line| l.words.get(1).map(|&id| ctx.word(id).text.as_str());
+                if let Some(&id) = line.words.get(1) {
+                    let unit = ctx.word(id);
+                    let gap = unit.bbox.x - value.bbox.right();
+                    if !(0.0..=0.75 * line.size).contains(&gap)
+                        || (word_baseline(unit) - word_baseline(value)).abs() > 0.15 * line.size
+                        || !(1..=4).contains(&unit.text.chars().count())
+                        || !unit
+                            .text
+                            .chars()
+                            .all(|ch| ch.is_alphabetic() || "%‰°/".contains(ch))
+                        || unit.text == "/"
+                    {
+                        return None;
+                    }
+                }
+                if strips[c]
+                    .first()
+                    .is_some_and(|l| suffix(l) != suffix(&line))
+                {
+                    return None;
+                }
+                right = line.bbox.right();
+                strips[c].push(line);
+            }
+            if !local.is_empty() {
+                return None;
+            }
+        }
+        if &seen != taken {
+            return None;
+        }
+        let base = &strips[0];
+        let size = base[0].size;
+        let step = base[1].baseline - base[0].baseline;
+        let tol = 0.15 * size;
+        if !(0.8 * size..=2.5 * size).contains(&step)
+            || base
+                .windows(2)
+                .any(|w| (w[1].baseline - w[0].baseline - step).abs() > tol)
+            || strips.iter().any(|s| {
+                s.iter().zip(base).any(|(l, b)| {
+                    l.bold
+                        || (l.bbox.x - s[0].bbox.x).abs() > tol
+                        || (l.baseline - b.baseline).abs() > tol
+                        || (l.size - size).abs() > tol
+                })
+            })
+        {
+            return None;
+        }
+        let ids = above
+            .members
+            .iter()
+            .map(|i| match entries[*i].item {
+                Item::Word(id) if ctx.font(id)?.bold && seen.insert(id) => Some(id),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let line = Line::build(ctx, ids);
+        // Do not take the bottom line of a stacked or wrapped heading.
+        if first >= 2 && rows[first - 2].bottom >= line.bbox.bottom() - step - tol {
+            return None;
+        }
+        if (line.baseline + step - base[0].baseline).abs() > tol
+            || (line.size - size).abs() > 2.0 * tol
+            || self.framed(&table.bbox, size)
+            || self.rules.iter().any(|r| {
+                r.overlap_x(&table.bbox) >= 0.5 * table.bbox.w
+                    && r.cy() > line.bbox.y
+                    && r.cy() < table.bbox.bottom()
+            })
+        {
+            return None;
+        }
+        let mut labels = vec![Vec::new(); cols];
+        let mut next = 0;
+        let mut right = f32::MIN;
+        for id in line.words {
+            let word = ctx.word(id);
+            let x = word.bbox.x;
+            if x <= right || (word_baseline(word) - line.baseline).abs() > tol {
+                return None;
+            }
+            if next < cols && (x - strips[next][0].bbox.x).abs() <= tol {
+                next += 1;
+            } else if next == 0 || x - right > size || x <= strips[next - 1][0].bbox.x + tol {
+                return None;
+            }
+            labels[next - 1].push(id);
+            right = word.bbox.right();
+        }
+        if next != cols {
+            return None;
+        }
+        for (strip, words) in strips.iter_mut().zip(labels) {
+            let label = Line::build(ctx, words);
+            let text = label.text(ctx);
+            if label.words.len() > 4
+                || !text.chars().any(char::is_alphabetic)
+                || text.ends_with(['.', '?', '!', ':', ';'])
+            {
+                return None;
+            }
+            strip.insert(0, label);
+        }
+        let result = from_strips(ctx, &strips, &[])?;
+        if result.rows != table.rows + 1
+            || result.cols != table.cols
+            || result.cells.len() != table.cells.len() + cols
+            || result
+                .cells
+                .iter()
+                .enumerate()
+                .any(|(i, cell)| cell.words != strips[i % cols][i / cols].words)
+        {
+            return None;
+        }
+        Some(result)
     }
 
     /// One column: text and atoms in top-to-bottom order.
@@ -502,6 +684,7 @@ impl Segmenter<'_, '_> {
             atomic.push(strip.iter().any(|e| matches!(e.item, Item::Atom(_))));
             lines.push(lines_from(ctx, &words));
         }
+        form_baselines(ctx, &mut lines, size);
         let prose: Vec<bool> = lines.iter().map(|l| prose_like(l, size)).collect();
         // A narrow gutter is trustworthy once many lines on both sides respect
         // it: chance alignments of word spaces do not persist that long.
@@ -770,6 +953,64 @@ fn marker_only(ctx: &Ctx, line: &Line) -> bool {
 
 /// Drop leading and trailing baselines that only one strip uses: they are text
 /// above or below the table that happens to leave the gutters free.
+// On a filled scan, OCR measures the ink bottom (including descenders)
+// while a typed answer has a true typographic baseline. Align the temporary
+// lines only when two repeated columns give a unique matching for every row.
+// Never move, merge or rewrite the underlying source rectangles.
+fn form_baselines(ctx: &Ctx, lines: &mut [Vec<Line>], size: f32) {
+    let [left, right] = lines else {
+        return;
+    };
+    if left.len() < 3 || left.len() != right.len() {
+        return;
+    }
+    let regular = |col: &[Line]| {
+        col.iter()
+            .all(|line| (line.bbox.x - col[0].bbox.x).abs() <= 0.9 * size && line.chars <= 80)
+            && col
+                .windows(2)
+                .all(|pair| pair[1].bbox.y - pair[0].bbox.bottom() >= 0.45 * size)
+    };
+    let typed = |col: &[Line]| {
+        col.iter().all(|line| {
+            line.words.iter().all(|&id| {
+                let w = ctx.word(id);
+                w.origin == super::Origin::Native && !w.hidden && w.baseline > 0.0
+            })
+        })
+    };
+    let scan = |col: &[Line]| {
+        col.iter().all(|line| {
+            line.words.iter().all(|&id| {
+                let w = ctx.word(id);
+                w.hidden || matches!(w.origin, super::Origin::Ocr | super::Origin::OcrLayer)
+            })
+        })
+    };
+    if !regular(left) || !regular(right) {
+        return;
+    }
+    let typed_right = typed(right) && scan(left);
+    if !(typed_right || typed(left) && scan(right)) {
+        return;
+    }
+    if !left.iter().zip(right.iter()).all(|(a, b)| {
+        let (l, r) = (a.bbox, b.bbox);
+        l.right() + size < r.x
+            && l.overlap_y(&r) >= l.h.min(r.h) * 0.68
+            && (a.baseline - b.baseline).abs() < size * 0.65
+    }) {
+        return;
+    }
+    for (a, b) in left.iter_mut().zip(right.iter_mut()) {
+        if typed_right {
+            a.baseline = b.baseline;
+        } else {
+            b.baseline = a.baseline;
+        }
+    }
+}
+
 fn trim(lines: &[Vec<Line>], size: f32) -> Vec<Vec<Line>> {
     let baselines = cluster(
         lines.iter().flatten().map(|l| l.baseline).collect(),

@@ -79,6 +79,9 @@ pub fn with_terminal<T>(
     let _hangup = watch_terminal()?;
     let mut terminal = ratatui::init();
     let _restore = Restore;
+    // Some hosts preserve the screen on entry. The first frame omits
+    // blank cells, so clear the alternate screen before drawing.
+    terminal.clear()?;
     execute!(std::io::stdout(), EnableBracketedPaste)?;
     work(&mut terminal)
 }
@@ -142,6 +145,30 @@ pub fn choose(
 ) -> Result<Option<usize>> {
     choose_impl(terminal, title, description, labels, initial, false)
 }
+pub fn expand_path(value: &str) -> PathBuf {
+    // Only paired outer quotes are syntax. Apostrophes and spaces in a path
+    // selected by the browser belong to the actual filename.
+    let value = if value.len() >= 2
+        && ((value.starts_with('\"') && value.ends_with('\"'))
+            || (value.starts_with('\'') && value.ends_with('\'')))
+    {
+        &value[1..value.len() - 1]
+    } else {
+        value
+    };
+    if (value == "~" || value.starts_with("~/") || value.starts_with("~\\"))
+        && let Some(home_dir) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    {
+        let root = PathBuf::from(home_dir);
+        return if value == "~" {
+            root
+        } else {
+            root.join(&value[2..])
+        };
+    }
+    PathBuf::from(value)
+}
+
 pub fn path_form(
     terminal: &mut ratatui::DefaultTerminal,
     title: &str,
@@ -736,7 +763,7 @@ pub fn browse(
                 &folder.to_string_lossy(),
                 false,
             )?
-            .map(|p| crate::setup::expand_path(&p)),
+            .map(|p| expand_path(&p)),
             KeyCode::Char('n') if directories_only => {
                 if let Some(name) = input(
                     terminal,
@@ -817,43 +844,244 @@ pub fn task_ended<T: Send + 'static>(
     work: impl FnOnce(mpsc::Sender<String>, Arc<AtomicBool>) -> Result<T> + Send + 'static,
 ) -> Result<Ended<T>> {
     let (messages, updates) = mpsc::channel();
+    run_task(
+        terminal,
+        title,
+        description,
+        move |flag| work(messages, flag),
+        || updates.try_iter().last(),
+        TaskMode::Setup,
+    )
+}
+
+/// Only the newest update is useful to the display. The worker sends its
+/// final report last, before returning the separate operation result.
+#[derive(Clone, Default)]
+pub(crate) struct StudioProgress(Arc<std::sync::Mutex<Option<String>>>);
+
+impl StudioProgress {
+    pub(crate) fn send(&self, message: String) -> Result<(), mpsc::SendError<String>> {
+        match self.0.lock() {
+            Ok(mut slot) => {
+                *slot = Some(message);
+                Ok(())
+            }
+            Err(_) => Err(mpsc::SendError(message)),
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+/// Studio owns its worker until it exits. Back preserves even a partial result;
+/// the caller must inspect the value for completion, not infer it from navigation.
+pub(crate) fn studio_task<T: Send + 'static>(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    work: impl FnOnce(StudioProgress, Arc<AtomicBool>) -> Result<T> + Send + 'static,
+) -> Result<Ended<T>> {
+    let updates = StudioProgress::default();
+    let messages = updates.clone();
+    run_task(
+        terminal,
+        title,
+        description,
+        move |flag| work(messages, flag),
+        || updates.take(),
+        TaskMode::Studio,
+    )
+}
+
+/// The caller has honoured a stop request before committing.
+#[derive(Debug)]
+pub(crate) struct StudioStopped;
+impl std::fmt::Display for StudioStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stopped")
+    }
+}
+impl std::error::Error for StudioStopped {}
+
+pub(crate) fn studio_publish(
+    t: &mut ratatui::DefaultTerminal,
+    work: impl FnOnce() -> Result<String> + Send + 'static,
+) -> Result<()> {
+    let updates = StudioProgress::default();
+    let messages = updates.clone();
+    run_task(
+        t,
+        "PDF Studio · Export",
+        "Export cannot be interrupted. Wait for the destination and coverage report.",
+        move |_| {
+            messages.send(work()?)?;
+            Ok(())
+        },
+        || updates.take(),
+        TaskMode::Publish,
+    )?;
+    Ok(())
+}
+
+enum TaskMode {
+    Setup,
+    Studio,
+    Publish,
+}
+
+struct StudioWorker {
+    handle: Option<std::thread::JoinHandle<()>>,
+    stop: Option<Arc<AtomicBool>>,
+}
+
+impl StudioWorker {
+    fn request_stop(&mut self) {
+        if let Some(flag) = self.stop.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn join(&mut self) -> Result<()> {
+        if let Some(handle) = self.handle.take() {
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("PDF Studio stopped unexpectedly"))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StudioWorker {
+    fn drop(&mut self) {
+        if self.handle.is_some() {
+            self.request_stop();
+            let _ = self.join();
+        }
+    }
+}
+
+fn run_task<T: Send + 'static>(
+    terminal: &mut ratatui::DefaultTerminal,
+    title: &str,
+    description: &str,
+    work: impl FnOnce(Arc<AtomicBool>) -> Result<T> + Send + 'static,
+    latest: impl Fn() -> Option<String>,
+    mode: TaskMode,
+) -> Result<Ended<T>> {
     let (send, receive) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
-    std::thread::Builder::new()
-        .name("librarian-setup".into())
+    let name = match mode {
+        TaskMode::Setup => "librarian-setup",
+        TaskMode::Studio | TaskMode::Publish => "librarian-studio",
+    };
+    let handle = std::thread::Builder::new()
+        .name(name.into())
         .spawn(move || {
-            let _ = send.send(work(messages, flag));
+            let _ = send.send(work(flag));
         })?;
+    let mut studio = match mode {
+        TaskMode::Setup => {
+            drop(handle);
+            None
+        }
+        TaskMode::Studio | TaskMode::Publish => Some(StudioWorker {
+            handle: Some(handle),
+            stop: Some(cancel.clone()),
+        }),
+    };
     let mut message = "Working…".to_string();
     let mut completed = None;
+    let mut exiting = false;
+    let mut scroll = 0u16;
     let mut tick = 0usize;
     loop {
-        while let Ok(update) = updates.try_recv() {
+        let stopping = studio.as_ref().is_some_and(|worker| worker.stop.is_none());
+        if let Some(update) = latest() {
             message = update;
         }
         if completed.is_none() {
-            match receive.try_recv() {
-                Ok(result) => {
-                    completed = Some(result?);
+            let result = match receive.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Disconnected) if studio.is_some() => {
+                    Some(Err(anyhow::anyhow!("PDF Studio ended without a result")))
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     anyhow::bail!("Setup operation ended without a result")
                 }
-                Err(_) => {}
+                Err(mpsc::TryRecvError::Empty) => None,
+            };
+            if let Some(mut result) = result {
+                if let Some(worker) = &mut studio {
+                    result = worker.join().and(result);
+                    // The last send can race the frame's first read. Never replace
+                    // the retained report with the temporary stopping prompt.
+                    if let Some(last) = latest() {
+                        message = last;
+                    }
+                    if exiting {
+                        let report = match &result {
+                            Ok(_) if stopping => format!("Work ended. Last update:\n{message}"),
+                            Ok(_) => message,
+                            Err(err) if err.is::<StudioStopped>() => {
+                                "Stopped before saving.".into()
+                            }
+                            Err(err) => format!("Failed: {err:#}"),
+                        };
+                        notice(
+                            terminal,
+                            title,
+                            &format!("{report}\n\nPress Enter to save and exit."),
+                        )?;
+                        return Err(SaveExit.into());
+                    }
+                    if result.as_ref().is_err_and(|err| err.is::<StudioStopped>()) {
+                        return Ok(Ended::Back(None));
+                    }
+                    if stopping {
+                        return Ok(Ended::Back(Some(result?)));
+                    }
+                }
+                completed = Some(result?);
             }
         }
-        let keys: &[(&str, &str)] = if completed.is_some() {
+        let report_visible = studio.is_some() && completed.is_some();
+        let keys: &[(&str, &str)] = if report_visible {
+            &[
+                ("↑↓", "scroll"),
+                ("Enter", "continue"),
+                ("Esc", "back"),
+                ("Ctrl+S", "save & exit"),
+            ]
+        } else if exiting {
+            &[]
+        } else if completed.is_some() {
             &[
                 ("Enter", "continue"),
                 ("Esc", "back (keeps this result)"),
                 ("Ctrl+S", "save & exit"),
             ]
+        } else if stopping || matches!(mode, TaskMode::Publish) {
+            &[("Ctrl+S", "save & exit")]
         } else {
             &[("Esc", "stop and go back"), ("Ctrl+S", "save & exit")]
         };
         terminal.draw(|f| {
             let body = theme::frame(f, title, keys);
+            if report_visible {
+                let rows = theme::rows(&message, body.width.saturating_sub(2));
+                scroll = scroll.min(rows.saturating_sub(body.height.saturating_sub(2)));
+                f.render_widget(
+                    Paragraph::new(message.as_str())
+                        .scroll((scroll, 0))
+                        .wrap(Wrap { trim: false })
+                        .block(theme::pane("Report", true)),
+                    body,
+                );
+                return;
+            }
             let state = if completed.is_some() {
                 Line::from(vec![
                     Span::styled("✓ ", theme::success()),
@@ -864,6 +1092,15 @@ pub fn task_ended<T: Send + 'static>(
                     Span::styled(format!("{} ", theme::spinner(tick as u64)), theme::accent()),
                     Span::raw(message.clone()),
                 ])
+            };
+            let description = if exiting && matches!(mode, TaskMode::Publish) {
+                "Waiting for export to finish. Review the report before exiting."
+            } else if exiting {
+                "Stop requested. Review the result before exiting."
+            } else if stopping {
+                "Stop requested. Waiting for the result."
+            } else {
+                description
             };
             let mut lines = vec![Line::from(description.to_owned()), Line::default(), state];
             if completed.is_some() {
@@ -886,6 +1123,8 @@ pub fn task_ended<T: Send + 'static>(
                     .block(theme::pane(
                         if completed.is_some() {
                             "Done"
+                        } else if stopping {
+                            "Stopping"
                         } else {
                             "Working"
                         },
@@ -896,14 +1135,35 @@ pub fn task_ended<T: Send + 'static>(
         })?;
         tick += 1;
         let next = key();
-        if next.is_err() {
+        if let Some(worker) = &mut studio {
+            if completed.is_none() && next.as_ref().is_err_and(|err| err.is::<SaveExit>()) {
+                exiting = true;
+                if matches!(mode, TaskMode::Studio) {
+                    worker.request_stop();
+                }
+                continue;
+            }
+        } else if next.is_err() {
             cancel.store(true, Ordering::Relaxed);
             if completed.is_none() {
                 let _ = receive.recv_timeout(Duration::from_secs(2));
             }
         }
         if let Some(k) = next? {
+            if report_visible && let Some(delta) = movement(k.code) {
+                scroll = scroll.saturating_add_signed(delta as i16);
+                continue;
+            }
             if back(k) {
+                if let Some(worker) = &mut studio {
+                    if completed.is_some() {
+                        return Ok(Ended::Back(completed));
+                    }
+                    if !matches!(mode, TaskMode::Publish) {
+                        worker.request_stop();
+                    }
+                    continue;
+                }
                 cancel.store(true, Ordering::Relaxed);
                 if completed.is_none() {
                     let _ = receive.recv_timeout(Duration::from_secs(2));

@@ -33,9 +33,58 @@ pub(super) fn read_region(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut Reader>,
+    reader: Option<&mut impl ReadRaster>,
+    font: u32,
+    save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
+) -> Result<()> {
+    read(page, bbox, image, reader, font, save, Policy::Legacy)
+}
+
+pub(crate) fn read_for_studio(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: Option<&DynamicImage>,
+    reader: Option<&mut impl ReadRaster>,
+    font: u32,
+    save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
+) -> Result<()> {
+    read(page, bbox, image, reader, font, save, Policy::Alternate)
+}
+
+/// A clipped line is evidence for a source slot. It is never a new
+/// standalone run, even if recognition returns half of a neighboring word.
+pub(crate) fn read_slice(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: &DynamicImage,
+    reader: &mut impl ReadRaster,
+    font: u32,
+) -> Result<()> {
+    read(
+        page,
+        bbox,
+        Some(image),
+        Some(reader),
+        font,
+        |_| Ok(None),
+        Policy::Corroborate,
+    )
+}
+
+enum Policy {
+    Legacy,
+    Alternate,
+    Corroborate,
+}
+
+fn read(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: Option<&DynamicImage>,
+    reader: Option<&mut impl ReadRaster>,
     font: u32,
     mut save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
+    policy: Policy,
 ) -> Result<()> {
     let mut region = RasterRegion {
         bbox,
@@ -51,6 +100,9 @@ pub(super) fn read_region(
         let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
         let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
         if x >= right || y >= bottom {
+            if matches!(policy, Policy::Corroborate) {
+                anyhow::bail!("The requested line has no visible pixels");
+            }
             page.raster_regions.push(region);
             return Ok(());
         }
@@ -69,19 +121,57 @@ pub(super) fn read_region(
             };
             let (ocr_image, rules) = remove_grid(&crop);
             region.ruled = !rules.is_empty();
-            page.rules.extend(rules.into_iter().map(to_page));
+            if !matches!(policy, Policy::Corroborate) {
+                page.rules.extend(rules.into_iter().map(to_page));
+            }
             let words = reader.read(&ocr_image)?;
             let mut seen = false;
             let native = page.words.len();
-            let base = page.words.iter().map(|w| w.line).max().map_or(0, |v| v + 1);
+            let base = page
+                .words
+                .iter()
+                .map(|w| w.line)
+                .max()
+                .map_or(0, |v| v.saturating_add(1));
             let word_box = |word: &OcrWord| {
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
             };
             let phrase_matches: Vec<_> = words
                 .chunk_by(|a, b| a.line == b.line)
-                .flat_map(|line| native_phrase_matches(line, &page.words, word_box))
+                .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
                 .collect();
+            if !matches!(policy, Policy::Legacy) {
+                let mut readings = Vec::new();
+                for (index, word) in words.iter().enumerate() {
+                    let rect = word_box(word);
+                    let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
+                    if !valid_box(rect) || text.trim().is_empty() {
+                        continue;
+                    }
+                    let token = Word {
+                        hyphen: words
+                            .get(index + 1)
+                            .is_none_or(|next| next.line != word.line)
+                            && text.len() > 1
+                            && text.ends_with('-'),
+                        text,
+                        bbox: rect,
+                        font,
+                        size: rect.h * 0.8,
+                        line: base.saturating_add(word.line),
+                        origin: Origin::Ocr,
+                        confidence: word.score,
+                        ..Default::default()
+                    };
+                    let source = source_slot(&mut page.words, &token, phrase_matches[index]);
+                    readings.push((token, source));
+                }
+                region.status =
+                    merge_alternates(page, bbox, readings, matches!(policy, Policy::Corroborate));
+                page.raster_regions.push(region);
+                return Ok(());
+            }
             for (index, word) in words.iter().enumerate() {
                 let bbox = word_box(word);
                 let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
@@ -167,13 +257,150 @@ pub(super) fn read_region(
     Ok(())
 }
 
-/// Paddle divides a detected line into word boxes by character count. Two
+fn valid_box(r: Rect) -> bool {
+    r.finite() && r.w > 0. && r.h > 0. && r.area().is_finite() && r.area() > 0.
+}
+
+fn embedded(w: &Word) -> bool {
+    w.excluded.is_none()
+        && matches!(w.origin, Origin::Native | Origin::OcrLayer)
+        && valid_box(w.bbox)
+        && !w.text.trim().is_empty()
+}
+
+// A single edge is all Exclusion can encode. Keep the complete observed box
+// for the slice reader; never split a merged amount across invented tokens.
+fn source_slot(words: &mut [Word], token: &Word, phrase: Option<usize>) -> Option<usize> {
+    if let Some(i) = phrase.filter(|&i| embedded(&words[i])) {
+        return Some(i);
+    }
+    let a = token.bbox;
+    let mut best = None;
+    let mut score = 0.;
+    for (i, w) in words.iter_mut().enumerate() {
+        let b = w.bbox;
+        if !embedded(w)
+            || a.overlap_y(&b) < 0.5 * a.h.min(b.h)
+            || a.overlap_x(&b) < 0.45 * a.w.min(b.w)
+        {
+            continue;
+        }
+        // A merged OCR box may span several hidden source slots. Keep all
+        // supported fragments readable, not just the one carrying the edge.
+        if w.hidden && a.contains_center(&b) && a.h.max(b.h) <= 2. * a.h.min(b.h) {
+            w.origin = Origin::OcrLayer;
+        }
+        let overlap = a.intersection_area(&b);
+        let quality = overlap / a.area().max(b.area());
+        let exact = w.text == token.text && quality >= 0.5;
+        let priority = if exact { 1. + quality } else { quality };
+        if priority > score {
+            best = Some(i);
+            score = priority;
+        }
+    }
+    best
+}
+
+// Require actual enclosing rules, not just a grid somewhere on the sheet.
+fn in_grid(rules: &[Rect], r: Rect) -> bool {
+    let (mut left, mut right, mut top, mut bottom) = (false, false, false, false);
+    for rule in rules {
+        if rule.w <= 1. && rule.y <= r.cy() && r.cy() <= rule.bottom() {
+            left |= rule.cx() < r.cx();
+            right |= rule.cx() > r.cx();
+        }
+        if rule.h <= 1. && rule.x <= r.cx() && r.cx() <= rule.right() {
+            top |= rule.cy() < r.cy();
+            bottom |= rule.cy() > r.cy();
+        }
+    }
+    left && right && top && bottom
+}
+
+fn merge_alternates(
+    page: &mut PageInput,
+    region: Rect,
+    readings: Vec<(Word, Option<usize>)>,
+    corroborate: bool,
+) -> RasterStatus {
+    if readings.is_empty() {
+        return RasterStatus::NoText;
+    }
+    // On an already transcribed sheet a dense second body can be a screen
+    // capture, artwork or background. Preserve small omissions, local gaps
+    // in confirmed lines and table cells. Do not fabricate conflict edges
+    // from unrelated picture labels to distant source words.
+    let sheet = region.area() >= 0.4 * page.width * page.height;
+    let guarded = sheet && !page.needs_reading(region);
+    let mut anchors = std::collections::BTreeMap::<u32, Vec<Rect>>::new();
+    let mut isolated = 0;
+    if guarded {
+        for (token, slot) in &readings {
+            if slot.is_some_and(|i| page.words[i].text == token.text) {
+                anchors.entry(token.line).or_default().push(token.bbox);
+            } else if slot.is_none() && !in_grid(&page.rules, token.bbox) {
+                isolated += 1;
+            }
+        }
+    }
+    let mut added = false;
+    for (mut token, slot) in readings {
+        if let Some(i) = slot {
+            let source = &mut page.words[i];
+            // Supported invisible text must remain readable even on mixed
+            // pages where the whole-page hidden-layer heuristic is false.
+            if source.hidden {
+                source.origin = Origin::OcrLayer;
+            }
+            if source.text == token.text {
+                source.corroborated = true;
+                if source.hidden {
+                    source.confidence = source.confidence.min(token.confidence);
+                }
+                continue;
+            }
+            // Literal comparison includes signs, decimal separators and dates.
+            if page.words.iter().any(|prior| {
+                matches!(prior.excluded,Some(Exclusion::OcrConflict(idx)) if idx as usize == i)
+                    && prior.text == token.text
+                    && prior.bbox.contains_center(&token.bbox)
+            }) {
+                continue;
+            }
+            token.excluded = Some(Exclusion::OcrConflict(i as u32));
+        } else if corroborate {
+            token.excluded = Some(Exclusion::UnanchoredOcr);
+        } else {
+            let r = token.bbox;
+            if isolated >= 24
+                && !in_grid(&page.rules, r)
+                && !anchors
+                    .get(&token.line)
+                    .is_some_and(|line| line.iter().any(|a| a.grow(2. * r.h).contains_center(&r)))
+            {
+                token.excluded = Some(Exclusion::UnanchoredOcr);
+            } else {
+                added = true;
+            }
+        }
+        page.words.push(token);
+    }
+    if added {
+        RasterStatus::Recognized
+    } else {
+        RasterStatus::NativeCovered
+    }
+}
+
+/// Legacy Paddle results divide each line into word boxes by character count. Two
 /// adjacent words on the same native line can identify the text even when a
 /// narrow word falls in the gap beside its true glyphs.
 fn native_phrase_matches(
     line: &[OcrWord],
     native: &[Word],
     word_box: impl Fn(&OcrWord) -> Rect,
+    policy: &Policy,
 ) -> Vec<Option<usize>> {
     let mut matches = vec![None; line.len()];
     if line.len() < 2 || native.is_empty() {
@@ -185,7 +412,10 @@ fn native_phrase_matches(
         .iter()
         .enumerate()
         .filter(|(_, w)| {
-            matches!(w.origin, Origin::Native | Origin::OcrLayer) && bounds.contains_center(&w.bbox)
+            // During Studio import an excluded slot cannot anchor its neighbor.
+            (matches!(policy, Policy::Legacy) || w.excluded.is_none())
+                && matches!(w.origin, Origin::Native | Origin::OcrLayer)
+                && bounds.contains_center(&w.bbox)
         })
         .collect();
     candidates.sort_by(|(_, a), (_, b)| {
