@@ -160,6 +160,10 @@ impl View {
             (0..sheet.questions.len())
                 .filter(|&i| self.filter.matches(sheet, i, selected.contains(&i))),
         );
+        self.focus(anchor);
+    }
+
+    fn focus(&mut self, anchor: usize) {
         // A question leaving this filter exposes its successor, not row one.
         self.cursor = self
             .indices
@@ -547,6 +551,9 @@ fn select(
         sheet.protected_blocks, sheet.unaligned,
     );
     let mut views = question_views(sheet);
+    // The source question stays fixed even when it leaves the active filter.
+    let mut pair_anchor: Option<usize> = None;
+    let mut paired = View::new(Filter::All);
     let mut filter = usize::from(
         (0..total).any(|i| Filter::Pending.matches(sheet, i, selected.indices.contains(&i))),
     );
@@ -577,9 +584,26 @@ fn select(
                 .map(|v| format!("{} {}", v.filter.name(), v.indices.len()))
                 .collect::<Vec<_>>()
                 .join("   ");
+            if let Some(anchor) = pair_anchor {
+                let source = &sheet.questions[anchor];
+                let focus = paired.indices.get(paired.cursor).copied().unwrap_or(anchor);
+                paired.filter = views[filter].filter;
+                paired.indices.clear();
+                paired
+                    .indices
+                    .extend(views[filter].indices.iter().copied().filter(|&i| {
+                        let q = &sheet.questions[i];
+                        q.current == source.current && q.alternative == source.alternative
+                    }));
+                paired.focus(focus);
+            }
             dirty = false;
         }
-        let view = &views[filter];
+        let view = if pair_anchor.is_some() {
+            &paired
+        } else {
+            &views[filter]
+        };
         let (name, cursor, count, index) = if unresolved {
             (
                 "Evidence",
@@ -633,7 +657,7 @@ fn select(
                 }
             }
             keys.push(("f", "Filter"));
-            if !additions.is_empty() {
+            if pair_anchor.is_none() && !additions.is_empty() {
                 keys.push(("s", "Select suggested"));
             }
             if !selected.history.is_empty() {
@@ -721,10 +745,16 @@ fn select(
             };
             f.render_widget(summary_line, counts);
             let Some(i) = index else {
-                let message = if matches!(view.filter, Filter::Pending) {
+                let message = if let Some(anchor) = pair_anchor {
+                    format!(
+                        "No matches for question #{}. m clear pair · f change filter",
+                        anchor + 1
+                    )
+                } else if matches!(view.filter, Filter::Pending) {
                     "Nothing pending. Press f for all questions, including marks and selections."
+                        .into()
                 } else {
-                    "No matches. Press f for the next filter."
+                    "No matches. Press f for the next filter.".into()
                 };
                 f.render_widget(Line::raw(message), status);
                 return;
@@ -750,7 +780,11 @@ fn select(
                     }
                     None => ("[ ] Pending", "Space selects the alternative."),
                 };
-                let label = format!("#{}  Now: {choice}", i + 1);
+                let pair_hint = match pair_anchor {
+                    Some(anchor) => format!("Pair #{} · m clear pair", anchor + 1),
+                    None => "m same change".to_owned(),
+                };
+                let label = format!("#{}  Now: {choice}  {pair_hint}", i + 1);
                 (Line::styled(label, theme::accent()), hint)
             };
             f.render_widget(label, status);
@@ -810,6 +844,8 @@ fn select(
                 };
                 if unresolved {
                     unresolved_cursor = next;
+                } else if pair_anchor.is_some() {
+                    paired.cursor = next;
                 } else {
                     views[filter].cursor = next;
                 }
@@ -857,13 +893,25 @@ fn select(
             }
             KeyCode::Char('u') if can_switch => unresolved = !unresolved,
             _ if unresolved || total == 0 => continue,
+            KeyCode::Char('m') if key.modifiers.is_empty() => {
+                if let Some(anchor) = pair_anchor.take() {
+                    views[filter].focus(index.unwrap_or(anchor));
+                } else if let Some(i) = index {
+                    pair_anchor = Some(i);
+                    paired.indices.clear();
+                    dirty = true;
+                } else {
+                    continue;
+                }
+            }
             KeyCode::Char('f') => {
-                // Require an explicit move before another decision can affect a saved row.
+                // Cycle by sheet-wide counts even when this pair has no pending rows.
                 filter = match view.filter {
-                    Filter::Pending if count == 0 => 0,
+                    Filter::Pending if views[1].indices.is_empty() => 0,
                     Filter::All if views[1].indices.is_empty() => 2,
                     _ => (filter + 1) % views.len(),
                 };
+                dirty = pair_anchor.is_some();
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let Some(i) = index.filter(|&i| sheet.marks[i].is_none()) else {
@@ -906,7 +954,7 @@ fn select(
                 }
                 dirty = true;
             }
-            KeyCode::Char('s') if !additions.is_empty() => {
+            KeyCode::Char('s') if pair_anchor.is_none() && !additions.is_empty() => {
                 let prompt = format!(
                     "Add all eligible recommendations ({}) across all filters?\nProtected and marked questions are excluded. Existing selections stay selected.\nTotal after selection: {}. Nothing is applied yet.",
                     additions.len(),

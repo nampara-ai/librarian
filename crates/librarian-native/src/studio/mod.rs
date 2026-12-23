@@ -434,6 +434,9 @@ pub struct PageView<'a> {
     pub blocks: Vec<&'a studio::Block>,
     /// Original block bounds on this page, independent of journal edits.
     pub source_boxes: std::collections::BTreeMap<&'a str, &'a librarian_core::layout::Rect>,
+    /// Source artwork used by illustrated reading copies, keyed by table ID.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub table_symbols: std::collections::BTreeMap<&'a str, Vec<studio::table_art::Symbol>>,
     pub words: Option<&'a [librarian_core::layout::Word]>,
 }
 
@@ -463,6 +466,13 @@ impl Project {
             height: pg.height,
             pdf_to_view: pg.pdf_to_view,
             source_boxes: self.page_source_boxes(n, &blocks),
+            table_symbols: blocks
+                .iter()
+                .filter_map(|b| {
+                    let symbols = studio::table_art::symbols(pg, b);
+                    (!symbols.is_empty()).then_some((b.element.id.as_str(), symbols))
+                })
+                .collect(),
             blocks,
             words: words.then_some(&pg.words[..]),
         })
