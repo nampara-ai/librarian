@@ -141,6 +141,10 @@ The focused reread checks suspect and missing text in a new `edition.read.librar
 
 Likelihood scores two fixed readings through local process pipes without generating text. Compare `edition/edition.md` and `review.json` in that folder with the PDF. Check unresolved readings, reused decisions and submitted calls. Keep the assets, `text.md`, `receipt.json` and `changes.patch.json` together. The edition includes proposed changes. Cleaning leaves project edits unapplied.
 
+The JSON `coverage` object counts questions. Manual-only items and prior human decisions are outside the eligible set. An eligible question can have a fresh or cached comparison, an abstention, or an invalid response. One question can take more than one model request. A withheld recommendation or keep means both readings remained plausible. Check these against the page even when the model expressed a preference.
+
+Counts of protected blocks and pages pending OCR cover the whole project, including on a page-scoped run. A complete set of comparisons does not certify the rest of the document.
+
 ## Check content before transfer
 
 Keep input folders under your control until import finishes. For queued folder imports, Studio rechecks source identity before import. It opens the path separately. The terminal desk exports the project revision you selected. Compare `source_blake3` and `revision` in `receipt.json` with the intended project before transferring an edition.

@@ -71,7 +71,7 @@ mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;
-pub use proof::{Backend, CleanOptions, CleanReport, Profile, Progress};
+pub use proof::{Backend, CleanCoverage, CleanOptions, CleanReport, Profile, Progress};
 mod reread;
 mod squares;
 mod storage;
