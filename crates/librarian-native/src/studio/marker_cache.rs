@@ -126,13 +126,13 @@ impl MarkerCache {
     pub(super) fn open(project: &Path, source: &str, pdfium_digest: &str) -> Result<Self> {
         directory(project)?;
         let dir = project.join(".marker-cache");
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        if let Err(e) = builder.create(&dir)
+        use std::os::unix::fs::DirBuilderExt;
+        #[cfg(unix)]
+        let created = fs::DirBuilder::new().mode(0o700).create(&dir);
+        #[cfg(not(unix))]
+        let created = fs::create_dir(&dir);
+        if let Err(e) = created
             && e.kind() != ErrorKind::AlreadyExists
         {
             return Err(e.into());
