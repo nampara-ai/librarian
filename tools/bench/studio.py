@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure offline Studio imports and reading exports. Score both copies with:
 
-python3 tools/bench/benchmark.py --librarian BIN --bench BENCH --out SCORES --compare studio=OUT/md --compare studio_text=OUT/text
+python3 tools/bench/benchmark.py --librarian BIN --bench BENCH --out SCORES --studio-run OUT --upstream-evaluator BENCH/src/evaluator.py
 
 OUT/md and OUT/text copy edition.md and text.md unchanged from the same export.
 Image references are checked in the complete export. Neither scoring folder
