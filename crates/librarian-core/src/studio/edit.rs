@@ -840,6 +840,9 @@ impl SourceMap {
                 }
                 Change::Place { bbox, .. } => {
                     box_in(self, e.page, *bbox)?;
+                    if e.role == Role::Table {
+                        block.table_source_bbox.get_or_insert(e.bbox);
+                    }
                     e.bbox = *bbox;
                 }
                 Change::Alt { text: t, .. } => {

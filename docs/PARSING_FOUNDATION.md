@@ -48,6 +48,8 @@ A visible form control can add a picture with nearby labels. Incomplete surveys 
 
 The Studio export receipt lists affected pages. `redaction_word_overlap_pages` reports intersections between surveyed redaction rectangles and original word boxes. `redaction_overlap` findings supply page word indices. Hidden redaction annotations also count. `incomplete_redaction_check_pages` lists pages that exceeded the four million word and rectangle comparison limit. Check inventory gaps separately. Unmarked pages may still contain covered text. Keep all files private. Studio cannot apply or certify redactions.
 
+For an illustrated table, `studio inspect --page` and the session `page` request can return `table_symbols` keyed by block ID. A symbol identifies a zero-based `row` and `col` and a source `crop` in page points. Read this map again after an edit or undo. Replacing the cell text removes that symbol from the illustration. Other cells retain their own source crops. The Mac cell navigator uses one-based row and column numbers. A position inside a merged cell selects the full span.
+
 Use `studio review` to inspect individual readings, or `studio mark` with the plan and mark revisions to save progress. `studio select` builds a guarded patch and `studio accept` commits a choice immediately. Reopen the current plan after changes. An edition is tied to its original revision. An unambiguous remaining reading in a partly corrected block can still be reviewed.
 
 Treat an unreadable native glyph with visible ink as unresolved evidence. On supported pages a local reread can supply an alternative that requires human approval. Text previews follow the original word coordinates when blocks move. A preview with `whole_page_fallback` covers the page.

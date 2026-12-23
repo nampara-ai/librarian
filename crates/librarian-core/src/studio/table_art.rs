@@ -33,7 +33,7 @@ impl Block {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize)]
 pub struct Symbol {
     pub row: u32,
     pub col: u32,
@@ -120,6 +120,7 @@ fn median(mut values: Vec<f32>) -> f32 {
 fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let e = &b.element;
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
+    let source = b.table_source_bbox.unwrap_or(e.bbox);
     let cols = e.cols as usize;
     if b.removed
         || b.layer != Layer::Content
@@ -129,6 +130,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
         || !matches!(e.origin, Origin::Ocr | Origin::OcrLayer)
         || !sheet.finite()
         || !inside(e.bbox, sheet)
+        || !inside(source, sheet)
         || e.rows < 6
         || cols < 2
         || (b.edited && b.original_cells.is_empty())
@@ -148,7 +150,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
             || c.colspan != 1
             || (c.header && c.row != 0)
             || b.source_reading(c).trim().is_empty() != c.words.is_empty()
-            || (!c.words.is_empty() && !inside(c.bbox, e.bbox.grow(1.0)))
+            || (!c.words.is_empty() && !inside(c.bbox, source.grow(1.0)))
         {
             return None;
         }

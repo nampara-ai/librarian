@@ -173,7 +173,7 @@
         scan.alt='Source page '+n;
         visible=true;
         setStatus('');
-        evidenceStrip();
+        highlight();
         renderArt();
       } catch (e) {
         if (frame!==token || e?.name==='AbortError') return;
@@ -189,10 +189,97 @@
       return b.edited || b.removed || !region || different(region,b.bbox);
     }
     const projectedCellLimit=800;
+    let gridPage=-1, tableGrids=new WeakMap();
+    function validTrack(start,span,count) {
+      return Number.isSafeInteger(count) && Number.isSafeInteger(start) && start>=0 &&
+        Number.isSafeInteger(span) && span>0 && start<=count-span;
+    }
+    // Boxes may describe only ink. Bracket each cut with the closest ink on
+    // either side. A spanning cell contributes only at its two outer edges.
+    function tableCuts(b,source,index,span,count,pos,size) {
+      if (!Number.isSafeInteger(count) || count<2 || count>projectedCellLimit ||
+          count>b.cells.length || !source) return null;
+      const origin=source[pos], length=source[size], end=origin+length;
+      if (![origin,length,end].every(Number.isFinite) || end<=origin) return null;
+      // Source coordinates are f32. Allow rounding at a shared rule.
+      const epsilon=4*2**-23*Math.max(1,Math.abs(origin),Math.abs(end));
+      const trailing=new Array(count+1).fill(-Infinity), leading=new Array(count+1).fill(Infinity);
+      for (const c of b.cells) {
+        const first=c[index], n=c[span]??1;
+        if (!validTrack(first,n,count)) return null;
+        const r=c.bbox;
+        if (!r || !r.w || !r.h) continue;
+        const a=r[pos], z=a+r[size];
+        if (!Number.isFinite(a) || !Number.isFinite(z) || z<=a || a<origin-epsilon || z>end+epsilon) return null;
+        leading[first]=Math.min(leading[first],a);
+        trailing[first+n]=Math.max(trailing[first+n],z);
+      }
+      const cuts=[0];
+      for (let i=1;i<count;i++) {
+        const left=trailing[i], right=leading[i];
+        if (!Number.isFinite(left) || !Number.isFinite(right) || left>right+epsilon) return null;
+        const cut=((left-origin)+(right-left)/2)/length;
+        if (!(cut>cuts[i-1] && cut<1)) return null;
+        cuts.push(cut);
+      }
+      cuts.push(1);
+      return cuts;
+    }
+    function tableGrid(b) {
+      if (gridPage!==seq) { gridPage=seq; tableGrids=new WeakMap(); }
+      if (!tableGrids.has(b)) {
+        const source=page.source_boxes?.[b.id];
+        // Never infer from a truncated table. Null cuts mean equal tracks
+        // on that axis; a null grid keeps the original source rectangles.
+        const bounded=b.cells.length<=projectedCellLimit;
+        tableGrids.set(b,needsProjection(b)?{
+          x:bounded && tableCuts(b,source,'col','colspan',b.cols,'x','w'),
+          y:bounded && tableCuts(b,source,'row','rowspan',b.rows,'y','h')
+        }:null);
+      }
+      return tableGrids.get(b);
+    }
     function cellRect(b,c) {
-      if (mode!=='edit' || !needsProjection(b)) return c.bbox;
-      const r=b.bbox, w=r.w/Math.max(1,b.cols), h=r.h/Math.max(1,b.rows);
-      return {x:r.x+c.col*w,y:r.y+c.row*h,w:w*(c.colspan||1),h:h*(c.rowspan||1)};
+      const grid=mode==='edit' && tableGrid(b);
+      if (!grid) return c.bbox;
+      const r=b.bbox, cols=c.colspan??1, rows=c.rowspan??1;
+      if (!validTrack(c.col,cols,b.cols) || !validTrack(c.row,rows,b.rows)) return {x:r.x,y:r.y,w:0,h:0};
+      const x=i=>r.x+r.w*(grid.x?grid.x[i]:i/b.cols);
+      const y=i=>r.y+r.h*(grid.y?grid.y[i]:i/b.rows);
+      const left=x(c.col), top=y(c.row);
+      return {x:left,y:top,w:x(c.col+cols)-left,h:y(c.row+rows)-top};
+    }
+    function extract(src) {
+      const image=scan.cloneNode();
+      image.className='extracted';
+      image.alt='';
+      image.style.width=page.width/src.w*100+'%';
+      image.style.height=page.height/src.h*100+'%';
+      image.style.left=-src.x/src.w*100+'%';
+      image.style.top=-src.y/src.h*100+'%';
+      return image;
+    }
+    function tableSymbols(id) {
+      const entries=page.table_symbols?.[id], symbols=new Map();
+      if (!Array.isArray(entries)) return symbols;
+      for (const entry of entries.slice(0,projectedCellLimit)) {
+        const {row,col,crop:r}=entry || {};
+        if (!Number.isSafeInteger(row) || !Number.isSafeInteger(col) || row<0 || col<0 ||
+            !r || ![r.x,r.y,r.w,r.h].every(Number.isFinite)) continue;
+        const src=clipped(r,page.width,page.height);
+        if (src && Number.isFinite(page.width/src.w + page.height/src.h)) symbols.set(row+':'+col,src);
+      }
+      return symbols;
+    }
+    function cellText(cell,c,r) {
+      // Reuse the page typesetter so WebKit cannot rewrap a measured line
+      // after zooming. Keep room for the inset grid on all four sides.
+      if (!c.text || c.text.length>512) return;
+      const pad=page.width*.006;
+      const bbox={x:0,y:0,w:r.w-pad,h:r.h-pad};
+      const lines=tag('span','cell-lines');
+      const block={bbox,text:c.text,bold:c.header,font_size:11};
+      if (window.studioTypeset(lines,block,page)) cell.replaceChildren(lines);
     }
     function renderArt() {
       art.replaceChildren();
@@ -216,27 +303,28 @@
             // Scale the correct source region into its independent destination.
             const src=clipped(b.crop || b.bbox,page.width,page.height);
             if (!src) { dest.classList.add('missing-art'); continue; }
-            const image=scan.cloneNode();
-            image.className='extracted';
-            image.alt='';
-            image.style.width=page.width/src.w*100+'%';
-            image.style.height=page.height/src.h*100+'%';
-            image.style.left=-src.x/src.w*100+'%';
-            image.style.top=-src.y/src.h*100+'%';
-            dest.append(image);
+            dest.append(extract(src));
           } else pictureTasks.push([dest,b]);
         } else if (b.role==='table' && b.cells?.length) {
-          const cells=b.cells.slice(0,projectedCellLimit);
-          const rows=Math.max(1,b.rows||1);
+          const cells=b.cells.slice(0,projectedCellLimit), symbols=tableSymbols(b.id);
           for (const c of cells) {
             const cell=tag('span','paper-cell',c.text);
+            const src=symbols.get(c.row+':'+c.col);
+            if (src) {
+              const slot=tag('span','cell-symbol'), image=extract(src);
+              slot.style.setProperty('--aspect',src.w/src.h);
+              image.onerror=()=>{ cell.textContent=c.text; };
+              slot.append(image);
+              cell.replaceChildren(slot);
+            }
             const r=cellRect(b,c);
             cell.style.left=(r.x-b.bbox.x)/b.bbox.w*100+'%'; cell.style.top=(r.y-b.bbox.y)/b.bbox.h*100+'%';
             cell.style.width=r.w/b.bbox.w*100+'%'; cell.style.height=r.h/b.bbox.h*100+'%';
             if(c.header) cell.style.fontWeight='650';
+            if (!src) cellText(cell,c,r);
             dest.append(cell);
           }
-          dest.style.fontSize=100*Math.min(11,b.bbox.h/rows*.65)/page.width+'cqw';
+          dest.style.fontSize=100*9/page.width+'cqw';
         } else {
           if (!window.studioTypeset(dest,b,page,region)) {
             dest.classList.add('unprojected');
@@ -295,9 +383,18 @@
       }
       return true;
     }
-    function highlight() {
+    function selectedRect() {
+      if (!selectedCell || selected?.role!=='table' || !roleVisible(selected)) return null;
+      const {row,col}=selectedCell;
+      const i=selected.cells?.findIndex(c=>row>=c.row && row<c.row+(c.rowspan||1) &&
+        col>=c.col && col<c.col+(c.colspan||1));
+      if (!(i>=0) || (i>=projectedCellLimit && mode==='edit' && needsProjection(selected))) return null;
+      return clipped(cellRect(selected,selected.cells[i]),page.width,page.height);
+    }
+    function highlight(rect=selectedRect()) {
       evidenceStrip();
       hints.replaceChildren();
+      if (rect && visible && !crop && !draw && !drag?.next) layer(hints,'cell-focus',rect);
       if (!page || !markers || crop) return;
       const add=(slots,cls)=>{
         for (const r of wordBoxes(slots).slice(0,1500)) layer(hints,cls,r);
@@ -314,16 +411,17 @@
         box.classList.toggle('low',r.y*zoomFactor<26);
         badge.textContent=crop?'Source crop':studioUI.human(selected.role);
       }
-      highlight();
+      const rect=selectedRect();
+      highlight(rect);
+      return rect;
     }
     function select(block,cell=null,marks=null,reveal=true) {
       if (crop||draw) endTool();
       selected=block; selectedCell=cell; markers=marks;
-      renderSelection();
+      const rect=renderSelection();
       if (reveal && page) {
-        const cells=cell && block?.cells?.find(c=>c.row===cell.row && c.col===cell.col);
         const focus=markers && (bounds(wordBoxes([...(markers.words||[]),...(markers.other_words||[])]))||markers.rect);
-        showRect(focus || (cells && cellRect(block,cells)) || (mode==='source' && block ? original(block) : block?.bbox));
+        showRect(focus || rect || (mode==='source' && block ? original(block) : block?.bbox));
       }
     }
     function outline(value=outlined) {
@@ -574,6 +672,7 @@
       if (d.pointer!==e.pointerId) return;
       const dx=e.clientX-d.x, dy=e.clientY-d.y;
       if (!d.moved && Math.hypot(dx,dy)<3) return;
+      if (!d.moved && d.how!=='pan' && d.how!=='select') hints.querySelector('.cell-focus')?.remove();
       d.moved=true;
       if (d.how==='pan') {
         root.scrollLeft=d.scrollX-dx; root.scrollTop=d.scrollY-dy;

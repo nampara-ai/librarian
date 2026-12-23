@@ -216,6 +216,9 @@ pub struct Block {
     /// Only an inherited description can be omitted beside its identical caption.
     #[serde(skip)]
     inherited_alt: bool,
+    /// First table bounds before journal placement. Cell and word boxes stay in source coordinates.
+    #[serde(skip)]
+    table_source_bbox: Option<Rect>,
     /// First source reading per explicit cell edit. Membership survives equal-text edits.
     #[serde(skip)]
     original_cells: std::collections::BTreeMap<(u32, u32), String>,
@@ -254,6 +257,7 @@ impl Block {
             source_position: Default::default(),
             automatic_crop: false,
             inherited_alt: false,
+            table_source_bbox: None,
             original_cells: Default::default(),
         }
     }

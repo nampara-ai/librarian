@@ -291,6 +291,10 @@
           caption.textContent = `Cell text · Row ${span(cell.row, cell.rowspan)} · Column ${span(cell.col, cell.colspan)}${cell.header ? ' · Header' : ''}`;
           add(caption, 'span', 'ins-muted', ` · ${index + 1} of ${cells.length}`);
           label.classList.add('ins-selected-cell');
+          const symbols = page.table_symbols?.[id];
+          if (Array.isArray(symbols) && symbols.some(s => s?.row === cell.row && s?.col === cell.col)) {
+            note(body, 'Illustrated export uses the original symbol image. The existing text is OCR. Saving changed text replaces the symbol.');
+          }
         } else {
           hint.textContent = (missingTarget ? 'Cell unavailable. ' : '') + 'No cell selected. Enter a row and column and press Enter or choose Go.';
         }
