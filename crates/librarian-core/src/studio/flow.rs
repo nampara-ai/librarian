@@ -246,7 +246,7 @@ fn small_repair(a: &str, b: &str) -> bool {
         .all(|s| s.len() - end <= 3 && s[..s.len() - end].iter().all(u8::is_ascii_lowercase))
 }
 
-fn adjacent(a: &Block, b: &Block) -> bool {
+pub(super) fn adjacent(a: &Block, b: &Block) -> bool {
     match (a.source_position, b.source_position) {
         (Position::Original, Position::Original) => true,
         (Position::Source { index: a, .. }, Position::Source { index: b, .. }) => {

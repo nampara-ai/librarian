@@ -1,6 +1,37 @@
 //! Display-only source crops. A cell's OCR box may describe just one stroke.
 use super::{Block, Layer};
-use crate::layout::{Cell, Origin, PageInput, Rect, Role};
+use crate::layout::{Cell, Element, Origin, PageInput, Rect, Role};
+
+const MAX_CELLS: usize = 65_536;
+
+pub(super) fn grid_text_matches(e: &Element) -> bool {
+    if e.cells.len() > MAX_CELLS {
+        return false;
+    }
+    let mut text = e.text.as_str();
+    for (i, c) in e.cells.iter().enumerate() {
+        if i > 0 {
+            let sep = if c.col == 0 { "\n" } else { " | " };
+            let Some(rest) = text.strip_prefix(sep) else {
+                return false;
+            };
+            text = rest;
+        }
+        let Some(rest) = text.strip_prefix(c.text.as_str()) else {
+            return false;
+        };
+        text = rest;
+    }
+    text.is_empty()
+}
+
+impl Block {
+    fn source_reading<'a>(&'a self, cell: &'a Cell) -> &'a str {
+        self.original_cells
+            .get(&(cell.row, cell.col))
+            .unwrap_or(&cell.text)
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Symbol {
@@ -35,11 +66,11 @@ fn prose(text: &str) -> bool {
 // Require varied non-word readings, including both bare marks and clusters.
 // A column of single letters, repeated check marks or signed numbers is weak
 // evidence, even when the spacing happens to look like an illustration key.
-fn distinctive<'a>(cells: impl Iterator<Item = &'a Cell>) -> bool {
+fn distinctive<'a>(b: &'a Block, cells: impl Iterator<Item = &'a Cell>) -> bool {
     let mut seen = Vec::new();
     let (mut filled, mut marked, mut bare, mut clusters, mut blanks) = (0, 0, 0, 0, 0);
     for cell in cells {
-        let s = cell.text.trim();
+        let s = b.source_reading(cell).trim();
         if s.is_empty() {
             blanks += 1;
             continue;
@@ -100,8 +131,9 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
         || !inside(e.bbox, sheet)
         || e.rows < 6
         || cols < 2
-        || e.cells.len() > 65_536
+        || (b.edited && b.original_cells.is_empty())
         || (e.rows as usize).checked_mul(cols)? != e.cells.len()
+        || !grid_text_matches(e)
     {
         return None;
     }
@@ -109,18 +141,13 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     // Reconstruction emits a dense row-major map, including empty slots.
     // Do not guess missing indices, flatten spans or reinterpret header bands.
     let mut words = e.words.iter();
-    let mut text = e.text.as_str();
     for (i, c) in e.cells.iter().enumerate() {
-        if i > 0 {
-            text = text.strip_prefix(if c.col == 0 { "\n" } else { " | " })?;
-        }
-        text = text.strip_prefix(c.text.as_str())?;
         if c.row as usize != i / cols
             || c.col as usize != i % cols
             || c.rowspan != 1
             || c.colspan != 1
             || (c.header && c.row != 0)
-            || c.text.trim().is_empty() != c.words.is_empty()
+            || b.source_reading(c).trim().is_empty() != c.words.is_empty()
             || (!c.words.is_empty() && !inside(c.bbox, e.bbox.grow(1.0)))
         {
             return None;
@@ -139,13 +166,14 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
             }
         }
     }
-    if !text.is_empty() || words.next().is_some() {
+    if words.next().is_some() {
         return None;
     }
     let (head, body) = e.cells.split_at(cols);
     let rows = || body.chunks_exact(cols);
-    let mut candidates =
-        (0..cols).filter(|&j| prose(&head[j].text) && distinctive(rows().map(|row| &row[j])));
+    let mut candidates = (0..cols).filter(|&j| {
+        prose(b.source_reading(&head[j])) && distinctive(b, rows().map(|row| &row[j]))
+    });
     let col = candidates.next()?;
     if candidates.next().is_some() {
         return None;
@@ -156,7 +184,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let anchor = [col.checked_sub(1), (col + 1 < cols).then_some(col + 1)]
         .into_iter()
         .flatten()
-        .filter(|&j| rows().all(|row| prose(&row[j].text)))
+        .filter(|&j| rows().all(|row| prose(b.source_reading(&row[j]))))
         .min_by(|&a, &b| {
             let height = |j: usize| median(rows().map(|r| r[j].bbox.h).collect());
             height(a).total_cmp(&height(b))
@@ -191,17 +219,6 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     let mut owned = vec![false; page.words.len()];
     for (i, row) in rows().enumerate() {
         let cell = &row[col];
-        // Edits are tracked per block. Only an unchanged single source token
-        // can still stand for a glyph; reject the whole column on doubt.
-        if b.edited {
-            let &[id] = cell.words.as_slice() else {
-                return None;
-            };
-            let word = page.words.get(id as usize)?;
-            if cell.text != word.text || cell.text.contains(char::is_whitespace) {
-                return None;
-            }
-        }
         let y = ys[i];
         let crop = Rect::new(x - half, y - half, half * 2.0, half * 2.0);
         if !inside(crop, sheet)
@@ -215,7 +232,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
                 continue;
             }
             let r = other.bbox;
-            if !prose(&other.text)
+            if !prose(b.source_reading(other))
                 || (r.cy() - y).abs() > pitch * 0.4
                 || (j < col && r.right() > x - pitch * 0.6)
                 || (j > col && r.x < x + pitch * 0.6)
@@ -272,5 +289,7 @@ fn select(page: &PageInput, b: &Block) -> Option<Vec<Symbol>> {
     {
         return None;
     }
+    // Edited slots still participate in registration, ownership and collisions.
+    out.retain(|s| !b.original_cells.contains_key(&(s.row, s.col)));
     Some(out)
 }

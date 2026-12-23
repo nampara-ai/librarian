@@ -23,7 +23,9 @@ Send one UTF-8 JSON object followed by LF. Escape line breaks inside strings. Th
 - Use the exact fields in the envelope, request, action and change objects. Unknown fields at these levels fail decoding. Operation names use snake case. Omit optional fields to take defaults.
 - Success has `id`, `ok:true` and `result`. Failure has `id`, `ok:false` and `error` with `code`, `message` and `outcome`. Branch on the code and outcome. A complete failure reply can report a committed write.
 
-`snapshot` returns the open projection. `refresh` reopens the project and requires the same base map digest. Both return the following summary fields.
+`snapshot` returns the open projection. `refresh` reopens the project and requires the same base map digest. Both return the following summary fields. `studio inspect PROJECT` returns the same summary when `--page` is omitted.
+
+`history` contains `undo` and `redo`. Each is null or a single `{op,count,page,row,col}` target for the next transaction in that direction. `count` covers all changes. `op` and the location describe only the first change. `page` is one-based or null if unavailable. `row` and `col` are zero-based for a first `cell` change and null otherwise. No block ID or edit text is included. For a large transaction, save the target before undo or redo and use its page to navigate after success. Request a new `snapshot` for the next targets. Write replies omit `history`.
 
 | Field | Meaning |
 | --- | --- |
@@ -99,9 +101,11 @@ Set `include_ranges:true` with a single `page` to add `ranges`. Each `{start,end
 
 Reading (the default) omits page markers and running matter. Set `transcript` to true to include running matter and `<!-- page N -->` markers. A single-page Transcript includes only the requested page's marker.
 
-For cropped figures linked to captions and for cover art, text-only Reading lists eligible visible native words under **Figure labels**. It reports the number of hidden or optically inferred label words omitted. Transcript includes those words under **Unverified figure text**. For edited figures, only words fully inside the crop qualify.
+For cropped figures linked to captions and for cover art, text-only Reading lists eligible visible native words under **Figure labels**. It reports the number of hidden or optically inferred label words omitted. Transcript includes those words under **Unverified figure text**. `alt` and `place` preserve automatic crop handling and source labels. An explicit `crop` requires each label word to fit entirely inside the rectangle, even if the coordinates match the automatic crop. Illustrated Reading skips automatic trimming for explicit crops.
 
-In simple table grids, text-only Reading marks non-header cells identified as possible symbols with `No reliable reading` for an empty cell or `Symbol not transcribed` for a nonempty one. Transcript uses the cell text without those substitutions.
+An explicit `alt` description remains separate even when it repeats the caption. `replace_image` clears a description inherited from a linked caption and keeps an explicit description. The replacement carries no source label words into the output. The caption block stays in place.
+
+In simple table grids, text-only Reading marks non-header cells identified as possible symbols with `No reliable reading` for an empty cell or `Symbol not transcribed` for a nonempty one. Transcript uses the cell text without those substitutions. In eligible OCR grids, a `cell` edit overrides the printed symbol at that address even when `after` equals `before` or is empty. Reading uses the supplied text and illustrated Reading omits that cell's symbol image. Other cells retain their own eligibility. Undo the edit to remove the override. Studio reconstructs overrides and automatic crop handling from history during replay.
 
 ### PDF overlays and covered words
 
@@ -174,6 +178,8 @@ On `response_too_large` for a dense page, request the same page and revision wit
 `plan` builds a full review sheet locally. Its result has top-level `revision,source_blake3,plan_id,mark_revision,questions,decisions,origins,marks,settled,unresolved,unaligned,protected_blocks,conflicts`. The last three fields are counts. `settled` records alternatives already present in edited blocks. Each row has `page,block,words,other_words,offset,current,alternative,source`. Here `current` is the original reading and `offset` locates `alternative` in the edited text. `unresolved` holds OCR conflicts outside the selectable list. Each row has `page,block,words,other_words,current,alternative,reason`. Its `block` can be null.
 
 `include_alignment` and `attach` default to false and operate independently. `include_alignment:true` adds `alignment` and `inspections` for [Private OCR inspection](#private-ocr-inspection). The default plan still contains `unresolved` and `settled`. Treat every plan as private. Source readings can expose hidden, excluded or masked text.
+
+The session `plan` action accepts no scan path. For a separate scan comparison use `studio plan PROJECT --against SCAN`, optionally with `--edition EDITION`. See [Compare questions with a saved scan](PDF_STUDIO.md#compare-questions-with-a-saved-scan). Join `optical_evidence.questions` to the same plan by one-based question number. For example, key `"1"` refers to `questions[0]`. Keep the scan revision separate from the project revision used for writes.
 
 ### Questions and bookmarks
 

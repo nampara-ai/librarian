@@ -216,6 +216,26 @@
     $('rev').textContent='r'+summary.version.sequence;
     $('rev').title='Project revision '+summary.version.revision;
   }
+  let lastReview=null;
+  function historyTarget(name) {
+    const {op,page:n,row,col,count}=summary.history?.[name] || {};
+    const labels={
+      text:'text edit', cell:'table cell edit', alt:'image description', place:'block placement',
+      replace_image:'image replacement', crop:'image crop', structure:'block formatting',
+      reorder:'reading order', remove:'block removal', split:'paragraph split', join:'paragraph join',
+      insert_image:'inserted image', insert_crop:'inserted PDF crop', insert_text:'inserted text'
+    };
+    const kind=Object.hasOwn(labels,op)?labels[op]:'';
+    const located=Number.isSafeInteger(n) && n>0 && n<=summary.pages.length;
+    const index=v=>Number.isSafeInteger(v) && v>=0;
+    let text=(kind||'edit')+(located?` on page ${n}`:' (page unknown)');
+    if (index(row)) text+=`, row ${row+1}`;
+    if (index(col)) text+=`, column ${col+1}`;
+    if (count>1 && Number.isSafeInteger(count)) text=`${count} changes, starting with ${text}`;
+    const guard=!kind || !located || n!==page?.page.page || count!==1 ||
+      (op==='cell' && (!index(row) || !index(col)));
+    return {verb:name==='undo'?'Undo':'Redo',text,guard};
+  }
   function paint() {
     scheduleOffer();
     const open=!!summary, frozen=busy();
@@ -233,8 +253,14 @@
     if (!open) return;
     cmd('prev').disabled=changing||!page||page.page.page===1;
     cmd('next').disabled=changing||!page||page.page.page===summary.pages.length;
-    cmd('undo').disabled=frozen||blocked||!summary.version.can_undo;
-    cmd('redo').disabled=frozen||blocked||!summary.version.can_redo;
+    for (const name of ['undo','redo']) {
+      const control=cmd(name), available=summary.version['can_'+name];
+      const {verb,text}=historyTarget(name);
+      const label=available?`${verb} ${text}`:`${verb} unavailable`;
+      control.disabled=frozen||blocked||!available;
+      control.title=label+(name==='undo'?' (⌥⌘Z)':' (⇧⌥⌘Z)');
+      control.setAttribute('aria-label',label);
+    }
     for (const id of ['addImage','addText','drawImage']) cmd(id).disabled=frozen||blocked||!page;
     $('page').value=String(page?.page.page || lastPage);
     $('total').textContent='/ '+summary.pages.length;
@@ -645,15 +671,22 @@
   async function publish(action,selection={}) {
     if (!project || blocked || saving || changing || jobsBusy) throw new Error('Finish the current operation first.');
     const stamp=pin();
+    const reviewSave=action.op==='mark'?'Review status saved':action.op==='inspection'?
+      (action.reviewed?'Inspection saved':'Inspection reopened'):null;
+    const message=reviewSave?`${reviewSave}. Undo and Redo apply only to edits.`:
+      action.op==='undo'?`Undid ${historyTarget('undo').text}.`:
+      action.op==='redo'?`Redid ${historyTarget('redo').text}.`:
+      action.op==='accept'?'Accepted changes saved':'Block saved';
     saving=true; paint();
     let written=false;
     try {
       const result=await at(action);
       written=true;
+      if (reviewSave) lastReview=stamp;
       if (project.ticket!==stamp.project || result.refresh_required) throw new Error('The save completed. Refresh to confirm the latest revision.');
       if (action.op==='inspection') {
         if (!result.stamp || result.version?.revision!==summary.version.revision) throw new Error('Refresh to confirm the inspection.');
-        if (!await pullPlan({saved:'Inspection saved.',focus:true})) return true;
+        if (!await pullPlan({saved:message,focus:true})) return true;
       } else if (action.op==='mark') {
         // With no edition attached a human bookmark changes only the mark
         // vector. Use the acknowledged disk stamp. Rebuild attached advice
@@ -666,16 +699,17 @@
           ++paneTicket;
           plan={...plan,marks,mark_revision:result.mark_revision};
           review.show(plan,false);
-        } else if (!await pullPlan({saved:'Mark saved.',focus:true})) {
+        } else if (!await pullPlan({saved:message,focus:true})) {
           // The write was acknowledged even though no replacement sheet was installed.
           return true;
         }
       } else {
         const snapshot=await send({op:'snapshot'});
         if (!result.committed || result.version.revision!==snapshot.version.revision) throw new Error('Refresh to confirm the saved changes.');
+        lastReview=null;
         await refreshProject(snapshot,selection);
       }
-      notice(({inspection:action.reviewed?'Inspection saved':'Inspection reopened',mark:'Review status saved',accept:'Accepted changes saved',undo:'Undone',redo:'Redone'})[action.op]||'Block saved');
+      notice(message);
       return true;
     } catch (failure) {
       const uncertain=written || failure.outcome==='unknown' || failure.outcome==='committed' ||
@@ -928,7 +962,18 @@
         mode('edit'); return paper.draw(name==='addText'?'text':'image');
       }
       if (historyAction) {
-        return await publish({op:name},{id:selected?.id,cell});
+        const snapshot=summary, reviewPin=lastReview, ticket=navTicket;
+        const current=()=>sameTarget(before) && summary===snapshot && lastReview===reviewPin &&
+          navTicket===ticket && !busy() && !selecting && !blocked && !inspector.dirty() && summary.version['can_'+name];
+        if (!current()) return;
+        const {verb,text,guard}=historyTarget(name);
+        const selection={id:selected?.id,cell};
+        if (guard || (reviewPin && sameTarget(reviewPin))) {
+          if (!await confirm(`${verb} ${text}?`,
+            'This changes document edits only. Review marks and inspections are saved separately.',verb)) return;
+          if (!current()) return notice('The workspace changed. Check the edit and try again.',true);
+        }
+        return await publish({op:name},selection);
       }
     } catch(e) { if (!e?.code) error(e); }
   }

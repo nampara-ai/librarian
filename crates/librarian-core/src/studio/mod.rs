@@ -209,9 +209,28 @@ pub struct Block {
     pub(super) continuation: Option<String>,
     #[serde(skip)]
     source_position: flow::Position,
+    /// Journal evidence that an edited description still uses the automatic crop.
+    /// Unknown after deserialization until replay, so edited crops default to strict.
+    #[serde(skip)]
+    automatic_crop: bool,
+    /// Only an inherited description can be omitted beside its identical caption.
+    #[serde(skip)]
+    inherited_alt: bool,
+    /// First source reading per explicit cell edit. Membership survives equal-text edits.
+    #[serde(skip)]
+    original_cells: std::collections::BTreeMap<(u32, u32), String>,
 }
 
 impl Block {
+    /// A description or placement edit does not turn a detected figure into
+    /// a manual crop. Never trim a source rectangle chosen by the operator.
+    pub fn uses_automatic_crop(&self) -> bool {
+        self.element.role == Role::Picture
+            && self.element.image_asset.is_none()
+            && self.crop.is_some()
+            && (!self.edited || self.automatic_crop)
+    }
+
     pub fn visible(&self) -> bool {
         !self.removed
             && matches!(
@@ -233,6 +252,9 @@ impl Block {
             edited: false,
             continuation: None,
             source_position: Default::default(),
+            automatic_crop: false,
+            inherited_alt: false,
+            original_cells: Default::default(),
         }
     }
 }

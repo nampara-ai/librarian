@@ -1,6 +1,6 @@
 //! Decisions are hints on a fresh plan. A saved edition never supplies
 //! replacement text or target IDs for an edit to the source project.
-use super::{Project, storage};
+use super::{Project, ScanEvidence, storage};
 use anyhow::{Context, Result, ensure};
 use librarian_core::studio::digest;
 use librarian_core::studio::{
@@ -143,6 +143,8 @@ pub struct Guidance {
 
 #[derive(Serialize)]
 pub struct ReviewSheet {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub optical_evidence: Option<ScanEvidence>,
     /// Indexed by question. Missing when no assessment is attached.
     pub origins: Vec<Option<Guidance>>,
     pub plan_id: String,
@@ -392,15 +394,20 @@ impl Project {
         self.mark_prepared(&mut self.prepare_marks(sheet)?, indices, mark)
     }
 
-    /// Hash the sheet once, before taking the write lock. Neither the
-    /// renderer nor the on-disk bookmarks get to supply the key order.
-    pub fn prepare_marks(&self, sheet: &ReviewSheet) -> Result<BookmarkPlan> {
+    pub(super) fn check_sheet(&self, sheet: &ReviewSheet) -> Result<()> {
         ensure!(
             sheet.source_blake3 == self.version.source_blake3
                 && sheet.revision == self.version.revision
                 && sheet.plan_id == plan_id(&sheet.revision, &sheet.questions)?,
             "Question list changed. Reload the review."
         );
+        Ok(())
+    }
+
+    /// Hash the sheet once, before taking the write lock. Neither the
+    /// renderer nor the on-disk bookmarks get to supply the key order.
+    pub fn prepare_marks(&self, sheet: &ReviewSheet) -> Result<BookmarkPlan> {
+        self.check_sheet(sheet)?;
         let keys = sheet
             .questions
             .iter()
@@ -565,6 +572,7 @@ impl Project {
         }
         let (marks, mark_revision) = self.marks_for(&plan.questions)?;
         let sheet = ReviewSheet {
+            optical_evidence: None,
             origins,
             marks,
             mark_revision,

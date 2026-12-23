@@ -188,6 +188,7 @@
       const region=original(b);
       return b.edited || b.removed || !region || different(region,b.bbox);
     }
+    const projectedCellLimit=800;
     function cellRect(b,c) {
       if (mode!=='edit' || !needsProjection(b)) return c.bbox;
       const r=b.bbox, w=r.w/Math.max(1,b.cols), h=r.h/Math.max(1,b.rows);
@@ -225,7 +226,7 @@
             dest.append(image);
           } else pictureTasks.push([dest,b]);
         } else if (b.role==='table' && b.cells?.length) {
-          const cells=b.cells.slice(0,800);
+          const cells=b.cells.slice(0,projectedCellLimit);
           const rows=Math.max(1,b.rows||1);
           for (const c of cells) {
             const cell=tag('span','paper-cell',c.text);
@@ -519,11 +520,18 @@
       return best;
     }
     function cellAt(b,p) {
-      const c=b?.cells?.find(c=>{
+      if (b?.role!=='table' || !b.cells?.length) return null;
+      const projected=mode==='edit' && needsProjection(b);
+      let match=null;
+      for (const [i,c] of b.cells.entries()) {
         const rect=cellRect(b,c);
-        return rect && contains(rect,p);
-      });
-      return c?{row:c.row,col:c.col}:null;
+        if (!rect || !contains(rect,p)) continue;
+        // Borders, overlaps and omitted working-view cells select only the table.
+        if (match || (projected && i>=projectedCellLimit) ||
+            p.x<=rect.x || p.y<=rect.y || p.x>=rect.x+rect.w || p.y>=rect.y+rect.h) return null;
+        match=c;
+      }
+      return match?{row:match.row,col:match.col}:null;
     }
     function cancelDrag() {
       if (!drag) return;

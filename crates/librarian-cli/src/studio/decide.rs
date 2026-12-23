@@ -295,6 +295,21 @@ fn evidence(sheet: &ReviewSheet, unresolved: bool, i: usize) -> String {
     );
     if !unresolved {
         let q = &sheet.questions[i];
+        if let Some(hit) = sheet
+            .optical_evidence
+            .as_ref()
+            .and_then(|scan| scan.questions.get(&(i + 1)))
+        {
+            let comparison = if hit.matches_alternative {
+                "matches the alternative"
+            } else {
+                "differs from both readings"
+            };
+            text.push_str(&format!("\nScan OCR on page {} {comparison}.", hit.page));
+            if hit.numeric {
+                text.push_str(" OCR can misread digits.");
+            }
+        }
         text.push_str(&format!(
             "\n\nContext: {}⟦{current}⟧{}",
             ui::clean(&q.left),
@@ -634,7 +649,13 @@ fn select(
         keys.push(("Esc", "Back"));
         let mut max_scroll = 0;
         terminal.draw(|f| {
-            let area = theme::frame(f, "Proof sheet", &keys);
+            let title = sheet.optical_evidence.as_ref().map(|scan| {
+                format!(
+                    "Proof sheet · Scan OCR differences shown for {} of {total} choices",
+                    scan.questions.len()
+                )
+            });
+            let area = theme::frame(f, title.as_deref().unwrap_or("Proof sheet"), &keys);
             let coverage_line = if pending > 0 {
                 Line::styled(coverage.as_str(), theme::warning())
             } else {

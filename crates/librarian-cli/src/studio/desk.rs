@@ -339,9 +339,14 @@ pub(super) fn review(
     library: &Path,
     project: &Path,
     edition: Option<&Path>,
+    against: Option<&Path>,
 ) -> Result<()> {
     let p = Project::open(project)?;
     let (mut sheet, history) = p.review_with_history(edition)?;
+    if let Some(path) = against {
+        let scan = Project::open(path)?;
+        p.annotate_scan(&mut sheet, &scan)?;
+    }
     decide::review(t, &mut sheet, &history, &p, library, edition)
 }
 
@@ -566,7 +571,28 @@ fn internal_copy(t: &mut Term, project: &Project, output: &Path) -> Result<Optio
     )
 }
 
+fn confirm_pending_ocr(t: &mut Term, project: &Project, action: &str) -> Result<bool> {
+    let pages = project.pending_ocr_pages();
+    if pages.is_empty() {
+        return Ok(true);
+    }
+    let hint = format!(
+        "{}\nText may be incomplete. Choose Reread locally to try OCR first.",
+        super::pending_ocr_notice(&pages)
+    );
+    Ok(menu(
+        t,
+        "Unread image regions",
+        &hint,
+        &["Back to project", action],
+        0,
+    )? == Some(1))
+}
+
 fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<()> {
+    if !confirm_pending_ocr(t, &project, "Clean as a working copy")? {
+        return Ok(());
+    }
     let Some((backend, profile)) = backend(t, path)? else {
         return Ok(());
     };
@@ -608,6 +634,23 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
         Some(2) => CacheMode::Off,
         _ => return Ok(()),
     };
+    #[cfg(not(feature = "rank-only"))]
+    if let Backend::Service { endpoint, .. } = &backend {
+        let hint = format!(
+            "This service receives excerpts from the document.\n{}",
+            ui::clean(endpoint)
+        );
+        if menu(
+            t,
+            "Clean with AI · confirm service",
+            &hint,
+            &["Back to project", "Send excerpts and clean"],
+            0,
+        )? != Some(1)
+        {
+            return Ok(());
+        }
+    }
     let options = CleanOptions {
         sensitive_copy,
         parent: None,
@@ -654,7 +697,7 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
         })
     })?;
     if matches!(saved, ui::Ended::Continue(_)) {
-        review(t, library, path, Some(&out))?;
+        review(t, library, path, Some(&out), None)?;
     }
     Ok(())
 }
@@ -675,6 +718,9 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     else {
         return Ok(());
     };
+    if kind >= 2 && !confirm_pending_ocr(t, &project, "Export a text-only working copy")? {
+        return Ok(());
+    }
     let mode = [Edition::Reading, Edition::Transcript][kind % 2];
     let Some(out) = destination(t, path, " - Export")? else {
         return Ok(());
@@ -916,7 +962,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
         last = n;
         let result = match n {
             0 => blocks::run(t, library, path),
-            1 => review(t, library, path, None),
+            1 => review(t, library, path, None, None),
             2 => clean(t, library, path, p),
             3 => {
                 if let Some(folder) = folder(
@@ -924,7 +970,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
                     path.parent().unwrap_or(Path::new(".")),
                     "Select a saved AI edition",
                 )? {
-                    review(t, library, path, Some(&folder))
+                    review(t, library, path, Some(&folder), None)
                 } else {
                     Ok(())
                 }

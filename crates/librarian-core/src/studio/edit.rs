@@ -350,7 +350,7 @@ fn unused_id(pos: &HashMap<String, usize>, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn positive(r: Rect) -> bool {
+pub(super) fn positive(r: Rect) -> bool {
     r.finite()
         && r.w > 0.
         && r.h > 0.
@@ -551,6 +551,11 @@ fn check_new_edit(blocks: &[Block], idx: usize, change: &Change) -> Result<()> {
     let block = &blocks[idx];
     let fail = |why: &str| EditError(format!("Block {} · {why}", block.element.id));
     match change {
+        Change::Alt { .. } if !block.visible() => {
+            return Err(fail(
+                "Crop or replace the hidden image before adding a description",
+            ));
+        }
         Change::Text { .. } | Change::Cell { .. }
             if matches!(block.layer, Layer::Evidence | Layer::Background) =>
         {
@@ -607,6 +612,10 @@ impl SourceMap {
         let mut next_visible = "";
         for (index, (original, block)) in self.blocks.iter().zip(&mut blocks).enumerate().rev() {
             block.source_position.bind(index);
+            if block.element.role == Role::Picture && !block.edited {
+                block.automatic_crop = block.uses_automatic_crop();
+                block.inherited_alt = block.automatic_crop && block.caption_id.is_some();
+            }
             if original.element.continues && block.continuation.is_none() {
                 block.continuation = Some(next_visible.to_owned());
             }
@@ -638,6 +647,7 @@ impl SourceMap {
                 };
                 e.image_asset = c.asset().map(str::to_owned);
                 let mut block = Block::new(e, Layer::Content);
+                block.edited = block.element.role == Role::Picture;
                 if block.element.image_asset.is_some() {
                     block.crop = None;
                 }
@@ -796,6 +806,13 @@ impl SourceMap {
                     if e.role != Role::Table {
                         return Err(fail("Expected a table"));
                     }
+                    // Rebuilding e.text below must not erase evidence of a malformed
+                    // source grid or infer missing history on a deserialized edit.
+                    let track = if block.edited {
+                        !block.original_cells.is_empty()
+                    } else {
+                        super::table_art::grid_text_matches(e)
+                    };
                     let cell = e
                         .cells
                         .iter_mut()
@@ -804,7 +821,10 @@ impl SourceMap {
                     if &cell.text != before {
                         return Err(fail("Cell changed since selection. Refresh and retry"));
                     }
-                    cell.text = text(after)?;
+                    let original = std::mem::replace(&mut cell.text, text(after)?);
+                    if track {
+                        block.original_cells.entry((*row, *col)).or_insert(original);
+                    }
                     block.edited = true;
                     let mut table = String::new();
                     let mut previous = None;
@@ -828,6 +848,7 @@ impl SourceMap {
                     }
                     e.text = text(t)?;
                     // A supplied description belongs to the operator even if it matches the caption.
+                    block.inherited_alt = false;
                     block.edited = true;
                 }
                 Change::Crop { bbox, .. } => {
@@ -836,6 +857,7 @@ impl SourceMap {
                     }
                     box_in(self, e.page, *bbox)?;
                     block.crop = Some(*bbox);
+                    block.automatic_crop = false;
                     block.edited = true;
                     e.image_asset = None;
                     block.layer = Layer::Content;
@@ -844,9 +866,14 @@ impl SourceMap {
                     if e.role != Role::Picture {
                         return Err(fail("Expected an image"));
                     }
+                    if block.inherited_alt {
+                        e.text.clear();
+                        block.inherited_alt = false;
+                    }
                     e.image_asset = Some(asset.clone());
                     block.edited = true;
                     block.crop = None;
+                    block.automatic_crop = false;
                     block.layer = Layer::Content;
                 }
                 Change::Structure { role, level, .. } => {
@@ -893,6 +920,36 @@ impl SourceMap {
                 | Change::InsertImage { .. }
                 | Change::InsertCrop { .. } => unreachable!(),
             }
+        }
+        // Resolve links after the entire transaction. A supplied Alt (even one
+        // matching the old title) or replacement has already broken inheritance.
+        for i in 0..blocks.len() {
+            let image = &blocks[i];
+            if !image.inherited_alt {
+                continue;
+            }
+            let caption = image
+                .caption_id
+                .as_ref()
+                .and_then(|id| pos.get(id))
+                .map(|&j| &blocks[j]);
+            let description = match caption {
+                Some(c)
+                    if c.visible()
+                        && c.element.role == Role::Caption
+                        && c.element.page == image.element.page =>
+                {
+                    if !c.edited {
+                        continue;
+                    }
+                    super::figures::caption_parts(&c.element.text)
+                        .map(|(label, title)| if title.is_empty() { label } else { title })
+                        .filter(|title| title.len() <= 300)
+                        .unwrap_or_default()
+                }
+                _ => "",
+            };
+            blocks[i].element.text = description.to_owned();
         }
         renumber(&mut blocks);
         Ok(blocks)

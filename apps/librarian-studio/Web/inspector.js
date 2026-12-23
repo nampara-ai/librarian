@@ -100,7 +100,9 @@
       const picture = role === 'picture', table = role === 'table';
       const restricted = ['background', 'evidence'].includes(layer);
       const cells = table ? (b.cells || []).slice().sort((a, z) => a.row - z.row || a.col - z.col) : [];
-      const index = state.cell == null ? 0 : cells.findIndex(c => c.row === state.cell.row && c.col === state.cell.col);
+      // A block selection is not a cell address. Prompts and drafts require an exact anchor.
+      const anchors = state.cell == null ? [] : cells.filter(c => c.row === state.cell.row && c.col === state.cell.col);
+      const index = anchors.length === 1 ? cells.indexOf(anchors[0]) : -1;
       const cell = cells[index];
       view.cell = cell;
       const missingTarget = state.cell != null && !cell;
@@ -127,7 +129,8 @@
       editor.dir = 'auto';
       const initial = editor.value;
       view.focus = focusEditor;
-      if (writable && !editable) note(body, table && !cell ? 'No editable cell selected.' : 'Text on this layer is read only.');
+      if (table && !cells.length) note(body, 'No cell selected. This table has no cells.');
+      else if (writable && !editable && (!table || cell)) note(body, 'Text on this layer is read only.');
       if (writable && picture) imageTools();
       if (writable && !table && !picture) structure();
       if (writable) placement();
@@ -260,27 +263,37 @@
         nav.setAttribute('role', 'group');
         nav.setAttribute('aria-label', 'Table cells');
         const row = add(nav, 'div', 'ins-row');
-        const r = number(row, 'Row', (cell?.row ?? 0) + 1, b.rows);
-        const c = number(row, 'Column', (cell?.col ?? 0) + 1, b.cols);
+        const r = number(row, 'Row', cell ? cell.row + 1 : '', b.rows);
+        const c = number(row, 'Column', cell ? cell.col + 1 : '', b.cols);
         r.required = c.required = true;
         const go = button(row, 'Go', () => {
           if (!r.reportValidity() || !c.reportValidity()) return;
           const y = r.valueAsNumber - 1, x = c.valueAsNumber - 1;
-          choose(cells.find(t => y >= t.row && y < t.row + (t.rowspan || 1) && x >= t.col && x < t.col + (t.colspan || 1)));
+          const matches = cells.filter(t => y >= t.row && y < t.row + (t.rowspan || 1) && x >= t.col && x < t.col + (t.colspan || 1));
+          if (matches.length > 1) return api.error('More than one cell covers that address.');
+          choose(matches[0]);
         });
+        row.addEventListener('keydown', event => {
+          if (event.key !== 'Enter' || event.isComposing || ![r, c].includes(event.target)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) go.click();
+        }, {signal});
         const hint = note(nav, '', true);
         hint.setAttribute('role', 'status');
         // Keep one native Tab stop on either side of the editor. A merged
         // cell has one anchor in the sorted list, regardless of its area.
         const previous = button(nav, 'Previous cell', () => choose(cells[index - 1]));
         nav.append(label);
-        const next = button(nav, 'Next cell', () => choose(cells[index + 1]));
+        const next = button(nav, cell ? 'Next cell' : 'Select first cell', () => choose(cells[index + 1]));
         if (cell) {
           const span = (n, size) => size > 1 ? `${n + 1}–${n + size}` : n + 1;
           caption.textContent = `Cell text · Row ${span(cell.row, cell.rowspan)} · Column ${span(cell.col, cell.colspan)}${cell.header ? ' · Header' : ''}`;
           add(caption, 'span', 'ins-muted', ` · ${index + 1} of ${cells.length}`);
           label.classList.add('ins-selected-cell');
-        } else hint.textContent = 'Cell not found. Choose another address.';
+        } else {
+          hint.textContent = (missingTarget ? 'Cell unavailable. ' : '') + 'No cell selected. Enter a row and column and press Enter or choose Go.';
+        }
         updateSteps(false);
         return updateSteps;
 
@@ -398,13 +411,13 @@
       function changes() {
         const result = [];
         const push = (op, data) => result.push({op, id, ...data});
+        if (asset) push('replace_image', {asset});
         const after = editor.value;
         if (editable && after !== initial) {
           if (picture) push('alt', {text: after});
           else if (cell) push('cell', {row: cell.row, col: cell.col, before, after});
           else push('text', {before, after});
         }
-        if (asset) push('replace_image', {asset});
         if (roleInput) {
           const target = roleInput.value, heading = target === 'heading';
           level.parentElement.hidden = !heading;
@@ -459,6 +472,8 @@
             invalid(order, `Choose a whole position from 1 to ${live.length}.`);
           } else if (change.role === 'heading' && !Number.isFinite(change.level)) {
             invalid(level, 'Choose a heading level from 1 to 6.');
+          } else if (change.op === 'alt' && restricted && !asset) {
+            invalid(editor, 'Crop or replace this hidden image before adding a description.');
           } else if (['text', 'alt', 'cell'].includes(change.op) && (editor.value.includes('\0') || encoder.encode(editor.value).length > 1048576)) {
             invalid(editor, 'Text must fit 1 MiB and contain no null characters.');
           }

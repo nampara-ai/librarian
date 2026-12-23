@@ -1,7 +1,24 @@
 //! Compare immutable word positions in the same displayed page coordinates.
 use anyhow::{Result, ensure};
 use librarian_core::layout::{Exclusion, Origin, PageInput, Rect, Word};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Reciprocal differences only. A missing question does not imply agreement.
+#[derive(serde::Serialize)]
+pub struct ScanEvidence {
+    pub revision: String,
+    /// One-based question numbers, as used by `select`.
+    pub questions: BTreeMap<usize, ScanMatch>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ScanMatch {
+    pub page: u32,
+    pub original: u32,
+    pub optical: u32,
+    pub numeric: bool,
+    pub matches_alternative: bool,
+}
 
 #[derive(Default, serde::Serialize)]
 struct Counts {
@@ -387,6 +404,91 @@ struct Detail {
 }
 
 impl super::Project {
+    /// Attach retained input differences for human review, never for selection.
+    pub fn annotate_scan(
+        &self,
+        sheet: &mut super::ReviewSheet,
+        scan: &super::Project,
+    ) -> Result<()> {
+        sheet.optical_evidence = None;
+        self.check_sheet(sheet)?;
+        let audit = self.compare_layers(scan, true, |_| Ok(()))?;
+        let sensitive: BTreeSet<_> = self
+            .sensitive_pages()
+            .into_iter()
+            .chain(scan.sensitive_pages())
+            .collect();
+        let mut by_page = BTreeMap::<_, Vec<_>>::new();
+        for (i, q) in sheet.questions.iter().enumerate() {
+            if let [slot] = q.words.as_slice() {
+                by_page.entry(q.page).or_default().push((i + 1, *slot, q));
+            }
+        }
+
+        let mut questions = BTreeMap::new();
+        for detail in audit.pages {
+            let page = detail.page;
+            let Some(candidates) = by_page.remove(&page) else {
+                continue;
+            };
+            // compare() emits a pair only when the two slots locate each
+            // other uniquely. An ambiguous word elsewhere on this page
+            // cannot invalidate that pair or count as confirming evidence.
+            if sensitive.contains(&page) {
+                continue;
+            }
+            let index = usize::try_from(page - 1)?;
+            let original = &self.map.input.pages[index].words;
+            let optical = &scan.map.input.pages[index].words;
+            let alignment = detail.alignment;
+            let mut pairs: BTreeMap<_, _> = alignment
+                .pairs
+                .into_iter()
+                .map(|pair| (pair.original, pair))
+                .collect();
+            let conflicts: BTreeSet<_> = alignment
+                .optical_conflict_slots
+                .iter()
+                .map(|c| c.target)
+                .collect();
+            pairs.retain(|_, pair| !conflicts.contains(&pair.optical));
+            let mut alternates = BTreeMap::<_, BTreeSet<_>>::new();
+            for conflict in alignment.original_conflict_slots {
+                alternates
+                    .entry(conflict.target)
+                    .or_default()
+                    .insert(original[conflict.alternate as usize].text.as_str());
+            }
+            for (number, slot, q) in candidates {
+                let Some(pair) = pairs.get(&slot) else {
+                    continue;
+                };
+                if original[slot as usize].text != q.current
+                    || alternates.get(&slot).is_some_and(|texts| {
+                        texts.len() != 1 || !texts.contains(q.alternative.as_str())
+                    })
+                {
+                    continue;
+                }
+                questions.insert(
+                    number,
+                    ScanMatch {
+                        page,
+                        original: slot,
+                        optical: pair.optical,
+                        numeric: pair.numeric || q.alternative.chars().any(char::is_numeric),
+                        matches_alternative: optical[pair.optical as usize].text == q.alternative,
+                    },
+                );
+            }
+        }
+        sheet.optical_evidence = Some(ScanEvidence {
+            revision: audit.scan.revision,
+            questions,
+        });
+        Ok(())
+    }
+
     pub fn compare_layers(
         &self,
         scan: &super::Project,
