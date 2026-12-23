@@ -455,6 +455,9 @@ pub enum Action {
     /// Check whether embedded OCR regions contain visible contrast. Holds exit 2.
     Audit {
         project: PathBuf,
+        /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
+        #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
+        audit_workers: u8,
         /// Compare original input words with an independent rip --ocr scan
         /// of this PDF. The report includes both revisions. Saved edits are outside this check.
         #[arg(long)]
@@ -520,6 +523,9 @@ pub enum Action {
     /// Use studio audit --against to compare original input words with an optical reading.
     Export {
         project: PathBuf,
+        /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
+        #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
+        audit_workers: u8,
         /// Refuse to export if this revision is no longer current.
         #[arg(long)]
         revision: Option<String>,
@@ -731,12 +737,13 @@ impl Action {
             }
             Self::Audit {
                 project,
+                audit_workers,
                 against,
                 include_alignment,
             } => {
                 let root = root.to_owned();
                 let (version, report, optical) = import_worker(move |stop| {
-                    let p = Project::open(&project)?;
+                    let p = Project::open(&project)?.with_audit_workers(audit_workers)?;
                     let poll = |_| {
                         ensure!(!stop.load(Ordering::Acquire), "Audit cancelled");
                         Ok(())
@@ -756,11 +763,15 @@ impl Action {
                 let (status, compared) = optical
                     .as_ref()
                     .map_or(("not_requested", 0), |o| o.comparison());
-                emit(&json!({
+                let written = emit(&json!({
                     "version": version, "audit": report, "optical": optical,
                     "comparison_status": status,
                     "source_words_compared": compared,
-                }))?;
+                }));
+                if let Err(error) = written {
+                    let _ = writeln!(io::stderr().lock(), "Cannot write audit report: {error:#}");
+                    return Ok(if held { 2 } else { 1 });
+                }
                 return Ok(if held { 2 } else { 0 });
             }
             Self::Inspect {
@@ -843,6 +854,7 @@ impl Action {
             }
             Self::Export {
                 project,
+                audit_workers,
                 revision,
                 output,
                 transcript,
@@ -851,7 +863,7 @@ impl Action {
                 no_cache,
                 sensitive_copy,
             } => {
-                let p = Project::open(&project)?;
+                let p = Project::open(&project)?.with_audit_workers(audit_workers)?;
                 ensure!(
                     revision
                         .as_deref()

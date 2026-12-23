@@ -14,6 +14,8 @@ The contents and index projections respect the hidden slots identified by recons
 
 Staging an image under the project lock can require an exact `--revision` pin. It only prepares the asset. Publishing the placement or replacement takes a separate history transaction. Review sheets keep saved decision origins alongside current marks. See [the editor protocol](STUDIO_SESSION.md).
 
+For `studio audit`, `studio clean` and `studio export`, `--audit-workers 2` allows a second PDFium process to check embedded OCR against visible ink. Both renderers use the same verified PDF bytes. The default is one renderer. Studio keeps one renderer for PDFs over 32 MiB or fewer than two pages to check. The extra renderer changes neither the sampling rules nor the order of reported findings.
+
 Use [PDF Studio](PDF_STUDIO.md) for an editable project outside the library queue. `librarian rip book.pdf` copies the PDF into `book.librarian` and runs PDFium on that copy. It does not call a language model. The standalone `parse` and library workflows below retain their own outputs and OCR settings.
 
 ### What the editor reads

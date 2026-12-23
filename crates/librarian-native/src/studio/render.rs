@@ -219,7 +219,7 @@ impl Project {
         Ok(engine.load_pdf_from_reader(file, None)?)
     }
 
-    fn verified_source(&self) -> Result<fs::File> {
+    pub(super) fn verified_source(&self) -> Result<fs::File> {
         let mut file = storage::regular(&self.dir.join("source.pdf"))?;
         ensure!(
             crate::export::stream_digest(&mut file)? == self.version.source_blake3,

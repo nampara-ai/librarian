@@ -92,6 +92,8 @@ The audit checks visible contrast at retained embedded OCR and hidden native wor
 
 `scan` keeps the PDF but reads each rendered page without using PDF text, links or bookmarks. It does not inherit edits.
 
+The ink check in `studio audit`, `studio clean` and `studio export` uses one renderer by default. Add `--audit-workers 2` to allow a second local process for PDFs up to 32 MiB with at least two embedded OCR pages to check. It receives the verified PDF over a private pipe. Allow memory for both renderers. If the check fails, retry with `--audit-workers 1`. This setting is independent of `--scan-workers` and `--threads`.
+
 `rip --ocr scan` accepts `--scan-workers 1` or `--scan-workers 2`. This caps concurrent page readers per import, not files or independent imports. On macOS, `auto`, `vision` and `vision-fast` default to a cap of 2. Other configurations default to 1 and reject an explicit 2. Desk imports stay serial.
 
 Two workers require at least two pages, reported parallelism of at least four and an actual Apple Vision reader. Otherwise scanning proceeds serially. PDFium renders on one thread. Two independent helpers use the same Vision mode on adjacent pages. Each helper has a 120-second frame deadline and an 8 MiB reply limit. Results stay in page order. If the second helper fails to start, retry with `--scan-workers 1`. The import report gives the actual `reader` and `optical_workers` (0 for no optical reading, 1 for serial, 2 for paired reading).

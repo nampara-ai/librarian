@@ -368,6 +368,9 @@ enum EngineCommand {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
+        return code;
+    }
     #[cfg(unix)]
     if let Some(code) = librarian_native::studio::supervisor::supervise_if_requested() {
         return code;
@@ -377,15 +380,20 @@ fn main() -> ExitCode {
 
 #[tokio::main]
 async fn cli_main() -> ExitCode {
-    match run(Cli::parse()).await {
+    let cli = Cli::parse();
+    // A broken pipe during a Studio operation can be a failed OCR worker.
+    // Only the legacy command paths allow early output cancellation.
+    let studio = matches!(&cli.command, Some(Command::Rip(_) | Command::Studio { .. }));
+    match run(cli).await {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             if error.is::<ui::SaveExit>() {
                 return ExitCode::SUCCESS;
             }
-            if error
-                .downcast_ref::<io::Error>()
-                .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+            if !studio
+                && error
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
             {
                 return ExitCode::SUCCESS;
             }

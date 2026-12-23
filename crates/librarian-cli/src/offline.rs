@@ -118,6 +118,9 @@ impl Cli {
 
 fn main() -> ExitCode {
     librarian_native::studio::restrict_discovery();
+    if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
+        return code;
+    }
     #[cfg(unix)]
     if let Some(code) = librarian_native::studio::supervisor::supervise_if_requested() {
         return code;
@@ -130,12 +133,9 @@ async fn cli_main() -> ExitCode {
     match Cli::from_terminal().run().await {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            if error.is::<ui::SaveExit>()
-                || (!librarian_native::studio::host::watching()
-                    && error
-                        .downcast_ref::<io::Error>()
-                        .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe))
-            {
+            // Studio owns internal pipes as well as stdout. A worker can
+            // disconnect while a frame is in flight, before any output exists.
+            if error.is::<ui::SaveExit>() {
                 return ExitCode::SUCCESS;
             }
             use std::io::Write;

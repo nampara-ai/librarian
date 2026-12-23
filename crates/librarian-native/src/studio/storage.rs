@@ -683,6 +683,7 @@ pub struct Project {
     base_blake3: String,
     // None while map.blocks itself is the validated, page-sorted original.
     source_boxes: Option<Vec<SourceBox>>,
+    pub(super) parallel_audit: bool,
     pub(super) layer_audit: std::sync::OnceLock<(blake3::Hash, super::LayerAudit)>,
     pub(super) dir: PathBuf,
     pub map: SourceMap,
@@ -987,6 +988,7 @@ impl Project {
                 base_blake3: history.base_blake3.clone(),
                 history_targets: HistoryTargets::default(),
                 source_boxes: None,
+                parallel_audit: false,
                 layer_audit: std::sync::OnceLock::new(),
             },
             history,

@@ -42,6 +42,9 @@ impl Protocol {
 pub struct Clean {
     /// Existing project. Local OCR or decision caches may be written here.
     project: PathBuf,
+    /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
+    #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
+    audit_workers: u8,
     /// Require the displayed project revision before planning or doing any work.
     #[arg(long)]
     revision: Option<String>,
@@ -194,7 +197,7 @@ impl Clean {
                 self.threads.unwrap_or(3),
             )?,
         };
-        let project = Project::open(&self.project)?;
+        let project = Project::open(&self.project)?.with_audit_workers(self.audit_workers)?;
         anyhow::ensure!(
             self.revision
                 .as_deref()
@@ -313,7 +316,7 @@ impl Clean {
                 shutdown.as_mut(),
             )?;
             let parent = project.into_clean_parent();
-            let fresh = Project::open(&child)?;
+            let fresh = Project::open(&child)?.with_audit_workers(self.audit_workers)?;
             ensure!(
                 fresh.version.revision == report.version.revision
                     && fresh.version.source_blake3 == report.version.source_blake3,

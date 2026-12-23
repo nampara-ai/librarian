@@ -49,6 +49,8 @@ mod inspections;
 mod layers;
 mod support;
 pub use layers::LayerAudit;
+#[doc(hidden)]
+pub use layers::worker::ink_worker_if_requested;
 mod plates;
 mod review;
 mod surface;
