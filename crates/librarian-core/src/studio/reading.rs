@@ -483,23 +483,21 @@ fn table<'a>(
         .iter()
         .any(|c| c.rowspan > 1 || c.colspan > 1 || (c.header && c.row > 0));
     // Retain the original grid for linkage, Transcript and subsequent edits.
-    // Edited tables keep literal text unless a freshly validated crop is published.
-    let edited_slots = if b.edited && reading && !html && cell_asset.is_some() {
+    // Omit explicit overrides from both image substitution and text warnings.
+    let symbols = if reading && !html {
         super::table_art::symbols(page, b)
     } else {
         Vec::new()
     };
-    if !b.edited && reading && !html {
-        for slot in super::table_art::symbols(page, b) {
-            let cell = &mut safe.cells[slot.row as usize * e.cols as usize + slot.col as usize];
-            if !cell.header {
-                cell.text = if cell.text.trim().is_empty() {
-                    "No reliable reading"
-                } else {
-                    "Symbol not transcribed"
-                }
-                .to_owned();
+    for slot in &symbols {
+        let cell = &mut safe.cells[slot.row as usize * e.cols as usize + slot.col as usize];
+        if !cell.header {
+            cell.text = if cell.text.trim().is_empty() {
+                "No reliable reading"
+            } else {
+                "Symbol not transcribed"
             }
+            .to_owned();
         }
     }
     if data_only && !html {
@@ -530,13 +528,12 @@ fn table<'a>(
         }
     }
     let row_offset = u32::from(data_only);
-    // The selector emits one slot per body row, starting at source row 1.
+    // Rows with authored cells are absent from the sorted source slots.
+    // Use the original address even when an earlier row was overridden.
     let validated = |row: u32, col: u32| {
-        !b.edited
-            || row
-                .checked_sub(1)
-                .and_then(|i| edited_slots.get(i as usize))
-                .is_some_and(|s| s.row == row && s.col == col)
+        symbols
+            .binary_search_by_key(&(row, col), |s| (s.row, s.col))
+            .is_ok()
     };
     for cell in &mut safe.cells {
         cell.text = if html {
@@ -789,11 +786,15 @@ fn figure_words(out: &mut String, block: &Block, page: &super::PageInput, readin
     let Some(crop) = block.crop else { return };
     let e = &block.element;
     if e.image_asset.is_some()
+        || !super::edit::positive(crop)
         || e.words.is_empty()
         || (block.caption_id.is_none() && e.id != format!("p{}-cover-art", e.page))
     {
         return;
     }
+    // Automatic crops can own words by center. Require whole words after a
+    // crop or when an edited picture lacks its journal-derived source binding.
+    let strict = !block.uses_automatic_crop();
     let mut text = String::new();
     let mut previous = None;
     let mut omitted = 0usize;
@@ -803,10 +804,9 @@ fn figure_words(out: &mut String, block: &Block, page: &super::PageInput, readin
         };
         let value = word.text.trim();
         let r = word.bbox;
-        // Automatic crops can own words by center. A human crop must
-        // contain the whole word. Alt edits share the same edited flag.
         if value.is_empty()
-            || (block.edited
+            || !super::edit::positive(r)
+            || (strict
                 && (r.x < crop.x
                     || r.y < crop.y
                     || r.right() > crop.right()
@@ -887,8 +887,7 @@ fn picture_labels<'a>(
         if e.role != Role::Picture
             || !plan.included[i]
             || !b.visible()
-            || b.edited
-            || e.image_asset.is_some()
+            || ((b.edited || e.image_asset.is_some()) && (illustrated || !b.inherited_alt))
             || illustrated != e.text.trim().is_empty()
         {
             continue;
@@ -905,6 +904,7 @@ fn picture_labels<'a>(
             };
             let c = &next.element;
             if !illustrated
+                || !super::flow::adjacent(b, next)
                 || c.role != Role::Caption
                 || !next.visible()
                 || !plan.included[i + 1]
@@ -924,7 +924,10 @@ fn picture_labels<'a>(
             i + 1
         };
         let cap = &blocks[j];
-        if cap.element.page != e.page || cap.edited || plan.joins.contains_key(&j) {
+        if cap.element.page != e.page
+            || (cap.edited && !b.inherited_alt)
+            || plan.joins.contains_key(&j)
+        {
             continue;
         }
         let Some((label, title)) = super::figures::caption_parts(&cap.element.text) else {

@@ -25,8 +25,9 @@ pub(crate) struct Grid {
 }
 
 /// One merged straight line: fixed coordinate plus an extent on the other axis.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 struct Stroke {
+    drawn: bool,
     at: f32,
     from: f32,
     to: f32,
@@ -43,12 +44,14 @@ fn strokes(rules: &[Rect], horizontal: bool) -> (Vec<Stroke>, Vec<(f32, f32)>) {
         .filter_map(|r| {
             if horizontal && r.h <= 1.5 && r.w >= 1.0 {
                 Some(Stroke {
+                    drawn: true,
                     at: r.cy(),
                     from: r.x,
                     to: r.right(),
                 })
             } else if !horizontal && r.w <= 1.5 && r.h >= 1.0 {
                 Some(Stroke {
+                    drawn: true,
                     at: r.cx(),
                     from: r.y,
                     to: r.bottom(),
@@ -68,6 +71,7 @@ fn strokes(rules: &[Rect], horizontal: bool) -> (Vec<Stroke>, Vec<(f32, f32)>) {
             end += 1;
         }
         let at = raw[start..end].iter().map(|s| s.at).sum::<f32>() / (end - start) as f32;
+        let first = merged.len();
         for (from, to) in merge_intervals(
             raw[start..end].iter().map(|s| (s.from, s.to)).collect(),
             SNAP,
@@ -75,12 +79,24 @@ fn strokes(rules: &[Rect], horizontal: bool) -> (Vec<Stroke>, Vec<(f32, f32)>) {
             if to - from < 6.0 {
                 continue;
             }
-            merged.push(Stroke { at, from, to });
-            for piece in &raw[start..end] {
-                for point in [piece.from, piece.to] {
-                    if point > from + 2.0 && point < to - 2.0 {
-                        breaks.push((at, point));
-                    }
+            merged.push(Stroke {
+                at,
+                from,
+                to,
+                drawn: true,
+            });
+        }
+        // Spans are ordered and disjoint. Only the first span ending past
+        // an endpoint can contain it. Keep repeated endpoints for implied().
+        let spans = &merged[first..];
+        for piece in &raw[start..end] {
+            for point in [piece.from, piece.to] {
+                let i = spans.partition_point(|s| s.to <= point);
+                if let Some(s) = spans.get(i)
+                    && point > s.from + 2.0
+                    && point < s.to - 2.0
+                {
+                    breaks.push((at, point));
                 }
             }
         }
@@ -183,6 +199,57 @@ fn edges(values: Vec<f32>) -> Vec<f32> {
         .collect()
 }
 
+/// A component includes drawn strokes first, then implied crossings. Some
+/// dividers are drawn one piece per cell. Register a row at a new height
+/// only if both physical dividers restart there. An overlay on an existing
+/// bar or divider is neither extra support nor a reason to reject the grid.
+fn body_tracks(
+    hs: &[Stroke],
+    vs: &[Stroke],
+    breaks: &[(f32, f32)],
+) -> Option<(Vec<Stroke>, [Stroke; 2])> {
+    let [a, b] = vs[..vs.partition_point(|s| s.drawn)] else {
+        return None;
+    };
+    let pair = [a, b];
+    if vs[2..].iter().any(|v| {
+        !pair
+            .iter()
+            .any(|p| (p.at - v.at).abs() <= SNAP && v.from >= p.from - SNAP && v.to <= p.to + SNAP)
+    }) {
+        return None;
+    }
+    let drawn = &hs[..hs.partition_point(|s| s.drawn)];
+    if drawn.len() < 2 {
+        return None;
+    }
+    let mut rows = drawn.to_vec();
+    let top = rows[0];
+    let bottom = rows[rows.len() - 1];
+    for y in edges(hs[drawn.len()..].iter().map(|h| h.at).collect()) {
+        if drawn.iter().any(|h| (h.at - y).abs() <= SNAP) {
+            continue;
+        }
+        if y <= top.at
+            || y >= bottom.at
+            || !pair.iter().all(|v| {
+                breaks
+                    .iter()
+                    .any(|&(x, end)| x == v.at && (end - y).abs() <= 1.5)
+            })
+        {
+            return None;
+        }
+        rows.push(Stroke {
+            at: y,
+            drawn: false,
+            ..top
+        });
+    }
+    rows.sort_by(|a, b| a.at.total_cmp(&b.at));
+    (rows.len() >= 3).then_some((rows, pair))
+}
+
 /// Two common ends alone could just be a box. Require two interior dividers
 /// through a populated three-column body, then assess each open band alone.
 fn open_ends(
@@ -261,6 +328,7 @@ fn open_ends(
         // Compare vertical spans, not individual baselines: a wrapped label
         // can straddle the line occupied by its single-line neighbours.
         let mut spans = [(f32::MAX, f32::MIN); 3];
+        let mut ink = Vec::new();
         let mut labels = 0u8;
         let mut occupied = 0u8;
         let mut numeric = false;
@@ -273,6 +341,7 @@ fn open_ends(
             if !fits(r, c) || r.y < start - SNAP || r.bottom() > stop + SNAP {
                 return false;
             }
+            ink.push((r.y, r.bottom()));
             spans[c].0 = spans[c].0.min(r.y);
             spans[c].1 = spans[c].1.max(r.bottom());
             occupied |= 1 << c;
@@ -296,6 +365,7 @@ fn open_ends(
         let earliest = spans[first..].iter().map(|s| s.1).fold(stop, f32::min);
         // Do not bridge a whole empty body row to reach distant text.
         latest < earliest
+            && merge_intervals(ink, typical).len() == 1
             && spans[first..]
                 .iter()
                 .all(|&(y, end)| y - start < typical && stop - end < typical)
@@ -309,7 +379,6 @@ fn open_ends(
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let (mut horizontal, h_breaks) = strokes(&page.rules, true);
     let (mut vertical, v_breaks) = strokes(&page.rules, false);
-    let (drawn_h, drawn_v) = (horizontal.len(), vertical.len());
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
@@ -331,6 +400,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                     .min_by(|a, b| (a.at - y).abs().total_cmp(&(b.at - y).abs()))
             };
             let mut inferred = Stroke {
+                drawn: false,
                 at: y,
                 from: left,
                 to: right,
@@ -364,6 +434,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         }
         for (x, top, bottom) in columns {
             vertical.push(Stroke {
+                drawn: false,
                 at: x,
                 from: top,
                 to: bottom,
@@ -445,18 +516,20 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         let right = hs.iter().map(|s| s.to).fold(f32::MIN, f32::max);
         let mut top = hs.iter().map(|s| s.at).fold(f32::MAX, f32::min);
         let mut bottom = hs.iter().map(|s| s.at).fold(f32::MIN, f32::max);
-        // Keep this separate from the three-support rule. Inferred crossings
-        // must not provide evidence for another inference. Reserve both edges
-        // under the existing row limit so extending cannot drop the grid.
-        if vs.len() == 2
+        // Components with vertical dividers retain the stroke insertion order.
+        // Reserve both outer edges under the existing row limit.
+        // A single physical divider can carry several implied strokes
+        // when the two ends of a cell border overlap. Count actual tracks
+        // in body_tracks and verify every inferred stroke against them.
+        if vs.len() >= 2
             && (3..=398).contains(&hs.len())
             && right - left >= 20.0
-            && !hs.iter().any(|h| horizontal[drawn_h..].contains(h))
-            && !vs.iter().any(|v| vertical[drawn_v..].contains(v))
+            && let Some((rows, pair)) = body_tracks(&hs, &vs, &v_breaks)
         {
-            let [above, below] = open_ends(page, captions, &hs, &vs, left, right);
+            let [above, below] = open_ends(page, captions, &rows, &pair, left, right);
             for at in [above, below].into_iter().flatten() {
                 hs.push(Stroke {
+                    drawn: false,
                     at,
                     from: left,
                     to: right,
@@ -500,7 +573,12 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                     .filter(touching)
                     .map(|v| v.at)
                     .fold(f32::MIN, f32::max);
-                hs.push(Stroke { at, from, to });
+                hs.push(Stroke {
+                    at,
+                    from,
+                    to,
+                    drawn: false,
+                });
                 if above {
                     top = at;
                 } else {

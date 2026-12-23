@@ -688,7 +688,7 @@ impl Project {
                 } else {
                     let page = &self.map.input.pages[e.page as usize - 1];
                     let crop = b.crop.context("Missing image source rectangle")?;
-                    let reading = edition == Edition::Reading && !b.edited;
+                    let reading = edition == Edition::Reading && b.uses_automatic_crop();
                     let render = Render {
                         trim: reading && b.caption_id.is_some(),
                         inspect: reading

@@ -385,6 +385,9 @@ pub enum Action {
         include_alignment: bool,
         #[arg(long)]
         edition: Option<PathBuf>,
+        /// Include question evidence from a separate scan project.
+        #[arg(long, value_name = "SCAN")]
+        against: Option<PathBuf>,
     },
     /// Build a patch from one-based question numbers. Does not apply it.
     Select {
@@ -431,6 +434,9 @@ pub enum Action {
         project: PathBuf,
         #[arg(long)]
         edition: Option<PathBuf>,
+        /// Show question evidence from a separate scan project.
+        #[arg(long, value_name = "SCAN")]
+        against: Option<PathBuf>,
     },
     /// Open the interactive PDF project editor and local cleanup tools.
     Desk { project: Option<PathBuf> },
@@ -525,6 +531,9 @@ pub enum Action {
         /// Publish text.md and its receipt without rendering image assets.
         #[arg(long)]
         text_only: bool,
+        /// Refuse to create the output folder when any image region still needs OCR.
+        #[arg(long)]
+        fail_on_pending_ocr: bool,
         /// Allow an internal working copy despite redaction marks, covered text or missing annotation checks.
         #[arg(long)]
         sensitive_copy: bool,
@@ -532,6 +541,17 @@ pub enum Action {
         #[arg(long)]
         no_cache: bool,
     },
+}
+
+fn pending_ocr_notice(pages: &[u32]) -> String {
+    let shown = pages
+        .iter()
+        .take(6)
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = if pages.len() > 6 { " …" } else { "" };
+    format!("Pages needing OCR ({}) · {shown}{more}", pages.len())
 }
 
 fn read_patch(source: &Path) -> Result<Patch> {
@@ -558,7 +578,7 @@ fn summary(p: &Project) -> serde_json::Value {
             _ => None,
         }
     });
-    json!({"version":p.version,"pixels_only":p.pixels_only(),"embedded_pages":p.embedded_pages().ok(),"pending_ocr_pages":p.pending_ocr_pages(),"reading_hold":reading_hold,"damaged_images":p.damaged_images(),"source":p.map.source,"pages":p.map.coverage,"sensitive_pages":p.sensitive_pages(),"stats":p.map.stats,"blocks":p.map.blocks.len(),"visible":p.map.blocks.iter().filter(|b|b.visible()).count(),"findings":p.map.findings.len()})
+    json!({"version":p.version,"history":p.history_targets(),"pixels_only":p.pixels_only(),"embedded_pages":p.embedded_pages().ok(),"pending_ocr_pages":p.pending_ocr_pages(),"reading_hold":reading_hold,"damaged_images":p.damaged_images(),"source":p.map.source,"pages":p.map.coverage,"sensitive_pages":p.sensitive_pages(),"stats":p.map.stats,"blocks":p.map.blocks.len(),"visible":p.map.blocks.iter().filter(|b|b.visible()).count(),"findings":p.map.findings.len()})
 }
 
 impl Action {
@@ -617,9 +637,14 @@ impl Action {
                 project,
                 edition,
                 include_alignment,
+                against,
             } => {
                 let p = Project::open(&project)?;
-                let sheet = p.review(edition.as_deref())?;
+                let mut sheet = p.review(edition.as_deref())?;
+                if let Some(path) = against {
+                    let scan = Project::open(&path)?;
+                    p.annotate_scan(&mut sheet, &scan)?;
+                }
                 if include_alignment {
                     emit(&p.private_plan(&sheet)?)?;
                 } else {
@@ -682,8 +707,14 @@ impl Action {
                 )?;
                 return Ok(0);
             }
-            Self::Review { project, edition } => {
-                desk::terminal(|t| desk::review(t, root, &project, edition.as_deref()))?;
+            Self::Review {
+                project,
+                edition,
+                against,
+            } => {
+                desk::terminal(|t| {
+                    desk::review(t, root, &project, edition.as_deref(), against.as_deref())
+                })?;
                 return Ok(0);
             }
             Self::Desk { project } => {
@@ -816,6 +847,7 @@ impl Action {
                 output,
                 transcript,
                 text_only,
+                fail_on_pending_ocr,
                 no_cache,
                 sensitive_copy,
             } => {
@@ -831,6 +863,12 @@ impl Action {
                 } else {
                     Edition::Reading
                 };
+                let pending = p.pending_ocr_pages();
+                ensure!(
+                    !fail_on_pending_ocr || pending.is_empty(),
+                    "{}. Text may be incomplete. Run studio reread and export the resulting project.",
+                    pending_ocr_notice(&pending)
+                );
                 if text_only {
                     p.check_publication_at(Some(root), sensitive_copy, |_| Ok(()))?;
                 }
@@ -843,7 +881,7 @@ impl Action {
                 )?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(
-                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":p.pending_ocr_pages(),"sensitive_pages":p.sensitive_pages(),"sensitive_copy":sensitive_copy,"version":p.version}),
+                    &json!({"output":output.join(file),"text":output.join("text.md"),"images":images,"pages_needing_ocr":pending,"sensitive_pages":p.sensitive_pages(),"sensitive_copy":sensitive_copy,"version":p.version}),
                 )?;
                 return Ok(0);
             }

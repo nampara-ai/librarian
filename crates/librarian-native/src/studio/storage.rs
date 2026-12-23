@@ -615,7 +615,71 @@ struct SourceBox {
     bbox: librarian_core::layout::Rect,
 }
 
+#[derive(Default, Serialize)]
+struct HistoryTargets {
+    undo: Option<HistoryTarget>,
+    redo: Option<HistoryTarget>,
+}
+
+#[derive(Serialize)]
+struct HistoryTarget {
+    op: &'static str,
+    count: usize,
+    page: Option<u32>,
+    row: Option<u32>,
+    col: Option<u32>,
+}
+
+impl History {
+    fn target(&self, index: Option<&usize>, map: &SourceMap) -> Option<HistoryTarget> {
+        let Event::Apply { changes } = self.events.get(*index?)? else {
+            return None;
+        };
+        let first = changes.first()?;
+        let op = match first {
+            Change::Text { .. } => "text",
+            Change::Cell { .. } => "cell",
+            Change::Place { .. } => "place",
+            Change::Crop { .. } => "crop",
+            Change::ReplaceImage { .. } => "replace_image",
+            Change::Alt { .. } => "alt",
+            Change::Structure { .. } => "structure",
+            Change::Reorder { .. } => "reorder",
+            Change::Remove { .. } => "remove",
+            Change::Split { .. } => "split",
+            Change::Join { .. } => "join",
+            Change::InsertText { .. } => "insert_text",
+            Change::InsertImage { .. } => "insert_image",
+            Change::InsertCrop { .. } => "insert_crop",
+        };
+        let page = match first {
+            Change::InsertText { page, .. }
+            | Change::InsertImage { page, .. }
+            | Change::InsertCrop { page, .. } => Some(*page),
+            // Include removed blocks. A split targets the original, not its new half.
+            _ => map
+                .blocks
+                .iter()
+                .find(|b| b.element.id == first.id())
+                .map(|b| b.element.page),
+        }
+        .filter(|&n| n != 0 && n as usize <= map.input.pages.len());
+        let (row, col) = match first {
+            Change::Cell { row, col, .. } => (Some(*row), Some(*col)),
+            _ => (None, None),
+        };
+        Some(HistoryTarget {
+            op,
+            count: changes.len(),
+            page,
+            row,
+            col,
+        })
+    }
+}
+
 pub struct Project {
+    history_targets: HistoryTargets,
     base_blake3: String,
     // None while map.blocks itself is the validated, page-sorted original.
     source_boxes: Option<Vec<SourceBox>>,
@@ -921,6 +985,7 @@ impl Project {
                 map,
                 version,
                 base_blake3: history.base_blake3.clone(),
+                history_targets: HistoryTargets::default(),
                 source_boxes: None,
                 layer_audit: std::sync::OnceLock::new(),
             },
@@ -958,11 +1023,21 @@ impl Project {
         check_readings(&self.map)
     }
 
+    /// Text-free targets for this projection, independent of later journal writes.
+    pub fn history_targets(&self) -> impl Serialize + '_ {
+        &self.history_targets
+    }
+
     fn replay(&mut self, history: &History) -> Result<()> {
-        let (active, _) = history.active()?;
+        let (active, redo) = history.active()?;
+        let undo = active.last().copied();
         if !active.is_empty() {
             self.install_blocks(self.replayed_blocks(history, active)?);
         }
+        self.history_targets = HistoryTargets {
+            undo: history.target(undo.as_ref(), &self.map),
+            redo: history.target(redo.last(), &self.map),
+        };
         Ok(())
     }
 
@@ -1105,13 +1180,19 @@ impl Project {
         history.events.push(event);
         let bytes = history.sealed_bytes()?;
         // Reserve enough space for one Undo record per applied revision.
-        let remaining = history.active()?.0.len();
+        let (active, redo) = history.active()?;
         ensure!(
-            bytes.len().saturating_add(remaining.saturating_mul(32)) <= HISTORY_LIMIT,
+            bytes.len().saturating_add(active.len().saturating_mul(32)) <= HISTORY_LIMIT,
             "History limit reached. The edit was not saved"
         );
         let next = version(&project.version.source_blake3, &history, &bytes)?;
-        if !applying {
+        if applying {
+            // The candidate is already installed; replay above saw the old journal.
+            project.history_targets = HistoryTargets {
+                undo: history.target(active.last(), &project.map),
+                redo: history.target(redo.last(), &project.map),
+            };
+        } else {
             project.replay(&history)?;
             project.check_assets_except(&project.map.blocks, &retained)?;
         }

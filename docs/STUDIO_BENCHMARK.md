@@ -4,11 +4,11 @@ On 23 December 2026 we scored two unedited Markdown exports from the same set of
 
 | Output | Odd 100 | Even 100 | All 200 | NID | TEDS | MHS |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Direct extraction | 0.9057 | 0.8684 | 0.8870 | 0.9249 | 0.7783 | 0.8204 |
-| Studio with images | 0.9134 | 0.8787 | 0.8960 | 0.9353 | 0.7973 | 0.8241 |
-| Studio text | 0.9213 | 0.8847 | 0.9030 | 0.9428 | 0.7973 | 0.8325 |
+| Direct extraction | 0.9070 | 0.8684 | 0.8877 | 0.9252 | 0.7834 | 0.8204 |
+| Studio with images | 0.9146 | 0.8787 | 0.8966 | 0.9355 | 0.8025 | 0.8241 |
+| Studio text | 0.9226 | 0.8847 | 0.9036 | 0.9430 | 0.8025 | 0.8325 |
 
-NID includes 200 documents, TEDS 42 and MHS 107. The overall score averages per-document results. Do not read it as a percentage of accurately transcribed words. Tables were the largest weakness on the even half, with TEDS of 0.7028 on 25 documents. A routing improvement recovered a development infographic and left the even half unchanged.
+NID includes 200 documents, TEDS 42 and MHS 107. The overall score averages per-document results. Do not read it as a percentage of accurately transcribed words. Tables were the largest weakness on the even half, with TEDS of 0.7028 on 25 documents. After recovering a development infographic, we improved detection of ruled tables with fragmented dividers. This raised Studio TEDS from 0.7973 to 0.8025 on the full set. Scores on the even half were unchanged.
 
 For context, [Nutrient’s published results](https://github.com/PSPDFKit/pdf-to-markdown/blob/main/docs/benchmarks.md) give 0.889 for Standard 1.3.0 and 0.933 for Vision 1.3.1. Those results used an M3 Ultra. We ran the public evaluator independently. We did not time either Nutrient product or feed its output to Studio.
 

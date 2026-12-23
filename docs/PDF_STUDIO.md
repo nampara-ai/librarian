@@ -85,6 +85,8 @@ Omit the project to open a project folder, import one PDF or import a folder. Mo
 | Clean with AI | Choose a local GGUF file for bundled likelihood scoring. Builds with chat support also offer a selected ranker, `llama-server` or a local service. Select weights or service settings, an unused edition folder and a cache policy. Check the target before choosing **Run or resume**. |
 | Export current revision | Choose reading copy or transcript, with images or text only. Select a new folder. Check the parent path above the new folder name. The desk uses the revision shown when you chose Export. If the revision changes before publication, reopen the project and review the changes before exporting again. Close the project to leave it. |
 
+When Studio finds image regions still awaiting OCR, the desk shows a page count. **Clean with AI** and text-only exports pause before proceeding. Return to the project to **Reread locally**, or deliberately continue with a working copy. Model comparison can only rank readings already present.
+
 ## Keep the source and history together
 
 | Project member | Contents |
@@ -154,6 +156,30 @@ marks=$(plutil -extract mark_revision raw -o - "$work/current.json")
 
 Use `studio accept "$p" --plan-id "$plan" --mark-revision "$marks" --questions 1` to commit a reviewed alternative immediately. Supply the two identifiers from the same fresh plan. For a separate proposal, `studio select "$p" --plan-id "$plan" --mark-revision "$marks" --questions 1` emits a patch using the displayed marks. Use comma-separated numbers for multiple choices. Inspect the patch and apply it separately. Preserve its `mark_revision`. A subsequent change to marks will invalidate the patch. A partial edit in the same block can leave another choice available when the original reading still aligns unambiguously. Always refresh offsets and question numbers after saving.
 
+### Compare questions with a saved scan
+
+Start with the project containing embedded text. Save an independent page scan of the same PDF once. Both projects must have the same source digest, page count, page dimensions and PDF-to-view transforms.
+
+```sh
+scan="$work/optical.librarian"
+./librarian rip "$pdf" --ocr scan --reader vision --output "$scan"
+./librarian studio plan "$p" --against "$scan" > "$work/compared.json"
+./librarian studio review "$p" --against "$scan"
+```
+
+For an existing assessment, add `--edition "$work/proof"` to either Studio command. `--against` reads saved input words. It runs no OCR and leaves questions, plan ID, marks, recommendations, selection rules and the saved edition unchanged.
+
+Review shows the number of choices with scan differences. Check each flagged reading against the PDF, especially digits. The plan adds `optical_evidence` with the scan `revision` and a `questions` object keyed by one-based question number in the full plan. The top-level `revision` identifies the main project. Without `--against` the object is absent.
+
+| Field per question | Meaning |
+| --- | --- |
+| `page` | One-based page in both projects. |
+| `original`, `optical` | Zero-based word slots on that page in the main project and scan respectively. Use `studio inspect PROJECT --page N --words` on each. |
+| `matches_alternative` | True when the scan text equals the alternative exactly. False when it differs from both readings. |
+| `numeric` | At least one of the three readings contains a numeric character. A punctuation change alone can qualify. |
+
+Only single-slot questions whose current text equals the original input qualify. The selected embedded word and live scan word must locate each other uniquely and differ in text. Studio skips pages marked sensitive in either project and scan slots with conflicting alternatives. Any conflicting alternatives for the original slot must all equal the proposed reading. A missing key gives no assurance of agreement. Use `studio audit "$p" --against "$scan" --include-alignment` for the wider input comparison.
+
 ## Save a source-linked transaction
 
 ```sh
@@ -179,6 +205,10 @@ Save plain UTF-8 JSON. Preserve `schema` (`librarian.patch.v1`), `source_blake3`
 | `insert_text`, `alt` | Insert a text block or edit a picture label. |
 | `insert_image`, `replace_image` | Use `studio image PROJECT FILE --revision REV` first for image data. Pass the returned `asset` digest. Staging alone leaves the revision unchanged. |
 
+Use `alt` to describe a figure. `alt` and `place` keep automatic cropping and source labels. An explicit `crop` disables automatic trimming and keeps only whole label words inside the box. `replace_image` drops the crop and any description inherited from a linked caption. Check any description you supplied yourself. It survives replacement even if it repeats the caption.
+
+In eligible OCR tables, editing one cell replaces its printed-symbol image or warning with the submitted text. This includes blank and unchanged values. Other cells remain eligible. Rows and columns start at zero.
+
 New IDs start with `user-`, contain 6–96 ASCII letters, digits, underscores or hyphens in total and must be unused. Unknown patch fields fail decoding. Submit 1–16,384 changes in at most 16 MiB. Use `-` as the patch path for stdin.
 
 ```sh
@@ -190,6 +220,8 @@ rev=$(plutil -extract revision raw -o - "$work/undone.json")
 ```
 
 Run each step only after the previous one succeeds. `apply` validates the source, revision and operations as one transaction. `apply`, `undo` and `redo` return the version directly. `inspect` nests it under `version`. Treat `revision` as opaque. `sequence` counts events including undo and redo. Use `can_undo` and `can_redo` for controls. A new apply clears redo.
+
+Before undo or redo, run `studio inspect "$p"` without a page. `history.undo` and `history.redo` each describe the next transaction or return null. For large transactions, check `count` and note the first change's `op` and one-based `page` if available. A first cell edit also gives zero-based `row` and `col`. Reopen that page after the operation. Undo and redo cover the entire transaction across pages.
 
 On a stale revision, preserve the draft, reload the blocks and reconcile. After a lost response or unconfirmed durability, inspect before retrying. A write may already have committed. Studio checks the PDF against the map, the map against history and the history checksum when present. `legacy_history` flags an earlier history without that checksum. Restore an intact copy on mismatch. Digests alone cannot establish authorship.
 
@@ -269,6 +301,8 @@ An authorized service request rechecks the saved revision and bookmarks before e
 ./librarian studio export "$p" --output "$work/reviewed"
 ./librarian studio export "$p" --transcript --text-only --output "$work/index"
 ```
+
+For unattended jobs, add `--fail-on-pending-ocr` to either export command to stop before writing an edition if any image region still needs OCR. Run `studio inspect "$p"` and check `pending_ocr_pages` for the full list. Reread the affected pages and export the resulting project. A clear list says nothing about whether the recognized words are correct.
 
 `export` publishes the current project revision without inference. The default reading copy flows paragraphs and omits running matter. It can join a clipped continuation or place an intervening footnote after the continued passage. Check joins and note placement against the page. These reading adjustments leave saved blocks and source words intact. `--transcript` keeps page markers and running matter and includes current edits. `--text-only` works with either mode and writes just `text.md` and `receipt.json` without image rendering. Studio checks the project revision again before publishing the edition.
 
