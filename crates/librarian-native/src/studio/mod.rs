@@ -183,6 +183,31 @@ pub struct Report {
 #[error("Import cancelled before publication")]
 pub struct ImportCancelled;
 
+struct PreparedImport {
+    dir: tempfile::TempDir,
+    map: studio::SourceMap,
+    local_ocr_pages: Vec<u32>,
+    reader: Option<Engine>,
+    optical_workers: u8,
+    parser: parse::Timing,
+    start: Instant,
+    next: ImportBatch,
+}
+
+pub struct Transcript {
+    pub markdown: String,
+    pub pages: usize,
+    pub receipt: serde_json::Value,
+}
+
+fn check_stop(stop: &std::sync::atomic::AtomicBool) -> Result<()> {
+    ensure!(
+        !stop.load(std::sync::atomic::Ordering::Acquire),
+        ImportCancelled
+    );
+    Ok(())
+}
+
 impl Import<'_> {
     pub fn run(&self, progress: impl FnMut(usize, usize) -> Result<()>) -> Result<Report> {
         self.run_with(Engine::Auto, progress)
@@ -218,25 +243,19 @@ impl Import<'_> {
 
     /// Check out the idle process before any fallible work. Only publication
     /// returns it to the batch; all error paths drop it.
-    pub fn run_in_batch(
+    fn prepare(
         &self,
         batch: &mut ImportBatch,
         stop: &std::sync::atomic::AtomicBool,
         scan_workers: u8,
         mut progress: impl FnMut(usize, usize) -> Result<()>,
-    ) -> Result<Report> {
+    ) -> Result<PreparedImport> {
         let mut reader = batch.session(self.library, scan_workers);
         ensure!(
             (1..=2).contains(&scan_workers),
             "Choose a scan worker limit of 1 or 2"
         );
-        let check = || -> Result<()> {
-            ensure!(
-                !stop.load(std::sync::atomic::Ordering::Acquire),
-                ImportCancelled
-            );
-            Ok(())
-        };
+        let check = || check_stop(stop);
         check()?;
         ensure!(parse::supported(self.source), "Choose a PDF file");
         let start = Instant::now();
@@ -307,13 +326,42 @@ impl Import<'_> {
         check()?;
         storage::validate(&map)?;
         check()?;
+        Ok(PreparedImport {
+            dir,
+            map,
+            local_ocr_pages: parsed.ocr_pages,
+            reader: used,
+            optical_workers,
+            parser: parsed.timing,
+            start,
+            next,
+        })
+    }
+
+    pub fn run_in_batch(
+        &self,
+        batch: &mut ImportBatch,
+        stop: &std::sync::atomic::AtomicBool,
+        scan_workers: u8,
+        progress: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Report> {
+        let PreparedImport {
+            dir,
+            map,
+            local_ocr_pages,
+            reader,
+            optical_workers,
+            parser,
+            start,
+            next,
+        } = self.prepare(batch, stop, scan_workers, progress)?;
         let version = storage::initialize(&dir, &map)?;
-        check()?;
+        check_stop(stop)?;
         storage::check_readings(&map)?;
         let raw = studio::markdown(&map, Edition::Transcript, |_| None);
         fs::create_dir(dir.path().join("assets"))?;
         storage::seal(&dir, "raw.md", raw.as_bytes(), true)?;
-        check()?;
+        check_stop(stop)?;
         // Publication owns the outcome from here, including any parent sync error.
         storage::finish(dir, self.output)?;
         *batch = next;
@@ -325,12 +373,51 @@ impl Import<'_> {
             blocks: map.blocks.len(),
             visible: map.blocks.iter().filter(|b| b.visible()).count(),
             findings: map.findings.len(),
-            local_ocr_pages: parsed.ocr_pages,
-            reader: used,
+            local_ocr_pages,
+            reader,
             optical_workers,
-            pixels_only,
-            parser: parsed.timing,
+            pixels_only: self.ocr == Recognize::Scan,
+            parser,
             elapsed_ms: start.elapsed().as_millis(),
+        })
+    }
+
+    /// Use the output's parent for a private snapshot, not a saved project.
+    pub fn transcript(
+        &self,
+        engine: Engine,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<Transcript> {
+        let PreparedImport {
+            dir,
+            map,
+            local_ocr_pages,
+            reader,
+            ..
+        } = self.prepare(&mut ImportBatch::new(engine), stop, 2, |_, _| Ok(()))?;
+        let project = Project::staged(&dir, map, || check_stop(stop))?;
+        check_stop(stop)?;
+        host::check()?;
+        project.check_publication_at(Some(self.library), false, |_| check_stop(stop))?;
+        check_stop(stop)?;
+        let markdown = studio::text_markdown(&project.map, Edition::Transcript, |_| true);
+        let pages = project.map.input.pages.len();
+        let receipt = serde_json::json!({
+            "source_blake3": project.version.source_blake3,
+            "pages": pages,
+            "bytes": markdown.len(),
+            "blocks": project.map.blocks.len(),
+            "pixels_only": project.pixels_only(),
+            "pages_needing_ocr": project.pending_ocr_pages(),
+            "local_ocr_pages": local_ocr_pages,
+            "reader": reader,
+        });
+        drop(project);
+        dir.close().context("Cannot remove transcript snapshot")?;
+        Ok(Transcript {
+            markdown,
+            pages,
+            receipt,
         })
     }
 }
