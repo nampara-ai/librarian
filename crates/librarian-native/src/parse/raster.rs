@@ -4,7 +4,54 @@ use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
 
-pub(super) fn placements(page: &PageInput) -> Vec<Rect> {
+// Outlined lettering is drawn with paths. A PDF can have thousands of
+// these, one small bitmap and a few selectable words in the footer. Look
+// for repeated baselines across the page, not just a complex logo. This is
+// a routing signal only. Keep all native words and original image boxes.
+fn outlined_text(page: &PageInput) -> bool {
+    if page.drawings.len() < 48 || page.width <= 0.0 || page.height <= 0.0 {
+        return false;
+    }
+    // Occupancy, rather than path count, keeps subdivided curves from
+    // dominating the vote. Space and runtime are bounded even for big plans.
+    let mut bands = [0_u64; 192];
+    let mut glyphs = 0;
+    for r in &page.drawings {
+        if !r.finite()
+            || !(0.002..=0.08).contains(&(r.h / page.height))
+            || !(0.08..=2.5).contains(&(r.w / r.h))
+        {
+            continue;
+        }
+        let x = r.cx() / page.width;
+        let y = r.bottom() / page.height;
+        if (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y) {
+            bands[(y * 192.0) as usize] |= 1 << (x * 64.0) as usize;
+            glyphs += 1;
+        }
+    }
+    if glyphs < 48 || glyphs / 3 <= page.text_chars as usize {
+        return false;
+    }
+    // Require several distinct rows. Ascenders and descenders from the
+    // same line can put their paths in adjacent bands.
+    let mut lines = 0;
+    let mut next = 0;
+    for (y, band) in bands.into_iter().enumerate() {
+        if y >= next && band.count_ones() >= 6 {
+            lines += 1;
+            next = y + 3;
+        }
+    }
+    lines >= 4
+}
+
+pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
+    if studio && outlined_text(page) {
+        // One composed view covers the paths and any bitmap placements
+        // without sending overlapping crops to the reader a second time.
+        return vec![Rect::new(0., 0., page.width, page.height)];
+    }
     let mut regions: Vec<Rect> = Vec::new();
     for rect in &page.images {
         let mut rect = Rect::from_edges(

@@ -42,7 +42,7 @@ pub enum ProjectError {
 
 #[cfg(target_os = "macos")]
 mod vision;
-pub use engine::Engine;
+pub use engine::{Engine, ImportBatch};
 mod corroboration;
 pub use corroboration::OpticalAudit;
 mod inspections;
@@ -211,8 +211,21 @@ impl Import<'_> {
         engine: Engine,
         stop: &std::sync::atomic::AtomicBool,
         scan_workers: u8,
+        progress: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Report> {
+        self.run_in_batch(&mut ImportBatch::new(engine), stop, scan_workers, progress)
+    }
+
+    /// Check out the idle process before any fallible work. Only publication
+    /// returns it to the batch; all error paths drop it.
+    pub fn run_in_batch(
+        &self,
+        batch: &mut ImportBatch,
+        stop: &std::sync::atomic::AtomicBool,
+        scan_workers: u8,
         mut progress: impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<Report> {
+        let mut reader = batch.session(self.library, scan_workers);
         ensure!(
             (1..=2).contains(&scan_workers),
             "Choose a scan worker limit of 1 or 2"
@@ -234,14 +247,12 @@ impl Import<'_> {
         let (bytes, blake3) = storage::copy_source(self.source, &dir)?;
         check()?;
         let snapshot = dir.path().join("source.pdf");
-        let mut reader = (self.ocr != Recognize::Off)
-            .then(|| engine::Session::new(self.library, engine).with_scan_limit(scan_workers));
         let pixels_only = self.ocr == Recognize::Scan;
         let parsed = parse::parse_open(
             &pdfium,
             &snapshot,
             storage::regular(&snapshot)?,
-            reader.as_mut(),
+            (self.ocr != Recognize::Off).then_some(&mut reader),
             None,
             |page, pages| {
                 check()?;
@@ -261,9 +272,9 @@ impl Import<'_> {
             pixels_only == (parsed.input.format == "pdf-pixels"),
             "Parser returned the wrong source mode"
         );
-        let used = reader.as_ref().and_then(|r| r.used());
-        let optical_workers = reader.as_ref().map_or(0, engine::Session::workers);
-        drop(reader);
+        let used = reader.used();
+        let optical_workers = reader.workers();
+        let next = reader.into_batch();
         if pixels_only {
             let pages = &parsed.input.pages;
             ensure!(
@@ -305,6 +316,7 @@ impl Import<'_> {
         check()?;
         // Publication owns the outcome from here, including any parent sync error.
         storage::finish(dir, self.output)?;
+        *batch = next;
         Ok(Report {
             project: self.output.to_owned(),
             version,
