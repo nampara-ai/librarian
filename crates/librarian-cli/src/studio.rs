@@ -337,6 +337,22 @@ pub enum InspectionStatus {
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Compare two verified Studio projects, including words, tables and rendered source pages.
+    Compare {
+        left: PathBuf,
+        right: PathBuf,
+        /// Require this saved revision on the left. A mismatch aborts the report.
+        #[arg(long)]
+        left_revision: Option<String>,
+        /// Require this saved revision on the right.
+        #[arg(long)]
+        right_revision: Option<String>,
+        /// Internal working copy only. Allow text from projects with a disclosure warning.
+        #[arg(long)]
+        sensitive_copy: bool,
+    },
+    /// JSON Schema for reports from studio compare.
+    CompareSchema,
     /// Write a new, text-only Markdown file from one PDF. No persistent project.
     Transcript(transcript::Transcript),
     /// Keep a single verified project open. Commands and replies are bounded JSON lines.
@@ -590,6 +606,29 @@ fn summary(p: &Project) -> serde_json::Value {
 impl Action {
     pub async fn run(self, root: &Path) -> Result<u8> {
         let version: Revision = match self {
+            Self::Compare {
+                left,
+                right,
+                left_revision,
+                right_revision,
+                sensitive_copy,
+            } => {
+                emit(&librarian_native::studio::compare_projects(
+                    root,
+                    &left,
+                    &right,
+                    left_revision.as_deref(),
+                    right_revision.as_deref(),
+                    sensitive_copy,
+                )?)?;
+                return Ok(0);
+            }
+            Self::CompareSchema => {
+                emit(&schemars::schema_for!(
+                    librarian_native::studio::ComparisonReport
+                ))?;
+                return Ok(0);
+            }
             Self::Transcript(args) => return args.run(root).await,
             Self::Session { project, edition } => {
                 session::run(root, &project, edition.as_deref())?;

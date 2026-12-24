@@ -233,6 +233,31 @@ Before undo or redo, run `studio inspect "$p"` without a page. `history.undo` an
 
 On a stale revision, preserve the draft, reload the blocks and reconcile. After a lost response or unconfirmed durability, inspect before retrying. A write may already have committed. Studio checks the PDF against the map, the map against history and the history checksum when present. `legacy_history` flags an earlier history without that checksum. Restore an intact copy on mismatch. Digests alone cannot establish authorship.
 
+## Compare two saved revisions
+
+Use two Studio project directories. Each contains its original PDF, block map and edit history. If you need an earlier state, retain a separate copy of the project at that revision. A revision argument checks the current state. It never rewinds history.
+
+```sh
+umask 077
+./librarian --json studio compare-schema > "$work/compare.schema.json"
+./librarian --json studio compare "$original" "$revised" \
+  --left-revision "$original_revision" --right-revision "$revised_revision" \
+  > "$work/review.json"
+```
+
+Get the revision strings from `studio template` or a save receipt. Omit either pin to accept its current saved revision. Use a fresh output path. Read the report only on success. Keep it private. The report includes excerpts even though the form and annotation sections omit raw names, values and comment bodies. The usual publication checks apply to both projects. `--sensitive-copy` allows a restricted internal copy when those checks call for one.
+
+Read `librarian.comparison.v1` in four parts.
+
+1. **Identity and pages.** Check both source and base digests, revisions and journal lengths. Page numbers start at 1. Each page occurs once per side. A null partner means no reliable pairing was found. Check for split paragraphs and changed pagination before calling a page missing. Review tentative pairings and ambiguous order against both originals.
+2. **Readings and layout.** Review rewrites, spacing, table cells, OCR and image findings separately from placement, reflow and classification. A moved paragraph needs a distinctive run of words. Repeated language can leave the order in doubt. For an aligned table, matching cell text can still produce an OCR evidence warning when the underlying words switch between native, hidden and optical readings. An OCR disagreement alone cannot establish that the printed clause changed.
+3. **Appearance.** The renderer checks paired source pages including text-rich pages, with a maximum edge of 1,280 pixels. The box encloses changed pixels on a shared grid. Different page sizes require a whole-page check. A matching render can miss fine detail and hidden text. Project edits never alter the source raster.
+4. **Fields and annotations.** Compare field values, individual button states, shared selections and attributes. Distinguish a changed group from a changed mark. Check unreadable values, incomplete pages, unverified pairs and omitted detail even when no differences appear. Field names can change between editions. A widget comparison does not validate XFA datasets, scripts or signatures. The report counts document attachments visible to PDFium as `unverified_attachments` on each side. It leaves file and media annotations unverified even when their captions match. Inspect embedded files separately. A zero count does not rule out other embedded content.
+
+To highlight a passage, use its page, block ID and optional zero-based cell coordinates. Byte offsets are half-open UTF-8 ranges in that block or cell. `words` points into the original page word array. Prefer its boxes for exact ink, especially for repeated amounts. `source_bbox` can cover a whole cell or crop. `placement` is the editable block position. Coordinates use the top-left page origin. An edit or empty span can have no corresponding original word. Never guess its position by searching for the excerpt.
+
+Counts include changes beyond the 4,096 detail limit. Later wording changes can replace earlier layout entries. Each excerpt holds up to 320 characters and 48 word references. Check `omitted`, `clipped` and `more_words` before using a short report as a review checklist. For the full text and geometry use `studio inspect PROJECT --page N --words`.
+
 ## Verify optional standalone inference locally
 
 Check `./librarian studio clean --help` on the installed executable. A `rank-only` build requires `--model-file PATH` and defaults to its sole profile, `likelihood`. It uses the sibling `librarian-rank`. A missing helper has no chat fallback. The desk asks for a local GGUF file. Verify the executable and weights against trusted digests before use.
