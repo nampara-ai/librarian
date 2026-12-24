@@ -1,0 +1,253 @@
+//! Never search for an excerpt to recover its position. Carry UTF-8 offsets
+//! through alignment and restrict source claims to recorded word membership.
+use super::{Block, Comparison, Kind, Origin, Passage, Rect, SourceMap, WordRef, sequence};
+use crate::{
+    layout::{Cell, Word},
+    studio::clean,
+};
+use std::ops::Range;
+
+pub(super) fn optical(b: &Block) -> bool {
+    matches!(b.element.origin, Origin::OcrLayer | Origin::Ocr)
+}
+
+fn word(map: &SourceMap, page: u32, index: u32) -> Option<&Word> {
+    let p = map.input.pages.get(page.checked_sub(1)? as usize)?;
+    (p.number == page).then_some(())?;
+    p.words.get(index as usize)
+}
+
+fn locate(
+    map: &SourceMap,
+    b: &Block,
+    cell: Option<&Cell>,
+    range: Range<usize>,
+    ids: &[u32],
+) -> Passage {
+    let e = &b.element;
+    let text = cell.map_or(e.text.as_str(), |c| c.text.as_str());
+    let excerpt = &text[range.clone()];
+    let cut = excerpt
+        .char_indices()
+        .nth(320)
+        .map_or(excerpt.len(), |(i, _)| i);
+    let mut bbox: Option<Rect> = None;
+    let mut words = Vec::with_capacity(ids.len().min(48));
+    for &id in ids {
+        if let Some(w) = word(map, e.page, id) {
+            bbox = Some(bbox.map_or(w.bbox, |r| r.union(&w.bbox)));
+            if words.len() < 48 {
+                words.push(WordRef {
+                    index: id,
+                    bbox: w.bbox,
+                    origin: w.origin,
+                    hidden: w.hidden,
+                    corroborated: w.corroborated,
+                    confidence: w.confidence,
+                });
+            }
+        }
+    }
+    Passage {
+        page: e.page,
+        block_id: e.id.clone(),
+        role: e.role,
+        layer: b.layer,
+        edited: b.edited,
+        cell: cell.map(|c| [c.row, c.col]),
+        bytes: [range.start, range.end],
+        excerpt: excerpt[..cut].to_owned(),
+        clipped: cut < excerpt.len(),
+        placement: e.bbox,
+        source_bbox: cell.map(|c| c.bbox).or(bbox).or(b.crop),
+        more_words: ids.len() - words.len(),
+        words,
+    }
+}
+
+pub(super) fn whole(map: &SourceMap, b: &Block) -> Passage {
+    locate(map, b, None, 0..b.element.text.len(), &b.element.words)
+}
+pub(super) fn cell(map: &SourceMap, b: &Block, c: &Cell) -> Passage {
+    locate(map, b, Some(c), 0..c.text.len(), &c.words)
+}
+
+/// Compare the origin of each recorded word at its own cell address.
+/// Native-only token splitting is not an OCR discrepancy.
+pub(super) fn cell_evidence<'a>(
+    map: &'a SourceMap,
+    b: &'a Block,
+    c: &'a Cell,
+) -> impl Iterator<Item = (Origin, bool)> + Clone + 'a {
+    c.words
+        .iter()
+        .filter_map(move |&id| word(map, b.element.page, id).map(|w| (w.origin, w.hidden)))
+        .chain(
+            (c.words.is_empty() && !c.text.is_empty() && optical(b))
+                .then_some((b.element.origin, false)),
+        )
+}
+pub(super) fn has_optical(mut evidence: impl Iterator<Item = (Origin, bool)>) -> bool {
+    evidence.any(|(origin, hidden)| hidden || matches!(origin, Origin::OcrLayer | Origin::Ocr))
+}
+
+struct Reading<'a> {
+    map: &'a SourceMap,
+    block: &'a Block,
+    tokens: Vec<&'a str>,
+    bytes: Vec<Range<usize>>,
+    slots: Option<Vec<Range<usize>>>,
+}
+
+impl<'a> Reading<'a> {
+    fn new(map: &'a SourceMap, block: &'a Block) -> Self {
+        let mut tokens = Vec::new();
+        let mut bytes = Vec::new();
+        let text = &block.element.text;
+        let mut at = 0;
+        for token in text.split_whitespace() {
+            at += text[at..].find(token).expect("token belongs to this text");
+            tokens.push(token);
+            bytes.push(at..at + token.len());
+            at += token.len();
+        }
+        let slots = (!block.edited).then(|| clean::ranges(map, block)).flatten();
+        Self {
+            map,
+            block,
+            tokens,
+            bytes,
+            slots,
+        }
+    }
+    fn span(&self, start: usize, end: usize) -> Range<usize> {
+        let at = self
+            .bytes
+            .get(start)
+            .map_or(self.block.element.text.len(), |r| r.start);
+        at..if end == start {
+            at
+        } else {
+            self.bytes[end - 1].end
+        }
+    }
+    fn ids(&self, span: &Range<usize>) -> Option<&[u32]> {
+        if span.is_empty() {
+            return Some(&[]);
+        }
+        let slots = self.slots.as_ref()?;
+        let start = slots.partition_point(|s| s.end <= span.start);
+        let end = slots.partition_point(|s| s.start < span.end);
+        self.block.element.words.get(start..end)
+    }
+    fn unsupported(&self, span: &Range<usize>) -> bool {
+        !span.is_empty() && !self.block.edited && self.ids(span).is_none_or(|ids| ids.is_empty())
+    }
+    fn optical(&self, span: &Range<usize>) -> bool {
+        if span.is_empty() {
+            return false;
+        }
+        if let Some(ids) = self.ids(span)
+            && !ids.is_empty()
+        {
+            return ids.iter().any(|&id| {
+                word(self.map, self.block.element.page, id)
+                    .is_some_and(|w| w.hidden || matches!(w.origin, Origin::OcrLayer | Origin::Ocr))
+            });
+        }
+        optical(self.block)
+    }
+    fn at(&self, span: Range<usize>) -> Passage {
+        let ids = self.ids(&span).unwrap_or_default();
+        locate(self.map, self.block, None, span, ids)
+    }
+    fn evidence(&self, span: &Range<usize>) -> Option<impl Iterator<Item = (Origin, bool)> + '_> {
+        Some(self.ids(span)?.iter().filter_map(|&id| {
+            word(self.map, self.block.element.page, id).map(|w| (w.origin, w.hidden))
+        }))
+    }
+}
+
+pub(super) fn diff(
+    out: &mut Comparison,
+    left: &SourceMap,
+    x: &Block,
+    right: &SourceMap,
+    y: &Block,
+    uncertain: bool,
+) {
+    let (e, f) = (&x.element, &y.element);
+    let identical = e.text == f.text;
+    // An edited block can have an original word list with the old spelling.
+    // Do not assign a fresh OCR provenance to an operator's replacement.
+    if identical
+        && (x.edited
+            || y.edited
+            || (e.words.len() == f.words.len()
+                && e.words.iter().zip(&f.words).all(|(&i, &j)| {
+                    word(left, e.page, i).map(|w| (w.origin, w.hidden, &w.text))
+                        == word(right, f.page, j).map(|w| (w.origin, w.hidden, &w.text))
+                })))
+    {
+        return;
+    }
+    let (a, b) = (Reading::new(left, x), Reading::new(right, y));
+    if a.tokens == b.tokens && !identical {
+        out.record(Kind::Spacing, uncertain, || {
+            (Some(whole(left, x)), Some(whole(right, y)))
+        });
+    }
+    let (mut l, mut r) = (0, 0);
+    let mut evidence: Option<(usize, usize)> = None;
+    let mut precise = true;
+    let flush = |out: &mut Comparison, start: (usize, usize), i: usize, j: usize| {
+        out.record(Kind::OcrEvidence, true, || {
+            (
+                Some(a.at(a.span(start.0, i))),
+                Some(b.at(b.span(start.1, j))),
+            )
+        });
+    };
+    for (i, j) in sequence::word_pairs(&a.tokens, &b.tokens)
+        .into_iter()
+        .chain([(a.tokens.len(), b.tokens.len())])
+    {
+        if i != l || j != r {
+            if let Some(start) = evidence.take() {
+                flush(out, start, l, r);
+            }
+            let (u, v) = (a.span(l, i), b.span(r, j));
+            let ocr = (!x.edited && a.optical(&u)) || (!y.edited && b.optical(&v));
+            out.record(
+                if ocr { Kind::OcrReading } else { Kind::Rewrite },
+                uncertain || ocr || a.unsupported(&u) || b.unsupported(&v),
+                || (Some(a.at(u)), Some(b.at(v))),
+            );
+        }
+        if i == a.tokens.len() {
+            if let Some(start) = evidence.take() {
+                flush(out, start, i, j);
+            }
+            break;
+        }
+        let different = match (a.evidence(&a.bytes[i]), b.evidence(&b.bytes[j])) {
+            (Some(u), Some(v)) => u.ne(v),
+            _ => {
+                precise = false;
+                false
+            }
+        };
+        if different {
+            evidence.get_or_insert((i, j));
+        } else if let Some(start) = evidence.take() {
+            flush(out, start, i, j);
+        }
+        l = i + 1;
+        r = j + 1;
+    }
+    if !precise && identical && (optical(x) || optical(y)) {
+        out.record(Kind::OcrEvidence, true, || {
+            (Some(whole(left, x)), Some(whole(right, y)))
+        });
+    }
+}

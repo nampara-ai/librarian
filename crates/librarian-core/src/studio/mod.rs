@@ -5,6 +5,7 @@ mod axis_legend;
 mod cards;
 pub mod clean;
 mod columns;
+pub mod compare;
 mod contents;
 mod covers;
 mod disagreements;
