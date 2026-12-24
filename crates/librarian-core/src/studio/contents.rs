@@ -9,6 +9,8 @@ pub struct Entry {
     pub words: Vec<u32>,
     /// Zero at the outermost list level.
     pub depth: u8,
+    /// The start falls on an unambiguous tab in a chapter-anchored run.
+    pub anchored: bool,
     /// The list title, not a destination listed in it.
     pub heading: bool,
     pub footer: bool,
@@ -22,6 +24,56 @@ enum Kind {
 
 pub(super) fn is_title(text: &str) -> bool {
     !text.contains(char::is_numeric) && title(text).is_some()
+}
+
+/// In reading Markdown only, shorten a long trail of dots ending at
+/// a printed locator or the end of the row. Never infer a missing value.
+pub(super) fn compact_leader(text: &str) -> Option<String> {
+    let separator = |c: char| c.is_whitespace() || ".·…‥".contains(c);
+    let count = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let text = text.trim_end();
+    let tail = text.rsplit(separator).next()?;
+    if !tail.is_empty() {
+        folio(tail)?;
+    }
+    let before = text.strip_suffix(tail)?;
+    let mut title = before.trim_end_matches(separator);
+    let n = count(&before[title.len()..]);
+    if n < (if tail.is_empty() { 8 } else { 4 }) {
+        return None;
+    }
+    // OCR occasionally mistakes one dot well inside a leader for a comma.
+    // Preserve punctuation at either end of the label.
+    if let Some(left) = title.strip_suffix(',') {
+        let prior = left.trim_end_matches(separator);
+        if count(&left[prior.len()..]) >= 4 {
+            title = prior;
+        }
+    }
+    if !title.contains(char::is_alphabetic) {
+        return None;
+    }
+    let dots = &before[title.len()..];
+    // A leader can attach to an ordinary word or decimal. Preserve a
+    // stop on dotted initials or a short abbreviation such as "Co.".
+    let end = title.split_whitespace().next_back()?;
+    let initials = end.contains('.')
+        && end
+            .split('.')
+            .all(|s| s.chars().count() == 1 && s.starts_with(char::is_alphabetic));
+    let short = end.chars().all(char::is_alphabetic) && end.chars().count() <= 3;
+    let period = if dots.strip_prefix('.').is_some_and(|rest| {
+        initials
+            || (short
+                && rest.starts_with(char::is_whitespace)
+                && rest.trim_start().starts_with(".."))
+    }) {
+        "."
+    } else {
+        ""
+    };
+    let space = if tail.is_empty() { "" } else { " " };
+    Some(format!("{title}{period} …{space}{tail}"))
 }
 
 fn title(text: &str) -> Option<Kind> {
@@ -198,7 +250,11 @@ fn rows(page: &PageInput, hidden: &[bool]) -> Option<(Vec<Row>, f32, Option<Row>
             continue;
         }
         ids.push(u32::try_from(i).ok()?);
-        heights.push(b.h);
+        // Some OCR layers give each dot of a leader its own small box.
+        // Keep the slots, but measure the line from letters and numbers.
+        if word.text.contains(char::is_alphanumeric) {
+            heights.push(b.h);
+        }
     }
     let mid = heights.len() / 2;
     if heights.is_empty() {
@@ -208,14 +264,20 @@ fn rows(page: &PageInput, hidden: &[bool]) -> Option<(Vec<Row>, f32, Option<Row>
     let bbox = |i: u32| page.words[i as usize].bbox;
     ids.sort_by(|&a, &b| bbox(a).cy().total_cmp(&bbox(b).cy()));
     let mut lines: Vec<Row> = Vec::new();
+    let mut samples = 0;
     for id in ids {
+        let measured = page.words[id as usize].text.contains(char::is_alphanumeric);
         let b = bbox(id);
         if let Some(line) = lines.last_mut()
             && b.cy() - line.y <= em * 0.55
         {
             line.words.push(id);
-            line.y += (b.cy() - line.y) / line.words.len() as f32;
+            if measured {
+                samples += 1;
+                line.y += (b.cy() - line.y) / samples as f32;
+            }
         } else {
+            samples = usize::from(measured);
             lines.push(Row {
                 words: vec![id],
                 x: b.x,
@@ -230,7 +292,15 @@ fn rows(page: &PageInput, hidden: &[bool]) -> Option<(Vec<Row>, f32, Option<Row>
         line.text = Row::text_for(page, &line.words);
     }
     let footer = if let Some([prior, last]) = lines.last_chunk::<2>()
-        && last.y > page.height * 0.82
+        && (last.y > page.height * 0.82
+            // Some scans have a wide blank border. A lone, centered Roman
+            // folio can sit above the usual footer band inside that margin.
+            || (last.y > page.height * 0.75
+                && last.words.len() == 1
+                && (bbox(last.words[0]).cx() - page.width * 0.5).abs() < page.width * 0.06
+                && last.y - prior.y > em * 2.5
+                && prior.destination().is_some()
+                && folio(&last.text).is_some_and(|n| n < 0)))
         && last.footer()
         && (last.y - prior.y > em * 2.0
             || last.destination().is_none_or(|n| n < 0)
@@ -335,17 +405,30 @@ struct Run {
     kind: Kind,
     last: i32,
     levels: Indents,
+    // Actual recurring tabs on a page with a printed outer division.
+    // Inferred tabs cannot authorize another inferred hierarchy.
+    division_tabs: Vec<f32>,
 }
 
 struct Indents {
     stops: Vec<f32>,
     division: Option<f32>,
+    division_label: Option<String>,
     shift: f32,
+    /// Only a reliable chain back to the outermost division can supply
+    /// evidence about the hierarchy elsewhere in the book.
+    anchored: bool,
+    tolerance: f32,
 }
 
 // Use recurring starts, not the length of a label or a fixed tab width. A
 // division can establish an outer level even when it occurs only once.
-fn levels(rows: &[Row], em: f32, prior: Option<&Run>) -> Indents {
+fn levels(
+    rows: &[Row],
+    em: f32,
+    prior: Option<&Run>,
+    same_side: Option<&Run>,
+) -> (Indents, Vec<f32>) {
     let mut starts: Vec<_> = rows.iter().map(|r| (r.x, r.division())).collect();
     starts.sort_by(|a, b| a.0.total_cmp(&b.0));
     let old = prior.map(|p| &p.levels);
@@ -379,14 +462,32 @@ fn levels(rows: &[Row], em: f32, prior: Option<&Run>) -> Indents {
         }
         rest = &rest[count..];
     }
+    // A part and a chapter can both be division rows while occupying
+    // different levels. A translation alone cannot tell them apart.
+    let label = rows.iter().find(|r| r.division()).map(Row::label);
+    let uniform = division.is_some_and(|x| {
+        rows.iter()
+            .filter(|r| r.division())
+            .all(|r| Some(r.label()) == label && (r.x - x).abs() <= tolerance)
+    });
     let mut local = Indents {
+        anchored: prior.is_none() && uniform && division.as_ref() == stops.first(),
+        division_label: label.map(str::to_owned),
         stops,
         division,
         shift: 0.0,
+        tolerance,
     };
-    let Some(old) = old else { return local };
+    let division_tabs = if uniform && local.division == local.stops.first().copied() {
+        local.stops.clone()
+    } else {
+        Vec::new()
+    };
+    let Some(old) = old else {
+        return (local, division_tabs);
+    };
     if local.stops.is_empty() || old.stops.is_empty() {
-        return local;
+        return (local, division_tabs);
     }
 
     // Anchor on the densest band, not the leftmost box. A missing first
@@ -405,6 +506,7 @@ fn levels(rows: &[Row], em: f32, prior: Option<&Run>) -> Indents {
     let anchor = band[band.len() / 2].0;
     let limit = (em * 5.0).max(pitch.unwrap_or_default().min(em * 4.0) * 2.0);
     let mut best = None;
+    let mut tied = false;
     for &origin in &old.stops {
         let dx = anchor - origin;
         if dx.abs() > limit {
@@ -439,24 +541,90 @@ fn levels(rows: &[Row], em: f32, prior: Option<&Run>) -> Indents {
         // Facing pages often reverse the previous translation. Use this to
         // break ties, not as a condition for accepting a lone body tab.
         let error = (shift + old.shift).abs();
+        // A facing-page guess may help display the contents. It is not
+        // sufficient evidence to change headings on another page.
+        if let Some((highest, _, _)) = best
+            && hits >= highest
+        {
+            tied = hits == highest;
+        }
         if best.is_none_or(|(n, e, _)| hits > n || (hits == n && error < e)) {
             best = Some((hits, error, shift));
         }
     }
+    let same_division = uniform && local.division_label == old.division_label;
     if let Some((_, _, shift)) = best {
-        return Indents {
-            stops: old.stops.iter().map(|p| p + shift).collect(),
-            division: old.division.map(|p| p + shift),
-            shift,
-        };
+        // When the division is absent, a single matching column
+        // cannot distinguish a section from a deeper subsection.
+        let division_matches = same_division
+            && division
+                .zip(old.division)
+                .is_some_and(|(x, p)| (x - (p + shift)).abs() <= tolerance);
+        let whole_pattern = division.is_none()
+            && local.stops.len() >= 2
+            && local.stops.len() + 1 == old.stops.len()
+            // A page of deeper subsections can have exactly the same
+            // spacing one tab over. Require the absolute starts too,
+            // measured on a divided page two PDF pages back.
+            && same_side.is_some_and(|side| {
+                // Margins can drift more than a glyph between scans. Each
+                // tab must still fall strictly inside its own half interval
+                // under both layouts, before applying any translation.
+                let gap = side.division_tabs.windows(2)
+                    .chain(local.stops.windows(2))
+                    .map(|pair| pair[1] - pair[0])
+                    .min_by(f32::total_cmp)
+                    .unwrap_or_default();
+                side.levels.anchored
+                    && side.levels.division_label == old.division_label
+                    && side.division_tabs.len() == old.stops.len()
+                    && local.stops.iter().zip(&side.division_tabs[1..])
+                        .all(|(x, p)| 2.0 * (x - p).abs() < gap)
+            })
+            // Equally spaced tabs could just as well be an unlabelled
+            // outer entry and its children. Require a distinct outer gap.
+            && old.stops[1] - old.stops[0] > local.stops[1] - local.stops[0] + 2.0 * tolerance
+            && local
+                .stops
+                .iter()
+                .zip(old.stops.iter().skip(1))
+                .all(|(x, p)| (x - (p + shift)).abs() <= tolerance);
+        return (
+            Indents {
+                stops: old.stops.iter().map(|p| p + shift).collect(),
+                division: old.division.map(|p| p + shift),
+                division_label: old.division_label.clone(),
+                shift,
+                anchored: old.anchored && !tied && (division_matches || whole_pattern),
+                tolerance,
+            },
+            division_tabs,
+        );
     }
     if let Some((x, p)) = division.zip(old.division) {
         local.shift = x - p;
+        // The division can move independently of the text. Only restore
+        // confidence if every inner tab is present at the old spacing.
+        local.anchored = old.anchored
+            && same_division
+            && !tied
+            && local.stops.first() == Some(&x)
+            && local.stops.len() == old.stops.len()
+            && local.stops.len() >= 3
+            && local.stops[1..]
+                .iter()
+                .zip(&old.stops[1..])
+                .all(|(a, b)| ((a - local.stops[1]) - (b - old.stops[1])).abs() <= tolerance);
     }
-    local
+    (local, division_tabs)
 }
 
-fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(Run, Vec<Entry>)> {
+fn classify(
+    page: &PageInput,
+    hidden: &[bool],
+    prior: Option<&Run>,
+    same_side: Option<&Run>,
+) -> Option<(Run, Vec<Entry>)> {
     // Avoid sorting full prose pages outside a run. Include split/letterspaced
     // titles: only the initial letter of a possible title is needed here.
     if prior.is_none()
@@ -481,6 +649,7 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
         entries.push(Entry {
             words: lines.remove(0).words,
             depth: 0,
+            anchored: false,
             heading: true,
             footer: false,
         });
@@ -556,7 +725,7 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
     {
         return None;
     }
-    let levels = levels(&items, em, prior);
+    let (levels, division_tabs) = levels(&items, em, prior, same_side.filter(|r| r.kind == kind));
     if levels.stops.is_empty() && count < 3 {
         return None;
     }
@@ -567,7 +736,17 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
             .enumerate()
             .min_by(|(_, a), (_, b)| (**a - item.x).abs().total_cmp(&(**b - item.x).abs()))
             .map_or(0, |(i, _)| u8::try_from(i).unwrap_or(u8::MAX));
+        let anchored = kind == Kind::Contents
+            && levels.anchored
+            && (1..=5).contains(&depth)
+            && levels
+                .stops
+                .iter()
+                .filter(|x| (**x - item.x).abs() <= levels.tolerance)
+                .count()
+                == 1;
         entries.push(Entry {
+            anchored,
             words: item.words,
             depth,
             heading: false,
@@ -578,6 +757,7 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
         entries.push(Entry {
             words: f.words,
             depth: 0,
+            anchored: false,
             heading: false,
             footer: true,
         });
@@ -587,6 +767,7 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
             kind,
             last: last?,
             levels,
+            division_tabs,
         },
         entries,
     ))
@@ -597,20 +778,35 @@ fn classify(page: &PageInput, hidden: &[bool], prior: Option<&Run>) -> Option<(R
 pub fn collect(input: &DocumentInput, hidden: &[Vec<bool>]) -> BTreeMap<u32, Vec<Entry>> {
     let mut result = BTreeMap::new();
     let mut run = None;
+    let mut same_side = None;
     let mut previous: Option<u32> = None;
+    let mut saw_contents = false;
     for (page, hidden) in input.pages.iter().zip(hidden) {
         if previous.and_then(|n| n.checked_add(1)) != Some(page.number) {
             run = None;
+            same_side = None;
         }
         previous = Some(page.number);
         if page.number == 0 {
             continue;
         }
-        if let Some((next, entries)) = classify(page, hidden, run.as_ref()) {
+        if let Some((mut next, mut entries)) =
+            classify(page, hidden, run.as_ref(), same_side.as_ref())
+        {
+            if next.kind == Kind::Contents {
+                if saw_contents && run.as_ref().is_none_or(|r| r.kind != Kind::Contents) {
+                    next.levels.anchored = false;
+                    for entry in &mut entries {
+                        entry.anchored = false;
+                    }
+                }
+                saw_contents = true;
+            }
             result.insert(page.number, entries);
-            run = Some(next);
+            same_side = run.replace(next);
         } else {
             run = None;
+            same_side = None;
         }
     }
     result

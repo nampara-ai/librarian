@@ -17,6 +17,8 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 
 Open the PDF for a fast first pass. Studio reports pages that still need OCR. In Export, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
 
+In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
+
 On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.
 
 Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Markdown and editable blocks in a project outside the library. Edits change project history and leave the PDF untouched. On a disconnected Mac, use the [restricted Studio kit](docs/STUDIO_OFFLINE.md) and run `./librarian` to open its desk. The existing full CLI keeps all library commands. When staging an image for an open document, pin `studio image PROJECT FILE --revision REV` to its displayed revision. [Terminal review](docs/PDF_STUDIO.md#review-and-mark-readings) separates saved evidence from your current marks.

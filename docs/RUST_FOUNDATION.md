@@ -748,6 +748,8 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 
 ### PDF Studio
 
+Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
+
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.
 
 A resident session can retain the ordered bookmark keys and pins of its last successful plan up to 16,384 questions. Mark requests matching both pins reuse those keys. The project still checks the current source, map, history and bookmark stamp under lock. A fresh plan with independent checks drives acceptance. After an acknowledged mark without an attached edition, the Mac app updates its local marks and stamp. Attached decisions are reloaded from the receipt.

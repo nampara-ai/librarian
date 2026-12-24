@@ -278,6 +278,16 @@ fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, 
 }
 
 fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrated: bool) -> String {
+    if reading
+        && let [(e, b)] = elements
+        && e.role == Role::ListItem
+        && b.layer == Layer::Contents
+        && !b.edited
+        && e.spans.is_empty()
+        && let Some(row) = super::contents::compact_leader(item_body(b, &e.text))
+    {
+        return literal_line(&row, true);
+    }
     let mut text = String::new();
     let mut events = Vec::new();
     // Heading syntax already supplies the display weight. Preserve semantic
