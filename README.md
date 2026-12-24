@@ -19,6 +19,8 @@ Open the PDF for a fast first pass. Studio reports pages that still need OCR. In
 
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
+For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
+
 On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.
 
 Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Markdown and editable blocks in a project outside the library. Edits change project history and leave the PDF untouched. On a disconnected Mac, use the [restricted Studio kit](docs/STUDIO_OFFLINE.md) and run `./librarian` to open its desk. The existing full CLI keeps all library commands. When staging an image for an open document, pin `studio image PROJECT FILE --revision REV` to its displayed revision. [Terminal review](docs/PDF_STUDIO.md#review-and-mark-readings) separates saved evidence from your current marks.

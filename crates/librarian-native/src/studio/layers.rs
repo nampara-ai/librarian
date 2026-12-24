@@ -52,7 +52,7 @@ impl LayerAudit {
         let pages = &self.held_pages;
         ensure!(
             pages.is_empty(),
-            "Embedded OCR lacks reliable visible support on {} page(s), including {:?}. Run studio audit, inspect the original and reimport with rip --ocr scan before publishing.",
+            "Embedded OCR lacks reliable visible support on {} page(s), including {:?}. Run studio audit and inspect the original. Rescan eligible pages with studio reread --scan-pages or reimport with rip --ocr scan. Check the new project before publishing.",
             pages.len(),
             &pages[..pages.len().min(10)]
         );

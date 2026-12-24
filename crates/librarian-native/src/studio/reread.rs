@@ -22,6 +22,8 @@ pub enum RereadMode {
     Missing,
     Focused,
     All,
+    /// Replace just the specified pages in a child using their rendered ink.
+    Scan,
 }
 
 pub struct RereadOptions<'a> {
@@ -34,8 +36,8 @@ pub struct RereadOptions<'a> {
 #[derive(Serialize)]
 pub struct ReadRegion {
     pub bbox: Rect,
-    /// None means corroborate existing slots only. Indices refer to the
-    /// original displayed placements, in their original array order.
+    /// Indices refer to original placements. None means a line check, or
+    /// the whole sheet for a plan whose mode is Scan.
     pub placement: Option<usize>,
 }
 
@@ -70,7 +72,12 @@ pub struct RereadReport {
     pub list_markers_found: usize,
     pub marker_pages_cached: usize,
     pub pages_rendered: usize,
+    /// New active optical words, before subtracting any retired words.
     pub words_added: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words_replaced: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scan_no_text: Vec<u32>,
     pub new_conflicts: usize,
     pub elapsed_ms: u128,
 }
@@ -84,12 +91,18 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
             .all(|&n| n > 0 && n as usize <= map.input.pages.len()),
         "Choose a page in this document"
     );
+    let mut protected = branch.protected.clone();
+    if mode == RereadMode::Scan {
+        ensure!(!wanted.is_empty(), "Select PDF pages to rescan");
+        // Dropping covered slots would remove a publication warning.
+        protected.extend(branch.base.sensitive_pages());
+    }
     let mut focus = if mode == RereadMode::Focused {
         studio::targets::targets(map)
     } else {
         Default::default()
     };
-    let mut probes = if mode != RereadMode::Missing {
+    let mut probes = if matches!(mode, RereadMode::Focused | RereadMode::All) {
         studio::lists::candidates(map)
     } else {
         Default::default()
@@ -107,8 +120,20 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
         if !wanted.is_empty() && !wanted.contains(&n) {
             continue;
         }
-        if branch.protected.contains(&n) {
+        if protected.contains(&n) {
             work.protected.push(n);
+            continue;
+        }
+        if mode == RereadMode::Scan {
+            work.regions += 1;
+            work.pages.push(PageRead {
+                page: n,
+                regions: vec![ReadRegion {
+                    bbox: Rect::new(0., 0., page.width, page.height),
+                    placement: None,
+                }],
+                marker_probes: Vec::new(),
+            });
             continue;
         }
         let mut regions = Vec::new();
@@ -180,12 +205,17 @@ impl Project {
         let dir = storage::stage(output)?;
         let mut branch = storage::Branch::capture(self)?;
         let work = plan(&branch, mode, pages)?;
+        ensure!(
+            mode != RereadMode::Scan || work.protected.is_empty(),
+            "Cannot replace pages with edit history, covered text, redactions or incomplete annotation checks. Inspect the protected pages in the plan and select other pages"
+        );
         let original = &mut branch.base.map;
         let (bytes, hash) = storage::copy_source(&self.dir.join("source.pdf"), &dir)?;
         ensure!(
             hash == original.source.blake3 && bytes == original.source.bytes,
             "Source changed during reread"
         );
+        let (mut replaced, mut scan_no_text) = (0, Vec::new());
         let (mut words_added, mut new_conflicts) = (0, 0);
         let (mut used, mut cached, mut recognized, mut reader_id) = (None, 0, 0, None);
         let mut list_markers_found = 0;
@@ -238,6 +268,26 @@ impl Project {
                     let i = n as usize - 1;
                     let page = &mut input.pages[i];
                     progress(done, total, n)?;
+                    if mode == RereadMode::Scan {
+                        let sheet = parse::read_page_from_ink(&pdf, i, &mut reader, font)?;
+                        ensure!(
+                            (sheet.width - page.width).abs() < 0.01
+                                && (sheet.height - page.height).abs() < 0.01,
+                            "Page dimensions changed on page {n}"
+                        );
+                        let read = sheet.words.iter().filter(|w| w.excluded.is_none()).count();
+                        if read == 0 {
+                            scan_no_text.push(n);
+                        }
+                        words_added += read;
+                        replaced += page.words.iter().filter(|w| w.excluded.is_none()).count();
+                        *page = sheet;
+                        rebuild.insert(n);
+                        pages_rendered += 1;
+                        done += 1;
+                        progress(done, total, n)?;
+                        continue;
+                    }
                     let probes = &job.marker_probes;
                     let store = samples.as_ref().filter(|_| job.regions.is_empty());
                     if cache == CacheMode::Reuse
@@ -311,6 +361,9 @@ impl Project {
                 recognized = reader.recognized;
                 reader_id = reader.identity;
             }
+            if mode == RereadMode::Scan {
+                input.outline.retain(|item| !rebuild.contains(&item.page));
+            }
             let doc = parse::reconstruct(&input)?;
             let mut updated = studio::project(original.source.clone(), input, doc);
             updated.keep_layout(original, &rebuild);
@@ -318,6 +371,16 @@ impl Project {
             original
         };
         storage::validate(map)?;
+        if mode == RereadMode::Scan {
+            for job in &work.pages {
+                let i = job.page as usize - 1;
+                storage::validate_pixel_page(
+                    &map.input.pages[i],
+                    &map.coverage[i],
+                    map.input.fonts.len(),
+                )?;
+            }
+        }
         storage::check_readings(map)?;
         let raw = studio::markdown(map, Edition::Transcript, |_| None);
         storage::member(&dir, &dir.path().join("raw.md"), raw.as_bytes())?;
@@ -335,6 +398,8 @@ impl Project {
             marker_pages_cached,
             pages_rendered,
             words_added,
+            words_replaced: (mode == RereadMode::Scan).then_some(replaced),
+            scan_no_text,
             new_conflicts,
             elapsed_ms: start.elapsed().as_millis(),
         };

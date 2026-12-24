@@ -801,19 +801,57 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     let Some(i) = menu(
         t,
         "PDF Studio · reread locally",
-        "Whole project. Protected pages are skipped. Source text and history are preserved.",
+        "Keep the original project. Choose how to read the new copy.",
         &[
             "Focused  · Recommended",
             "Missing  · Only where text is missing",
             "All  · All eligible regions",
+            "Scan pages  · Replace selected pages from visible print",
         ],
         0,
     )?
     else {
         return Ok(None);
     };
-    let mode = [RereadMode::Focused, RereadMode::Missing, RereadMode::All][i];
-    let plan = project.plan_reread(mode, &[])?;
+    let mode = [
+        RereadMode::Focused,
+        RereadMode::Missing,
+        RereadMode::All,
+        RereadMode::Scan,
+    ][i];
+    let mut pages = Vec::new();
+    if mode == RereadMode::Scan {
+        let Some(selection) = ui::input(
+            t,
+            "Scan pages in a new copy",
+            "Enter PDF page numbers separated by commas. The scan replaces text, links and document outline entries on these pages in the new copy.",
+            "",
+            false,
+        )?
+        else {
+            return Ok(None);
+        };
+        for token in selection.split(',') {
+            pages.push(
+                token
+                    .trim()
+                    .parse::<u32>()
+                    .context("Enter page numbers separated by commas")?,
+            );
+        }
+    }
+    let plan = project.plan_reread(mode, &pages)?;
+    if mode == RereadMode::Scan && !plan.protected.is_empty() {
+        ui::notice(
+            t,
+            "Cannot replace protected pages",
+            &format!(
+                "Check edit history, covered text, redactions or missing annotation checks on PDF pages {:?}. Choose other pages.",
+                plan.protected
+            ),
+        )?;
+        return Ok(None);
+    }
     let counts = format!(
         "{} pages · {} OCR regions · {} bullet checks · {} protected pages skipped",
         plan.pages.len(),
@@ -864,8 +902,13 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     );
     let output = parent.join(name);
     require_unused(&output)?;
+    let action = if mode == RereadMode::Scan {
+        format!("Scan PDF pages {pages:?} in the new copy")
+    } else {
+        format!("{mode:?}")
+    };
     let summary = format!(
-        "{mode:?} · {label}\n{counts}\nA reusable local OCR cache may be written in the original project.\nNo AI edition carried over. New project: {}",
+        "{action} · {label}\n{counts}\nA reusable local OCR cache may be written in the original project.\nNo AI edition carried over. New project: {}",
         display(&output)
     );
     let cache = match menu(
@@ -897,7 +940,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             let options = RereadOptions {
                 mode,
                 engine,
-                pages: &[],
+                pages: &pages,
                 cache,
             };
             let report = project.reread(&root, &output, options, |done, total, page| {
@@ -907,8 +950,23 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             })?;
             Project::open(&output)
                 .with_context(|| format!("Could not reopen {}", display(&output)))?;
+            // StudioProgress retains just the latest message. Keep any warning
+            // and the destination together in the final report.
+            let mut summary = String::new();
+            if !report.scan_no_text.is_empty() {
+                summary.push_str(&format!(
+                    "No text recognized on PDF pages {:?}. Check the scans.\n",
+                    report.scan_no_text
+                ));
+            }
+            if let Some(before) = report.words_replaced {
+                summary.push_str(&format!(
+                    "Words on selected pages · {before} before · {} after\n",
+                    report.words_added
+                ));
+            }
             let _ = tx.send(format!(
-                "{} cached · {} recognized · Saved {}",
+                "{summary}{} cached · {} OCR calls\nSaved {}",
                 report.cached,
                 report.recognized,
                 display(&output)
