@@ -15,7 +15,9 @@ use librarian_core::studio::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    fs::File,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 
@@ -197,25 +199,97 @@ struct Assessment<'a> {
     decision: Decision,
 }
 
+type FileStamps = [[u64; 5]; 2];
+
+fn stamps(files: &[File; 2]) -> Option<FileStamps> {
+    use super::render::file_stamp;
+    Some([file_stamp(&files[0])?, file_stamp(&files[1])?])
+}
+
 impl Backend {
-    fn fingerprint(&self) -> Result<String> {
-        let digest = |path: &Path| -> Result<String> {
+    fn local_files(&self) -> Result<Option<[File; 2]>> {
+        let (model, executable) = match self {
+            Self::Ranker {
+                model, executable, ..
+            }
+            | Self::Standalone {
+                model, executable, ..
+            } => (model, executable),
+            Self::Service { .. } => return Ok(None),
+        };
+        let open = |path: &Path| {
             let canonical = path
                 .canonicalize()
                 .context("Select an installed model and inference executable")?;
-            crate::export::stream_digest(&mut storage::regular(&canonical)?)
+            storage::regular(&canonical)
+        };
+        Ok(Some([open(model)?, open(executable)?]))
+    }
+
+    // Detect replacements, even with identical bytes. These stamps are
+    // never persisted or used instead of hashing the open files.
+    fn check_files(&self, expected: Option<FileStamps>) -> Result<()> {
+        if expected.is_some() {
+            ensure!(
+                self.local_files()?.as_ref().and_then(stamps) == expected,
+                "The local model or executable changed during preparation or comparison. Retry cleanup."
+            );
+        }
+        Ok(())
+    }
+
+    /// Only overlap local reads. No model, cached answer or edition until
+    /// both checks pass. Stamp and digest the very same open file handles.
+    fn prepare(
+        &self,
+        project: &Project,
+        library: &Path,
+        needed: bool,
+    ) -> Result<(String, Option<FileStamps>)> {
+        let audit = || project.check_layers(Some(library), |_| Ok(()));
+        if !needed {
+            audit()?;
+            return Ok((String::from("unused"), None));
+        }
+        let files = self.local_files()?;
+        let before = files.as_ref().and_then(stamps);
+        let stop = AtomicBool::new(false);
+        let digest = || self.fingerprint(files, &stop);
+        let identity = if project.parallel_audit && before.is_some() {
+            std::thread::scope(|scope| {
+                let hashing = std::thread::Builder::new()
+                    .name("studio-model-hash".into())
+                    .spawn_scoped(scope, digest)?;
+                let checked = audit();
+                if checked.is_err() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                let result = hashing.join();
+                checked?;
+                result.map_err(|_| anyhow::anyhow!("Model check interrupted"))?
+            })?
+        } else {
+            audit()?;
+            digest()?
+        };
+        self.check_files(before)?;
+        Ok((identity, before))
+    }
+
+    fn fingerprint(&self, files: Option<[File; 2]>, stop: &AtomicBool) -> Result<String> {
+        let local = |kind: &str, threads: u8| -> Result<String> {
+            let [mut model, mut executable] = files.context("Missing local model files")?;
+            let check = || {
+                ensure!(!stop.load(Ordering::Relaxed), "Model check stopped");
+                super::host::check()
+            };
+            let weights = crate::export::checked_stream_digest(&mut model, check)?;
+            let binary = crate::export::checked_stream_digest(&mut executable, check)?;
+            Ok(format!("{kind}:{weights}:{binary}:{threads}"))
         };
         Ok(match self {
-            Self::Ranker {
-                executable,
-                model,
-                threads,
-            } => format!("rank:{}:{}:{threads}", digest(model)?, digest(executable)?),
-            Self::Standalone {
-                executable,
-                model,
-                threads,
-            } => format!("gguf:{}:{}:{threads}", digest(model)?, digest(executable)?),
+            Self::Ranker { threads, .. } => local("rank", *threads)?,
+            Self::Standalone { threads, .. } => local("gguf", *threads)?,
             Self::Service {
                 endpoint,
                 model,
@@ -421,6 +495,7 @@ fn rank_decision(score: Score) -> Decision {
 async fn compare_ranked(
     worker: &mut Option<Ranker>,
     start: impl FnOnce() -> Result<Ranker>,
+    check_files: impl Fn() -> Result<()>,
     cache: Option<&Cache>,
     q: &Question,
     report: &mut CleanReport,
@@ -449,6 +524,7 @@ async fn compare_ranked(
         let tokens = u64::from(score.a) + u64::from(score.b);
         add_count(&mut report.input_tokens, Some(tokens));
         if let Some(cache) = cache {
+            check_files()?;
             cache.save(&key, &score)?;
         }
     } else {
@@ -484,7 +560,7 @@ impl Project {
                 "Choose the bundled ranker, a local GGUF file and 1 to 64 threads"
             );
         }
-        self.check_publication_at(Some(library), options.sensitive_copy, |_| Ok(()))?;
+        self.check_publication_policy(options.sensitive_copy)?;
         let started = Instant::now();
         let direct = options.profile == Profile::Likelihood;
         ensure!(
@@ -514,6 +590,24 @@ impl Project {
         let (marks, mark_revision) = self.marks_for(&plan.questions)?;
         ensure!(
             mark_revision == options.mark_revision,
+            super::ProjectError::MarksChanged
+        );
+        let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none();
+        let needs_backend = plan.questions.iter().enumerate().any(eligible);
+        progress(Progress {
+            phase: "prepare",
+            done: 0,
+            total,
+            cached: 0,
+        })?;
+        super::host::check()?;
+        let (fingerprint, files) = options.backend.prepare(&self, library, needs_backend)?;
+        // Give an interrupted CLI job a cancellation point before cache use.
+        tokio::task::yield_now().await;
+        super::host::check()?;
+        let check_files = || options.backend.check_files(files);
+        ensure!(
+            self.marks_for(&[])?.1 == mark_revision,
             super::ProjectError::MarksChanged
         );
         let mut report = CleanReport {
@@ -547,20 +641,7 @@ impl Project {
             images: 0,
             elapsed_ms: 0,
         };
-        progress(Progress {
-            phase: "prepare",
-            done: 0,
-            total,
-            cached: 0,
-        })?;
-        let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none();
-        let needs_backend = plan.questions.iter().enumerate().any(eligible);
         let usage = needs_backend.then(|| clean::Usage::new(&self.map));
-        let fingerprint = if needs_backend {
-            options.backend.fingerprint()?
-        } else {
-            String::from("unused")
-        };
         // Mutable aliases are only reusable within one project revision.
         let (model, scope) = match &options.backend {
             Backend::Standalone { .. } => ("librarian", None),
@@ -618,10 +699,19 @@ impl Project {
                         total,
                         cached,
                     })?;
+                    super::host::check()?;
+                    check_files()?;
                     Ranker::start(executable, model, *threads)
                 };
-                likelihood =
-                    compare_ranked(&mut ranker, start, cache.as_ref(), q, &mut report).await?;
+                likelihood = compare_ranked(
+                    &mut ranker,
+                    start,
+                    check_files,
+                    cache.as_ref(),
+                    q,
+                    &mut report,
+                )
+                .await?;
                 skipped = likelihood.is_none();
                 None
             } else {
@@ -646,6 +736,7 @@ impl Project {
                             cached: report.cached,
                         })?;
                         super::host::check()?;
+                        check_files()?;
                         let (service, guard) = options.backend.start().await?;
                         client = Some(service);
                         active = guard;
@@ -663,6 +754,7 @@ impl Project {
                         if reusable(&pair)
                             && let Some(cache) = &cache
                         {
+                            check_files()?;
                             cache.save(&key, &pair)?;
                         }
                         Some(pair)
@@ -835,6 +927,7 @@ impl Project {
             audit.len() as u64 <= super::review::REVIEW_LIMIT,
             "The review exceeds the audit size limit. Use --page to review a single page."
         );
+        check_files()?;
         report.images = self.export_with(
             Some(library),
             &options.output,

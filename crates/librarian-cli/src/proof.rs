@@ -190,6 +190,9 @@ pub(crate) fn likelihood(
 
 impl Clean {
     pub async fn run(self, root: &Path) -> Result<CleanReport> {
+        // The direct local path audits in Project::clean alongside hashing.
+        // Gate rereads and service configuration here as before.
+        let check_parent = self.reread.is_some() || self.model_file.is_none();
         #[cfg(feature = "rank-only")]
         let (backend, profile) = match self.profile {
             Protocol::Likelihood => likelihood(
@@ -204,7 +207,9 @@ impl Clean {
                 .is_none_or(|rev| rev == project.version.revision),
             librarian_native::studio::ProjectError::Stale
         );
-        project.check_publication_at(Some(root), self.sensitive_copy, |_| Ok(()))?;
+        if check_parent {
+            project.check_publication_at(Some(root), self.sensitive_copy, |_| Ok(()))?;
+        }
         let mark_revision = project.marks_for(&[])?.1;
         ensure!(
             self.mark_revision
