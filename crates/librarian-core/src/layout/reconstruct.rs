@@ -414,7 +414,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
-    for grid in grids(page, &captions) {
+    let grids = grids(page, &captions);
+    for (index, grid) in grids.iter().enumerate() {
         // A grid the author captioned as a figure is a drawing of a table.
         if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
             match figures
@@ -451,7 +452,18 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         && page.readable(w, ocr_layer))
             })
             .collect();
-        if let Some(table) = from_grid(ctx, &grid, &usable) {
+        if let Some(mut table) = from_grid(ctx, grid, &usable) {
+            if let Some(mut body) = super::tables::paint::records(ctx, &table, &usable)
+                && !grids
+                    .iter()
+                    .enumerate()
+                    .any(|(other, g)| other != index && g.bbox.intersection_area(&body.bbox) > 0.0)
+                && !figures
+                    .iter()
+                    .any(|f| f.intersection_area(&body.bbox) > 0.0)
+            {
+                super::tables::grouped::join(ctx, &mut table, &mut body, true);
+            }
             for id in table.words() {
                 available[id as usize] = false;
                 taken[id as usize] = true;
@@ -584,7 +596,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         elements.push(element(number, Role::Picture, *background));
         flows.push(u32::MAX);
     }
-    for (flow, node) in nodes.into_iter().enumerate() {
+    let mut nodes = nodes.into_iter().enumerate().peekable();
+    while let Some((flow, mut node)) = nodes.next() {
+        if let Node::Table(head) = &mut node
+            && let Some((_, Node::Table(body))) = nodes.peek_mut()
+            && super::tables::grouped::join(ctx, head, body, false)
+        {
+            nodes.next();
+        }
         match node {
             Node::Flow(words) => {
                 for draft in flow_blocks(ctx, &words) {
