@@ -1,6 +1,6 @@
 //! Portable PDF projects. This route never initializes legacy job processing,
 //! opens a credential store or fetches a missing engine.
-mod comparison;
+pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
 mod diagnostics;
 pub mod host;

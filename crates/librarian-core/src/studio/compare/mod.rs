@@ -51,6 +51,8 @@ pub enum Kind {
     TableReview,
     OcrReading,
     OcrEvidence,
+    /// Equal visible text with a difference in edits or excluded source words.
+    SourceEvidence,
     OrderReview,
 }
 
@@ -63,6 +65,16 @@ pub struct WordRef {
     pub hidden: bool,
     pub corroborated: bool,
     pub confidence: f32,
+}
+
+/// Nonprinting PDF words are separate evidence. A box intersection cannot
+/// establish cell membership and must never supply the missing reading.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HiddenOverlap {
+    /// Total invisible word centres in the source cell rectangle.
+    pub total: usize,
+    /// Up to 48 zero-based source word slots. No excluded text is copied.
+    pub slots: Vec<u32>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -86,6 +98,9 @@ pub struct Passage {
     /// Original word slots, if the span could be aligned.
     pub words: Vec<WordRef>,
     pub more_words: usize,
+    /// Geometry-only warning, independent of the visible reading and words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden_overlap: Option<HiddenOverlap>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -126,6 +141,7 @@ impl Comparison {
                 | Kind::Structure
                 | Kind::OrderReview
                 | Kind::OcrEvidence
+                | Kind::SourceEvidence
         );
         let slot = if self.changes.len() >= 4096 {
             self.omitted += 1;
@@ -184,6 +200,7 @@ pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<C
             .map(|ids| ids.iter().any(|&i| matches[i].is_some()))
             .collect::<Vec<_>>()
     };
+    let hidden = std::cell::OnceCell::new();
     let partial = has_pair(&a, &m.left);
     let mut paired = has_pair(&b, &m.right);
     for (i, x) in a.lines.iter().copied().enumerate() {
@@ -261,14 +278,32 @@ pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<C
                     .min(f.cells.iter().filter(|c| !c.text.trim().is_empty()).count());
                 let changed = pairs.iter().filter(|(l, r)| l.text != r.text).count();
                 let weak_grid = !same_base && changed.saturating_mul(2) > stable;
+                let (ha, hb) = hidden
+                    .get_or_init(|| (passages::Hidden::new(left), passages::Hidden::new(right)));
                 for (u, v) in pairs {
+                    let hu = ha.inside(e.page, u.bbox);
+                    let hv = hb.inside(f.page, v.bbox);
+                    let (edited_left, edited_right) =
+                        (passages::replaced(x, u), passages::replaced(y, v));
+                    let projected = edited_left || edited_right;
+                    let overlap = hu.clone().next().is_some() || hv.clone().next().is_some();
                     let a = passages::cell_evidence(left, x, u);
                     let b = passages::cell_evidence(right, y, v);
                     let optical =
                         passages::has_optical(a.clone()) || passages::has_optical(b.clone());
                     let kind = if u.text != v.text {
                         Kind::CellValue
-                    } else if optical && a.ne(b) {
+                    } else if edited_left != edited_right
+                        || (overlap
+                            && hu
+                                .clone()
+                                .map(|(_, w)| &w.text)
+                                .ne(hv.clone().map(|(_, w)| &w.text)))
+                    {
+                        // A source-only dispute can yield its detail slot to a
+                        // later value change. An unpairable grid cannot.
+                        Kind::SourceEvidence
+                    } else if !projected && optical && a.ne(b) {
                         Kind::OcrEvidence
                     } else {
                         continue;
@@ -276,14 +311,16 @@ pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<C
                     out.record(
                         kind,
                         uncertain
+                            || overlap
+                            || projected
                             || weak_grid
                             || optical
                             || passages::optical(x)
                             || passages::optical(y),
                         || {
                             (
-                                Some(passages::cell(left, x, u)),
-                                Some(passages::cell(right, y, v)),
+                                Some(passages::cell(left, x, u, hu)),
+                                Some(passages::cell(right, y, v, hv)),
                             )
                         },
                     );

@@ -1,6 +1,7 @@
 //! Scriptable project editor. No library writes or provider setup on this path.
 mod batch;
 mod blocks;
+mod comparison;
 mod decide;
 pub(crate) mod desk;
 pub(crate) mod reread;
@@ -347,6 +348,9 @@ pub enum Action {
         /// Require this saved revision on the right.
         #[arg(long)]
         right_revision: Option<String>,
+        /// Review a read-only comparison in the terminal instead of printing JSON.
+        #[arg(long)]
+        interactive: bool,
         /// Internal working copy only. Allow text from projects with a disclosure warning.
         #[arg(long)]
         sensitive_copy: bool,
@@ -604,15 +608,39 @@ fn summary(p: &Project) -> serde_json::Value {
 }
 
 impl Action {
-    pub async fn run(self, root: &Path) -> Result<u8> {
+    pub async fn run(self, root: &Path, json: bool) -> Result<u8> {
         let version: Revision = match self {
             Self::Compare {
                 left,
                 right,
                 left_revision,
                 right_revision,
+                interactive,
                 sensitive_copy,
             } => {
+                // An inherited global option may precede the subcommand.
+                // Check the resolved flags before any terminal or file access.
+                if interactive && json {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "error: --interactive and --json cannot be used together"
+                    );
+                    return Ok(2);
+                }
+                if interactive {
+                    desk::terminal(|t| {
+                        comparison::review(
+                            t,
+                            root,
+                            left,
+                            right,
+                            left_revision,
+                            right_revision,
+                            sensitive_copy,
+                        )
+                    })?;
+                    return Ok(0);
+                }
                 emit(&librarian_native::studio::compare_projects(
                     root,
                     &left,
