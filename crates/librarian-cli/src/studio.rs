@@ -4,6 +4,7 @@ mod blocks;
 mod comparison;
 mod decide;
 pub(crate) mod desk;
+pub(crate) mod job;
 pub(crate) mod reread;
 mod session;
 mod transcript;
@@ -168,13 +169,29 @@ async fn import_worker<T: Send + 'static>(
 }
 
 impl Rip {
-    pub async fn run(self, root: &Path, json: bool) -> Result<u8> {
+    pub async fn run(self, root: &Path, json: bool, job_errors: bool) -> Result<u8> {
         ensure!(
             self.reader.is_none() || !matches!(self.ocr, Ocr::Off),
             "Choose --ocr missing, --ocr all or --ocr scan to use a reader"
         );
         let root = root.to_owned();
-        let (report, single) = import_worker(move |stop| self.import(&root, json, stop)).await?;
+        let (report, single) =
+            import_worker(move |stop| self.import(&root, json, job_errors, stop)).await?;
+        // Stop reasons take precedence over individual failures. A stopped
+        // import can itself contain a failed outcome with a private path.
+        if job_errors && report.exit_code() != 0 {
+            use batch::StopReason;
+            let code = match report.stop_reason {
+                Some(StopReason::DiscoveryInterrupted | StopReason::Cancelled) => "cancelled",
+                Some(StopReason::ProgressFailed) => "progress_failed",
+                None => report
+                    .failed
+                    .first()
+                    .map_or("failed", |failure| failure.code),
+            };
+            job::emit(code);
+            return Ok(report.exit_code());
+        }
         match report.write_result(single, json) {
             Ok(code) => Ok(code),
             Err(error) => {
@@ -185,7 +202,13 @@ impl Rip {
         }
     }
 
-    fn import(self, root: &Path, json: bool, stop: &AtomicBool) -> Result<(batch::Batch, bool)> {
+    fn import(
+        self,
+        root: &Path,
+        json: bool,
+        job_errors: bool,
+        stop: &AtomicBool,
+    ) -> Result<(batch::Batch, bool)> {
         let reader = self.reader.unwrap_or(LocalReader::Auto);
         let engine = reader.engine();
         let ocr = self.ocr.mode();
@@ -205,6 +228,10 @@ impl Rip {
             1
         };
         let folder = self.source.is_dir();
+        ensure!(
+            !folder || !job_errors,
+            librarian_native::studio::JobIssue::SinglePdf
+        );
         let live = !json && !self.progress && io::stderr().is_terminal();
         let progress = |i: usize, n: usize, path: &Path, p: usize, total: usize| -> Result<()> {
             if self.progress {
@@ -608,6 +635,18 @@ fn summary(p: &Project) -> serde_json::Value {
 }
 
 impl Action {
+    pub(crate) fn is_job(&self) -> bool {
+        matches!(
+            self,
+            Self::Clean(_)
+                | Self::Reread(_)
+                | Self::Export { .. }
+                | Self::Verify { .. }
+                | Self::Image { .. }
+                | Self::Doctor
+        )
+    }
+
     pub async fn run(self, root: &Path, json: bool) -> Result<u8> {
         let version: Revision = match self {
             Self::Compare {

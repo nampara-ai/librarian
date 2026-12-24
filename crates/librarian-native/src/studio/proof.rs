@@ -1,7 +1,7 @@
 //! Clean a derivative without changing the saved project. A responder sees
 //! only two recorded readings and the local context around their source slot.
 use super::{
-    Project,
+    JobIssue, Project,
     cache::Cache,
     inference::{LocalClient, Request},
     rank::{Ranker, Score},
@@ -223,7 +223,10 @@ impl Backend {
                 .context("Select an installed model and inference executable")?;
             storage::regular(&canonical)
         };
-        Ok(Some([open(model)?, open(executable)?]))
+        Ok(Some([
+            open(model).context(JobIssue::Model)?,
+            open(executable).context(JobIssue::Runtime)?,
+        ]))
     }
 
     // Detect replacements, even with identical bytes. These stamps are
@@ -324,6 +327,13 @@ impl Backend {
         })
     }
 
+    fn connection_issue(&self) -> JobIssue {
+        match self {
+            Self::Service { .. } => JobIssue::Service,
+            Self::Standalone { .. } | Self::Ranker { .. } => JobIssue::Runtime,
+        }
+    }
+
     async fn start(&self) -> Result<(LocalClient, Option<Standalone>)> {
         ensure!(
             !cfg!(feature = "rank-only"),
@@ -405,7 +415,10 @@ async fn vote(
         })?;
     }
     super::host::check()?;
-    let reply = client.post(request).await?;
+    let reply = client
+        .post(request)
+        .await
+        .context(options.backend.connection_issue())?;
     report.requests += 1;
     add_count(&mut report.input_tokens, reply.input_tokens);
     add_count(&mut report.output_tokens, reply.output_tokens);
@@ -517,7 +530,8 @@ async fn compare_ranked(
     };
     let score = ranker
         .compare(&q.left, &q.current, &q.alternative, &q.right)
-        .await?;
+        .await
+        .context(JobIssue::Runtime)?;
     report.requests += 1;
     if let Some(score) = score {
         ensure!(score.valid(), "Invalid ranker score");
@@ -570,7 +584,7 @@ impl Project {
         let protocol = if direct { RANK_PROTOCOL } else { PROTOCOL };
         ensure!(
             !options.output.try_exists()?,
-            "Use a new directory for the reading edition"
+            JobIssue::Destination("Use a new directory for the reading edition".into())
         );
         ensure!(
             options
@@ -701,7 +715,7 @@ impl Project {
                     })?;
                     super::host::check()?;
                     check_files()?;
-                    Ranker::start(executable, model, *threads)
+                    Ranker::start(executable, model, *threads).context(JobIssue::Runtime)
                 };
                 likelihood = compare_ranked(
                     &mut ranker,
@@ -737,7 +751,11 @@ impl Project {
                         })?;
                         super::host::check()?;
                         check_files()?;
-                        let (service, guard) = options.backend.start().await?;
+                        let (service, guard) = options
+                            .backend
+                            .start()
+                            .await
+                            .context(options.backend.connection_issue())?;
                         client = Some(service);
                         active = guard;
                     }
@@ -861,7 +879,7 @@ impl Project {
             })?;
         }
         if let Some(worker) = ranker {
-            worker.shutdown().await?;
+            worker.shutdown().await.context(JobIssue::Runtime)?;
         }
         drop(client);
         if let Some(server) = active {
@@ -869,7 +887,7 @@ impl Project {
         }
         ensure!(
             attempted == 0 || report.invalid_answers < attempted,
-            "Every newly attempted question returned an invalid answer. Check the local chat template, reasoning settings and token limit. For missing log probabilities use portable mode. No edition was published."
+            JobIssue::Replies
         );
         progress(Progress {
             phase: "publish",

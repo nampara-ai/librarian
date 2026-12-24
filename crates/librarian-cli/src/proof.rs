@@ -3,7 +3,8 @@ use crate::studio::{LocalReader, reread};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, CleanReport, Engine, Profile, Project, RereadOptions,
+    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, Profile, Project,
+    RereadOptions,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -167,15 +168,16 @@ pub(crate) fn likelihood(
 ) -> Result<(Backend, Profile)> {
     #[cfg(not(feature = "rank-only"))]
     check_ranker(&executable)?;
-    ensure!(model.is_file(), "Select a local GGUF model file");
+    ensure!(model.is_file(), JobIssue::Model);
     #[cfg(feature = "rank-only")]
     let executable = {
         use std::io::Read;
         let mut magic = [0; 4];
-        std::fs::File::open(&model)?
-            .read_exact(&mut magic)
+        std::fs::File::open(&model)
+            .and_then(|mut file| file.read_exact(&mut magic))
+            .context(JobIssue::Model)
             .context("Cannot read the GGUF header")?;
-        ensure!(&magic == b"GGUF", "Select a local GGUF model file");
+        ensure!(&magic == b"GGUF", JobIssue::Model);
         librarian_native::studio::bundled_ranker()?
     };
     Ok((
@@ -292,7 +294,7 @@ impl Clean {
         let (project, parent) = if let Some(mode) = self.reread {
             ensure!(
                 matches!(self.output.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
-                "Choose a new output directory"
+                JobIssue::Destination("Choose a new output directory".into())
             );
             let mut name = self
                 .output
@@ -346,7 +348,8 @@ impl Clean {
             },
             |p| {
                 if self.progress {
-                    writeln!(std::io::stderr().lock(), "{}", serde_json::to_string(&p)?)?;
+                    writeln!(std::io::stderr().lock(), "{}", serde_json::to_string(&p)?)
+                        .context(JobIssue::Progress)?;
                 } else if std::io::stderr().is_terminal() {
                     eprint!(
                         "\r{} · {}/{} · {} cached    ",
@@ -360,8 +363,8 @@ impl Clean {
         let result = tokio::select! {
             biased;
             signal=shutdown.as_mut()=>signal.and_then(|()| match cache {
-                CacheMode::Off=>Err(anyhow::anyhow!("Stopped. Decisions were not cached.")),
-                _=>Err(anyhow::anyhow!("Stopped. Run again without --fresh to reuse completed decisions.")),
+                CacheMode::Off=>Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into()),
+                _=>Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse completed decisions.").into()),
             }),
             result=job=>result,
         };

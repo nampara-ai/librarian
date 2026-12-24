@@ -118,8 +118,10 @@ pub(super) fn parent(path: &Path) -> &Path {
 pub(super) fn stage(output: &Path) -> Result<TempDir> {
     ensure!(
         output.file_name().is_some() && !output.try_exists()?,
-        "Choose a new output directory. {} already exists or is invalid",
-        output.display()
+        super::JobIssue::Destination(format!(
+            "Choose a new output directory. {} already exists or is invalid",
+            output.display()
+        ))
     );
     fs::create_dir_all(parent(output))?;
     let dir = tempfile::Builder::new()

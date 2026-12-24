@@ -25,6 +25,9 @@ struct Cli {
     /// Print JSON in place of text where a command prints text.
     #[arg(long, global = true)]
     json: bool,
+    /// Return a bounded failure code on stdout for a single JSON job.
+    #[arg(long, requires = "json")]
+    job_errors: bool,
     /// Stop a publishing job when its dedicated, otherwise idle stdin pipe closes.
     #[cfg(target_os = "macos")]
     #[arg(long)]
@@ -69,6 +72,7 @@ impl Cli {
         if env::args_os().len() == 1 && io::stdin().is_terminal() && io::stdout().is_terminal() {
             return Self {
                 json: false,
+                job_errors: false,
                 #[cfg(target_os = "macos")]
                 watch_host: false,
                 command: Command::Studio {
@@ -110,7 +114,7 @@ impl Cli {
             .parent()
             .context("Studio executable has no parent directory")?;
         match self.command {
-            Command::Rip(args) => args.run(root, self.json).await,
+            Command::Rip(args) => args.run(root, self.json, self.job_errors).await,
             Command::Studio { action } => action.run(root, self.json).await,
         }
     }
@@ -130,13 +134,23 @@ fn main() -> ExitCode {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_main() -> ExitCode {
-    match Cli::from_terminal().run().await {
+    let cli = Cli::from_terminal();
+    let job_errors = cli.job_errors;
+    if job_errors && matches!(&cli.command, Command::Studio { action } if !action.is_job()) {
+        studio::job::emit("unsupported_job");
+        return ExitCode::FAILURE;
+    }
+    match cli.run().await {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             // Studio owns internal pipes as well as stdout. A worker can
             // disconnect while a frame is in flight, before any output exists.
             if error.is::<ui::SaveExit>() {
                 return ExitCode::SUCCESS;
+            }
+            if job_errors {
+                studio::job::emit(studio::job::code(&error));
+                return ExitCode::FAILURE;
             }
             use std::io::Write;
             let _ = writeln!(io::stderr().lock(), "error: {error:#}");

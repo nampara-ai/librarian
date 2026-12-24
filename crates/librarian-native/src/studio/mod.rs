@@ -14,6 +14,30 @@ pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
 pub use render::{Preview, PreviewCache, PreviewInfo};
 
+/// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,
+/// while the Mac host can map the type to a fixed recovery instruction.
+#[derive(Debug, thiserror::Error)]
+pub enum JobIssue {
+    #[error("--job-errors requires a single PDF")]
+    SinglePdf,
+    #[error("{0}")]
+    Cancelled(&'static str),
+    #[error("Could not report progress")]
+    Progress,
+    #[error("Select a local GGUF model file")]
+    Model,
+    #[error("Check the local model and inference executable")]
+    Runtime,
+    #[error("Check the configured inference service")]
+    Service,
+    #[error(
+        "Every newly attempted question returned an invalid answer. Check the local chat template, reasoning settings and token limit. For missing log probabilities use portable mode. No edition was published."
+    )]
+    Replies,
+    #[error("{0}")]
+    Destination(String),
+}
+
 /// The UI must distinguish an unsuccessful edit from a committed edit whose
 /// final directory sync failed. Other validation errors leave disk unchanged.
 #[derive(Debug, thiserror::Error)]
