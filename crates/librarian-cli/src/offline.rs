@@ -111,7 +111,7 @@ impl Cli {
             .context("Studio executable has no parent directory")?;
         match self.command {
             Command::Rip(args) => args.run(root, self.json).await,
-            Command::Studio { action } => action.run(root).await,
+            Command::Studio { action } => action.run(root, self.json).await,
         }
     }
 }

@@ -31,7 +31,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["tokio"] }
 subtle = "2"
-ratatui.workspace = true
+ratatui = { workspace = true, features = ["unstable-rendered-line-info"] }
 crossterm.workspace = true
 serde.workspace = true
 librarian-native.workspace = true

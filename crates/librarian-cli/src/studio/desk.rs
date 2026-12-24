@@ -954,6 +954,7 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
             "Inspect findings",
             "Reread locally  · New sibling project",
             "Check a saved edition",
+            "Compare with another project",
             "Close project",
         ];
         let Some(n) = menu(t, "PDF Studio", &hint, &labels, last)? else {
@@ -1008,6 +1009,27 @@ fn workspace(t: &mut Term, library: &Path, path: &Path) -> Result<()> {
                 }
             }),
             7 => verify_edition(t, path),
+            8 => {
+                let revision = p.version.revision.clone();
+                drop(p);
+                if let Some(other) = folder(
+                    t,
+                    path.parent().unwrap_or(Path::new(".")),
+                    "Select the right project folder",
+                )? {
+                    super::comparison::review(
+                        t,
+                        library,
+                        path.to_owned(),
+                        other,
+                        Some(revision),
+                        None,
+                        false,
+                    )
+                } else {
+                    Ok(())
+                }
+            }
             _ => return Ok(()),
         };
         if let Err(e) = result {

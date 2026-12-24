@@ -437,7 +437,7 @@ async fn run(cli: Cli) -> Result<u8> {
     let command = cli.command.unwrap_or(Command::Tui);
     match command {
         Command::Rip(args) => return args.run(&root, cli.json).await,
-        Command::Studio { action } => return action.run(&root).await,
+        Command::Studio { action } => return action.run(&root, cli.json).await,
         Command::Prompts { ref role } => {
             use librarian_core::editorial;
             let roles = [

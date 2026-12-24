@@ -2,7 +2,7 @@
 //! through alignment and restrict source claims to recorded word membership.
 use super::{Block, Comparison, Kind, Origin, Passage, Rect, SourceMap, WordRef, sequence};
 use crate::{
-    layout::{Cell, Word},
+    layout::{Cell, Role, Word},
     studio::clean,
 };
 use std::ops::Range;
@@ -61,15 +61,93 @@ fn locate(
         placement: e.bbox,
         source_bbox: cell.map(|c| c.bbox).or(bbox).or(b.crop),
         more_words: ids.len() - words.len(),
+        hidden_overlap: None,
         words,
     }
 }
 
 pub(super) fn whole(map: &SourceMap, b: &Block) -> Passage {
-    locate(map, b, None, 0..b.element.text.len(), &b.element.words)
+    // Whole-block findings also include placement, spacing and unmatched
+    // passages. After an edit the old slots cannot vouch for that text.
+    let ids = if b.edited {
+        &[][..]
+    } else {
+        &b.element.words[..]
+    };
+    locate(map, b, None, 0..b.element.text.len(), ids)
 }
-pub(super) fn cell(map: &SourceMap, b: &Block, c: &Cell) -> Passage {
-    locate(map, b, Some(c), 0..c.text.len(), &c.words)
+/// Index only words explicitly excluded as invisible. Hidden transcripts
+/// over scans may be legitimate readings and already have cell membership.
+pub(super) struct Hidden<'a>(std::collections::BTreeMap<u32, Vec<(u32, &'a Word)>>);
+
+impl<'a> Hidden<'a> {
+    pub(super) fn new(map: &'a SourceMap) -> Self {
+        let mut pages = std::collections::BTreeMap::new();
+        for page in &map.input.pages {
+            let mut slots = Vec::new();
+            for (id, w) in page.words.iter().enumerate() {
+                if w.excluded == Some(crate::layout::Exclusion::Invisible)
+                    && w.bbox.finite()
+                    && w.bbox.w > 0.0
+                    && w.bbox.h > 0.0
+                    && let Ok(i) = u32::try_from(id)
+                {
+                    slots.push((i, w));
+                }
+            }
+            if !slots.is_empty() {
+                slots.sort_unstable_by(|(i, a), (j, b)| {
+                    a.bbox.cy().total_cmp(&b.bbox.cy()).then(i.cmp(j))
+                });
+                pages.insert(page.number, slots);
+            }
+        }
+        Self(pages)
+    }
+
+    pub(super) fn inside(
+        &self,
+        page: u32,
+        rect: Rect,
+    ) -> impl Iterator<Item = (u32, &'a Word)> + Clone + '_ {
+        let words = self.0.get(&page).map(Vec::as_slice).unwrap_or_default();
+        let first = words.partition_point(|(_, w)| w.bbox.cy() < rect.y);
+        words[first..]
+            .iter()
+            .copied()
+            .take_while(move |(_, w)| w.bbox.cy() < rect.bottom())
+            .filter(move |(_, w)| (rect.x..rect.right()).contains(&w.bbox.cx()))
+    }
+}
+
+/// A replayed table tracks edits by source slot. Without that history,
+/// conservatively withhold original word provenance for the edited table.
+pub(super) fn replaced(b: &Block, c: &Cell) -> bool {
+    b.edited && (b.original_cells.is_empty() || b.original_cells.contains_key(&(c.row, c.col)))
+}
+
+pub(super) fn cell<'a>(
+    map: &SourceMap,
+    b: &Block,
+    c: &Cell,
+    hidden: impl Iterator<Item = (u32, &'a Word)>,
+) -> Passage {
+    let edited = replaced(b, c);
+    let ids = if edited { &[][..] } else { &c.words[..] };
+    let mut p = locate(map, b, Some(c), 0..c.text.len(), ids);
+    p.edited = edited;
+    let mut overlaps = super::HiddenOverlap {
+        total: 0,
+        slots: Vec::new(),
+    };
+    for (slot, _) in hidden {
+        overlaps.total += 1;
+        if overlaps.slots.len() < 48 {
+            overlaps.slots.push(slot);
+        }
+    }
+    p.hidden_overlap = (overlaps.total > 0).then_some(overlaps);
+    p
 }
 
 /// Compare the origin of each recorded word at its own cell address.
@@ -178,6 +256,17 @@ pub(super) fn diff(
 ) {
     let (e, f) = (&x.element, &y.element);
     let identical = e.text == f.text;
+    if identical
+        && x.edited != y.edited
+        && !e.text.is_empty()
+        && e.role != Role::Picture
+        && f.role != Role::Picture
+    {
+        out.record(Kind::SourceEvidence, true, || {
+            (Some(whole(left, x)), Some(whole(right, y)))
+        });
+        return;
+    }
     // An edited block can have an original word list with the old spelling.
     // Do not assign a fresh OCR provenance to an operator's replacement.
     if identical

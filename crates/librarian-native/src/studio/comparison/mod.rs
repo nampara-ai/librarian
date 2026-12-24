@@ -7,6 +7,7 @@ use librarian_core::{
     layout::{PageInput, Rect},
     studio::compare::{self, Comparison, Link},
 };
+pub use overlays::{Address, Difference, Survey};
 use pdfium_render::prelude::*;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -69,6 +70,9 @@ pub struct Appearance {
     /// Both original PDFs. Manual project edits are reported in changes.
     pub max_edge_pixels: u32,
     pub paired_pages: usize,
+    /// Pairs at the same address in byte-identical originals. No pixels compared.
+    pub identical_source_pages: usize,
+    /// Exact pixel matches among the remaining rendered pairs.
     pub exact_raster_matches: usize,
     pub differences: Vec<Visual>,
 }
@@ -125,7 +129,6 @@ impl Appearance {
         uncertain: bool,
     ) -> Result<()> {
         let (one, two) = (raster(a)?, raster(b)?);
-        self.paired_pages += 1;
         let mut v = Visual {
             left: l.number,
             right: r.number,
@@ -166,6 +169,7 @@ fn check(
     revision: Option<&str>,
     library: &Path,
     sensitive_copy: bool,
+    mut tick: impl FnMut() -> Result<()>,
 ) -> Result<()> {
     ensure!(
         revision.is_none_or(|r| r == project.version.revision),
@@ -174,7 +178,10 @@ fn check(
     project.with_current(false, || Ok(()))?;
     project.check_readings()?;
     project.check_assets(&project.map.blocks)?;
-    project.check_publication_at(Some(library), sensitive_copy, |_| host::check())
+    project.check_publication_at(Some(library), sensitive_copy, |_| {
+        host::check()?;
+        tick()
+    })
 }
 
 /// Each side is an independently verified project snapshot. Do not hold
@@ -187,28 +194,74 @@ pub fn compare_projects(
     right_revision: Option<&str>,
     sensitive_copy: bool,
 ) -> Result<Report> {
+    compare_with_progress(
+        library,
+        left,
+        right,
+        left_revision,
+        right_revision,
+        sensitive_copy,
+        |_| Ok(()),
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    VerifyLeft,
+    VerifyRight,
+    Align,
+    Inspect { current: usize, total: usize },
+    Recheck,
+}
+
+/// The callback may cancel the comparison. Only a complete, revalidated
+/// report is returned. Progress never includes document text or field data.
+pub fn compare_with_progress(
+    library: &Path,
+    left: &Path,
+    right: &Path,
+    left_revision: Option<&str>,
+    right_revision: Option<&str>,
+    sensitive_copy: bool,
+    mut tick: impl FnMut(Step) -> Result<()>,
+) -> Result<Report> {
     host::check()?;
-    let (l, r) = (Project::open(left)?, Project::open(right)?);
-    check(&l, left_revision, library, sensitive_copy)?;
-    check(&r, right_revision, library, sensitive_copy)?;
+    tick(Step::VerifyLeft)?;
+    let l = Project::open(left)?;
+    check(&l, left_revision, library, sensitive_copy, || {
+        tick(Step::VerifyLeft)
+    })?;
+    tick(Step::VerifyRight)?;
+    let r = Project::open(right)?;
+    check(&r, right_revision, library, sensitive_copy, || {
+        tick(Step::VerifyRight)
+    })?;
+    tick(Step::Align)?;
     let comparison = compare::compare(&l.map, &r.map, l.base_digest() == r.base_digest())
         .context("Invalid comparison page")?;
     let mut appearance = Appearance {
         max_edge_pixels: EDGE as u32,
         paired_pages: 0,
+        identical_source_pages: 0,
         exact_raster_matches: 0,
         differences: Vec::new(),
     };
     let (mut forms, mut annotations) = (overlays::Survey::default(), overlays::Survey::default());
     let engine = crate::parse::pdfium(library, None)?;
+    // Each pdf() checks the digest on the same file it opens for PDFium.
     let (a, b) = (l.pdf(&engine)?, r.pdf(&engine)?);
+    let same_pdf = l.version.source_blake3 == r.version.source_blake3;
     ensure!(
         usize::try_from(a.pages().len())? == l.map.input.pages.len()
             && usize::try_from(b.pages().len())? == r.map.input.pages.len(),
         "Unexpected PDF page count"
     );
-    for link in &comparison.pages {
+    for (index, link) in comparison.pages.iter().enumerate() {
         host::check()?;
+        tick(Step::Inspect {
+            current: index + 1,
+            total: comparison.pages.len(),
+        })?;
         let p = link
             .left
             .map(|i| a.pages().get((i - 1) as PdfPageIndex))
@@ -219,13 +272,16 @@ pub fn compare_projects(
             .transpose()?;
         let uncertain = matches!(link.basis, Link::Tentative | Link::Unpaired);
         if let (Some(x), Some(y), Some(i), Some(j)) = (&p, &q, link.left, link.right) {
-            appearance.inspect(
-                x,
-                y,
-                &l.map.input.pages[(i - 1) as usize],
-                &r.map.input.pages[(j - 1) as usize],
-                uncertain,
-            )?;
+            let one = &l.map.input.pages[(i - 1) as usize];
+            let two = &r.map.input.pages[(j - 1) as usize];
+            appearance.paired_pages += 1;
+            // Extraction can pair different pages of a single original.
+            // Skip only the redundant raster work, never the overlay surveys.
+            if same_pdf && i == j && (one.width, one.height) == (two.width, two.height) {
+                appearance.identical_source_pages += 1;
+            } else {
+                appearance.inspect(x, y, one, two, uncertain)?;
+            }
         }
         let ls = overlays::survey(
             p.as_ref(),
@@ -249,6 +305,7 @@ pub fn compare_projects(
         annotations,
     };
     host::check()?;
+    tick(Step::Recheck)?;
     l.with_current(false, || {
         r.with_current(false, || {
             l.check_assets(&l.map.blocks)?;
