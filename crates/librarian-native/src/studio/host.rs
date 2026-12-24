@@ -21,7 +21,7 @@ pub fn disconnected() -> bool {
 pub fn check() -> anyhow::Result<()> {
     anyhow::ensure!(
         !disconnected(),
-        "Stopped. The Studio host closed its control pipe."
+        super::JobIssue::Cancelled("Stopped. The Studio host closed its control pipe.")
     );
     Ok(())
 }

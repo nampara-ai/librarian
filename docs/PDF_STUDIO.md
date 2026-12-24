@@ -63,6 +63,28 @@ The `stop_reason` is null on a normal return. Interrupts produce `discovery_inte
 
 For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread` and `studio clean` writes JSON lines to stderr. Allow other diagnostics there. Check the final result and output before continuing.
 
+Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
+
+For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.
+
+```json
+{"schema":"librarian.failure.v1","ok":false,"error_code":"stale"}
+```
+
+Show a local message keyed by the code. The failure object contains no path, source text or diagnostic. Protect ordinary results and stderr separately. Argument errors, a broken result pipe or a terminated process can leave no usable response. `doctor` retains its inventory and returns status 1 when `rip_ready` is false. A stopped single import with the flag returns the short failure object in place of the batch report.
+
+| Code | Action |
+| --- | --- |
+| `stale`, `marks_changed`, `inspections_changed` | Reload and review the current version |
+| `busy` | Wait for the other operation to finish |
+| `not_durable` | A write became visible. Check the saved copy before retrying |
+| `destination`, `storage_full`, `read_only`, `permission`, `missing_file`, `memory` | Check the selected files, destination, access and available resources |
+| `model_file`, `model_runtime`, `model_service`, `invalid_replies` | Check the local model, runtime or service and inspect the result before retrying |
+| `unsupported_reading` | Check the project and reader version |
+| `unsupported_job` | Use ordinary JSON for folders and other commands |
+| `cancelled`, `progress_failed` | Check the destination before retrying. An interrupted import returns 130. A failed progress write returns 1 |
+| `failed` or unknown | Treat the job as failed and check the output |
+
 For a client that already displays a project, pass `--revision REV` to `studio image`, `studio reread`, `studio clean` or `studio export`. Read the opaque revision from `studio inspect`. For `studio clean`, pass `--mark-revision ID` from the review plan as well to require the displayed marks. A mismatch at open fails before the job runs. This check does not lock the project for the duration of the job. Use the returned source and revision to label the result. Reload if the working copy has moved on.
 
 ## Work at the desk

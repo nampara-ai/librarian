@@ -45,6 +45,9 @@ struct Cli {
     /// inspection commands print JSON in any case.
     #[arg(long, global = true)]
     json: bool,
+    /// Return a bounded failure code on stdout for a single JSON job.
+    #[arg(long, requires = "json")]
+    job_errors: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -384,6 +387,13 @@ async fn cli_main() -> ExitCode {
     // A broken pipe during a Studio operation can be a failed OCR worker.
     // Only the legacy command paths allow early output cancellation.
     let studio = matches!(&cli.command, Some(Command::Rip(_) | Command::Studio { .. }));
+    let job_errors = cli.job_errors;
+    if job_errors
+        && (!studio || matches!(&cli.command, Some(Command::Studio { action }) if !action.is_job()))
+    {
+        studio::job::emit("unsupported_job");
+        return ExitCode::FAILURE;
+    }
     match run(cli).await {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
@@ -396,6 +406,10 @@ async fn cli_main() -> ExitCode {
                     .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
             {
                 return ExitCode::SUCCESS;
+            }
+            if job_errors {
+                studio::job::emit(studio::job::code(&error));
+                return ExitCode::FAILURE;
             }
             eprintln!("error: {error:#}");
             ExitCode::FAILURE
@@ -436,7 +450,7 @@ async fn run(cli: Cli) -> Result<u8> {
     let config_path = location.config.clone();
     let command = cli.command.unwrap_or(Command::Tui);
     match command {
-        Command::Rip(args) => return args.run(&root, cli.json).await,
+        Command::Rip(args) => return args.run(&root, cli.json, cli.job_errors).await,
         Command::Studio { action } => return action.run(&root, cli.json).await,
         Command::Prompts { ref role } => {
             use librarian_core::editorial;

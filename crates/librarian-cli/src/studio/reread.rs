@@ -2,7 +2,7 @@ use super::{LocalReader, emit};
 use anyhow::{Context, Result};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    CacheMode, Engine, Project, RereadMode, RereadOptions, RereadReport,
+    CacheMode, Engine, JobIssue, Project, RereadMode, RereadOptions, RereadReport,
 };
 use std::{
     future::Future,
@@ -144,7 +144,7 @@ pub(crate) fn run(
         let mut cx = std::task::Context::from_waker(Waker::noop());
         if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {
             status?;
-            anyhow::bail!("Local reread stopped");
+            anyhow::bail!(JobIssue::Cancelled("Local reread stopped"));
         }
         Ok(())
     };
@@ -158,7 +158,8 @@ pub(crate) fn run(
                     io::stderr().lock(),
                     "{}",
                     serde_json::json!({"phase":"reread","done":done,"total":total,"page":page})
-                )?;
+                )
+                .context(JobIssue::Progress)?;
             } else if tty {
                 eprint!("\rLocal reread · page {page} · {done}/{total} complete    ");
                 io::stderr().flush()?;

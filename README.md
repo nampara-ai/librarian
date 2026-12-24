@@ -31,6 +31,8 @@ Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Mark
 
 In `studio review`, press `m` to group occurrences with the same current and proposed text. Check each occurrence separately. On Mac, select a table cell directly or enter a row and column. An illustrated cell shows the printed symbol until you replace it with edited text.
 
+Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
+
 Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. Use `studio doctor` to check which local readers this installation can use. The restricted Mac package uses its Apple Vision helper for automatic recognition.
 
 Replace the quoted paths and choose output folders that do not yet exist. Use `studio desk` to edit blocks and undo changes. Exit the editor, review competing readings, then export the current revision as Markdown with local images and a receipt.
