@@ -348,7 +348,7 @@ fn readings(
         if group.len() < 2 || group.len() > 32 || group.iter().any(|&i| words[i].text.len() > 512) {
             continue;
         }
-        let (active, displaced): (Vec<_>, Vec<_>) = group
+        let (mut active, displaced): (Vec<_>, Vec<_>) = group
             .iter()
             .map(|&i| i as u32)
             .partition(|&i| words[i as usize].excluded.is_none());
@@ -361,20 +361,81 @@ fn readings(
                 .collect::<Vec<_>>()
                 .join(" ")
         };
-        let current = join(&active);
+        let mut current = join(&active);
         let alternative = join(&displaced);
         let ink = |c: &char| !c.is_whitespace();
         let spacing = current
             .chars()
             .filter(ink)
             .eq(alternative.chars().filter(ink));
-        let aligned = complete
+        let intact = complete
             && group
                 .iter()
                 .all(|&i| !shaky[i] && !words[i].text.trim().is_empty())
             && current.chars().any(char::is_alphanumeric)
-            && alternative.chars().any(char::is_alphanumeric)
-            && aligned(words, &active, &displaced);
+            && alternative.chars().any(char::is_alphanumeric);
+        // A competing registration mark can cover two hidden source words.
+        // Offering the base alone would duplicate the mark after approval.
+        // Hold the pair when the second slot has independent claims or the
+        // optical reading does not cover the raised glyph.
+        let positioned = if let ([host], [rival]) = (active.as_slice(), displaced.as_slice())
+            && matches!(alternative.strip_prefix(current.as_str()), Some("®" | "™"))
+            && let Some(mark) = super::covers::raised_after(page, *host)
+        {
+            let i = mark as usize;
+            let glyph = &words[i];
+            let reading = &words[*rival as usize];
+            // The printed superscript contributes to the right edge.
+            // Compare the complete ink envelope, then require support
+            // for each constituent. Never relax ordinary word alignment.
+            let base = words[*host as usize].bbox;
+            let both = base.union(&glyph.bbox);
+            let ink = reading.bbox;
+            let tolerance = 0.25 * both.h.min(ink.h);
+            let supported = reading.origin == Origin::Ocr
+                && reading.excluded == Some(Exclusion::OcrConflict(*host))
+                && !glyph.corroborated
+                && !shaky[i]
+                && parent[i] == i
+                && !parent.iter().enumerate().any(|(j, &p)| j != i && p == i)
+                && same_row(both, ink)
+                && (both.x - ink.x).abs() <= tolerance
+                && (both.right() - ink.right()).abs() <= tolerance
+                && [base, glyph.bbox]
+                    .iter()
+                    .all(|r| ink.intersection_area(r) >= 0.8 * r.area());
+            active.push(mark);
+            current.push(' ');
+            current.push_str(&glyph.text);
+            supported
+        } else {
+            aligned(words, &active, &displaced)
+        };
+        // Even if the raised mark fails the ordering test (for example
+        // at a line end), never append a symbol over a separate live slot.
+        // The inspection is bounded, so hold the case on very dense pages.
+        // A comma or period after the symbol must not bypass the overlap check.
+        let adds_mark = ['®', '™'].into_iter().any(|symbol| {
+            alternative.contains(symbol)
+                && alternative.matches(symbol).count() > current.matches(symbol).count()
+        });
+        let aligned = intact
+            && positioned
+            && (!adds_mark || {
+                words.len() <= 512
+                    && !words.iter().enumerate().any(|(j, w)| {
+                        w.excluded.is_none()
+                            && !active.contains(&(j as u32))
+                            && w.bbox.area() > 0.
+                            && displaced.iter().any(|&id| {
+                                let overlap = words[id as usize].bbox.intersection_area(&w.bbox);
+                                let text = w.text.trim();
+                                let single_mark = text == "*"
+                                    || (text.len() == 1 && text.as_bytes()[0].is_ascii_digit());
+                                overlap >= 0.5 * w.bbox.area() || (single_mark && overlap > 0.)
+                            })
+                    })
+            });
         if spacing
             && !(aligned
                 && spacing_pair(words, &active, &displaced)

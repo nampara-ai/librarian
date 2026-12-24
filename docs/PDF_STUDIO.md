@@ -145,6 +145,10 @@ The child gets its own PDF copy, rebuilt extraction and raw transcript, retained
 
 Compare the current and alternative readings with the PDF. `source` distinguishes `alternative_ocr`, `document`, `english` and `recovery`. The last group includes damaged short words and split words in running text on scans. These require human confirmation. An alternative may be wrong or the source may contain the printed spelling. `offset` counts UTF-8 bytes within a block. Use `review`, context, page, word references, reason and support. `unresolved` holds optical disagreements that cannot be anchored safely. Inspect `unaligned`, `conflicts` and `protected_blocks` separately. The question count measures available choices only. A project with no questions can still contain OCR errors or missing text.
 
+A short cover caption can contain a raised digit or asterisk from the hidden text layer. Studio preserves the character alongside its word in the transcript. If an optical reading shows the word and a registration or trademark symbol together, the pair requires a human decision. Inspect both source words before approval. A crowded or disputed mark can leave the choice unresolved. Always check a possible footnote against the page. When an older project has a different word order, Studio can move the conflict to `unresolved`. A saved bookmark stays in the project and applies only when the same choice is available again.
+
+When nearby lines disagree on their first letters at the same margin, inspect the binding. Studio reserves these choices for a person even when one spelling looks more likely. A bookmark still identifies the same reading. Refresh the plan before accepting changes.
+
 For private diagnostics use `studio plan PROJECT --include-alignment` or set `include_alignment` to `true` in the session plan request. `alignment.unresolved_indices` gives zero-based positions in `unresolved`. `alignment.non_ocr` supplies additional failed matches with their source. Keep this material local. Evidence rows have no question numbers and cannot be accepted.
 
 The current status line shows your mark or selection. The saved line gives the decision, how it arose and any bookmark in effect when cleanup ran. An unknown source is possible with earlier editions. Filters for saved decisions refer to the edition. A new mark changes your current review. Bulk selection excludes manual questions, existing marks and choices that came from saved marks.
@@ -320,7 +324,7 @@ For chat, Studio checks both choice orders unless the first answer is invalid or
 
 These thresholds give preliminary decisions. When both readings remain plausible, Studio can hold either `recommend` or `keep` for human review. `review.json` records `held.reason` as `plausible_readings` and preserves `held.model_decision`. The attached plan reports the preference in `origins[i].held` and the final disposition in `decisions[i]` as `review`.
 
-For automated proposals use only final `recommend` decisions on unmarked questions with `review` false. Exclude saved human marks. A model `keep` leaves the text in place and supplies no human verification. Leave held and manual questions for individual review. Pending tracks current marks and selections independently of model decisions.
+The Rust selection API checks the full proposal against the current plan even on untouched blocks. Reusing a source location with a different replacement fails. For automated proposals use only final `recommend` decisions on unmarked questions with `review` false. Exclude saved human marks. A model `keep` leaves the text in place and supplies no human verification. Leave held and manual questions for individual review. Pending tracks current marks and selections independently of model decisions.
 
 If no in-scope reading is eligible, cleanup skips the weight digest, vote cache and model. It records an unused backend. Normal option validation and output checks still apply.
 
