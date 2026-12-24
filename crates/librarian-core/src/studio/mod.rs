@@ -386,6 +386,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
         }
     }
     let mut contents = contents::collect(&input, &hidden);
+    let mut anchored = std::collections::BTreeSet::new();
     let mut pages = vec![Vec::new(); input.pages.len()];
     for mut element in document.elements {
         if element.role != Role::Hidden
@@ -549,6 +550,9 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
                     blocks.push(Block::new(e, Layer::Running));
                     continue;
                 }
+                if entry.anchored {
+                    anchored.insert(e.id.clone());
+                }
                 let mut row = Block::new(e, Layer::Contents);
                 if !entry.heading {
                     row.indent = Some(entry.depth);
@@ -659,7 +663,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
     covers::project(&input, &mut blocks);
     lists::recover(&input, &mut blocks);
     numbered::recover(&input, &mut blocks);
-    sections::promote(&input, &mut blocks);
+    sections::promote(&input, &mut blocks, &anchored);
     lists::join_wraps(&input, &mut blocks);
     flow::stitch(&input, &mut blocks);
     // Placement can extend beyond CropBox. Keep the original rectangle and

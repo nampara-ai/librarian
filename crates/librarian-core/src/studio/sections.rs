@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Entry {
     level: u8,
     source: u32,
+    row: usize,
 }
 
 // A collision on the same printed page cannot be resolved by pagination.
@@ -22,14 +23,21 @@ fn key(text: &str) -> String {
         .to_lowercase()
 }
 
+fn destination(text: &str) -> Option<(&str, u32)> {
+    let leader = |c: char| c.is_whitespace() || ".·…‥".contains(c);
+    let (label, tail) = text.trim().rsplit_once(leader)?;
+    Some((label.trim_end_matches(leader), tail.parse().ok()?))
+}
+
 fn directory(blocks: &[Block]) -> BTreeMap<String, ByPage<Entry>> {
     let mut entries = BTreeMap::<String, ByPage<Entry>>::new();
     let mut first_page = None;
     let mut active = false;
     let mut previous = None;
-    for b in blocks
+    for (row, b) in blocks
         .iter()
-        .filter(|b| b.visible() && b.layer == Layer::Contents)
+        .enumerate()
+        .filter(|(_, b)| b.visible() && b.layer == Layer::Contents)
     {
         let e = &b.element;
         if previous.is_some_and(|p| e.page.saturating_sub(p) > 1) {
@@ -49,14 +57,9 @@ fn directory(blocks: &[Block]) -> BTreeMap<String, ByPage<Entry>> {
         if !active || e.role != Role::ListItem || b.edited {
             continue;
         }
-        let leader = |c: char| c.is_whitespace() || ".·…‥".contains(c);
-        let Some((label, tail)) = e.text.trim().rsplit_once(leader) else {
+        let Some((label, folio)) = destination(&e.text) else {
             continue;
         };
-        let Ok(folio) = tail.parse::<u32>() else {
-            continue;
-        };
-        let label = label.trim_end_matches(leader);
         if folio == 0 || label.len() > 512 || !label.contains(char::is_alphabetic) {
             continue;
         }
@@ -66,6 +69,7 @@ fn directory(blocks: &[Block]) -> BTreeMap<String, ByPage<Entry>> {
         let entry = Entry {
             level: b.indent.unwrap_or(0).clamp(u8::from(continuation), 5) + 1,
             source: e.page,
+            row,
         };
         let mut insert = |title: &str| {
             entries
@@ -184,11 +188,14 @@ fn isolated(page: &PageInput, blocks: &[Block], index: usize) -> bool {
         && below <= r.h * 10.0
 }
 
-pub(super) fn promote(input: &DocumentInput, blocks: &mut [Block]) {
+pub(super) fn promote(input: &DocumentInput, blocks: &mut [Block], anchored: &BTreeSet<String>) {
     let entries = directory(blocks);
     if entries.is_empty() {
         return;
     }
+    // A heading above a short instruction is still a heading. Keep those
+    // candidates out of paragraph detection and its pagination votes.
+    let mut headings = BTreeMap::<String, ByPage<usize>>::new();
     let mut hits = BTreeMap::<String, ByPage<usize>>::new();
     let mut start = 0;
     for page in &input.pages {
@@ -211,7 +218,18 @@ pub(super) fn promote(input: &DocumentInput, blocks: &mut [Block]) {
             }
             let text = e.text.trim();
             let name = key(text);
-            if !entries.contains_key(&name) || !plausible(text, &name) {
+            if !entries.contains_key(&name) {
+                continue;
+            }
+            if !anchored.is_empty() && e.role == Role::Heading {
+                headings
+                    .entry(name.clone())
+                    .or_default()
+                    .entry(page.number)
+                    .and_modify(|hit| *hit = None)
+                    .or_insert(Some(start + i));
+            }
+            if !plausible(text, &name) {
                 continue;
             }
             // Count even poorly spaced repetitions, but never promote them.
@@ -250,6 +268,41 @@ pub(super) fn promote(input: &DocumentInput, blocks: &mut [Block]) {
         return;
     }
 
+    match_rows(&entries, hits, offset, |i, entry| {
+        let e = &mut blocks[i].element;
+        if e.role == Role::Paragraph {
+            e.role = Role::Heading;
+            e.level = Some(entry.level);
+        }
+    });
+
+    if votes.len() >= 3 {
+        match_rows(&entries, headings, offset, |i, entry| {
+            let row = &blocks[entry.row].element;
+            let e = &blocks[i].element;
+            // A chapter alias or punctuation-insensitive key can establish a
+            // page match. Only the full printed title may change the level.
+            if e.text.starts_with(char::is_alphabetic)
+                && !e.text.contains(char::is_numeric)
+                && e.level.is_some_and(|level| level > 1)
+                && matches!(e.origin, Origin::OcrLayer | Origin::Ocr)
+                && anchored.contains(&row.id)
+                && destination(&row.text).is_some_and(|(label, _)| {
+                    label.split_whitespace().eq(e.text.split_whitespace())
+                })
+            {
+                blocks[i].element.level = Some(entry.level);
+            }
+        });
+    }
+}
+
+fn match_rows(
+    entries: &BTreeMap<String, ByPage<Entry>>,
+    hits: BTreeMap<String, ByPage<usize>>,
+    offset: i64,
+    mut matched: impl FnMut(usize, Entry),
+) {
     for (name, pages) in hits {
         let labels = &entries[&name];
         let lookup = |page: u32| {
@@ -262,15 +315,8 @@ pub(super) fn promote(input: &DocumentInput, blocks: &mut [Block]) {
             continue;
         }
         for (page, hit) in pages {
-            let (Some(i), Some(entry)) = (hit, lookup(page)) else {
-                continue;
-            };
-            let e = &mut blocks[i].element;
-            // Existing headings supply pagination evidence, not permission
-            // to override a body level with a scan-relative indentation.
-            if e.role == Role::Paragraph {
-                e.role = Role::Heading;
-                e.level = Some(entry.level);
+            if let (Some(i), Some(entry)) = (hit, lookup(page)) {
+                matched(i, entry);
             }
         }
     }
