@@ -1,6 +1,9 @@
 //! Compare immutable word positions in the same displayed page coordinates.
+mod held;
 use anyhow::{Result, ensure};
+pub use held::HeldReport;
 use librarian_core::layout::{Exclusion, Origin, PageInput, Rect, Word};
+use librarian_core::studio::clean::Question;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Reciprocal differences only. A missing question does not imply agreement.
@@ -403,6 +406,59 @@ struct Detail {
     alignment: Alignment,
 }
 
+fn collect_page_matches(
+    original: &PageInput,
+    optical: &PageInput,
+    detail: &Detail,
+    candidates: &[(usize, u32, &Question)],
+) -> Vec<(usize, ScanMatch)> {
+    let original_words = &original.words;
+    let optical_words = &optical.words;
+    let alignment = &detail.alignment;
+    let mut pairs: BTreeMap<_, _> = alignment
+        .pairs
+        .iter()
+        .map(|pair| (pair.original, pair))
+        .collect();
+    let conflicts: BTreeSet<_> = alignment
+        .optical_conflict_slots
+        .iter()
+        .map(|c| c.target)
+        .collect();
+    pairs.retain(|_, pair| !conflicts.contains(&pair.optical));
+    let mut alternates = BTreeMap::<_, BTreeSet<_>>::new();
+    for conflict in &alignment.original_conflict_slots {
+        alternates
+            .entry(conflict.target)
+            .or_default()
+            .insert(original_words[conflict.alternate as usize].text.as_str());
+    }
+    let mut matches = Vec::new();
+    for &(number, slot, q) in candidates {
+        let Some(pair) = pairs.get(&slot) else {
+            continue;
+        };
+        if original_words[slot as usize].text != q.current
+            || alternates
+                .get(&slot)
+                .is_some_and(|texts| texts.len() != 1 || !texts.contains(q.alternative.as_str()))
+        {
+            continue;
+        }
+        matches.push((
+            number,
+            ScanMatch {
+                page: detail.page,
+                original: slot,
+                optical: pair.optical,
+                numeric: pair.numeric || q.alternative.chars().any(char::is_numeric),
+                matches_alternative: optical_words[pair.optical as usize].text == q.alternative,
+            },
+        ));
+    }
+    matches
+}
+
 impl super::Project {
     /// Attach retained input differences for human review, never for selection.
     pub fn annotate_scan(
@@ -438,49 +494,12 @@ impl super::Project {
                 continue;
             }
             let index = usize::try_from(page - 1)?;
-            let original = &self.map.input.pages[index].words;
-            let optical = &scan.map.input.pages[index].words;
-            let alignment = detail.alignment;
-            let mut pairs: BTreeMap<_, _> = alignment
-                .pairs
-                .into_iter()
-                .map(|pair| (pair.original, pair))
-                .collect();
-            let conflicts: BTreeSet<_> = alignment
-                .optical_conflict_slots
-                .iter()
-                .map(|c| c.target)
-                .collect();
-            pairs.retain(|_, pair| !conflicts.contains(&pair.optical));
-            let mut alternates = BTreeMap::<_, BTreeSet<_>>::new();
-            for conflict in alignment.original_conflict_slots {
-                alternates
-                    .entry(conflict.target)
-                    .or_default()
-                    .insert(original[conflict.alternate as usize].text.as_str());
-            }
-            for (number, slot, q) in candidates {
-                let Some(pair) = pairs.get(&slot) else {
-                    continue;
-                };
-                if original[slot as usize].text != q.current
-                    || alternates.get(&slot).is_some_and(|texts| {
-                        texts.len() != 1 || !texts.contains(q.alternative.as_str())
-                    })
-                {
-                    continue;
-                }
-                questions.insert(
-                    number,
-                    ScanMatch {
-                        page,
-                        original: slot,
-                        optical: pair.optical,
-                        numeric: pair.numeric || q.alternative.chars().any(char::is_numeric),
-                        matches_alternative: optical[pair.optical as usize].text == q.alternative,
-                    },
-                );
-            }
+            questions.extend(collect_page_matches(
+                &self.map.input.pages[index],
+                &scan.map.input.pages[index],
+                &detail,
+                &candidates,
+            ));
         }
         sheet.optical_evidence = Some(ScanEvidence {
             revision: audit.scan.revision,

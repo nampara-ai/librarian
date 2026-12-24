@@ -69,7 +69,27 @@ The saved `review.json` includes the same `coverage` counts as the clean report.
 
 An attached plan exposes the same boolean in `origins[].cached` when the row labels agree with the recorded comparison counts and the call count is sufficient. Missing cache details, including those in older editions, leave the source of reuse unspecified. The label describes that cleanup run. Reopening the plan runs no model. Keep the original decision, the human mark and any held preference distinct.
 
-Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
+To check a small set of held preferences, use the original project and its clean edition. The first command shows the selected PDF pages without starting OCR. The second uses a local reader and emits one JSON object. Only progress goes to stderr.
+
+```sh
+./librarian studio check-held "$p" --edition "$work/proof" --plan-only
+./librarian studio check-held "$p" --edition "$work/proof" --progress
+```
+
+The `librarian.held.v1` report carries the revision, plan ID and mark revision. Pin the displayed `--plan-id` and `--mark-revision` together when requesting a check. Refresh after a conflict. The `questions` keys are the one-based numbers on this full review sheet. Keep and Later marks remove those questions from the open holds. Other suggestions and questions stay outside this check.
+
+| Status | What happened |
+| --- | --- |
+| `planned` | A single live embedded word can be checked. Only present with `--plan-only`. |
+| `protected` | The project or scan flagged possible sensitive text, or the annotation check was unavailable or incomplete. No comparison is shown. |
+| `not_comparable` | The question lacks a single corresponding live embedded source word. |
+| `no_text` | The page scan yielded no usable words. |
+| `no_distinct_match` | No unique qualifying difference. The reading may be identical, ambiguous or missing. |
+| `difference` | A reciprocal word match differs from the original. `matches_alternative` distinguishes the proposed word from a third reading. |
+
+In a plan, `pages` lists the selected pages. In a completed run, it lists the pages scanned. The reader is null if there was no OCR. Each page is read once, with no project cache or separate output. A difference carries zero-based original and temporary scan slots. The temporary slot cannot address the project. Add `--include-reading` to retain the private `reading.text` and `reading.bbox` on each difference, including a third reading. The box uses displayed PDF page coordinates. Treat the result as sensitive. No status guarantees that covered material was detected. The same OCR engine can repeat an earlier mistake. Inspect the word in the source before accepting anything. This command never marks, selects, edits or publishes. The separate `--against` workflow still requires a full optical project.
+
+Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
 
 For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.
 
@@ -383,9 +403,9 @@ If no in-scope reading is eligible, cleanup skips the weight digest, vote cache 
 
 ## Stop and resume
 
-On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
 
-During desk import, reread or clean, press Esc to request a stop. Wait for the current operation to return. Completed projects remain available. Esc after completion keeps the result. During desk export, Esc does not request a stop. Wait for publication to finish. In the CLI, Ctrl+C requests a stop during `rip`, `studio reread` and `studio clean`. The desk waits for the Studio worker, then reports finished and remaining imports. A stop during publication may still leave a completed project. Unix also handles termination and hangup signals for these jobs. Reread checks at progress boundaries. Inspect the destination after interruption, including any completed batch projects.
+During desk import, reread or clean, press Esc to request a stop. Wait for the current operation to return. Completed projects remain available. Esc after completion keeps the result. During desk export, Esc does not request a stop. Wait for publication to finish. In the CLI, Ctrl+C requests a stop during `rip`, `studio reread`, `studio check-held` and `studio clean`. The desk waits for the Studio worker, then reports finished and remaining imports. A stop during publication may still leave a completed project. Unix also handles termination and hangup signals for these jobs. Reread checks at progress boundaries. Inspect the destination after interruption, including any completed batch projects.
 
 Reread and clean reuse cached work by default. `--fresh` skips reuse of OCR observations or model decisions and saves new ones. `--no-cache` disables caching for the run. Choose only one. Retry without `--fresh` to reuse completed work. If the combined reread finished, run `studio clean` on the saved child without `--reread` or `--reader`. Choose an unused edition destination.
 

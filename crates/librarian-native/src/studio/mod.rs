@@ -70,7 +70,7 @@ pub enum ProjectError {
 mod vision;
 pub use engine::{Engine, ImportBatch};
 mod corroboration;
-pub use corroboration::{OpticalAudit, ScanEvidence, ScanMatch};
+pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
 mod inspections;
 mod layers;
 mod support;

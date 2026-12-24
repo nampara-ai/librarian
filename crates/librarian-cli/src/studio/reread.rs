@@ -129,6 +129,69 @@ impl Reread {
     }
 }
 
+/// Register before starting work. The multithreaded runtime drives signal
+/// delivery while synchronous readers poll at page or region boundaries.
+fn check_stop(mut shutdown: Pin<&mut impl Future<Output = Result<()>>>) -> Result<()> {
+    librarian_native::studio::host::check()?;
+    let mut cx = std::task::Context::from_waker(Waker::noop());
+    if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {
+        status?;
+        anyhow::bail!(JobIssue::Cancelled("Local OCR job stopped"));
+    }
+    Ok(())
+}
+
+#[derive(Args)]
+pub struct CheckHeld {
+    project: PathBuf,
+    /// An attached clean edition for the current project revision.
+    #[arg(long)]
+    edition: PathBuf,
+    /// Pin the displayed question list and marks together.
+    #[arg(long, requires = "mark_revision")]
+    plan_id: Option<String>,
+    #[arg(long, requires = "plan_id")]
+    mark_revision: Option<String>,
+    /// Show the selected PDF page numbers without running OCR.
+    #[arg(long, conflicts_with_all = ["reader", "progress"])]
+    plan_only: bool,
+    #[arg(long, value_enum)]
+    reader: Option<LocalReader>,
+    /// Include private recognized text and page-coordinate boxes for differences.
+    #[arg(long, conflicts_with = "plan_only")]
+    include_reading: bool,
+    /// Emit bounded JSON page progress on stderr.
+    #[arg(long)]
+    progress: bool,
+}
+
+impl CheckHeld {
+    pub fn run(self, root: &Path) -> Result<()> {
+        let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
+        check_stop(shutdown.as_mut())?;
+        let project = Project::open(&self.project)?;
+        let expected = self.plan_id.as_deref().zip(self.mark_revision.as_deref());
+        let reader =
+            (!self.plan_only).then(|| self.reader.map_or(Engine::Auto, LocalReader::engine));
+        let report = tokio::task::block_in_place(|| {
+            project.check_held(root, &self.edition, reader, expected, self.include_reading, |done, total, page| {
+                check_stop(shutdown.as_mut())?;
+                if self.progress {
+                    writeln!(
+                        io::stderr().lock(),
+                        "{}",
+                        serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page})
+                    )
+                    .context(JobIssue::Progress)?;
+                }
+                Ok(())
+            })
+        })?;
+        check_stop(shutdown.as_mut())?;
+        emit(&report)
+    }
+}
+
 pub(crate) fn run(
     project: &Project,
     root: &Path,
@@ -137,17 +200,7 @@ pub(crate) fn run(
     progress: bool,
     mut shutdown: Pin<&mut impl Future<Output = Result<()>>>,
 ) -> Result<RereadReport> {
-    // Register before staging. The CLI's multithreaded runtime drives signal delivery;
-    // the synchronous reader checks the same future at each safe rollback point.
-    let mut check = || -> Result<()> {
-        librarian_native::studio::host::check()?;
-        let mut cx = std::task::Context::from_waker(Waker::noop());
-        if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {
-            status?;
-            anyhow::bail!(JobIssue::Cancelled("Local reread stopped"));
-        }
-        Ok(())
-    };
+    let mut check = || check_stop(shutdown.as_mut());
     check()?;
     let tty = !progress && io::stderr().is_terminal();
     let result = tokio::task::block_in_place(|| {

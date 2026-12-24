@@ -33,7 +33,7 @@ impl Drop for CachedFrame {
     }
 }
 
-fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
+pub(super) fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
     use librarian_core::layout::{Exclusion, OverlayKind};
     page.overlays.as_ref().is_none_or(|survey| {
         !survey.complete

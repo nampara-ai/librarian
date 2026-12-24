@@ -489,6 +489,8 @@ pub enum Action {
     Desk { project: Option<PathBuf> },
     /// Inspect selected ink locally and publish a new project with its own history.
     Reread(reread::Reread),
+    /// Compare open model holds with fresh page pixels. Emits evidence only.
+    CheckHeld(reread::CheckHeld),
     /// Compare alternate readings locally and publish a separate reading edition.
     Clean(Box<crate::proof::Clean>),
     /// Show the current revision and page coverage, or one page with all its blocks.
@@ -640,6 +642,7 @@ impl Action {
             self,
             Self::Clean(_)
                 | Self::Reread(_)
+                | Self::CheckHeld(_)
                 | Self::Export { .. }
                 | Self::Verify { .. }
                 | Self::Image { .. }
@@ -831,6 +834,10 @@ impl Action {
             }
             Self::Desk { project } => {
                 desk::terminal(|t| desk::run(t, root, project))?;
+                return Ok(0);
+            }
+            Self::CheckHeld(args) => {
+                args.run(root)?;
                 return Ok(0);
             }
             Self::Reread(args) => {
