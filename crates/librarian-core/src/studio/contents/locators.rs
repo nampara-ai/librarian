@@ -1,4 +1,4 @@
-//! Look only beside a line already recognized as a contents entry.
+//! Look only inside recognized contents and index entries.
 //! A crop may corroborate damaged digits. A detached number stays excluded
 //! from the transcript and can only be offered for human review.
 use crate::layout::{Exclusion, Origin, PageInput, RasterStatus, Rect, Role};
@@ -14,6 +14,112 @@ pub(in crate::studio) struct Line<'a> {
 
 pub(in crate::studio) fn lines(map: &SourceMap) -> impl Iterator<Item = Line<'_>> {
     map.blocks.iter().filter_map(|b| line(map, b))
+}
+
+// Use the same evidence as the spelling screen. A mixed token alone
+// could be an identifier. A plausible number must have other citations
+// in this index, even when a second reader agrees with the guess.
+pub(in crate::studio) fn index_lines(
+    map: &SourceMap,
+) -> impl Iterator<Item = (Line<'_>, crate::studio::spelling::Recovery)> {
+    let mut guesses = Vec::new();
+    crate::studio::spelling::index_recovery(map, &mut guesses);
+    let mut numbers: std::collections::BTreeMap<_, _> = guesses
+        .into_iter()
+        .filter_map(|q| {
+            let [slot] = q.words.as_slice() else {
+                return None;
+            };
+            Some(((q.page, *slot), q))
+        })
+        .collect();
+    map.blocks.iter().filter_map(move |b| {
+        if b.layer != Layer::Index
+            || b.removed
+            || b.element.role != Role::ListItem
+            || numbers.is_empty()
+        {
+            return None;
+        }
+        let number = b.element.page;
+        // index_tail rejects a second suspect in one entry.
+        let (slot, expected) = b
+            .element
+            .words
+            .iter()
+            .find_map(|&slot| numbers.remove(&(number, slot)).map(|s| (slot, s)))?;
+        let p = map.input.pages.get(number.checked_sub(1)? as usize)?;
+        Some((index_slot(p, b, slot)?, expected))
+    })
+}
+
+fn index_slot<'a>(p: &'a PageInput, b: &'a Block, slot: u32) -> Option<Line<'a>> {
+    let area = p.width * p.height;
+    if p.number != b.element.page
+        || !area.is_finite()
+        || p.raster_regions.len() > 1024
+        || p.images.len() > 32
+        || p.images.is_empty()
+    {
+        return None;
+    }
+    let w = p.words.get(slot as usize)?;
+    let r = w.bbox;
+    if w.excluded.is_some()
+        || w.rotated
+        || w.quarter_turns != 0
+        || !(w.origin == Origin::OcrLayer || (w.origin == Origin::Native && w.hidden))
+        || !r.finite()
+        || r.h <= 0.
+        || r.w <= 0.
+        || r.h > 0.06 * p.height
+    {
+        return None;
+    }
+    if !p.images.iter().any(|img| {
+        img.finite() && img.area() >= 0.4 * area && img.intersection_area(&r) >= 0.8 * r.area()
+    }) {
+        return None;
+    }
+    // A fixed distance from the number can slice a word in half and
+    // manufacture a second conflict. Include the entire physical line
+    // within this entry, leaving room for an additional printed digit.
+    let mut ink = r;
+    let mut h = r.h;
+    for &id in &b.element.words {
+        let other = p.words.get(id as usize)?;
+        let a = other.bbox;
+        if (a.cy() - r.cy()).abs() >= r.h {
+            continue;
+        }
+        if other.excluded.is_some()
+            || other.rotated
+            || other.quarter_turns != 0
+            || !a.finite()
+            || a.w <= 0.
+            || a.h <= 0.
+        {
+            return None;
+        }
+        ink = ink.union(&a);
+        h = h.max(a.h);
+    }
+    if ink.h > 1.8 * h || ink.h > 0.06 * p.height {
+        return None;
+    }
+    let crop = Rect::from_edges(
+        (ink.x - h).max(0.),
+        (ink.y - 0.8 * h).max(0.),
+        (ink.right() + 2.5 * h).min(p.width),
+        (ink.bottom() + 0.8 * h).min(p.height),
+    );
+    (crop.finite() && crop.w > 0. && crop.h > 0. && crop.area() <= 0.08 * area).then_some(Line {
+        page: p,
+        block: b,
+        slot,
+        crop,
+        ink: r,
+    })
 }
 
 // Keep the reading edition's compact leader after a page-number
@@ -146,6 +252,23 @@ impl Line<'_> {
     // tightly. Treat a short, isolated terminal token separately from
     // running text. Keep every digit already present in the source.
     pub(in crate::studio) fn number_over(&self, other: u32) -> bool {
+        self.anchored_number(other, |old, new| {
+            (2..=5).contains(&new.len())
+                && old.bytes().any(|c| c.is_ascii_digit())
+                && old.bytes().any(|c| c.is_ascii_alphabetic())
+                && old
+                    .bytes()
+                    .zip(new.bytes())
+                    .all(|(a, b)| b.is_ascii_digit() && (a == b || a.is_ascii_alphabetic()))
+        })
+    }
+
+    // The expected reading preserves all existing digits and punctuation.
+    pub(in crate::studio) fn index_number_over(&self, other: u32, expected: &str) -> bool {
+        self.anchored_number(other, |_, new| new == expected)
+    }
+
+    fn anchored_number(&self, other: u32, compatible: impl FnOnce(&str, &str) -> bool) -> bool {
         let end = &self.page.words[self.slot as usize];
         let Some(w) = self.page.words.get(other as usize) else {
             return false;
@@ -156,14 +279,7 @@ impl Line<'_> {
             && !w.rotated
             && w.quarter_turns == 0
             && end.text.len() == w.text.len()
-            && (2..=5).contains(&w.text.len())
-            && end.text.bytes().any(|c| c.is_ascii_digit())
-            && end.text.bytes().any(|c| c.is_ascii_alphabetic())
-            && end
-                .text
-                .bytes()
-                .zip(w.text.bytes())
-                .all(|(x, y)| y.is_ascii_digit() && (x == y || x.is_ascii_alphabetic()))
+            && compatible(&end.text, &w.text)
             && self
                 .block
                 .element
