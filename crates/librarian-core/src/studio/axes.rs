@@ -14,7 +14,7 @@ fn value(word: &Word) -> Option<f32> {
 
 /// Right-aligned, evenly spaced values that fall by a constant step down the
 /// page. Numbered lists rise instead. Returns bounds and type size.
-fn value_axes(words: &[&Word], horizontal: bool) -> Vec<(Rect, f32)> {
+pub(super) fn value_axes(words: &[&Word], horizontal: bool) -> Vec<(Rect, f32)> {
     // Transpose horizontal ticks, which increase from left to right.
     let transpose = |r: Rect| {
         if horizontal {
