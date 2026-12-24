@@ -28,7 +28,7 @@ struct Cli {
     /// Return a bounded failure code on stdout for a single JSON job.
     #[arg(long, requires = "json")]
     job_errors: bool,
-    /// Stop a publishing job when its dedicated, otherwise idle stdin pipe closes.
+    /// Stop a running job when its dedicated, otherwise idle stdin pipe closes.
     #[cfg(target_os = "macos")]
     #[arg(long)]
     watch_host: bool,
@@ -93,10 +93,13 @@ impl Cli {
                     &self.command,
                     Command::Rip(_)
                         | Command::Studio {
-                            action: Action::Reread(_) | Action::Clean(_) | Action::Export { .. }
+                            action: Action::Reread(_)
+                                | Action::CheckHeld(_)
+                                | Action::Clean(_)
+                                | Action::Export { .. }
                         }
                 ),
-                "--watch-host supports rip, studio reread, studio clean and studio export only"
+                "--watch-host supports rip, studio reread, studio check-held, studio clean and studio export only"
             );
             let input = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
             ensure!(
