@@ -63,6 +63,8 @@ The `stop_reason` is null on a normal return. Interrupts produce `discovery_inte
 
 For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread` and `studio clean` writes JSON lines to stderr. Allow other diagnostics there. Check the final result and output before continuing.
 
+The Mac client requests a revision-bound plan before a selected OCR job. It shows protected pages and requires an explicit selection for replacement scans. The Focused plan also tells Clean with AI when to offer existing readings by default. See [the Mac guide](STUDIO_MAC.md) for the selection limits, system check and stop behavior.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
 
 For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.

@@ -4,6 +4,9 @@ extension Workspace {
     /// Requests carry a closed set of choices. Paths and the optional token stay in the host.
     func runJob(_ data: Object, _ reply: @escaping Reply) {
         guard let kind = data["kind"] as? String else { return reply(nil, "Choose an operation.") }
+        guard kind == "reread" || (data["pages"] == nil && data["planOnly"] == nil) else {
+            return reply(nil, "Page selection is available only for an OCR project.")
+        }
         let target = resolve(data["ticket"])
         let route: [String] = ["studio",kind]
         switch kind {
@@ -66,14 +69,18 @@ extension Workspace {
         var access: String?
         #endif
         let mode = data["mode"] as? String ?? "focused"
+        let request = kind == "reread" ? OCRRequest(data, revision: pin, pageCount: pageCount) : nil
         if kind == "clean" || kind == "reread" {
             let modes = ["focused","missing","all"]
             let reader = data["reader"] as? String ?? "vision"
             guard ["vision", "vision-fast"].contains(reader) else { return reply(nil,"Choose a bundled reader.") }
-            if modes.contains(mode) {
-                args += [(kind == "clean" ? "--reread" : "--mode"),mode,"--reader",reader]
-                child = kind == "clean"
-            } else if kind != "clean" || mode != "off" {
+            if kind == "reread" {
+                guard let request else { return reply(nil,"Choose a valid OCR mode and PDF pages.") }
+                args += request.arguments + ["--reader",reader]
+            } else if modes.contains(mode) {
+                args += ["--reread",mode,"--reader",reader]
+                child = true
+            } else if mode != "off" {
                 return reply(nil,"Choose a recognition mode.")
             }
             switch data["cache"] as? String {
@@ -120,10 +127,12 @@ extension Workspace {
             }
             #endif
         case "reread":
-            title = "Create a project with additional OCR"
+            title = mode == "scan" ? "Save a new project with scanned pages" : "Create a project with additional OCR"
             suffix = " — OCR.librarian"
-            if data["planOnly"] as? Bool == true {
-                return launch(kind,args + ["--plan-only"],reply:reply)
+            if let planOnly = data["planOnly"] {
+                guard let flag = planOnly as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(),
+                      flag.boolValue else { return reply(nil,"Choose whether to review the OCR plan again.") }
+                return launch(kind,args + ["--plan-only"],ocr:request,reply:reply)
             }
         case "export":
             title = "Export Markdown"
@@ -146,7 +155,7 @@ extension Workspace {
                 guard read.map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true else {
                     return reply(nil,"An OCR project with that name exists. Choose a new name.")
                 }
-                launch(kind,args + ["--output",output.path],output:output,read:read,token:access,reply:reply)
+                launch(kind,args + ["--output",output.path],output:output,read:read,token:access,ocr:request,reply:reply)
             }
         }
         if !confirm.isEmpty {
@@ -171,7 +180,7 @@ extension Workspace {
 
     // Reduce bare CLI reports to scalar facts. Page jobs include geometry and
     // observations; the result dialog needs counts, not the underlying evidence.
-    private func publicReport(_ kind: String, _ raw: Object, planOnly: Bool, imageRevision: String?) -> Object? {
+    private func publicReport(_ kind: String, _ raw: Object, planOnly: Bool, ocr: OCRRequest?, imageRevision: String?) -> Object? {
         var result: Object = [:]
         func counts(_ source: Object, _ keys: [String]) -> Bool {
             for key in keys {
@@ -182,8 +191,7 @@ extension Workspace {
         }
         switch kind {
         case "doctor":
-            guard raw["rip_ready"] as? Bool == true else { return nil }
-            result["rip_ready"] = true
+            return JobReports.inventory(raw)
         case "import":
             guard counts(raw, ["pages","words","blocks","findings"]) else { return nil }
         case "image":
@@ -193,13 +201,8 @@ extension Workspace {
             result["version"] = ["revision":pin]
             result["asset"] = asset
         case "reread":
-            let selectedPlan: Object? = planOnly ? raw : (raw["plan"] as? Object)
-            guard let plan = selectedPlan,
-                  let pages = plan["pages"] as? [Any], let protected = plan["protected"] as? [Any],
-                  counts(plan, ["regions","marker_probes"]) else { return nil }
-            result["plan_only"] = planOnly
-            result["pages"] = pages.count
-            result["protected"] = protected.count
+            guard let summary = ocr?.summary(raw, planOnly: planOnly) else { return nil }
+            result = summary
             if !planOnly {
                 guard counts(raw, ["cached","recognized","words_added","new_conflicts","pages_rendered",
                                    "list_markers_found","marker_pages_cached"]) else { return nil }
@@ -245,19 +248,20 @@ extension Workspace {
     }
 
     private func launch(_ kind: String, _ args: [String], output: URL? = nil, read: URL? = nil,
-                        token: String? = nil, imageRevision: String? = nil, reply: @escaping Reply) {
+                        token: String? = nil, imageRevision: String? = nil, ocr: OCRRequest? = nil, reply: @escaping Reply) {
         guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
         var env = environment
         if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
         // Decide at launch, after confirmation. The CLI checks the actual page
         // count and limits the size of the snapshot shared with the renderer.
-        var arguments = ["--json"] + args
+        var arguments = ["--json","--job-errors"] + args
         if (kind == "clean" || kind == "export") && canSplitAudit {
             arguments += ["--audit-workers", "2"]
         }
         let job = StudioJob(executable: cli, arguments: arguments, environment: env,
                             watchHost: ["import", "reread", "clean", "export"].contains(kind))
         active = job
+        emit(["type":"progress", "kind":kind, "started":true])
         let start = ProcessInfo.processInfo.systemUptime
         let origin = current
         job.start(progress: { [weak self] record in
@@ -265,18 +269,33 @@ extension Workspace {
             self.emit(["type":"progress", "kind":kind, "record":record])
         }) { [self] outcome in
             active = nil
-            let cancelled = outcome["cancelled"] as? Bool == true
             let raw = outcome["output"] as? Object
-            let report = outcome["ok"] as? Bool == true ? raw.flatMap {
-                publicReport(kind, $0, planOnly: output == nil, imageRevision: imageRevision)
+            let cancelled = outcome["cancelled"] as? Bool == true ||
+                (raw?["schema"] as? String == "librarian.failure.v1" && raw?["error_code"] as? String == "cancelled")
+            // Doctor also returns a useful inventory with status 1 when PDFium cannot load.
+            let completed = outcome["ok"] as? Bool == true
+            let inventory = kind == "doctor" && outcome["exit"] as? Int == 1 && raw?["rip_ready"] as? Bool == false
+            let report = completed || inventory ? raw.flatMap {
+                publicReport(kind, $0, planOnly: output == nil, ocr: ocr, imageRevision: imageRevision)
             } : nil
-            let success = report != nil
+            let success = completed && report != nil
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
                                   "elapsed": Int((ProcessInfo.processInfo.systemUptime - start)*1000),
                                   "cancelled":cancelled]
             if !success {
                 // Neither stderr nor arbitrary command output is a public diagnostic.
-                if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
+                // A failed OCR preview may still allow a separate, revision-checked
+                // clean using existing words. Never offer it after a stop or stale pin.
+                if kind == "reread", output == nil, !cancelled,
+                   (completed || (raw?["schema"] as? String == "librarian.failure.v1" &&
+                                  raw?["error_code"] as? String == "failed")) {
+                    response["existing_only"] = true
+                }
+                if outcome["memory_stop"] as? Bool == true {
+                    response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination, then close other apps or choose a smaller GGUF before retrying."
+                } else if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
+                else if inventory && report != nil { response["message"] = "PDFium could not load. Check the Studio installation before importing PDFs." }
+                else if let advice = JobReports.recovery(raw) { response["message"] = advice }
                 else if kind == "image" { response["message"] = "Could not confirm the image for this revision. Refresh the project and check the image." }
                 else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }
                 else if outcome["ok"] as? Bool == true { response["message"] = "The command finished but its report was incomplete or unexpected." }
@@ -300,5 +319,6 @@ extension Workspace {
             }
             reply(response,nil)
         }
+        if kind == "clean", model != nil { job.watchModelMemory() }
     }
 }

@@ -25,6 +25,7 @@ final class Workspace {
     var service: StudioService?
     #endif
     var revision = ""
+    private(set) var pageCount = 0
     var sensitive: [Int] = []
     var dirty = false
     var writing = false
@@ -244,6 +245,7 @@ final class Workspace {
 
     private func adoptVersion(_ summary: Object) {
         if let value = (summary["version"] as? Object)?["revision"] as? String { revision = value }
+        if let pages = summary["pages"] as? [Object] { pageCount = pages.count }
         if let pages = summary["sensitive_pages"] as? [Int] { sensitive = pages }
     }
 
@@ -328,6 +330,7 @@ final class Workspace {
         switching = false
         dirty = false
         revision = ""
+        pageCount = 0
         sensitive = []
         window.title = "Librarian Studio"
     }

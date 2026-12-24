@@ -196,6 +196,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let app = menu("Librarian Studio")
         app.addItem(withTitle: "About Librarian Studio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         command(app, "Local models…", "models", ",")
+        command(app, "System check…", "doctor")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Librarian Studio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Librarian Studio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
