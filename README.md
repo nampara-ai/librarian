@@ -37,6 +37,8 @@ The review records whether each completed model comparison was new or reused at 
 
 Use `studio check-held PROJECT --edition EDITION --plan-only` to see which PDF pages contain open model holds. Omit `--plan-only` to check those pages with fresh local OCR. This read-only check leaves the proposal and all review decisions alone.
 
+The standalone scorer accepts candidates of up to 256 model tokens, including context. Longer inputs go to review without truncation. Replacing the scorer or its weights causes a fresh comparison on the next run.
+
 In the Mac app, attach a proposed edition and choose **Held for review → Check held words in PDF**. Studio reads only eligible pages with local Vision. A disagreement stays a human decision.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.

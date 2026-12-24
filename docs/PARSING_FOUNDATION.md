@@ -26,6 +26,8 @@ The clean audit retains `coverage` and an optional `cached` flag for each comple
 
 `studio check-held PROJECT --edition EDITION` compares unmarked, single-word holds to the printed pixels of eligible pages with the same reciprocal geometry and conflict checks as `studio plan --against`. It reads each eligible page once without using model responses or OCR caches for the comparison. It skips sensitive pages and keeps counts for noncomparable questions through explicit per-question states. Only a human can decide. Use `--plan-only` for scope and pin `--plan-id` and `--mark-revision` together to detect stale work.
 
+When using the bundled likelihood scorer, each reading has its own 256-token window including context. If either side cannot fit, the pair goes to review. The original text remains intact.
+
 The Mac review panel runs `studio check-held` on request with the current project, attached edition, plan ID and mark revision. The host checks the result before passing a limited view to the panel. A third word can be shown privately. No mark or edit depends on the output.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. A failed import can return `librarian.failure.v1` without a path or diagnostic. Preserve the exit status. Check the project before retrying after a stop or a write error.
