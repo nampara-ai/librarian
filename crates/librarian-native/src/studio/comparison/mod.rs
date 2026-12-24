@@ -164,24 +164,14 @@ impl Appearance {
     }
 }
 
-fn check(
-    project: &Project,
-    revision: Option<&str>,
-    library: &Path,
-    sensitive_copy: bool,
-    mut tick: impl FnMut() -> Result<()>,
-) -> Result<()> {
+fn check(project: &Project, revision: Option<&str>, sensitive_copy: bool) -> Result<()> {
     ensure!(
         revision.is_none_or(|r| r == project.version.revision),
         ProjectError::Stale
     );
     project.with_current(false, || Ok(()))?;
-    project.check_readings()?;
-    project.check_assets(&project.map.blocks)?;
-    project.check_publication_at(Some(library), sensitive_copy, |_| {
-        host::check()?;
-        tick()
-    })
+    project.check_publication_policy(sensitive_copy)?;
+    project.check_assets(&project.map.blocks)
 }
 
 /// Each side is an independently verified project snapshot. Do not hold
@@ -209,6 +199,7 @@ pub fn compare_projects(
 pub enum Step {
     VerifyLeft,
     VerifyRight,
+    CheckInk { page: u32 },
     Align,
     Inspect { current: usize, total: usize },
     Recheck,
@@ -228,13 +219,13 @@ pub fn compare_with_progress(
     host::check()?;
     tick(Step::VerifyLeft)?;
     let l = Project::open(left)?;
-    check(&l, left_revision, library, sensitive_copy, || {
-        tick(Step::VerifyLeft)
-    })?;
+    check(&l, left_revision, sensitive_copy)?;
     tick(Step::VerifyRight)?;
     let r = Project::open(right)?;
-    check(&r, right_revision, library, sensitive_copy, || {
-        tick(Step::VerifyRight)
+    check(&r, right_revision, sensitive_copy)?;
+    l.check_comparison_layers(&r, library, |page| {
+        host::check()?;
+        tick(Step::CheckInk { page })
     })?;
     tick(Step::Align)?;
     let comparison = compare::compare(&l.map, &r.map, l.base_digest() == r.base_digest())

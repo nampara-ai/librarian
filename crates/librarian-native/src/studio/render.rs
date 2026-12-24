@@ -551,6 +551,11 @@ impl Project {
         sensitive_copy: bool,
         tick: impl FnMut(u32) -> Result<()>,
     ) -> Result<()> {
+        self.check_publication_policy(sensitive_copy)?;
+        self.check_layers(library, tick)
+    }
+
+    pub(super) fn check_publication_policy(&self, sensitive_copy: bool) -> Result<()> {
         self.check_readings()?;
         if !sensitive_copy {
             let pages = self.sensitive_pages();
@@ -561,7 +566,7 @@ impl Project {
                 &pages[..pages.len().min(10)]
             );
         }
-        self.check_layers(library, tick)
+        Ok(())
     }
 
     /// Derive a reading copy from this revision. None skips image publication.
