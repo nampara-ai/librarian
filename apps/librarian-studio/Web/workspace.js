@@ -166,6 +166,7 @@
       if (!await go({page:q.page,id:q.block,markers:q,reviewing:true})) return false;
       return paper.located(q);
     },
+    release:paper.release,
     showing:(q,sheet)=>sheet===plan && paperMode()==='source' && !!page &&
       sheet.revision===summary.version.revision && page.version.revision===sheet.revision &&
       paper.shows(q,page,selected),

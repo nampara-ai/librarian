@@ -65,6 +65,10 @@ For automation, pass paths as separate arguments and capture stdout, stderr and 
 
 The Mac client requests a revision-bound plan before a selected OCR job. It shows protected pages and requires an explicit selection for replacement scans. The Focused plan also tells Clean with AI when to offer existing readings by default. See [the Mac guide](STUDIO_MAC.md) for the selection limits, system check and stop behavior.
 
+The saved `review.json` includes the same `coverage` counts as the clean report. For a complete score or two valid votes, `decisions[].cached` is true when Studio reused that comparison and false when it ran during cleanup. Manual choices, human marks, skipped comparisons and invalid or partial answers omit this field. The request count can exceed the number of comparisons because each complete chat decision requires two votes.
+
+An attached plan exposes the same boolean in `origins[].cached` when the row labels agree with the recorded comparison counts and the call count is sufficient. Missing cache details, including those in older editions, leave the source of reuse unspecified. The label describes that cleanup run. Reopening the plan runs no model. Keep the original decision, the human mark and any held preference distinct.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
 
 For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.

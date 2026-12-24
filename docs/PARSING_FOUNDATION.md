@@ -22,6 +22,8 @@ Use [PDF Studio](PDF_STUDIO.md) for an editable project outside the library queu
 
 The Mac client requests a revision-bound plan before a selected OCR job. It shows protected pages and requires an explicit selection for replacement scans. The Focused plan also tells Clean with AI when to offer existing readings by default. See [the Mac guide](STUDIO_MAC.md) for the selection limits, system check and stop behavior.
 
+The clean audit retains `coverage` and an optional `cached` flag for each completed comparison. A reader checks the labels against the saved totals before exposing them in `origins`. Manual choices and incomplete replies have no cache label. These fields do not affect selection, scoring or the plan ID.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. A failed import can return `librarian.failure.v1` without a path or diagnostic. Preserve the exit status. Check the project before retrying after a stop or a write error.
 
 Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.

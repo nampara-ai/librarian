@@ -136,6 +136,9 @@ pub enum GuidanceKind {
 #[derive(Clone, Copy, Serialize)]
 pub struct Guidance {
     pub kind: GuidanceKind,
+    /// At cleanup time. Older editions may have only aggregate counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cached: Option<bool>,
     pub mark_then: Option<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<Disposition>,
@@ -251,11 +254,13 @@ struct Audit {
     backend: Option<Value>,
     submitted_calls: Option<Value>,
     reused_pairs: Option<Value>,
+    coverage: Option<Value>,
 }
 
 #[derive(Deserialize)]
 struct Assessment {
     question: Value,
+    cached: Option<Value>,
     disposition: Option<super::proof::Abstention>,
     decision: Disposition,
     human_mark: Option<Mark>,
@@ -314,6 +319,46 @@ impl Assessment {
             }
             _ => GuidanceKind::Unknown,
         }
+    }
+}
+
+// Treat the new fields as optional evidence. An older or inconsistent report
+// still supplies its decisions, but aggregate reuse cannot identify a row.
+fn check_cache_labels(
+    origins: &mut [Option<Guidance>],
+    coverage: Option<&Value>,
+    calls: Option<u64>,
+    reused: Option<u64>,
+) {
+    let (mut fresh, mut cached, mut minimum_calls) = (0u64, 0u64, 0u64);
+    let complete = origins.iter().flatten().all(|g| {
+        let cost = match g.kind {
+            GuidanceKind::Votes => 2,
+            GuidanceKind::Likelihood => 1,
+            _ => return g.cached.is_none(),
+        };
+        match g.cached {
+            Some(true) => cached += 1,
+            Some(false) => {
+                fresh += 1;
+                minimum_calls += cost;
+            }
+            None => return false,
+        }
+        true
+    });
+    if complete
+        && reused == Some(cached)
+        && calls.is_some_and(|n| n >= minimum_calls)
+        && coverage.is_some_and(|c| {
+            c["fresh_comparisons"].as_u64() == Some(fresh)
+                && c["cached_comparisons"].as_u64() == Some(cached)
+        })
+    {
+        return;
+    }
+    for g in origins.iter_mut().flatten() {
+        g.cached = None;
     }
 }
 
@@ -561,6 +606,7 @@ impl Project {
                 let kind = entry.origin(q.review, comparisons_possible);
                 origins[i] = Some(Guidance {
                     kind,
+                    cached: entry.cached.as_ref().and_then(Value::as_bool),
                     held: entry.held(kind),
                     mark_then: entry.human_mark,
                 });
@@ -568,6 +614,12 @@ impl Project {
             ensure!(
                 recorded.next().is_none(),
                 "The saved review has extra questions"
+            );
+            check_cache_labels(
+                &mut origins,
+                audit.coverage.as_ref(),
+                audit.submitted_calls.as_ref().and_then(Value::as_u64),
+                audit.reused_pairs.as_ref().and_then(Value::as_u64),
             );
         }
         let (marks, mark_revision) = self.marks_for(&plan.questions)?;

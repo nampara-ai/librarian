@@ -183,6 +183,9 @@ struct Held {
 #[derive(Serialize)]
 struct Assessment<'a> {
     question: &'a Question,
+    /// Only a completed comparison can be fresh or reused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cached: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     human_mark: Option<super::Mark>,
     votes: Option<[Vote; 2]>,
@@ -822,6 +825,7 @@ impl Project {
             // Count while the actual marks, cache hit and final gate are in
             // scope. Reopening after publication can see a newer revision.
             let coverage = &mut report.coverage;
+            let mut cached = None;
             if q.review {
                 coverage.manual_only += 1;
             } else if let Some(mark) = human_mark {
@@ -832,10 +836,12 @@ impl Project {
             } else {
                 coverage.eligible += 1;
                 if disposition.is_none() && compared {
-                    if report.cached == before_cache {
-                        coverage.fresh_comparisons += 1;
-                    } else {
+                    let reused = report.cached != before_cache;
+                    cached = Some(reused);
+                    if reused {
                         coverage.cached_comparisons += 1;
+                    } else {
+                        coverage.fresh_comparisons += 1;
                     }
                     match (decision, held.is_some()) {
                         (Decision::Keep, true) => coverage.withheld_keeps += 1,
@@ -861,6 +867,7 @@ impl Project {
             }
             reviews.push(Assessment {
                 question: q,
+                cached,
                 human_mark,
                 votes,
                 first_only,
@@ -923,6 +930,7 @@ impl Project {
             "protected_blocks":plan.protected_blocks,"submitted_calls":report.requests,"reused_pairs":report.cached,
             "input_tokens":report.input_tokens,"output_tokens":report.output_tokens,
             "invalid_answers":report.invalid_answers,"abstentions":report.abstentions,
+            "coverage":&report.coverage,
             "decisions":reviews
         });
         if direct {

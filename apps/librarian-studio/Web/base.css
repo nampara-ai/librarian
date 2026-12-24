@@ -200,6 +200,7 @@ kbd{font:inherit;color:var(--muted);font-size:12px;letter-spacing:.075em}
 #menu button kbd{margin-left:auto;padding-left:12px;font-size:11px}
 #menu hr{width:100%;border:none;border-top:1px solid #3b4654;margin:4px 0}
 #message{position:fixed;max-width:min(490px,80%);max-height:24vh;overflow:auto;bottom:84px;left:50%;transform:translateX(-50%);z-index:17;border-radius:7px;padding:11px 15px;font-size:12px;overflow-wrap:anywhere;-webkit-user-select:text}
+body:has(.source-strip:not([hidden])) #message{bottom:184px}
 #message.warning{background:#392e22;color:#ffd49c;border-color:#805738}
 #progress{position:fixed;bottom:42px;right:18px;z-index:13;width:365px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;border-radius:9px;padding:14px}
 #progress div{display:flex;justify-content:space-between;align-items:center;gap:4px;grid-row:1}

@@ -86,6 +86,11 @@ fn saved_choice(sheet: &ReviewSheet, i: usize) -> String {
     };
     label.push_str(" · ");
     label.push_str(source);
+    match origin.and_then(|g| g.cached) {
+        Some(true) => label.push_str(" (reused)"),
+        Some(false) => label.push_str(" (new at cleanup)"),
+        None => {}
+    }
     match origin.and_then(|g| g.held) {
         Some(librarian_native::studio::Disposition::Recommend) => {
             label.push_str(" · favored alternative, check scan")
