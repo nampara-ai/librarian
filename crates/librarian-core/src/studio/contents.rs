@@ -3,6 +3,8 @@
 use crate::layout::{DocumentInput, PageInput};
 use std::collections::BTreeMap;
 
+pub(super) mod locators;
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     /// Zero-based offsets in this page's original word array.
@@ -167,6 +169,25 @@ impl Row {
             y,
             text: Self::text_for(page, words),
         }
+    }
+
+    // Tight OCR boxes can understate the line pitch in lists of figures.
+    // A continuation starts under the title, beyond the numbered label.
+    fn caption_wrap(&self, next: &Row, page: &PageInput, em: f32) -> bool {
+        let [_, number, title, ..] = self.words.as_slice() else {
+            return false;
+        };
+        let x = page.words[*title as usize].bbox.x;
+        matches!(self.label(), "figure" | "table" | "plate")
+            && page.words[*number as usize].text.contains(char::is_numeric)
+            && x > self.x + 2. * em
+            && next.y - self.y < 3. * em
+            && (next.x - x).abs() <= em
+            && self.destination().is_none()
+            && page.words[next.words[0] as usize]
+                .text
+                .starts_with(char::is_lowercase)
+            && next.destination().is_some()
     }
 
     fn column_destination(&self) -> Option<i32> {
@@ -679,7 +700,8 @@ fn classify(
             && !row.division()
             && !matches!(row.label(), "figure" | "table" | "plate")
             && items.last().is_some_and(|prev| {
-                row.y - prev.y < em * 2.2 && (row.x >= prev.x - em * 0.5 || row.words.len() == 1)
+                (row.y - prev.y < em * 2.2 && (row.x >= prev.x - em * 0.5 || row.words.len() == 1))
+                    || (kind == Kind::Illustrations && prev.caption_wrap(&row, page, em))
             });
         let destination = if boundary.is_some() && !wrap {
             row.column_destination()

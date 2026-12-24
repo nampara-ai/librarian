@@ -20,8 +20,14 @@ const MIN_REGIONS: usize = 8;
 const MAX_REGIONS: usize = 600;
 
 /// One-based source pages, with crops in displayed top-left points. Crops of
-/// scanned text come first on a page, then lines with unmapped native glyphs.
+/// scanned prose come first, then native gaps, then contents page numbers.
 pub fn targets(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
+    targets_for(map, |_| true)
+}
+
+/// Only selected, editable pages spend the reread allowance. The entire
+/// document still supplies vocabulary and the length used by the budget.
+pub fn targets_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u32, Vec<Rect>> {
     let pages = &map.input.pages;
     // The planner addresses pages by ordinal as well as by number.
     if pages
@@ -31,17 +37,38 @@ pub fn targets(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
     {
         return BTreeMap::new();
     }
-    let mut out = if pages
+    let scanned = pages
         .iter()
-        .any(|p| !p.images.is_empty() && p.words.iter().any(embedded))
-    {
-        scanned_text(map)
+        .any(|p| !p.images.is_empty() && p.words.iter().any(embedded));
+    let mut out = if scanned {
+        scanned_text(map, &selected)
     } else {
         BTreeMap::new()
     };
     // The miner counts every unmapped glyph. Clean documents stop here.
     if pages.iter().any(|p| p.bad_chars > 0) {
-        native_gaps(map, &mut out);
+        native_gaps(map, &mut out, &selected);
+    }
+    if scanned {
+        // Append last. A new crop can suppress a later one through
+        // containment, so preserve both earlier sets and their order.
+        let mut spare = MAX_FIRM
+            .saturating_sub(out.values().map(Vec::len).sum())
+            .min(4 * MAX_GROUPS);
+        for line in super::contents::locators::lines(map) {
+            if spare == 0 {
+                break;
+            }
+            if !selected(line.page.number) || !line.needed() {
+                continue;
+            }
+            let crops = out.entry(line.page.number).or_default();
+            if crops.len() >= MAX_GROUPS || crops.iter().any(|r| r.contains_center(&line.crop)) {
+                continue;
+            }
+            crops.push(line.crop);
+            spare -= 1;
+        }
     }
     out
 }
@@ -62,7 +89,7 @@ fn prose(block: &Block) -> bool {
         )
 }
 
-fn scanned_text(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
+fn scanned_text(map: &SourceMap, selected: &impl Fn(u32) -> bool) -> BTreeMap<u32, Vec<Rect>> {
     let pages = &map.input.pages;
     let plan = clean::plan(map);
     let mut hints = HashMap::new();
@@ -258,6 +285,9 @@ fn scanned_text(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
             });
         }
         read += ink.len();
+        if !selected(p.number) {
+            continue;
+        }
         if !lines.is_empty() || ink.iter().any(|w| w.rank != 0) {
             for (nth, (rank, crop)) in groups(p, ink, lines).into_iter().enumerate() {
                 found.push(Found {
@@ -456,7 +486,11 @@ struct Span {
 // A visible native word with a glyph the font does not map. It needs no image
 // or OCR layer, since the reader is given the rendered page. Existing crops
 // keep their order and their budget, and these take what is left of it.
-fn native_gaps(map: &SourceMap, out: &mut BTreeMap<u32, Vec<Rect>>) {
+fn native_gaps(
+    map: &SourceMap,
+    out: &mut BTreeMap<u32, Vec<Rect>>,
+    selected: &impl Fn(u32) -> bool,
+) {
     let pages = &map.input.pages;
     let mut lines = BTreeMap::<usize, Vec<Span>>::new();
     for block in map.blocks.iter().filter(|b| prose(b)) {
@@ -466,7 +500,7 @@ fn native_gaps(map: &SourceMap, out: &mut BTreeMap<u32, Vec<Rect>>) {
         };
         let Some(page) = pages
             .get(i)
-            .filter(|p| p.bad_chars > 0 && p.raster_regions.len() <= 1024)
+            .filter(|p| p.bad_chars > 0 && p.raster_regions.len() <= 1024 && selected(p.number))
         else {
             continue;
         };
