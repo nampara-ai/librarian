@@ -4,6 +4,7 @@ mod axes;
 mod axis_legend;
 mod cards;
 pub mod clean;
+mod column_charts;
 mod columns;
 pub mod compare;
 mod contents;
@@ -315,6 +316,28 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
     }
 }
 
+// Use the first center as the row anchor so a chain of overlapping boxes
+// cannot bridge two lines.
+fn visual_rows(p: &PageInput, mut ids: Vec<u32>) -> Vec<Vec<u32>> {
+    let rect = |i: u32| p.words[i as usize].bbox;
+    ids.sort_by(|&a, &b| rect(a).cy().total_cmp(&rect(b).cy()));
+    let mut lines: Vec<Vec<u32>> = Vec::new();
+    for id in ids {
+        if let Some(line) = lines.last_mut() {
+            let first = rect(line[0]);
+            if rect(id).cy() - first.cy() <= 0.55 * first.h.max(rect(id).h) {
+                line.push(id);
+                continue;
+            }
+        }
+        lines.push(vec![id]);
+    }
+    for line in &mut lines {
+        line.sort_by(|&a, &b| rect(a).x.total_cmp(&rect(b).x));
+    }
+    lines
+}
+
 fn from_words(page: &PageInput, id: String, role: Role, words: Vec<u32>) -> Element {
     let source = |&i: &u32| &page.words[i as usize];
     let bbox = words
@@ -546,6 +569,7 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
             display::refine(page, &mut blocks[start..]);
             initials::refine(page, &mut blocks, start);
             tracking::refine(page, &mut blocks[start..]);
+            column_charts::refine(page, &mut blocks, start);
             axis_legend::refine(page, &mut blocks, start);
             openers::inline(page, &mut blocks, start);
             subheads::refine(page, &mut blocks[start..]);

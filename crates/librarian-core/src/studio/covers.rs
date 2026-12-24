@@ -1,6 +1,6 @@
 //! Recover display type from scans. Another sheet supplies a comparison key,
 //! never replacement copy. Run while blocks are still grouped by page.
-use super::{Block, Layer, from_words};
+use super::{Block, Layer, from_words, visual_rows as rows};
 use crate::layout::{DocumentInput, Origin, PageInput, Rect, Role};
 
 const FRONT: usize = 6;
@@ -17,28 +17,6 @@ fn bounds(p: &PageInput, ids: &[u32]) -> Rect {
         .map(|&i| p.words[i as usize].bbox)
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default()
-}
-
-// Use the first center as the row anchor so a chain of overlapping boxes
-// cannot bridge two lines. Separate type sizes before grouping by baseline.
-fn rows(p: &PageInput, mut ids: Vec<u32>) -> Vec<Vec<u32>> {
-    let rect = |i: u32| p.words[i as usize].bbox;
-    ids.sort_by(|&a, &b| rect(a).cy().total_cmp(&rect(b).cy()));
-    let mut lines: Vec<Vec<u32>> = Vec::new();
-    for id in ids {
-        if let Some(line) = lines.last_mut() {
-            let first = rect(line[0]);
-            if rect(id).cy() - first.cy() <= 0.55 * first.h.max(rect(id).h) {
-                line.push(id);
-                continue;
-            }
-        }
-        lines.push(vec![id]);
-    }
-    for line in &mut lines {
-        line.sort_by(|&a, &b| rect(a).x.total_cmp(&rect(b).x));
-    }
-    lines
 }
 
 fn displays(p: &PageInput, blocks: &[Block]) -> Vec<Display> {
