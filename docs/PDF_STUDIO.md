@@ -109,6 +109,12 @@ Pages start at 1. Word, font and cell references start at 0. Array order gives r
 
 `studio preview` renders the source page. `--block ID` shows an imported image or crops a source picture using its crop or box. For text and tables the original words determine the source region, even after a move. Where the region cannot be located, a full-page PNG and `whole_page_fallback` flag identify the fallback. `--width` accepts 100 through 4096 pixels and defaults to 1300. Use actual PNG dimensions for overlays. Previews cannot show reflowed edits.
 
+### Check reading order and artwork
+
+On pages with parallel columns, follow the block array through the first full-width heading or figure. Studio uses column alignment and the space around these breaks to group nearby paragraphs, notes and captions. It can combine a chapter number with its heading, restore a large opening letter to a paragraph and recognize a repeated column of drawn bullet marks. Inspect the source words if the title wraps, text runs into an adjacent column or a dot may be part of the illustration.
+
+A regular set of horizontal bars, an axis and aligned labels can look like a two-column table. Where the geometry agrees, Studio keeps a picture of the plot and separate editable labels. It retains the original grid in the evidence layer. It does not calculate values from bar lengths. Check both the picture and labels before relying on a figure. Ambiguous layouts can remain separate blocks or a table.
+
 ### Check forms and covered text
 
 `inspect --page N` can include an `overlays` survey. Each item records the annotation index, kind, hidden flag and optional page rectangle. Links are read separately. The survey records widget and annotation presence without copying field values or note contents into the survey. A signature field can be empty. Studio does not verify signatures or establish that a redaction was applied.

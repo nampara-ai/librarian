@@ -20,6 +20,10 @@ enum Kind {
     Illustrations,
 }
 
+pub(super) fn is_title(text: &str) -> bool {
+    !text.contains(char::is_numeric) && title(text).is_some()
+}
+
 fn title(text: &str) -> Option<Kind> {
     let key: String = text
         .chars()
