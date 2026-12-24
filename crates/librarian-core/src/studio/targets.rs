@@ -203,6 +203,32 @@ fn scanned_text(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
         }
         let paragraphs = &body[p.number as usize - 1];
         if !paragraphs.is_empty() {
+            // Raised marks on short scan captions can look like ordinary
+            // digits. Ask for a joint reading within the usual crop budget.
+            for &(_, ids) in paragraphs {
+                if ids.len() > 24 {
+                    continue;
+                }
+                for pair in ids.windows(2) {
+                    if pair[0].checked_add(1) != Some(pair[1])
+                        || super::covers::raised_after(p, pair[0]) != Some(pair[1])
+                    {
+                        continue;
+                    }
+                    let host = p.words[pair[0] as usize].bbox;
+                    let rect = host.union(&p.words[pair[1] as usize].bbox);
+                    if placed(p, rect)
+                        && rect.area() <= 0.08 * area
+                        && scanned(rect)
+                        && !covered(rect)
+                    {
+                        lines.push(Line {
+                            rect,
+                            rank: FIRM - 1,
+                        });
+                    }
+                }
+            }
             let mut heights: Vec<_> = ids.iter().map(|&id| p.words[id as usize].bbox.h).collect();
             let mid = heights.len() / 2;
             let h = *heights.select_nth_unstable_by(mid, f32::total_cmp).1;

@@ -7,6 +7,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod align;
+mod binding;
 mod plausible;
 pub use plausible::Usage;
 
@@ -40,7 +41,7 @@ pub struct Question {
     pub support: u32,
     /// Surface for human assessment even when a model prefers the alternative.
     pub review: bool,
-    /// The same question before its siblings were accepted.
+    /// Bookmark identity before sibling edits and page margin checks.
     #[serde(skip)]
     base: Option<Box<Question>>,
 }
@@ -48,7 +49,7 @@ pub struct Question {
 impl Question {
     /// Serialize this, not the question itself, to key a lasting bookmark.
     /// Accepting a sibling shifts the offset and context but not the identity.
-    /// In an unedited block this is the question, byte for byte.
+    /// A stricter margin check can change the reason and require review.
     pub fn identity(&self) -> &Self {
         self.base.as_deref().unwrap_or(self)
     }
@@ -753,6 +754,7 @@ fn build_inner(
         .filter(|(i, b)| b.visible() && exclusion(b).is_some() && !traces.contains_key(i))
         .count();
 
+    let obscured = binding::obscured(map, &index, &candidates);
     for c in candidates {
         let block = c.block.map(|i| &map.blocks[i]);
         let trace = c.block.and_then(|i| traces.get(&i));
@@ -855,6 +857,20 @@ fn build_inner(
             // A model never gets to revise a block that a person has edited.
             question.review = true;
         }
+        if question.source == SourceKind::AlternativeOcr
+            && question
+                .words
+                .first()
+                .is_some_and(|&slot| obscured.contains(&(question.page, slot)))
+        {
+            // Keep older bookmarks for this reading. The current plan still
+            // reflects the stricter policy and invalidates stale approvals.
+            if question.base.is_none() {
+                question.base = Some(Box::new(question.clone()));
+            }
+            question.review = true;
+            question.reason = "Several lines disagree at this margin. Check the first letters.";
+        }
         result.questions.push(question);
     }
     result.questions.sort_by_key(|q| (q.page, q.words[0]));
@@ -872,7 +888,8 @@ fn offered(questions: &[Question], q: &Question) -> bool {
 
 /// Materialize selected options against exact source slices. Group changes by
 /// block so adjacent corrections remain one undoable edit with one preimage.
-/// In an edited block, accept only a question identical to one in a new plan.
+/// Every selection must match a question in a fresh plan, including its
+/// alternative and review status. Callers can change a cloned question.
 pub fn changes<'a>(
     map: &SourceMap,
     selected: impl IntoIterator<Item = &'a Question>,
@@ -886,13 +903,7 @@ pub fn changes<'a>(
     if groups.is_empty() {
         return Ok(changes);
     }
-    let edited = |b: &super::Block| b.edited && groups.contains_key(b.element.id.as_str());
-    let (current, mut index) = if map.blocks.iter().any(edited) {
-        let (plan, index) = build(map);
-        (plan.questions, index)
-    } else {
-        (Vec::new(), Index::new(map))
-    };
+    let (current, mut index) = build(map);
     for (block, b) in map.blocks.iter().enumerate() {
         let e = &b.element;
         let Some(mut edits) = groups.remove(e.id.as_str()) else {
@@ -901,8 +912,8 @@ pub fn changes<'a>(
         if !b.visible() || (exclusion(b).is_some() && !reopenable(b)) {
             return Err(fail());
         }
-        // Spans also cover settled slots. Only the plan knows what is open.
-        if b.edited && !edits.iter().all(|q| offered(&current, q)) {
+        // Correct source coordinates alone cannot authenticate the alternative.
+        if !edits.iter().all(|q| offered(&current.questions, q)) {
             return Err(fail());
         }
         edits.sort_by_key(|q| q.offset);

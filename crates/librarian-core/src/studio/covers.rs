@@ -140,6 +140,73 @@ fn displays(p: &PageInput, blocks: &[Block]) -> Vec<Display> {
     result
 }
 
+/// A hidden scan layer can give a raised mark its own row. Require the
+/// consecutive host, mark and next word to agree with a tight raised position.
+/// Never change the glyph here, even when it looks like a stray digit.
+pub(super) fn raised_after(page: &PageInput, host: u32) -> Option<u32> {
+    let i = host as usize;
+    let words = &page.words;
+    if words.len() > 512 {
+        return None;
+    }
+    let [base, mark, next, ..] = words.get(i..)? else {
+        return None;
+    };
+    let s = mark.text.trim();
+    if !(s == "*" || (s.len() == 1 && s.as_bytes()[0].is_ascii_digit()))
+        || base.hyphen
+        || base.superscript_start.is_some()
+        || !base.text.starts_with(char::is_uppercase)
+        || base.text.chars().count() < 4
+        || !base.text.chars().all(char::is_alphabetic)
+        || !next.text.contains(char::is_alphabetic)
+        || [base, mark, next].iter().any(|w| {
+            w.excluded.is_some()
+                || !w.hidden
+                || !matches!(w.origin, Origin::Native | Origin::OcrLayer)
+                || w.rotated
+                || w.quarter_turns != 0
+                || !w.bbox.finite()
+                || w.bbox.x < 0.
+                || w.bbox.y < 0.
+                || w.bbox.right() > page.width
+                || w.bbox.bottom() > page.height
+                || w.bbox.h <= 0.
+                || w.bbox.w <= 0.
+        })
+    {
+        return None;
+    }
+    let (r, m, n) = (base.bbox, mark.bbox, next.bbox);
+    let gap = m.x - r.right();
+    let side = 0.35 * r.h;
+    if m.h > 1.1 * r.h
+        || m.w > r.h
+        || !(0. ..=side).contains(&gap)
+        || m.cy() >= r.y
+        || r.y - m.bottom() > 0.25 * r.h
+        || n.x - m.right() <= gap
+        || r.overlap_y(&n) < 0.6 * r.h.min(n.h)
+        || n.x - r.right() > 3. * r.h
+    {
+        return None;
+    }
+    // A mark touching other text could belong to the preceding row.
+    let contested = words.iter().enumerate().any(|(j, w)| {
+        if w.excluded.is_some() || j == i || j == i + 1 {
+            return false;
+        }
+        let b = w.bbox;
+        let beside = (m.x - b.right()).abs() <= side || (b.x - m.right()).abs() <= side;
+        m.intersection_area(&b) > 0.
+            || (beside && (b.y - m.bottom()).max(m.y - b.bottom()) <= 0.25 * r.h)
+    });
+    if contested {
+        return None;
+    }
+    host.checked_add(1)
+}
+
 fn sidebar(p: &PageInput, title: &Display, rest: &[u32]) -> Vec<u32> {
     let area = bounds(p, &title.ids);
     let h = title.height;
@@ -163,9 +230,24 @@ fn sidebar(p: &PageInput, title: &Display, rest: &[u32]) -> Vec<u32> {
     {
         return vec![];
     }
-    let lines = rows(p, near);
+    let mut lines = rows(p, near);
     if !(2..=6).contains(&lines.len()) {
         return vec![];
+    }
+    // Only change the order of rows in this projection. Each slot survives.
+    for k in (0..lines.len() - 1).rev() {
+        let &[mark] = lines[k].as_slice() else {
+            continue;
+        };
+        let Some(pos) = lines[k + 1].windows(2).position(|pair| {
+            pair[0].checked_add(1) == Some(mark)
+                && mark.checked_add(1) == Some(pair[1])
+                && raised_after(p, pair[0]) == Some(mark)
+        }) else {
+            continue;
+        };
+        let raised = lines.remove(k);
+        lines[k].splice(pos + 1..pos + 1, raised);
     }
     lines.into_iter().flatten().collect()
 }
