@@ -13,19 +13,20 @@
 
   function prior(origin, decision) {
     const outcome = advice.get(decision);
+    const cache = origin?.cached === true ? ', reused' : origin?.cached === false ? ', new' : '';
     switch (origin?.kind) {
       case 'manual': return 'Manual review only';
       case 'human_mark': return `Human mark: ${marks.get(origin.mark_then) || 'unknown'}`;
       case 'abstain': return 'No verdict (abstained or skipped)';
       case 'invalid_answer': return 'No verdict (invalid answer)';
-      case 'votes': return outcome ? `${outcome} (model votes recorded)` : 'Model votes recorded';
-      case 'likelihood': return outcome ? `${outcome} (model score recorded)` : 'Model score recorded';
+      case 'votes': return outcome ? `${outcome} (model votes recorded${cache})` : `Model votes recorded${cache}`;
+      case 'likelihood': return outcome ? `${outcome} (model score recorded${cache})` : `Model score recorded${cache}`;
       default: return outcome ? `${outcome} (origin unknown)` : '';
     }
   }
   const filters = new Map([
     ['questions', 'All questions'], ['open', 'Open'], ['recommend', 'Recommendations'],
-    ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
+    ['held', 'Held for review'], ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
     ['unresolved', 'Unresolved'], ['unaligned', 'Unaligned'], ['settled', 'Already present']
   ]);
 
@@ -72,13 +73,21 @@
     let inspectionSummary = '';
     let blocked = false, pending = false, spent = false, generation = 0;
     const checked = new Set();
-    let verified = -1, locationEpoch = 0;
+    let verified = -1, locationEpoch = 0, locatedRow = null;
+
+    // The source strip belongs to one inspected row, even if a filter
+    // refresh puts another question from the same page at the same index.
+    function releaseLocation() {
+      if (locatedRow) api.release(locatedRow);
+      locatedRow = null;
+      verified = -1;
+    }
 
     // Navigation revokes only the current inspection, not the checked set or sheet.
     function leaveLocation() {
       locationEpoch++;
       if (verified < 0) return;
-      verified = -1;
+      releaseLocation();
       render();
     }
 
@@ -92,7 +101,7 @@
     // Keep the previous sheet only for matching choices when show installs a fresh one.
     function suspend(message, {retry, detach, focus = false} = {}) {
       generation++;
-      verified = -1;
+      releaseLocation();
       pending = spent = false;
       recovery = {message, retry, detach, focus};
       returnTo = retry ? 'retry' : null;
@@ -105,7 +114,7 @@
       returnTo = null;
       listeners?.abort();
       checked.clear();
-      verified = -1;
+      releaseLocation();
       pending = spent = false;
     }
 
@@ -165,9 +174,13 @@
       for (const key of filters.keys()) groups.set(key, []);
       plan.questions.forEach((q, i) => {
         const decision = attached && plan.decisions[i];
+        const origin = attached ? plan.origins?.[i] : null;
         groups.get('questions').push(i);
         groups.get(plan.marks[i] ?? 'open').push(i);
         if (decision === 'recommend') groups.get('recommend').push(i);
+        if (plan.marks[i] === null && (origin?.held === 'recommend' || origin?.held === 'keep')) {
+          groups.get('held').push(i);
+        }
         if (q.review || decision === 'review') groups.get('human').push(i);
       });
       groups.set('settled', plan.settled.map((_, i) => i));
@@ -240,7 +253,7 @@
           start = list.scrollTop = 0;
         }
       }
-      if (!same || (!attached && filter === 'recommend')) {
+      if (!same || (!attached && (filter === 'recommend' || filter === 'held'))) {
         filter = plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
         start = list.scrollTop = 0;
       }
@@ -270,7 +283,8 @@
     }
 
     function changePage(offset) {
-      selected = verified = -1;
+      releaseLocation();
+      selected = -1;
       start = offset;
       list.scrollTop = 0;
       render();
@@ -344,18 +358,20 @@
     async function inspect(i) {
       if (locked()) return;
       const token = generation;
+      releaseLocation();
       selected = i;
-      verified = -1;
       const epoch = ++locationEpoch, q = rows()[i];
       pending = true;
       render();
       try {
         if (await api.locate(q) && token === generation && epoch === locationEpoch && api.showing(q, plan)) {
+          locatedRow = q;
           verified = i;
         }
       } catch (error) {
         if (token === generation) api.error(error);
       } finally {
+        if (token === generation && epoch === locationEpoch && verified < 0) api.release(q);
         if (token === generation) {
           pending = false;
           render();

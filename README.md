@@ -33,6 +33,8 @@ In `studio review`, press `m` to group occurrences with the same current and pro
 
 In [Librarian Studio for Mac](docs/STUDIO_MAC.md), review the OCR plan by PDF page before choosing a new project. Use **System check** to check PDFium and see the installed helpers.
 
+The review records whether each completed model comparison was new or reused at cleanup. In the Mac review panel, **Held for review** groups model preferences with no current human mark. Older editions can omit the cache detail.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
 Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. Use `studio doctor` to check which local readers this installation can use. The restricted Mac package uses its Apple Vision helper for automatic recognition.

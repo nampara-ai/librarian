@@ -373,6 +373,11 @@
       focusMark.style.cssText='left:'+(rect.x-3)+'px;top:'+(rect.y-4)+'px;width:'+(rect.w+6)+'px;height:'+(rect.h+8)+'px';
       lensLabel.textContent='PDF · '+page.page.page;
     }
+    function release(question) {
+      if (markers!==question) return;
+      markers=null;
+      highlight();
+    }
     async function located(question) {
       const before=seq;
       await firstFrame;
@@ -749,7 +754,7 @@
       return visible && mode==='source' && page===model && markers===question && selected===block &&
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
-    return {load,hide,select,located,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
+    return {load,hide,select,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
       draw:startDraw,pan(value){ hold=value; updateTool(); },
       cancel(){ const on=!!(crop||draw||drag); if(on) endTool(); return on; }};
   };

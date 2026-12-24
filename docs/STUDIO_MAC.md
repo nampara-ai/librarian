@@ -134,8 +134,8 @@ Check suggested changes, unchanged readings, unresolved spans, invalid answers a
 
 Open **Review changes** with or without a proposal. To reopen a proposal, open its matching project and choose **Document actions → Attach review edition…**. Select the edition folder. A mismatch can leave only the current review sheet available.
 
-1. Filter by **All questions**, **Open**, **Recommendations**, **Human assessment**, **Kept**, **Later**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
-2. Choose **Inspect**. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. A model preference held for review still needs a decision.
+1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
+2. Choose **Inspect**. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. When the proposal records it, the assessment shows whether the comparison was new or reused at cleanup. Held for review shows model preferences with no current human mark. Find marked questions under Kept or Later. These remain separate from recommendations. Changing filters, switching question pages or saving a mark clears the previous word magnification. Inspect the next question to see its source.
 3. Check unresolved and unaligned readings against the PDF. Some unaligned items may have no card. Correct the block in **Edit** if needed. Already present readings need no acceptance.
 4. **Matches** groups questions with the same source, review category and pair of readings. Clear unrelated checks first. Inspect each occurrence before checking it. **Back to all questions** leaves the group.
 
