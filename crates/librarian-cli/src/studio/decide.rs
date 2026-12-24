@@ -111,6 +111,8 @@ enum Filter {
     Verified,
     Selected,
     Assessment(Option<Disposition>),
+    // Saved model preference withheld from the decision. Never a batch suggestion.
+    Held,
 }
 
 impl Filter {
@@ -122,6 +124,7 @@ impl Filter {
             Self::Verified => "Verified",
             Self::Selected => "Selected",
             Self::Assessment(value) => assessment(value),
+            Self::Held => "Held for review",
         }
     }
 
@@ -133,6 +136,10 @@ impl Filter {
             Self::Verified => sheet.marks[i] == Some(Mark::Keep),
             Self::Selected => selected,
             Self::Assessment(value) => sheet.decisions[i] == value,
+            Self::Held => matches!(
+                sheet.origins[i].and_then(|g| g.held),
+                Some(Disposition::Recommend | Disposition::Keep)
+            ),
         }
     }
 }
@@ -189,6 +196,9 @@ fn question_views(sheet: &ReviewSheet) -> Vec<View> {
         if sheet.decisions.contains(&value) && sheet.decisions.iter().any(|&d| d != value) {
             views.push(View::new(Filter::Assessment(value)));
         }
+    }
+    if (0..sheet.questions.len()).any(|i| Filter::Held.matches(sheet, i, false)) {
+        views.push(View::new(Filter::Held));
     }
     views
 }
@@ -551,9 +561,11 @@ fn select(
         sheet.protected_blocks, sheet.unaligned,
     );
     let mut views = question_views(sheet);
+    let held_view = views.iter().position(|v| matches!(v.filter, Filter::Held));
     // The source question stays fixed even when it leaves the active filter.
     let mut pair_anchor: Option<usize> = None;
     let mut paired = View::new(Filter::All);
+    let mut before_held = 0;
     let mut filter = usize::from(
         (0..total).any(|i| Filter::Pending.matches(sheet, i, selected.indices.contains(&i))),
     );
@@ -657,7 +669,19 @@ fn select(
                 }
             }
             keys.push(("f", "Filter"));
-            if pair_anchor.is_none() && !additions.is_empty() {
+            if pair_anchor.is_none()
+                && let Some(held) = held_view
+            {
+                keys.push((
+                    "h",
+                    if held == filter {
+                        "Previous filter"
+                    } else {
+                        "Show held"
+                    },
+                ));
+            }
+            if pair_anchor.is_none() && Some(filter) != held_view && !additions.is_empty() {
                 keys.push(("s", "Select suggested"));
             }
             if !selected.history.is_empty() {
@@ -906,12 +930,25 @@ fn select(
             }
             KeyCode::Char('f') => {
                 // Cycle by sheet-wide counts even when this pair has no pending rows.
+                let previous = filter;
                 filter = match view.filter {
                     Filter::Pending if views[1].indices.is_empty() => 0,
                     Filter::All if views[1].indices.is_empty() => 2,
                     _ => (filter + 1) % views.len(),
                 };
+                if Some(filter) == held_view {
+                    before_held = previous;
+                }
                 dirty = pair_anchor.is_some();
+            }
+            KeyCode::Char('h') if key.modifiers.is_empty() && pair_anchor.is_none() => {
+                let Some(held) = held_view else { continue };
+                if filter == held {
+                    filter = before_held;
+                } else {
+                    before_held = filter;
+                    filter = held;
+                }
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let Some(i) = index.filter(|&i| sheet.marks[i].is_none()) else {
@@ -954,7 +991,9 @@ fn select(
                 }
                 dirty = true;
             }
-            KeyCode::Char('s') if pair_anchor.is_none() && !additions.is_empty() => {
+            KeyCode::Char('s')
+                if pair_anchor.is_none() && Some(filter) != held_view && !additions.is_empty() =>
+            {
                 let prompt = format!(
                     "Add all eligible recommendations ({}) across all filters?\nProtected and marked questions are excluded. Existing selections stay selected.\nTotal after selection: {}. Nothing is applied yet.",
                     additions.len(),

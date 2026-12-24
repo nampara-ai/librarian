@@ -75,6 +75,13 @@ pub fn with_terminal<T>(
             ratatui::restore();
         }
     }
+    // On macOS a /dev/tty redirect passes isatty, but kqueue rejects the
+    // reader and poll reports POLLNVAL. Check the actual reader before the
+    // watcher can exit during setup and leave the shell in raw mode.
+    #[cfg(target_os = "macos")]
+    event::poll(Duration::ZERO).context(
+        "macOS cannot monitor this keyboard. Run directly in the terminal without </dev/tty, or use the terminal device printed by tty",
+    )?;
     #[cfg(unix)]
     let _hangup = watch_terminal()?;
     let mut terminal = ratatui::init();
