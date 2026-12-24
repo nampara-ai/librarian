@@ -40,6 +40,25 @@ struct PageAudit {
 }
 
 impl LayerAudit {
+    fn new(required: usize) -> Self {
+        Self {
+            held_pages: Vec::new(),
+            pages: Vec::with_capacity(required),
+            scope: "Contrast at embedded OCR locations only. Verify wording and sensitive material separately.",
+        }
+    }
+
+    fn require_support(&self) -> Result<()> {
+        let pages = &self.held_pages;
+        ensure!(
+            pages.is_empty(),
+            "Embedded OCR lacks reliable visible support on {} page(s), including {:?}. Run studio audit, inspect the original and reimport with rip --ocr scan before publishing.",
+            pages.len(),
+            &pages[..pages.len().min(10)]
+        );
+        Ok(())
+    }
+
     fn record(&mut self, page: PageAudit) {
         if page.support.suspect || page.support.uncertain {
             self.held_pages.push(page.page);
@@ -78,6 +97,47 @@ impl Request {
     }
 }
 
+/// At most two rasters for one page, scoped to one open document. A second
+/// projection may reuse pixels, never the decision about its own word boxes.
+struct PagePixels<'a, 'doc> {
+    document: &'a PdfDocument<'doc>,
+    remote: Option<&'a mut worker::Worker>,
+    preview: Option<(Request, GrayImage)>,
+    detail: Option<(Request, GrayImage)>,
+}
+
+impl<'a, 'doc> PagePixels<'a, 'doc> {
+    fn new(document: &'a PdfDocument<'doc>, remote: Option<&'a mut worker::Worker>) -> Self {
+        Self {
+            document,
+            remote,
+            preview: None,
+            detail: None,
+        }
+    }
+
+    fn get(&mut self, request: Request, poll: impl FnMut() -> Result<()>) -> Result<&GrayImage> {
+        let slot = if request.edge == DETAIL {
+            &mut self.detail
+        } else {
+            &mut self.preview
+        };
+        if slot.as_ref().is_none_or(|(seen, _)| *seen != request) {
+            let image = if let Some(helper) = self.remote.as_deref_mut() {
+                // The preview was requested while measuring the preceding page.
+                if request.edge == DETAIL {
+                    helper.request(request)?;
+                }
+                helper.pixels(request, poll)?
+            } else {
+                request.render(self.document)?
+            };
+            *slot = Some((request, image));
+        }
+        Ok(&slot.as_ref().context("Missing ink raster")?.1)
+    }
+}
+
 impl Project {
     /// Upper bound for the optional CLI renderer. Library callers default to
     /// one. Only opt in from a binary that dispatches ink_worker_if_requested.
@@ -103,10 +163,9 @@ impl Project {
 
     fn inspect_ink(
         &self,
-        pdf: &PdfDocument<'_>,
+        pixels: &mut PagePixels<'_, '_>,
         number: u32,
         indices: &BTreeSet<u32>,
-        mut remote: Option<&mut worker::Worker>,
         tick: &mut impl FnMut(u32) -> Result<()>,
     ) -> Result<PageAudit> {
         let input = &self.map.input.pages[number as usize - 1];
@@ -120,20 +179,12 @@ impl Project {
                 tick(number)?;
             }
             let request = self.ink_request(number, edge)?;
-            let preview = if let Some(helper) = remote.as_deref_mut() {
-                // The preview was requested while measuring the preceding page.
-                if edge == DETAIL {
-                    helper.request(request)?;
-                }
-                helper.pixels(request, || tick(number))?
-            } else {
-                request.render(pdf)?
-            };
+            let preview = pixels.get(request, || tick(number))?;
             Ok(PageAudit {
                 page: number,
                 words: boxes.len(),
                 longest_edge: preview.width().max(preview.height()),
-                support: support::measure(&preview, input.width, input.height, &boxes),
+                support: support::measure(preview, input.width, input.height, &boxes),
             })
         };
         let first = measure(PREVIEW)?;
@@ -192,11 +243,7 @@ impl Project {
         mut tick: impl FnMut(u32) -> Result<()>,
     ) -> Result<LayerAudit> {
         let slots = self.layer_slots()?;
-        let mut report = LayerAudit {
-            held_pages: Vec::new(),
-            pages: Vec::with_capacity(slots.len()),
-            scope: "Contrast at embedded OCR locations only. Verify wording and sensitive material separately.",
-        };
+        let mut report = LayerAudit::new(slots.len());
         let Some(&first) = slots.keys().next() else {
             return Ok(report);
         };
@@ -249,7 +296,12 @@ impl Project {
                 tick(number)?;
             }
             let page = self
-                .inspect_ink(&document, number, &indices, remote, &mut tick)
+                .inspect_ink(
+                    &mut PagePixels::new(&document, remote),
+                    number,
+                    &indices,
+                    &mut tick,
+                )
                 .with_context(|| {
                     format!("Cannot finish the embedded OCR check on page {number}")
                 })?;
@@ -277,6 +329,67 @@ impl Project {
         Ok(report)
     }
 
+    /// When both snapshots refer to one original, walk the union of source
+    /// page numbers. Alignment links can cross pages and must not be used here.
+    /// Keep large files and the CLI prefetch worker on the ordinary audit path.
+    pub(super) fn check_comparison_layers(
+        &self,
+        other: &Self,
+        library: &Path,
+        mut tick: impl FnMut(u32) -> Result<()>,
+    ) -> Result<()> {
+        let separate = |tick: &mut dyn FnMut(u32) -> Result<()>| -> Result<()> {
+            self.check_layers(Some(library), &mut *tick)?;
+            other.check_layers(Some(library), tick)
+        };
+        if self.version.source_blake3 != other.version.source_blake3
+            || self.parallel_audit
+            || other.parallel_audit
+        {
+            return separate(&mut tick);
+        }
+        let left = self.layer_slots()?;
+        let right = other.layer_slots()?;
+        if !left.keys().any(|page| right.contains_key(page)) {
+            return separate(&mut tick);
+        }
+        host::check()?;
+        let Some(bytes) = self.ink_snapshot()? else {
+            return separate(&mut tick);
+        };
+        other.verified_source()?;
+        let engine = crate::parse::pdfium(library, None)?;
+        let pdf = engine.load_pdf_from_byte_slice(&bytes, None)?;
+        let mut one = LayerAudit::new(left.len());
+        let mut two = LayerAudit::new(right.len());
+        let pages: BTreeSet<_> = left.keys().chain(right.keys()).copied().collect();
+        for number in pages {
+            host::check()?;
+            tick(number)?;
+            let mut pixels = PagePixels::new(&pdf, None);
+            for (project, slots, audit) in [(self, &left, &mut one), (other, &right, &mut two)] {
+                if let Some(indices) = slots.get(&number) {
+                    audit.record(
+                        project
+                            .inspect_ink(&mut pixels, number, indices, &mut tick)
+                            .with_context(|| {
+                                format!("Cannot finish the embedded OCR check on page {number}")
+                            })?,
+                    );
+                }
+            }
+        }
+        host::check()?;
+        self.verified_source()?;
+        other.verified_source()?;
+        ensure!(
+            one.pages.len() == left.len() && two.pages.len() == right.len(),
+            "Incomplete ink audit"
+        );
+        one.require_support()?;
+        two.require_support()
+    }
+
     pub(super) fn check_layers(
         &self,
         library: Option<&Path>,
@@ -296,13 +409,6 @@ impl Project {
             }
         };
         let audit = self.audit_layers(root, tick)?;
-        let pages = &audit.held_pages;
-        ensure!(
-            pages.is_empty(),
-            "Embedded OCR lacks reliable visible support on {} page(s), including {:?}. Run studio audit, inspect the original and reimport with rip --ocr scan before publishing.",
-            pages.len(),
-            &pages[..pages.len().min(10)]
-        );
-        Ok(())
+        audit.require_support()
     }
 }

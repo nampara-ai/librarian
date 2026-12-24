@@ -47,6 +47,7 @@ pub(super) fn review(
                     let _ = progress.send(match stage {
                         Step::VerifyLeft => "Checking the left project and its source…".into(),
                         Step::VerifyRight => "Checking the right project and its source…".into(),
+                        Step::CheckInk { page } => format!("Checking visible support for embedded text on page {page}…"),
                         Step::Align => "Aligning pages, blocks and table cells…".into(),
                         Step::Inspect { current, total } => format!("Inspecting page match {current} of {total} · originals, fields and annotations"),
                         Step::Recheck => "Rechecking both saved revisions…".into(),
