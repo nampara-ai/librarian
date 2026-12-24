@@ -6,6 +6,7 @@ mod pictures;
 pub(crate) mod raster;
 mod scans;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
+pub(crate) use scans::read_page_from_ink;
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
@@ -256,6 +257,26 @@ pub(crate) enum RasterPass {
     Pixels,
 }
 
+fn pixel_page(pdf: &PdfDocument<'_>, index: usize) -> Result<PageInput> {
+    let page = pdf.pages().get(index as i32)?;
+    let (width, height, display) = page_geometry(&page);
+    let sheet = Rect::new(0., 0., width, height);
+    anyhow::ensure!(
+        sheet.finite() && width > 0. && height > 0.,
+        "Invalid scan dimensions on page {}",
+        index + 1
+    );
+    Ok(PageInput {
+        number: index as u32 + 1,
+        pdf_to_view: Some(display.matrix()),
+        width,
+        height,
+        images: vec![sheet],
+        overlays: Some(pdf_overlays(&page, display, width)),
+        ..Default::default()
+    })
+}
+
 fn pixel_input(pdf: &PdfDocument<'_>, pages: usize) -> Result<DocumentInput> {
     let mut input = DocumentInput {
         format: "pdf-pixels".into(),
@@ -263,23 +284,7 @@ fn pixel_input(pdf: &PdfDocument<'_>, pages: usize) -> Result<DocumentInput> {
     };
     // Index explicitly: a failed page load must not truncate the scan.
     for index in 0..pages {
-        let page = pdf.pages().get(index as i32)?;
-        let (width, height, display) = page_geometry(&page);
-        let sheet = Rect::new(0., 0., width, height);
-        anyhow::ensure!(
-            sheet.finite() && width > 0. && height > 0.,
-            "Invalid scan dimensions on page {}",
-            index + 1
-        );
-        input.pages.push(PageInput {
-            number: index as u32 + 1,
-            pdf_to_view: Some(display.matrix()),
-            width,
-            height,
-            images: vec![sheet],
-            overlays: Some(pdf_overlays(&page, display, width)),
-            ..Default::default()
-        });
+        input.pages.push(pixel_page(pdf, index)?);
     }
     Ok(input)
 }

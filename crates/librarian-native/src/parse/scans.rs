@@ -58,6 +58,20 @@ pub(super) fn read<R: ReadRaster>(
     Ok(numbers)
 }
 
+/// Use the same geometry, overlay survey and recognition checks as a full
+/// optical import. No hidden words or native text runs from the old page.
+pub(crate) fn read_page_from_ink(
+    pdf: &PdfDocument<'_>,
+    index: usize,
+    reader: &mut impl ReadRaster,
+    font: u32,
+) -> Result<PageInput> {
+    let mut page = super::pixel_page(pdf, index)?;
+    let pixels = render(pdf, index, &page)?;
+    recognize(&mut page, pixels, reader, font)?;
+    Ok(page)
+}
+
 fn render(pdf: &PdfDocument<'_>, index: usize, page: &PageInput) -> Result<DynamicImage> {
     let source = pdf
         .pages()

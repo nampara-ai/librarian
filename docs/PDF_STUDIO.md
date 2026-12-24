@@ -140,6 +140,23 @@ Inspect the plan first. `--plan-only` excludes `--output` and loads no reader. `
 
 The child gets its own PDF copy, rebuilt extraction and raw transcript, retained history, assets and copied marks. A rebuild that would redirect saved edits fails. The parent can acquire cache entries. Inspect the child and use its path, revision and new plan for further work. The remaining examples use the original `$p` unless you change it.
 
+### Replace selected pages from visible print
+
+When a layer contains text on an apparently blank page, compare it with the PDF first. In the desk choose **Reread locally → Scan pages**. From the CLI, use one-based PDF page numbers, including any cover. For example, to check pages 12 and 20 on a Mac with Apple Vision, run the plan and inspect `protected` before creating the copy.
+
+```sh
+child="$work/checked.librarian"
+./librarian studio reread "$p" --scan-pages 12,20 --plan-only
+./librarian studio reread "$p" --scan-pages 12,20 --reader vision --no-cache --output "$child"
+./librarian studio audit "$child"
+```
+
+Use `--scan-pages` on its own, without `--mode` or `--pages`. Each selection replaces the entire page reading in the new project. The copy drops that page’s previous text, links and document outline entries. The PDF stays intact. Other pages keep their layout. Choosing `--no-cache` leaves the original OCR cache alone.
+
+One protected page stops the entire request. Protection includes edit history (even after undo), covered text, redactions and incomplete annotation checks. Check the plan, remove any protected page numbers and try again with an unused destination.
+
+Inspect `reread.json` in the child. `words_replaced` and `words_added` count active words before and after the scan on the selected pages. `recognized` counts new OCR calls, including empty results. When present, `scan_no_text` lists PDF pages where the reader returned no active words. Verify them against the page images before relying on either edition. An empty result cannot establish that a page is blank. A mixed project from a partial rescan cannot serve as the independent full scan for `--against`. Use `rip --ocr scan` for that comparison.
+
 ## Review and mark readings
 
 ```sh

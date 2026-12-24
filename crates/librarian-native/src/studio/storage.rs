@@ -726,7 +726,7 @@ pub(super) fn visit_readings(
     Ok(())
 }
 
-fn validate_pixel_page(
+pub(super) fn validate_pixel_page(
     p: &librarian_core::layout::PageInput,
     coverage: &librarian_core::studio::Coverage,
     fonts: usize,

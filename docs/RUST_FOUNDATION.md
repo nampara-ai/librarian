@@ -775,8 +775,11 @@ librarian studio verify reading --project book.librarian
 | --- | --- |
 | Read missing raster text during import | `librarian rip book.pdf -o scan.librarian --ocr missing --reader auto` |
 | Check selected regions in a new project | `librarian studio reread book.librarian -o checked.librarian --mode focused` |
+| Replace selected pages from visible print | `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` followed by `librarian studio reread book.librarian --scan-pages 12,20 --output child.librarian` |
 | Inspect extraction problems or compare readings without a model | `librarian studio findings book.librarian`, `librarian studio plan book.librarian`, `librarian studio review book.librarian` |
 | Publish a reading edition with local images | `librarian studio export book.librarian -o illustrated` |
+
+In the desk, choose **Reread locally → Scan pages**. Use one-based PDF page numbers. The CLI option `--scan-pages` excludes `--mode` and `--pages`. Check `protected` in the plan. Edit history including undone edits, covered text, redactions or incomplete annotation checks on a selected page stop the request. In the child, scans replace all text, links and outline entries on those pages. The original PDF remains intact. `--no-cache` avoids writing OCR results in the parent. Check `words_replaced`, `words_added` and any `scan_no_text` pages in the child’s `reread.json`. A scan without words requires visual inspection. A mixed project cannot serve as an independent scan with `--against`.
 
 Studio does not fetch missing engines. Use `studio doctor` to inspect installed readers. On macOS `auto` tries the sibling Vision worker first. The full CLI can fall back to PaddleOCR and Tesseract. The [restricted Mac program](STUDIO_OFFLINE.md) requires Vision for automatic OCR. It exposes only `rip`, `studio` and the desk. It disables Tesseract. Select `paddle` or `tesseract` explicitly, or `vision` or `vision-fast` on macOS. Without PDFium you can still edit an existing project and export `text.md` and `receipt.json` with `--text-only`. Rendering source crops and page previews requires PDFium. Add `--transcript` to export page markers and running matter.
 

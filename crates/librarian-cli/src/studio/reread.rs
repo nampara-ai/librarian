@@ -80,6 +80,11 @@ pub struct Reread {
     /// Comma-separated one-based PDF page numbers. The child retains all pages.
     #[arg(long, value_delimiter = ',')]
     pages: Vec<u32>,
+    /// In the child only, replace the selected PDF pages with full optical
+    /// readings (for example 12,20). Replaces old text, links and outline
+    /// entries for those pages. Check scan_no_text for missing readings.
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["pages", "mode"])]
+    scan_pages: Vec<u32>,
     /// Show the selected regions without loading a reader or writing any files.
     #[arg(long)]
     plan_only: bool,
@@ -97,14 +102,19 @@ impl Reread {
                 .is_none_or(|rev| rev == project.version.revision),
             librarian_native::studio::ProjectError::Stale
         );
+        let (mode, pages) = if self.scan_pages.is_empty() {
+            (self.mode.into(), self.pages)
+        } else {
+            (RereadMode::Scan, self.scan_pages)
+        };
         if self.plan_only {
-            return emit(&project.plan_reread(self.mode.into(), &self.pages)?);
+            return emit(&project.plan_reread(mode, &pages)?);
         }
         let output = self.output.context("Choose a new project with --output")?;
         let options = RereadOptions {
-            mode: self.mode.into(),
+            mode,
             engine: self.reader.map_or(Engine::Auto, LocalReader::engine),
-            pages: &self.pages,
+            pages: &pages,
             cache: self.cache.mode(),
         };
         let shutdown = std::pin::pin!(crate::proof::shutdown_signal());
