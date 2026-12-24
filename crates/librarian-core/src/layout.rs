@@ -26,6 +26,8 @@ pub use render::{
     markdown_with_sources,
 };
 
+pub(crate) use text::ends_with_break_hyphen;
+
 pub const SCHEMA: &str = "librarian-layout-v2";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]

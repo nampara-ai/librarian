@@ -1,27 +1,36 @@
 //! Editable, source-backed projections. The raw word map and original PDF
 //! remain unchanged. Only the projected blocks participate in editing.
+mod axes;
+mod axis_legend;
+mod cards;
 pub mod clean;
+mod columns;
 mod contents;
 mod covers;
 mod disagreements;
+mod display;
 mod edit;
 mod fields;
 mod figures;
 mod flow;
 mod index;
+mod initials;
 pub mod lists;
 mod margins;
 mod numbered;
 mod openers;
 mod outline;
+mod posters;
 mod project_art;
 mod reading;
 pub mod search;
 mod sections;
 mod signals;
 mod spelling;
+mod subheads;
 pub mod table_art;
 pub mod targets;
+mod tracking;
 mod variants;
 
 use crate::layout::{
@@ -528,6 +537,18 @@ pub fn project(source: Source, input: DocumentInput, document: Document) -> Sour
                 place_local_pictures(page, &mut blocks[start..]);
             }
             openers::project(page, &mut blocks, start);
+            cards::refine(page, &mut blocks, start);
+            posters::refine(page, &mut blocks, start);
+            if let Some(top) = axes::refine(page, &mut blocks[start..]) {
+                display::chart_titles(page, &mut blocks, start, top);
+            }
+            display::refine(page, &mut blocks[start..]);
+            initials::refine(page, &mut blocks, start);
+            tracking::refine(page, &mut blocks[start..]);
+            axis_legend::refine(page, &mut blocks, start);
+            openers::inline(page, &mut blocks, start);
+            subheads::refine(page, &mut blocks[start..]);
+            columns::order(page, &mut blocks[start..]);
         }
         if let Some(entries) = index {
             for (i, entry) in entries.into_iter().enumerate() {

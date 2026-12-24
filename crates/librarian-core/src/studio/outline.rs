@@ -1,5 +1,5 @@
 //! Read-only heading projection for editable bundles. Run before dropping word refs.
-use crate::layout::{Document, DocumentInput, Element, Evidence, Origin, Role, Word};
+use crate::layout::{Document, DocumentInput, Element, Evidence, Origin, PageInput, Role, Word};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn median(mut values: Vec<f32>) -> f32 {
@@ -259,6 +259,81 @@ struct Candidate {
     strong: bool,
 }
 
+// A heading can have the same weight as the prose. Require the opening
+// gap to stand out against the following full-width lines of continuous
+// text. This is intentionally stricter than promoting any short first line.
+fn separated_opening(page: &PageInput, rows: &[&Element]) -> bool {
+    let [e, a, b, ..] = rows else { return false };
+    // A scanned illustration can account for most of the words below
+    // a selectable opening. Use only the opening's own type and spacing.
+    let unit = (a.bbox.h + b.bbox.h) * 0.5;
+    if unit <= 0.0
+        || [e, a, b].iter().any(|line| {
+            line.words.is_empty()
+                || line.words.iter().any(|&id| {
+                    page.words.get(id as usize).is_none_or(|w| {
+                        w.origin != Origin::Native || w.rotated || w.hidden || w.excluded.is_some()
+                    })
+                })
+        })
+    {
+        return false;
+    }
+    let words = e.text.split_whitespace().collect::<Vec<_>>();
+    let lead = a.bbox.y - e.bbox.bottom();
+    let line = b.bbox.y - a.bbox.bottom();
+    e.role == Role::Paragraph
+        && e.origin == Origin::Native
+        && !e.continues
+        && (2..=7).contains(&words.len())
+        && words
+            .first()
+            .is_some_and(|w| w.starts_with(char::is_uppercase))
+        && words
+            .last()
+            .is_some_and(|w| w.starts_with(char::is_uppercase))
+        && words.iter().all(|word| {
+            word.chars().all(|c| c.is_alphabetic() || c == '-')
+                || word.strip_suffix('.').is_some_and(|w| {
+                    (2..=3).contains(&w.len()) && w.chars().all(|c| c.is_ascii_lowercase())
+                })
+        })
+        && e.bbox.y < 0.2 * page.height
+        && e.bbox.h <= 1.5 * unit
+        && e.bbox.w < a.bbox.w * 0.6
+        && (0.0..unit).contains(&line)
+        && lead >= 1.5 * unit
+        && lead > 2.0 * line
+        && lead < 4.0 * unit
+        && a.text.starts_with(char::is_uppercase)
+        && b.text.starts_with(char::is_lowercase)
+        && [a, b].iter().all(|p| {
+            p.role == Role::Paragraph
+                && p.origin == Origin::Native
+                && (p.bbox.x - e.bbox.x).abs() <= unit
+                && p.bbox.w > page.width * 0.65
+                && p.bbox.h < 1.6 * unit
+                && p.text.split_whitespace().take(8).count() == 8
+                && (p.font_size - e.font_size).abs() < unit * 0.15
+        })
+}
+
+// The contents reconstruction may decline the page (e.g. a masthead
+// precedes it). Its heading is still identifiable from the leader rows.
+fn directory_heading(rows: &[&Element], i: usize) -> bool {
+    let e = rows[i];
+    i <= 2
+        && super::contents::is_title(&e.text)
+        && rows[i + 1..]
+            .iter()
+            .take(5)
+            .filter(|row| {
+                (row.text.contains("...") || row.text.contains('…')) && entry(&row.text).is_some()
+            })
+            .count()
+            >= 3
+}
+
 /// Keys are original reading orders, not positions in the projected edition.
 pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
     let mut result = BTreeMap::new();
@@ -362,6 +437,24 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
             let prev = i.checked_sub(1).map(|j| rows[j]);
             let next = rows.get(i + 1).copied();
             if s.len() > 512 {
+                continue;
+            }
+            if i <= 2
+                && matches!(e.role, Role::Paragraph | Role::Heading)
+                && e.evidence == Evidence::Layout
+                && !e.words.is_empty()
+                && e.words.iter().all(|&id| {
+                    page.words
+                        .get(id as usize)
+                        .is_some_and(|w| !w.rotated && w.excluded.is_none())
+                })
+                && ((directory && directory_heading(rows, i))
+                    || (!directory
+                        && i == 0
+                        && margins.get(&key(s)).is_none_or(|pages| pages.len() < 2)
+                        && separated_opening(page, rows)))
+            {
+                result.entry(e.order).or_insert(1);
                 continue;
             }
             let marker = section(s);

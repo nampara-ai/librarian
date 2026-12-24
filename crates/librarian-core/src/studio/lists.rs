@@ -135,7 +135,15 @@ fn low_box(first: Rect, left: Rect, r: Rect, right: Rect) -> bool {
         && overlaps(right)
 }
 
-fn lines(page: &PageInput, b: &Block, block: usize, probe: bool) -> Option<Vec<Line>> {
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Probe,
+    Optical,
+    Drawn,
+}
+
+fn lines(page: &PageInput, b: &Block, block: usize, reading: Reading) -> Option<Vec<Line>> {
+    let probe = reading == Reading::Probe;
     let e = &b.element;
     if b.layer != Layer::Content
         || b.edited
@@ -160,7 +168,10 @@ fn lines(page: &PageInput, b: &Block, block: usize, probe: bool) -> Option<Vec<L
         if w.rotated
             || w.excluded.is_some()
             || w.text.trim().is_empty()
-            || !(w.hidden || matches!(w.origin, Origin::Ocr | Origin::OcrLayer))
+            || match reading {
+                Reading::Drawn => w.hidden || w.origin != Origin::Native,
+                _ => !(w.hidden || matches!(w.origin, Origin::Ocr | Origin::OcrLayer)),
+            }
             || !(r.w > 0.0 && r.h > 0.0 && r.right().is_finite() && r.bottom().is_finite())
         {
             return None;
@@ -434,7 +445,7 @@ pub fn candidates(map: &super::SourceMap) -> BTreeMap<u32, Vec<ListMarker>> {
             if page.markers_checked || !b.visible() || probes.len() >= MAX_PROBES {
                 continue;
             }
-            if let Some(group) = lines(page, b, i, true) {
+            if let Some(group) = lines(page, b, i, Reading::Probe) {
                 rows.extend(group);
             } else {
                 probe_columns(page, &mut rows, &mut probes);
@@ -825,6 +836,62 @@ pub(super) fn preserve_source(b: &mut Block, suffix: &str, ids: &mut HashSet<Str
     raw
 }
 
+// Some PDF authors draw a dot at the start of each item instead of
+// including it in the text layer. Match a repeated margin within a
+// paragraph. A continuation has the same left edge but no dot.
+fn drawn_items(page: &PageInput, source: &Block, block: usize, dots: &[Rect]) -> Option<Vec<Line>> {
+    if dots.len() < 2
+        || !regular(source)
+        || source.element.role != Role::Paragraph
+        || source.element.origin != Origin::Native
+    {
+        return None;
+    }
+    let mut rows = lines(page, source, block, Reading::Drawn)?;
+    if rows.len() < 2 || rows.len() > 256 {
+        return None;
+    }
+    let start = rows.first()?.first;
+    let mut anchor: Option<Rect> = None;
+    let mut n = 0;
+    let mut last = None;
+    for row in &mut rows {
+        let first = row.first;
+        let h = row.height;
+        if row.field
+            || row.marker.is_some()
+            || (first.x - start.x).abs() > 0.5 * h
+            || last.is_some_and(|prev: f32| !(0.8 * h..=2.8 * h).contains(&(first.cy() - prev)))
+        {
+            return None;
+        }
+        last = Some(first.cy());
+        let mut aligned = dots.iter().filter(|dot| {
+            (0.12 * h..=0.62 * h).contains(&dot.h)
+                && (0.28 * h..=2.2 * h).contains(&(first.x - dot.right()))
+                && (dot.cy() - first.cy()).abs() <= 0.43 * h
+        });
+        if let Some(&dot) = aligned.next() {
+            if !row.boundary
+                || aligned.next().is_some()
+                || anchor.is_some_and(|a| {
+                    (a.cx() - dot.cx()).abs() > 0.2 * h || (a.h - dot.h).abs() > 0.22 * a.h
+                })
+            {
+                return None;
+            }
+            anchor = Some(dot);
+            row.item = true;
+            n += 1;
+        } else if anchor.is_some() {
+            row.wrap = true;
+        } else {
+            return None;
+        }
+    }
+    (n >= 2).then_some(rows)
+}
+
 pub(super) fn recover(input: &DocumentInput, blocks: &mut Vec<Block>) {
     let mut ids: HashSet<_> = blocks.iter().map(|b| b.element.id.clone()).collect();
     let mut demote = HashSet::new();
@@ -840,6 +907,19 @@ pub(super) fn recover(input: &DocumentInput, blocks: &mut Vec<Block>) {
         for i in 0..count {
             if incidental_marker(slice, i) {
                 demote.insert(base + i);
+            }
+        }
+        if (2..=2048).contains(&page.drawings.len()) {
+            let dots: Vec<_> = page
+                .drawings
+                .iter()
+                .copied()
+                .filter(|r| r.finite() && r.h > 0. && (0.75 * r.h..=1.33 * r.h).contains(&r.w))
+                .collect();
+            for (i, b) in slice.iter().enumerate() {
+                if let Some(rows) = drawn_items(page, b, base + i, &dots) {
+                    replacements.insert(base + i, project(page, b, &rows, &mut ids));
+                }
             }
         }
         if page.markers_checked && page.list_markers.len() < 2 {
@@ -880,7 +960,7 @@ pub(super) fn recover(input: &DocumentInput, blocks: &mut Vec<Block>) {
             if !b.visible() {
                 continue;
             }
-            if let Some(mut group) = lines(page, b, base + i, false) {
+            if let Some(mut group) = lines(page, b, base + i, Reading::Optical) {
                 rows.append(&mut group);
             } else {
                 flush(&mut rows);
