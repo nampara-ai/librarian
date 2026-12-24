@@ -626,68 +626,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             continue;
         }
         let (rows, cols) = (ys.len() - 1, xs.len() - 1);
-        // Cells without a separating line between them are one spanning cell.
-        let mut cell_parent: Vec<usize> = (0..rows * cols).collect();
-        for (r, band) in ys.windows(2).enumerate() {
-            for (c, x) in xs.iter().enumerate().take(cols).skip(1) {
-                if !covered(&vs, *x, band[0], band[1]) {
-                    let (a, b) = (
-                        find(&mut cell_parent, r * cols + c - 1),
-                        find(&mut cell_parent, r * cols + c),
-                    );
-                    cell_parent[a] = b;
-                }
-            }
-        }
-        for (r, y) in ys.iter().enumerate().take(rows).skip(1) {
-            for (c, track) in xs.windows(2).enumerate() {
-                if !covered(&hs, *y, track[0], track[1]) {
-                    let (a, b) = (
-                        find(&mut cell_parent, (r - 1) * cols + c),
-                        find(&mut cell_parent, r * cols + c),
-                    );
-                    cell_parent[a] = b;
-                }
-            }
-        }
-        let mut counts = vec![0; rows * cols];
-        let mut spans: std::collections::BTreeMap<usize, (usize, usize, usize, usize)> =
-            std::collections::BTreeMap::new();
-        for r in 0..rows {
-            for c in 0..cols {
-                let root = find(&mut cell_parent, r * cols + c);
-                counts[root] += 1;
-                let entry = spans.entry(root).or_insert((r, c, r, c));
-                entry.0 = entry.0.min(r);
-                entry.1 = entry.1.min(c);
-                entry.2 = entry.2.max(r);
-                entry.3 = entry.3.max(c);
-            }
-        }
-        let mut cells = Vec::with_capacity(spans.len());
-        let mut ambiguous = false;
-        for r in 0..rows {
-            for c in 0..cols {
-                let root = find(&mut cell_parent, r * cols + c);
-                let (r0, c0, r1, c1) = spans[&root];
-                let (h, w) = if counts[root] == (r1 + 1 - r0) * (c1 + 1 - c0) {
-                    if r != r0 || c != c0 {
-                        continue;
-                    }
-                    (r1 + 1 - r0, c1 + 1 - c0)
-                } else {
-                    ambiguous = true;
-                    (1, 1)
-                };
-                cells.push(GridCell {
-                    row: r as u32,
-                    col: c as u32,
-                    rowspan: h as u32,
-                    colspan: w as u32,
-                    rect: Rect::from_edges(xs[c], ys[r], xs[c + w], ys[r + h]),
-                });
-            }
-        }
+        let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
         let rows_only = cols > 1
             && cells
                 .iter()
@@ -705,4 +644,145 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     }
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out
+}
+
+fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<GridCell>, bool) {
+    let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+    // Cells without a separating line between them are one spanning cell.
+    let mut cell_parent: Vec<usize> = (0..rows * cols).collect();
+    for (r, band) in ys.windows(2).enumerate() {
+        for (c, x) in xs.iter().enumerate().take(cols).skip(1) {
+            if !covered(vs, *x, band[0], band[1]) {
+                let (a, b) = (
+                    find(&mut cell_parent, r * cols + c - 1),
+                    find(&mut cell_parent, r * cols + c),
+                );
+                cell_parent[a] = b;
+            }
+        }
+    }
+    for (r, y) in ys.iter().enumerate().take(rows).skip(1) {
+        for (c, track) in xs.windows(2).enumerate() {
+            if !covered(hs, *y, track[0], track[1]) {
+                let (a, b) = (
+                    find(&mut cell_parent, (r - 1) * cols + c),
+                    find(&mut cell_parent, r * cols + c),
+                );
+                cell_parent[a] = b;
+            }
+        }
+    }
+    let mut counts = vec![0; rows * cols];
+    let mut spans: std::collections::BTreeMap<usize, (usize, usize, usize, usize)> =
+        std::collections::BTreeMap::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let root = find(&mut cell_parent, r * cols + c);
+            counts[root] += 1;
+            let entry = spans.entry(root).or_insert((r, c, r, c));
+            entry.0 = entry.0.min(r);
+            entry.1 = entry.1.min(c);
+            entry.2 = entry.2.max(r);
+            entry.3 = entry.3.max(c);
+        }
+    }
+    let mut cells = Vec::with_capacity(spans.len());
+    let mut ambiguous = false;
+    for r in 0..rows {
+        for c in 0..cols {
+            let root = find(&mut cell_parent, r * cols + c);
+            let (r0, c0, r1, c1) = spans[&root];
+            let (h, w) = if counts[root] == (r1 + 1 - r0) * (c1 + 1 - c0) {
+                if r != r0 || c != c0 {
+                    continue;
+                }
+                (r1 + 1 - r0, c1 + 1 - c0)
+            } else {
+                ambiguous = true;
+                (1, 1)
+            };
+            cells.push(GridCell {
+                row: r as u32,
+                col: c as u32,
+                rowspan: h as u32,
+                colspan: w as u32,
+                rect: Rect::from_edges(xs[c], ys[r], xs[c + w], ys[r + h]),
+            });
+        }
+    }
+
+    (cells, ambiguous)
+}
+
+pub(super) fn painted(fills: &[Rect], x: f32, right: f32, y: f32, bottom: f32) -> bool {
+    fills.iter().any(|r| {
+        (r.x - x).abs() <= 1.0
+            && (r.right() - right).abs() <= 1.0
+            && (r.y - y).abs() <= 1.0
+            && (r.bottom() - bottom).abs() <= 1.0
+    })
+}
+
+/// Only the physical lines can distinguish a spanning label from pieces
+/// of the same border that the author drew separately above each column.
+pub(super) fn drawn_headers(
+    rules: &[Rect],
+    xs: &[f32],
+    ys: &[f32],
+    fills: &[Rect],
+) -> Option<Vec<GridCell>> {
+    let last = ys.len() - 1;
+    let right = xs.len() - 1;
+    // Don't sort every stroke in a diagram again for a nearby table.
+    let margin = SNAP + 0.5;
+    let local: Vec<_> = rules
+        .iter()
+        .copied()
+        .filter(|r| {
+            r.right() >= xs[0] - margin
+                && r.x <= xs[right] + margin
+                && r.bottom() >= ys[0] - margin
+                && r.y <= ys[last] + margin
+        })
+        .collect();
+    let (mut hs, _) = strokes(&local, true);
+    let (vs, _) = strokes(&local, false);
+    // A continuous painted background never overrides a drawn split.
+    if last == 1
+        && hs.iter().any(|s| {
+            s.at > ys[0] + margin && s.at < ys[last] - margin && s.from < xs[right] && s.to > xs[0]
+        })
+    {
+        return None;
+    }
+    if !covered(&hs, ys[0], xs[0], xs[right])
+        || !covered(&hs, ys[last], xs[0], xs[right])
+        || xs[1..right]
+            .iter()
+            .any(|&x| !covered(&vs, x, ys[last - 1], ys[last]))
+        || ys[1..last]
+            .iter()
+            .any(|&y| !xs.windows(2).any(|p| covered(&hs, y, p[0], p[1])))
+    {
+        return None;
+    }
+    // Two distinct cell backgrounds can preserve an empty heading
+    // above a label even when the visible line stops one column short.
+    for levels in ys.windows(3) {
+        for edge in xs.windows(2) {
+            if painted(fills, edge[0], edge[1], levels[0], levels[1])
+                && painted(fills, edge[0], edge[1], levels[1], levels[2])
+                && !covered(&hs, levels[1], edge[0], edge[1])
+            {
+                hs.push(Stroke {
+                    at: levels[1],
+                    from: edge[0],
+                    to: edge[1],
+                    drawn: false,
+                });
+            }
+        }
+    }
+    let (cells, ambiguous) = grid_cells(&hs, &vs, xs, ys);
+    (!ambiguous).then_some(cells)
 }

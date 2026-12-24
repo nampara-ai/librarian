@@ -1,6 +1,8 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
 mod framed;
+pub(super) mod grouped;
+pub(super) mod paint;
 use super::Rect;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
