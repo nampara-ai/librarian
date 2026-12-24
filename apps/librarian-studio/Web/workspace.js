@@ -874,6 +874,7 @@
       ['Cancel a placement','Esc'],['Export Markdown','⌘E']
     ]));
     content.append(tag('p','','PDF imports create new projects in Application Support. Use Show project in Finder to inspect the raw extraction and schemas. Use Import PDF to… to select a destination.'));
+    content.append(tag('p','','Read with OCR shows the PDF pages and protected skips before you choose a destination. Use Scan on selected pages to replace a faulty text layer in the new project. System check lists the local tools.'));
     content.append(tag('p','','Edit previews approximate placement. Source always shows the PDF. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
     return dialog('Studio guide','Open a PDF, inspect its blocks and choose OCR or local model review if needed.',[['Done',true,'primary']],content);
   }
@@ -894,6 +895,7 @@
       ['Refresh from disk','refresh',()=>command('refresh'),'⌘R'],
       ['Show project in Finder','external',()=>command('reveal')],null,
       ['Close project','close',()=>command('close'),'⌘W']);
+    if (full) actions.push(null,['System check…','cpu',()=>command('doctor')]);
     if (drafts.count()) actions.push(null,['Recover drafts…','history',()=>command('recover')]);
     menu(where,actions);
   }
@@ -904,7 +906,7 @@
       if (name==='help') return help();
       if (name==='recover' && !busy()) return await drafts.recover();
       if (name==='reveal' && project) return await call('reveal',{ticket:project.ticket});
-      if (name==='models' && !busy()) return await setup.run(name);
+      if ((name==='models'||name==='doctor') && !busy()) return await setup.run(name);
       if (!busy()) {
         if (name==='open') return await pick('pdf');
         if (name==='importTo'||name==='scanPdf') return await pick('pdf',{custom:true,scan:name==='scanPdf'});

@@ -5,6 +5,8 @@ final class StudioJob {
     // Main queue only. Cancellation may arrive while the result is in transit.
     private var started = false
     private var cancelled = false
+    private var pressure: DispatchSourceMemoryPressure?
+    private var memoryStop = false
     private var progress: ((String) -> Void)?
     private var completion: (([String: Any]) -> Void)?
 
@@ -42,6 +44,20 @@ final class StudioJob {
             if skip { self.finish("Cancelled before launch.") }
             else { self.launch() }
         }
+    }
+
+    /// Let the CLI unwind through the same host pipe as an operator stop.
+    /// Keep this source scoped to one local model job and its main-queue reply.
+    func watchModelMemory() {
+        guard started, completion != nil, pressure == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self, self.completion != nil, !self.cancelled else { return }
+            self.memoryStop = true
+            self.cancel()
+        }
+        pressure = source
+        source.activate()
     }
 
     func cancel() {
@@ -243,10 +259,12 @@ final class StudioJob {
         let last = latest
         DispatchQueue.main.async {
             if let last { self.progress?(last) }
+            self.pressure?.cancel()
+            self.pressure = nil
             let callback = self.completion
             self.completion = nil
             self.progress = nil
-            callback?(["ok": ok, "exit": code, "cancelled": self.cancelled,
+            callback?(["ok": ok, "exit": code, "cancelled": self.cancelled, "memory_stop": self.memoryStop,
                        "output": output ?? NSNull(), "message": message,
                        "diagnostic": diagnostic, "truncated": truncated])
         }

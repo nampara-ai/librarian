@@ -69,18 +69,27 @@ Both tools accept **X**, **Y**, **Width** and **Height** in PDF points from the 
 
 ## Read scans with OCR
 
-Choose **OCR** to open **Read again with OCR**. Apple Vision runs on the Mac. **Coverage** also appears as **Additional OCR** in **Clean with AI**.
+Choose **OCR** to open **Read again with OCR**. Apple Vision runs on the Mac. Select **All pages**, **Current page** or **Selected pages**. Enter PDF page numbers, counting from 1, separated by commas. For example, `3, 5–8, 7` selects five pages. The list accepts up to 4,096 characters and 2,000 distinct pages. Avoid printed folios if they differ from the PDF page numbers.
 
 | Choice | Use it for |
 | --- | --- |
 | Focused | Gaps and suspect existing text. This is the usual starting point. |
 | Missing | Gaps only. |
 | All unread image regions | A wider, slower pass limited to unread images. |
-| Off | Cleaning only. Use existing readings. This is preselected if any page already has local OCR. |
+| Scan | OCR only. Replace the text, links and bookmarks on specific pages of a new project with readings from visible print. |
+| Off | Cleaning only. Use existing readings. Studio starts here when local words are present or a Focused plan finds no eligible pages. |
 
 Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast**. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save**. The same cache choices apply to cleaning. Turning reuse off does not delete earlier results.
 
-Choose **Choose destination…**, then **Create**. OCR suggests `Name — OCR.librarian`. The original revision remains available. Pages protected by edit history are skipped. Check eligible regions, list marker probes, protected pages, new calls, cache hits, words added and conflicts. Compare disagreements against Source. No new calls may mean cached readings or no eligible work.
+Select **Review OCR plan…**. Check the PDF page numbers, regions, list markers, protected pages, reader and cache policy. The plan runs without recognizing text or writing a project. **Change settings…** returns to the selection. When there is work, choose **Create OCR copy…** or **Save scanned copy…** and give the project a new name. Studio suggests `Name — OCR.librarian`.
+
+An ordinary reread skips pages with edit history, even after Undo. A scan needs a specific selection. If any selected page is protected, change the selection before continuing. Scan protection can also result from covered text, redactions or incomplete annotation checks. The new copy retains the PDF. Check all scanned pages, especially any with no recognized text. Scanning cannot certify redaction.
+
+In the result, check new calls, cache hits, words added or replaced and conflicts. Compare disagreements against Source. Cached readings can eliminate new calls.
+
+## Check this installation
+
+Select **Librarian Studio → System check…** before opening a document or from an open project. Studio tries to load PDFium and lists installed helpers. An installed Apple Vision helper or GGUF engine still needs a real document or model to test it. This check runs without contacting a model service.
 
 ## Optional local model comparison
 
@@ -106,7 +115,7 @@ In the full build, **Local service…** uses an existing service. The footer cha
 
 ### Create a proposal
 
-Choose **Clean with AI**, check **Additional OCR** and expand **Advanced options**. **Comparison** appears for a GGUF with several available methods. Rank-only uses **Likelihood** automatically. A service uses its saved profile.
+Choose **Clean with AI**, check **Additional OCR** and expand **Advanced options**. Studio checks the Focused plan first. When there are no eligible pages, Focused is unavailable. Other OCR modes remain available. If Studio cannot confirm a plan, it may offer **Use existing text**. This keeps OCR off for the proposal. Check for missing text before sharing it. For selected pages, create an OCR copy first, open that project and choose **Off**. **Comparison** appears for a GGUF with several available methods. Rank-only uses **Likelihood** automatically. A service uses its saved profile.
 
 | Method | Tradeoff |
 | --- | --- |
@@ -160,6 +169,7 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 | Alert or condition | What to do |
 | --- | --- |
 | Busy or stopping | Watch the phase, counts or elapsed time. **Stop** requests cancellation. Wait for the result before switching or quitting. A job can finish first. Use the footer link for **Completed**, **Stopped** or **Check result**. |
+| Critical memory pressure during a GGUF job | Studio requests a stop if macOS signals critical pressure. Check the destination before retrying. Close other applications or use smaller weights. |
 | Incomplete report or failed operation | Check the source, settings, revision and destination. A folder alone is not proof of completion. Inspect any saved project and verify any edition. If combined cleaning left a usable OCR project, open it and retry with **Additional OCR → Off** and a new destination. |
 | Refresh required or uncertain save | Do not repeat the edit. Choose **Refresh from disk**. In **Check the last save**, choose **Keep draft and reopen**, **Discard and reopen** or **Cancel**. Compare the saved revision before editing again. If the source changed, reopen it explicitly. |
 | Recover drafts | Use **File → Recover drafts…**. Check the project, page and revision. Use **Next**, **Open saved project**, **Restore fields** or **Edit insertion** as offered. Check restored values and save or insert explicitly. If the revision or fields no longer match, copy needed values manually. **Close** leaves the draft waiting. **Discard** asks for confirmation. |
@@ -173,7 +183,7 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 
 | Menu or context | Commands and shortcuts |
 | --- | --- |
-| Librarian Studio | About Librarian Studio, Hide Librarian Studio ⌘H, Quit Librarian Studio ⌘Q, Local models ⌘Comma |
+| Librarian Studio | About Librarian Studio, Hide Librarian Studio ⌘H, Quit Librarian Studio ⌘Q, Local models ⌘Comma, System check |
 | File | Open PDF ⌘O, Open project ⇧⌘O, Import PDF to, Show project in Finder, Save block ⌘S, Recover drafts, Read with OCR, Clean with AI, Export Markdown ⌘E, Verify edition, Close project ⌘W |
 | Edit | Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A, Find in document ⌘F |
 | Edit project history | Undo project change ⌥⌘Z, Redo project change ⇧⌥⌘Z. The toolbar arrows also step through revisions. Text fields have their own undo history. |

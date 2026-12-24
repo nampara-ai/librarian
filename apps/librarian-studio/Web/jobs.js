@@ -106,24 +106,160 @@
     return () => ({ transcript: format.value === 'transcript', textOnly: text.checked });
   }
 
-  function recognition(body, clean, pages, model, profiles) {
+  const MAX_PAGE_INPUT = 4096;
+  const MAX_SELECTED_PAGES = 2000;
+
+  function parsePageSelection(raw, totalPages) {
+    if (typeof raw !== 'string' || raw.length > MAX_PAGE_INPUT) {
+      return { error: 'Page list is too long. Enter at most 4,096 characters.' };
+    }
+    if (!Number.isSafeInteger(totalPages) || totalPages < 1) {
+      return { error: 'Reload this project to check the page count.' };
+    }
+    const selected = new Set();
+    for (const part of raw.split(',')) {
+      const range = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(part.trim());
+      if (!range) return { error: 'Separate page numbers and ranges with commas, as in 3, 5–8.' };
+      const start = Number(range[1]);
+      const end = Number(range[2] ?? range[1]);
+      if (!Number.isSafeInteger(start) || start < 1 || !Number.isSafeInteger(end) || end > totalPages) {
+        return { error: 'Choose PDF page numbers from 1 to ' + totalPages + '.' };
+      }
+      if (start > end) return { error: 'Put the smaller page number first, as in 5–8.' };
+      for (let page = start; page <= end; page++) {
+        selected.add(page);
+        if (selected.size > MAX_SELECTED_PAGES) return { error: 'Select at most 2,000 pages at once.' };
+      }
+    }
+    return { pages: Array.from(selected).sort((a, b) => a - b) };
+  }
+
+  function recognition(body, clean, info, model, profiles) {
+    const {page: current, rereadOptions: previous, focusedPages}=info;
+    const pages=info.summary?.pages;
     const modes = [
       ['focused', 'Focused — gaps and suspect text'],
       ['missing', 'Missing — gaps only'],
       ['all', 'All unread image regions — slower']
     ];
     if (clean) modes.push(['off', 'Off — use existing readings']);
+    else modes.push(['scan', 'Scan — replace text from visible print']);
     const mode = field(body, clean ? 'Additional OCR' : 'Coverage', modes);
-    if (clean && pages?.some(page => page.local > 0)) mode.value = 'off';
-    const note = node('p', 'hint', 'Apple Vision creates a separate OCR project beside the edition. Review against that project.');
+    if (clean && (!focusedPages || pages?.some(page => page.local > 0))) mode.value = 'off';
+    if (clean && focusedPages == null) mode.disabled = true;
+    if (clean && focusedPages === 0) mode.querySelector('option[value="focused"]').disabled = true;
+    const note = node('p', 'hint');
     if (clean) body.append(note);
+
+    let resolvePages = () => undefined;
+    let updateScope = () => {};
+    if (!clean) {
+      const totalPages = pages?.length || 0;
+      const currentPage = Number.isSafeInteger(current) && current >= 1 && current <= totalPages ? current : null;
+      const scopeChoices = [['all', 'All pages']];
+      if (currentPage) scopeChoices.push(['current', `Current page (${currentPage})`]);
+      scopeChoices.push(['custom', 'Selected pages']);
+      const scope = field(body, 'PDF pages', scopeChoices);
+      const allOption = scope.querySelector('option[value="all"]');
+
+      const customRow = node('label', 'field', 'Page numbers');
+      // Preserve pasted line breaks. A one-line input can turn two page numbers into one.
+      const customInput = node('textarea');
+      customInput.rows = 1;
+      customInput.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        customInput.form.requestSubmit();
+      });
+      customInput.placeholder = '3, 5-8';
+      customInput.autocomplete = 'off';
+      customInput.spellcheck = false;
+      customInput.setAttribute('autocapitalize', 'off');
+      if (previous?.scope) {
+        mode.value = previous.mode;
+        scope.value = previous.scope;
+        customInput.value = previous.list;
+      }
+      customRow.append(customInput);
+      body.append(customRow);
+
+      const pageError = node('p', 'error');
+      pageError.setAttribute('role', 'alert');
+      pageError.id = 'ocrPageError';
+      customInput.setAttribute('aria-describedby', pageError.id);
+      body.append(pageError);
+
+      const scanWarning = node('div', 'warning');
+      scanWarning.append(window.studioIcon('alert'), node('span', '', 'The new copy loses the prior text, links and bookmarks on these pages. A scan cannot certify redaction.'));
+      body.append(scanWarning);
+
+      function clearError() {
+        pageError.textContent = '';
+        customInput.removeAttribute('aria-invalid');
+      }
+
+      // A temporary switch to Scan must not silently narrow All pages.
+      let narrowed = previous?.narrowed ?? false;
+      updateScope = () => {
+        const isScan = mode.value === 'scan';
+        allOption.disabled = isScan;
+        if (isScan && scope.value === 'all') {
+          narrowed = true;
+          scope.value = currentPage ? 'current' : 'custom';
+        } else if (!isScan && narrowed) {
+          scope.value = 'all';
+          narrowed = false;
+        }
+        customRow.hidden = scope.value !== 'custom';
+        scanWarning.hidden = !isScan;
+        clearError();
+      };
+
+      scope.addEventListener('change', () => { narrowed = false; updateScope(); });
+      customInput.addEventListener('input', () => { narrowed = false; clearError(); });
+      resolvePages = () => {
+        if (previous) {
+          previous.narrowed = narrowed;
+          previous.scope = scope.value;
+          previous.list = customInput.value;
+        }
+        const isScan = mode.value === 'scan';
+        if (scope.value === 'all') {
+          if (isScan) {
+            pageError.textContent = 'Choose specific pages for scan mode.';
+            return null;
+          }
+          return undefined;
+        }
+        if (scope.value === 'current' && currentPage) {
+          return [currentPage];
+        }
+        const parsed = parsePageSelection(customInput.value, totalPages);
+        if (parsed.error) {
+          pageError.textContent = parsed.error;
+          customInput.setAttribute('aria-invalid', 'true');
+          customInput.focus();
+          return null;
+        }
+        return parsed.pages;
+      };
+    }
+
     const more = node('details', 'more');
     more.append(node('summary', '', 'Advanced options'));
     const reader = field(more, 'Apple Vision', [
       ['vision', 'Accurate'], ['vision-fast', 'Fast — may miss detail']
     ]);
     function updateReader() {
-      reader.disabled = note.hidden = mode.value === 'off';
+      reader.disabled = mode.value === 'off';
+      if (clean) {
+        const eligible = focusedPages == null ? 'OCR plan unavailable.' :
+          focusedPages ? window.studioUI.quantity(focusedPages, 'page') + ' eligible for focused OCR.' :
+          'Focused OCR has no more pages to check.';
+        note.textContent = reader.disabled ? eligible + ' Studio will use existing readings.' :
+          (mode.value === 'focused' ? eligible + ' ' : '') + 'Apple Vision creates a new project beside the edition. Review against that project.';
+      }
+      updateScope();
     }
     updateReader();
     mode.addEventListener('change', updateReader);
@@ -138,13 +274,21 @@
     const cache = field(more, 'Results cache', [
       ['reuse', 'Reuse saved results'], ['fresh', 'Run again and save results'], ['off', 'Neither reuse nor save']
     ]);
+    if (previous?.reader) {
+      reader.value = previous.reader;
+      cache.value = previous.cache;
+    }
     body.append(more);
     return {
       updateProfile() {
         if (profile) profile.parentElement.hidden = model()?.kind !== 'standalone';
       },
       options() {
+        const selectedPages = resolvePages();
+        if (selectedPages === null) return null;
         const result = { mode: mode.value, reader: reader.value, cache: cache.value };
+        if (previous) Object.assign(previous, result);
+        if (selectedPages !== undefined) result.pages = selectedPages;
         if (clean) result.profile = model().kind === 'service' ? model().profile : profile ? profile.value : profiles[0];
         return result;
       }
@@ -154,7 +298,7 @@
   function trapTab(event) {
     event.stopPropagation();
     if (event.key !== 'Tab') return;
-    const stops = Array.from(event.currentTarget.querySelectorAll('button, input, select, summary'))
+    const stops = Array.from(event.currentTarget.querySelectorAll('button, input, textarea, select, summary'))
       .filter(el => !el.disabled && el.getClientRects().length);
     const index = stops.indexOf(document.activeElement);
     event.preventDefault();
@@ -224,7 +368,7 @@
       }
       function dismiss() { finish(null); }
       const footer = node('footer', 'footer');
-      const submit = node('button', '', manage ? 'Done' : kind === 'verify' ? 'Choose edition…' : 'Choose destination…');
+      const submit = node('button', '', manage ? 'Done' : kind === 'verify' ? 'Choose edition…' : kind === 'reread' ? 'Review OCR plan…' : 'Choose destination…');
       submit.type = 'submit';
       submit.className = 'primary';
       footer.append(button('Cancel', dismiss));
@@ -243,7 +387,7 @@
       if (kind === 'verify') readOptions = verification(body, info);
       if (kind === 'export') readOptions = publishing(body);
       if (clean || kind === 'reread') {
-        ocr = recognition(body, clean, info.summary?.pages, model, profiles);
+        ocr = recognition(body, clean, info, model, profiles);
         readOptions = ocr.options;
       }
 
