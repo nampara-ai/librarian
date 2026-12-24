@@ -481,6 +481,14 @@ enum Target {
     Settled(usize),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Standard,
+    Spacing,
+    PageNumber,
+    Detached,
+}
+
 struct Candidate {
     page: u32,
     slots: Vec<u32>,
@@ -490,7 +498,7 @@ struct Candidate {
     reason: &'static str,
     support: u32,
     source: SourceKind,
-    spacing: bool,
+    check: Check,
     /// Sound geometry and one contiguous owner, whatever the text says.
     located: bool,
     block: Option<usize>,
@@ -557,22 +565,21 @@ fn build_inner(
                      support: u32,
                      source: SourceKind,
                      aligned: bool,
-                     spacing: bool| {
+                     check: Check| {
         // Check both readings before reserving slots or recording diagnostics.
         if touches_invisible(map, page, &slots, &other_words) {
             return;
         }
         let owner = index.owner(page, &slots);
-        if spacing
+        // Page numbers over a damaged token are existing OCR conflicts.
+        // Even an ambiguous owner must leave a diagnostic for the reviewer.
+        if matches!(check, Check::Spacing | Check::Detached)
             && !owner.is_some_and(|(i, _)| {
                 let b = &map.blocks[i];
                 exclusion(b).is_none() || reopenable(b)
             })
         {
             return;
-        }
-        if source == SourceKind::AlternativeOcr {
-            result.conflicts += 1;
         }
         let block = slots.first().and_then(|&first| {
             let lookup = |id| index.owners.get(&(page, id))?.position.map(|p| p.0);
@@ -617,6 +624,14 @@ fn build_inner(
                 .map(Some)
                 .ok_or(UNALIGNED)
         })();
+        // A detached number has no standing on its own. Do not displace
+        // an earlier choice or offer it for an uncertain source anchor.
+        if check == Check::Detached && target.is_err() {
+            return;
+        }
+        if source == SourceKind::AlternativeOcr {
+            result.conflicts += 1;
+        }
         // Reserve even unresolved OCR slots against weaker document suggestions.
         if source == SourceKind::AlternativeOcr || target.is_ok() {
             used.extend(slots.iter().map(|&s| (page, s)));
@@ -641,29 +656,53 @@ fn build_inner(
             reason,
             support,
             source,
-            spacing,
+            check,
             located: aligned && owner.is_some(),
             block,
             target,
         });
     };
+    let mut missing = Vec::new();
+    let mut uncertain = BTreeMap::new();
+    for line in super::contents::locators::lines(map) {
+        if line.page.words[line.slot as usize]
+            .text
+            .contains(char::is_numeric)
+        {
+            uncertain.insert((line.page.number, line.slot), line);
+        } else {
+            missing.push(line);
+        }
+    }
     for (page, readings) in disagreements::collect(&map.input) {
         for d in readings {
+            let locator = match (d.active.as_slice(), d.displaced.as_slice()) {
+                ([slot], [other]) if !d.aligned && !d.spacing => uncertain
+                    .get(&(page, *slot))
+                    .is_some_and(|line| line.number_over(*other)),
+                _ => false,
+            };
+            let (reason, check) = if locator {
+                (
+                    "Check the page number at the end of this contents entry",
+                    Check::PageNumber,
+                )
+            } else if d.spacing {
+                ("OCR word spacing", Check::Spacing)
+            } else {
+                ("second reading", Check::Standard)
+            };
             offer(
                 page,
                 d.active,
                 d.displaced,
                 d.current,
                 d.alternative,
-                if d.spacing {
-                    "OCR word spacing"
-                } else {
-                    "second reading"
-                },
+                reason,
                 0,
                 SourceKind::AlternativeOcr,
-                d.aligned,
-                d.spacing,
+                d.aligned || locator,
+                check,
             );
         }
     }
@@ -681,7 +720,7 @@ fn build_inner(
             v.support,
             SourceKind::Recovery,
             true,
-            false,
+            Check::Standard,
         );
     }
     for v in variants::suggest(&map.input) {
@@ -696,7 +735,7 @@ fn build_inner(
             v.support,
             SourceKind::Document,
             true,
-            false,
+            Check::Standard,
         );
     }
     for v in super::spelling::suggest(&map.input) {
@@ -711,7 +750,26 @@ fn build_inner(
             v.support,
             SourceKind::English,
             true,
-            false,
+            Check::Standard,
+        );
+    }
+
+    // Existing questions keep priority and bookmark identity. Attach
+    // a new reading to the existing last word, never an empty span.
+    for (line, other) in super::contents::locators::choices(missing) {
+        let current = &line.page.words[line.slot as usize].text;
+        let number = &line.page.words[other as usize].text;
+        offer(
+            line.page.number,
+            vec![line.slot],
+            vec![other],
+            current.clone(),
+            format!("{current} {number}"),
+            "Check the page number beside this contents entry",
+            0,
+            SourceKind::AlternativeOcr,
+            true,
+            Check::Detached,
         );
     }
 
@@ -818,7 +876,7 @@ fn build_inner(
             .slots
             .iter()
             .any(|&id| map.input.pages[c.page as usize - 1].words[id as usize].corroborated);
-        let review = c.spacing
+        let review = c.check != Check::Standard
             || c.source == SourceKind::Recovery
             || supported
             || sensitive(&c.current, &c.alternative)
@@ -835,7 +893,10 @@ fn build_inner(
             left,
             right,
             source: c.source,
-            reason: if supported && c.source != SourceKind::Recovery {
+            reason: if supported
+                && c.source != SourceKind::Recovery
+                && !matches!(c.check, Check::PageNumber | Check::Detached)
+            {
                 "local OCR confirms current text"
             } else {
                 c.reason

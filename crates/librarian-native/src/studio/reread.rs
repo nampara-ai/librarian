@@ -98,7 +98,9 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
         protected.extend(branch.base.sensitive_pages());
     }
     let mut focus = if mode == RereadMode::Focused {
-        studio::targets::targets(map)
+        studio::targets::targets_for(map, |n| {
+            (wanted.is_empty() || wanted.contains(&n)) && !protected.contains(&n)
+        })
     } else {
         Default::default()
     };

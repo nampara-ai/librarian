@@ -282,8 +282,8 @@ fn styled(map: &SourceMap, elements: &[Projected<'_>], reading: bool, illustrate
         && let [(e, b)] = elements
         && e.role == Role::ListItem
         && b.layer == Layer::Contents
-        && !b.edited
         && e.spans.is_empty()
+        && (!b.edited || super::contents::locators::appended(map, b))
         && let Some(row) = super::contents::compact_leader(item_body(b, &e.text))
     {
         return literal_line(&row, true);
