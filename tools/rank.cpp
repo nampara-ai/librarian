@@ -225,9 +225,12 @@ int serve(const char *path, int threads, bool diagnose_suffix) {
     if (!vocab || llama_vocab_n_tokens(vocab) <= 0) return 3;
 
     auto settings = llama_context_default_params();
-    settings.n_ctx = 4 * max_tokens;
+    // Two isolated sequences, each with at most max_tokens - 1 input
+    // positions. Keep the logical pair intact and bound the scratch space.
+    settings.n_ctx = 2 * max_tokens;
     settings.n_seq_max = 2;
-    settings.n_batch = settings.n_ubatch = 2 * max_tokens;
+    settings.n_batch = 2 * max_tokens;
+    settings.n_ubatch = max_tokens;
     settings.n_threads = settings.n_threads_batch = threads;
     settings.no_perf = true;
     std::unique_ptr<llama_context, decltype(&llama_free)> context(
