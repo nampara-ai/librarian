@@ -447,9 +447,17 @@ pub fn file_digest(path: &Path) -> Result<String> {
 }
 
 pub(crate) fn stream_digest(file: &mut File) -> Result<String> {
+    checked_stream_digest(file, || Ok(()))
+}
+
+pub(crate) fn checked_stream_digest(
+    file: &mut File,
+    check: impl Fn() -> Result<()>,
+) -> Result<String> {
     let mut hash = blake3::Hasher::new();
     let mut buffer = [0u8; 65536];
     loop {
+        check()?;
         let n = file.read(&mut buffer)?;
         if n == 0 {
             break;

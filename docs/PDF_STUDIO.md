@@ -352,6 +352,8 @@ An authorized service request rechecks the saved revision and bookmarks before e
 
 With two or more pages to check and a PDF up to 32 MiB, two renderers can share the work. Each uses a verified copy of the same PDF in memory. A local pipe carries the source to the helper and returns grayscale pixels. The parent measures the ink and reports the pages in order. Larger files and smaller jobs use one renderer. If a worker fails, inspect the error and retry with `--audit-workers 1`.
 
+With `studio clean --audit-workers 2`, Studio can hash the local model and executable while it checks ink. This requires Unix file identity and change times. One worker and service backends keep these steps in sequence. Studio still reads both files in full when a local comparison is needed, even for cached answers. It waits for both checks before using saved scores, starting inference or writing an edition. Keep the model and executable stable throughout the run. On supported systems Studio checks their identities again before launching a local process, saving new scores and exporting. If a file or a bookmark changes, review the changes and retry. Cleanup timing includes the ink check.
+
 A clear ink check means the sampled regions passed the contrast rules. It cannot tell whether OCR missed a word or changed an amount. Compare independent readings with `studio audit --against` and inspect the source. Exit 2 signals a review hold even if the report reader has closed. Failure to deliver an otherwise clear report exits 1.
 
 ## Export and check coverage

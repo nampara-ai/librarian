@@ -49,7 +49,7 @@ fn sensitive(page: &librarian_core::layout::PageInput) -> bool {
 
 // A content digest alone cannot distinguish a replacement with identical bytes.
 #[cfg(unix)]
-fn file_stamp(file: &fs::File) -> Option<[u64; 5]> {
+pub(super) fn file_stamp(file: &fs::File) -> Option<[u64; 5]> {
     use std::os::unix::fs::MetadataExt;
     let m = file.metadata().ok()?;
     Some([
@@ -62,7 +62,7 @@ fn file_stamp(file: &fs::File) -> Option<[u64; 5]> {
 }
 
 #[cfg(not(unix))]
-fn file_stamp(_: &fs::File) -> Option<[u64; 5]> {
+pub(super) fn file_stamp(_: &fs::File) -> Option<[u64; 5]> {
     None // No portable stable file identity: render without retaining pixels.
 }
 
