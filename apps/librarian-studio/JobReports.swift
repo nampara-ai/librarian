@@ -34,7 +34,7 @@ struct OCRRequest {
 
     // WebKit can send an integral JavaScript Number as a double. Require
     // an exact, in-range Int and exclude bridging of true and false to 1 and 0.
-    private static func indices(_ values: [Any], through limit: Int) -> [Int]? {
+    fileprivate static func indices(_ values: [Any], through limit: Int) -> [Int]? {
         var pages: [Int] = []
         for value in values {
             guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
@@ -123,5 +123,78 @@ enum JobReports {
         case "unsupported_job": return "This job is unsupported. Check that Studio and its bundled tools are the same version."
         default: return nil
         }
+    }
+}
+
+
+/// A fresh check is bound to the displayed review and its human marks.
+/// Keep the disputed OCR word local. Never forward file paths or raw diagnostics.
+struct HeldRequest {
+    let revision: String
+    let plan: String
+    let marks: String
+    let pageCount: Int
+
+    private static func flag(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    private static func slot(_ value: Any?) -> UInt32? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number as? UInt32
+    }
+
+    func summary(_ raw: Object) -> Object? {
+        guard raw["schema"] as? String == "librarian.held.v1",
+              raw["revision"] as? String == revision,
+              raw["plan_id"] as? String == plan,
+              raw["mark_revision"] as? String == marks,
+              Self.flag(raw["plan_only"]) == false,
+              let values = raw["pages"] as? [Any],
+              let pages = OCRRequest.indices(values, through: pageCount),
+              let questions = raw["questions"] as? Object else { return nil }
+        if pages.isEmpty {
+            guard raw["reader"] is NSNull else { return nil }
+        } else {
+            guard raw["reader"] as? String == "vision" else { return nil }
+        }
+
+        let scanned = Set(pages)
+        var accounted = Set<Int>()
+        var records: Object = [:]
+        for (key, value) in questions {
+            guard let id = Int(key), id > 0, String(id) == key,
+                  let entry = value as? Object, let status = entry["status"] as? String,
+                  let n = Self.slot(entry["page"]), n > 0, Int(n) <= pageCount else { return nil }
+            let page = Int(n)
+            var record: Object = ["page": page, "status": status]
+            switch status {
+            case "protected":
+                if scanned.contains(page) { accounted.insert(page) }
+            case "not_comparable":
+                break
+            case "no_text", "no_distinct_match", "difference":
+                guard scanned.contains(page) else { return nil }
+                accounted.insert(page)
+                if status == "difference" {
+                    guard let original = Self.slot(entry["original"]), Self.slot(entry["optical"]) != nil,
+                          let numeric = Self.flag(entry["numeric"]),
+                          let alternative = Self.flag(entry["matches_alternative"]) else { return nil }
+                    guard let reading = entry["reading"] as? Object,
+                          let text = reading["text"] as? String, !text.isEmpty else { return nil }
+                    // Do not echo either choice or show a truncated word.
+                    if !alternative && text.utf8.count <= 256 { record["other"] = text }
+                    record["original"] = Int(original)
+                    record["numeric"] = numeric
+                    record["matches_alternative"] = alternative
+                }
+            default: return nil
+            }
+            records[key] = record
+        }
+        guard scanned == accounted else { return nil }
+        return ["revision":revision, "plan_id":plan, "mark_revision":marks,
+                "pages":pages, "questions":records]
     }
 }

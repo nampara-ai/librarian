@@ -57,6 +57,7 @@
 .rv-pane button.rv-open:enabled:hover { background: var(--raised); }
 .rv-pane .rv-current .rv-open { background: var(--tint); }
 .rv-pane :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.rv-pane .rv-open:focus-visible { outline-offset: -2px; }
 .rv-pane :disabled { opacity: .65; cursor: default; }
 .rv-meta, .rv-actions, .rv-batch, .rv-tags {
   display: flex;

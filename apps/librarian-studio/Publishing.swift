@@ -51,6 +51,16 @@ extension Workspace {
         guard matches(data), let project = current, let pin = data["revision"] as? String, pin == revision else {
             return reply(nil, "Project revision changed. Refresh and inspect it before continuing.")
         }
+        if kind == "check-held" {
+            guard let edition = project.edition, isDigest(pin),
+                  let plan = data["plan_id"] as? String, isDigest(plan),
+                  let marks = data["mark_revision"] as? String, isDigest(marks) else {
+                return reply(nil,"Attach a clean edition and refresh the review before checking these words.")
+            }
+            let held = HeldRequest(revision:pin, plan:plan, marks:marks, pageCount:pageCount)
+            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader","vision",
+                                         "--plan-id",plan,"--mark-revision",marks,"--include-reading","--progress"], held:held, reply:reply)
+        }
         if kind == "image" {
             return Panels.pick(.image, in: window) { [self] url in
                 guard let url else { return reply(NSNull(),nil) }
@@ -248,7 +258,8 @@ extension Workspace {
     }
 
     private func launch(_ kind: String, _ args: [String], output: URL? = nil, read: URL? = nil,
-                        token: String? = nil, imageRevision: String? = nil, ocr: OCRRequest? = nil, reply: @escaping Reply) {
+                        token: String? = nil, imageRevision: String? = nil, ocr: OCRRequest? = nil,
+                        held: HeldRequest? = nil, reply: @escaping Reply) {
         guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
         var env = environment
         if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
@@ -259,7 +270,7 @@ extension Workspace {
             arguments += ["--audit-workers", "2"]
         }
         let job = StudioJob(executable: cli, arguments: arguments, environment: env,
-                            watchHost: ["import", "reread", "clean", "export"].contains(kind))
+                            watchHost: ["import", "reread", "check-held", "clean", "export"].contains(kind))
         active = job
         emit(["type":"progress", "kind":kind, "started":true])
         let start = ProcessInfo.processInfo.systemUptime
@@ -275,8 +286,9 @@ extension Workspace {
             // Doctor also returns a useful inventory with status 1 when PDFium cannot load.
             let completed = outcome["ok"] as? Bool == true
             let inventory = kind == "doctor" && outcome["exit"] as? Int == 1 && raw?["rip_ready"] as? Bool == false
-            let report = completed || inventory ? raw.flatMap {
-                publicReport(kind, $0, planOnly: output == nil, ocr: ocr, imageRevision: imageRevision)
+            let report: Object? = completed || inventory ? raw.flatMap {
+                if let held { return cancelled ? nil : held.summary($0) }
+                return publicReport(kind, $0, planOnly: output == nil, ocr: ocr, imageRevision: imageRevision)
             } : nil
             let success = completed && report != nil
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
