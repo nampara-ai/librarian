@@ -148,6 +148,14 @@ Open **Review changes** with or without a proposal. To reopen a proposal, open i
 
 Without an attached edition, Studio can update just the marks after a confirmed save. With an edition attached, it reloads the review because clearing a mark can reveal a recommendation. A new project revision drops attached guidance. Finish comparing related choices before accepting. Refreshing or reopening can clear pending selections. Run cleaning again for guidance on the new revision. An empty review list does not rule out missing text.
 
+### Compare a held word with fresh OCR
+
+With a clean edition attached, select **Held for review** and then **Check held words in PDF**. Studio asks Vision to reread the eligible PDF pages on this Mac. A status line shows the number of pages read. You can stop the check. No new project or edition is created.
+
+Each card keeps the model preference separate from the new comparison. A third reading appears when it fits the detail limit. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
+
+The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
+
 ## Memory during export and cleaning
 
 At the start of Export or Clean, the app can request a second local renderer for the embedded OCR check. This requires at least four active CPU cores, 8 GiB of physical memory, Low Power Mode off, a nominal or fair thermal state and no reported memory pressure. The worker uses one renderer for PDFs over 32 MiB or fewer than two pages to check. To limit renderer memory, run the same command in Terminal with `--audit-workers 1`.

@@ -2,10 +2,10 @@
   'use strict';
   const {$,call,tag,notice,error,dialog,quantity,pairs}=studioUI;
   const titles={doctor:'System check',import:'Import PDF',reread:'Read with OCR',clean:'Clean with AI',
-    verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
+    'check-held':'Check held words',verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
   const labels={doctor:'Checking local tools',import:'Preparing import',reread:'Planning reread',clean:'Preparing proposal',
-    verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
-  const phases={read:'Reading PDF',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
+    'check-held':'Reading held words from the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
+  const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
     connect:'Preparing model',compare:'Comparing readings',publish:'Writing edition'};
   window.studioRuns=function (api) {
     let current=null, last=null, started=0, interval=0, stopping=false;
@@ -27,6 +27,7 @@
       if (e.started) {
         started=performance.now();
         $('progress').hidden=false;
+        if (current==='check-held') $('progress').querySelector('button').focus({preventScroll:true});
         return;
       }
       let record;
@@ -68,6 +69,13 @@
       start(kind);
       try { return await call('job',{...params,kind}); }
       finally { done(); }
+    }
+    async function checkHeld(sheet) {
+      if (current) throw new Error('Finish the current job before checking held words.');
+      const result=await execute('check-held',{...api.pins(),plan_id:sheet.plan_id,mark_revision:sheet.mark_revision});
+      if (result?.cancelled) return null;
+      if (!result?.ok) throw new Error(result?.message || 'Unable to check the printed words. Refresh the review.');
+      return result.report;
     }
     async function stage() {
       if (current) return null;
@@ -339,7 +347,7 @@
       return setup.ocrGap(info.summary?.pages,info.pendingOcrCount);
     }
     paintModel();
-    return {run,stage,progress,cancel,ocrGap,active:()=>current,clear(){
+    return {run,stage,checkHeld,progress,cancel,ocrGap,active:()=>current,clear(){
       last=null; $('resultLink').hidden=true;
     }};
   };

@@ -166,6 +166,16 @@
       if (!await go({page:q.page,id:q.block,markers:q,reviewing:true})) return false;
       return paper.located(q);
     },
+    checkHeld:async sheet=>{
+      if (busy() || selecting || blocked || !project?.attached || sheet!==plan) return null;
+      const before=pin();
+      jobsBusy=true; paint();
+      try {
+        const evidence=await setup.checkHeld(sheet);
+        if (!sameTarget(before) || sheet!==plan) throw new Error('Refresh the review before using these results.');
+        return evidence;
+      } finally { jobsBusy=false; paint(); }
+    },
     release:paper.release,
     showing:(q,sheet)=>sheet===plan && paperMode()==='source' && !!page &&
       sheet.revision===summary.version.revision && page.version.revision===sheet.revision &&
