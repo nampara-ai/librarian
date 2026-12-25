@@ -1994,6 +1994,7 @@ dependencies = [
  "directories",
  "ego-tree",
  "encoding_rs",
+ "fax",
  "flate2",
  "fontdue",
  "fs2",

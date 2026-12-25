@@ -43,6 +43,7 @@ pulldown-cmark = { workspace = true, features = ["html"] }
 schemars.workspace = true
 csv.workspace = true
 tiff.workspace = true
+fax.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
 fontdue = "0.9.3"

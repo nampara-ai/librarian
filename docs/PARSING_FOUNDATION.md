@@ -1,6 +1,6 @@
 # Parsing reference
 
-This document covers the input, output, reading and page reconstruction of the parser, its measurements and its limits. Sections 4.1 to 4.3 and 5 concern PDF files, and section 4.4 the other formats. The Librarian reference describes **PDF layout** in the Mac app and local browser in section 2.3, the terminal Parse form in section 5.4 and the `parse` command in section 6.1. Look for `RUST_FOUNDATION.md` in the repository and Mac app runtime, or `README.md` in the native command-line package.
+This document covers the input, output, reading and page reconstruction of the parser, its measurements and its limits. Sections 4.1 to 4.3 and 5 concern PDF files and images, and section 4.4 the other formats. The Librarian reference describes **PDF layout** in the Mac app and local browser in section 2.3, the terminal Parse form in section 5.4 and the `parse` command in section 6.1. Look for `RUST_FOUNDATION.md` in the repository and Mac app runtime, or `README.md` in the native command-line package.
 
 Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose **Import** → **Extract locally** for a searchable edition with a retained original. **Clean with AI** can also create an edition using a verified provider. The fast pipeline uses this parser when importing a PDF. A published edition can be exported again through **Export** or `librarian export ID -o FOLDER --format md|txt|okf`.
 
@@ -95,8 +95,11 @@ The parser accepts files with these extensions, in any letter case.
 | Web and books | `html` `htm` `xhtml` `epub` |
 | Mail | `eml` `msg` |
 | Data and text | `csv` `tsv` `txt` |
+| Images | `png` `jpg` `jpeg` `tif` `tiff` `bmp` `webp` `gif` |
 
 For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
+
+An image is read as a scanned page, and its text only with `--ocr`. The orientation recorded in a JPEG or TIFF file is applied. A TIFF file gives one page for each image it holds, except reduced previews, and the ratio of its two resolutions is applied, because fax pages are often stored at half height. Group 3 and Group 4 fax, LZW, Deflate, PackBits and JPEG compression are read. A TIFF page that cannot be read is left blank and named in the routing reasons of the page. Of an animated image the first picture is read. An image may be at most 16,000 pixels on a side.
 
 A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason. The other formats are refused when they are password-protected, damaged, or not of a kind listed above.
 
@@ -172,7 +175,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 
 | Member | Meaning |
 | --- | --- |
-| `schema`, `format` | `librarian-layout-v2`, and the kind of file read: `pdf`, `docx`, `doc`, `rtf`, `pptx`, `ppt`, `xlsx`, `xlsb`, `xls`, `odt`, `ods`, `odp`, `odg`, `html`, `epub`, `eml`, `msg`, `csv`, `tsv` or `txt` |
+| `schema`, `format` | `librarian-layout-v2`, and the kind of file read: `pdf`, `docx`, `doc`, `rtf`, `pptx`, `ppt`, `xlsx`, `xlsb`, `xls`, `odt`, `ods`, `odp`, `odg`, `html`, `epub`, `eml`, `msg`, `csv`, `tsv`, `txt` or the extension of an image |
 | `pages` | For each page: `number`, `width`, `height`, `words`, `tier` |
 | `elements` | The elements, in reading order |
 | `routing` | For each page: `page`, `tier`, `reasons`, and `regions` where the tier applies to part of the page |
@@ -559,6 +562,8 @@ The 526 modern Word, PowerPoint and Excel files were also converted with LibreOf
 
 In a further test, parts of these files were damaged at random before reading: cut short, overwritten, repeated, removed, or given extreme numbers. 661,000 damaged files were given to the parser. Each was read or refused, without a crash and in less than four seconds.
 
+Images were tested with one page of the benchmark collection at 200 dots per inch, saved as 28 TIFF files that differ in compression, tiling, colour encoding, byte order and orientation. With `--ocr`, 26 of them gave between 94 and 97 percent of the words of the reference text. One stored with half of its rows gave 76 percent, and one tiled LZW file was refused. Eight JPEG files covered the eight recorded orientations, and each gave at least 93 percent. 14,500 damaged image files were read or refused without a crash.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -581,7 +586,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Missing page numbers.** On scanned contents lines, a fresh OCR reading can corroborate a damaged final token when the digits already present stay in place. A separate decimal number must be the only candidate beside the line, have room to spare inside the crop and belong to just one entry. These choices require review. A rejected match never fills in a page number from sequence alone.
 
 - **A printed table of contents.** The base parser identifies the list. During projection, Studio can check the levels of existing layout headings from an OCR layer. It requires an exact title, a unique printed page offset supported by at least three distinct folios and an indentation tied to a printed division. An unlabelled continuation also needs matching inner column starts on a page with that division type two PDF pages earlier. The transcript keeps the original leader dots. The reading edition can shorten them. A missing page number stays missing.
-- **Images.** `parse` does not read image files. Use **Import** or `clean` for them.
+- **Images.** An image file gives no text without `--ocr`. HEIC, JPEG 2000 and camera raw files are not read.
 - **Other formats.** Section 4.4 states what is left out. The pipelines of `clean` read office files with their own extraction, and not with this parser.
 - **The pipelines of `clean`.** The fast pipeline reads scanned pages as described in section 4.1. Its Markdown edition uses actual figure crops and combines grouped column labels into one Markdown header when the table body is a regular grid. Parse output and the source layout retain merged cells. The background image of a searchable page stays in the source record. A captioned scan can be included when a separate figure crop is unavailable. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
 
@@ -593,5 +598,5 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 
 1. Description of the pictures on pages routed `vision`, and a reading of the pages routed `ocr` that local OCR does not read. The page structure models of section 4.3 in the Parse form, the graphical interface and the fast pipeline.
 2. Passing the editorial pipeline of `clean` through the parser, so that pages reconstructed deterministically are not sent to OCR or to a vision model. The fast pipeline already takes a PDF from the parser.
-3. Use of the readers of section 4.4 in `clean`, and of image files in `parse`.
+3. Use of the readers of section 4.4 in `clean`.
 4. Editing of a document block by block on the layout model, in the terminal interface.

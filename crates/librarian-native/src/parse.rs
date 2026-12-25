@@ -3,6 +3,8 @@
 //! model calls.
 mod decoding;
 mod face;
+mod facsimile;
+mod frames;
 mod illustrations;
 mod ink;
 mod level;
@@ -10,6 +12,7 @@ mod pictures;
 pub(crate) mod raster;
 mod scans;
 pub(crate) mod symbols;
+pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
@@ -271,8 +274,12 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
 
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
+pub fn drawn(path: &Path) -> bool {
+    supported(path) || frames::FORMATS.contains(&crate::extract::format(path).as_str())
+}
+
 pub fn readable(path: &Path) -> bool {
-    supported(path) || crate::office::supported(&crate::extract::format(path))
+    drawn(path) || crate::office::supported(&crate::extract::format(path))
 }
 
 fn office(path: &Path) -> Result<Parsed> {
@@ -300,16 +307,35 @@ pub fn parse_file(
     engines: Engines<'_>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
-    if supported(path) {
-        parse_open(
+    if drawn(path) {
+        let pdf = supported(path);
+        let (file, lost) = if pdf {
+            (std::fs::File::open(path)?, Vec::new())
+        } else {
+            let bound =
+                frames::bound(path).with_context(|| format!("Cannot open {}", path.display()))?;
+            (bound.file, bound.lost)
+        };
+        let mut parsed = parse_open(
             &pdfium()?,
             path,
-            std::fs::File::open(path)?,
+            file,
             engines,
             None,
             progress,
             RasterPass::Legacy,
-        )
+        )?;
+        if !pdf {
+            parsed.input.format = crate::extract::format(path);
+            parsed.document.format.clone_from(&parsed.input.format);
+        }
+        for (page, reason) in lost {
+            if let Some(route) = parsed.document.routing.get_mut(page) {
+                route.tier = layout::Tier::Review;
+                route.reasons.insert(0, reason);
+            }
+        }
+        Ok(parsed)
     } else {
         office(path)
     }
@@ -350,6 +376,7 @@ pub(crate) fn parse_retaining(
     save_crop: Option<SaveCrop<'_>>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
+    anyhow::ensure!(supported(path), "{} is not a PDF file", path.display());
     parse_open(
         pdfium,
         path,
@@ -409,9 +436,6 @@ pub(crate) fn parse_open<R: ReadRaster>(
     mut progress: impl FnMut(usize, usize) -> Result<()>,
     pass: RasterPass,
 ) -> Result<Parsed> {
-    if !supported(path) {
-        bail!("{} is not a PDF file", path.display());
-    }
     let Engines {
         mut reader,
         modelled,

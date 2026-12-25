@@ -223,7 +223,7 @@ e  Extract to the library
 v  PDF Studio · import, edit, review and clean a local project
 a  Parse PDFs now
    Local. No provider, no model call, no charge. Each PDF, Word,
-   PowerPoint, Excel, OpenDocument, web, book, mail, CSV or text file
+   PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
    becomes a Markdown file and a JSON file of typed blocks: headings,
    paragraphs, lists, tables, pictures. Needs only the workspace; the
    PDF engine is installed the first time if it is missing. Scanned

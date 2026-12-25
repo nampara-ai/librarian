@@ -177,7 +177,7 @@ To parse one document from the command line, use this command.
 librarian parse document.pdf -o results --create-output
 ```
 
-`parse` reads PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, EPUB, mail, CSV and plain text files. For a folder it uses several worker processes. A file that stops a worker is tried again and then reported, and the other files are not affected. Running the same command again continues an interrupted folder.
+`parse` reads PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, EPUB, mail, CSV, plain text and image files. For a folder it uses several worker processes. A file that stops a worker is tried again and then reported, and the other files are not affected. Running the same command again continues an interrupted folder.
 
 With a source build, run `librarian engines install` once before the first PDF is parsed from the command line.
 

@@ -116,7 +116,7 @@ pub struct Share {
 
 pub fn share(request: &Request<'_>, items: &[Item], room: Option<u64>) -> Share {
     let cores = std::thread::available_parallelism().map_or(2, usize::from);
-    let pdf = items.iter().any(|item| parse::supported(&item.source));
+    let pdf = items.iter().any(|item| parse::drawn(&item.source));
     let need = match (pdf, request.ocr.is_some(), request.structure.is_some()) {
         (true, _, true) => 9 * GIB / 4,
         (true, true, false) => 5 * GIB / 4,
@@ -310,7 +310,7 @@ impl<'a> Crew<'a> {
     }
 
     fn lost(&mut self, item: usize, fault: String, memory: bool) -> Result<bool, String> {
-        let heavy = parse::supported(&self.items[item].source)
+        let heavy = parse::drawn(&self.items[item].source)
             && (self.request.ocr.is_some() || self.request.structure.is_some());
         let slow = fault.starts_with("it made no progress");
         let trouble = self.trouble.entry(item).or_default();

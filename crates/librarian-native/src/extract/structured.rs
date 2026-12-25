@@ -227,104 +227,14 @@ pub(super) fn gif(library: &Library, job: i64, document: &str, path: &Path) -> R
 }
 
 pub(super) fn tiff(library: &Library, job: i64, document: &str, path: &Path) -> Result<()> {
-    use tiff::{
-        ColorType,
-        decoder::{Decoder, DecodingResult},
-    };
-    let mut decoder = Decoder::new(BufReader::new(File::open(path)?))?;
-    let mut ordinal = 0;
-    loop {
+    crate::parse::tiff_frames(path, |page, _, open| {
         if !library.active(job)? {
             bail!("Job paused or cancelled");
         }
-        let (width, height) = decoder.dimensions()?;
-        if width == 0
-            || height == 0
-            || width > 16000
-            || height > 16000
-            || u64::from(width) * u64::from(height) > 100_000_000
-        {
-            bail!("TIFF frame exceeds pixel limit");
+        let ordinal = page as u64;
+        if observed(library, document, ordinal)? {
+            return Ok(());
         }
-        if !observed(library, document, ordinal)? {
-            let color = decoder.colortype()?;
-            let data = decoder.read_image()?;
-            let image = match (color, data) {
-                (ColorType::Gray(1), DecodingResult::U8(data)) => {
-                    let stride = width.div_ceil(8) as usize;
-                    let mut pixels = Vec::with_capacity(width as usize * height as usize);
-                    for row in data.chunks(stride).take(height as usize) {
-                        for x in 0..width as usize {
-                            pixels.push(if row[x / 8] & (128 >> (x % 8)) != 0 {
-                                255
-                            } else {
-                                0
-                            });
-                        }
-                    }
-                    image::DynamicImage::ImageLuma8(
-                        image::ImageBuffer::from_raw(width, height, pixels)
-                            .context("Invalid TIFF bitmap")?,
-                    )
-                }
-                (ColorType::Gray(8), DecodingResult::U8(d)) => image::DynamicImage::ImageLuma8(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::GrayA(8), DecodingResult::U8(d)) => image::DynamicImage::ImageLumaA8(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::RGB(8), DecodingResult::U8(d)) => image::DynamicImage::ImageRgb8(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::RGBA(8), DecodingResult::U8(d)) => image::DynamicImage::ImageRgba8(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::Gray(16), DecodingResult::U16(d)) => image::DynamicImage::ImageLuma16(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::RGB(16), DecodingResult::U16(d)) => image::DynamicImage::ImageRgb16(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::RGBA(16), DecodingResult::U16(d)) => image::DynamicImage::ImageRgba16(
-                    image::ImageBuffer::from_raw(width, height, d)
-                        .context("Invalid TIFF pixels")?,
-                ),
-                (ColorType::CMYK(8), DecodingResult::U8(d)) => {
-                    let rgb = d
-                        .chunks_exact(4)
-                        .flat_map(|c| {
-                            (0..3).map(move |i| {
-                                (((255 - u16::from(c[i])) * (255 - u16::from(c[3])) + 127) / 255)
-                                    as u8
-                            })
-                        })
-                        .collect();
-                    image::DynamicImage::ImageRgb8(
-                        image::ImageBuffer::from_raw(width, height, rgb)
-                            .context("Invalid TIFF CMYK pixels")?,
-                    )
-                }
-                (color, _) => bail!(
-                    "Unsupported TIFF color encoding {color:?} on page {}; original retained",
-                    ordinal + 1
-                ),
-            };
-            image_page(library, job, document, ordinal, image)?;
-        }
-        ordinal += 1;
-        if !decoder.more_images() {
-            break;
-        }
-        if ordinal >= 100000 {
-            bail!("TIFF exceeds page limit");
-        }
-        decoder.next_image()?;
-    }
-    Ok(())
+        image_page(library, job, document, ordinal, open()?)
+    })
 }

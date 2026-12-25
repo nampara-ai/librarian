@@ -198,7 +198,7 @@ impl Bench {
 
     fn take(&mut self, job: Job) -> Result<()> {
         let source = PathBuf::from(job.source.clone());
-        if parse::supported(&source) {
+        if parse::drawn(&source) {
             self.prepare()?;
         }
         let done = parse::settled(&source, |digest| {
@@ -229,7 +229,7 @@ impl Bench {
             parse::Engines::default()
         } else {
             if self.settings.ocr.is_some()
-                && parse::supported(source)
+                && parse::drawn(source)
                 && !matches!(self.reader, Some(Some(_)))
             {
                 note = Some("no local OCR engine was installed".to_owned());

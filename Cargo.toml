@@ -51,6 +51,7 @@ indicatif = "0.18"
 schemars = "1"
 csv = "1.4"
 tiff = "0.11"
+fax = "0.2.7"
 keyring = "=4.2.0"
 zeroize = "1"
 
