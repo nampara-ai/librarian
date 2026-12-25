@@ -1,5 +1,5 @@
 use image::{DynamicImage, GrayImage, RgbImage, imageops};
-use librarian_core::layout::PageInput;
+use librarian_core::layout::{PageInput, Rect};
 
 const VIEW: u32 = 1100;
 const WIDEST: f32 = 8.0;
@@ -8,13 +8,27 @@ const GAIN: f32 = 1.08;
 const POINTS: usize = 24_000;
 const TYPED: usize = 60;
 
-pub fn scanned(page: &PageInput) -> bool {
+pub fn scanned(page: &PageInput, regions: &[Rect]) -> bool {
     let sheet = page.width * page.height;
     let shown = page.words.iter().filter(|w| w.excluded.is_none());
     page.rules.len() + page.drawings.len() < 40
-        && shown.clone().all(|w| !w.hidden)
-        && shown.count() < TYPED
-        && page.images.iter().any(|r| r.area() >= 0.8 * sheet)
+        && shown.filter(|w| !w.hidden).count() < TYPED
+        && regions.iter().any(|r| r.area() >= 0.8 * sheet)
+}
+
+pub fn follow(page: &mut PageInput, degrees: f32) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (cx, cy) = (page.width / 2.0, page.height / 2.0);
+    for word in page.words.iter_mut().filter(|word| word.hidden) {
+        let (dx, dy) = (word.bbox.cx() - cx, word.bbox.cy() - cy);
+        let across = dx * cos + dy * sin - dx;
+        let down = dy * cos - dx * sin - dy;
+        word.bbox.x += across;
+        word.bbox.y += down;
+        if word.baseline > 0.0 {
+            word.baseline += down;
+        }
+    }
 }
 
 fn edges(gray: &GrayImage) -> [Vec<(f32, f32)>; 2] {

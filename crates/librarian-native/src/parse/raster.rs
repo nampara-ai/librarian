@@ -187,12 +187,7 @@ fn read(
             let words = reader.read(&ocr_image)?;
             let mut seen = false;
             let native = page.words.len();
-            let base = page
-                .words
-                .iter()
-                .map(|w| w.line)
-                .max()
-                .map_or(0, |v| v.saturating_add(1));
+            let base = page.next_line();
             let word_box = |word: &OcrWord| {
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
@@ -273,9 +268,6 @@ fn read(
                         }
                     }
                 }
-                let anchor = aligned
-                    .filter(|i| conflicts.contains(i))
-                    .or_else(|| (conflicts.len() == 1).then(|| conflicts[0]));
                 if matched.is_none_or(|i| page.words[i].text == text) {
                     let slot = matched.unwrap_or(page.words.len()) as u32;
                     for i in conflicts {
@@ -287,10 +279,16 @@ fn read(
                     if existing.hidden {
                         existing.origin = Origin::OcrLayer;
                         existing.confidence = existing.confidence.min(word.score);
+                        existing.bbox = bbox;
+                        existing.baseline = 0.;
+                        existing.font = font;
+                        existing.size = across * 0.8;
+                        existing.rotated = word.turn != 0;
+                        existing.quarter_turns = word.turn;
+                        existing.line = base + word.line;
                     }
                     continue;
                 }
-                let line_word = anchor.map(|i| &page.words[i]);
                 page.words.push(Word {
                     hyphen: words
                         .get(index + 1)
@@ -298,13 +296,12 @@ fn read(
                         && text.len() > 1
                         && text.ends_with('-'),
                     text,
-                    bbox: line_word.map_or(bbox, |w| Rect::new(bbox.x, w.bbox.y, bbox.w, w.bbox.h)),
-                    baseline: line_word.map_or(0., |w| w.baseline),
+                    bbox,
                     font,
-                    size: line_word.map_or(across * 0.8, |w| w.size),
+                    size: across * 0.8,
                     rotated: word.turn != 0,
                     quarter_turns: word.turn,
-                    line: line_word.map_or(base + word.line, |w| w.line),
+                    line: base + word.line,
                     origin: Origin::Ocr,
                     confidence: word.score,
                     ..Default::default()

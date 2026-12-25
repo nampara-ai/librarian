@@ -250,7 +250,7 @@ Crossing horizontal and vertical grid lines are removed from the OCR input and s
 
 The bundled engine works in these steps:
 
-1. **Straightening.** When one image covers at least 80 percent of a page that holds little native text, the tilt of its lines is measured, up to 8 degrees. A tilt of at least 0.12 degrees that sharpens the lines of text is removed before reading. The positions of the words then refer to the straightened page. The retained crop is the original.
+1. **Straightening.** When one image, or adjoining images together, cover at least 80 percent of a page that holds little visible native text, the tilt of its lines is measured, up to 8 degrees. A tilt of at least 0.12 degrees that sharpens the lines of text is removed before reading. The positions of the words then refer to the straightened page. The retained crop is the original.
 2. **Lines.** The detector finds the lines of text and their outlines. A page with small lines is examined a second time at twice the size.
 3. **Direction.** Up to five long lines are read in both directions to decide whether the page stands upright, upside down or on its side.
 4. **Reading.** A small, quick model reads every line. A line it reads with a score below 0.9 is read again by the larger model, and the better reading is kept.
@@ -259,6 +259,8 @@ The bundled engine works in these steps:
 7. **Boxes.** Each word receives the box of its ink. Size and baseline are derived from the letters it holds.
 
 Tesseract reports a box for each word; each word is given the top and the height of its line.
+
+**Levelling.** The words the engine read as one line are placed on one baseline. The slope of the lines is measured across the page, and the remaining bend of a warped or unevenly fed sheet is taken out of the positions, so that parts of one row meet at the same height. When a scan carries invisible text from an earlier OCR, the words read from the image take their position from the image. An invisible word confirmed by the reading takes that position too.
 
 Bold and italic type in the image are measured. The width of the strokes is compared with the lightest common stroke of the page at a similar size, and neighbouring words of a line support each other. Italic type is found from the slant that aligns the strokes. Lines drawn under or through a word mark it as underlined or struck out.
 

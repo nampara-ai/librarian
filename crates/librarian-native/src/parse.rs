@@ -10,6 +10,7 @@ mod ink;
 mod level;
 mod pictures;
 pub(crate) mod raster;
+mod rows;
 mod scans;
 pub(crate) mod symbols;
 pub(crate) use frames::tiff_frames;
@@ -489,6 +490,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     let image = render_page(&pdf.pages().get(index as i32)?, page.width)?;
                     let sheet = Rect::new(0., 0., page.width, page.height);
                     let (before, rules) = (page.words.len(), page.rules.len());
+                    let first = page.next_line();
                     decoding::exclude(page, &unreadable);
                     raster::read_region(page, sheet, Some(&image), Some(reader), font, |_| {
                         Ok(None)
@@ -499,7 +501,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     }
                     read.push(page.number);
                     if (page.words.len() - before) * 3 >= unreadable.len() {
-                        ink::settle(&mut page.words[before..]);
+                        ink::settle(&mut page.words, first);
                         ink::style(page, &image, font);
                         continue;
                     }
@@ -535,7 +537,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 0
             };
             let page = &mut input.pages[index];
-            let native = page.words.len();
+            let (first, drawn) = (page.next_line(), page.rules.len());
             let image = if needs_ocr || save_crop.is_some() {
                 Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
             } else {
@@ -543,10 +545,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
             };
             let straight = image
                 .as_ref()
-                .filter(|_| pass == RasterPass::Legacy && needs_ocr && level::scanned(page))
+                .filter(|_| {
+                    pass == RasterPass::Legacy && needs_ocr && level::scanned(page, &regions)
+                })
                 .and_then(level::straighten);
             if let Some((_, degrees)) = &straight {
                 tilts.insert(index, *degrees);
+                level::follow(page, *degrees);
             }
             let viewed = straight.as_ref().map(|(level, _)| level).or(image.as_ref());
             for (rect, read_this) in regions.into_iter().zip(selected) {
@@ -578,8 +583,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 && needs_ocr
                 && let Some(image) = viewed
             {
-                ink::settle(&mut page.words[native..]);
+                ink::settle(&mut page.words, first);
                 ink::style(page, image, font);
+                rows::level(page, first, drawn);
             }
             if needs_ocr && read.last() != Some(&page.number) {
                 read.push(page.number);

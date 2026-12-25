@@ -47,9 +47,9 @@ fn reach(text: &str) -> Reach {
     Reach { up, down }
 }
 
-pub fn settle(words: &mut [Word]) {
+pub fn settle(words: &mut [Word], first: u32) {
     let mut lines: BTreeMap<u32, Vec<f32>> = BTreeMap::new();
-    for word in words.iter() {
+    for word in words.iter().filter(|word| fresh(word, first)) {
         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
         if letters >= 2 && !word.rotated {
             let reach = reach(&word.text);
@@ -62,7 +62,7 @@ pub fn settle(words: &mut [Word]) {
     for sizes in lines.values_mut() {
         sizes.sort_by(f32::total_cmp);
     }
-    for word in words {
+    for word in words.iter_mut().filter(|word| fresh(word, first)) {
         let Some(sizes) = lines.get(&word.line).filter(|_| !word.rotated) else {
             continue;
         };
@@ -170,6 +170,10 @@ fn spread(looks: &[Look], score: impl Fn(&Look) -> f32, seed: f32, grow: f32) ->
         chosen[index - 1] |= chosen[index] && joins(&looks[index - 1]);
     }
     chosen
+}
+
+pub fn fresh(word: &Word, first: u32) -> bool {
+    word.line >= first && matches!(word.origin, Origin::Ocr | Origin::OcrLayer)
 }
 
 fn read(word: &Word) -> bool {

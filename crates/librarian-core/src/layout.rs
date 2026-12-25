@@ -343,6 +343,11 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    pub fn next_line(&self) -> u32 {
+        let last = self.words.iter().map(|word| word.line).max();
+        last.map_or(0, |line| line.saturating_add(1))
+    }
+
     fn insets(&self) -> Vec<Rect> {
         let typed = self
             .words
