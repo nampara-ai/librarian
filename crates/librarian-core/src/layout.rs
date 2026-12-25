@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 mod blocks;
 mod geom;
+mod guide;
 mod lattice;
 mod reconstruct;
 mod regions;
@@ -19,6 +20,7 @@ mod text;
 mod turns;
 
 pub use geom::Rect;
+pub use guide::table_extent;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::reconstruct;
 pub use render::{
@@ -139,6 +141,65 @@ pub struct RasterRegion {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    Caption,
+    Footnote,
+    Formula,
+    ListItem,
+    PageFooter,
+    PageHeader,
+    Picture,
+    SectionHeader,
+    Table,
+    Text,
+    Title,
+    DocumentIndex,
+    Code,
+    CheckboxSelected,
+    CheckboxUnselected,
+    Form,
+    KeyValueRegion,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ShapeCell {
+    pub row: u32,
+    pub col: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rowspan: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub colspan: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub header: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+    pub bbox: Rect,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TableShape {
+    pub rows: u32,
+    pub cols: u32,
+    pub cells: Vec<ShapeCell>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ModelRegion {
+    pub kind: RegionKind,
+    pub bbox: Rect,
+    pub score: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableShape>,
+}
+
+impl ModelRegion {
+    pub fn tabular(&self) -> bool {
+        self.kind == RegionKind::Table
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum RasterStatus {
     Unread,
     NoText,
@@ -226,6 +287,8 @@ pub struct PageInput {
     pub images: Vec<Rect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raster_regions: Vec<RasterRegion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<Vec<ModelRegion>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list_markers: Vec<ListMarker>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -473,6 +536,7 @@ pub enum Evidence {
     Ruling,
     /// Declared by the author in the file's bookmarks.
     Declared,
+    Model,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]

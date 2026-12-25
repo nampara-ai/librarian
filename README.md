@@ -213,6 +213,7 @@ librarian status
 librarian parse document.pdf -o results --create-output
 librarian parse folder -o results --create-output --recursive
 librarian parse scan.pdf -o results --ocr
+librarian parse report.pdf -o results --structure
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -229,6 +230,7 @@ librarian export 12 -o other-folder --format txt
 librarian export 12 -o other-folder --format okf --json
 librarian budget 12 --max-requests 20000 --resume --start
 librarian engines install
+librarian engines install --structure
 librarian doctor
 librarian doctor --load-engines
 librarian --help

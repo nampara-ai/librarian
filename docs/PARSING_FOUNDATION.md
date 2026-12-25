@@ -126,7 +126,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | List item | `- text`. A printed number or letter label is kept after the dash |
 | Code | A fenced block |
 | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
-| Picture | An HTML comment giving the page and the position. Labels printed inside the picture follow, when they are of readable size |
+| Picture | An HTML comment giving the page and the position. Labels printed inside the picture follow |
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
@@ -145,10 +145,11 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 | `source` | Path of the PDF |
 | `pages`, `words`, `elements` | Counts |
 | `ocr_pages` | Count of pages read by local OCR |
+| `structure_pages` | Count of pages read by the page structure models |
 | `roles` | Count of elements by role |
 | `routing` | Count of pages by tier. See section 5 |
 | `hyphens` | Line-end hyphens `joined` and `kept` |
-| `model_calls` | Always 0 |
+| `model_calls` | Always 0. It counts requests to a model provider; the local models of section 4.3 make none |
 | `timing_ms` | `open`, `extract`, `layout`, `total` |
 
 `document`:
@@ -178,7 +179,7 @@ Each element:
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
-| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid) or `declared` (the file's bookmarks) |
+| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (the file's bookmarks) or `model` (a table read by the table model of section 4.3) |
 | `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
 | `words` | Indices into the page's word list. Present with the words option |
 
@@ -192,6 +193,7 @@ With the words option, `pages` holds for each page:
 | `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. Optional `excluded` records `"no_contrast"` or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
 | `images` | Image positions |
 | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
+| `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `empty` |
 | `rules` | Straight line segments from the PDF and detected image grids |
 | `fills` | Filled rectangles |
 | `drawings` | Bounds of other drawings |
@@ -244,9 +246,27 @@ The second stage applies the following steps. Most thresholds are proportions of
 11. **Heading levels and title.** Remaining headings are ranked by type size. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
 12. **Continuation.** A paragraph of at least 40 characters that ends without closing punctuation at the foot of a column or page is marked as continuing in the next paragraph, when the two are of the same type size and either the second begins with a lower-case letter or the first ends with a comma or a hyphen. A table whose columns match the table that opens the next page is marked as continuing.
 
+### 4.3 Page structure models
+
+`parse --structure` adds two models that run on the processor of the computer. They see an image of the page and return positions. They supply no text.
+
+| Model | Returns |
+| --- | --- |
+| Heron page layout model | Regions of the page with a kind and a score: title, section header, text, list item, table, picture, caption, footnote, formula, code, form, page header, page footer and others. Regions scoring below 0.5 are dropped |
+| TableFormer | For the image of one table, the grid of rows and columns, the merged cells, the header cells and a box for each cell |
+
+The page is first reconstructed without the models (section 4.2). `routed` then selects the pages on which it found a table or an image; `all` selects every page. A selected page is rendered, read by the models and reconstructed again with the regions as evidence.
+
+1. **Table boxes.** The box of a table grows to hold the words it cuts. It takes in lines directly above that carry column names and lines directly below that carry further values. A table of figures that the first reconstruction found and the layout model did not mark is also read by the table model.
+2. **Drawn grids and the table model.** A drawn grid is kept unless the table model describes the same place better: the grid leaves out words that the model's table holds, holds many words outside it, has no vertical lines, or packs several values into a cell. A table recognized only from white space is replaced by the model's table, or dropped where the models see no table, unless it consists mainly of figures.
+3. **Cells.** Words are placed in the cells by position. The boundaries of the model's columns move to the nearest white space and those of its rows to the nearest drawn line. A currency sign stays with its number. A row that holds several values one above the other, and a column that holds two separate columns of values, are divided. Rows of amounts are not header rows.
+4. **Text.** The regions decide where paragraphs begin, which lines are headings, captions, footnotes and list items, whether a white band separates columns, and where pictures lie.
+
+The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table for which the model reaches its limit of cells without an end is left to section 4.2.
+
 ## 5. Routing
 
-Each page is assigned one tier. The tier states what further processing the page would need. The parser reports the tier. It performs none of that processing, except the reading of scanned pages by local OCR when that is requested (section 4.1); the tier is then assigned to the page as read.
+Each page is assigned one tier. The tier states what further processing the page would need. The parser reports the tier. It performs none of that processing, except the reading of scanned pages by local OCR (section 4.1) and the reading of tables and page structure by the local models (section 4.3), when they are requested; the tier is then assigned to the page as read.
 
 | Tier | Assigned when | Reason text |
 | --- | --- | --- |
@@ -456,7 +476,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 
 - **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
 - **Pictures.** The parser reports each picture’s position. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
-- **Tables without ruled lines.** These are the least accurate result. The engines that score highest on table structure use a trained table model.
+- **Tables without ruled lines.** Without `--structure` these are the least accurate result.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. The local reader can examine raster placements on the page. It cannot recover an unusable font mapping from vector text alone. A font that yields wrong but valid letters is not detected.
 - **Structure tags.** They are not read.
@@ -474,7 +494,7 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 
 ## 10. Work not yet done
 
-1. A model layer applied to the pages and regions named by routing: a table model for `review`, description for `vision`, and a reading of the pages routed `ocr` that local OCR does not read.
+1. Description of the pictures on pages routed `vision`, and a reading of the pages routed `ocr` that local OCR does not read. The page structure models of section 4.3 in the Parse form, the graphical interface and the fast pipeline.
 2. Passing the editorial pipeline of `clean` through the parser, so that pages reconstructed deterministically are not sent to OCR or to a vision model. The fast pipeline already takes a PDF from the parser.
 3. Extraction of office documents, HTML and plain text into the same layout model.
 4. Editing of a document block by block on the layout model, in the terminal interface.

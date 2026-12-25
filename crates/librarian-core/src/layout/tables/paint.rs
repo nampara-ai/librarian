@@ -110,6 +110,7 @@ pub(in crate::layout) fn records(
         cols: head.cols,
         cells,
         ruled: false,
+        modelled: false,
         confidence: head.confidence.min(0.9),
     })
 }

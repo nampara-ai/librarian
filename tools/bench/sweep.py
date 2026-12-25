@@ -4,7 +4,8 @@ the outcomes. The requirement is zero crashes, zero accounting failures and
 zero timeouts. The PDF collections are supplied by the caller and stay outside
 this repository.
 
-usage: sweep.py --librarian BIN [--pdfium LIB] [--jobs N] [--timeout S] FOLDER...
+usage: sweep.py --librarian BIN [--pdfium LIB] [--library WORKSPACE] [--structure routed|all]
+                [--jobs N] [--timeout S] FOLDER...
 """
 import argparse
 import collections
@@ -20,6 +21,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--librarian", required=True, type=Path)
     ap.add_argument("--pdfium", type=Path)
+    ap.add_argument("--library", type=Path)
+    ap.add_argument("--structure", choices=["routed", "all"])
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=60)
     ap.add_argument("folders", nargs="+", type=Path)
@@ -27,10 +30,13 @@ def main():
 
     files = sorted({p for folder in args.folders for p in folder.rglob("*")
                     if p.is_file() and p.suffix.lower() == ".pdf"})
-    workspace = tempfile.mkdtemp(prefix="librarian-sweep-")
-    base = [str(args.librarian), "--library", workspace, "parse", "--plain"]
+    workspace = args.library or tempfile.mkdtemp(prefix="librarian-sweep-")
+    base = [str(args.librarian), "--library", str(workspace), "parse", "--plain"]
     if args.pdfium:
         base += ["--pdfium", str(args.pdfium)]
+
+    if args.structure:
+        base.append(f"--structure={args.structure}")
 
     def run(path):
         try:

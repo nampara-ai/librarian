@@ -320,6 +320,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             options,
                             words,
                             ocr: language.as_deref(),
+                            structure: None,
                             pdfium: None,
                             json: false,
                             stop: Some(cancel.as_ref()),

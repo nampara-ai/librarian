@@ -3,10 +3,12 @@
 mod framed;
 pub(super) mod grouped;
 pub(super) mod paint;
-use super::Rect;
+pub(crate) mod refine;
+pub(super) mod shaped;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
 use super::text::{Ctx, Line, lines_from};
+use super::{Element, Rect, Role};
 
 #[derive(Debug, Clone)]
 pub(crate) struct TableCell {
@@ -27,12 +29,57 @@ pub(crate) struct TableNode {
     pub cells: Vec<TableCell>,
     /// Cell boundaries come from lines drawn in the file.
     pub ruled: bool,
+    pub modelled: bool,
     pub confidence: f32,
 }
 
 impl TableNode {
+    pub(crate) fn numeric(&self, ctx: &Ctx) -> bool {
+        let text = |cell: &TableCell| -> String {
+            cell.words
+                .iter()
+                .map(|id| ctx.word(*id).text.as_str())
+                .collect()
+        };
+        mostly_figures(self.rows, self.cells.iter().map(|c| (c.row, text(c))))
+    }
+
+    pub(crate) fn filled(&self) -> bool {
+        let busy = (0..self.rows)
+            .filter(|row| {
+                self.cells
+                    .iter()
+                    .filter(|c| c.row == *row && !c.words.is_empty())
+                    .count()
+                    >= 2
+            })
+            .count();
+        self.rows >= 3 && self.cols >= 2 && busy * 2 >= self.rows as usize
+    }
+
     pub fn words(&self) -> impl Iterator<Item = u32> + '_ {
         self.cells.iter().flat_map(|c| c.words.iter().copied())
+    }
+}
+
+fn mostly_figures(rows: u32, cells: impl Iterator<Item = (u32, String)>) -> bool {
+    let (mut figures, mut all) = (0usize, 0usize);
+    for (_, text) in cells.filter(|(row, text)| *row > 0 && !text.trim().is_empty()) {
+        let digits = text.chars().filter(char::is_ascii_digit).count();
+        let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+        all += 1;
+        figures += usize::from(digits >= 2 * letters);
+    }
+    rows >= 3 && figures * 2 >= all
+}
+
+impl Element {
+    pub fn tabulates_figures(&self) -> bool {
+        self.role == Role::Table
+            && mostly_figures(
+                self.rows,
+                self.cells.iter().map(|c| (c.row, c.text.clone())),
+            )
     }
 }
 
@@ -166,8 +213,11 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         cols: grid.cols + u32::from(extra_left.is_some()),
         cells,
         ruled: true,
+        modelled: false,
         confidence: if grid.ambiguous { 0.55 } else { 0.95 },
     };
+    let columns = refine::columns_of(&table);
+    refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
     expand_data_bands(ctx, &mut table);
     mark_header(ctx, &mut table);
@@ -374,6 +424,20 @@ fn drop_empty_tracks(table: &mut TableNode) {
             }
         }
     }
+    if table.modelled {
+        let mut held = vec![false; cols];
+        let filled = || table.cells.iter().filter(|c| !c.words.is_empty());
+        for cell in filled().filter(|c| c.colspan == 1) {
+            held[cell.col as usize] = true;
+        }
+        for cell in filled().filter(|c| c.colspan > 1) {
+            let span = cell.col as usize..((cell.col + cell.colspan) as usize).min(cols);
+            if !held[span.clone()].contains(&true) {
+                held[span.start] = true;
+            }
+        }
+        col_used = held;
+    }
     let renumber = |used: &[bool]| -> Vec<u32> {
         let mut next = 0;
         used.iter()
@@ -465,8 +529,9 @@ fn mark_header(ctx: &Ctx, table: &mut TableNode) {
             .take(2)
             .count()
             == 2;
+    let heading = refine::layered(ctx, table, 1 + u32::from(units || grouped_labels));
     for cell in &mut table.cells {
-        cell.header = cell.row == 0 || ((units || grouped_labels) && cell.row == 1);
+        cell.header = cell.row < heading;
     }
 }
 
@@ -569,6 +634,7 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
         cols: cols as u32,
         cells,
         ruled: true,
+        modelled: false,
         confidence: 0.85,
     })
 }
@@ -704,6 +770,7 @@ pub(crate) fn from_strips(ctx: &Ctx, strips: &[Vec<Line>], rules: &[f32]) -> Opt
         cols: cols as u32,
         cells,
         ruled: false,
+        modelled: false,
         confidence: (nonempty as f32 / total.max(1) as f32).clamp(0.3, 0.9),
     })
 }
@@ -838,6 +905,7 @@ fn sectioned(
             cols: 1,
             cells,
             ruled: true,
+            modelled: false,
             confidence: 0.8,
         });
     }

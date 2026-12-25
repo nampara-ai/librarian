@@ -18,6 +18,7 @@ pub mod pipeline;
 pub mod profile;
 pub mod provider;
 pub mod store;
+pub mod structure;
 pub mod studio;
 
 use librarian_app::{AppError, InputFormat, convert};

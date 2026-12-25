@@ -322,6 +322,9 @@ enum Command {
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
         #[arg(long)]
         ocr: bool,
+        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
+        structure: Option<StructureScope>,
         /// Use this PDFium library instead of the installed engine.
         #[arg(long, hide = true)]
         pdfium: Option<PathBuf>,
@@ -362,10 +365,20 @@ enum ConfigCommand {
     /// defaults.
     Reset,
 }
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum StructureScope {
+    Routed,
+    All,
+}
+
 #[derive(Subcommand)]
 enum EngineCommand {
     /// Download, verify and install the engines into the workspace.
-    Install,
+    Install {
+        /// Also install the page structure models that `parse --structure` uses
+        #[arg(long)]
+        structure: bool,
+    },
     /// Print the pinned engine assets for this platform.
     List,
 }
@@ -511,6 +524,7 @@ async fn run(cli: Cli) -> Result<u8> {
             plain,
             words,
             ocr,
+            structure,
             ref pdfium,
         } => {
             // The Tesseract language is the configured one, when there is a configuration.
@@ -533,6 +547,10 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: ocr.then_some(language.as_str()),
+                structure: structure.map(|scope| match scope {
+                    StructureScope::Routed => librarian_native::parse::Scope::Routed,
+                    StructureScope::All => librarian_native::parse::Scope::Every,
+                }),
                 pdfium: pdfium.as_deref(),
                 json: cli.json,
                 stop: None,
@@ -962,14 +980,19 @@ async fn run(cli: Cli) -> Result<u8> {
             serde_json::to_string_pretty(&librarian_native::assets::defaults()?)?
         ),
         Command::Engines {
-            action: EngineCommand::Install,
+            action: EngineCommand::Install { structure },
         } => {
             let pb = indicatif::ProgressBar::new_spinner();
             pb.set_style(indicatif::ProgressStyle::with_template(
                 "{spinner:.cyan} {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes}",
             )?);
-            librarian_native::assets::install(
+            let mut folders = librarian_native::assets::ALL.to_vec();
+            if structure {
+                folders.extend(librarian_native::assets::STRUCTURE);
+            }
+            librarian_native::assets::install_selected(
                 &library.root.join("engines"),
+                &folders,
                 |name, done, total| {
                     pb.set_message(name.to_owned());
                     if let Some(n) = total {

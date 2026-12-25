@@ -471,10 +471,7 @@ pub fn markdown_with_locations(
                         element.bbox.h
                     );
                 }
-                // Labels inside a figure are worth reading; thumbnail-sized
-                // type is not.
-                let readable = element.font_size >= 0.55 * document.stats.body_font_size;
-                if readable && !text.trim().is_empty() {
+                if !text.trim().is_empty() {
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }

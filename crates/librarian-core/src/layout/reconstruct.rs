@@ -2,8 +2,10 @@
 //! declared headings, heading levels, continuation) and exact accounting.
 use super::blocks::{Draft, cell_text, figure_text, flow_blocks};
 use super::geom::union_all;
+use super::guide::finer;
 use super::lattice::grids;
 use super::regions::{Node, segment};
+use super::tables::refine::{split_columns, split_rows};
 use super::tables::{TableNode, from_grid};
 use super::text::{
     Ctx, DocStats, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end, terminal,
@@ -59,7 +61,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
     e.rows = table.rows;
     e.cols = table.cols;
     e.confidence = table.confidence;
-    e.evidence = if table.ruled {
+    e.evidence = if table.modelled {
+        Evidence::Model
+    } else if table.ruled {
         Evidence::Ruling
     } else {
         Evidence::Layout
@@ -416,6 +420,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
     for (index, grid) in grids.iter().enumerate() {
+        if super::guide::disputed(page, &grid.bbox, &available) {
+            continue;
+        }
+        let rivalled = super::guide::rivalled(page, &grid.bbox);
+        if rivalled && grid.rows_only {
+            continue;
+        }
+        let pictured = page.regions.iter().flatten().any(|r| {
+            r.kind == RegionKind::Picture
+                && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
+        });
         // A grid the author captioned as a figure is a drawing of a table.
         if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
             match figures
@@ -452,7 +467,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                         && page.readable(w, ocr_layer))
             })
             .collect();
-        if let Some(mut table) = from_grid(ctx, grid, &usable) {
+        if let Some(mut table) = from_grid(ctx, grid, &usable)
+            .filter(|table| (!pictured || table.filled()) && !(rivalled && table.crowded(ctx)))
+        {
+            split_columns(ctx, &mut table);
+            if finer(page, &table) {
+                split_rows(ctx, &mut table);
+            }
             if let Some(mut body) = super::tables::paint::records(ctx, &table, &usable)
                 && !grids
                     .iter()
@@ -464,6 +485,23 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             {
                 super::tables::grouped::join(ctx, &mut table, &mut body, true);
             }
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
+    for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
+        let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
+        if table_boxes
+            .iter()
+            .any(|t| t.intersection_area(&region.bbox) > smaller(t))
+        {
+            continue;
+        }
+        if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
             for id in table.words() {
                 available[id as usize] = false;
                 taken[id as usize] = true;
@@ -513,10 +551,33 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             None => figures.push(region),
         }
     }
+    for region in page
+        .regions
+        .iter()
+        .flatten()
+        .filter(|r| r.kind == RegionKind::Picture)
+    {
+        let bbox = region.bbox;
+        if bbox.area() < 0.0015 * page_area
+            || bbox.area() >= 0.6 * page_area
+            || table_boxes
+                .iter()
+                .any(|t| t.intersection_area(&bbox) > 0.5 * bbox.area())
+        {
+            continue;
+        }
+        figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
+        figures.push(bbox);
+    }
     let mut meaningful: Vec<Rect> = Vec::new();
     for region in figures {
         let mut inside: Vec<u32> = (0..total as u32)
-            .filter(|id| available[*id as usize] && region.contains_center(&ctx.word(*id).bbox))
+            .filter(|id| {
+                let bbox = &ctx.word(*id).bbox;
+                available[*id as usize]
+                    && region.contains_center(bbox)
+                    && !super::guide::titled(page, bbox)
+            })
             .collect();
         // A figure's edge never cuts a line of text: a word whose neighbour
         // on the same line lies outside belongs to that line, not the figure.

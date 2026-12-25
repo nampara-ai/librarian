@@ -299,7 +299,10 @@ impl Import<'_> {
             &pdfium,
             &snapshot,
             storage::regular(&snapshot)?,
-            (self.ocr != Recognize::Off).then_some(&mut reader),
+            parse::Engines {
+                reader: (self.ocr != Recognize::Off).then_some(&mut reader),
+                modelled: None,
+            },
             None,
             |page, pages| {
                 check()?;

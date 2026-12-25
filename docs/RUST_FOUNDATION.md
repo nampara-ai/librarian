@@ -861,10 +861,13 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON |
 | `--ocr` | Read scanned pages with a local OCR engine. See below |
+| `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
 
 Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+
+`--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form, the graphical interface and the cleaning pipelines do not use them.
 
 ### 6.2 Cleaning and the queue
 
@@ -948,6 +951,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace |
+| `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 384 MB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |
@@ -1145,6 +1149,8 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | PDFium | Chromium build 8066 | PDF text, geometry and page rendering |
 | ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
 | PP-OCRv5 mobile detector and recognizer | PaddleOCR | Local OCR |
+| Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
+| TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 

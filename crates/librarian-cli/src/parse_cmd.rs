@@ -23,6 +23,7 @@ pub struct Request<'a> {
     /// Read pages that have no text with local OCR. The value is the Tesseract
     /// language to use when the bundled engine is not installed.
     pub ocr: Option<&'a str>,
+    pub structure: Option<parse::Scope>,
     pub json: bool,
     /// Set by the caller to stop before the next file.
     pub stop: Option<&'a std::sync::atomic::AtomicBool>,
@@ -40,6 +41,8 @@ pub struct Parsed {
     /// Pages read by local OCR.
     #[serde(default)]
     pub ocr_pages: u32,
+    #[serde(default)]
+    pub structure_pages: u32,
     pub words: u32,
     pub elements: u32,
     pub roles: BTreeMap<String, u32>,
@@ -58,6 +61,7 @@ impl Parsed {
             "source": self.source.display().to_string(),
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
+            "structure_pages": self.structure_pages,
             "words": self.words,
             "elements": self.elements,
             "roles": self.roles,
@@ -186,7 +190,7 @@ struct Prepared {
 
 fn one(
     engine: &parse::Pdfium,
-    reader: Option<&mut parse::Reader>,
+    engines: parse::Engines<'_>,
     source: &Path,
     folder: Option<&Path>,
     options: RenderOptions,
@@ -194,9 +198,9 @@ fn one(
 ) -> Result<Prepared> {
     let started = Instant::now();
     let (parsed, source_blake3) = if folder.is_some() {
-        parse::parse_bound(engine, source, reader)?
+        parse::parse_bound(engine, source, engines)?
     } else {
-        (parse::parse_with(engine, source, reader)?, String::new())
+        (parse::parse_with(engine, source, engines)?, String::new())
     };
     let markdown = layout::markdown(&parsed.document, options);
     let stats = &parsed.document.stats;
@@ -207,6 +211,7 @@ fn one(
         layout_blake3: None,
         pages: stats.pages,
         ocr_pages: parsed.ocr_pages.len() as u32,
+        structure_pages: parsed.structure_pages.len() as u32,
         words: stats.words,
         elements: stats.elements,
         roles: stats.roles.clone(),
@@ -371,6 +376,17 @@ fn reader(request: &Request<'_>, progress: &mut impl FnMut(&str)) -> Option<pars
     reader
 }
 
+fn modelled(request: &Request<'_>) -> Result<Option<parse::Modelled>> {
+    let Some(scope) = request.structure else {
+        return Ok(None);
+    };
+    let structure = librarian_native::structure::Structure::load(&request.root.join("engines"))
+        .context(
+            "The page structure models could not be loaded. Run `librarian engines install --structure`",
+        )?;
+    Ok(Some(parse::Modelled { structure, scope }))
+}
+
 /// `progress` receives a line before each file. A stop request takes effect
 /// between files; the file in hand is finished and its outputs are kept.
 pub fn execute(
@@ -389,6 +405,7 @@ pub(crate) fn execute_selected(
 ) -> Result<Outcome> {
     let engine = parse::pdfium(request.root, request.pdfium)?;
     let mut reader = reader(request, &mut progress);
+    let mut modelled = modelled(request)?;
     if let Some(folder) = request.output
         && !folder.is_dir()
     {
@@ -445,7 +462,10 @@ pub(crate) fn execute_selected(
         let file_started = Instant::now();
         let result = one(
             &engine,
-            reader.as_mut(),
+            parse::Engines {
+                reader: reader.as_mut(),
+                modelled: modelled.as_mut(),
+            },
             source,
             request.output,
             request.options,
@@ -497,13 +517,17 @@ pub fn run(request: Request<'_>) -> Result<u8> {
     if !request.source.is_dir() && request.output.is_none() {
         let engine = parse::pdfium(request.root, request.pdfium)?;
         let mut reader = reader(&request, &mut |line: &str| eprintln!("{line}"));
+        let mut modelled = modelled(&request)?;
         let Prepared {
             record: parsed,
             markdown,
             ..
         } = one(
             &engine,
-            reader.as_mut(),
+            parse::Engines {
+                reader: reader.as_mut(),
+                modelled: modelled.as_mut(),
+            },
             request.source,
             None,
             request.options,

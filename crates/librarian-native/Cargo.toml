@@ -44,6 +44,7 @@ tiff.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
 fontdue = "0.9.3"
+ndarray = "0.17.2"
 unicode-normalization = "0.1"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

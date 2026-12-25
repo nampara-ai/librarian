@@ -374,7 +374,10 @@ fn parsed_pdf(
     let parsed = crate::parse::parse_retaining(
         &engine,
         path,
-        reader.as_deref_mut(),
+        crate::parse::Engines {
+            reader: reader.as_deref_mut(),
+            modelled: None,
+        },
         Some(&mut |crop| save_image(library, crop)),
         |done, total| {
             crate::editorial::pages::checkpoint(library, job)?;

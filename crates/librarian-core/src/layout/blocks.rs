@@ -301,8 +301,12 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         }
         ordinary -= 1;
         let line = lines.next().unwrap();
+        let guided = blocks
+            .last()
+            .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
         let starts_new = match blocks.last() {
             None => true,
+            Some(_) if guided.is_some() => guided == Some(true),
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
@@ -563,6 +567,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         {
             drafts[index].role = Role::Heading;
         }
+    }
+    for draft in &mut drafts {
+        draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role);
     }
     drafts
 }

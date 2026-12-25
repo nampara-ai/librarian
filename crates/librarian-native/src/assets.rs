@@ -40,6 +40,7 @@ pub fn defaults() -> Result<Vec<AssetSpec>> {
     struct Manifest {
         platforms: std::collections::BTreeMap<String, Vec<AssetSpec>>,
         common: Vec<AssetSpec>,
+        structure: Vec<AssetSpec>,
     }
     let mut manifest: Manifest = serde_json::from_str(include_str!("engine-assets.json"))?;
     let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
@@ -48,6 +49,7 @@ pub fn defaults() -> Result<Vec<AssetSpec>> {
         .remove(&platform)
         .context("Engine bundle unavailable for this OS/architecture")?;
     specs.extend(manifest.common);
+    specs.extend(manifest.structure);
     Ok(specs)
 }
 
@@ -74,6 +76,13 @@ pub fn missing(root: &Path, folders: &[&str]) -> Vec<String> {
 /// The engine folders: PDF, the OCR runtime, and the two OCR models.
 pub const PDF: &[&str] = &["pdfium"];
 pub const ALL: &[&str] = &["pdfium", "onnxruntime", "det", "rec"];
+pub const STRUCTURE: &[&str] = &[
+    "onnxruntime",
+    "layout",
+    "table-encoder",
+    "table-decoder",
+    "table-boxes",
+];
 
 pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> Result<()> {
     install_selected(root, ALL, progress).await
@@ -126,7 +135,18 @@ pub async fn install_selected(
         }
         let staging = tempfile::tempdir_in(root)?;
         let mut files = Vec::new();
-        if spec.archive == "zip" {
+        if spec.archive == "file" {
+            let name = spec.url.rsplit('/').next().unwrap_or_default();
+            let path = spec
+                .target(Path::new(name))
+                .with_context(|| format!("{} does not name its file", spec.name))?;
+            copy_entry(
+                &mut File::open(archive.path())?,
+                &path,
+                staging.path(),
+                &mut files,
+            )?;
+        } else if spec.archive == "zip" {
             let mut zip = zip::ZipArchive::new(File::open(archive.path())?)?;
             for i in 0..zip.len() {
                 let mut entry = zip.by_index(i)?;

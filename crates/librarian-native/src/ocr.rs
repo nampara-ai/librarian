@@ -494,8 +494,6 @@ pub fn parse_tesseract_languages(output: &str) -> Vec<String> {
 fn tesseract_command() -> std::process::Command {
     let mut command = std::process::Command::new("tesseract");
     command.env_remove("LIBRARIAN_LOCAL_TOKEN");
-    // Tesseract's OpenMP threads spin while they wait. Several processes at
-    // once then starve each other, and pages time out instead of finishing.
     command.env("OMP_THREAD_LIMIT", "1");
     command
 }

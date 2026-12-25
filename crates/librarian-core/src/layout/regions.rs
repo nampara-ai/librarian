@@ -689,14 +689,21 @@ impl Segmenter<'_, '_> {
         // A narrow gutter is trustworthy once many lines on both sides respect
         // it: chance alignments of word spaces do not persist that long.
         let fewest = lines.iter().map(Vec::len).min().unwrap_or(0);
-        let wide = narrowest >= 1.0 * size || (narrowest >= 0.75 * size && fewest >= 8);
+        let boxes: Vec<Rect> = strips
+            .iter()
+            .map(|strip| union_all(strip.iter().map(|e| e.bbox)))
+            .collect();
+        let divided = boxes
+            .windows(2)
+            .all(|pair| super::guide::divides(ctx.page, &pair[0], &pair[1]));
+        let wide = divided || narrowest >= 1.0 * size || (narrowest >= 0.75 * size && fewest >= 8);
         let any_atom = atomic.iter().any(|a| *a);
         if (0..strips.len()).all(|k| prose[k] || atomic[k]) {
             return if wide { Kind::Columns } else { Kind::Reject };
         }
         if any_atom {
             // A picture beside text: independent columns when clearly apart.
-            return if narrowest >= 1.5 * size {
+            return if divided || narrowest >= 1.5 * size {
                 Kind::Columns
             } else {
                 Kind::Reject
@@ -797,7 +804,14 @@ impl Segmenter<'_, '_> {
                     .filter(|r| r.cy() > bbox.y && r.cy() < bbox.bottom())
                     .map(Rect::cy)
                     .collect();
-                if let Some(table) = from_strips(ctx, &trimmed, &rule_ys) {
+                let supported = ctx.page.regions.as_ref().is_none_or(|regions| {
+                    regions
+                        .iter()
+                        .any(|r| r.tabular() && r.bbox.intersection_area(&bbox) > 0.3 * bbox.area())
+                });
+                if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
+                    && (supported || table.numeric(ctx))
+                {
                     return Kind::Table(table);
                 }
             }

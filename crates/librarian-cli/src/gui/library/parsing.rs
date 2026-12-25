@@ -215,6 +215,7 @@ fn execute(
             .options
             .ocr
             .then_some(&plan.config.processing.ocr_language),
+        structure: None,
         json: false,
         stop: Some(stop),
     };

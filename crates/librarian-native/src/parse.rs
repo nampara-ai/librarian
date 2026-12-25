@@ -5,6 +5,7 @@ mod illustrations;
 mod pictures;
 pub(crate) mod raster;
 mod scans;
+mod symbols;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
@@ -34,6 +35,7 @@ pub struct Parsed {
     pub document: Document,
     /// Pages read by local OCR, one-based.
     pub ocr_pages: Vec<u32>,
+    pub structure_pages: Vec<u32>,
     pub timing: Timing,
 }
 
@@ -172,23 +174,93 @@ pub(crate) fn raster_document(
     Ok((input, document))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Routed,
+    Every,
+}
+
+pub struct Modelled {
+    pub structure: crate::structure::Structure,
+    pub scope: Scope,
+}
+
+impl Modelled {
+    fn wants(&self, page: &PageInput, document: &Document) -> bool {
+        self.scope == Scope::Every
+            || !page.images.is_empty()
+            || document
+                .elements
+                .iter()
+                .any(|e| e.page == page.number && e.role == layout::Role::Table)
+    }
+
+    fn read(
+        &mut self,
+        pdf: &PdfDocument<'_>,
+        input: &mut DocumentInput,
+        document: &Document,
+        progress: &mut impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Vec<u32>> {
+        let mut read = Vec::new();
+        let total = input.pages.len();
+        for (index, page) in input.pages.iter_mut().enumerate() {
+            if page.words.is_empty() || !self.wants(page, document) {
+                continue;
+            }
+            progress(index, total)?;
+            let config = PdfRenderConfig::new()
+                .set_target_width((page.width * 2.0).clamp(200.0, 3000.0) as i32)
+                .set_maximum_height(4200);
+            let image = pdf
+                .pages()
+                .get(index as i32)?
+                .render_with_config(&config)?
+                .as_image()?;
+            let measured: Vec<Rect> = document
+                .elements
+                .iter()
+                .filter(|e| {
+                    e.page == page.number
+                        && e.evidence == layout::Evidence::Layout
+                        && e.tabulates_figures()
+                })
+                .map(|e| e.bbox)
+                .collect();
+            self.structure.read(&image, page, &measured)?;
+            read.push(page.number);
+        }
+        Ok(read)
+    }
+}
+
+pub struct Engines<'a, R = Reader> {
+    pub reader: Option<&'a mut R>,
+    pub modelled: Option<&'a mut Modelled>,
+}
+
+impl<R> Default for Engines<'_, R> {
+    fn default() -> Self {
+        Self {
+            reader: None,
+            modelled: None,
+        }
+    }
+}
+
 pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
-    parse_with(pdfium, path, None)
+    parse_with(pdfium, path, Engines::default())
 }
 
 /// As `parse`. With a reader, raster regions are read by local OCR and the
 /// new positioned words enter the same layout reconstruction as native text.
-pub fn parse_with(pdfium: &Pdfium, path: &Path, reader: Option<&mut Reader>) -> Result<Parsed> {
-    parse_retaining(pdfium, path, reader, None, |_, _| Ok(()))
+pub fn parse_with(pdfium: &Pdfium, path: &Path, engines: Engines<'_>) -> Result<Parsed> {
+    parse_retaining(pdfium, path, engines, None, |_, _| Ok(()))
 }
 
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
-pub fn parse_bound(
-    pdfium: &Pdfium,
-    path: &Path,
-    reader: Option<&mut Reader>,
-) -> Result<(Parsed, String)> {
+pub fn parse_bound(pdfium: &Pdfium, path: &Path, engines: Engines<'_>) -> Result<(Parsed, String)> {
     use std::io::Seek;
     let mut file = std::fs::File::open(path)?;
     let original = file.metadata()?;
@@ -204,7 +276,7 @@ pub fn parse_bound(
         pdfium,
         path,
         file.try_clone()?,
-        reader,
+        engines,
         None,
         |_, _| Ok(()),
         RasterPass::Legacy,
@@ -235,7 +307,7 @@ pub fn parse_bound(
 pub(crate) fn parse_retaining(
     pdfium: &Pdfium,
     path: &Path,
-    reader: Option<&mut Reader>,
+    engines: Engines<'_>,
     save_crop: Option<SaveCrop<'_>>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
@@ -243,7 +315,7 @@ pub(crate) fn parse_retaining(
         pdfium,
         path,
         std::fs::File::open(path)?,
-        reader,
+        engines,
         save_crop,
         progress,
         RasterPass::Legacy,
@@ -293,7 +365,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     pdfium: &Pdfium,
     path: &Path,
     input: std::fs::File,
-    mut reader: Option<&mut R>,
+    engines: Engines<'_, R>,
     mut save_crop: Option<SaveCrop<'_>>,
     mut progress: impl FnMut(usize, usize) -> Result<()>,
     pass: RasterPass,
@@ -301,6 +373,10 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if !supported(path) {
         bail!("parse currently reads PDF files; other formats use `librarian clean`");
     }
+    let Engines {
+        mut reader,
+        modelled,
+    } = engines;
     let started = Instant::now();
     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
@@ -390,6 +466,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
     };
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
+    let mut structure_pages = Vec::new();
+    if let Some(modelled) = modelled {
+        structure_pages = modelled.read(&pdf, &mut input, &document, &mut progress)?;
+        if !structure_pages.is_empty() {
+            document = reconstruct(&input)?;
+        }
+    }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
         pictures::retain(&pdf, &input, &mut document, save)?;
     }
@@ -398,6 +481,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         input,
         document,
         ocr_pages: read,
+        structure_pages,
         timing: Timing {
             open_ms: opened.as_secs_f64() * 1e3,
             extract_ms: (extracted - opened).as_secs_f64() * 1e3,
@@ -1351,6 +1435,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     continue;
                 }
             }
+            if symbols::private(c)
+                && let Some(known) = symbols::decoded(&character.font_name(), c)
+            {
+                c = known;
+            }
             if c == '\n' || c == '\r' {
                 flush(&mut current, &mut words, line);
                 if c == '\n' {
@@ -1552,6 +1641,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             }
         }
         let mut input = PageInput {
+            regions: None,
             number: index as u32 + 1,
             pdf_to_view: Some(display.matrix()),
             width,
