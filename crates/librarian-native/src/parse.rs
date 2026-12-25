@@ -9,9 +9,11 @@ mod illustrations;
 mod ink;
 mod level;
 mod pictures;
+mod proof;
 pub(crate) mod raster;
 mod rows;
 mod scans;
+mod shapes;
 pub(crate) mod symbols;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
@@ -178,7 +180,7 @@ pub(crate) fn raster_document(
         (height * scale).round().max(1.) as u32,
         image::imageops::FilterType::Triangle,
     );
-    raster::read_region(&mut page, bbox, Some(&resized), reader, font, |_| {
+    raster::read_region(&mut page, bbox, Some(&resized), reader, font, false, |_| {
         Ok(Some(asset.to_owned()))
     })?;
     input.pages.push(page);
@@ -473,10 +475,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     } else {
         let mut read = Vec::new();
         let mut font = None;
-        let broken = if pass == RasterPass::Legacy && reader.is_some() {
-            decoding::broken_fonts(&input)
-        } else {
-            Vec::new()
+        let broken = match reader.as_deref_mut() {
+            Some(reader) if pass == RasterPass::Legacy => broken_fonts(&pdf, &input, reader)?,
+            _ => Vec::new(),
         };
         for index in 0..input.pages.len() {
             if index > 0 {
@@ -492,9 +493,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     let (before, rules) = (page.words.len(), page.rules.len());
                     let first = page.next_line();
                     decoding::exclude(page, &unreadable);
-                    raster::read_region(page, sheet, Some(&image), Some(reader), font, |_| {
-                        Ok(None)
-                    })?;
+                    raster::read_region(
+                        page,
+                        sheet,
+                        Some(&image),
+                        Some(reader),
+                        font,
+                        false,
+                        |_| Ok(None),
+                    )?;
                     page.raster_regions.pop();
                     if rules > 0 {
                         page.rules.truncate(rules);
@@ -503,13 +510,18 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     if (page.words.len() - before) * 3 >= unreadable.len() {
                         ink::settle(&mut page.words, first);
                         ink::style(page, &image, font);
+                        rows::level(page, first, rules);
                         continue;
                     }
                     page.words.truncate(before);
                     decoding::restore(page, &unreadable);
                 }
             }
-            let regions = raster::placements(&input.pages[index], pass != RasterPass::Legacy);
+            let regions = raster::placements(
+                &input.pages[index],
+                pass != RasterPass::Legacy,
+                pass == RasterPass::Legacy && reader.is_some(),
+            );
             if regions.is_empty() {
                 continue;
             }
@@ -563,7 +575,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 match pass {
                     RasterPass::Legacy => {
                         let (across, down) = (page.width, page.height);
-                        raster::read_region(page, rect, viewed, active, font, |crop| {
+                        raster::read_region(page, rect, viewed, active, font, true, |crop| {
                             let source = image
                                 .as_ref()
                                 .filter(|_| straight.is_some())
@@ -586,6 +598,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 ink::settle(&mut page.words, first);
                 ink::style(page, image, font);
                 rows::level(page, first, drawn);
+                let images = &page.images;
+                page.raster_regions.retain(|region| {
+                    region.status != layout::RasterStatus::NoText
+                        || images
+                            .iter()
+                            .any(|r| r.intersection_area(&region.bbox) > 0.0)
+                });
             }
             if needs_ocr && read.last() != Some(&page.number) {
                 read.push(page.number);
@@ -617,6 +636,25 @@ pub(crate) fn parse_open<R: ReadRaster>(
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+fn broken_fonts(
+    pdf: &PdfDocument<'_>,
+    input: &DocumentInput,
+    reader: &mut (impl ReadRaster + ?Sized),
+) -> Result<Vec<bool>> {
+    let mut broken = decoding::broken_fonts(input);
+    let mut suspects = proof::suspects(input, &broken);
+    suspects.sort_by_key(|(_, index)| *index);
+    for group in suspects.chunk_by(|a, b| a.1 == b.1) {
+        let index = group[0].1;
+        let page = &input.pages[index];
+        let image = render_page(&pdf.pages().get(index as i32)?, page.width)?;
+        for (font, _) in group {
+            broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
+        }
+    }
+    Ok(broken)
 }
 
 pub(crate) fn reconstruct(input: &DocumentInput) -> Result<Document> {

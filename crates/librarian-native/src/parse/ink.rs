@@ -183,6 +183,10 @@ fn read(word: &Word) -> bool {
         && word.bbox.finite()
 }
 
+fn barred(c: char) -> bool {
+    matches!(u32::from(c), 0x0600..=0x07FF | 0x08A0..=0x0A7F | 0xFB50..=0xFEFC)
+}
+
 pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
     let gray = image.to_luma8();
     let (sx, sy) = (
@@ -235,6 +239,10 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
         .map(|run| Rect::new(run.x / sx, run.cy() / sy, run.w / sx, 0.0))
         .collect();
     let drawn = std::mem::replace(&mut page.rules, lines);
+    let struck: Vec<bool> = page.words.iter().map(|w| w.marks.strikeout).collect();
     layout::mark_words(page, &[], &[]);
+    for (word, before) in page.words.iter_mut().zip(struck) {
+        word.marks.strikeout &= before || !word.text.chars().any(barred);
+    }
     page.rules = drawn;
 }

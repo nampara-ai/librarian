@@ -1,5 +1,5 @@
 //! Deterministic projections of the layout model.
-use super::text::list_marker;
+use super::text::{list_marker, solid};
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +91,7 @@ fn linked(piece: &str, uri: &str, setting: Setting) -> String {
 
 fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     let html = setting.html() || tags;
+    let core_text = core;
     let core = setting.write(core);
     let enclose = |text: String, tag: &str, mark: &str| {
         if html {
@@ -129,6 +130,7 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
         piece = format!("<mark>{piece}</mark>");
     }
     match span.link.as_ref() {
+        Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
         Some(uri) => linked(&piece, uri, setting),
         None => piece,
     }
@@ -147,6 +149,18 @@ fn same_link(text: &str, spans: &[Span]) -> usize {
                     .is_some_and(|gap| gap.trim().is_empty())
         })
         .count()
+}
+
+fn anchor<'a>(text: &'a str, uri: Option<&str>) -> &'a str {
+    let Some(uri) = uri else {
+        return text;
+    };
+    let end = text.trim_end_matches(['.', ',', ';', ':']);
+    if end.is_empty() || uri.ends_with(&text[end.len()..]) {
+        text
+    } else {
+        end
+    }
 }
 
 fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
@@ -172,7 +186,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
         out.push_str(&setting.write(&text[cursor..start]));
         let inner = &text[start..end];
         let trimmed = inner.trim_start();
-        let core = trimmed.trim_end();
+        let core = anchor(trimmed.trim_end(), last.link.as_deref());
         let lead = inner.len() - trimmed.len();
         let trail = trimmed.len() - core.len();
         out.push_str(&setting.write(&inner[..lead]));
@@ -608,7 +622,7 @@ pub fn markdown_with_locations(
             _ => piece,
         };
         if joining {
-            if !tight {
+            if !tight && !solid(&out, &piece) {
                 out.push(' ');
             }
         } else {

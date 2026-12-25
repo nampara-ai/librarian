@@ -2,6 +2,7 @@ use super::detect::{Point, Quad};
 use image::{RgbImage, imageops, imageops::FilterType};
 
 pub const HEIGHT: u32 = 48;
+const GLIMPSE: u32 = 14 * HEIGHT;
 pub const LONGEST: u32 = 2400;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,6 +98,15 @@ impl Strip {
             FilterType::Triangle,
         );
         Self { image, quad, turn }
+    }
+
+    pub fn glimpse(&self) -> Self {
+        let width = self.image.width().min(GLIMPSE);
+        Self {
+            image: imageops::crop_imm(&self.image, 0, 0, width, HEIGHT).to_image(),
+            quad: self.quad,
+            turn: self.turn,
+        }
     }
 
     pub fn pieces(self) -> Vec<Self> {

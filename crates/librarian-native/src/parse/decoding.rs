@@ -9,7 +9,7 @@ struct Tally {
     riddled: usize,
 }
 
-fn lost(c: char) -> bool {
+pub fn lost(c: char) -> bool {
     c == char::REPLACEMENT_CHARACTER || matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0x10fffd)
 }
 
@@ -17,7 +17,7 @@ fn plain(word: &Word) -> bool {
     word.excluded.is_none() && !word.hidden
 }
 
-fn address(text: &str) -> bool {
+pub fn address(text: &str) -> bool {
     text.contains("://") || text.contains("www.") || (text.contains('@') && text.contains('.'))
 }
 

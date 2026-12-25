@@ -61,6 +61,37 @@ fn hyphen_char(c: char) -> bool {
     matches!(c, '-' | '\u{ad}' | '\u{2010}' | '\u{2011}')
 }
 
+fn unspaced(c: char) -> bool {
+    matches!(u32::from(c),
+        0x0E00..=0x0EFF
+        | 0x1000..=0x109F
+        | 0x1780..=0x17FF
+        | 0x3000..=0x30FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xF900..=0xFAFF
+        | 0xFF01..=0xFF9F
+        | 0x20000..=0x3FFFF)
+}
+
+fn one_address(uri: Option<&str>, left: &str, right: &str) -> bool {
+    let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '/' | '-' | '_' | '.' | '%' | '#');
+    let left = left.trim_start_matches(edge);
+    let right = right.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let addressed = left.contains(['/', '.', '@', '-']) || right.contains(['/', '.', '@']);
+    !left.is_empty()
+        && !right.is_empty()
+        && addressed
+        && uri.is_some_and(|uri| uri.contains(&format!("{left}{right}")))
+}
+
+pub(crate) fn solid(left: &str, right: &str) -> bool {
+    match (left.chars().next_back(), right.chars().next()) {
+        (Some(a), Some(b)) => unspaced(a) && unspaced(b),
+        _ => false,
+    }
+}
+
 /// A word that ends with a hyphen directly after a letter.
 pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
     let mut chars = text.chars().rev();
@@ -397,12 +428,12 @@ pub(crate) fn terminal(text: &str) -> bool {
     text.trim_end()
         .chars()
         .last()
-        .is_some_and(|c| ".!?:;\"”’)…]".contains(c))
+        .is_some_and(|c| ".!?:;\"”’)…]。！？：；」』）".contains(c))
 }
 
 pub(crate) fn sentence_end(text: &str) -> bool {
-    let trimmed = text.trim_end_matches(['"', '”', '’', ')', ']', ' ']);
-    trimmed.ends_with(['.', '!', '?', '…'])
+    let trimmed = text.trim_end_matches(['"', '”', '’', ')', ']', '」', '』', '）', ' ']);
+    trimmed.ends_with(['.', '!', '?', '…', '。', '！', '？'])
 }
 
 /// "Figure 3: ...", "Table 2.1 Results", "Source: ..." — a label, a number,
@@ -680,7 +711,12 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
             // Separator before this word.
             let mut separator = "";
             if let Some(before) = previous {
-                if word_index > 0 {
+                let addressed = join != Join::Lines || word_index > 0;
+                if addressed
+                    && one_address(style.link.as_deref(), &ctx.word(before).text, &word.text)
+                {
+                    separator = "";
+                } else if word_index > 0 {
                     separator = " ";
                 } else if join == Join::Lines {
                     separator = "\n";
@@ -698,7 +734,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             out.text.truncate(cut);
                             out.hyphens_removed += 1;
                         }
-                    } else {
+                    } else if !solid(&left.text, &word.text) {
                         separator = " ";
                     }
                 }

@@ -8,7 +8,8 @@ use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
 use super::tables::{TableNode, from_grid};
 use super::text::{
-    Ctx, DocStats, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end, terminal,
+    Ctx, DocStats, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end, solid,
+    terminal,
 };
 use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1469,7 +1470,8 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
             && !sentence_end(&first.text)
             && first.text.chars().count() >= 40
             && (second.text.chars().next().is_some_and(char::is_lowercase)
-                || first.text.ends_with([',', '-']))
+                || first.text.ends_with([',', '-'])
+                || solid(&first.text, &second.text))
         {
             let last = first.text.split_whitespace().next_back().unwrap_or("");
             let next = second.text.split_whitespace().next().unwrap_or("");

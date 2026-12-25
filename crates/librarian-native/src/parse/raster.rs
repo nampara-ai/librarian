@@ -46,21 +46,32 @@ fn outlined_text(page: &PageInput) -> bool {
     lines >= 4
 }
 
-pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
-    if studio && outlined_text(page) {
+fn sizable(page: &PageInput, region: &Rect) -> bool {
+    region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
+}
+
+const SLICES: usize = 5000;
+
+pub(super) fn placements(page: &PageInput, studio: bool, lettering: bool) -> Vec<Rect> {
+    if (studio && outlined_text(page)) || page.images.len() > SLICES {
         // One composed view covers the paths and any bitmap placements
         // without sending overlapping crops to the reader a second time.
         return vec![Rect::new(0., 0., page.width, page.height)];
     }
     let mut regions: Vec<Rect> = Vec::new();
-    for rect in &page.images {
+    let drawn = if lettering {
+        shapes::lettering(page)
+    } else {
+        Vec::new()
+    };
+    for rect in page.images.iter().chain(&drawn) {
         let mut rect = Rect::from_edges(
             rect.x.max(0.),
             rect.y.max(0.),
             rect.right().min(page.width),
             rect.bottom().min(page.height),
         );
-        if !rect.finite() || rect.w < 14. || rect.h < 14. {
+        if !rect.finite() || rect.w <= 0. || rect.h <= 0. {
             continue;
         }
         // Adjacent image tiles can hold different pieces of the same word.
@@ -72,7 +83,7 @@ pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
         }
         regions.push(rect);
     }
-    regions.retain(|r| r.area() >= 0.0015 * page.width * page.height);
+    regions.retain(|region| sizable(page, region));
     regions
 }
 
@@ -95,9 +106,18 @@ pub(super) fn read_region(
     image: Option<&DynamicImage>,
     reader: Option<&mut impl ReadRaster>,
     font: u32,
+    drawn: bool,
     save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
 ) -> Result<()> {
-    read(page, bbox, image, reader, font, save, Policy::Legacy)
+    read(
+        page,
+        bbox,
+        image,
+        reader,
+        font,
+        save,
+        Policy::Legacy { drawn },
+    )
 }
 
 pub(crate) fn read_for_studio(
@@ -132,7 +152,7 @@ pub(crate) fn read_slice(
 }
 
 enum Policy {
-    Legacy,
+    Legacy { drawn: bool },
     Alternate,
     Corroborate,
 }
@@ -184,7 +204,7 @@ fn read(
             if !matches!(policy, Policy::Corroborate) {
                 page.rules.extend(rules.into_iter().map(to_page));
             }
-            let words = reader.read(&ocr_image)?;
+            let mut words = reader.read(&ocr_image)?;
             let mut seen = false;
             let native = page.words.len();
             let base = page.next_line();
@@ -192,11 +212,37 @@ fn read(
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
             };
+            if matches!(policy, Policy::Legacy { drawn: true }) {
+                let within = |boxes: &[Rect], word: &OcrWord| {
+                    let rect = word_box(word);
+                    boxes
+                        .iter()
+                        .any(|other| other.contains_center(&rect) || rect.contains_center(other))
+                };
+                let backing: Vec<Rect> = page
+                    .words
+                    .iter()
+                    .filter(|word| embedded(word))
+                    .map(|word| word.bbox)
+                    .chain(page.images.iter().copied().filter(|r| sizable(page, r)))
+                    .collect();
+                let mut kept = Vec::with_capacity(words.len());
+                for line in words.chunk_by(|a, b| a.line == b.line) {
+                    let (backed, drawn): (Vec<&OcrWord>, Vec<&OcrWord>) =
+                        line.iter().partition(|word| within(&backing, word));
+                    if drawn.is_empty() || shapes::worded(&drawn) {
+                        kept.extend(line.iter().cloned());
+                    } else {
+                        kept.extend(backed.into_iter().cloned());
+                    }
+                }
+                words = kept;
+            }
             let phrase_matches: Vec<_> = words
                 .chunk_by(|a, b| a.line == b.line)
                 .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
                 .collect();
-            if !matches!(policy, Policy::Legacy) {
+            if !matches!(policy, Policy::Legacy { .. }) {
                 let mut readings = Vec::new();
                 for (index, word) in words.iter().enumerate() {
                     let rect = word_box(word);
@@ -476,7 +522,7 @@ fn native_phrase_matches(
         .enumerate()
         .filter(|(_, w)| {
             // During Studio import an excluded slot cannot anchor its neighbor.
-            (matches!(policy, Policy::Legacy) || w.excluded.is_none())
+            (matches!(policy, Policy::Legacy { .. }) || w.excluded.is_none())
                 && matches!(w.origin, Origin::Native | Origin::OcrLayer)
                 && bounds.contains_center(&w.bbox)
         })

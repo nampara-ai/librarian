@@ -211,6 +211,15 @@ impl Block {
 }
 
 /// A contents entry: text, a wide gap, then a page number at the line end.
+fn formula(text: &str) -> bool {
+    text.contains(['=', '→', '×', '÷', '≤', '≥', '≈', '±', '∑', '∫', '√'])
+        || text
+            .split_whitespace()
+            .filter(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+            .count()
+            >= 3
+}
+
 fn folio_line(ctx: &Ctx, line: &Line) -> bool {
     let [.., before, last] = line.words.as_slice() else {
         return false;
@@ -430,7 +439,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         // Estimated OCR size alone cannot turn a complete sentence or the
         // lower-case continuation of a paragraph into a heading.
         let scan_heading = !refs.iter().all(|l| l.ocr_typography)
-            || (!ends_like_sentence && !text.starts_with(char::is_lowercase));
+            || (!ends_like_sentence && !text.starts_with(char::is_lowercase) && !formula(&text));
         let entry = contents && (ratio < 1.5 || folio_line(ctx, block.last()));
         // A stand-alone exhibit identifier in the top margin of a text
         // sheet is often a filing label. Keep it in the body. Give mixed

@@ -4,7 +4,7 @@ use super::{
     gather, spacing,
     strip::{self, HEIGHT, Mask, Strip, Turn},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbImage, imageops, imageops::FilterType};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use std::{
@@ -39,13 +39,14 @@ pub const SCRIPTS: [&str; 8] = [
 ];
 
 pub struct Paddle {
-    _environment: Environment,
+    environment: Environment,
     detector: Session,
     limits: Limits,
     quick: Option<Recognizer>,
     careful: Recognizer,
     engines: PathBuf,
     scripts: Vec<Script>,
+    recent: Option<usize>,
     workers: usize,
 }
 
@@ -54,7 +55,28 @@ struct Script {
     reader: Option<Recognizer>,
 }
 
+impl Script {
+    fn reader(
+        &mut self,
+        environment: &Environment,
+        engines: &Path,
+        workers: usize,
+    ) -> Result<&mut Recognizer> {
+        if self.reader.is_none() {
+            let reader = Recognizer::open(environment, engines, self.folder, workers)?;
+            self.reader = Some(reader);
+        }
+        let reader = self
+            .reader
+            .as_mut()
+            .context("Script recognizer did not open")?;
+        reader.staff(environment, workers)?;
+        Ok(reader)
+    }
+}
+
 struct Recognizer {
+    path: PathBuf,
     sessions: Vec<Session>,
     letters: Vec<String>,
 }
@@ -151,10 +173,25 @@ impl Recognizer {
             })
             .collect::<Result<Vec<_>>>()?;
         letters.push(" ".into());
-        let sessions = (0..workers)
-            .map(|_| session(environment, &path, 1))
-            .collect::<Result<_>>()?;
-        Ok(Self { sessions, letters })
+        let mut reader = Self {
+            path,
+            sessions: Vec::new(),
+            letters,
+        };
+        reader.staff(environment, workers)?;
+        Ok(reader)
+    }
+
+    fn staff(&mut self, environment: &Environment, workers: usize) -> Result<()> {
+        while self.sessions.len() < workers {
+            self.sessions.push(session(environment, &self.path, 1)?);
+        }
+        Ok(())
+    }
+
+    fn trust(&mut self, strips: &[&Strip]) -> Result<f32> {
+        let total: f32 = self.read(strips)?.iter().map(|r| r.score).sum();
+        Ok(total / strips.len().max(1) as f32)
     }
 
     fn read(&mut self, strips: &[&Strip]) -> Result<Vec<Reading>> {
@@ -276,8 +313,9 @@ impl Paddle {
                     reader: None,
                 })
                 .collect(),
+            recent: None,
             workers,
-            _environment: environment,
+            environment,
         })
     }
 
@@ -307,13 +345,14 @@ impl Paddle {
         let mut lines = Vec::new();
         let mut words = Vec::new();
         let mut findings = Vec::new();
+        let mut barren = false;
         for group in quads.chunks(BATCH) {
             checkpoint()?;
             for Line {
                 strip,
                 reading,
                 letters,
-            } in self.read(&page, group, headings)?
+            } in self.read(&page, group, headings, &mut barren)?
             {
                 let text = written(&letters);
                 if text.trim().is_empty() || reading.score < LEAST_SCORE {
@@ -353,7 +392,7 @@ impl Paddle {
 
     fn headings(&mut self, page: &RgbImage, quads: &[Quad]) -> Result<Headings> {
         let shape = |quad: &Quad| strip::size(quad);
-        let mut vote = |tall: bool, turns: [Turn; 2]| -> Result<Option<[f32; 2]>> {
+        let mut vote = |tall: bool, turns: [Turn; 2]| -> Result<[f32; 2]> {
             let mut chosen: Vec<&Quad> = quads
                 .iter()
                 .filter(|quad| {
@@ -362,7 +401,7 @@ impl Paddle {
                 })
                 .collect();
             if chosen.is_empty() {
-                return Ok(None);
+                return Ok([0.0; 2]);
             }
             let ideal = 12.0;
             chosen.sort_by(|a, b| {
@@ -373,31 +412,50 @@ impl Paddle {
                 off(a).total_cmp(&off(b))
             });
             chosen.truncate(PROBES);
-            let mut scores = [0.0; 2];
-            for (score, turn) in scores.iter_mut().zip(turns) {
-                let strips: Vec<Strip> = chosen
+            let strips = turns.map(|turn| -> Vec<Strip> {
+                chosen
                     .iter()
-                    .flat_map(|quad| Strip::cut(page, **quad, turn).pieces())
-                    .collect();
-                let all: Vec<&Strip> = strips.iter().collect();
-                let reader = self.quick.as_mut().unwrap_or(&mut self.careful);
-                let readings = reader.read(&all)?;
-                *score = readings.iter().map(|r| r.score).sum::<f32>() / all.len().max(1) as f32;
+                    .map(|quad| Strip::cut(page, **quad, turn).glimpse())
+                    .collect()
+            });
+            let views = strips
+                .each_ref()
+                .map(|strips| strips.iter().collect::<Vec<&Strip>>());
+            let reader = self.quick.as_mut().unwrap_or(&mut self.careful);
+            let mut best = [reader.trust(&views[0])?, reader.trust(&views[1])?];
+            let peak = |scores: [f32; 2]| scores[0].max(scores[1]);
+            if (tall || best[1] > best[0] + LEAD) && peak(best) < DOUBTED - LEAD {
+                let all: Vec<usize> = (0..self.scripts.len()).collect();
+                let found = self.survey(&all, &views)?;
+                if let Some(sure) = found
+                    .into_iter()
+                    .map(|scores| [scores[0], scores[1]])
+                    .filter(|scores| peak(*scores) >= SURE)
+                    .max_by(|a, b| peak(*a).total_cmp(&peak(*b)))
+                {
+                    best = sure;
+                }
             }
-            Ok(Some(scores))
+            Ok(best)
         };
         let wide = match vote(false, [Turn::Upright, Turn::Over])? {
-            Some([upright, over]) if over > upright + LEAD => Turn::Over,
+            [upright, over] if over > upright + LEAD => Turn::Over,
             _ => Turn::Upright,
         };
         let tall = match vote(true, [Turn::Left, Turn::Right])? {
-            Some([left, right]) if left > right => Turn::Left,
+            [left, right] if left > right => Turn::Left,
             _ => Turn::Right,
         };
         Ok(Headings { wide, tall })
     }
 
-    fn read(&mut self, page: &RgbImage, quads: &[Quad], headings: Headings) -> Result<Vec<Line>> {
+    fn read(
+        &mut self,
+        page: &RgbImage,
+        quads: &[Quad],
+        headings: Headings,
+        barren: &mut bool,
+    ) -> Result<Vec<Line>> {
         let mut views = Vec::new();
         for (line, quad) in quads.iter().enumerate() {
             let (width, height) = strip::size(quad);
@@ -431,14 +489,15 @@ impl Paddle {
             }
             None => vec![(Reading::default(), Vec::new()); strips.len()],
         };
-        let foreign = self.foreign(&strips, &readings)?;
-        if let Some(script) = foreign {
+        let mut tried = Vec::new();
+        while let Some(script) = self.foreign(&strips, &readings, &tried, barren)? {
             self.improve(&strips, &mut readings, DOUBTED.max(SURE), Some(script))?;
+            tried.push(script);
         }
         self.improve(
             &strips,
             &mut readings,
-            if foreign.is_some() { DOUBTED } else { SURE },
+            if tried.is_empty() { SURE } else { DOUBTED },
             None,
         )?;
         let mut lead: std::collections::HashMap<usize, (f32, Turn)> = Default::default();
@@ -473,7 +532,10 @@ impl Paddle {
             .collect();
         let again: Vec<&Strip> = doubtful.iter().map(|&i| &strips[i]).collect();
         let reader = match script {
-            Some(index) => self.script(index)?,
+            Some(index) => {
+                let workers = self.workers.min(again.len()).max(1);
+                self.scripts[index].reader(&self.environment, &self.engines, workers)?
+            }
             None => &mut self.careful,
         };
         for (at, reading) in doubtful.into_iter().zip(reader.read(&again)?) {
@@ -484,28 +546,48 @@ impl Paddle {
         Ok(())
     }
 
-    fn script(&mut self, index: usize) -> Result<&mut Recognizer> {
-        if self.scripts[index].reader.is_none() {
-            let folder = self.scripts[index].folder;
-            self.scripts[index].reader = Some(Recognizer::open(
-                &self._environment,
-                &self.engines,
-                folder,
-                self.workers,
-            )?);
+    fn survey(&mut self, among: &[usize], views: &[Vec<&Strip>]) -> Result<Vec<Vec<f32>>> {
+        let (environment, engines) = (&self.environment, self.engines.as_path());
+        let mut chosen: Vec<&mut Script> = self
+            .scripts
+            .iter_mut()
+            .enumerate()
+            .filter(|(index, _)| among.contains(index))
+            .map(|(_, script)| script)
+            .collect();
+        let mut scores = Vec::with_capacity(chosen.len());
+        for group in chosen.chunks_mut(self.workers) {
+            let found = std::thread::scope(|scope| {
+                let asked: Vec<_> = group
+                    .iter_mut()
+                    .map(|script| {
+                        scope.spawn(move || -> Result<Vec<f32>> {
+                            let reader = script.reader(environment, engines, 1)?;
+                            views.iter().map(|strips| reader.trust(strips)).collect()
+                        })
+                    })
+                    .collect();
+                asked
+                    .into_iter()
+                    .map(|worker| match worker.join() {
+                        Ok(found) => found,
+                        Err(_) => bail!("A script recognizer stopped"),
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })?;
+            scores.extend(found);
         }
-        self.scripts[index]
-            .reader
-            .as_mut()
-            .context("Script recognizer did not open")
+        Ok(scores)
     }
 
     fn foreign(
         &mut self,
         strips: &[Strip],
         readings: &[(Reading, Vec<String>)],
+        tried: &[usize],
+        barren: &mut bool,
     ) -> Result<Option<usize>> {
-        if self.scripts.is_empty() {
+        if *barren || tried.len() == self.scripts.len() {
             return Ok(None);
         }
         let width = |i: &usize| strips[*i].image.width();
@@ -519,18 +601,32 @@ impl Paddle {
         }
         doubted.sort_by_key(|i| (width(i).abs_diff(12 * HEIGHT), *i));
         doubted.truncate(PROBES);
-        let probes: Vec<&Strip> = doubted.iter().map(|&i| &strips[i]).collect();
-        let mean = |found: &[Reading]| {
-            found.iter().map(|r| r.score).sum::<f32>() / found.len().max(1) as f32
-        };
-        let base = mean(&self.careful.read(&probes)?);
-        let mut best = (base + LEAD, None);
-        for index in 0..self.scripts.len() {
-            let score = mean(&self.script(index)?.read(&probes)?);
-            if score > best.0 {
-                best = (score, Some(index));
+        let probes: Vec<Strip> = doubted.iter().map(|&i| strips[i].glimpse()).collect();
+        let probes: Vec<&Strip> = probes.iter().collect();
+        if let Some(recent) = self.recent.filter(|recent| !tried.contains(recent)) {
+            let reader = self.scripts[recent].reader(&self.environment, &self.engines, 1)?;
+            if reader.trust(&probes)? >= SURE {
+                return Ok(Some(recent));
             }
         }
+        let base = self.careful.trust(&probes)?;
+        let left: Vec<usize> = (0..self.scripts.len())
+            .filter(|index| !tried.contains(index))
+            .collect();
+        let least = if tried.is_empty() {
+            LEAST_SCORE + 2.0 * LEAD
+        } else {
+            DOUBTED - LEAD
+        };
+        let mut best = ((base + LEAD).max(least), None);
+        let scores = self.survey(&left, &[probes])?;
+        for (index, score) in left.into_iter().zip(scores) {
+            if score[0] > best.0 {
+                best = (score[0], Some(index));
+            }
+        }
+        self.recent = best.1.or(self.recent);
+        *barren = best.1.is_none();
         Ok(best.1)
     }
 
