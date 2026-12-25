@@ -143,8 +143,7 @@ fn foresee(history: &[usize], reach: usize) -> Vec<usize> {
 
 impl Structure {
     pub fn load(engines: &Path) -> Result<Self> {
-        let runtime = crate::assets::locate(engines, "onnxruntime", crate::assets::runtime_name())?;
-        let environment = ort::init_from(runtime)?.with_telemetry(false).build()?;
+        let environment = crate::inference::environment(engines)?;
         let threads = std::thread::available_parallelism()
             .map(usize::from)
             .unwrap_or(2)

@@ -102,6 +102,7 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
             text: composed.text,
             bbox: cell.rect,
             words: cell.words,
+            spans: composed.spans,
         });
     }
     e.text = rows
@@ -753,6 +754,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .count()
         })
         .sum();
+    let replaced = page
+        .words
+        .iter()
+        .any(|w| w.excluded == Some(Exclusion::Undecodable));
     let mut tier = Tier::Deterministic;
     let mut reasons = Vec::new();
     let mut regions = Vec::new();
@@ -773,10 +778,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         } else {
             "scanned or image-only page: no usable text layer".to_owned()
         });
-    } else if page.bad_chars * 50 > page.text_chars.max(1) {
+    } else if page.bad_chars * 50 > page.text_chars.max(1) && !replaced {
         raise(&mut tier, Tier::Ocr);
         reasons.push("text layer contains undecodable characters".to_owned());
-    } else if unmapped * 5 > alnum + unmapped {
+    } else if unmapped * 5 > alnum + unmapped && !replaced {
         raise(&mut tier, Tier::Ocr);
         reasons.push("much of the text uses a font with no Unicode mapping".to_owned());
     } else if ocr_layer || ocr_read || page.words.iter().any(|w| w.origin == Origin::OcrLayer) {
@@ -1284,10 +1289,20 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
     let mut flows: Vec<(u32, u32)> = Vec::new();
     let mut routing = Vec::new();
     let mut margins = Vec::new();
-    for page in &reading {
+    let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
+    let typed = super::typewriter::pages(&views, &input.fonts);
+    let proportional: Vec<Font> = input
+        .fonts
+        .iter()
+        .map(|font| Font {
+            mono: false,
+            ..font.clone()
+        })
+        .collect();
+    for (page, typed) in reading.iter().zip(typed) {
         let ctx = Ctx {
             page,
-            fonts: &input.fonts,
+            fonts: if typed { &proportional } else { &input.fonts },
             stats: &stats,
         };
         let result = page_elements(&ctx, &mut tally);

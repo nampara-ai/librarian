@@ -1,0 +1,99 @@
+use librarian_core::layout::{DocumentInput, Exclusion, PageInput, Word};
+
+#[derive(Default, Clone, Copy)]
+struct Tally {
+    chars: usize,
+    lost: usize,
+    words: usize,
+    vowelless: usize,
+    riddled: usize,
+}
+
+fn lost(c: char) -> bool {
+    c == char::REPLACEMENT_CHARACTER || matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0x10fffd)
+}
+
+fn plain(word: &Word) -> bool {
+    word.excluded.is_none() && !word.hidden
+}
+
+fn address(text: &str) -> bool {
+    text.contains("://") || text.contains("www.") || (text.contains('@') && text.contains('.'))
+}
+
+fn riddled(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(3).any(|w| {
+        w[0].is_ascii_alphabetic()
+            && w[2].is_ascii_alphabetic()
+            && "@><§?!#$%=+*;|\\^~{}[]\"".contains(w[1])
+    })
+}
+
+impl Tally {
+    fn add(&mut self, text: &str) {
+        self.chars += text.chars().count();
+        self.lost += text.chars().filter(|c| lost(*c)).count();
+        let letters = text.chars().filter(char::is_ascii_alphabetic).count();
+        let foreign = text.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
+        if letters >= 4 && !foreign && !address(text) {
+            self.words += 1;
+            self.vowelless += usize::from(
+                !text.contains(['a', 'e', 'i', 'o', 'u', 'y', 'A', 'E', 'I', 'O', 'U', 'Y']),
+            );
+            self.riddled += usize::from(riddled(text));
+        }
+    }
+
+    fn broken(self) -> bool {
+        (self.chars >= 8 && self.lost * 7 > self.chars)
+            || (self.words >= 15
+                && self.riddled * 12 >= self.words
+                && self.vowelless * 7 >= self.words)
+    }
+}
+
+pub fn broken_fonts(input: &DocumentInput) -> Vec<bool> {
+    let mut tallies = vec![Tally::default(); input.fonts.len()];
+    for word in input.pages.iter().flat_map(|page| &page.words) {
+        if let Some(tally) = tallies.get_mut(word.font as usize)
+            && plain(word)
+        {
+            tally.add(&word.text);
+        }
+    }
+    tallies.into_iter().map(Tally::broken).collect()
+}
+
+pub fn unreadable(page: &PageInput, broken: &[bool]) -> Vec<usize> {
+    let mut chars = 0;
+    let mut bad = 0;
+    let mut found = Vec::new();
+    for (index, word) in page.words.iter().enumerate().filter(|(_, w)| plain(w)) {
+        let size = word.text.chars().count();
+        chars += size;
+        let font = broken.get(word.font as usize).copied().unwrap_or(false);
+        let partly = word.text.chars().any(lost) && word.text.chars().any(char::is_alphanumeric);
+        if font || partly {
+            bad += size;
+            found.push(index);
+        }
+    }
+    if bad >= 12 && bad * 50 > chars {
+        found
+    } else {
+        Vec::new()
+    }
+}
+
+pub fn exclude(page: &mut PageInput, words: &[usize]) {
+    for index in words {
+        page.words[*index].excluded = Some(Exclusion::Undecodable);
+    }
+}
+
+pub fn restore(page: &mut PageInput, words: &[usize]) {
+    for index in words {
+        page.words[*index].excluded = None;
+    }
+}

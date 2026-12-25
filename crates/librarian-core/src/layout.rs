@@ -10,6 +10,7 @@ mod blocks;
 mod geom;
 mod guide;
 mod lattice;
+mod marks;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
@@ -18,9 +19,11 @@ mod tables;
 mod tests;
 mod text;
 mod turns;
+mod typewriter;
 
 pub use geom::Rect;
 pub use guide::table_extent;
+pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::reconstruct;
 pub use render::{
@@ -65,6 +68,7 @@ pub enum Exclusion {
     UnanchoredOcr,
     /// Visible pixels do not support the underlying text in a filled box.
     Covered,
+    Undecodable,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -100,6 +104,10 @@ pub struct Word {
     /// The source text and word index are preserved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superscript_start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<ScriptRun>,
+    #[serde(default, skip_serializing_if = "Marks::is_empty")]
+    pub marks: Marks,
     /// A local reader returned this exact word at the same source position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub corroborated: bool,
@@ -107,6 +115,32 @@ pub struct Word {
     pub origin: Origin,
     #[serde(default = "full_confidence")]
     pub confidence: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScriptRun {
+    pub start: u32,
+    pub end: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lowered: bool,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+pub struct Marks {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strikeout: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub highlight: bool,
+}
+
+impl Marks {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Word {
@@ -309,6 +343,22 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    fn insets(&self) -> Vec<Rect> {
+        let typed = self
+            .words
+            .iter()
+            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden)
+            .count();
+        if typed < 8 {
+            return Vec::new();
+        }
+        self.raster_regions
+            .iter()
+            .map(|region| region.bbox)
+            .filter(|bbox| bbox.area() < 0.4 * self.width * self.height)
+            .collect()
+    }
+
     /// Decide on the original placement, not on the output of earlier crops.
     /// Count vertical support independently of PDF line ids (often one per run).
     pub fn needs_reading(&self, region: Rect) -> bool {
@@ -496,6 +546,8 @@ pub struct Cell {
     pub bbox: Rect,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<Span>,
 }
 
 fn one() -> u32 {
@@ -519,6 +571,14 @@ pub struct Span {
     pub italic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subscript: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strikeout: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub highlight: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
 }

@@ -2002,6 +2002,7 @@ dependencies = [
  "tiff",
  "tokio",
  "toml",
+ "ttf-parser",
  "unicode-normalization",
  "zeroize",
  "zip",

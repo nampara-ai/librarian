@@ -1,18 +1,22 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod decoding;
+mod face;
 mod illustrations;
+mod ink;
+mod level;
 mod pictures;
 pub(crate) mod raster;
 mod scans;
-mod symbols;
+pub(crate) mod symbols;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
-    self, Document, DocumentInput, Exclusion, Font, Link, Origin, OutlineItem, PageInput, Rect,
-    Word,
+    self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
+    Rect, ScriptRun, Word,
 };
 pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
@@ -116,9 +120,7 @@ pub(crate) trait ReadRaster {
 impl ReadRaster for Reader {
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         match self {
-            Reader::Paddle(engine) => Ok(crate::ocr::words_from_lines(
-                &engine.recognize(image, || Ok(()))?.lines,
-            )),
+            Reader::Paddle(engine) => Ok(engine.recognize_with_words(image, || Ok(()))?.1),
             Reader::Tesseract(language) => {
                 let file = tempfile::Builder::new().suffix(".png").tempfile()?;
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
@@ -134,6 +136,12 @@ pub(crate) fn ocr_font(input: &mut DocumentInput) -> u32 {
         name: "ocr".into(),
         ..Default::default()
     });
+    font
+}
+
+fn ocr_faces(input: &mut DocumentInput) -> u32 {
+    let font = input.fonts.len() as u32;
+    input.fonts.extend(ink::faces());
     font
 }
 
@@ -200,23 +208,31 @@ impl Modelled {
         pdf: &PdfDocument<'_>,
         input: &mut DocumentInput,
         document: &Document,
+        tilts: &HashMap<usize, f32>,
         progress: &mut impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<Vec<u32>> {
         let mut read = Vec::new();
         let total = input.pages.len();
         for (index, page) in input.pages.iter_mut().enumerate() {
-            if page.words.is_empty() || !self.wants(page, document) {
+            let sideways = page.words.iter().filter(|w| w.quarter_turns != 0).count();
+            if page.words.is_empty()
+                || sideways * 2 > page.words.len()
+                || !self.wants(page, document)
+            {
                 continue;
             }
             progress(index, total)?;
             let config = PdfRenderConfig::new()
                 .set_target_width((page.width * 2.0).clamp(200.0, 3000.0) as i32)
                 .set_maximum_height(4200);
-            let image = pdf
+            let mut image = pdf
                 .pages()
                 .get(index as i32)?
                 .render_with_config(&config)?
                 .as_image()?;
+            if let Some(&degrees) = tilts.get(&index) {
+                image = level::straightened(&image, degrees);
+            }
             let measured: Vec<Rect> = document
                 .elements
                 .iter()
@@ -402,15 +418,47 @@ pub(crate) fn parse_open<R: ReadRaster>(
     } else {
         mine_pdf(&pdf, pass != RasterPass::Legacy)?
     };
+    let mut tilts: HashMap<usize, f32> = HashMap::new();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
         let mut read = Vec::new();
         let mut font = None;
+        let broken = if pass == RasterPass::Legacy && reader.is_some() {
+            decoding::broken_fonts(&input)
+        } else {
+            Vec::new()
+        };
         for index in 0..input.pages.len() {
             if index > 0 {
                 progress(index, pages)?;
+            }
+            if let Some(reader) = reader.as_deref_mut().filter(|_| pass == RasterPass::Legacy) {
+                let unreadable = decoding::unreadable(&input.pages[index], &broken);
+                if !unreadable.is_empty() {
+                    let font = *font.get_or_insert_with(|| ocr_faces(&mut input));
+                    let page = &mut input.pages[index];
+                    let image = render_page(&pdf.pages().get(index as i32)?, page.width)?;
+                    let sheet = Rect::new(0., 0., page.width, page.height);
+                    let (before, rules) = (page.words.len(), page.rules.len());
+                    decoding::exclude(page, &unreadable);
+                    raster::read_region(page, sheet, Some(&image), Some(reader), font, |_| {
+                        Ok(None)
+                    })?;
+                    page.raster_regions.pop();
+                    if rules > 0 {
+                        page.rules.truncate(rules);
+                    }
+                    read.push(page.number);
+                    if (page.words.len() - before) * 3 >= unreadable.len() {
+                        ink::settle(&mut page.words[before..]);
+                        ink::style(page, &image, font);
+                        continue;
+                    }
+                    page.words.truncate(before);
+                    decoding::restore(page, &unreadable);
+                }
             }
             let regions = raster::placements(&input.pages[index], pass != RasterPass::Legacy);
             if regions.is_empty() {
@@ -429,16 +477,31 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 .collect();
             let needs_ocr = selected.iter().any(|&s| s);
             let font = if needs_ocr {
-                *font.get_or_insert_with(|| ocr_font(&mut input))
+                *font.get_or_insert_with(|| {
+                    if pass == RasterPass::Legacy {
+                        ocr_faces(&mut input)
+                    } else {
+                        ocr_font(&mut input)
+                    }
+                })
             } else {
                 0
             };
             let page = &mut input.pages[index];
+            let native = page.words.len();
             let image = if needs_ocr || save_crop.is_some() {
                 Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
             } else {
                 None
             };
+            let straight = image
+                .as_ref()
+                .filter(|_| pass == RasterPass::Legacy && needs_ocr && level::scanned(page))
+                .and_then(level::straighten);
+            if let Some((_, degrees)) = &straight {
+                tilts.insert(index, *degrees);
+            }
+            let viewed = straight.as_ref().map(|(level, _)| level).or(image.as_ref());
             for (rect, read_this) in regions.into_iter().zip(selected) {
                 let active = if read_this {
                     reader.as_deref_mut()
@@ -447,8 +510,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 };
                 match pass {
                     RasterPass::Legacy => {
-                        raster::read_region(page, rect, image.as_ref(), active, font, |crop| {
-                            save_crop.as_mut().map(|save| save(crop)).transpose()
+                        let (across, down) = (page.width, page.height);
+                        raster::read_region(page, rect, viewed, active, font, |crop| {
+                            let source = image
+                                .as_ref()
+                                .filter(|_| straight.is_some())
+                                .and_then(|image| raster::cut(image, rect, across, down));
+                            let shown = source.as_ref().unwrap_or(crop);
+                            save_crop.as_mut().map(|save| save(shown)).transpose()
                         })?
                     }
                     RasterPass::Studio { .. } | RasterPass::Pixels => {
@@ -458,7 +527,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     }
                 }
             }
-            if needs_ocr {
+            if pass == RasterPass::Legacy
+                && needs_ocr
+                && let Some(image) = viewed
+            {
+                ink::settle(&mut page.words[native..]);
+                ink::style(page, image, font);
+            }
+            if needs_ocr && read.last() != Some(&page.number) {
                 read.push(page.number);
             }
         }
@@ -468,7 +544,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
-        structure_pages = modelled.read(&pdf, &mut input, &document, &mut progress)?;
+        structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = reconstruct(&input)?;
         }
@@ -552,7 +628,7 @@ fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
             || tex_is(&["tt", "tti", "sltt", "tcsc", "itt"])
             || ["mono", "courier", "consol", "menlo"]
                 .iter()
-                .any(|w| lower.contains(w)),
+                .any(|w| lower.replace("monotype", "").contains(w)),
     }
 }
 
@@ -627,6 +703,53 @@ struct Pending {
     hidden: bool,
     rotated: bool,
     quarter_turns: u32,
+    runs: Vec<(u32, f32, f32)>,
+}
+
+impl Pending {
+    fn base(&self) -> (f32, f32) {
+        let initial = match self.runs[..] {
+            [(_, first, _), (1, second, _), ..] => {
+                second <= 0.65 * first
+                    && self.text.starts_with(char::is_uppercase)
+                    && self.text[1..].starts_with(char::is_alphabetic)
+            }
+            _ => false,
+        };
+        self.runs
+            .iter()
+            .skip(usize::from(initial))
+            .map(|run| (run.1, run.2))
+            .reduce(|a, b| if b.0 > a.0 { b } else { a })
+            .unwrap_or((self.size, self.baseline))
+    }
+
+    fn scripts(&self) -> Vec<ScriptRun> {
+        if self.hidden || self.rotated || self.runs.len() < 2 {
+            return Vec::new();
+        }
+        let end = |index: usize| {
+            self.runs
+                .get(index + 1)
+                .map_or(self.text.len() as u32, |r| r.0)
+        };
+        let (size, baseline) = self.base();
+        self.runs
+            .iter()
+            .enumerate()
+            .filter(|(_, run)| run.1 <= 0.82 * size)
+            .filter_map(|(index, run)| {
+                let rise = (baseline - run.2) / size;
+                let raised = (0.15..=0.75).contains(&rise);
+                let lowered = (-0.5..=-0.06).contains(&rise);
+                (raised || lowered).then_some(ScriptRun {
+                    start: run.0,
+                    end: end(index),
+                    lowered,
+                })
+            })
+            .collect()
+    }
 }
 
 // Only remeasure tokens ending in a size drop. Require two stable runs in
@@ -848,7 +971,17 @@ struct Drawn {
     rules: Vec<Rect>,
     fills: Vec<Rect>,
     drawings: Vec<Rect>,
+    tints: Vec<Rect>,
     paths: usize,
+}
+
+fn tint(object: &PdfPageObject<'_>) -> bool {
+    object.fill_color().is_ok_and(|c| {
+        let [r, g, b] = [c.red(), c.green(), c.blue()].map(f32::from);
+        let (low, high) = (r.min(g).min(b), r.max(g).max(b));
+        let light = 0.299 * r + 0.587 * g + 0.114 * b;
+        c.alpha() > 0 && high >= 200.0 && high - low >= 0.25 * high && light >= 150.0
+    })
 }
 
 const PATH_BUDGET: usize = 6000;
@@ -981,6 +1114,9 @@ fn walk<'a>(
                 } else if rect.area() < 0.9 * page_area {
                     // A filled box: shading behind cells or a callout.
                     drawn.fills.push(rect);
+                    if tint(&object) {
+                        drawn.tints.push(rect);
+                    }
                 }
             }
             _ => {}
@@ -1039,6 +1175,39 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
         });
     }
     items
+}
+
+fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
+    use PdfPageAnnotationType as A;
+    let annotations = page.annotations();
+    let mut found = Vec::new();
+    for index in 0..annotations.len().min(layout::MAX_ANNOTATION_SLOTS) {
+        let Ok(note) = annotations.get(index) else {
+            continue;
+        };
+        let mut marks = Marks::default();
+        match note.annotation_type() {
+            A::Highlight => marks.highlight = true,
+            A::Underline | A::Squiggly => marks.underline = true,
+            A::Strikeout => marks.strikeout = true,
+            _ => continue,
+        }
+        if note.is_hidden() {
+            continue;
+        }
+        for quad in note.attachment_points().iter() {
+            let area = display.rect([
+                (quad.x1().value, quad.y1().value),
+                (quad.x2().value, quad.y2().value),
+                (quad.x3().value, quad.y3().value),
+                (quad.x4().value, quad.y4().value),
+            ]);
+            if area.finite() {
+                found.push((area, marks));
+            }
+        }
+    }
+    found
 }
 
 // The appearance is what an operator can compare to the rest of the page.
@@ -1368,7 +1537,8 @@ fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
 
 fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
-    let mut font_index: HashMap<String, u32> = HashMap::new();
+    let mut font_index = HashMap::new();
+    let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
     for (index, page) in pdf.pages().iter().enumerate() {
         let (width, height, display) = page_geometry(&page);
@@ -1390,9 +1560,14 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let chars = text.chars();
         let mut current: Option<Pending> = None;
         let flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
-            if let Some(p) = current.take() {
+            if let Some(mut p) = current.take() {
+                if !studio && p.runs.len() > 1 && !p.rotated {
+                    (p.size, p.baseline) = p.base();
+                }
                 words.push(Word {
                     superscript_start: raised_digits(&p, &chars, display),
+                    scripts: if studio { Vec::new() } else { p.scripts() },
+                    marks: Marks::default(),
                     text: p.text,
                     excluded: None,
                     bbox: p.bbox,
@@ -1411,6 +1586,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             }
         };
         let mut fraction_end = 0;
+        let mut shifted = None;
         for character in chars.iter() {
             if character.index() < fraction_end {
                 continue;
@@ -1439,6 +1615,16 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 && let Some(known) = symbols::decoded(&character.font_name(), c)
             {
                 c = known;
+            }
+            if matches!(c, '\u{231}' | '\u{22c}') {
+                let shifted = *shifted.get_or_insert_with(|| {
+                    let whole = text.all();
+                    let blanks = whole.chars().filter(|c| *c == '\u{231}').count();
+                    blanks * 40 >= whole.chars().count()
+                });
+                if shifted {
+                    c = if c == '\u{231}' { ' ' } else { '-' };
+                }
             }
             if c == '\n' || c == '\r' {
                 flush(&mut current, &mut words, line);
@@ -1515,12 +1701,59 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             }
             let cell_right = cell.map_or(bbox.right(), |c| c.right());
             let glyph = if soft || marker { '-' } else { c };
+            let foot = match character.origin() {
+                Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
+                _ => bbox.bottom(),
+            };
+            let slanted = !studio
+                && character.matrix().is_ok_and(|m| {
+                    let lean = m.c() / m.d();
+                    m.b().abs() <= 0.02 * m.a().abs() && (0.12..=0.45).contains(&lean)
+                });
+            let mut font_of = |character: &PdfPageTextChar<'_>| {
+                let traced = !studio
+                    && matches!(
+                        character.render_mode(),
+                        Ok(PdfPageTextRenderMode::FilledThenStroked)
+                    );
+                let look = (!studio).then(|| {
+                    let weight = character.font_weight();
+                    (
+                        character.font_is_italic(),
+                        weight.map(|w| std::mem::discriminant(&w)),
+                    )
+                });
+                let key = (character.font_name(), slanted, traced, look);
+                match font_index.get(&key) {
+                    Some(id) => *id,
+                    None => {
+                        let id = fonts.len() as u32;
+                        let mut font = font_flags(&key.0, character);
+                        font.italic |= slanted;
+                        font.bold |= traced;
+                        fonts.push(font);
+                        faces.push((!studio).then(|| face::measure(character)).flatten());
+                        font_index.insert(key, id);
+                        id
+                    }
+                }
+            };
             match current.as_mut() {
                 // A style change inside a word keeps the word whole; the first
                 // glyph describes it.
                 Some(p) => {
                     p.small_digit_end = (glyph.is_ascii_digit() && size <= 0.8 * p.size)
                         .then(|| character.index() + 1);
+                    if p.runs.last().is_none_or(|(_, height, level)| {
+                        (size - height).abs() > 0.06 * height
+                            || (foot - level).abs() > 0.05 * height
+                    }) {
+                        p.runs.push((p.text.len() as u32, size, foot));
+                    }
+                    if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
+                    {
+                        p.font = font_of(&character);
+                    }
                     p.text.push(glyph);
                     p.cell_right = cell_right;
                     p.bbox = p.bbox.union(&bbox);
@@ -1534,20 +1767,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     {
                         pale.push(words.len());
                     }
-                    let name = character.font_name();
-                    let font = match font_index.get(&name) {
-                        Some(id) => *id,
-                        None => {
-                            let id = fonts.len() as u32;
-                            fonts.push(font_flags(&name, &character));
-                            font_index.insert(name, id);
-                            id
-                        }
-                    };
-                    let baseline = match character.origin() {
-                        Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
-                        _ => bbox.bottom(),
-                    };
+                    let font = font_of(&character);
+                    let baseline = foot;
                     let angle = (character.angle_degrees().unwrap_or(0.0)
                         + 90.0 * f32::from(rotation))
                     .rem_euclid(360.0);
@@ -1571,6 +1792,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         hidden,
                         rotated,
                         quarter_turns,
+                        runs: vec![(0, size, foot)],
                     });
                 }
             }
@@ -1662,6 +1884,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         if studio {
             recognize_sparse_layer(&page, &mut input)?;
             input.screen_invisible();
+        } else {
+            layout::mark_words(&mut input, &drawn.tints, &markup(&page, display));
         }
         for word in &mut input.words {
             if word.superscript_start.is_some()
@@ -1679,6 +1903,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         }
         pages.push(input);
     }
+    let mut usage = vec![0; fonts.len()];
+    for word in pages.iter().flat_map(|page| &page.words) {
+        if let Some(count) = usage.get_mut(word.font as usize) {
+            *count += word.text.len();
+        }
+    }
+    face::judge(&mut fonts, &faces, &usage);
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
     Ok(DocumentInput {
         format: "pdf".to_owned(),

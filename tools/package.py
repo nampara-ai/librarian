@@ -69,7 +69,7 @@ def digest(path):
 
 def download(spec, cache):
     filename = Path(urllib.parse.urlparse(spec["url"]).path).name
-    archive = cache / filename
+    archive = cache / f"{spec['sha256'][:16]}-{filename}"
     if archive.is_file() and digest(archive) == spec["sha256"]:
         return archive
     for attempt in range(3):
@@ -131,7 +131,11 @@ def extract(archive, spec, destination):
             return name
         return members.get(name.replace("\\", "/"))
 
-    if spec["archive"] == "zip":
+    if spec["archive"] == "file":
+        name = Path(urllib.parse.urlparse(spec["url"]).path).name
+        with archive.open("rb") as source:
+            copy(wanted(name), source)
+    elif spec["archive"] == "zip":
         with zipfile.ZipFile(archive) as bundle:
             for entry in bundle.infolist():
                 if not entry.is_dir() and (name := wanted(entry.filename)) is not None:
@@ -143,7 +147,10 @@ def extract(archive, spec, destination):
                 if entry.isfile() and (name := wanted(entry.name)) is not None:
                     with bundle.extractfile(entry) as source:
                         copy(name, source)
-    if len(records) < len(members):
+    for part in spec.get("parts", []):
+        with download({"name": spec["name"], **part}, archive.parent).open("rb") as source:
+            copy(part["path"], source)
+    if len(records) < len(members) + len(spec.get("parts", [])):
         raise ValueError(f"{spec['name']} lacks files that its pin names")
     (destination / "manifest.json").write_text(json.dumps({"asset": spec, "files": records}, indent=2), encoding="utf-8")
 
@@ -199,10 +206,12 @@ def main():
     args = parser.parse_args()
     specs = json.loads((ROOT / "crates/librarian-native/src/engine-assets.json").read_text())
     cache = ROOT / ".build-assets"
-    cache.mkdir(exist_ok=True)
+    models = cache / "models"
+    models.mkdir(parents=True, exist_ok=True)
     if args.fetch_common:
         for spec in specs["common"]:
-            print(download(spec, cache))
+            for item in [spec, *({"name": spec["name"], **part} for part in spec.get("parts", []))]:
+                print(download(item, models))
         return
     if args.target is None:
         parser.error("target is required unless --fetch-common is specified")
@@ -222,7 +231,7 @@ def main():
             target = folder / "engines" / spec["folder"]
             target.mkdir(parents=True)
             try:
-                extract(download(spec, cache), spec, target)
+                extract(download(spec, models if spec in specs["common"] else cache), spec, target)
             except Exception as error:
                 raise RuntimeError(f"Cannot package {spec['name']}: {error}") from error
         runtime=windows_runtime(folder) if "windows" in args.target else []

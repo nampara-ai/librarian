@@ -47,27 +47,120 @@ fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Apply inline spans to `text[from..]`. A span that covers the whole text
-/// carries no information beyond the element's role and is dropped.
-fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
-    let text = element.text.as_str();
-    let spans = &element.spans;
-    if !options.styles || spans.is_empty() {
-        return text[from..].to_owned();
+fn script_text(text: &str) -> bool {
+    !text.contains(['<', '>', '`', '\n'])
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Prose,
+    Heading,
+    Cell,
+    HeaderCell,
+    Html,
+    HtmlHeader,
+}
+
+impl Setting {
+    fn html(self) -> bool {
+        matches!(self, Self::Html | Self::HtmlHeader)
     }
-    let whole = spans.len() == 1
-        && spans[0].start as usize <= from
-        && spans[0].end as usize >= text.len()
-        && spans[0].link.is_none();
-    if whole {
-        return text[from..].to_owned();
+
+    fn emphatic(self) -> bool {
+        matches!(self, Self::Prose | Self::Cell | Self::Html)
     }
+
+    fn write(self, text: &str) -> String {
+        match self {
+            Self::Prose | Self::Heading => text.to_owned(),
+            Self::Cell | Self::HeaderCell => text.replace('|', "\\|").replace('\n', "<br>"),
+            Self::Html | Self::HtmlHeader => escape_html(text).replace('\n', "<br>"),
+        }
+    }
+}
+
+fn linked(piece: &str, uri: &str, setting: Setting) -> String {
+    if setting.html() {
+        format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
+    } else if setting == Setting::Heading {
+        piece.to_owned()
+    } else {
+        format!("[{piece}]({uri})")
+    }
+}
+
+fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
+    let html = setting.html() || tags;
+    let core = setting.write(core);
+    let enclose = |text: String, tag: &str, mark: &str| {
+        if html {
+            format!("<{tag}>{text}</{tag}>")
+        } else {
+            format!("{mark}{text}{mark}")
+        }
+    };
+    if span.code {
+        return enclose(core, "code", "`");
+    }
+    let raised = span.superscript && script_text(&core);
+    let lowered = span.subscript && script_text(&core);
+    let mut piece = if raised {
+        format!("<sup>{core}</sup>")
+    } else if lowered {
+        format!("<sub>{core}</sub>")
+    } else {
+        core
+    };
+    if span.strikeout {
+        piece = enclose(piece, "s", "~~");
+    }
+    if !raised && !lowered {
+        if span.italic && (setting.emphatic() || setting == Setting::Heading) {
+            piece = enclose(piece, "i", "*");
+        }
+        if span.bold && setting.emphatic() {
+            piece = enclose(piece, "b", "**");
+        }
+    }
+    if span.underline && span.link.is_none() {
+        piece = format!("<u>{piece}</u>");
+    }
+    if span.highlight {
+        piece = format!("<mark>{piece}</mark>");
+    }
+    match span.link.as_ref() {
+        Some(uri) => linked(&piece, uri, setting),
+        None => piece,
+    }
+}
+
+fn same_link(text: &str, spans: &[Span]) -> usize {
+    let Some(first) = spans.first().filter(|span| span.link.is_some()) else {
+        return 1;
+    };
+    1 + spans
+        .windows(2)
+        .take_while(|pair| {
+            pair[1].link == first.link
+                && text
+                    .get(pair[0].end as usize..pair[1].start as usize)
+                    .is_some_and(|gap| gap.trim().is_empty())
+        })
+        .count()
+}
+
+fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
     let mut out = String::with_capacity(text.len() - from + spans.len() * 4);
     let mut cursor = from;
-    for span in spans {
+    let mut at = 0;
+    while at < spans.len() {
+        let span = &spans[at];
+        let joined = same_link(text, &spans[at..]);
+        let last = &spans[at + joined - 1];
+        at += joined;
         let (start, end) = (
             (span.start as usize).max(from),
-            (span.end as usize).min(text.len()),
+            (last.end as usize).min(text.len()),
         );
         if start >= end
             || start < cursor
@@ -76,53 +169,59 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         {
             continue;
         }
-        out.push_str(&text[cursor..start]);
+        out.push_str(&setting.write(&text[cursor..start]));
         let inner = &text[start..end];
-        // Never promote a clipped range or source markup to HTML.
-        if span.superscript
-            && element.origin == Origin::Native
-            && !span.code
-            && span.link.is_none()
-            && start > from
-            && end == span.end as usize
-            && inner.bytes().all(|b| b.is_ascii_digit())
-        {
-            out.push_str("<sup>");
-            out.push_str(inner);
-            out.push_str("</sup>");
-            cursor = end;
-            continue;
-        }
-        // Markers must hug the text they wrap.
         let trimmed = inner.trim_start();
         let core = trimmed.trim_end();
         let lead = inner.len() - trimmed.len();
         let trail = trimmed.len() - core.len();
-        if core.is_empty() {
-            out.push_str(inner);
-            cursor = end;
-            continue;
+        out.push_str(&setting.write(&inner[..lead]));
+        if !core.is_empty() {
+            let piece = match span.link.as_deref().filter(|_| joined > 1) {
+                Some(uri) => {
+                    let inner: Vec<Span> = spans[at - joined..at]
+                        .iter()
+                        .map(|span| Span {
+                            link: None,
+                            underline: false,
+                            ..span.clone()
+                        })
+                        .collect();
+                    let from = start + lead;
+                    let whole = &text[..from + core.len()];
+                    linked(&dressed(whole, &inner, from, setting), uri, setting)
+                }
+                None => {
+                    let piece = wrapped(span, core, setting, false);
+                    let clash = piece.starts_with(['*', '~', '`'])
+                        && piece.chars().next() == out.chars().last();
+                    if clash {
+                        wrapped(span, core, setting, true)
+                    } else {
+                        piece
+                    }
+                }
+            };
+            out.push_str(&piece);
         }
-        let mut piece = if span.code {
-            format!("`{core}`")
-        } else {
-            match (span.bold, span.italic) {
-                (true, true) => format!("***{core}***"),
-                (true, false) => format!("**{core}**"),
-                (false, true) => format!("*{core}*"),
-                (false, false) => core.to_owned(),
-            }
-        };
-        if let Some(uri) = &span.link {
-            piece = format!("[{piece}]({uri})");
-        }
-        out.push_str(&inner[..lead]);
-        out.push_str(&piece);
-        out.push_str(&inner[inner.len() - trail..]);
+        out.push_str(&setting.write(&inner[inner.len() - trail..]));
         cursor = end;
     }
-    out.push_str(&text[cursor..]);
+    out.push_str(&setting.write(&text[cursor..]));
     out
+}
+
+fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+    let text = element.text.as_str();
+    if !options.styles {
+        return text[from..].to_owned();
+    }
+    let setting = if matches!(element.role, Role::Title | Role::Heading) {
+        Setting::Heading
+    } else {
+        Setting::Prose
+    };
+    dressed(text, &element.spans, from, setting)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -141,7 +240,7 @@ pub struct CellSlot {
 
 pub(crate) fn table(
     element: &Element,
-    reading_edition: bool,
+    options: RenderOptions,
     mut place: impl FnMut(u32, u32, usize),
 ) -> String {
     let (rows, cols) = (element.rows as usize, element.cols as usize);
@@ -158,7 +257,17 @@ pub(crate) fn table(
         .unwrap_or(0);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
-    let project_headers = reading_edition
+    let written = |cell: &Cell, html: bool| {
+        let setting = match (html, cell.header) {
+            (true, true) => Setting::HtmlHeader,
+            (true, false) => Setting::Html,
+            (false, true) => Setting::HeaderCell,
+            (false, false) => Setting::Cell,
+        };
+        let spans = if options.styles { &cell.spans[..] } else { &[] };
+        dressed(&cell.text, spans, 0, setting)
+    };
+    let project_headers = options.reading_edition
         && header_rows > 0
         && header_rows < element.rows
         && element.cells.iter().all(|c| {
@@ -191,7 +300,7 @@ pub(crate) fn table(
                     out.push_str(&format!(" colspan=\"{}\"", cell.colspan));
                 }
                 out.push('>');
-                out.push_str(&escape_html(&cell.text).replace('\n', "<br>"));
+                out.push_str(&written(cell, true));
                 out.push_str(&format!("</{tag}>"));
             }
             out.push_str("</tr>\n");
@@ -237,7 +346,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&cell.text.replace('|', "\\|").replace('\n', "<br>"));
+            slot.push_str(&written(cell, false));
         }
     }
     let mut out = String::new();
@@ -280,6 +389,7 @@ pub fn markdown_with_locations(
     let mut joining = false;
     let mut tight = false;
     let mut skip_until = 0usize;
+    let mut nest: Vec<u8> = Vec::new();
     let mut sequence = Vec::with_capacity(document.elements.len());
     let figures = if options.reading_edition {
         &document.reading_figures[..]
@@ -403,12 +513,22 @@ pub fn markdown_with_locations(
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
+        if element.role == Role::ListItem {
+            let level = element.level.unwrap_or(1);
+            while nest.last().is_some_and(|open| *open >= level) {
+                nest.pop();
+            }
+            nest.push(level);
+        } else {
+            nest.clear();
+        }
+        let indent = "  ".repeat(nest.len().saturating_sub(1));
         let piece = match element.role {
-            Role::Title => format!("# {}", text.trim()),
+            Role::Title => format!("# {}", body(0).trim()),
             Role::Heading => format!(
                 "{} {}",
                 "#".repeat(element.level.unwrap_or(1).clamp(1, 6) as usize),
-                text.trim()
+                body(0).trim()
             ),
             Role::ListItem => match list_marker(text) {
                 Some(marker) => {
@@ -419,48 +539,46 @@ pub fn markdown_with_locations(
                         .is_some_and(|c| c.is_alphanumeric() || c == '(')
                     {
                         // Markdown renumbers "1." lists; keep the printed label.
-                        format!("- {head} {}", body(marker))
+                        format!("{indent}- {head} {}", body(marker))
                     } else {
-                        format!("- {}", body(marker))
+                        format!("{indent}- {}", body(marker))
                     }
                 }
-                None => format!("- {}", body(0)),
+                None => format!("{indent}- {}", body(0)),
             },
             Role::Code => format!("```\n{text}\n```"),
-            Role::Table => table(
-                element,
-                options.reading_edition,
-                |row, column, cell_index| {
-                    if tables.is_some() {
-                        let first = sequence[index];
-                        let (order, cell) = if cell_index < first.cells.len() {
-                            (first.order, cell_index as u32)
-                        } else {
-                            joined[cell_index - first.cells.len()]
-                        };
-                        slots.push(CellSlot {
+            Role::Table => table(element, options, |row, column, cell_index| {
+                if tables.is_some() {
+                    let first = sequence[index];
+                    let (order, cell) = if cell_index < first.cells.len() {
+                        (first.order, cell_index as u32)
+                    } else {
+                        joined[cell_index - first.cells.len()]
+                    };
+                    slots.push(CellSlot {
+                        row,
+                        column,
+                        element: order,
+                        cell,
+                    });
+                    if let Some(copies) = repeated_cells.get(&cell_index) {
+                        slots.extend(copies.iter().map(|&(element, cell)| CellSlot {
                             row,
                             column,
-                            element: order,
+                            element,
                             cell,
-                        });
-                        if let Some(copies) = repeated_cells.get(&cell_index) {
-                            slots.extend(copies.iter().map(|&(element, cell)| CellSlot {
-                                row,
-                                column,
-                                element,
-                                cell,
-                            }));
-                        }
+                        }));
                     }
-                },
-            ),
+                }
+            }),
             Role::Picture => {
                 let mut piece = String::new();
                 if options.reading_edition {
                     if let Some(asset) = &element.image_asset {
                         piece = format!("![Illustration on page {}](assets/{asset})", element.page);
                     }
+                } else if options.pictures && element.bbox == Rect::default() {
+                    piece = format!("<!-- picture: page {} -->", element.page);
                 } else if options.pictures {
                     piece = format!(
                         "<!-- picture: page {}, x {:.0} y {:.0} w {:.0} h {:.0} -->",
@@ -483,6 +601,11 @@ pub fn markdown_with_locations(
                 piece
             }
             _ => body(0),
+        };
+        let piece = match element.role {
+            Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
+            Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
+            _ => piece,
         };
         if joining {
             if !tight {

@@ -299,8 +299,13 @@ pub(crate) fn install_engines(
     let engines = root.join("engines");
     if verify_engines(&engines, need, None).is_err() {
         progress("Downloading pinned engine files…".into());
+        let folders = if need.contains(&"rec") {
+            [need, assets::LANGUAGES].concat()
+        } else {
+            need.to_vec()
+        };
         tokio::runtime::Runtime::new()?.block_on(async {
-            let operation = assets::install_selected(&engines, need, |name, done, total| {
+            let operation = assets::install_selected(&engines, &folders, |name, done, total| {
                 progress(format!(
                     "{name}: {} / {} MiB",
                     done / 1_048_576,
@@ -2000,7 +2005,7 @@ pub fn ensure_ai(
 
 fn ocr_label(config: &Config) -> String {
     match config.processing.ocr.as_str() {
-        "paddle" => "OCR: bundled (English, Chinese and Japanese, recognized automatically)".into(),
+        "paddle" => "OCR: bundled (most scripts, recognized automatically)".into(),
         "tesseract" => "OCR: Tesseract (installed separately)".into(),
         "vision" => "OCR: none; the model reads the page images".into(),
         _ => "OCR: off".into(),
@@ -2235,9 +2240,9 @@ fn preferences(
                 if let Some(i) = choice(
                     t,
                     "OCR engine",
-                    "The bundled engine recognizes English, Chinese and Japanese without a language setting. Tesseract is a separate program; its languages are those installed on this computer. With no OCR, the model reads the page images, and that reading is billed by the provider.",
+                    "The bundled engine recognizes Latin, Chinese, Japanese, Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek text without a language setting. Tesseract is a separate program; its languages are those installed on this computer. With no OCR, the model reads the page images, and that reading is billed by the provider.",
                     &[
-                        "Bundled · English, Chinese and Japanese, automatic",
+                        "Bundled · most scripts, automatic",
                         "Tesseract · installed separately",
                         "None · the model reads the page images",
                         "Off",

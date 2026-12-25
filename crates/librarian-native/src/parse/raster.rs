@@ -76,6 +76,19 @@ pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
     regions
 }
 
+pub(super) fn cut(
+    image: &DynamicImage,
+    bbox: Rect,
+    width: f32,
+    height: f32,
+) -> Option<DynamicImage> {
+    let (sx, sy) = (image.width() as f32 / width, image.height() as f32 / height);
+    let (x, y) = ((bbox.x * sx).floor() as u32, (bbox.y * sy).floor() as u32);
+    let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
+    let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
+    (x < right && y < bottom).then(|| image.crop_imm(x, y, right - x, bottom - y))
+}
+
 pub(super) fn read_region(
     page: &mut PageInput,
     bbox: Rect,
@@ -220,12 +233,16 @@ fn read(
                 return Ok(());
             }
             for (index, word) in words.iter().enumerate() {
-                let bbox = word_box(word);
+                let bbox = word.ink.filter(|_| word.turn == 0).map_or_else(
+                    || word_box(word),
+                    |[x, y, w, h]| to_page(Rect::new(x, y, w, h)),
+                );
                 let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
                 if !bbox.finite() || bbox.area() <= 0. || text.trim().is_empty() {
                     continue;
                 }
                 seen = true;
+                let across = if word.turn % 2 == 1 { bbox.w } else { bbox.h };
                 let aligned = phrase_matches[index].filter(|&i| page.words[i].excluded.is_none());
                 let mut matched = aligned.filter(|&i| {
                     let w = &page.words[i];
@@ -284,7 +301,9 @@ fn read(
                     bbox: line_word.map_or(bbox, |w| Rect::new(bbox.x, w.bbox.y, bbox.w, w.bbox.h)),
                     baseline: line_word.map_or(0., |w| w.baseline),
                     font,
-                    size: line_word.map_or(bbox.h * 0.8, |w| w.size),
+                    size: line_word.map_or(across * 0.8, |w| w.size),
+                    rotated: word.turn != 0,
+                    quarter_turns: word.turn,
                     line: line_word.map_or(base + word.line, |w| w.line),
                     origin: Origin::Ocr,
                     confidence: word.score,
@@ -559,7 +578,7 @@ fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     (DynamicImage::ImageLuma8(pixels), rules)
 }
 
-fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
+pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let (cols, rows) = if vertical {
         (image.height(), image.width())
     } else {

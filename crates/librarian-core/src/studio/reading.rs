@@ -559,7 +559,11 @@ fn table<'a>(
             literal(&cell.text)
         };
     }
-    crate::layout::render::table(&safe, reading && !html, |_, _, _| {})
+    let options = crate::layout::RenderOptions {
+        reading_edition: reading && !html,
+        ..crate::layout::RenderOptions::plain()
+    };
+    crate::layout::render::table(&safe, options, |_, _, _| {})
 }
 
 fn code(text: &str) -> String {

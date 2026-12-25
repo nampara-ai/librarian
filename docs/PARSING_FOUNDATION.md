@@ -174,8 +174,8 @@ Each element:
 | `bbox` | `x`, `y`, `w`, `h` |
 | `order` | Position in the reading order of the document |
 | `font_size`, `bold` | Dominant size and weight |
-| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code` or `link` |
-| `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan` and `header`; with the words option, `words` |
+| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight` or `link` |
+| `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
@@ -190,7 +190,7 @@ With the words option, `pages` holds for each page:
 | Member | Meaning |
 | --- | --- |
 | `number`, `width`, `height` | The page |
-| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. Optional `excluded` records `"no_contrast"` or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
+| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
 | `images` | Image positions |
 | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
 | `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `empty` |
@@ -227,7 +227,25 @@ Positions are corrected for a page whose visible area is an offset or rotated wi
 
 With no engine found, the step is left out; `parse` and the form say so in one line. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region. Each Tesseract process runs on one thread, so that several can run at once without delaying each other.
 
-Crossing horizontal and vertical grid lines are removed from the OCR input and supplied to the table reconstruction. The source crop retains the lines. A visible native reading takes precedence at the same position. Matching a phrase can compensate for a shifted OCR box. A conflicting invisible reading can survive in the positioned words as an excluded alternative. The page then requires review. Additional words are added to the page with the origin `ocr` and the engine's score as their confidence. Tesseract reports a box for each word; each word is given the top and the height of its line. The bundled engine reports lines; the box of a line is shared among its words in proportion to their lengths. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others. An engine that fails on a page fails the file.
+Crossing horizontal and vertical grid lines are removed from the OCR input and supplied to the table reconstruction. The source crop retains the lines. A visible native reading takes precedence at the same position. Matching a phrase can compensate for a shifted OCR box. A conflicting invisible reading can survive in the positioned words as an excluded alternative. The page then requires review. Additional words are added to the page with the origin `ocr` and the engine's score as their confidence. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others, except that text read inside a picture on a page of native text does not become a heading. An engine that fails on a page fails the file.
+
+The bundled engine works in these steps:
+
+1. **Straightening.** When one image covers at least 80 percent of a page that holds little native text, the tilt of its lines is measured, up to 8 degrees. A tilt of at least 0.12 degrees that sharpens the lines of text is removed before reading. The positions of the words then refer to the straightened page. The retained crop is the original.
+2. **Lines.** The detector finds the lines of text and their outlines. A page with small lines is examined a second time at twice the size.
+3. **Direction.** Up to five long lines are read in both directions to decide whether the page stands upright, upside down or on its side.
+4. **Reading.** A small, quick model reads every line. A line it reads with a score below 0.9 is read again by the larger model, and the better reading is kept.
+5. **Scripts.** When at least a quarter of the text on a page is read with a score below 0.85, five lines are tried with the larger model and with each installed script model. A script model that leads by at least 0.06 reads the doubtful lines again. Words of right-to-left scripts are written in reading order.
+6. **Spaces.** A space that the model leaves out is restored where the white gap between two letters is as wide as the word gaps of the same line.
+7. **Boxes.** Each word receives the box of its ink. Size and baseline are derived from the letters it holds.
+
+Tesseract reports a box for each word; each word is given the top and the height of its line.
+
+Bold and italic type in the image are measured. The width of the strokes is compared with the lightest common stroke of the page at a similar size, and neighbouring words of a line support each other. Italic type is found from the slant that aligns the strokes. Lines drawn under or through a word mark it as underlined or struck out.
+
+**Text without a usable mapping.** Some files map the letters of a font to wrong or private characters. The parser recognizes such a font by the characters it yields: more than one in seven has no meaning, or many words lack vowels and hold symbols between letters. With local OCR, a page on which more than 2 percent of the characters come from such a font is read from its rendering, and the original words are kept as `undecodable`. When the reading yields less than a third as many words, it is discarded and the original words stay.
+
+**Styles in the file.** Weight and slope come from the font's name and description and from the outlines of its letters: a font is also bold when its strokes are wide for its size, or clearly wider than those of the main font of the same family. Raised and lowered characters are recorded as superscript and subscript. A thin line under or through a word, a coloured band behind it and the markup annotations of the file give underline, strikeout and highlight. Underlined links are not marked as underlined.
 
 ### 4.2 Reconstruction
 
@@ -462,6 +480,27 @@ On an 8 GB Apple M2 Mac the median elapsed time over three warmed, serial runs w
 * On page 4 of the USDA report, the price, income and expenditure, queen and package, and worker tables have different headers. Three share column boundaries. The revised reader separated all four. All 52 reported values resolved to individual source cells containing the corresponding word centers measured with Poppler. Two prices of 2.12 in one row resolved to distinct columns 3 and 6.
 
 On 2026-12-22 the comparison was repeated with the command in §7.1 and a fourth set of saved predictions from the preceding Librarian installation. Markdown from both local converters matched their earlier timed outputs byte for byte. The independent and upstream evaluators agreed on all 48 aggregate means across four engines, three splits and four measures. The overall and NID counts were 200. TEDS covered 42 documents (17 development, 25 held out) and MHS covered 107 (63 development, 44 held out). Librarian kept running headers and footers. The Java heap and CPU settings were specific to that JVM. The comparison measures those configurations. A match on this collection establishes no general equivalence between evaluators.
+
+### 7.11 Local models and OCR, 2026-12-25
+
+The collection, the split and the scorer are those of section 7.1. The run used Linux with four processor cores and no graphics processor. The other engines are scored from the predictions stored with the collection or from a local run of the version named in the table.
+
+| Holdout half (100) | Overall | NID | TEDS | MHS |
+| --- | --- | --- | --- | --- |
+| Librarian | 0.868 | 0.915 | 0.670 | 0.799 |
+| Librarian `--ocr` | 0.885 | 0.932 | 0.702 | 0.804 |
+| Librarian `--ocr --structure=all` | 0.941 | 0.957 | 0.922 | 0.880 |
+| OpenDataLoader hybrid, stored | 0.912 | 0.934 | 0.921 | 0.821 |
+| Nutrient, stored | 0.894 | 0.927 | 0.702 | 0.848 |
+| Docling, stored | 0.894 | 0.907 | 0.922 | 0.828 |
+
+On the development half the three Librarian runs scored 0.908, 0.921 and 0.939. The difference in tables between Librarian with the models, OpenDataLoader hybrid and Docling is too small to rank them. The 200 pages took 25 seconds with OCR and 119 seconds with OCR and the models on every page.
+
+Bold and italic on scans were measured on 88 page images made from PDFs whose fonts are known. Of the bold words, 71 percent were found, and 86 percent of the words reported as bold were bold. For italic the figures are 94 and 93 percent. A page set entirely in bold is reported as regular, because the weight is judged against the lightest common weight of the page.
+
+The sweep of section 7.4 was repeated on 1,694 files with 4,558 pages, without models. It parsed 1,637 and refused 57: 34 are password-protected and 23 are damaged or not PDFs. No process crashed and no accounting check failed. The parse time was 4.8 ms per page.
+
+A second sweep of 480 of these files used `--ocr --structure=routed` in long-lived processes. It parsed 471 files with 1,721 pages, of which local OCR read 180 and the models 308, and refused 8. One file ended the process: PDFium aborts when it draws the malformed JPEG 2000 image of `jpx_numcomps.pdf` from the pdf.js collection. That file parses without `--ocr`.
 
 ## 8. Rules for changing the parser
 

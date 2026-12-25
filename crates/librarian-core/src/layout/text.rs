@@ -31,10 +31,8 @@ impl Ctx<'_> {
         let word = self.word(id);
         // OCR overlay fonts position searchable text over a scan. Their style
         // (commonly Courier) says nothing about the type on the printed page.
-        if word.ocr_typography() {
-            return None;
-        }
-        self.fonts.get(word.font as usize)
+        let font = self.fonts.get(word.font as usize)?;
+        (!word.ocr_typography() || font.name.starts_with("ocr-")).then_some(font)
     }
 }
 
@@ -485,13 +483,105 @@ struct Style {
     bold: bool,
     italic: bool,
     code: bool,
+    marks: super::Marks,
+    script: Script,
     link: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Script {
+    #[default]
+    Level,
+    Raised,
+    Lowered,
 }
 
 impl Style {
     fn plain(&self) -> bool {
-        !self.bold && !self.italic && !self.code && self.link.is_none()
+        *self == Self::default()
     }
+}
+
+fn ordinal(before: &str, suffix: &str) -> bool {
+    before.ends_with(|c: char| c.is_ascii_digit())
+        && ["st", "nd", "rd", "th"]
+            .iter()
+            .any(|s| suffix.eq_ignore_ascii_case(s))
+}
+
+fn mark_like(text: &str, lowered: bool) -> bool {
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let longest = if lowered { 6 } else { 24 };
+    text.chars().count() <= longest && letters <= 3
+}
+
+fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
+    let word = ctx.word(line.words[index]);
+    let small = |w: &super::Word| word_size(w) <= 0.82 * line.size;
+    if !small(word)
+        || word.ocr_typography()
+        || word.rotated
+        || !mark_like(&word.text, false)
+        || line
+            .words
+            .iter()
+            .filter(|id| !small(ctx.word(**id)))
+            .count()
+            * 2
+            < line.words.len()
+    {
+        return Script::Level;
+    }
+    let size = line.size.max(1.0);
+    let near = |other: &super::Word| {
+        let gap = (word.bbox.x - other.bbox.right()).max(other.bbox.x - word.bbox.right());
+        gap <= 0.45 * size
+    };
+    let beside = [index.wrapping_sub(1), index + 1]
+        .into_iter()
+        .filter_map(|at| line.words.get(at))
+        .any(|id| near(ctx.word(*id)));
+    let rise = (line.baseline - word_baseline(word)) / size;
+    if beside && (0.15..=0.75).contains(&rise) {
+        Script::Raised
+    } else if beside && (-0.5..=-0.06).contains(&rise) && mark_like(&word.text, true) {
+        Script::Lowered
+    } else {
+        Script::Level
+    }
+}
+
+fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, Script)> {
+    let end = word.text.len();
+    if whole != Script::Level || word.scripts.is_empty() {
+        return vec![(0..end, whole)];
+    }
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for run in &word.scripts {
+        let (from, to) = (run.start as usize, run.end as usize);
+        if from < at || to > end || from >= to || word.text.get(from..to).is_none() {
+            return vec![(0..end, Script::Level)];
+        }
+        if from > at {
+            parts.push((at..from, Script::Level));
+        }
+        let script = if ordinal(&word.text[..from], &word.text[from..to])
+            || !mark_like(&word.text[from..to], run.lowered)
+        {
+            Script::Level
+        } else if run.lowered {
+            Script::Lowered
+        } else {
+            Script::Raised
+        };
+        parts.push((from..to, script));
+        at = to;
+    }
+    if at < end {
+        parts.push((at..end, Script::Level));
+    }
+    parts
 }
 
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
@@ -539,6 +629,8 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
             bold: font.is_some_and(|f| f.bold),
             italic: font.is_some_and(|f| f.italic),
             code: font.is_some_and(|f| f.mono),
+            marks: word.marks,
+            script: Script::Level,
             link,
         }
     };
@@ -553,7 +645,11 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 bold: style.bold,
                 italic: style.italic,
                 code: style.code,
-                superscript: false,
+                superscript: style.script == Script::Raised,
+                subscript: style.script == Script::Lowered,
+                underline: style.marks.underline,
+                strikeout: style.marks.strikeout,
+                highlight: style.marks.highlight,
                 link: style.link,
             });
         }
@@ -562,7 +658,25 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
     for (line_index, line) in lines.iter().enumerate() {
         for (word_index, &id) in line.words.iter().enumerate() {
             let word = ctx.word(id);
-            let style = style_of(id);
+            let mut style = style_of(id);
+            let mut parts = segments(word, shifted(ctx, line, word_index)).into_iter();
+            let first = parts.next().unwrap_or((0..word.text.len(), Script::Level));
+            style.script = first.1;
+            if let Some((active, _)) = &run
+                && style.script == Script::Level
+                && !word.text.contains(char::is_alphanumeric)
+                && active.script == Script::Level
+                && active.marks == style.marks
+                && active.link == style.link
+                && !style.code
+                && !active.code
+                && line
+                    .words
+                    .get(word_index + 1)
+                    .is_none_or(|next| style_of(*next) == *active)
+            {
+                style = active.clone();
+            }
             // Separator before this word.
             let mut separator = "";
             if let Some(before) = previous {
@@ -603,9 +717,18 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
             if run.is_none() {
                 run = Some((style, out.text.len() as u32));
             }
-            out.text.push_str(&word.text);
+            out.text.push_str(&word.text[first.0]);
+            for (range, script) in parts {
+                let mut next = style_of(id);
+                next.script = script;
+                if run.as_ref().is_none_or(|(s, _)| *s != next) {
+                    close(&mut run, out.text.len(), &mut out.spans);
+                    run = Some((next, out.text.len() as u32));
+                }
+                out.text.push_str(&word.text[range]);
+            }
             // Split only the style run. The source word and its bytes stay intact.
-            if let Some(offset) = word.superscript_start
+            if let Some(offset) = word.superscript_start.filter(|_| word.scripts.is_empty())
                 && offset > 0
                 && word.origin == super::Origin::Native
                 && !word.hidden
@@ -636,6 +759,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     code: false,
                     superscript: true,
                     link: None,
+                    ..Span::default()
                 };
                 close(&mut run, start as usize, &mut out.spans);
                 out.spans.push(suffix);

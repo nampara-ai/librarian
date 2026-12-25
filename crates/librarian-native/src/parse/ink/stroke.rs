@@ -1,0 +1,150 @@
+use super::Look;
+
+const LEAST: usize = 20;
+const LETTERS: usize = 3;
+const HALO: f32 = 1.1;
+const THINNEST: f32 = 0.012;
+const STEP: f32 = 0.02;
+const WIDTH: f32 = 0.04;
+const SHARE: f32 = 0.22;
+const APART: f32 = 0.2;
+const DIP: f32 = 0.75;
+const PARAGRAPHS: usize = 40;
+const SWITCH: f32 = 1.5;
+
+#[derive(Clone, Copy)]
+struct Regular {
+    middle: f32,
+    spread: f32,
+}
+
+impl Regular {
+    fn threshold(self) -> f32 {
+        self.middle + (2.1 * self.spread).clamp(0.18, 0.5)
+    }
+}
+
+fn median(values: &mut [f32]) -> Option<f32> {
+    let half = values.len() / 2;
+    (!values.is_empty()).then(|| *values.select_nth_unstable_by(half, f32::total_cmp).1)
+}
+
+fn regular(values: &[f32]) -> Option<Regular> {
+    let centre = median(&mut values.to_vec())?;
+    let grid: Vec<f32> = (-60..60).map(|k| centre + k as f32 * STEP).collect();
+    let height: Vec<f32> = grid
+        .iter()
+        .map(|at| {
+            values
+                .iter()
+                .map(|v| (-(at - v).powi(2) / (2.0 * WIDTH * WIDTH)).exp())
+                .sum()
+        })
+        .collect();
+    let tallest = (0..grid.len()).max_by(|&a, &b| height[a].total_cmp(&height[b]))?;
+    let lighter = (1..tallest)
+        .filter(|&k| height[k] >= height[k - 1] && height[k] > height[k + 1])
+        .find(|&k| {
+            let valley = (k..=tallest).min_by(|&a, &b| height[a].total_cmp(&height[b]));
+            valley.is_some_and(|valley| {
+                let below = values.iter().filter(|v| **v < grid[valley]).count();
+                height[valley] < DIP * height[k]
+                    && below as f32 >= SHARE * values.len() as f32
+                    && grid[tallest] - grid[k] > APART
+            })
+        });
+    let middle = grid[lighter.unwrap_or(tallest)];
+    let mut under: Vec<f32> = values
+        .iter()
+        .filter(|v| **v <= middle)
+        .map(|v| middle - v)
+        .collect();
+    let spread = median(&mut under).map_or(0.08, |half| 1.48 * half);
+    Some(Regular {
+        middle,
+        spread: spread.clamp(0.05, 0.2),
+    })
+}
+
+fn weight(look: &Look) -> f32 {
+    ((look.stroke - HALO) / look.size).max(THINNEST).ln()
+}
+
+fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
+    let mut totals = [0.0f32; 2];
+    let mut came: Vec<[usize; 2]> = Vec::with_capacity(looks.len());
+    for look in looks {
+        let usual = regular(look);
+        let lead = ((weight(look) - usual.threshold()) / usual.spread).clamp(-2.5, 2.5)
+            * (look.letters as f32 / 4.0).min(1.0)
+            / 2.0;
+        let from: [usize; 2] = std::array::from_fn(|state| {
+            if totals[1 - state] - SWITCH > totals[state] {
+                1 - state
+            } else {
+                state
+            }
+        });
+        totals = std::array::from_fn(|state| {
+            let kept = totals[from[state]] - if from[state] == state { 0.0 } else { SWITCH };
+            kept + if state == 1 { lead } else { -lead }
+        });
+        came.push(from);
+    }
+    let mut state = usize::from(totals[1] > totals[0]);
+    let mut bold = vec![false; looks.len()];
+    for (at, from) in came.iter().enumerate().rev() {
+        bold[at] = state == 1;
+        state = from[state];
+    }
+    bold
+}
+
+pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
+    let words: Vec<(f32, f32)> = lines
+        .iter()
+        .flatten()
+        .filter(|look| look.letters >= LETTERS)
+        .map(|look| (look.size.ln(), weight(look)))
+        .collect();
+    if words.len() < LEAST {
+        return None;
+    }
+    let main = regular(&words.iter().map(|w| w.1).collect::<Vec<_>>())?;
+    let body = median(
+        &mut words
+            .iter()
+            .filter(|w| (w.1 - main.middle).abs() < 2.0 * main.spread)
+            .map(|w| w.0)
+            .collect::<Vec<_>>(),
+    )?;
+    let mut others: Vec<(f32, Regular)> = Vec::new();
+    let mut left: Vec<(f32, f32)> = words
+        .into_iter()
+        .filter(|w| (w.0 - body).abs() > 0.1)
+        .collect();
+    while left.len() >= PARAGRAPHS {
+        let near = |size: f32| left.iter().filter(move |w| (w.0 - size).abs() < 0.07);
+        let Some(size) = left
+            .iter()
+            .map(|w| w.0)
+            .max_by_key(|&size| near(size).count())
+        else {
+            break;
+        };
+        let group: Vec<f32> = near(size).map(|w| w.1).collect();
+        if group.len() < PARAGRAPHS {
+            break;
+        }
+        others.extend(regular(&group).map(|usual| (size, usual)));
+        left.retain(|w| (w.0 - size).abs() >= 0.07);
+    }
+    let usual = |look: &Look| {
+        let size = look.size.ln();
+        others
+            .iter()
+            .find(|(at, _)| (size - at).abs() < 0.07 && (size - body).abs() > 0.1)
+            .map_or(main, |found| found.1)
+    };
+    Some(lines.iter().map(|looks| trace(looks, usual)).collect())
+}

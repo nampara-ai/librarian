@@ -22,9 +22,26 @@ pub struct AssetSpec {
     /// installed from one of them is accepted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaces: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upgrades: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Part {
+    pub url: String,
+    pub sha256: String,
+    pub path: String,
 }
 
 impl AssetSpec {
+    fn accepts(&self, installed: &str) -> bool {
+        installed == self.sha256
+            || self.replaces.iter().any(|old| old == installed)
+            || self.upgrades.iter().any(|old| old == installed)
+    }
+
     /// Where an archive entry is installed, or `None` when it is not installed.
     fn target(&self, entry: &Path) -> Option<PathBuf> {
         if self.members.is_empty() {
@@ -73,9 +90,19 @@ pub fn missing(root: &Path, folders: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The engine folders: PDF, the OCR runtime, and the two OCR models.
 pub const PDF: &[&str] = &["pdfium"];
 pub const ALL: &[&str] = &["pdfium", "onnxruntime", "det", "rec"];
+pub const LANGUAGES: &[&str] = &[
+    "rec-quick",
+    "rec-cyrillic",
+    "rec-arabic",
+    "rec-devanagari",
+    "rec-korean",
+    "rec-thai",
+    "rec-tamil",
+    "rec-telugu",
+    "rec-greek",
+];
 pub const STRUCTURE: &[&str] = &[
     "onnxruntime",
     "layout",
@@ -85,7 +112,7 @@ pub const STRUCTURE: &[&str] = &[
 ];
 
 pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> Result<()> {
-    install_selected(root, ALL, progress).await
+    install_selected(root, &[ALL, LANGUAGES].concat(), progress).await
 }
 
 /// Download, verify and install the named engines that the workspace lacks.
@@ -108,31 +135,15 @@ pub async fn install_selected(
             continue;
         }
         let destination = root.join(&spec.folder);
-        if destination.join("manifest.json").exists() {
+        let current = installed(&destination)?;
+        if current
+            .as_ref()
+            .is_some_and(|sha256| !spec.upgrades.contains(sha256))
+        {
             progress(&format!("{} already installed", spec.name), 1, Some(1));
             continue;
         }
-        let mut response = http.get(&spec.url).send().await?.error_for_status()?;
-        let total = response.content_length();
-        let mut received = 0u64;
-        let mut archive = tempfile::NamedTempFile::new_in(root)?;
-        let mut hash = Sha256::new();
-        while let Some(chunk) = response.chunk().await? {
-            received += chunk.len() as u64;
-            if received > 512 * 1024 * 1024 {
-                bail!("Engine archive exceeds 512 MiB limit");
-            }
-            hash.update(&chunk);
-            archive.write_all(&chunk)?;
-            progress(&spec.name, received, total);
-        }
-        let actual = format!("{:x}", hash.finalize());
-        if actual != spec.sha256 {
-            bail!(
-                "Engine checksum mismatch for {}; no files installed",
-                spec.name
-            );
-        }
+        let archive = fetch(&http, &spec, &spec.url, &spec.sha256, root, &progress).await?;
         let staging = tempfile::tempdir_in(root)?;
         let mut files = Vec::new();
         if spec.archive == "file" {
@@ -179,7 +190,16 @@ pub async fn install_selected(
                 }
             }
         }
-        if files.len() < spec.members.len() {
+        for part in &spec.parts {
+            let file = fetch(&http, &spec, &part.url, &part.sha256, root, &progress).await?;
+            copy_entry(
+                &mut File::open(file.path())?,
+                Path::new(&part.path),
+                staging.path(),
+                &mut files,
+            )?;
+        }
+        if files.len() < spec.members.len() + spec.parts.len() {
             bail!(
                 "{} lacks files that its pin names; no files installed",
                 spec.name
@@ -190,6 +210,16 @@ pub async fn install_selected(
             staging.path().join("manifest.json"),
             serde_json::to_vec_pretty(&manifest)?,
         )?;
+        if current.is_some() {
+            let earlier = tempfile::tempdir_in(root)?;
+            let kept = earlier.path().join(&spec.folder);
+            std::fs::rename(&destination, &kept)?;
+            if let Err(error) = std::fs::rename(staging.path(), &destination) {
+                std::fs::rename(&kept, &destination)?;
+                return Err(error.into());
+            }
+            continue;
+        }
         if destination.exists() {
             bail!(
                 "Incomplete engine directory exists: {}; rename it before reinstalling",
@@ -199,6 +229,51 @@ pub async fn install_selected(
         std::fs::rename(staging.path(), destination)?;
     }
     Ok(())
+}
+
+fn installed(folder: &Path) -> Result<Option<String>> {
+    let manifest = folder.join("manifest.json");
+    if !manifest.exists() {
+        return Ok(None);
+    }
+    let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(manifest)?)?;
+    Ok(Some(
+        manifest["asset"]["sha256"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    ))
+}
+
+async fn fetch(
+    http: &reqwest::Client,
+    spec: &AssetSpec,
+    url: &str,
+    sha256: &str,
+    root: &Path,
+    progress: &impl Fn(&str, u64, Option<u64>),
+) -> Result<tempfile::NamedTempFile> {
+    let mut response = http.get(url).send().await?.error_for_status()?;
+    let total = response.content_length();
+    let mut received = 0u64;
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    let mut hash = Sha256::new();
+    while let Some(chunk) = response.chunk().await? {
+        received += chunk.len() as u64;
+        if received > 512 * 1024 * 1024 {
+            bail!("Engine archive exceeds 512 MiB limit");
+        }
+        hash.update(&chunk);
+        file.write_all(&chunk)?;
+        progress(&spec.name, received, total);
+    }
+    if format!("{:x}", hash.finalize()) != sha256 {
+        bail!(
+            "Engine checksum mismatch for {}; no files installed",
+            spec.name
+        );
+    }
+    Ok(file)
 }
 
 fn copy_entry(
@@ -268,7 +343,7 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
         .find(|spec| spec.folder == folder)
         .context("Unknown engine family")?;
     let installed = manifest["asset"]["sha256"].as_str().unwrap_or_default();
-    if installed != expected.sha256 && !expected.replaces.iter().any(|old| old == installed) {
+    if !expected.accepts(installed) {
         bail!(
             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
         );

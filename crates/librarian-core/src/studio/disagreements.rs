@@ -310,7 +310,8 @@ fn readings(
                 Exclusion::Invisible
                 | Exclusion::NoContrast
                 | Exclusion::UnanchoredOcr
-                | Exclusion::Covered,
+                | Exclusion::Covered
+                | Exclusion::Undecodable,
             ) => continue,
             Some(Exclusion::OcrConflict(slot)) => {
                 let j = slot as usize;

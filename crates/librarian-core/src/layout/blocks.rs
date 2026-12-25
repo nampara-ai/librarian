@@ -342,6 +342,15 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     && previous.bbox.right() < right - (3.0 * size).max(0.12 * (right - left))
                     && sentence_end(&before)
                     && text.chars().next().is_some_and(|c| !c.is_lowercase());
+                let face = |id: Option<&u32>| {
+                    id.and_then(|id| ctx.font(*id))
+                        .map_or((false, false), |font| (font.bold, font.italic))
+                };
+                let (tail, head) = (face(previous.words.last()), face(line.words.first()));
+                let lower = text.chars().next().is_some_and(char::is_lowercase);
+                let open = !sentence_end(&before);
+                let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
+                let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
                 step > 1.2 * pitch * size
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
@@ -349,12 +358,12 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     || step < 0.4 * size
                     || (!scan_wrap && !caption_title
                         && (previous.size - line.size).abs() > 0.12 * size)
-                    || previous.bold != line.bold
+                    || (previous.bold != line.bold && !carried)
                     // An italic lead that runs on into the sentence is emphasis,
                     // not a separate block.
                     || (previous.italic != line.italic
-                        && (sentence_end(&before)
-                            || !text.chars().next().is_some_and(char::is_lowercase)))
+                        && !leaned
+                        && (!open || !lower))
                     || previous.mono != line.mono
                     || list_marker(&text).is_some()
                     || text.starts_with(['†', '‡'])
@@ -568,7 +577,19 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             drafts[index].role = Role::Heading;
         }
     }
+    let insets = ctx.page.insets();
     for draft in &mut drafts {
+        let pictured = draft.role == Role::Heading
+            && insets
+                .iter()
+                .any(|inset| inset.contains_center(&draft.bbox))
+            && draft
+                .words
+                .iter()
+                .all(|&id| ctx.page.words[id as usize].origin == super::Origin::Ocr);
+        if pictured {
+            draft.role = Role::Paragraph;
+        }
         draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role);
     }
     drafts

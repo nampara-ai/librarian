@@ -44,6 +44,7 @@ tiff.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
 fontdue = "0.9.3"
+ttf-parser = "0.25.1"
 ndarray = "0.17.2"
 unicode-normalization = "0.1"
 

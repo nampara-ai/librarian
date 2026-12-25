@@ -986,7 +986,11 @@ async fn run(cli: Cli) -> Result<u8> {
             pb.set_style(indicatif::ProgressStyle::with_template(
                 "{spinner:.cyan} {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes}",
             )?);
-            let mut folders = librarian_native::assets::ALL.to_vec();
+            let mut folders = [
+                librarian_native::assets::ALL,
+                librarian_native::assets::LANGUAGES,
+            ]
+            .concat();
             if structure {
                 folders.extend(librarian_native::assets::STRUCTURE);
             }
