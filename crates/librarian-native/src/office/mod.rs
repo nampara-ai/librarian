@@ -129,3 +129,111 @@ fn web(path: &Path) -> Result<Document> {
     out.source = Some(html::write(&text, &mut out));
     Ok(out.finish("html"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::{self, RenderOptions};
+    use std::collections::HashMap;
+
+    fn made(parts: &[(&str, &str)]) -> Package {
+        let parts: HashMap<String, Vec<u8>> = parts
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec()))
+            .collect();
+        Package::made(parts)
+    }
+
+    fn relation(id: &str, kind: &str, target: &str) -> String {
+        format!(r#"<Relationship Id="{id}" Type="x/{kind}" Target="{target}"/>"#)
+    }
+
+    #[test]
+    fn a_contract_keeps_its_numbers_notes_changes_and_accounting() {
+        let relations = [
+            relation("r1", "numbering", "numbering.xml"),
+            relation("r2", "footnotes", "footnotes.xml"),
+            relation("r3", "header", "header1.xml"),
+        ]
+        .concat();
+        let package = made(&[
+            (
+                "word/_rels/document.xml.rels",
+                &format!("<Relationships>{relations}</Relationships>"),
+            ),
+            ("word/header1.xml", "<hdr><p><r><t>cut short"),
+            (
+                "word/numbering.xml",
+                r#"<numbering><abstractNum abstractNumId="0">
+                <lvl ilvl="0"><start val="3"/><numFmt val="decimal"/><lvlText val="Section %1."/></lvl>
+                <lvl ilvl="1"><start val="1"/><numFmt val="lowerLetter"/><lvlText val="(%2)"/></lvl>
+                </abstractNum><num numId="1"><abstractNumId val="0"/></num></numbering>"#,
+            ),
+            (
+                "word/footnotes.xml",
+                r#"<footnotes><footnote id="2"><p><r><t>As amended.</t></r></p></footnote></footnotes>"#,
+            ),
+            (
+                "word/document.xml",
+                r#"<document xmlns:r="r"><body>
+                <p><pPr><numPr><ilvl val="0"/><numId val="1"/></numPr></pPr><r><t>Term</t></r></p>
+                <p><pPr><numPr><ilvl val="1"/><numId val="1"/></numPr></pPr><r><t>One year</t></r><r><footnoteReference id="2"/></r></p>
+                <p><pPr><numPr><ilvl val="0"/><numId val="1"/></numPr></pPr><r><t>Rent</t></r></p>
+                <p><r><t xml:space="preserve">Due on the </t></r><del><r><delText>first</delText></r></del><ins><r><t>fifth</t></r></ins></p>
+                <tbl><tr><tc><tcPr><gridSpan val="2"/></tcPr><p><r><t>Unit</t></r></p></tc></tr>
+                <tr><tc><p><r><t>1A</t></r></p></tc><tc><p><r><t>900</t></r></p></tc></tr></tbl>
+                <sectPr><headerReference r:id="r3" type="default"/></sectPr></body></document>"#,
+            ),
+        ]);
+        let document = docx::read(package, "word/document.xml", "docx").unwrap();
+        let text = layout::markdown(&document, RenderOptions::default());
+        for part in ["Section 3. Term", "(a) One year", "Section 4. Rent"] {
+            assert!(text.contains(part), "{part} is not in {text}");
+        }
+        assert!(text.contains("Due on the fifth") && !text.contains("first"));
+        assert!(text.contains("As amended.") && text.contains("colspan=\"2\""));
+        let reasons = document.routing[0].reasons.join("\n");
+        assert!(reasons.contains("1 insertion(s) kept, 1 deletion(s) left out"));
+        assert!(reasons.contains("word/header1.xml cannot be read"));
+        assert!(!reasons.contains("characters"), "{reasons}");
+    }
+
+    #[test]
+    fn a_sheet_shows_values_as_the_program_would_and_survives_far_cells() {
+        let package = made(&[
+            (
+                "xl/_rels/workbook.xml.rels",
+                &format!(
+                    "<Relationships>{}{}</Relationships>",
+                    relation("r1", "worksheet", "sheet1.xml"),
+                    relation("r2", "styles", "styles.xml")
+                ),
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="Rent roll" r:id="r1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r##"<styleSheet><numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00;(&quot;$&quot;#,##0.00)"/></numFmts>
+                <cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>"##,
+            ),
+            (
+                "xl/sheet1.xml",
+                r#"<worksheet><sheetData>
+                <row r="1"><c r="A1" t="inlineStr"><is><t>Paid</t></is></c><c r="B1" t="inlineStr"><is><t>Amount</t></is></c></row>
+                <row r="2"><c r="A2" s="1"><v>45292</v></c><c r="B2" s="2"><v>-1234.5</v></c></row>
+                <row r="4294967295"><c r="ZZZZ4294967295"><v>7</v></c></row>
+                </sheetData></worksheet>"#,
+            ),
+        ]);
+        let document = xlsx::read(package, "xl/workbook.xml").unwrap();
+        let text = layout::markdown(&document, RenderOptions::default());
+        assert!(text.contains("| 1/1/2024 | ($1,234.50) |"), "{text}");
+        let reasons = document.routing[0].reasons.join("\n");
+        assert!(
+            reasons.contains("outside the limits of a sheet"),
+            "{reasons}"
+        );
+    }
+}

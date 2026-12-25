@@ -256,7 +256,7 @@ impl Paddle {
             growth: limit("unclip_ratio", 1.5),
         };
         let environment = crate::inference::environment(engines)?;
-        let cores = std::thread::available_parallelism().map_or(2, usize::from);
+        let cores = crate::inference::threads();
         let workers = cores.clamp(1, WORKERS);
         let quick = crate::assets::missing(engines, &["rec-quick"])
             .is_empty()
@@ -594,7 +594,7 @@ impl Paddle {
 }
 
 fn shared<A: Sync, B: Send>(items: &[A], work: impl Fn(&A) -> B + Sync) -> Result<Vec<B>> {
-    let workers = std::thread::available_parallelism().map_or(2, usize::from);
+    let workers = crate::inference::threads();
     let share = items.len().div_ceil(workers.min(WORKERS)).max(1);
     std::thread::scope(|scope| {
         let parts: Vec<_> = items

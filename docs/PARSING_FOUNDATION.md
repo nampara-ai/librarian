@@ -1,6 +1,6 @@
-# PDF parsing reference
+# Parsing reference
 
-This document covers PDF input, output, page reconstruction, measurements and limits. The Librarian reference describes **PDF layout** in the Mac app and local browser in section 2.3, the terminal Parse form in section 5.4 and the `parse` command in section 6.1. Look for `RUST_FOUNDATION.md` in the repository and Mac app runtime, or `README.md` in the native command-line package.
+This document covers the input, output, reading and page reconstruction of the parser, its measurements and its limits. Sections 4.1 to 4.3 and 5 concern PDF files, and section 4.4 the other formats. The Librarian reference describes **PDF layout** in the Mac app and local browser in section 2.3, the terminal Parse form in section 5.4 and the `parse` command in section 6.1. Look for `RUST_FOUNDATION.md` in the repository and Mac app runtime, or `README.md` in the native command-line package.
 
 Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose **Import** → **Extract locally** for a searchable edition with a retained original. **Clean with AI** can also create an edition using a verified provider. The fast pipeline uses this parser when importing a PDF. A published edition can be exported again through **Export** or `librarian export ID -o FOLDER --format md|txt|okf`.
 
@@ -76,13 +76,29 @@ In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate co
 
 ## 1. Purpose
 
-The parser reads a PDF file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. It works from the text and drawing instructions in the file. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.
+The parser reads a document file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. For a PDF it works from the text and drawing instructions in the file. For the other formats it works from the structure the file declares. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.
 
 The parser is the base layer of the program. On 2026-11-08 the owner directed that every later function, including OCR, picture description and copyediting, be built on it and be applied only to the pages and regions the parser identifies as needing them. Two of them are connected. Local OCR reads scanned pages on request (section 4.1). The fast pipeline of `clean` takes the parser's Markdown for a PDF, cuts it into sections at the headings the parser found, and copyedits it. Picture description, and the application of a model to the pages and regions that routing names, are not connected. See sections 9 and 10.
 
 ## 2. Input
 
-The parser accepts files with the extension `.pdf`, in any letter case. A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason.
+The parser accepts files with these extensions, in any letter case.
+
+| Kind | Extensions |
+| --- | --- |
+| PDF | `pdf` |
+| Word | `docx` `docm` `dotx` `dotm` `doc` `dot` |
+| PowerPoint | `pptx` `pptm` `ppsx` `ppsm` `potx` `potm` `ppt` `pps` `pot` |
+| Excel | `xlsx` `xlsm` `xltx` `xltm` `xlsb` `xls` `xlt` |
+| OpenDocument | `odt` `ott` `odm` `ods` `ots` `odp` `otp` `odg` `otg`, and the single-file forms `fodt` `fods` `fodp` `fodg` |
+| Rich text | `rtf` |
+| Web and books | `html` `htm` `xhtml` `epub` |
+| Mail | `eml` `msg` |
+| Data and text | `csv` `tsv` `txt` |
+
+For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
+
+A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason. The other formats are refused when they are password-protected, damaged, or not of a kind listed above.
 
 The PDF engine is PDFium. A Mac release candidate uses its own bundled PDFium, OCR runtime and models even if earlier engines are present in a library. In a development build the terminal and the trusted graphical launch profile look in the workspace `engines` folder and beside the program. Other folders opened in a graphical session use the PDFium and Paddle engines bundled beside the executable. For local OCR the parser tries Paddle and can fall back to Tesseract on the process search path. In the native Mac app, open setup for the trusted launch profile to check the engines. A development installation can also install missing engines there. Browser connections, private Portals and other folders opened within the app cannot install engines through setup.
 
@@ -90,13 +106,13 @@ The PDF engine is PDFium. A Mac release candidate uses its own bundled PDFium, O
 
 ### 3.1 Files
 
-For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints one PDF's Markdown.
+For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. Section 6.1 of the Librarian reference gives the names used when two sources share one, and describes the record `librarian-parse.jsonl` that the parser keeps in the results folder. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved, unless `--replace` is given. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints the Markdown of one document.
 
 #### Inspect a PDF in the graphical interface
 
 1. Open **PDF layout** and choose **Parse a PDF**. Select one file or a folder. In a browser or private Cursive Portal, enter its path on the host. The suggested results folder is `Layout` inside the library.
-2. Expand **Options** to include subfolders, read raster regions with local OCR, include positioned words in JSON, mark page boundaries, retain running headers, footers and page numbers, or produce plain Markdown. **Review files** lists the PDFs. All files go to one results folder, so two inputs with the same name can conflict.
-3. Choose **Parse PDF**. **Stop after this PDF** lets the current file finish and retains completed outputs. Closing the Mac app or stopping the browser host also requests a stop after the current file. Leaving the browser page alone keeps the host running.
+2. Expand **Options** to include subfolders, read raster regions with local OCR, include positioned words in JSON, mark page boundaries, retain running headers, footers and page numbers, or produce plain Markdown. **Review files** lists the PDFs. All files go to one results folder. Two inputs with the same name receive different result names.
+3. Choose **Parse PDF**. **Stop after this PDF** lets the files in hand finish and retains completed outputs. Closing the Mac app or stopping the browser host also requests a stop after the files in hand. Leaving the browser page alone keeps the host running.
 4. Open a run in **Layout history**. Select a file and page to see reading order, element roles, text, coordinates and routing reasons. **Markdown** opens the text. The Mac app can reveal both files in Finder. Failures and skipped files are counted separately.
 
 The graphical interface and terminal Parse form share the latest 20 results in `parse-history.json`. The history identifies output files by path. Keep the pair together in its recorded folder. The graphical reader checks the derived names, layout source and page count, and the Markdown digest before displaying the result. It limits history reads to 128 MiB and a layout file to 512 MiB. In a folder outside the launch profile, earlier external results are unavailable. Results under that library and those made in the current session remain accessible. Standalone parsing keeps no library copy of the original and adds no search entries.
@@ -107,7 +123,7 @@ The graphical reader verifies the output paths, layout source and page count and
 
 A library keeps one active page index. Page data above a 12 MiB memory budget can spill into an unnamed temporary file. The first request reads and verifies the layout. Later page requests reuse the index and retrieve the selected page. On Unix the host checks device, inode, length and high-resolution modification and change times. If both timestamps lack fractional seconds it also checks a digest. Other targets use content hashes. The host reopens the paths and rechecks file identity before reuse. A replacement or a detected change requires fresh verification. Each published-book table lookup has a separate, bounded projection cache. These indexes are disposable. Neither changes the original PDF or the edition.
 
-The standalone parser stages output in the destination. Folder runs publish after up to 32 results or when 500 ms have elapsed at a file boundary. Each file is synchronized before publication. On macOS a final full sync covers the group before installation. On Unix the folder is synchronized after installation. A crash or a concurrent writer can leave one member of a pair. Retry into the same folder to supply a missing member if the surviving one matches. Resolve a conflict by choosing an empty destination and comparing both outputs.
+The standalone parser stages output in a folder named `.librarian-parse-` with a suffix inside the destination. The folder is removed at the end of the run. One left by a process that was ended is removed by the next run. Results finished at the same time are published together. Each file is synchronized before publication. On macOS a final full sync covers the group before installation. On Unix the folder is synchronized after installation. A crash or a concurrent writer can leave one member of a pair. Retry into the same folder to supply a missing member if the surviving one matches. Resolve a conflict by choosing an empty destination and comparing both outputs.
 
 
 #### Inspect an imported edition
@@ -142,7 +158,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 
 | Member | Meaning |
 | --- | --- |
-| `source` | Path of the PDF |
+| `source` | Path of the document |
 | `pages`, `words`, `elements` | Counts |
 | `ocr_pages` | Count of pages read by local OCR |
 | `structure_pages` | Count of pages read by the page structure models |
@@ -156,7 +172,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 
 | Member | Meaning |
 | --- | --- |
-| `schema`, `format` | `librarian-layout-v2`, `pdf` |
+| `schema`, `format` | `librarian-layout-v2`, and the kind of file read: `pdf`, `docx`, `doc`, `rtf`, `pptx`, `ppt`, `xlsx`, `xlsb`, `xls`, `odt`, `ods`, `odp`, `odg`, `html`, `epub`, `eml`, `msg`, `csv`, `tsv` or `txt` |
 | `pages` | For each page: `number`, `width`, `height`, `words`, `tier` |
 | `elements` | The elements, in reading order |
 | `routing` | For each page: `page`, `tier`, `reasons`, and `regions` where the tier applies to part of the page |
@@ -282,9 +298,29 @@ The page is first reconstructed without the models (section 4.2). `routed` then 
 
 The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table for which the model reaches its limit of cells without an end is left to section 4.2.
 
+### 4.4 Other formats
+
+The parser reads these files with its own code. It starts no other program and contacts no service, and it does not fetch pictures, style sheets or other parts that a file refers to by address.
+
+**Pages.** A PowerPoint slide, a sheet of a workbook and a part of an EPUB book each count as one page. In Word files a page begins where the file records a page break or where Word last placed one. The other formats have one page. Widths, heights and positions are 0, because these files do not state them.
+
+**Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named and not read.
+
+**Formulas, charts and diagrams.** Word and OpenDocument formulas are written in LaTeX between `$` signs. The values of a chart are written as a table under its title, except in a workbook that already shows them in a sheet. The texts of a diagram are written as a list.
+
+**What is left out.** Comments and tracked deletions are left out, and tracked insertions are kept. Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these is reported in the routing reasons of the page. Embedded documents are not read, and this is reported.
+
+**Accounting.** The letters and digits of the text parts of the file are counted separately from the reading. The count must equal the number written. A difference is reported as a finding with the tier `review`.
+
+**Damage.** When a part of a file cannot be read or is missing, for example one slide, one sheet, a header or a chart, the rest of the file is read and the part is named in a finding. A file whose main part cannot be read is refused.
+
+**Tiers.** A page has the tier `review` when there is a finding, `vision` when it holds a picture without a description, and `deterministic` otherwise.
+
+**Limits.** One part of a file may hold at most 512 MiB after decompression. Cells beyond row 1,048,576 or column 16,384 are left out and reported. A CSV file may hold at most 20,000,000 cells. HTML nested more than 4,000 levels deep is read without its structure, and this is reported.
+
 ## 5. Routing
 
-Each page is assigned one tier. The tier states what further processing the page would need. The parser reports the tier. It performs none of that processing, except the reading of scanned pages by local OCR (section 4.1) and the reading of tables and page structure by the local models (section 4.3), when they are requested; the tier is then assigned to the page as read.
+Each page is assigned one tier. The table below is for PDF files. Section 4.4 gives the rules for the other formats. The tier states what further processing the page would need. The parser reports the tier. It performs none of that processing, except the reading of scanned pages by local OCR (section 4.1) and the reading of tables and page structure by the local models (section 4.3), when they are requested; the tier is then assigned to the page as read.
 
 | Tier | Assigned when | Reason text |
 | --- | --- | --- |
@@ -306,7 +342,7 @@ The first applicable text-layer reason is recorded. The parser adds image and ta
 
 ## 6. Accounting
 
-After reconstruction the parser verifies that every word of the file, and every word read by local OCR, belongs to exactly one element, and that the count of non-space characters in the elements, plus the hyphens removed at line ends, equals the count in the file. If either check fails the parser writes nothing for that file and reports the counts. The parser's automated tests assert this check, and every measurement run of section 7 exercises it.
+For a PDF, after reconstruction the parser verifies that every word of the file, and every word read by local OCR, belongs to exactly one element, and that the count of non-space characters in the elements, plus the hyphens removed at line ends, equals the count in the file. If either check fails the parser writes nothing for that file and reports the counts. The parser's automated tests assert this check, and every measurement run of section 7 exercises it.
 
 ## 7. Measurements
 
@@ -502,6 +538,27 @@ The sweep of section 7.4 was repeated on 1,694 files with 4,558 pages, without m
 
 A second sweep of 480 of these files used `--ocr --structure=routed` in long-lived processes. It parsed 471 files with 1,721 pages, of which local OCR read 180 and the models 308, and refused 8. One file ended the process: PDFium aborts when it draws the malformed JPEG 2000 image of `jpx_numcomps.pdf` from the pdf.js collection. That file parses without `--ocr`.
 
+The parser now reads files in worker processes. On the same computer the 200 pages of the collection took 0.6 seconds without OCR and 19.8 seconds with it. The sweep collection of 1,699 files took 6.4 seconds without OCR: 1,637 files with 4,558 pages were parsed and 62 refused, of which 34 are password-protected, 23 damaged or not PDFs, and 5 links to missing files. With `--ocr` it took 455 seconds, with the same files parsed and refused. `jpx_numcomps.pdf` ended its worker twice and was then read without OCR, with a note. No other file was affected.
+
+### 7.12 Other formats, 2026-12-25
+
+The files are test files from the source packages of pandoc, Apache Tika, python-docx, python-pptx, oletools, odfpy, pyexcel and python-calamine. They stay outside the repository.
+
+| Format | Read | Refused | Accounting differs |
+| --- | --- | --- | --- |
+| `docx`, `docm`, `dotx` | 273 | 7 | 1 |
+| `pptx`, `ppsx` | 213 | 2 | 0 |
+| `xlsx`, `xlsm`, `xlsb` | 65 | 13 | 0 |
+| `doc`, `ppt`, `xls`, `rtf` | 176 | 11 | 1 |
+| `odt`, `ods`, `odp` | 83 | 2 | 0 |
+| `html`, `epub`, `eml`, `msg` | 68 | 0 | 0 |
+
+The refused files are password-protected, damaged, of a kind older than those of section 2, or refer to a text outside the file. The two files with a difference were also read, and carry the finding described in section 4.4.
+
+The 526 modern Word, PowerPoint and Excel files were also converted with LibreOffice to the older and the OpenDocument formats, and the two readings were compared word by word. Accounting agreed for every converted file. The words that differ come mostly from formulas, charts, diagrams and number formats that the conversion changes.
+
+In a further test, parts of these files were damaged at random before reading: cut short, overwritten, repeated, removed, or given extreme numbers. 661,000 damaged files were given to the parser. Each was read or refused, without a crash and in less than four seconds.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -524,7 +581,8 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Missing page numbers.** On scanned contents lines, a fresh OCR reading can corroborate a damaged final token when the digits already present stay in place. A separate decimal number must be the only candidate beside the line, have room to spare inside the crop and belong to just one entry. These choices require review. A rejected match never fills in a page number from sequence alone.
 
 - **A printed table of contents.** The base parser identifies the list. During projection, Studio can check the levels of existing layout headings from an OCR layer. It requires an exact title, a unique printed page offset supported by at least three distinct folios and an indentation tied to a printed division. An unlabelled continuation also needs matching inner column starts on a page with that division type two PDF pages earlier. The transcript keeps the original leader dots. The reading edition can shorten them. A missing page number stays missing.
-- **Other formats.** Use **Import** or `clean` for text, Markdown, HTML, supported office documents and images. Standalone PDF layout accepts PDFs only.
+- **Images.** `parse` does not read image files. Use **Import** or `clean` for them.
+- **Other formats.** Section 4.4 states what is left out. The pipelines of `clean` read office files with their own extraction, and not with this parser.
 - **The pipelines of `clean`.** The fast pipeline reads scanned pages as described in section 4.1. Its Markdown edition uses actual figure crops and combines grouped column labels into one Markdown header when the table body is a regular grid. Parse output and the source layout retain merged cells. The background image of a searchable page stays in the source record. A captioned scan can be included when a separate figure crop is unavailable. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
 
 When an authored figure caption introduces screenshots and their labels, OCR can group the menu text into apparent table cells. The reading edition can show the printed illustration with its native callouts. Repeated numerical values in different rows keep their table representation. In the retained layout, `reading_figures` links the caption, crop and selectable labels to the measured elements in `document.elements`. Those elements keep their original cells and word references.
@@ -535,5 +593,5 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 
 1. Description of the pictures on pages routed `vision`, and a reading of the pages routed `ocr` that local OCR does not read. The page structure models of section 4.3 in the Parse form, the graphical interface and the fast pipeline.
 2. Passing the editorial pipeline of `clean` through the parser, so that pages reconstructed deterministically are not sent to OCR or to a vision model. The fast pipeline already takes a PDF from the parser.
-3. Extraction of office documents, HTML and plain text into the same layout model.
+3. Use of the readers of section 4.4 in `clean`, and of image files in `parse`.
 4. Editing of a document block by block on the layout model, in the terminal interface.

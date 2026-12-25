@@ -87,7 +87,11 @@ impl Package {
         name: &str,
         read: impl FnOnce(&mut dyn BufRead) -> Result<T>,
     ) -> Result<Option<T>> {
-        let stored = self.names.get(&name.to_lowercase());
+        let key = name.to_lowercase();
+        if let Some(data) = self.made.remove(&key) {
+            return read(&mut data.as_slice()).map(Some);
+        }
+        let stored = self.names.get(&key);
         let (Some(stored), Some(archive)) = (stored, &mut self.archive) else {
             return Ok(None);
         };

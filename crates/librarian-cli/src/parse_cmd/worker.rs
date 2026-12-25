@@ -1,0 +1,310 @@
+use super::{Parsed, Report};
+use anyhow::{Context, Result};
+use librarian_core::layout::{self, RenderOptions};
+use librarian_native::{export, inference, parse, parse_outputs};
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::OsString,
+    io::{self, BufRead, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::mpsc,
+    time::Instant,
+};
+
+pub const ARG: &str = "--parse-worker-v1";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Spot {
+    Text(String),
+    Units(Vec<u16>),
+}
+
+impl From<&Path> for Spot {
+    fn from(path: &Path) -> Self {
+        if let Some(text) = path.to_str() {
+            return Self::Text(text.to_owned());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Self::Units(
+                path.as_os_str()
+                    .as_bytes()
+                    .iter()
+                    .map(|b| u16::from(*b))
+                    .collect(),
+            )
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            Self::Units(path.as_os_str().encode_wide().collect())
+        }
+    }
+}
+
+impl From<Spot> for PathBuf {
+    fn from(spot: Spot) -> Self {
+        let whole: OsString = match spot {
+            Spot::Text(text) => text.into(),
+            Spot::Units(units) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::ffi::OsStringExt;
+                    OsString::from_vec(units.into_iter().map(|unit| unit as u8).collect())
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::ffi::OsStringExt;
+                    OsString::from_wide(&units)
+                }
+            }
+        };
+        whole.into()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Settings {
+    pub root: Spot,
+    pub pdfium: Option<Spot>,
+    pub options: RenderOptions,
+    pub words: bool,
+    pub ocr: Option<String>,
+    pub structure: Option<parse::Scope>,
+    pub threads: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Known {
+    pub source: String,
+    pub files: Vec<(Spot, String)>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Job {
+    pub source: Spot,
+    pub markdown: Spot,
+    pub layout: Option<Spot>,
+    pub known: Option<Known>,
+    pub reduced: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    Ready,
+    Page(usize, usize),
+    Note(String),
+    Unable(String),
+    Failed(String),
+    Broken(String),
+    Kept,
+    Done(Box<Parsed>),
+}
+
+fn reply(message: &Reply) {
+    let mut line = serde_json::to_vec(message).unwrap_or_default();
+    line.push(b'\n');
+    let mut output = io::stdout().lock();
+    if output
+        .write_all(&line)
+        .and_then(|()| output.flush())
+        .is_err()
+    {
+        std::process::exit(1);
+    }
+}
+
+pub fn serve_if_requested() -> Option<ExitCode> {
+    if std::env::args_os().nth(1)? != ARG {
+        return None;
+    }
+    std::panic::set_hook(Box::new(|info| {
+        reply(&Reply::Broken(info.to_string().replace('\n', " ")));
+        std::process::exit(101);
+    }));
+    let (send, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().split(b'\n') {
+            if line.map(|line| send.send(line).is_err()).unwrap_or(true) {
+                break;
+            }
+        }
+        std::process::exit(0);
+    });
+    match serve(&lines) {
+        Ok(()) => Some(ExitCode::SUCCESS),
+        Err(error) => {
+            reply(&Reply::Unable(format!("{error:#}")));
+            Some(ExitCode::FAILURE)
+        }
+    }
+}
+
+struct Bench {
+    settings: Settings,
+    root: PathBuf,
+    reader: Option<Option<parse::Reader>>,
+    modelled: Option<parse::Modelled>,
+}
+
+fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
+    let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
+    inference::limit_threads(settings.threads);
+    reply(&Reply::Ready);
+    let mut bench = Bench {
+        root: settings.root.clone().into(),
+        settings,
+        reader: None,
+        modelled: None,
+    };
+    while let Ok(line) = lines.recv() {
+        let job: Job = serde_json::from_slice(&line)?;
+        bench.take(job)?;
+    }
+    Ok(())
+}
+
+impl Bench {
+    fn prepare(&mut self) -> Result<()> {
+        let explicit = self.settings.pdfium.clone().map(PathBuf::from);
+        parse::pdfium(&self.root, explicit.as_deref())?;
+        if let Some(language) = &self.settings.ocr
+            && self.reader.is_none()
+        {
+            let reader = parse::Reader::find(&self.root, "paddle", language);
+            if reader.is_none() {
+                reply(&Reply::Note(
+                    "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
+                        .into(),
+                ));
+            }
+            self.reader = Some(reader);
+        }
+        if let Some(scope) = self.settings.structure
+            && self.modelled.is_none()
+        {
+            let structure =
+                librarian_native::structure::Structure::load(&self.root.join("engines")).context(
+                    "The page structure models could not be loaded. Run `librarian engines install --structure`",
+                )?;
+            self.modelled = Some(parse::Modelled { structure, scope });
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, job: Job) -> Result<()> {
+        let source = PathBuf::from(job.source.clone());
+        if parse::supported(&source) {
+            self.prepare()?;
+        }
+        let done = parse::settled(&source, |digest| {
+            let kept = job.known.as_ref().is_some_and(|known| {
+                known.source == digest
+                    && known.files.iter().all(|(path, digest)| {
+                        export::file_digest(&PathBuf::from(path.clone()))
+                            .is_ok_and(|found| found == *digest)
+                    })
+            });
+            if kept {
+                return Ok(None);
+            }
+            self.one(&source, digest, &job).map(Some)
+        });
+        reply(&match done {
+            Ok(Some(record)) => Reply::Done(Box::new(record)),
+            Ok(None) => Reply::Kept,
+            Err(error) => Reply::Failed(format!("{error:#}")),
+        });
+        Ok(())
+    }
+
+    fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
+        let started = Instant::now();
+        let mut note = None;
+        let engines = if job.reduced {
+            parse::Engines::default()
+        } else {
+            if self.settings.ocr.is_some()
+                && parse::supported(source)
+                && !matches!(self.reader, Some(Some(_)))
+            {
+                note = Some("no local OCR engine was installed".to_owned());
+            }
+            parse::Engines {
+                reader: self.reader.as_mut().and_then(Option::as_mut),
+                modelled: self.modelled.as_mut(),
+            }
+        };
+        let explicit = self.settings.pdfium.clone().map(PathBuf::from);
+        let mut told = Instant::now();
+        let parsed = parse::parse_file(
+            || parse::pdfium(&self.root, explicit.as_deref()),
+            source,
+            engines,
+            |at, of| {
+                if told.elapsed().as_millis() >= 200 {
+                    told = Instant::now();
+                    reply(&Reply::Page(at, of));
+                }
+                Ok(())
+            },
+        )?;
+        let markdown = layout::markdown(&parsed.document, self.settings.options);
+        let stats = &parsed.document.stats;
+        let mut record = Parsed {
+            source: source.to_owned(),
+            format: parsed.document.format.clone(),
+            pages: stats.pages,
+            ocr_pages: parsed.ocr_pages.len() as u32,
+            structure_pages: parsed.structure_pages.len() as u32,
+            words: stats.words,
+            elements: stats.elements,
+            roles: stats.roles.clone(),
+            routing: stats.tiers.clone(),
+            hyphens_joined: stats.hyphens_removed,
+            hyphens_kept: stats.hyphens_kept,
+            open_ms: parsed.timing.open_ms,
+            extract_ms: parsed.timing.extract_ms,
+            layout_ms: parsed.timing.layout_ms,
+            source_blake3: Some(digest.to_owned()),
+            markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
+            note,
+            ..Parsed::default()
+        };
+        record.total_ms = started.elapsed().as_secs_f64() * 1e3;
+        if let Some(place) = &job.layout {
+            let words = self.settings.words;
+            let report = Report {
+                summary: record.summary(),
+                source_blake3: digest.to_owned(),
+                markdown_blake3: record.markdown_blake3.clone().unwrap_or_default(),
+                document: if words {
+                    parsed.document
+                } else {
+                    parsed.document.without_word_refs()
+                },
+                pages: words.then_some(&parsed.input.pages),
+                fonts: words.then_some(&parsed.input.fonts),
+                outline: words.then_some(&parsed.input.outline),
+            };
+            let bytes = report.bytes()?;
+            record.layout_blake3 = Some(blake3::hash(&bytes).to_hex().to_string());
+            write(&PathBuf::from(place.clone()), &bytes)?;
+        }
+        write(&PathBuf::from(job.markdown.clone()), markdown.as_bytes())?;
+        record.total_ms = started.elapsed().as_secs_f64() * 1e3;
+        Ok(record)
+    }
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let _ = std::fs::remove_file(path);
+    let mut file = parse_outputs::create(path)?;
+    file.write_all(bytes)?;
+    parse_outputs::sync(&file)?;
+    Ok(())
+}

@@ -7,7 +7,7 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 | Function | Description |
 | --- | --- |
 | Extract locally | Keep the original, publish Markdown and index the edition for search. This uses no provider |
-| PDF layout | Read a PDF locally and write Markdown and a JSON layout map. Local OCR is optional. This creates no library entry |
+| PDF layout | Read a PDF, or with `parse` an office document, web page, book or mail message, locally and write Markdown and a JSON layout map. Local OCR is optional. This creates no library entry |
 | Clean with AI | Use the saved provider and processing settings to edit, classify or read images. Provider requests can cost money. New configurations use the fast pipeline |
 | Settings | Choose the provider, key, models, image reading, processing, limits and local engines of a trusted profile, and send the billed connection check. Use Settings in the Mac app or Setup in the terminal |
 | Search | Find a published passage, read its accepted text, and check a quotation or table cell against its source in the retained original |
@@ -167,17 +167,19 @@ Use Command on the Mac and Ctrl in a browser. A browser or Portal may keep some 
 
 ## First use in the terminal
 
-Run `librarian`. At the first start, **Guided start** and **Skip — go to Home** both ask for a workspace folder. The guided tour connects an AI provider, cleans a document you choose and shows the result. You can end the tour at any step and restart it with **g** on Home. Choose **Skip** to reach Home directly. Press **e** for local extraction into the searchable library or **a** for a PDF’s Markdown and layout map. Parsing needs no account, key or payment.
+Run `librarian`. At the first start, **Guided start** and **Skip — go to Home** both ask for a workspace folder. The guided tour connects an AI provider, cleans a document you choose and shows the result. You can end the tour at any step and restart it with **g** on Home. Choose **Skip** to reach Home directly. Press **e** for local extraction into the searchable library or **a** for the Markdown and layout map of a document. Parsing needs no account, key or payment.
 
 When AI work needs a provider, the terminal interface offers Setup. You can also press **f** on Home, or run `librarian --library "/absolute/path/to/library" setup` to visit every part in order. The quick path offers Cerebras. Verification sends a small built-in image or, for the fast pipeline with image reading off, a built-in sentence. The provider can charge for this check. Librarian reuses a recorded check while it covers the selected provider, endpoint, key, model and response format. Turning on image reading or leaving the fast pipeline after a text-only check requires a new check.
 
-To parse one PDF from the command line, use this command.
+To parse one document from the command line, use this command.
 
 ```sh
 librarian parse document.pdf -o results --create-output
 ```
 
-With a source build, run `librarian engines install` once before the first `parse` from the command line.
+`parse` reads PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, EPUB, mail, CSV and plain text files. For a folder it uses several worker processes. A file that stops a worker is tried again and then reported, and the other files are not affected. Running the same command again continues an interrupted folder.
+
+With a source build, run `librarian engines install` once before the first PDF is parsed from the command line.
 
 ## Terminal Home
 
@@ -211,7 +213,10 @@ librarian --library "/absolute/path/to/library" gui
 librarian --library "/absolute/path/to/library" setup
 librarian status
 librarian parse document.pdf -o results --create-output
+librarian parse contract.docx -o results
 librarian parse folder -o results --create-output --recursive
+librarian parse folder -o results --recursive --jobs 8 --timeout 120
+librarian parse folder -o results --recursive --replace
 librarian parse scan.pdf -o results --ocr
 librarian parse report.pdf -o results --structure
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
@@ -247,7 +252,7 @@ The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDAT
 ## Properties
 
 - A source file is never modified. When a job first runs, a copy of its source is stored in the workspace.
-- A published file is never replaced. Retried PDF parses complete a missing companion file when the existing result matches. Originals retained on external drives are checked by digest before reuse.
+- A published file is never replaced, except by `parse --replace` and when `parse` completes a result it recorded as limited. Repeated parses complete a missing companion file when the existing result matches. Originals retained on external drives are checked by digest before reuse.
 - Terminal Setup and Settings in the Mac app can save a key in the system credential store or keep it in the current process. A session key can be passed to a worker started by that session. A separate launch does not inherit the session. In the Mac app it lasts until the app quits, and queued jobs need it entered again after a restart. Keys stay out of ordinary configuration, job records, logs and command-line arguments. The browser page and the window's interface code never receive a key.
 - Work is recorded in a local database as it is done. An interrupted job resumes from its last checkpoint.
 - A job keeps the configuration it was queued with. Saving Setup or Settings does not alter queued jobs.
@@ -255,7 +260,7 @@ The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDAT
 
 ## Limits
 
-- The parser reads PDF files only. It reads raster regions on scanned and mixed pages on request, with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
+- The Parse form and `parse` read the formats listed in section 2 of the [parsing reference](docs/PARSING_FOUNDATION.md). **PDF layout** in the graphical interface accepts PDF files only. In a PDF the parser reads raster regions on scanned and mixed pages on request, with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
 - The fast pipeline includes PDF illustrations as local images. Its copyeditor reads the reconstructed text. Use the editorial pipeline with image reading enabled when the words in scanned diagrams need to be described in the text. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
 - A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
 - The editorial and archival pipelines do not use the parser.

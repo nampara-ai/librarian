@@ -10,7 +10,7 @@ pub mod editorial;
 pub mod export;
 pub mod extract;
 pub mod fast;
-mod inference;
+pub mod inference;
 pub mod ocr;
 pub mod office;
 pub mod parse;

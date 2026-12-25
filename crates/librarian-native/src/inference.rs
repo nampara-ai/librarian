@@ -1,8 +1,26 @@
 use anyhow::Result;
 use ort::environment::Environment;
-use std::{path::Path, sync::Mutex};
+use std::{
+    path::Path,
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 static SHARED: Mutex<Option<Environment>> = Mutex::new(None);
+static THREADS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn limit_threads(count: usize) {
+    THREADS.store(count, Ordering::Relaxed);
+}
+
+pub fn threads() -> usize {
+    match THREADS.load(Ordering::Relaxed) {
+        0 => std::thread::available_parallelism().map_or(2, usize::from),
+        count => count,
+    }
+}
 
 pub fn environment(engines: &Path) -> Result<Environment> {
     let runtime = crate::assets::locate(engines, "onnxruntime", crate::assets::runtime_name())?;

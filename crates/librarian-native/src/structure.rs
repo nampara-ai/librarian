@@ -144,10 +144,7 @@ fn foresee(history: &[usize], reach: usize) -> Vec<usize> {
 impl Structure {
     pub fn load(engines: &Path) -> Result<Self> {
         let environment = crate::inference::environment(engines)?;
-        let threads = std::thread::available_parallelism()
-            .map(usize::from)
-            .unwrap_or(2)
-            .min(8);
+        let threads = crate::inference::threads().min(8);
         let open = |folder: &str| -> Result<Session> {
             let path = crate::assets::locate(engines, folder, "model.onnx")?;
             Ok(Session::builder(&environment)?

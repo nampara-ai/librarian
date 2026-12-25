@@ -227,7 +227,7 @@ Most commands create the workspace folder, its `originals`, `assets` and `engine
 | `setup-profile-*.toml` and two unnamed temporary items | Present only while a connection check runs |
 | `import-draft.json` | Unsubmitted "Clean documents with AI" form |
 | `parse-draft.json` | Last state of the "Parse PDFs" form |
-| `parse-history.json` | The 20 most recent PDF layout results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
+| `parse-history.json` | The 20 most recent parse results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
 | `Editions/` and `Layout/` | Suggested graphical output folders. Users may select other destinations |
 
 A source file is never modified. A published file is never replaced. Protect the workspace and output folders as copies of the source material. The database can contain document text, model inputs and replies, corrections and usage records. History and job records contain host paths. The graphical host checks the selected folder, database and managed directories again during use. Linked or replaced files can prevent opening the workspace or reading evidence. Reopen the library if its location changes.
@@ -556,13 +556,13 @@ The command `librarian budget` does the same from the command line. See section 
 
 ### 5.4 Parse PDFs
 
-Press **a** on Home. Parsing needs the workspace and the PDF engine only; reading scanned pages also needs a local OCR engine. If the PDF engine is neither supplied with the program nor installed in the workspace, it is downloaded and verified when "Parse now" is first chosen. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
+Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine; reading scanned pages also needs a local OCR engine. If the PDF engine is neither supplied with the program nor installed in the workspace, it is downloaded and verified when "Parse now" is first chosen for a PDF file or a folder. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
 
 | Field | Meaning |
 | --- | --- |
-| 1 Source | A PDF file, or a folder of PDF files |
+| 1 Source | A document file, or a folder of documents |
 | 2 Destination | The folder for the results. It is created if it does not exist |
-| Include PDFs in subfolders | Applies when the source is a folder |
+| Include subfolders | Applies when the source is a folder. The results folder repeats the subfolders |
 | Keep headers, footers and page numbers | Keeps them in the Markdown |
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
@@ -570,9 +570,9 @@ Press **a** on Home. Parsing needs the workspace and the PDF engine only; readin
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |
 
-After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file in hand. Esc stops the run before the next file; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
+After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file started last. Esc stops the run after the files in hand; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, the number of files that had been parsed before, any note on a file, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
 
-The form has no control for page markers. The command `librarian parse --page-markers` provides them.
+The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace` and `--structure` are also on the command line only.
 
 ### 5.5 Clean documents with AI
 
@@ -848,22 +848,33 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 | Command | Action |
 | --- | --- |
-| `parse SOURCE` | Parse one PDF and print its Markdown. A JSON summary is printed on the error stream |
-| `parse SOURCE -o FOLDER` | Parse a PDF, or every PDF in a folder, and write `NAME.md` and `NAME.layout.json` |
+| `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |
+| `parse SOURCE -o FOLDER` | Parse a document, or every document in a folder, and write `NAME.md` and `NAME.layout.json` |
 
 | Option | Meaning |
 | --- | --- |
 | `-o`, `--output FOLDER` | Folder for the results. Required when the source is a folder |
 | `--create-output` | Create the folder if it does not exist |
-| `-r`, `--recursive` | Include PDFs in subfolders |
+| `-r`, `--recursive` | Include subfolders. The results folder repeats them |
 | `--furniture` | Keep running headers, footers and page numbers in the Markdown |
 | `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
-| `--words` | Add positioned words, fonts and bookmarks to the JSON |
+| `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
 | `--ocr` | Read scanned pages with a local OCR engine. See below |
 | `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
+| `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
+| `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
+| `--replace` | Replace results in the output folder that differ from the new ones. Without it a different result is reported as a conflict |
 
-Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
+The formats read are listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). A folder holding no such file is an error. Files whose name begins with `.` or `~$` are passed over, and files of other kinds are counted at the end of the run by extension.
+
+**Names.** The results of `NAME.EXT` are `NAME.md` and `NAME.layout.json`. Where two sources in one folder have the same name before the extension, the results of both keep the extension, as in `NAME.pdf.md` and `NAME.docx.md`. A name longer than 200 bytes is shortened and ends in eight characters of its digest.
+
+**Workers.** Files are read in separate processes of this program, so a file that ends a process does not end the run. The workers receive no provider key from the environment. A file whose worker ends unexpectedly is tried again in a new one. A file that exceeds the memory of one worker is tried again alone, after the others. If a PDF also fails then, or makes no progress for the time of `--timeout`, it is read once more without OCR and models, and the result carries a note. A file that still fails is reported as a failure with the reasons. Memory is measured on Linux and macOS.
+
+**Continuing.** The results folder holds a record, `librarian-parse.jsonl`, with one line per attempt: the source, its BLAKE3 digest, the settings, the counts, the digests of the results, and the note or the error. When a run is repeated with the same settings, a source whose digest is unchanged and whose results are intact is not read again. A result with a note is made again, and replaces the earlier one if that is unchanged. Ctrl+C stops after the files in hand, and a second Ctrl+C stops at once. In both cases the same command continues the run.
+
+A repeated parse without the record reuses matching outputs and completes a missing member of the Markdown/layout pair. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file as it is finished, which is not the order of the folder. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed or the run was stopped. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first PDF is parsed. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
 

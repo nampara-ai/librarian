@@ -217,6 +217,9 @@ fn execute(
             .then_some(&plan.config.processing.ocr_language),
         structure: None,
         json: false,
+        jobs: None,
+        patience: parse_cmd::PATIENCE,
+        replace: false,
         stop: Some(stop),
     };
     let files = plan.files.into_iter().map(|f| f.path).collect();
@@ -331,18 +334,21 @@ fn output_paths(record: &Parsed, folder: Option<&Path>) -> Result<(PathBuf, Path
         folder.is_absolute() && folder.canonicalize()? == folder,
         "The parse folder changed"
     );
-    let stem = record
-        .source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .context("Invalid PDF result name")?;
-    let markdown = folder.join(format!("{stem}.md"));
-    let json = folder.join(format!("{stem}.layout.json"));
+    let stem = |path: &Option<PathBuf>, ending: &str| {
+        let path = path.as_ref()?;
+        let name = path.file_name()?.to_str()?.strip_suffix(ending)?;
+        (path.parent() == Some(folder)).then(|| name.to_owned())
+    };
+    let markdown = stem(&record.markdown, ".md").context("Invalid PDF result name")?;
+    let layout = stem(&record.json, ".layout.json").context("Invalid PDF result name")?;
     ensure!(
-        record.markdown.as_ref() == Some(&markdown) && record.json.as_ref() == Some(&json),
+        markdown == layout,
         "The saved PDF output names do not match this result"
     );
-    Ok((markdown, json))
+    Ok((
+        folder.join(format!("{markdown}.md")),
+        folder.join(format!("{layout}.layout.json")),
+    ))
 }
 
 mod index;

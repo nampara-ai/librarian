@@ -20,7 +20,7 @@ use librarian_core::layout::{
 };
 pub use pdfium_render::prelude::Pdfium;
 use pdfium_render::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -182,7 +182,8 @@ pub(crate) fn raster_document(
     Ok((input, document))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Scope {
     Routed,
     Every,
@@ -265,40 +266,62 @@ impl<R> Default for Engines<'_, R> {
 }
 
 pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
-    parse_with(pdfium, path, Engines::default())
-}
-
-/// As `parse`. With a reader, raster regions are read by local OCR and the
-/// new positioned words enter the same layout reconstruction as native text.
-pub fn parse_with(pdfium: &Pdfium, path: &Path, engines: Engines<'_>) -> Result<Parsed> {
-    parse_retaining(pdfium, path, engines, None, |_, _| Ok(()))
+    parse_retaining(pdfium, path, Engines::default(), None, |_, _| Ok(()))
 }
 
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
-pub fn parse_bound(pdfium: &Pdfium, path: &Path, engines: Engines<'_>) -> Result<(Parsed, String)> {
-    use std::io::Seek;
-    let mut file = std::fs::File::open(path)?;
-    let original = file.metadata()?;
+pub fn readable(path: &Path) -> bool {
+    supported(path) || crate::office::supported(&crate::extract::format(path))
+}
+
+fn office(path: &Path) -> Result<Parsed> {
+    let started = Instant::now();
+    let document =
+        crate::office::parse(path).with_context(|| format!("Cannot open {}", path.display()))?;
+    Ok(Parsed {
+        input: DocumentInput {
+            format: document.format.clone(),
+            ..Default::default()
+        },
+        document,
+        ocr_pages: Vec::new(),
+        structure_pages: Vec::new(),
+        timing: Timing {
+            extract_ms: started.elapsed().as_secs_f64() * 1e3,
+            ..Default::default()
+        },
+    })
+}
+
+pub fn parse_file(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_>,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
+    if supported(path) {
+        parse_open(
+            &pdfium()?,
+            path,
+            std::fs::File::open(path)?,
+            engines,
+            None,
+            progress,
+            RasterPass::Legacy,
+        )
+    } else {
+        office(path)
+    }
+}
+
+pub fn settled<T>(path: &Path, read: impl FnOnce(&str) -> Result<T>) -> Result<T> {
+    let original = path
+        .metadata()
+        .with_context(|| format!("Cannot open {}", path.display()))?;
     anyhow::ensure!(original.is_file(), "Expected a regular document");
-    #[cfg(not(unix))]
-    let mut file = {
-        let mut snapshot = tempfile::tempfile()?;
-        std::io::copy(&mut file, &mut snapshot)?;
-        snapshot.rewind()?;
-        snapshot
-    };
-    let parsed = parse_open(
-        pdfium,
-        path,
-        file.try_clone()?,
-        engines,
-        None,
-        |_, _| Ok(()),
-        RasterPass::Legacy,
-    )?;
-    file.rewind()?;
-    let digest = crate::export::stream_digest(&mut file)?;
+    let digest = crate::export::file_digest(path)?;
+    let value = read(&digest)?;
     let after = path.metadata()?;
     #[cfg(unix)]
     let unchanged = {
@@ -317,7 +340,7 @@ pub fn parse_bound(pdfium: &Pdfium, path: &Path, engines: Engines<'_>) -> Result
         "{} changed during parsing. Retry the file.",
         path.display()
     );
-    Ok((parsed, digest))
+    Ok(value)
 }
 
 pub(crate) fn parse_retaining(
@@ -387,7 +410,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     pass: RasterPass,
 ) -> Result<Parsed> {
     if !supported(path) {
-        bail!("parse currently reads PDF files; other formats use `librarian clean`");
+        bail!("{} is not a PDF file", path.display());
     }
     let Engines {
         mut reader,

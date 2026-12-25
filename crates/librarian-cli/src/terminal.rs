@@ -112,7 +112,7 @@ const ACTIONS: [(char, &str, &str); 9] = [
     (
         'a',
         "Parse PDFs now",
-        "Local and instant, no AI, no charge.",
+        "Word, Excel, slides, web, mail too. No AI.",
     ),
     (
         'e',
@@ -222,12 +222,14 @@ e  Extract to the library
 
 v  PDF Studio · import, edit, review and clean a local project
 a  Parse PDFs now
-   Local. No provider, no model call, no charge. Each PDF becomes a
-   Markdown file and a JSON file of typed blocks: headings, paragraphs,
-   lists, tables, pictures. Needs only the workspace; the PDF engine is
-   installed the first time if it is missing. Scanned pages are read
-   only when the box in the form is set, by a local OCR engine that is
-   already installed.
+   Local. No provider, no model call, no charge. Each PDF, Word,
+   PowerPoint, Excel, OpenDocument, web, book, mail, CSV or text file
+   becomes a Markdown file and a JSON file of typed blocks: headings,
+   paragraphs, lists, tables, pictures. Needs only the workspace; the
+   PDF engine is installed the first time if it is missing. Scanned
+   pages are read only when the box in the form is set, by a local OCR
+   engine that is already installed. Parsing the same folder again
+   continues where it stopped.
 
 HOME
 
@@ -1698,7 +1700,7 @@ fn draw(frame: &mut Frame<'_>, jobs: &[Job], app: &App, library: &Library) {
             Line::default(),
             Line::from(vec![
                 Span::styled("a", theme::accent()),
-                Span::raw("  Parse PDFs: local, instant, no AI and no charge."),
+                Span::raw("  Parse PDFs and other documents: local, no AI and no charge."),
             ]),
             Line::default(),
             Line::from(vec![

@@ -1,0 +1,700 @@
+use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, same_result, worker};
+use anyhow::{Context, Result, bail};
+use librarian_native::{
+    parse,
+    parse_outputs::{Outputs, Staged},
+};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{atomic::Ordering, mpsc},
+    time::{Duration, Instant},
+};
+use worker::{Job, Known, Reply, Settings};
+
+const GIB: u64 = 1 << 30;
+const PASSED: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "TESSDATA_PREFIX",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PROGRAMDATA",
+];
+
+enum Event {
+    Reply(usize, Reply),
+    Gone(usize),
+}
+
+struct Held {
+    item: usize,
+    since: Instant,
+    markdown: PathBuf,
+    layout: Option<PathBuf>,
+}
+
+struct Worker {
+    id: usize,
+    child: Child,
+    input: ChildStdin,
+    held: Option<Held>,
+    heard: Instant,
+    limit: u64,
+    fault: Option<String>,
+    size: u64,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        end(&mut self.child);
+        let _ = self.child.wait();
+    }
+}
+
+fn end(child: &mut Child) {
+    #[cfg(unix)]
+    if let Some(group) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    let _ = child.kill();
+}
+
+#[derive(Clone, Default)]
+struct Trouble {
+    losses: Vec<String>,
+    reduced: bool,
+    alone: bool,
+}
+
+struct Finished {
+    item: usize,
+    record: Parsed,
+    staged: Option<Staged>,
+    since: Instant,
+}
+
+pub struct Crew<'a> {
+    request: &'a Request<'a>,
+    items: &'a [Item],
+    ledger: Ledger,
+    outputs: Option<Outputs>,
+    staging: PathBuf,
+    settings: Settings,
+    workers: Vec<Worker>,
+    send: mpsc::Sender<Event>,
+    events: mpsc::Receiver<Event>,
+    next: usize,
+    trouble: HashMap<usize, Trouble>,
+    room: u64,
+    heard: bool,
+    early: usize,
+    shown: Instant,
+    notes: HashSet<String>,
+}
+
+pub struct Share {
+    pub workers: usize,
+    pub threads: usize,
+}
+
+pub fn share(request: &Request<'_>, items: &[Item], room: Option<u64>) -> Share {
+    let cores = std::thread::available_parallelism().map_or(2, usize::from);
+    let pdf = items.iter().any(|item| parse::supported(&item.source));
+    let need = match (pdf, request.ocr.is_some(), request.structure.is_some()) {
+        (true, _, true) => 9 * GIB / 4,
+        (true, true, false) => 5 * GIB / 4,
+        _ => GIB / 2,
+    };
+    let fits = room.map_or(cores, |room| (room / need).max(1) as usize);
+    let workers = request
+        .jobs
+        .unwrap_or(cores.min(fits))
+        .clamp(1, items.len().max(1));
+    Share {
+        workers,
+        threads: (cores / workers).max(1),
+    }
+}
+
+impl<'a> Crew<'a> {
+    pub fn new(
+        request: &'a Request<'a>,
+        items: &'a [Item],
+        ledger: Ledger,
+        outputs: Option<Outputs>,
+        staging: PathBuf,
+        threads: usize,
+        room: u64,
+    ) -> Self {
+        let (send, events) = mpsc::channel();
+        Self {
+            request,
+            items,
+            ledger,
+            outputs,
+            staging,
+            settings: Settings {
+                root: request.root.into(),
+                pdfium: request.pdfium.map(Into::into),
+                options: request.options,
+                words: request.words,
+                ocr: request.ocr.map(str::to_owned),
+                structure: request.structure,
+                threads,
+            },
+            workers: Vec::new(),
+            send,
+            events,
+            next: 0,
+            trouble: HashMap::new(),
+            room,
+            heard: false,
+            early: 0,
+            shown: Instant::now(),
+            notes: HashSet::new(),
+        }
+    }
+
+    fn hire(&mut self, limit: u64) -> Result<()> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg(worker::ARG)
+            .env_clear()
+            .envs(
+                PASSED
+                    .iter()
+                    .filter_map(|name| Some((name, std::env::var_os(name)?))),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let mut child = command.spawn().context("Cannot start a parse worker")?;
+        let input = child
+            .stdin
+            .take()
+            .context("The parse worker has no input")?;
+        let output = child
+            .stdout
+            .take()
+            .context("The parse worker has no output")?;
+        let id = self.next;
+        self.next += 1;
+        let send = self.send.clone();
+        std::thread::Builder::new()
+            .name("parse-replies".into())
+            .spawn(move || {
+                for line in BufReader::new(output).split(b'\n') {
+                    let Ok(line) = line else { break };
+                    let Ok(reply) = serde_json::from_slice(&line) else {
+                        continue;
+                    };
+                    if send.send(Event::Reply(id, reply)).is_err() {
+                        return;
+                    }
+                }
+                let _ = send.send(Event::Gone(id));
+            })?;
+        let mut worker = Worker {
+            id,
+            child,
+            input,
+            held: None,
+            heard: Instant::now(),
+            limit,
+            fault: None,
+            size: 0,
+        };
+        let mut line = serde_json::to_vec(&self.settings)?;
+        line.push(b'\n');
+        let _ = worker.input.write_all(&line);
+        self.workers.push(worker);
+        Ok(())
+    }
+
+    fn assign(&mut self, at: usize, item: usize) -> Result<()> {
+        let source = &self.items[item];
+        let file = |ending: &str| self.staging.join(format!("{item}.{ending}"));
+        let markdown = file("md");
+        let layout = self.outputs.is_some().then(|| file("json"));
+        let known = self
+            .request
+            .output
+            .zip(self.ledger.settled(&source.source))
+            .and_then(|(folder, record)| {
+                Some(Known {
+                    source: record.source_blake3.clone()?,
+                    files: vec![
+                        (
+                            source.markdown(folder).as_path().into(),
+                            record.markdown_blake3.clone()?,
+                        ),
+                        (
+                            source.layout(folder).as_path().into(),
+                            record.layout_blake3.clone()?,
+                        ),
+                    ],
+                })
+            });
+        let job = Job {
+            source: source.source.as_path().into(),
+            markdown: markdown.as_path().into(),
+            layout: layout.as_deref().map(Into::into),
+            known,
+            reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
+        };
+        let mut line = serde_json::to_vec(&job)?;
+        line.push(b'\n');
+        let worker = &mut self.workers[at];
+        worker.heard = Instant::now();
+        worker.held = Some(Held {
+            item,
+            since: Instant::now(),
+            markdown,
+            layout,
+        });
+        let _ = worker.input.write_all(&line);
+        Ok(())
+    }
+
+    fn watch(&mut self) {
+        let ids: Vec<u32> = self.workers.iter().map(|w| w.child.id()).collect();
+        let sizes = memory::held(&ids);
+        let patience = Duration::from_secs(self.request.patience);
+        for worker in &mut self.workers {
+            worker.size = sizes.get(&worker.child.id()).copied().unwrap_or(0);
+            if worker.fault.is_some() || worker.held.is_none() {
+                continue;
+            }
+            if worker.size > worker.limit {
+                worker.fault = Some(format!(
+                    "it needed more than {:.1} GB of memory",
+                    worker.limit as f64 / GIB as f64
+                ));
+            } else if worker.heard.elapsed() > patience {
+                worker.fault = Some(format!(
+                    "it made no progress for {} seconds",
+                    patience.as_secs()
+                ));
+            }
+            if worker.fault.is_some() {
+                end(&mut worker.child);
+            }
+        }
+    }
+
+    fn lost(&mut self, item: usize, fault: String, memory: bool) -> Result<bool, String> {
+        let heavy = parse::supported(&self.items[item].source)
+            && (self.request.ocr.is_some() || self.request.structure.is_some());
+        let slow = fault.starts_with("it made no progress");
+        let trouble = self.trouble.entry(item).or_default();
+        let repeated = trouble.losses.contains(&fault);
+        trouble.losses.push(fault);
+        if memory && !trouble.alone {
+            trouble.alone = true;
+            return Ok(true);
+        }
+        if !repeated && !slow && !memory && !trouble.reduced {
+            return Ok(false);
+        }
+        if heavy && !trouble.reduced {
+            trouble.reduced = true;
+            return Ok(trouble.alone);
+        }
+        let mut reasons = trouble.losses.clone();
+        reasons.dedup();
+        Err(format!(
+            "The reader was stopped {} time(s) on this file: {}",
+            trouble.losses.len(),
+            reasons.join("; ")
+        ))
+    }
+
+    fn finish(&mut self, held: Held, mut record: Parsed) -> Finished {
+        let item = &self.items[held.item];
+        record.source.clone_from(&item.source);
+        record.attempts = 1;
+        if let Some(trouble) = self.trouble.get(&held.item) {
+            record.attempts = trouble.losses.len() as u32 + 1;
+            if trouble.reduced {
+                let last = trouble.losses.last().map_or("", String::as_str);
+                record.note = Some(format!(
+                    "read without OCR or models, because the reader was stopped with them: {last}"
+                ));
+            }
+        }
+        let staged = self
+            .request
+            .output
+            .zip(held.layout)
+            .map(|(folder, layout)| {
+                let (markdown, json) = (item.markdown(folder), item.layout(folder));
+                let earlier = self.ledger.earlier(&item.source);
+                let intact = earlier.filter(|e| e.note.is_some()).is_some_and(|earlier| {
+                    let whole = |path: &Path, digest: &Option<String>| {
+                        librarian_native::export::file_digest(path).ok() == *digest
+                    };
+                    whole(&markdown, &earlier.markdown_blake3)
+                        && whole(&json, &earlier.layout_blake3)
+                });
+                record.markdown = Some(markdown.clone());
+                record.json = Some(json.clone());
+                Staged {
+                    files: vec![(layout, json), (held.markdown, markdown)],
+                    replace: self.request.replace || intact,
+                }
+            });
+        Finished {
+            item: held.item,
+            record,
+            staged,
+            since: held.since,
+        }
+    }
+
+    fn publish(
+        &mut self,
+        batch: Vec<Finished>,
+        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
+        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    ) -> Result<()> {
+        let mut results = Vec::new();
+        let mut staged = Vec::new();
+        for mut finished in batch {
+            staged.extend(finished.staged.take());
+            results.push(finished);
+        }
+        let published = match &self.outputs {
+            Some(outputs) => outputs.publish(staged, same_result)?,
+            None => results.iter().map(|_| Ok(Vec::new())).collect(),
+        };
+        let mut done = Vec::new();
+        for (mut finished, status) in results.into_iter().zip(published) {
+            done.push((
+                finished.item,
+                match status {
+                    Ok(kept) => {
+                        if let Some(json) = &finished.record.json
+                            && kept.contains(json)
+                        {
+                            finished.record.layout_blake3 =
+                                librarian_native::export::file_digest(json).ok();
+                        }
+                        finished.record.total_ms = finished.since.elapsed().as_secs_f64() * 1e3;
+                        Ok(finished.record)
+                    }
+                    Err(error) => Err(format!("{error:#}")),
+                },
+            ));
+        }
+        self.settle(done, outcome, each)
+    }
+
+    fn settle(
+        &mut self,
+        done: Vec<(usize, Result<Parsed, String>)>,
+        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
+        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    ) -> Result<()> {
+        let items = self.items;
+        self.ledger.write(done.iter().filter_map(|(item, result)| {
+            let result = match result {
+                Ok(record) if record.kept => return None,
+                Ok(record) => Ok(record),
+                Err(error) => Err(error.as_str()),
+            };
+            Some((&items[*item], result))
+        }))?;
+        for (item, result) in done {
+            each(
+                &result
+                    .clone()
+                    .map_err(|error| (items[item].source.clone(), error)),
+            );
+            outcome.push((item, result));
+        }
+        Ok(())
+    }
+
+    pub fn run(
+        mut self,
+        workers: usize,
+        progress: &mut impl FnMut(&str),
+        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    ) -> Result<Outcome> {
+        let mut queue = Queue::new(self.items);
+        let mut outcome = Vec::new();
+        let limit = (self.room / workers as u64).max(2 * GIB);
+        let pause = Duration::from_millis(if cfg!(target_os = "linux") { 250 } else { 1500 });
+        let mut looked = Instant::now();
+        loop {
+            let stop = self.request.stop;
+            if !stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+                self.give(&mut queue, workers, limit, progress)?;
+            }
+            if self.workers.iter().all(|worker| worker.held.is_none()) {
+                break;
+            }
+            let mut heard = Heard::default();
+            let mut event = self.events.recv_timeout(Duration::from_millis(250)).ok();
+            while let Some(now) = event {
+                match now {
+                    Event::Reply(id, reply) => {
+                        self.hear(id, reply, &queue, &mut heard, progress)?
+                    }
+                    Event::Gone(id) => self.bury(id, &mut queue, &mut heard)?,
+                }
+                event = self.events.try_recv().ok();
+            }
+            if looked.elapsed() >= pause {
+                looked = Instant::now();
+                self.watch();
+            }
+            self.settle(heard.done, &mut outcome, each)?;
+            if !heard.batch.is_empty() {
+                self.publish(heard.batch, &mut outcome, each)?;
+            }
+            queue.lane = queue.lane.filter(|item| {
+                let mut held = self.workers.iter().filter_map(|w| w.held.as_ref());
+                held.any(|held| held.item == *item)
+            });
+        }
+        outcome.sort_by_key(|(item, _)| *item);
+        let mut whole = Outcome {
+            skipped: self.items.len() - outcome.len(),
+            ..Outcome::default()
+        };
+        for (item, result) in outcome {
+            match result {
+                Ok(record) => whole.files.push(record),
+                Err(error) => whole
+                    .failures
+                    .push((self.items[item].source.clone(), error)),
+            }
+        }
+        Ok(whole)
+    }
+
+    fn give(
+        &mut self,
+        queue: &mut Queue,
+        workers: usize,
+        limit: u64,
+        progress: &mut impl FnMut(&str),
+    ) -> Result<()> {
+        loop {
+            let busy = self.workers.iter().filter(|w| w.held.is_some()).count();
+            let single = queue.last();
+            if busy >= if single { 1 } else { workers } {
+                return Ok(());
+            }
+            let Some(item) = queue.next(workers) else {
+                return Ok(());
+            };
+            let wanted = if single { self.room.max(limit) } else { limit };
+            if single {
+                self.workers.retain(|worker| worker.limit == wanted);
+            }
+            if !std::mem::replace(&mut queue.given[item], true) {
+                queue.started += 1;
+                progress(&self.told(queue, item));
+            }
+            let free = |w: &Worker| w.held.is_none() && w.fault.is_none() && w.limit == wanted;
+            let at = match self.workers.iter().position(free) {
+                Some(at) => at,
+                None => {
+                    self.hire(wanted)?;
+                    self.workers.len() - 1
+                }
+            };
+            self.assign(at, item)?;
+        }
+    }
+
+    fn told(&self, queue: &Queue, item: usize) -> String {
+        let name = self.items[item].source.file_name().unwrap_or_default();
+        format!(
+            "Parsing {} of {}: {}",
+            queue.started,
+            self.items.len(),
+            name.to_string_lossy()
+        )
+    }
+
+    fn hear(
+        &mut self,
+        id: usize,
+        reply: Reply,
+        queue: &Queue,
+        heard: &mut Heard,
+        progress: &mut impl FnMut(&str),
+    ) -> Result<()> {
+        self.heard = true;
+        let Some(at) = self.workers.iter().position(|worker| worker.id == id) else {
+            return Ok(());
+        };
+        self.workers[at].heard = Instant::now();
+        match reply {
+            Reply::Ready => {}
+            Reply::Page(page, pages) => {
+                if self.shown.elapsed() >= Duration::from_secs(1)
+                    && let Some(held) = &self.workers[at].held
+                {
+                    progress(&format!(
+                        "{} (page {} of {pages})",
+                        self.told(queue, held.item),
+                        page + 1
+                    ));
+                    self.shown = Instant::now();
+                }
+            }
+            Reply::Note(text) => {
+                if self.notes.insert(text.clone()) {
+                    progress(&text);
+                }
+            }
+            Reply::Unable(error) => bail!("{error}"),
+            Reply::Broken(error) => self.workers[at].fault = Some(error),
+            Reply::Failed(error) => {
+                if let Some(held) = self.workers[at].held.take() {
+                    heard.done.push((held.item, Err(error)));
+                }
+            }
+            Reply::Kept => {
+                if let Some(held) = self.workers[at].held.take() {
+                    heard.done.push((held.item, self.kept(held.item)));
+                }
+            }
+            Reply::Done(record) => {
+                if let Some(held) = self.workers[at].held.take() {
+                    heard.batch.push(self.finish(held, *record));
+                }
+                if self.workers[at].size > self.workers[at].limit / 2 {
+                    self.workers.swap_remove(at);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn kept(&self, item: usize) -> Result<Parsed, String> {
+        let item = &self.items[item];
+        let record = self.ledger.settled(&item.source);
+        let mut record = record.cloned().ok_or("The earlier result is missing")?;
+        record.kept = true;
+        record.source.clone_from(&item.source);
+        record.markdown = self.request.output.map(|folder| item.markdown(folder));
+        record.json = self.request.output.map(|folder| item.layout(folder));
+        Ok(record)
+    }
+
+    fn bury(&mut self, id: usize, queue: &mut Queue, heard: &mut Heard) -> Result<()> {
+        let Some(at) = self.workers.iter().position(|worker| worker.id == id) else {
+            return Ok(());
+        };
+        let mut worker = self.workers.swap_remove(at);
+        end(&mut worker.child);
+        let status = worker.child.wait()?;
+        let full = worker.size > worker.limit;
+        let fault = worker
+            .fault
+            .take()
+            .unwrap_or_else(|| format!("it ended with {status}"));
+        if !self.heard {
+            self.early += 1;
+            if self.early >= 3 {
+                bail!("The parse worker cannot run on this computer: {fault}");
+            }
+        }
+        if let Some(held) = worker.held.take() {
+            match self.lost(held.item, fault, full) {
+                Ok(true) => queue.alone.push_back(held.item),
+                Ok(false) => queue.again.push_back(held.item),
+                Err(error) => heard.done.push((held.item, Err(error))),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Heard {
+    batch: Vec<Finished>,
+    done: Vec<(usize, Result<Parsed, String>)>,
+}
+
+struct Queue {
+    waiting: VecDeque<usize>,
+    again: VecDeque<usize>,
+    alone: VecDeque<usize>,
+    large: Vec<usize>,
+    lane: Option<usize>,
+    given: Vec<bool>,
+    started: usize,
+}
+
+impl Queue {
+    fn new(items: &[Item]) -> Self {
+        let mut large: Vec<usize> = (0..items.len()).collect();
+        large.sort_by_key(|item| items[*item].bytes);
+        Self {
+            waiting: (0..items.len()).collect(),
+            again: VecDeque::new(),
+            alone: VecDeque::new(),
+            large,
+            lane: None,
+            given: vec![false; items.len()],
+            started: 0,
+        }
+    }
+
+    fn last(&mut self) -> bool {
+        while self.waiting.front().is_some_and(|item| self.given[*item]) {
+            self.waiting.pop_front();
+        }
+        while self.large.last().is_some_and(|item| self.given[*item]) {
+            self.large.pop();
+        }
+        self.waiting.is_empty() && self.again.is_empty()
+    }
+
+    fn next(&mut self, workers: usize) -> Option<usize> {
+        if let Some(item) = self.again.pop_front() {
+            return Some(item);
+        }
+        if self.waiting.is_empty() {
+            return self.alone.pop_front();
+        }
+        if self.lane.is_none() && workers > 1 {
+            self.lane = self.large.pop();
+            return self.lane;
+        }
+        self.waiting.pop_front()
+    }
+}

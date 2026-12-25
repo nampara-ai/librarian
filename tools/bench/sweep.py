@@ -44,14 +44,15 @@ def main():
         except subprocess.TimeoutExpired:
             return path, "timeout", 0, 0.0, ""
         err = done.stderr.decode("utf-8", "replace")
+        stopped = next((line for line in err.splitlines() if "reader was stopped" in line), None)
+        if stopped:
+            return path, "worker stopped", 0, 0.0, stopped[-200:]
         if done.returncode == 0:
             try:
                 summary = json.loads(err.strip().splitlines()[-1])
                 return path, "parsed", summary["pages"], summary["timing_ms"]["total"], ""
             except (ValueError, KeyError, IndexError):
                 return path, "parsed without summary", 0, 0.0, err[-200:]
-        if "panicked" in err:
-            return path, "crash", 0, 0.0, err.strip().splitlines()[0][:200]
         if "accounting" in err:
             return path, "accounting failure", 0, 0.0, err.strip()[-200:]
         if done.returncode < 0:

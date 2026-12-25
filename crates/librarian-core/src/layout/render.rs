@@ -2,7 +2,7 @@
 use super::text::list_marker;
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderOptions {
     /// Include running headers, footers and page numbers.
     pub furniture: bool,

@@ -1,15 +1,21 @@
-//! `librarian parse`: deterministic PDF parsing for one file or a folder.
-//! The same executor serves the command line and the terminal interface.
+mod crew;
+mod ledger;
+mod memory;
+mod plan;
+mod worker;
+
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{parse, parse_outputs::Outputs};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
+pub use worker::serve_if_requested;
 
 pub struct Request<'a> {
     pub root: &'a Path,
@@ -20,25 +26,47 @@ pub struct Request<'a> {
     pub options: RenderOptions,
     pub words: bool,
     pub pdfium: Option<&'a Path>,
-    /// Read pages that have no text with local OCR. The value is the Tesseract
-    /// language to use when the bundled engine is not installed.
     pub ocr: Option<&'a str>,
     pub structure: Option<parse::Scope>,
     pub json: bool,
-    /// Set by the caller to stop before the next file.
-    pub stop: Option<&'a std::sync::atomic::AtomicBool>,
+    pub jobs: Option<usize>,
+    pub patience: u64,
+    pub replace: bool,
+    pub stop: Option<&'a AtomicBool>,
 }
 
-/// What parsing one file produced.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+pub const PATIENCE: u64 = 300;
+
+fn shown<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&path.display())
+}
+
+fn shown_if<S: serde::Serializer>(
+    path: &Option<PathBuf>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    path.as_ref()
+        .map(|path| path.display().to_string())
+        .serialize(serializer)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Parsed {
+    #[serde(serialize_with = "shown")]
     pub source: PathBuf,
+    #[serde(serialize_with = "shown_if")]
     pub markdown: Option<PathBuf>,
+    #[serde(serialize_with = "shown_if")]
     pub json: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_blake3: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown_blake3: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout_blake3: Option<String>,
     pub pages: u32,
-    /// Pages read by local OCR.
     #[serde(default)]
     pub ocr_pages: u32,
     #[serde(default)]
@@ -53,9 +81,30 @@ pub struct Parsed {
     pub extract_ms: f64,
     pub layout_ms: f64,
     pub total_ms: f64,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 impl Parsed {
+    fn line(&self) -> serde_json::Value {
+        let mut line = self.summary();
+        if let Some(line) = line.as_object_mut() {
+            line.insert("format".into(), self.format.clone().into());
+            line.insert("attempts".into(), self.attempts.into());
+            line.insert("already_parsed".into(), self.kept.into());
+            line.insert("note".into(), self.note.clone().into());
+            for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
+                let path = path.as_ref().map(|path| path.display().to_string());
+                line.insert(key.into(), path.into());
+            }
+        }
+        line
+    }
+
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
             "source": self.source.display().to_string(),
@@ -81,12 +130,25 @@ impl Parsed {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Outcome {
     pub files: Vec<Parsed>,
+    #[serde(serialize_with = "listed")]
     pub failures: Vec<(PathBuf, String)>,
     pub seconds: f64,
     pub destination: Option<PathBuf>,
-    /// Files found but not parsed because the run was stopped.
     #[serde(default)]
     pub skipped: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub others: BTreeMap<String, usize>,
+}
+
+fn listed<S: serde::Serializer>(
+    failures: &[(PathBuf, String)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        failures
+            .iter()
+            .map(|(source, error)| (source.display().to_string(), error)),
+    )
 }
 
 impl Outcome {
@@ -108,24 +170,6 @@ impl Outcome {
     pub fn routing(&self) -> BTreeMap<String, u32> {
         self.totals(|f| &f.routing)
     }
-}
-
-pub fn collect(folder: &Path, recursive: bool, found: &mut Vec<PathBuf>) -> Result<()> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(folder)
-        .with_context(|| format!("Cannot read {}", folder.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            if recursive {
-                collect(&path, recursive, found)?;
-            }
-        } else if parse::supported(&path) {
-            found.push(path);
-        }
-    }
-    Ok(())
 }
 
 pub fn counts(values: &BTreeMap<String, u32>) -> String {
@@ -182,213 +226,33 @@ impl serde_json::ser::Formatter for Coordinates {
     }
 }
 
-struct Prepared {
-    record: Parsed,
-    markdown: String,
-    layout: Option<Vec<u8>>,
-}
-
-fn one(
-    engine: &parse::Pdfium,
-    engines: parse::Engines<'_>,
-    source: &Path,
-    folder: Option<&Path>,
-    options: RenderOptions,
-    words: bool,
-) -> Result<Prepared> {
-    let started = Instant::now();
-    let (parsed, source_blake3) = if folder.is_some() {
-        parse::parse_bound(engine, source, engines)?
-    } else {
-        (parse::parse_with(engine, source, engines)?, String::new())
-    };
-    let markdown = layout::markdown(&parsed.document, options);
-    let stats = &parsed.document.stats;
-    let mut result = Parsed {
-        source: source.to_owned(),
-        markdown: None,
-        json: None,
-        layout_blake3: None,
-        pages: stats.pages,
-        ocr_pages: parsed.ocr_pages.len() as u32,
-        structure_pages: parsed.structure_pages.len() as u32,
-        words: stats.words,
-        elements: stats.elements,
-        roles: stats.roles.clone(),
-        routing: stats.tiers.clone(),
-        hyphens_joined: stats.hyphens_removed,
-        hyphens_kept: stats.hyphens_kept,
-        open_ms: parsed.timing.open_ms,
-        extract_ms: parsed.timing.extract_ms,
-        layout_ms: parsed.timing.layout_ms,
-        total_ms: started.elapsed().as_secs_f64() * 1e3,
-    };
-    let Some(folder) = folder else {
-        return Ok(Prepared {
-            record: result,
-            markdown,
-            layout: None,
-        });
-    };
-    let stem = source
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .context("Source file has no usable name")?;
-    let md_path = folder.join(format!("{stem}.md"));
-    let json_path = folder.join(format!("{stem}.layout.json"));
-    let report = Report {
-        summary: result.summary(),
-        source_blake3,
-        markdown_blake3: blake3::hash(markdown.as_bytes()).to_hex().to_string(),
-        document: if words {
-            parsed.document
-        } else {
-            parsed.document.without_word_refs()
-        },
-        pages: words.then_some(&parsed.input.pages),
-        fonts: words.then_some(&parsed.input.fonts),
-        outline: words.then_some(&parsed.input.outline),
-    };
-    let mut layout = Vec::new();
-    report.serialize(&mut serde_json::Serializer::with_formatter(
-        &mut layout,
-        Coordinates,
-    ))?;
-    result.markdown = Some(md_path);
-    result.json = Some(json_path);
-    result.layout_blake3 = Some(blake3::hash(&layout).to_hex().to_string());
-    Ok(Prepared {
-        record: result,
-        markdown,
-        layout: Some(layout),
-    })
-}
-
-type Pending<'a> = Outputs<'a, (Parsed, Instant)>;
-
-fn stage(
-    batch: &mut Pending,
-    mut record: Parsed,
-    start: Instant,
-    markdown: &str,
-    layout: &[u8],
-) -> Result<()> {
-    let md = record
-        .markdown
-        .as_deref()
-        .context("Missing Markdown output path")?
-        .to_owned();
-    let json = record
-        .json
-        .as_deref()
-        .context("Missing layout output path")?
-        .to_owned();
-    let mut missing = Vec::new();
-    if let Some(digest) = matches_parse_output(&json, layout, true)? {
-        record.layout_blake3 = Some(digest.to_hex().to_string());
-    } else {
-        missing.push((json.as_path(), layout));
-    }
-    if matches_parse_output(&md, markdown.as_bytes(), false)?.is_none() {
-        missing.push((md.as_path(), markdown.as_bytes()));
-    }
-    batch.stage((record, start), missing)
-}
-
-fn publish(
-    batch: Pending,
-    outcome: &mut Outcome,
-    each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
-) -> Result<()> {
-    let results = batch.publish(|(parsed, _), path, mut file| {
+impl Report<'_> {
+    fn bytes(&self) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        let layout = parsed.json.as_deref() == Some(path);
-        let digest = matches_parse_output(path, &bytes, layout)?
-            .with_context(|| format!("Output disappeared: {}", path.display()))?;
-        if layout {
-            parsed.layout_blake3 = Some(digest.to_hex().to_string());
-        }
-        Ok(())
-    })?;
-    for ((mut result, start), status) in results {
-        if let Err(error) = status {
-            let failure = (result.source, format!("{error:#}"));
-            each(&Err(failure.clone()));
-            outcome.failures.push(failure);
-        } else {
-            result.total_ms = start.elapsed().as_secs_f64() * 1e3;
-            each(&Ok(result.clone()));
-            outcome.files.push(result);
-        }
+        self.serialize(&mut serde_json::Serializer::with_formatter(
+            &mut bytes,
+            Coordinates,
+        ))?;
+        Ok(bytes)
     }
-    Ok(())
 }
 
-fn matches_parse_output(
-    path: &Path,
-    expected: &[u8],
-    is_layout: bool,
-) -> Result<Option<blake3::Hash>> {
-    let file_type = match path.symlink_metadata() {
-        Ok(metadata) => metadata.file_type(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
+fn same_result(existing: &Path, made: &Path) -> Result<bool> {
+    let (existing, made) = (std::fs::read(existing)?, std::fs::read(made)?);
+    if existing == made {
+        return Ok(true);
+    }
+    let without_timing = |bytes: &[u8]| -> Option<serde_json::Value> {
+        let mut body: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        body.get_mut("summary")?
+            .as_object_mut()?
+            .remove("timing_ms");
+        Some(body)
     };
-    if file_type.is_file() {
-        let existing = std::fs::read(path)?;
-        if existing == expected {
-            return Ok(Some(blake3::hash(&existing)));
-        }
-        if is_layout {
-            let without_timing = |bytes: &[u8]| -> Option<serde_json::Value> {
-                let mut body: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-                body.get_mut("summary")?
-                    .as_object_mut()?
-                    .remove("timing_ms");
-                Some(body)
-            };
-            if let Some(comparable) = without_timing(&existing)
-                && Some(comparable) == without_timing(expected)
-            {
-                return Ok(Some(blake3::hash(&existing)));
-            }
-        }
-    }
-    bail!(
-        "{} already contains a different result. Choose another output folder.",
-        path.display()
-    )
+    let comparable = without_timing(&existing);
+    Ok(comparable.is_some() && comparable == without_timing(&made))
 }
 
-/// Parse a file or every PDF in a folder. One bad file does not stop the rest.
-/// The OCR engine for a request that asks for one: the bundled engine when it
-/// is installed in the workspace, otherwise Tesseract. When neither is found
-/// the request goes on without OCR and says so.
-fn reader(request: &Request<'_>, progress: &mut impl FnMut(&str)) -> Option<parse::Reader> {
-    let language = request.ocr?;
-    let reader = parse::Reader::find(request.root, "paddle", language);
-    if reader.is_none() {
-        progress(
-            "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract.",
-        );
-    }
-    reader
-}
-
-fn modelled(request: &Request<'_>) -> Result<Option<parse::Modelled>> {
-    let Some(scope) = request.structure else {
-        return Ok(None);
-    };
-    let structure = librarian_native::structure::Structure::load(&request.root.join("engines"))
-        .context(
-            "The page structure models could not be loaded. Run `librarian engines install --structure`",
-        )?;
-    Ok(Some(parse::Modelled { structure, scope }))
-}
-
-/// `progress` receives a line before each file. A stop request takes effect
-/// between files; the file in hand is finished and its outputs are kept.
 pub fn execute(
     request: &Request<'_>,
     progress: impl FnMut(&str),
@@ -403,9 +267,6 @@ pub(crate) fn execute_selected(
     mut progress: impl FnMut(&str),
     mut each: impl FnMut(&Result<Parsed, (PathBuf, String)>),
 ) -> Result<Outcome> {
-    let engine = parse::pdfium(request.root, request.pdfium)?;
-    let mut reader = reader(request, &mut progress);
-    let mut modelled = modelled(request)?;
     if let Some(folder) = request.output
         && !folder.is_dir()
     {
@@ -418,165 +279,186 @@ pub(crate) fn execute_selected(
             );
         }
     }
-    let mut sources = Vec::new();
-    if let Some(files) = selected {
+    let mut others = BTreeMap::new();
+    let mut base = None;
+    let sources = if let Some(files) = selected {
         anyhow::ensure!(
-            !files.is_empty() && files.iter().all(|p| parse::supported(p)),
-            "Select PDF files to parse"
+            !files.is_empty() && files.iter().all(|path| parse::readable(path)),
+            "Select files of a kind that can be parsed"
         );
-        sources = files;
+        files
     } else if request.source.is_dir() {
         if request.output.is_none() {
             bail!("Parsing a folder needs an output folder");
         }
-        collect(request.source, request.recursive, &mut sources)?;
-        if sources.is_empty() {
-            bail!("No PDF files found in {}", request.source.display());
+        base = Some(request.source);
+        let found = plan::collect(request.source, request.recursive, request.output)?;
+        others = found.others;
+        if found.files.is_empty() {
+            bail!(
+                "No files that can be parsed were found in {}",
+                request.source.display()
+            );
         }
+        found.files
     } else {
-        sources.push(request.source.to_owned());
-    }
-    let started = Instant::now();
-    let mut outcome = Outcome {
-        destination: request.output.map(Path::to_owned),
-        ..Default::default()
-    };
-    let total = sources.len();
-    let mut staged = request.output.map(Pending::new);
-    let mut batch_start = Instant::now();
-    let mut batch_len = 0;
-    for (index, source) in sources.iter().enumerate() {
-        if request
-            .stop
-            .is_some_and(|stop| stop.load(std::sync::atomic::Ordering::Relaxed))
-        {
-            outcome.skipped = total - index;
-            break;
-        }
-        let name = source
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        progress(&format!("Parsing {} of {total}: {name}", index + 1));
-        let file_started = Instant::now();
-        let result = one(
-            &engine,
-            parse::Engines {
-                reader: reader.as_mut(),
-                modelled: modelled.as_mut(),
-            },
-            source,
-            request.output,
-            request.options,
-            request.words,
-        )
-        .and_then(
-            |Prepared {
-                 record: parsed,
-                 markdown,
-                 layout,
-             }| {
-                if let (Some(batch), Some(layout)) = (staged.as_mut(), layout) {
-                    stage(batch, parsed, file_started, &markdown, &layout)?;
-                    batch_len += 1;
-                } else {
-                    each(&Ok(parsed.clone()));
-                    outcome.files.push(parsed);
-                }
-                Ok(())
-            },
+        anyhow::ensure!(
+            parse::readable(request.source),
+            "{} is not of a kind that can be parsed",
+            request.source.display()
         );
-        if batch_len > 0
-            && (!cfg!(target_os = "macos")
-                || result.is_err()
-                || batch_len >= 32
-                || batch_start.elapsed().as_millis() >= 500)
-            && let Some(batch) = staged.take()
-        {
-            publish(batch, &mut outcome, &mut each)?;
-            staged = request.output.map(Pending::new);
-            batch_start = Instant::now();
-            batch_len = 0;
-        }
-        if let Err(error) = result {
-            let failure = (source.clone(), format!("{error:#}"));
-            each(&Err(failure.clone()));
-            outcome.failures.push(failure);
-        }
-    }
-    if let Some(batch) = staged {
-        publish(batch, &mut outcome, &mut each)?;
-    }
-    outcome.seconds = started.elapsed().as_secs_f64();
+        vec![request.source.to_owned()]
+    };
+    let mut outcome = work(request, sources, base, &mut progress, &mut each)?.0;
+    outcome.others = others;
     Ok(outcome)
 }
 
+fn work(
+    request: &Request<'_>,
+    sources: Vec<PathBuf>,
+    base: Option<&Path>,
+    progress: &mut impl FnMut(&str),
+    each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+) -> Result<(Outcome, Option<String>)> {
+    let started = Instant::now();
+    let settings = serde_json::json!([
+        request.options,
+        request.words,
+        request.ocr,
+        request.structure
+    ]);
+    let settings = blake3::hash(settings.to_string().as_bytes()).to_hex()[..16].to_owned();
+    let ledger = ledger::Ledger::open(request.output, settings)?;
+    let items = plan::named(sources, base, &ledger);
+    let outputs = request.output.map(Outputs::open).transpose()?;
+    let scratch = match outputs {
+        Some(_) => None,
+        None => Some(tempfile::tempdir()?),
+    };
+    let staging = match (&outputs, &scratch) {
+        (Some(outputs), _) => outputs.staging().to_owned(),
+        (None, Some(folder)) => folder.path().to_owned(),
+        (None, None) => bail!("No place to write results"),
+    };
+    let room = memory::available().map(|room| room / 10 * 9);
+    let share = crew::share(request, &items, room);
+    let mut outcome = crew::Crew::new(
+        request,
+        &items,
+        ledger,
+        outputs,
+        staging.clone(),
+        share.threads,
+        room.unwrap_or(u64::MAX / 2),
+    )
+    .run(share.workers, progress, each)?;
+    outcome.destination = request.output.map(Path::to_owned);
+    outcome.seconds = started.elapsed().as_secs_f64();
+    let text = scratch
+        .map(|folder| std::fs::read_to_string(folder.path().join("0.md")))
+        .transpose()
+        .unwrap_or_default();
+    Ok((outcome, text))
+}
+
+fn interruptible() -> &'static AtomicBool {
+    static STOP: AtomicBool = AtomicBool::new(false);
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(async {
+            while tokio::signal::ctrl_c().await.is_ok() {
+                if STOP.swap(true, Ordering::Relaxed) {
+                    std::process::exit(130);
+                }
+                eprintln!("Stopping after the files in hand. Press Ctrl+C again to stop at once.");
+            }
+        });
+    }
+    &STOP
+}
+
 pub fn run(request: Request<'_>) -> Result<u8> {
-    // A single file without an output folder prints its Markdown.
+    let mut request = request;
+    if request.stop.is_none() {
+        request.stop = Some(interruptible());
+    }
     if !request.source.is_dir() && request.output.is_none() {
-        let engine = parse::pdfium(request.root, request.pdfium)?;
-        let mut reader = reader(&request, &mut |line: &str| eprintln!("{line}"));
-        let mut modelled = modelled(&request)?;
-        let Prepared {
-            record: parsed,
-            markdown,
-            ..
-        } = one(
-            &engine,
-            parse::Engines {
-                reader: reader.as_mut(),
-                modelled: modelled.as_mut(),
-            },
-            request.source,
+        anyhow::ensure!(
+            parse::readable(request.source),
+            "{} is not of a kind that can be parsed",
+            request.source.display()
+        );
+        let mut say = |line: &str| {
+            if !line.starts_with("Parsing ") {
+                eprintln!("{line}");
+            }
+        };
+        let (outcome, markdown) = work(
+            &request,
+            vec![request.source.to_owned()],
             None,
-            request.options,
-            false,
+            &mut say,
+            &mut |_| {},
         )?;
-        io::stdout().lock().write_all(markdown.as_bytes())?;
+        if let Some((_, error)) = outcome.failures.first() {
+            bail!("{error}");
+        }
+        let parsed = outcome
+            .files
+            .first()
+            .context("Stopped before the file was parsed")?;
+        io::stdout()
+            .lock()
+            .write_all(markdown.unwrap_or_default().as_bytes())?;
+        if let Some(note) = &parsed.note {
+            eprintln!("Note: {note}");
+        }
         eprintln!("{}", serde_json::to_string(&parsed.summary())?);
         return Ok(0);
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
+    let live = (!json && folder_input && io::stderr().is_terminal()).then(|| {
+        let bar = indicatif::ProgressBar::new_spinner();
+        bar.enable_steady_tick(std::time::Duration::from_millis(120));
+        bar
+    });
+    let aside = |text: String| match &live {
+        Some(bar) => bar.println(text),
+        None => eprintln!("{text}"),
+    };
     let outcome = execute(
         &request,
-        |_| {},
+        |line| match &live {
+            Some(bar) if line.starts_with("Parsing ") => bar.set_message(line.to_owned()),
+            _ if line.starts_with("Parsing ") => {}
+            _ => aside(line.to_owned()),
+        },
         |result| match result {
-            Ok(parsed) if json => {
-                println!("{}", parsed.summary());
-            }
+            Ok(parsed) if json => println!("{}", parsed.line()),
             Err((source, error)) if json => {
                 println!(
                     "{}",
                     serde_json::json!({"source": source.display().to_string(), "error": error})
                 );
             }
-            Err((source, error)) => eprintln!("Failed {}: {error}", source.display()),
-            Ok(_) => {}
+            Err((source, error)) => aside(format!("Failed {}: {error}", source.display())),
+            Ok(parsed) => {
+                if let Some(note) = &parsed.note {
+                    aside(format!("Note on {}: {note}", parsed.source.display()));
+                }
+            }
         },
     )?;
+    if let Some(bar) = &live {
+        bar.finish_and_clear();
+    }
     if !folder_input && let Some((_, error)) = outcome.failures.first() {
         bail!("{error}");
     }
     if !json {
         if folder_input {
-            println!(
-                "Parsed {} of {} files ({} pages) in {:.1} s with no model calls",
-                outcome.files.len(),
-                outcome.files.len() + outcome.failures.len(),
-                outcome.pages(),
-                outcome.seconds
-            );
-            if let Some(folder) = &outcome.destination {
-                println!("Wrote results to {}", folder.display());
-            }
-            if !outcome.failures.is_empty() {
-                println!(
-                    "{} file(s) could not be parsed; see messages above",
-                    outcome.failures.len()
-                );
-            }
+            tell(&outcome);
         } else if let Some(file) = outcome.files.first() {
             println!(
                 "Parsed {} pages ({} words) in {:.0} ms with no model calls",
@@ -592,5 +474,52 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             }
         }
     }
-    Ok(u8::from(!outcome.failures.is_empty()))
+    Ok(u8::from(
+        !outcome.failures.is_empty() || outcome.skipped > 0,
+    ))
+}
+
+fn tell(outcome: &Outcome) {
+    println!(
+        "Parsed {} of {} files ({} pages) in {:.1} s with no model calls",
+        outcome.files.len(),
+        outcome.files.len() + outcome.failures.len() + outcome.skipped,
+        outcome.pages(),
+        outcome.seconds
+    );
+    let kept = outcome.files.iter().filter(|file| file.kept).count();
+    if kept > 0 {
+        println!("{kept} file(s) had been parsed before and were left as they are");
+    }
+    println!("Pages: {}", routing_words(&outcome.routing()));
+    if let Some(folder) = &outcome.destination {
+        println!("Wrote results to {}", folder.display());
+    }
+    let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
+    if noted > 0 {
+        println!("{noted} file(s) were parsed with a limitation; see the notes above");
+    }
+    if !outcome.failures.is_empty() {
+        println!(
+            "{} file(s) could not be parsed; see messages above",
+            outcome.failures.len()
+        );
+    }
+    if outcome.skipped > 0 {
+        println!(
+            "Stopped before {} file(s) were parsed. Run the same command to continue.",
+            outcome.skipped
+        );
+    }
+    if !outcome.others.is_empty() {
+        let kinds: Vec<String> = outcome
+            .others
+            .iter()
+            .map(|(kind, count)| format!("{count} {kind}"))
+            .collect();
+        println!(
+            "Not read, because this program does not parse these kinds: {}",
+            kinds.join(", ")
+        );
+    }
 }

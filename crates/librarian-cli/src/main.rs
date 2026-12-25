@@ -292,10 +292,11 @@ enum Command {
         #[command(subcommand)]
         action: EngineCommand,
     },
-    /// Parse a PDF, or a folder of PDFs, locally into typed layout blocks,
-    /// Markdown and JSON. No model calls.
+    /// Parse a document, or a folder of documents, locally into typed layout
+    /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
+    /// OpenDocument, RTF, HTML, EPUB, mail, CSV and text files. No model calls.
     Parse {
-        /// PDF file, or a folder of PDF files.
+        /// Document file, or a folder of documents.
         source: PathBuf,
         /// Folder for <name>.md and <name>.layout.json; omit to print Markdown.
         #[arg(short, long)]
@@ -303,7 +304,7 @@ enum Command {
         /// Create the output folder if it does not exist.
         #[arg(long)]
         create_output: bool,
-        /// Include PDFs in subfolders when the source is a folder.
+        /// Include subfolders when the source is a folder. The output folder repeats them.
         #[arg(short, long)]
         recursive: bool,
         /// Keep running headers, footers and page numbers in the Markdown.
@@ -325,6 +326,15 @@ enum Command {
         /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
+        /// Parse this many files at the same time. The default follows the processor and the free memory
+        #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
+        jobs: Option<u16>,
+        /// Stop reading a file after this many seconds without progress
+        #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
+        timeout: u64,
+        /// Replace results in the output folder that differ from the new ones
+        #[arg(long)]
+        replace: bool,
         /// Use this PDFium library instead of the installed engine.
         #[arg(long, hide = true)]
         pdfium: Option<PathBuf>,
@@ -385,6 +395,9 @@ enum EngineCommand {
 
 fn main() -> ExitCode {
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
+        return code;
+    }
+    if let Some(code) = parse_cmd::serve_if_requested() {
         return code;
     }
     #[cfg(unix)]
@@ -525,6 +538,9 @@ async fn run(cli: Cli) -> Result<u8> {
             words,
             ocr,
             structure,
+            jobs,
+            timeout,
+            replace,
             ref pdfium,
         } => {
             // The Tesseract language is the configured one, when there is a configuration.
@@ -553,6 +569,9 @@ async fn run(cli: Cli) -> Result<u8> {
                 }),
                 pdfium: pdfium.as_deref(),
                 json: cli.json,
+                jobs: jobs.map(usize::from),
+                patience: timeout,
+                replace,
                 stop: None,
             });
         }
