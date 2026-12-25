@@ -449,6 +449,27 @@ impl Builder {
         Some(element)
     }
 
+    pub fn absorb(&mut self, document: Document) {
+        let base = self.elements.len() as u32;
+        let page = self.page;
+        for mut element in document.elements {
+            element.page += page - 1;
+            element.order += base;
+            element.id = format!("e{}", element.order);
+            self.elements.push(element);
+        }
+        for route in document.routing {
+            if route.tier == Tier::Review {
+                self.findings
+                    .entry(page + route.page - 1)
+                    .or_default()
+                    .extend(route.reasons);
+            }
+        }
+        self.page += document.stats.pages.max(1) - 1;
+        self.written += document.stats.chars_out;
+    }
+
     pub fn joined(self) -> Rich {
         let mut whole = Rich::default();
         let count: u64 = self

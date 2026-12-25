@@ -6,7 +6,7 @@ use super::{
     sheet::{Entry, Look, Reach, Sheet, Shelf, Value, unnamed},
 };
 use anyhow::{Context, Result, bail};
-use librarian_core::layout::{Document, Role};
+use librarian_core::layout::Document;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use std::{collections::HashMap, io::BufRead, rc::Rc};
 
@@ -268,7 +268,12 @@ pub fn read(mut package: Package, main: &str) -> Result<Document> {
             out.finding("this sheet is hidden in the workbook");
         }
         let before = book.unsettled;
-        let mut sheet = book.sheet(&mut package, &part, &mut out)?;
+        let sheet = book.sheet(&mut package, &part, &mut out);
+        let sheet = package.attempt(&part, sheet);
+        package.report(&mut out);
+        let Some(mut sheet) = sheet else {
+            continue;
+        };
         if book.unsettled > before {
             out.finding(format!(
                 "{} formula(s) have no stored result; the formula is shown",
@@ -278,17 +283,12 @@ pub fn read(mut package: Package, main: &str) -> Result<Document> {
         if sheet.entries.is_empty() && sheet.extra.is_empty() && sheet.charts.is_empty() {
             continue;
         }
-        source += sheet.letters()
-            + sheet
-                .extra
-                .iter()
-                .filter(|(role, _)| *role == Role::Paragraph)
-                .map(|(_, rich)| super::build::letters(&rich.text))
-                .sum::<u64>();
+        source += sheet.letters() + sheet.spoken();
         let named = many || !unnamed(&name);
         sheet.name = name;
         sheet.write(named, &mut out);
     }
+    book.shelf.report(&mut out);
     out.source = Some(source);
     Ok(out.finish("xlsx"))
 }
@@ -310,7 +310,7 @@ impl Book {
         let mut links: Vec<(Reach, String)> = Vec::new();
         let mut drawn = None;
         let mut unseen = 0usize;
-        let relations = package.relations(part)?;
+        let relations = package.related(part);
         package
             .stream(part, |input| {
                 self.scan(
@@ -332,10 +332,12 @@ impl Book {
         for relation in relations.values().filter(|r| !r.external) {
             match relation.kind.as_str() {
                 "table" => {
-                    let Some(xml) = package.text(&relation.target)? else {
+                    let Some(xml) = package.found(&relation.target) else {
                         continue;
                     };
-                    let tree = parsed(&xml, &relation.target)?;
+                    let Some(tree) = package.tree(&xml, &relation.target) else {
+                        continue;
+                    };
                     let root = tree.root_element();
                     if let Some(reach) = root.value("ref").and_then(reach) {
                         let headers = root
@@ -346,14 +348,10 @@ impl Book {
                     }
                 }
                 "comments" => {
-                    let count = match package.text(&relation.target)? {
-                        Some(xml) => parsed(&xml, &relation.target)?
-                            .root_element()
-                            .descendants()
-                            .filter(|n| n.is("comment"))
-                            .count(),
-                        None => 0,
-                    };
+                    let xml = package.found(&relation.target).unwrap_or_default();
+                    let count = package.tree(&xml, &relation.target).map_or(0, |tree| {
+                        tree.descendants().filter(|n| n.is("comment")).count()
+                    });
                     if count > 0 {
                         out.finding(format!("{count} comment(s) are not part of the text"));
                     }
@@ -365,48 +363,9 @@ impl Book {
             .tables
             .sort_by_key(|(reach, _)| (reach.top, reach.left));
         if let Some(target) = drawing::target(&relations, drawn.as_deref()) {
-            self.drawn(package, &target, &mut sheet)?;
+            sheet.drawn(package, &target);
         }
         Ok(sheet)
-    }
-
-    fn drawn(&self, package: &mut Package, part: &str, sheet: &mut Sheet) -> Result<()> {
-        let Some(xml) = package.text(part)? else {
-            return Ok(());
-        };
-        let tree = parsed(&xml, part)?;
-        let relations = package.relations(part)?;
-        for node in tree.root_element().descendants() {
-            if node.is("sp") {
-                for paragraph in node
-                    .part("txBody")
-                    .into_iter()
-                    .flat_map(|n| n.children())
-                    .filter(|n| n.is("p"))
-                {
-                    let text = drawing::shown(paragraph);
-                    if !text.is_empty() {
-                        sheet.extra.push((Role::Paragraph, Rich::plain(text)));
-                    }
-                }
-            } else if node.is("pic") {
-                let described = node
-                    .descendants()
-                    .find(|n| n.is("cNvPr"))
-                    .and_then(|n| n.value("descr"))
-                    .unwrap_or_default();
-                sheet.extra.push((Role::Picture, Rich::plain(described)));
-            } else if node.is("chart")
-                && let Some(target) = drawing::target(&relations, node.value("id"))
-                && let Some(chart) = drawing::chart(package, &target)?
-            {
-                sheet.extra.push((Role::Caption, Rich::made(chart.title)));
-                if let Some(grid) = chart.grid.filter(|_| sheet.entries.is_empty()) {
-                    sheet.charts.push(grid);
-                }
-            }
-        }
-        Ok(())
     }
 
     fn scan(

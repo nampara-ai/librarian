@@ -191,6 +191,25 @@ impl Compound {
         found
     }
 
+    fn held(&self, storage: usize, kind: u8) -> Vec<(String, usize)> {
+        self.within(storage)
+            .into_iter()
+            .filter(|at| self.entries[*at].kind == kind)
+            .map(|at| (self.entries[at].name.clone(), at))
+            .collect()
+    }
+
+    pub fn storages(&self, storage: usize) -> Vec<(String, usize)> {
+        self.held(storage, 1)
+    }
+
+    pub fn streams(&self, storage: usize) -> Vec<String> {
+        self.held(storage, 2)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+
     pub fn names(&self) -> Vec<&str> {
         self.within(0)
             .into_iter()

@@ -120,13 +120,13 @@ const NAMED: &[(char, &str)] = &[
     ('°', "degree"),
 ];
 
-const FUNCTIONS: &[&str] = &[
+pub const FUNCTIONS: &[&str] = &[
     "arccos", "arcsin", "arctan", "arg", "cos", "cosh", "cot", "coth", "csc", "deg", "det", "dim",
     "exp", "gcd", "hom", "inf", "ker", "lg", "lim", "liminf", "limsup", "ln", "log", "max", "min",
     "sec", "sin", "sinh", "sup", "tan", "tanh",
 ];
 
-fn signs(text: &str) -> String {
+pub fn signs(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         if let Some((_, name)) = NAMED.iter().find(|(sign, _)| *sign == c) {
@@ -268,31 +268,7 @@ pub fn latex(node: Xml<'_>) -> String {
             let between = format!(" {} ", fence(&sign("sepChr", "|")));
             let parts: Vec<String> = node.parts().filter(|n| n.is("e")).map(within).collect();
             let inside = parts.join(&between);
-            let tall = [
-                "\\frac",
-                "\\genfrac",
-                "\\begin",
-                "\\sum",
-                "\\int",
-                "\\prod",
-                "\\under",
-                "\\over",
-            ]
-            .iter()
-            .any(|mark| inside.contains(mark));
-            if tall || open.is_empty() || close.is_empty() {
-                format!(
-                    "\\left{}{inside}\\right{}",
-                    spaced(&fence(&open)),
-                    spaced(&fence(&close))
-                )
-            } else {
-                format!(
-                    "{}{inside}{}",
-                    spaced(&fence(&open)),
-                    spaced(&fence(&close))
-                )
-            }
+            fenced(&open, &inside, &close)
         }
         "m" => {
             let rows: Vec<String> = node
@@ -357,6 +333,27 @@ pub fn latex(node: Xml<'_>) -> String {
         "t" => signs(node.text().unwrap_or_default()),
         "del" | "moveFrom" => String::new(),
         _ => within(node),
+    }
+}
+
+pub fn fenced(open: &str, inside: &str, close: &str) -> String {
+    let tall = [
+        "\\frac",
+        "\\genfrac",
+        "\\begin",
+        "\\sum",
+        "\\int",
+        "\\prod",
+        "\\under",
+        "\\over",
+    ]
+    .iter()
+    .any(|mark| inside.contains(mark));
+    let (first, last) = (spaced(&fence(open)), spaced(&fence(close)));
+    if tall || open.is_empty() || close.is_empty() {
+        format!("\\left{first}{inside}\\right{last}")
+    } else {
+        format!("{first}{inside}{last}")
     }
 }
 

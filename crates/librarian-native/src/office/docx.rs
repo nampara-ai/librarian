@@ -181,47 +181,49 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
         .text(main)?
         .context("The file holds no Word document")?;
     let tree = parsed(&xml, main)?;
-    let relations = package.relations(main)?;
+    let relations = package.related(main);
     let part = |kind: &str| {
         relations
             .values()
             .find(|r| r.kind == kind && !r.external)
             .map(|r| r.target.clone())
     };
-    let load = |package: &mut Package, kind: &str| -> Result<Option<String>> {
-        match part(kind) {
-            Some(name) => package.text(&name),
-            None => Ok(None),
-        }
+    let load = |package: &mut Package, kind: &str| {
+        part(kind)
+            .and_then(|name| package.found(&name))
+            .unwrap_or_else(|| "<none/>".to_owned())
     };
-    let styles = match load(&mut package, "styles")? {
-        Some(xml) => Styles::read(parsed(&xml, "styles.xml")?.root_element()),
-        None => Styles::default(),
-    };
-    let numbering = match load(&mut package, "numbering")? {
-        Some(xml) => Numbering::read(parsed(&xml, "numbering.xml")?.root_element(), &styles),
-        None => Numbering::default(),
-    };
-    let end_format = match load(&mut package, "settings")? {
-        Some(xml) => parsed(&xml, "settings.xml")?
-            .root_element()
-            .part("endnotePr")
-            .and_then(|n| n.part("numFmt"))
-            .and_then(|n| n.value("val"))
-            .unwrap_or("lowerRoman")
-            .to_owned(),
-        None => "lowerRoman".to_owned(),
-    };
-    let comments = match load(&mut package, "comments")? {
-        Some(xml) => parsed(&xml, "comments.xml")?
-            .root_element()
-            .parts()
-            .filter(|n| n.is("comment"))
-            .count(),
-        None => 0,
-    };
-    let footnotes = load(&mut package, "footnotes")?;
-    let endnotes = load(&mut package, "endnotes")?;
+    let (styled, numbered, set, remarks) = (
+        load(&mut package, "styles"),
+        load(&mut package, "numbering"),
+        load(&mut package, "settings"),
+        load(&mut package, "comments"),
+    );
+    let styles = package
+        .tree(&styled, "the list of styles")
+        .map(|tree| Styles::read(tree.root_element()))
+        .unwrap_or_default();
+    let numbering = package
+        .tree(&numbered, "the list of numbering schemes")
+        .map(|tree| Numbering::read(tree.root_element(), &styles))
+        .unwrap_or_default();
+    let end_format = package
+        .tree(&set, "the list of settings")
+        .and_then(|tree| {
+            let format = tree.root_element().part("endnotePr")?.part("numFmt")?;
+            format.value("val").map(str::to_owned)
+        })
+        .unwrap_or_else(|| "lowerRoman".to_owned());
+    let comments = package
+        .tree(&remarks, "the list of comments")
+        .map_or(0, |tree| {
+            tree.root_element()
+                .parts()
+                .filter(|n| n.is("comment"))
+                .count()
+        });
+    let footnotes = load(&mut package, "footnotes");
+    let endnotes = load(&mut package, "endnotes");
     let (foot_part, end_part) = (part("footnotes"), part("endnotes"));
     let body = tree
         .root_element()
@@ -253,8 +255,8 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
     reader.walk(body)?;
     reader.flush();
     source += reader.margins(&sections, "footerReference", Role::Footer)?;
-    source += reader.annotations(footnotes, foot_part, false)?;
-    source += reader.annotations(endnotes, end_part, true)?;
+    source += reader.annotations(&footnotes, foot_part, false)?;
+    source += reader.annotations(&endnotes, end_part, true)?;
     reader.report(comments);
     reader.out.source = Some(source.saturating_sub(reader.hidden + reader.folded));
     Ok(reader.out.finish(format))
@@ -263,6 +265,7 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
 impl Reader {
     fn report(&mut self, comments: usize) {
         self.out.page = 1;
+        self.package.report(&mut self.out);
         if self.added + self.removed > 0 {
             self.out.finding(format!(
                 "tracked changes are shown as accepted: {} insertion(s) kept, {} deletion(s) left out",
@@ -298,11 +301,13 @@ impl Reader {
                 if !seen.insert(target.clone()) {
                     continue;
                 }
-                let Some(xml) = self.package.text(&target)? else {
+                let Some(xml) = self.package.found(&target) else {
                     continue;
                 };
-                let tree = parsed(&xml, &target)?;
-                let relations = self.package.relations(&target)?;
+                let Some(tree) = self.package.tree(&xml, &target) else {
+                    continue;
+                };
+                let relations = self.package.related(&target);
                 let outer = std::mem::replace(&mut self.relations, relations);
                 let page = self.out.page;
                 self.furniture = Some(role);
@@ -320,12 +325,14 @@ impl Reader {
         Ok(count)
     }
 
-    fn annotations(&mut self, xml: Option<String>, part: Option<String>, end: bool) -> Result<u64> {
-        let (Some(xml), Some(part)) = (xml, part) else {
+    fn annotations(&mut self, xml: &str, part: Option<String>, end: bool) -> Result<u64> {
+        let Some(part) = part else {
             return Ok(0);
         };
-        let tree = parsed(&xml, &part)?;
-        self.relations = self.package.relations(&part)?;
+        let Some(tree) = self.package.tree(xml, &part) else {
+            return Ok(0);
+        };
+        self.relations = self.package.related(&part);
         self.fields.clear();
         self.loose = loose(tree.root_element());
         let bodies: HashMap<&str, Xml<'_>> = tree
@@ -555,7 +562,7 @@ impl Reader {
                 _ if self.furniture.is_some() => {}
                 After::Picture(description) => self.out.picture(&description),
                 After::Chart(part) => {
-                    if let Some(chart) = drawing::chart(&mut self.package, &part)? {
+                    if let Some(chart) = drawing::chart(&mut self.package, &part) {
                         self.out.add(Role::Caption, Rich::made(chart.title));
                         if let Some(grid) = chart.grid {
                             self.out.table(grid);
@@ -563,7 +570,7 @@ impl Reader {
                     }
                 }
                 After::Diagram(part) => {
-                    for (depth, content) in drawing::diagram(&mut self.package, &part)? {
+                    for (depth, content) in drawing::diagram(&mut self.package, &part) {
                         self.out.item(depth, "•", content);
                     }
                 }
@@ -945,7 +952,7 @@ impl Reader {
                             }
                             After::Picture(text) => separate(Rich::made(text), &mut whole),
                             After::Chart(part) => {
-                                if let Some(chart) = drawing::chart(&mut self.package, &part)? {
+                                if let Some(chart) = drawing::chart(&mut self.package, &part) {
                                     separate(Rich::made(chart.title), &mut whole);
                                     if let Some(grid) = chart.grid {
                                         separate(grid.lines(), &mut whole);
@@ -953,7 +960,7 @@ impl Reader {
                                 }
                             }
                             After::Diagram(part) => {
-                                for (_, text) in drawing::diagram(&mut self.package, &part)? {
+                                for (_, text) in drawing::diagram(&mut self.package, &part) {
                                     separate(text, &mut whole);
                                 }
                             }

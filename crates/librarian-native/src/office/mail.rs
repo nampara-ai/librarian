@@ -1,6 +1,6 @@
 use super::{
-    build::{Builder, Rich, Style},
-    charset, html,
+    build::{Builder, Rich, Style, letters},
+    charset, html, rtf,
 };
 use anyhow::Result;
 use base64::Engine;
@@ -15,6 +15,7 @@ pub struct Letter {
     pub fields: Vec<(&'static str, String)>,
     pub html: Option<String>,
     pub plain: Option<String>,
+    pub rtf: Option<Vec<u8>>,
     pub attached: Vec<String>,
     pub inner: Vec<Letter>,
 }
@@ -335,7 +336,14 @@ pub fn plain(text: &str, out: &mut Builder) {
     flush(&mut held, out);
 }
 
-pub fn write(letter: Letter, out: &mut Builder) {
+pub fn field(headers: &str, name: &str) -> Option<String> {
+    split(headers.trim_start().as_bytes())
+        .header(name)
+        .map(unfolded)
+        .filter(|value| !value.is_empty())
+}
+
+fn write(letter: Letter, out: &mut Builder) -> u64 {
     let mut rich = Rich::default();
     let bold = Style {
         bold: true,
@@ -348,14 +356,21 @@ pub fn write(letter: Letter, out: &mut Builder) {
         rich.push(&format!("{label}:"), &bold);
         rich.push(&format!(" {value}"), &Style::default());
     }
+    let mut count = letters(&letter.subject) + letters(&rich.text);
     out.add(Role::Title, Rich::plain(letter.subject));
     out.add(Role::Paragraph, rich);
     let blank = |text: &String| text.trim().is_empty();
-    match (letter.html, letter.plain) {
-        (Some(body), _) if !blank(&body) => {
-            html::write(&body, out);
+    let formatted = letter.rtf.and_then(|data| rtf::read(&data).ok());
+    match (letter.html, formatted, letter.plain) {
+        (Some(body), _, _) if !blank(&body) => count += html::write(&body, out),
+        (_, Some(body), _) => {
+            count += body.stats.chars_in;
+            out.absorb(body);
         }
-        (_, Some(body)) => plain(&body, out),
+        (_, _, Some(body)) => {
+            count += letters(&body);
+            plain(&body, out);
+        }
         _ => {}
     }
     if !letter.attached.is_empty() {
@@ -365,6 +380,7 @@ pub fn write(letter: Letter, out: &mut Builder) {
             &format!(" {}", letter.attached.join(", ")),
             &Style::default(),
         );
+        count += letters(&rich.text);
         out.add(Role::Paragraph, rich);
         out.finding(format!(
             "{} attachment(s) are named and not read",
@@ -373,8 +389,16 @@ pub fn write(letter: Letter, out: &mut Builder) {
     }
     for inner in letter.inner {
         out.page += 1;
-        write(inner, out);
+        count += write(inner, out);
     }
+    count
+}
+
+pub fn finished(letter: Letter, format: &str) -> Document {
+    let mut out = Builder::new();
+    let count = write(letter, &mut out);
+    out.source = Some(count);
+    out.finish(format)
 }
 
 pub fn read(path: &Path) -> Result<Document> {
@@ -384,7 +408,5 @@ pub fn read(path: &Path) -> Result<Document> {
         !letter.fields.is_empty() || !letter.subject.is_empty(),
         "The file holds no message"
     );
-    let mut out = Builder::new();
-    write(letter, &mut out);
-    Ok(out.finish("eml"))
+    Ok(finished(letter, "eml"))
 }

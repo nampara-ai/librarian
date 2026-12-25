@@ -107,7 +107,12 @@ pub fn read(mut package: Package) -> Result<Document> {
     let mut source = 0;
     for (at, part) in spine.iter().enumerate() {
         out.page = at as u32 + 1;
-        match package.bytes(part)? {
+        let data = package.bytes(part);
+        let Some(data) = package.attempt(part, data) else {
+            package.report(&mut out);
+            continue;
+        };
+        match data {
             Some(data) => source += html::write(&opened(&charset::text(&data, None)), &mut out),
             None => out.finding(format!("the part {part} is missing from the file")),
         }

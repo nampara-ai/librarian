@@ -317,7 +317,7 @@ fn capital(text: String) -> String {
     })
 }
 
-fn suffixed(number: u32) -> String {
+pub fn suffixed(number: u32) -> String {
     let ending = match (number % 100, number % 10) {
         (11..=13, _) => "th",
         (_, 1) => "st",

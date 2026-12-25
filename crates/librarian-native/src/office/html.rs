@@ -7,6 +7,7 @@ use librarian_core::layout::Role;
 use scraper::{Html, Node, node::Element};
 
 const NESTING: u32 = 200;
+const DEEPEST: usize = 4000;
 
 type Knot<'a> = NodeRef<'a, Node>;
 
@@ -195,7 +196,87 @@ pub fn is(head: &[u8]) -> bool {
     head.contains("<html") || head.contains("<!doctype html") || head.contains("<table")
 }
 
+fn deep(text: &str) -> bool {
+    let (mut depth, mut most) = (0usize, 0);
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        if rest.starts_with('/') {
+            depth = depth.saturating_sub(1);
+        } else if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap_or(rest.len());
+            let name = rest[..end].to_ascii_lowercase();
+            let lone = matches!(
+                name.as_str(),
+                "area"
+                    | "base"
+                    | "br"
+                    | "col"
+                    | "embed"
+                    | "hr"
+                    | "img"
+                    | "input"
+                    | "link"
+                    | "meta"
+                    | "p"
+                    | "li"
+                    | "td"
+                    | "tr"
+                    | "th"
+                    | "dt"
+                    | "dd"
+                    | "option"
+                    | "source"
+                    | "wbr"
+            );
+            if !lone {
+                depth += 1;
+                most = most.max(depth);
+            }
+        }
+    }
+    most > DEEPEST
+}
+
+fn stripped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let tag = rest[1..]
+            .starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?'));
+        let Some(end) = rest.find('>').filter(|_| tag) else {
+            out.push('<');
+            rest = &rest[1..];
+            continue;
+        };
+        let name: String = rest[1..end]
+            .trim_start_matches('/')
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let opened = !rest[1..].starts_with('/');
+        rest = &rest[end + 1..];
+        if opened && matches!(name.as_str(), "script" | "style" | "head") {
+            let close = format!("</{name}");
+            rest = rest.find(&close).map_or("", |at| &rest[at..]);
+        } else if block(&name) || name == "br" {
+            out.push_str("<br>");
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn write(text: &str, out: &mut Builder) -> u64 {
+    if deep(text) {
+        out.finding("the elements are nested too deeply; the text is read without its structure");
+        return write(&stripped(text), out);
+    }
     let tree = Html::parse_document(text);
     let mut walk = Walk {
         out,
@@ -242,6 +323,26 @@ impl Walk<'_> {
         self.line.push(&plain, &setting.style);
     }
 
+    fn flat(&mut self, node: Knot<'_>, setting: &Setting) {
+        let mut waiting = vec![node];
+        while let Some(node) = waiting.pop() {
+            match node.value() {
+                Node::Text(text) => self.text(text, setting),
+                Node::Element(e) if skipped(e.name()) => {}
+                Node::Element(e) if unseen(e) => self.hidden += visible(node),
+                value => {
+                    let parted = value
+                        .as_element()
+                        .is_some_and(|e| block(e.name()) || e.name() == "br");
+                    if parted {
+                        self.line.push("\n", &Style::default());
+                    }
+                    waiting.extend(node.children().rev());
+                }
+            }
+        }
+    }
+
     fn close(&mut self, setting: &Setting) {
         let line = std::mem::take(&mut self.line);
         if line.is_blank() {
@@ -267,8 +368,12 @@ impl Walk<'_> {
             Node::Text(text) => self.text(text, setting),
             Node::Element(e) if skipped(e.name()) => {}
             Node::Element(e) => {
-                if unseen(e) || self.depth > NESTING {
+                if unseen(e) {
                     self.hidden += visible(node);
+                    return;
+                }
+                if self.depth > NESTING {
+                    self.flat(node, setting);
                     return;
                 }
                 self.depth += 1;
@@ -472,6 +577,11 @@ impl Walk<'_> {
         let cells = |row: &Knot<'_>| {
             row.children()
                 .filter(|n| named(*n, "td") || named(*n, "th"))
+                .filter(|cell| {
+                    cell.descendants()
+                        .filter_map(|n| n.value().as_text())
+                        .any(|text| !text.trim().is_empty())
+                })
                 .count()
         };
         let widest = rows.iter().map(|(row, _)| cells(row)).max().unwrap_or(0);
@@ -570,11 +680,15 @@ impl Walk<'_> {
                 .map_or_else(Style::default, |e| declared(e, setting.style.clone())),
             ..setting.clone()
         };
-        if element(node).is_some_and(unseen) || self.depth > NESTING {
+        if element(node).is_some_and(unseen) {
             self.hidden += visible(node);
             return Rich::default();
         }
-        walk.children(node, &inner);
+        if self.depth > NESTING {
+            walk.flat(node, &inner);
+        } else {
+            walk.children(node, &inner);
+        }
         walk.close(&inner);
         self.hidden += walk.hidden;
         held.joined()

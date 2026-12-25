@@ -1,8 +1,7 @@
 use super::{
     build::{Grid, GridCell, Rich},
-    package::{Package, Reading, Relations, Xml, parsed},
+    package::{Package, Reading, Relations, Xml},
 };
-use anyhow::Result;
 use std::collections::HashMap;
 
 pub fn chosen(alternate: Xml<'_>) -> Option<Xml<'_>> {
@@ -30,7 +29,7 @@ fn points(node: Option<Xml<'_>>) -> Vec<(usize, String)> {
         .collect()
 }
 
-fn figure(text: &str) -> String {
+pub fn figure(text: &str) -> String {
     match text.parse::<f64>() {
         Ok(number) if text.len() > 12 && number.is_finite() => {
             let rounded = format!("{number:.6}");
@@ -63,11 +62,9 @@ pub struct Chart {
     pub grid: Option<Grid>,
 }
 
-pub fn chart(package: &mut Package, part: &str) -> Result<Option<Chart>> {
-    let Some(xml) = package.text(part)? else {
-        return Ok(None);
-    };
-    let tree = parsed(&xml, part)?;
+pub fn chart(package: &mut Package, part: &str) -> Option<Chart> {
+    let xml = package.found(part)?;
+    let tree = package.tree(&xml, part)?;
     let root = tree.root_element();
     let title = root
         .descendants()
@@ -104,6 +101,15 @@ pub fn chart(package: &mut Package, part: &str) -> Result<Option<Chart>> {
                 .collect(),
         );
     }
+    plotted(title, &names, labels, &columns)
+}
+
+pub fn plotted(
+    title: String,
+    names: &[String],
+    labels: Vec<(usize, String)>,
+    columns: &[HashMap<usize, String>],
+) -> Option<Chart> {
     let count = columns
         .iter()
         .flat_map(|column| column.keys())
@@ -111,7 +117,7 @@ pub fn chart(package: &mut Package, part: &str) -> Result<Option<Chart>> {
         .max()
         .map_or(0, |at| at + 1);
     if columns.is_empty() || count == 0 || count > 5000 {
-        return Ok((!title.is_empty()).then_some(Chart { title, grid: None }));
+        return (!title.is_empty()).then_some(Chart { title, grid: None });
     }
     let labels: HashMap<usize, String> = labels.into_iter().collect();
     let mut cells = Vec::new();
@@ -135,21 +141,23 @@ pub fn chart(package: &mut Package, part: &str) -> Result<Option<Chart>> {
             put(row + 1, at + 1, column.get(&row).map_or("", String::as_str));
         }
     }
-    Ok(Some(Chart {
+    Some(Chart {
         title,
         grid: Some(Grid {
             rows: count as u32 + 1,
             cols: names.len() as u32 + 1,
             cells,
         }),
-    }))
+    })
 }
 
-pub fn diagram(package: &mut Package, part: &str) -> Result<Vec<(u8, Rich)>> {
-    let Some(xml) = package.text(part)? else {
-        return Ok(Vec::new());
+pub fn diagram(package: &mut Package, part: &str) -> Vec<(u8, Rich)> {
+    let Some(xml) = package.found(part) else {
+        return Vec::new();
     };
-    let tree = parsed(&xml, part)?;
+    let Some(tree) = package.tree(&xml, part) else {
+        return Vec::new();
+    };
     let root = tree.root_element();
     let mut texts: HashMap<&str, String> = HashMap::new();
     let mut top = Vec::new();
@@ -197,7 +205,7 @@ pub fn diagram(package: &mut Package, part: &str) -> Result<Vec<(u8, Rich)>> {
             waiting.push((depth.saturating_add(1), child));
         }
     }
-    Ok(out)
+    out
 }
 
 pub fn target(relations: &Relations, id: Option<&str>) -> Option<String> {

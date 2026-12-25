@@ -3,8 +3,8 @@ use super::{
     charset,
     compound::{Compound, double, half, wide, word},
     drawing,
-    format::{Format, builtin},
-    sheet::{Look, Reach, Sheet, Shelf, Value, unnamed},
+    format::{Format, builtin, general},
+    sheet::{Look, Reach, Sheet, Shelf, Value, runs as runs_of, unnamed},
     xlsb::{fault, packed},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -90,14 +90,18 @@ impl Pieces<'_> {
         Some(String::from_utf16_lossy(&units))
     }
 
-    fn string(&mut self) -> Option<Rich> {
+    fn string(&mut self, fonts: &[Style]) -> Option<Rich> {
         let count = self.number(2)?;
         let flags = self.byte()?;
         let runs = if flags & 8 != 0 { self.number(2)? } else { 0 };
         let extra = if flags & 4 != 0 { self.number(4)? } else { 0 };
         let text = self.letters(count, flags & 1 != 0)?;
-        self.skip(runs * 4 + extra);
-        Some(Rich::plain(text))
+        let mut starts = Vec::new();
+        for _ in 0..runs {
+            starts.push((self.number(2)?, fonted(self.number(2)?)));
+        }
+        self.skip(extra);
+        Some(runs_of(&text, &starts, fonts))
     }
 }
 
@@ -130,6 +134,84 @@ impl Codes {
                 .map(|b| char::from(*b))
                 .collect()
         })
+    }
+}
+
+fn fonted(font: usize) -> usize {
+    if font >= 4 { font - 1 } else { font }
+}
+
+#[derive(Default)]
+struct Plot {
+    last: String,
+    title: String,
+    names: Vec<String>,
+    linked: u8,
+    texted: bool,
+    kind: u16,
+    labels: Vec<(usize, String)>,
+    columns: Vec<HashMap<usize, String>>,
+}
+
+impl Plot {
+    fn take(&mut self, kind: u16, body: &[u8], codes: &Codes) {
+        let place = || {
+            let side = |at: usize| half(body, at).map(usize::from);
+            Some((side(0)?, side(2)?))
+        };
+        match kind {
+            0x1003 => {
+                self.names.push(String::new());
+                self.texted = false;
+            }
+            0x1025 => {
+                self.texted = true;
+                self.last.clear();
+            }
+            0x1051 => self.linked = body.first().copied().unwrap_or(0),
+            0x100d => {
+                let text = codes.string(body, 2, false).unwrap_or_default();
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if self.texted {
+                    self.last = text;
+                } else if self.linked == 0
+                    && let Some(name) = self.names.last_mut()
+                {
+                    *name = text;
+                }
+            }
+            0x1027 if half(body, 0) == Some(1) => self.title = std::mem::take(&mut self.last),
+            0x1065 => self.kind = half(body, 0).unwrap_or(0),
+            0x0203 | 0x0204 => {
+                let Some((row, col)) = place() else {
+                    return;
+                };
+                let text = if kind == 0x0203 {
+                    double(body, 6).map(general)
+                } else {
+                    codes.string(body, 6, true)
+                };
+                let Some(text) = text.filter(|_| row < 5000 && col < 256) else {
+                    return;
+                };
+                if self.kind == 2 {
+                    if col == 0 {
+                        self.labels.push((row, text));
+                    }
+                } else if self.kind == 1 {
+                    if self.columns.len() <= col {
+                        self.columns.resize(col + 1, HashMap::new());
+                    }
+                    self.columns[col].insert(row, text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn drawn(mut self) -> Option<drawing::Chart> {
+        self.names.resize(self.columns.len(), String::new());
+        drawing::plotted(self.title, &self.names, self.labels, &self.columns)
     }
 }
 
@@ -188,7 +270,7 @@ pub fn read(compound: &Compound) -> Result<Document> {
             0x0042 => codes.page = u32::from(half(body, 0).unwrap_or(1252)),
             0x0022 => shelf.later = half(body, 0) == Some(1),
             0x0085 => {
-                if body.get(5) == Some(&0)
+                if matches!(body.get(5), Some(0 | 2))
                     && let (Some(from), Some(name)) = (word(body, 0), codes.string(body, 6, false))
                 {
                     let hidden = body.get(4).is_some_and(|state| state & 3 != 0);
@@ -231,7 +313,7 @@ pub fn read(compound: &Compound) -> Result<Document> {
             at: 0,
         };
         for _ in 0..count {
-            let Some(text) = pieces.string() else {
+            let Some(text) = pieces.string(&fonts) else {
                 break;
             };
             shelf.strings.push(text);
@@ -245,7 +327,6 @@ pub fn read(compound: &Compound) -> Result<Document> {
             .map(String::as_str)
             .or_else(|| builtin(id))
             .unwrap_or("General");
-        let font = usize::from(font);
         shelf.looks.push(Look {
             format: made
                 .entry(id)
@@ -253,7 +334,7 @@ pub fn read(compound: &Compound) -> Result<Document> {
                 .clone(),
             plain: code.eq_ignore_ascii_case("general"),
             style: fonts
-                .get(if font >= 4 { font - 1 } else { font })
+                .get(fonted(usize::from(font)))
                 .cloned()
                 .unwrap_or_default(),
         });
@@ -267,19 +348,15 @@ pub fn read(compound: &Compound) -> Result<Document> {
             out.finding("this sheet is hidden in the workbook");
         }
         let mut sheet = self::sheet(&data, from, &codes, &shelf, &mut out);
-        if sheet.entries.is_empty() && sheet.extra.is_empty() {
+        if sheet.entries.is_empty() && sheet.extra.is_empty() && sheet.charts.is_empty() {
             continue;
         }
-        source += sheet.letters()
-            + sheet
-                .extra
-                .iter()
-                .map(|(_, rich)| super::build::letters(&rich.text))
-                .sum::<u64>();
+        source += sheet.letters() + sheet.spoken();
         let named = many || !unnamed(&name);
         sheet.name = name;
         sheet.write(named, &mut out);
     }
+    shelf.report(&mut out);
     out.source = Some(source);
     Ok(out.finish("xls"))
 }
@@ -290,17 +367,31 @@ fn sheet(data: &[u8], from: usize, codes: &Codes, shelf: &Shelf, out: &mut Build
     let mut depth = 0;
     let mut pending: Option<(u32, u32, usize)> = None;
     let mut boxed = 0;
+    let mut object = 0;
+    let mut plots: Vec<Plot> = Vec::new();
+    let mut plotting = false;
     let (mut unseen, mut comments) = (0, 0);
     for (kind, body) in (Records { data, at: from }) {
         match kind {
             0x0809 => {
                 depth += 1;
+                plotting = half(body, 2) == Some(0x20);
+                if plotting {
+                    plots.push(Plot::default());
+                }
                 continue;
             }
             0x000a => {
                 depth -= 1;
+                plotting = false;
                 if depth <= 0 {
                     break;
+                }
+                continue;
+            }
+            _ if plotting => {
+                if let Some(plot) = plots.last_mut() {
+                    plot.take(kind, body, codes);
                 }
                 continue;
             }
@@ -388,6 +479,13 @@ fn sheet(data: &[u8], from: usize, codes: &Codes, shelf: &Shelf, out: &mut Build
             }
             0x007d => unseen += usize::from(half(body, 8).is_some_and(|flags| flags & 1 != 0)),
             0x001c => comments += 1,
+            0x005d => {
+                object = half(body, 4).unwrap_or(0);
+                if object == 8 && codes.late {
+                    sheet.extra.push((Role::Picture, Rich::default()));
+                }
+            }
+            0x01b6 if object == 0x19 => boxed = 0,
             0x01b6 => boxed = usize::from(half(body, 10).unwrap_or(0)),
             0x003c if boxed > 0 => {
                 let mut pieces = Pieces {
@@ -411,6 +509,12 @@ fn sheet(data: &[u8], from: usize, codes: &Codes, shelf: &Shelf, out: &mut Build
     }
     if comments > 0 {
         out.finding(format!("{comments} comment(s) are not part of the text"));
+    }
+    for chart in plots.into_iter().filter_map(Plot::drawn) {
+        sheet.extra.push((Role::Caption, Rich::made(chart.title)));
+        if let Some(grid) = chart.grid.filter(|_| sheet.entries.is_empty()) {
+            sheet.charts.push(grid);
+        }
     }
     sheet.link(&links);
     sheet

@@ -2,8 +2,12 @@ use super::{
     build::{Builder, Grid, GridCell, Rich, Style, letters},
     format::{Format, general},
 };
+use super::{
+    drawing,
+    package::{Package, Reading},
+};
 use librarian_core::layout::Role;
-use std::{ops::Range, rc::Rc};
+use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
 
 #[derive(Default)]
 pub struct Look {
@@ -17,7 +21,11 @@ pub struct Shelf {
     pub looks: Vec<Look>,
     pub strings: Vec<Rich>,
     pub later: bool,
+    pub strayed: Cell<usize>,
 }
+
+pub const ROWS: u32 = 1 << 20;
+pub const COLUMNS: u32 = 1 << 14;
 
 pub enum Value {
     Number(f64),
@@ -29,7 +37,21 @@ pub enum Value {
 }
 
 impl Shelf {
+    pub fn report(&self, out: &mut Builder) {
+        let strayed = self.strayed.get();
+        if strayed > 0 {
+            out.page = 1;
+            out.finding(format!(
+                "{strayed} cell(s) lie outside the limits of a sheet and are left out"
+            ));
+        }
+    }
+
     pub fn entry(&self, row: u32, col: u32, look: usize, value: Value) -> Option<Entry> {
+        if row >= ROWS || col >= COLUMNS {
+            self.strayed.set(self.strayed.get() + 1);
+            return None;
+        }
         let look = self.looks.get(look);
         let style = look.map(|look| look.style.clone()).unwrap_or_default();
         let bold = style.bold;
@@ -109,6 +131,23 @@ pub struct Sheet {
 
 type Row = Range<usize>;
 
+const AREA: u64 = 4_000_000;
+
+pub fn runs(text: &str, starts: &[(usize, usize)], fonts: &[Style]) -> Rich {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut out = Rich::default();
+    let mut from = 0;
+    let mut style = Style::default();
+    for (start, font) in starts {
+        let start = (*start).clamp(from, units.len());
+        out.push(&String::from_utf16_lossy(&units[from..start]), &style);
+        style = fonts.get(*font).cloned().unwrap_or_default();
+        from = start;
+    }
+    out.push(&String::from_utf16_lossy(&units[from..]), &style);
+    out
+}
+
 struct Block {
     rows: Vec<Row>,
     left: u32,
@@ -121,6 +160,14 @@ impl Sheet {
         self.entries
             .iter()
             .map(|entry| letters(&entry.content.text))
+            .sum()
+    }
+
+    pub fn spoken(&self) -> u64 {
+        self.extra
+            .iter()
+            .filter(|(role, _)| *role == Role::Paragraph)
+            .map(|(_, rich)| letters(&rich.text))
             .sum()
     }
 
@@ -293,21 +340,26 @@ impl Sheet {
         let mut grid = Grid {
             rows: rows as u32,
             cols: block.right - block.left + 1,
-            cells: Vec::with_capacity(rows * (block.right - block.left + 1) as usize),
+            cells: Vec::with_capacity(block.rows.iter().map(ExactSizeIterator::len).sum()),
         };
+        let area = u64::from(grid.rows) * u64::from(grid.cols);
         let mut covered = std::collections::HashSet::new();
-        let spanned = merges.iter().any(|reach| {
-            let count = places
-                .iter()
-                .filter(|place| (reach.top..=reach.bottom).contains(place))
-                .count();
-            count > 1
-                || reach.right > reach.left
-                    && places
-                        .iter()
-                        .take(headers as usize)
-                        .any(|place| *place == reach.top)
-        });
+        let spanned = area < AREA
+            && merges.iter().any(|reach| {
+                let first = places.partition_point(|place| *place < reach.top);
+                let after = places.partition_point(|place| *place <= reach.bottom);
+                after - first > 1
+                    || reach.right > reach.left
+                        && places
+                            .iter()
+                            .take(headers as usize)
+                            .any(|place| *place == reach.top)
+            });
+        let starts: HashMap<(u32, u32), Reach> = merges
+            .iter()
+            .rev()
+            .map(|reach| ((reach.top, reach.left), *reach))
+            .collect();
         for (at, row) in block.rows.iter().enumerate() {
             for index in row.clone() {
                 let content = std::mem::take(&mut self.entries[index].content);
@@ -320,9 +372,7 @@ impl Sheet {
                     header: (at as u32) < headers,
                     content,
                 };
-                let reach = merges
-                    .iter()
-                    .find(|reach| reach.top == entry.row && reach.left == entry.col);
+                let reach = starts.get(&(entry.row, entry.col)).filter(|_| spanned);
                 if let Some(reach) = reach {
                     let down = places[at..]
                         .iter()
@@ -336,7 +386,7 @@ impl Sheet {
                         })
                     };
                     let free = !block.rows[at..at + down as usize].iter().any(held);
-                    if free && spanned {
+                    if free {
                         cell.rowspan = down;
                         cell.colspan = across;
                         for row in 0..down {
@@ -368,7 +418,12 @@ impl Sheet {
             }
             grid.cells.sort_by_key(|cell| (cell.row, cell.col));
         }
-        out.table(grid.compact());
+        let grid = grid.compact();
+        if u64::from(grid.rows) * u64::from(grid.cols) > AREA.max(grid.cells.len() as u64 * 50) {
+            out.add(Role::Paragraph, grid.lines());
+        } else {
+            out.table(grid);
+        }
     }
 
     fn lay(mut self, out: &mut Builder) {
@@ -401,6 +456,46 @@ impl Sheet {
                     out.heading(3, content);
                 } else {
                     out.add(Role::Paragraph, content);
+                }
+            }
+        }
+    }
+
+    pub fn drawn(&mut self, package: &mut Package, part: &str) {
+        let Some(xml) = package.found(part) else {
+            return;
+        };
+        let Some(tree) = package.tree(&xml, part) else {
+            return;
+        };
+        let relations = package.related(part);
+        for node in tree.root_element().descendants() {
+            if node.is("sp") {
+                for paragraph in node
+                    .part("txBody")
+                    .into_iter()
+                    .flat_map(|n| n.children())
+                    .filter(|n| n.is("p"))
+                {
+                    let text = drawing::shown(paragraph);
+                    if !text.is_empty() {
+                        self.extra.push((Role::Paragraph, Rich::plain(text)));
+                    }
+                }
+            } else if node.is("pic") {
+                let described = node
+                    .descendants()
+                    .find(|n| n.is("cNvPr"))
+                    .and_then(|n| n.value("descr"))
+                    .unwrap_or_default();
+                self.extra.push((Role::Picture, Rich::plain(described)));
+            } else if node.is("chart")
+                && let Some(target) = drawing::target(&relations, node.value("id"))
+                && let Some(chart) = drawing::chart(package, &target)
+            {
+                self.extra.push((Role::Caption, Rich::made(chart.title)));
+                if let Some(grid) = chart.grid.filter(|_| self.entries.is_empty()) {
+                    self.charts.push(grid);
                 }
             }
         }

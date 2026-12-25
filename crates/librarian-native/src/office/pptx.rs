@@ -235,6 +235,7 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
     for (at, part) in slides.iter().enumerate() {
         reader.out.page = at as u32 + 1;
         reader.slide(part, at == 0)?;
+        reader.package.report(&mut reader.out);
     }
     if reader.hidden > 0 {
         reader.out.page = 1;
@@ -253,12 +254,15 @@ impl Reader {
         if let Some(known) = self.models.get(part) {
             return Ok(known.clone());
         }
-        let Some(xml) = self.package.text(part)? else {
+        self.models.insert(part.to_owned(), Rc::default());
+        let Some(xml) = self.package.found(part) else {
             return Ok(Rc::default());
         };
-        let tree = parsed(&xml, part)?;
+        let Some(tree) = self.package.tree(&xml, part) else {
+            return Ok(Rc::default());
+        };
         let root = tree.root_element();
-        let relations = self.package.relations(part)?;
+        let relations = self.package.related(part);
         let above = relations
             .values()
             .find(|r| r.kind == "slideMaster" && !root.is("sldMaster"))
@@ -286,12 +290,13 @@ impl Reader {
     }
 
     fn slide(&mut self, part: &str, first: bool) -> Result<()> {
-        let xml = self
-            .package
-            .text(part)?
-            .unwrap_or_else(|| "<sld><cSld><spTree/></cSld></sld>".to_owned());
-        let tree = parsed(&xml, part)?;
-        self.relations = self.package.relations(part)?;
+        let Some(xml) = self.package.found(part) else {
+            return Ok(());
+        };
+        let Some(tree) = self.package.tree(&xml, part) else {
+            return Ok(());
+        };
+        self.relations = self.package.related(part);
         let root = tree.root_element();
         if flag(root, "show") == Some(false) {
             self.out.finding("this slide is hidden in the presentation");
@@ -598,7 +603,7 @@ impl Reader {
                 }
                 "chart" => {
                     if let Some(target) = drawing::target(&self.relations, part.value("id"))
-                        && let Some(chart) = drawing::chart(&mut self.package, &target)?
+                        && let Some(chart) = drawing::chart(&mut self.package, &target)
                     {
                         self.out.add(Role::Caption, Rich::made(chart.title));
                         if let Some(grid) = chart.grid {
@@ -609,7 +614,7 @@ impl Reader {
                 }
                 "relIds" => {
                     if let Some(target) = drawing::target(&self.relations, part.value("dm")) {
-                        for (depth, content) in drawing::diagram(&mut self.package, &target)? {
+                        for (depth, content) in drawing::diagram(&mut self.package, &target) {
                             self.out.item(depth, "•", content);
                         }
                     }
@@ -684,11 +689,13 @@ impl Reader {
     }
 
     fn notes(&mut self, part: &str) -> Result<()> {
-        let Some(xml) = self.package.text(part)? else {
+        let Some(xml) = self.package.found(part) else {
             return Ok(());
         };
-        let tree = parsed(&xml, part)?;
-        let relations = self.package.relations(part)?;
+        let Some(tree) = self.package.tree(&xml, part) else {
+            return Ok(());
+        };
+        let relations = self.package.related(part);
         let outer = std::mem::replace(&mut self.relations, relations);
         let bodies: Vec<Xml<'_>> = tree
             .root_element()

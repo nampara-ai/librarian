@@ -1,3 +1,4 @@
+use super::build::Builder;
 use anyhow::{Context, Result, bail};
 use roxmltree::Node;
 use std::{
@@ -14,6 +15,7 @@ pub struct Package {
     archive: Option<zip::ZipArchive<BufReader<File>>>,
     names: HashMap<String, String>,
     made: HashMap<String, Vec<u8>>,
+    flaws: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -44,7 +46,7 @@ impl Package {
         Ok(Self {
             archive: Some(archive),
             names,
-            made: HashMap::new(),
+            ..Self::default()
         })
     }
 
@@ -98,6 +100,44 @@ impl Package {
 
     pub fn text(&mut self, name: &str) -> Result<Option<String>> {
         self.bytes(name)?.map(decoded).transpose()
+    }
+
+    pub fn attempt<T>(&mut self, name: &str, found: Result<T>) -> Option<T> {
+        match found {
+            Ok(value) => Some(value),
+            Err(problem) => {
+                self.flaws.push(format!(
+                    "{name} cannot be read and is left out: {}",
+                    problem.root_cause()
+                ));
+                None
+            }
+        }
+    }
+
+    pub fn found(&mut self, name: &str) -> Option<String> {
+        let text = self.text(name);
+        let text = self.attempt(name, text)?;
+        if text.is_none() {
+            self.flaws.push(format!("{name} is missing from the file"));
+        }
+        text
+    }
+
+    pub fn tree<'a>(&mut self, xml: &'a str, name: &str) -> Option<roxmltree::Document<'a>> {
+        self.attempt(name, parsed(xml, name))
+    }
+
+    pub fn related(&mut self, part: &str) -> Relations {
+        let relations = self.relations(part);
+        self.attempt(&format!("the list of parts used by {part}"), relations)
+            .unwrap_or_default()
+    }
+
+    pub fn report(&mut self, out: &mut Builder) {
+        for flaw in self.flaws.drain(..) {
+            out.finding(flaw);
+        }
     }
 
     pub fn relations(&mut self, part: &str) -> Result<Relations> {
@@ -219,7 +259,7 @@ pub fn parsed<'a>(xml: &'a str, name: &str) -> Result<roxmltree::Document<'a>> {
     roxmltree::Document::parse_with_options(
         xml,
         roxmltree::ParsingOptions {
-            allow_dtd: false,
+            allow_dtd: true,
             nodes_limit: u32::MAX,
             ..Default::default()
         },

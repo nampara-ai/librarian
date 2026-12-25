@@ -1,10 +1,10 @@
 use super::{
-    build::{Builder, Rich, Style},
+    build::{Builder, Style},
     compound::{double, half, wide, word},
     drawing,
     format::{Format, builtin},
     package::Package,
-    sheet::{Look, Reach, Sheet, Shelf, Value, unnamed},
+    sheet::{Look, Reach, Sheet, Shelf, Value, runs, unnamed},
 };
 use anyhow::{Context, Result};
 use librarian_core::layout::Document;
@@ -72,7 +72,7 @@ fn string(data: &[u8], at: usize) -> Option<(String, usize)> {
     Some((wide(data.get(at + 4..end)?), end))
 }
 
-fn styles(data: &[u8]) -> Vec<Look> {
+fn styles(data: &[u8]) -> (Vec<Look>, Vec<Style>) {
     let mut codes: HashMap<u32, String> = HashMap::new();
     let mut fonts: Vec<Style> = Vec::new();
     let mut looks = Vec::new();
@@ -114,7 +114,7 @@ fn styles(data: &[u8]) -> Vec<Look> {
             style: fonts.get(usize::from(font)).cloned().unwrap_or_default(),
         });
     }
-    looks
+    (looks, fonts)
 }
 
 pub fn read(mut package: Package, main: &str) -> Result<Document> {
@@ -141,20 +141,35 @@ pub fn read(mut package: Package, main: &str) -> Result<Document> {
         }
         _ => {}
     });
+    let mut fonts = Vec::new();
+    if let Some(name) = part("styles")
+        && let Some(data) = package.bytes(&name)?
+    {
+        (shelf.looks, fonts) = styles(&data);
+    }
     if let Some(name) = part("sharedStrings")
         && let Some(data) = package.bytes(&name)?
     {
         records(&data, |kind, body| {
             if kind == 19 {
-                let text = string(body, 1).map(|(text, _)| text).unwrap_or_default();
-                shelf.strings.push(Rich::plain(text));
+                let (text, next) = string(body, 1).unwrap_or_default();
+                let count = match body.first() {
+                    Some(flags) if flags & 1 != 0 => word(body, next).unwrap_or(0) as usize,
+                    _ => 0,
+                };
+                let starts: Vec<(usize, usize)> = body
+                    .get(next + 4..)
+                    .unwrap_or_default()
+                    .chunks_exact(4)
+                    .take(count)
+                    .map(|run| {
+                        let side = |at: usize| usize::from(half(run, at).unwrap_or(0));
+                        (side(0), side(2))
+                    })
+                    .collect();
+                shelf.strings.push(runs(&text, &starts, &fonts));
             }
         });
-    }
-    if let Some(name) = part("styles")
-        && let Some(data) = package.bytes(&name)?
-    {
-        shelf.looks = styles(&data);
     }
     let many = sheets.len() > 1;
     let mut out = Builder::new();
@@ -164,11 +179,16 @@ pub fn read(mut package: Package, main: &str) -> Result<Document> {
         if hidden {
             out.finding("this sheet is hidden in the workbook");
         }
-        let Some(data) = package.bytes(&part)? else {
+        let data = package.bytes(&part);
+        let Some(data) = package.attempt(&part, data) else {
+            package.report(&mut out);
+            continue;
+        };
+        let Some(data) = data else {
             out.finding("this sheet is missing from the file");
             continue;
         };
-        let relations = package.relations(&part)?;
+        let relations = package.related(&part);
         let mut sheet = Sheet::default();
         let mut links = Vec::new();
         let mut row = 0;
@@ -209,15 +229,31 @@ pub fn read(mut package: Package, main: &str) -> Result<Document> {
                 sheet.entries.extend(shelf.entry(row, col, look, value));
             }
         });
-        if sheet.entries.is_empty() {
+        let comments = relations.values().filter(|r| r.kind == "comments");
+        for part in comments {
+            let mut count = 0;
+            let data = package.bytes(&part.target);
+            if let Some(data) = package.attempt(&part.target, data).flatten() {
+                records(&data, |kind, _| count += usize::from(kind == 635));
+            }
+            if count > 0 {
+                out.finding(format!("{count} comment(s) are not part of the text"));
+            }
+        }
+        if let Some(part) = relations.values().find(|r| r.kind == "drawing") {
+            sheet.drawn(&mut package, &part.target);
+        }
+        package.report(&mut out);
+        if sheet.entries.is_empty() && sheet.extra.is_empty() && sheet.charts.is_empty() {
             continue;
         }
         sheet.link(&links);
-        source += sheet.letters();
+        source += sheet.letters() + sheet.spoken();
         let named = many || !unnamed(&name);
         sheet.name = name;
         sheet.write(named, &mut out);
     }
+    shelf.report(&mut out);
     out.source = Some(source);
     Ok(out.finish("xlsb"))
 }

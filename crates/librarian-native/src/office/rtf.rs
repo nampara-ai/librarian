@@ -163,7 +163,7 @@ struct Reader<'a> {
     count: u64,
 }
 
-fn sheeted(charset: i32) -> Option<u32> {
+pub fn sheeted(charset: i32) -> Option<u32> {
     Some(match charset {
         77 => 10000,
         128 => 932,
