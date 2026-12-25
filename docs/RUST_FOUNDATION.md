@@ -1175,7 +1175,7 @@ A new configuration uses this pipeline. It is used when `pipeline` is `fast`. It
 | `tesseract` | Tesseract |
 | `vision`, `off` | None |
 
-Tesseract uses the language `processing.ocr_language` of the job's configuration.
+Tesseract uses the language `processing.ocr_language` of the job's configuration. Each Tesseract process runs on one thread.
 
 An info event records how many PDF pages had raster regions read and which engine supplied the words. Review findings name the affected page. An unread image remains addressable through its retained crop. The parser reports an error when the document has no publishable content.
 
