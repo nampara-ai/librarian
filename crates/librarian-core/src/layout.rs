@@ -14,6 +14,7 @@ mod guide;
 mod lattice;
 mod marks;
 mod numbering;
+mod outline;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
@@ -640,6 +641,8 @@ pub struct Element {
     /// When continuing, the next element completes a word: join without a space.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tight: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stacked: bool,
     pub origin: Origin,
     #[serde(default)]
     pub evidence: Evidence,

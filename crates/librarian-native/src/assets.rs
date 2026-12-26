@@ -2,10 +2,16 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashSet,
     fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{LazyLock, Mutex, PoisonError},
+    time::SystemTime,
 };
+
+type Seen = (PathBuf, u64, Option<SystemTime>);
+static VERIFIED: LazyLock<Mutex<HashSet<Seen>>> = LazyLock::new(Mutex::default);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssetSpec {
@@ -369,6 +375,15 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
     }
     let path = base.join(relative);
     let mut input = File::open(&path)?;
+    let state = input.metadata()?;
+    let seen = (path.clone(), state.len(), state.modified().ok());
+    if VERIFIED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&seen)
+    {
+        return Ok(path);
+    }
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 65536];
     loop {
@@ -384,6 +399,10 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
             path.display()
         );
     }
+    VERIFIED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(seen);
     Ok(path)
 }
 

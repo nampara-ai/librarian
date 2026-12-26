@@ -964,7 +964,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
-| `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 384 MB |
+| `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 282 MB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |

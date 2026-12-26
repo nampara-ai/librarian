@@ -1,6 +1,6 @@
 use super::geom::union_all;
 use super::tables::TableNode;
-use super::text::{word_baseline, word_size};
+use super::text::{section_number, word_baseline, word_size};
 use super::{ModelRegion, PageInput, Rect, RegionKind, Role, Word};
 
 fn textual(kind: RegionKind) -> bool {
@@ -48,13 +48,19 @@ pub(crate) fn titled(page: &PageInput, bbox: &Rect) -> bool {
     })
 }
 
-pub(crate) fn role(page: &PageInput, bbox: &Rect, current: Role) -> Role {
+pub(crate) fn role(page: &PageInput, bbox: &Rect, current: Role, text: &str, clause: bool) -> Role {
+    let numbered = section_number(text);
     let Some((_, region)) = region_of(page, bbox) else {
         return current;
     };
     match (region.kind, current) {
         (RegionKind::Title | RegionKind::SectionHeader, Role::Paragraph) => Role::Heading,
         (_, Role::Heading) if titled(page, bbox) => Role::Heading,
+        (RegionKind::ListItem, Role::Heading) if clause => Role::Heading,
+        (_, Role::ListItem) if clause && titled(page, bbox) => Role::Heading,
+        (RegionKind::Title | RegionKind::SectionHeader, Role::ListItem) if numbered => {
+            Role::Heading
+        }
         (RegionKind::ListItem, Role::Heading) => Role::ListItem,
         (RegionKind::Caption, Role::Heading | Role::Paragraph) => Role::Caption,
         (RegionKind::Footnote, Role::Heading | Role::Paragraph) => Role::Footnote,

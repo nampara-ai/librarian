@@ -417,6 +417,7 @@ pub fn markdown_with_locations(
     let mut page = 0;
     let mut joining = false;
     let mut tight = false;
+    let mut before: Option<&Element> = None;
     let mut skip_until = 0usize;
     let mut nest: Vec<u8> = Vec::new();
     let mut sequence = Vec::with_capacity(document.elements.len());
@@ -641,8 +642,13 @@ pub fn markdown_with_locations(
                 out.push(' ');
             }
         } else {
+            let lines = element.stacked
+                && element.role == Role::Paragraph
+                && before.is_some_and(|above| {
+                    above.role == Role::Paragraph && above.page == element.page
+                });
             if !out.is_empty() {
-                out.push_str("\n\n");
+                out.push_str(if lines { "  \n" } else { "\n\n" });
             }
         }
         let start = out.len();
@@ -662,6 +668,7 @@ pub fn markdown_with_locations(
         }
         joining = element.continues && element.role != Role::Table;
         tight = element.tight;
+        before = Some(sequence[index]);
     }
     out.push('\n');
     out

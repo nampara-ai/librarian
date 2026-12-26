@@ -32,6 +32,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         cols: 0,
         continues: false,
         tight: false,
+        stacked: false,
         origin: Origin::Native,
         evidence: Evidence::Layout,
         confidence: 1.0,
@@ -53,6 +54,7 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e.spans = draft.spans;
     e.font_size = draft.size;
     e.bold = draft.bold;
+    e.stacked = draft.stacked;
     e.words = draft.words;
     e
 }
@@ -1482,30 +1484,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
     if let Some(index) = title_index {
         elements[index].role = Role::Title;
     }
-    let title_size = title_index.map(|i| rounded(elements[i].font_size));
-    let ranks: Vec<f32> = sizes
-        .iter()
-        .copied()
-        .filter(|s| {
-            let count = uses.get(&((s * 2.0).round() as i32)).copied().unwrap_or(0);
-            !(Some(*s) == title_size && count <= 1) && (count >= 2 || sizes.len() <= 2)
-        })
-        .collect();
-    let shift = u8::from(title_index.is_some() || declared > 0);
-    for e in elements.iter_mut().filter(|e| e.role == Role::Heading) {
-        if e.evidence == Evidence::Declared {
-            continue;
-        }
-        let rank = if e.font_size >= 1.15 * body {
-            ranks
-                .iter()
-                .position(|s| *s <= rounded(e.font_size))
-                .unwrap_or(ranks.len().saturating_sub(1))
-        } else {
-            ranks.len()
-        };
-        e.level = Some((rank as u8 + 1 + shift).min(6));
-    }
+    super::outline::grade(&mut elements, page_count, title_index.is_some());
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())
