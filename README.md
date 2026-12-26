@@ -218,6 +218,7 @@ librarian parse folder -o results --create-output --recursive
 librarian parse folder -o results --recursive --jobs 8 --timeout 120
 librarian parse folder -o results --recursive --replace
 librarian parse scan.pdf -o results --ocr
+librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
@@ -236,6 +237,7 @@ librarian export 12 -o other-folder --format okf --json
 librarian budget 12 --max-requests 20000 --resume --start
 librarian engines install
 librarian engines install --structure
+librarian engines install --careful
 librarian doctor
 librarian doctor --load-engines
 librarian --help

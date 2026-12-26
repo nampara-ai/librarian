@@ -197,6 +197,7 @@ impl Word {
             score: self.score,
             ink: None,
             turn: 0,
+            reread: false,
         })
     }
 }

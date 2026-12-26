@@ -31,14 +31,19 @@ pub fn supervise_if_requested() -> Option<ExitCode> {
             .next()
             .and_then(|arg| arg.to_str()?.parse::<u8>().ok())
             .context("Missing thread count")?;
+        let projector = args.next().map(PathBuf::from);
         ensure!(
-            executable.is_absolute() && model.is_absolute() && threads > 0 && args.next().is_none(),
+            executable.is_absolute()
+                && model.is_absolute()
+                && projector.as_ref().is_none_or(|path| path.is_absolute())
+                && threads > 0
+                && args.next().is_none(),
             "Invalid supervisor arguments"
         );
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(serve(executable, model, threads))
+            .block_on(serve(executable, model, projector, threads))
     })();
     Some(match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -49,7 +54,12 @@ pub fn supervise_if_requested() -> Option<ExitCode> {
     })
 }
 
-async fn serve(executable: PathBuf, model: PathBuf, threads: u8) -> Result<()> {
+async fn serve(
+    executable: PathBuf,
+    model: PathBuf,
+    projector: Option<PathBuf>,
+    threads: u8,
+) -> Result<()> {
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut hangup = signal(SignalKind::hangup())?;
@@ -80,6 +90,11 @@ async fn serve(executable: PathBuf, model: PathBuf, threads: u8) -> Result<()> {
         .stderr(Stdio::null())
         .arg("--model")
         .arg(model)
+        .args(
+            projector
+                .into_iter()
+                .flat_map(|path| ["--mmproj".into(), path]),
+        )
         .args(["--alias", "librarian", "--host"])
         .arg(&socket)
         .args(["--offline", "--no-ui", "--no-slots", "--no-agent"])

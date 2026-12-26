@@ -96,6 +96,7 @@ pub fn missing(root: &Path, folders: &[&str]) -> Vec<String> {
         .collect()
 }
 
+const LARGEST: u64 = 2 << 30;
 pub const PDF: &[&str] = &["pdfium"];
 pub const ALL: &[&str] = &["pdfium", "onnxruntime", "det", "rec"];
 pub const LANGUAGES: &[&str] = &[
@@ -117,6 +118,8 @@ pub const STRUCTURE: &[&str] = &[
     "table-boxes",
 ];
 
+pub const CAREFUL: &[&str] = &["rec-vision"];
+
 pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> Result<()> {
     install_selected(root, &[ALL, LANGUAGES].concat(), progress).await
 }
@@ -134,7 +137,8 @@ pub async fn install_selected(
     }
     std::fs::create_dir_all(root)?;
     let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(600))
+        .connect_timeout(std::time::Duration::from_secs(60))
+        .read_timeout(std::time::Duration::from_secs(120))
         .build()?;
     for spec in defaults()? {
         if !folders.contains(&spec.folder.as_str()) {
@@ -266,8 +270,8 @@ async fn fetch(
     let mut hash = Sha256::new();
     while let Some(chunk) = response.chunk().await? {
         received += chunk.len() as u64;
-        if received > 512 * 1024 * 1024 {
-            bail!("Engine archive exceeds 512 MiB limit");
+        if received > LARGEST {
+            bail!("Engine archive exceeds the limit of 2 GiB");
         }
         hash.update(&chunk);
         file.write_all(&chunk)?;
@@ -312,7 +316,7 @@ fn copy_entry(
             break;
         }
         bytes += n as u64;
-        if bytes > 512 * 1024 * 1024 {
+        if bytes > LARGEST {
             bail!("Engine file exceeds size limit");
         }
         hash.update(&buffer[..n]);

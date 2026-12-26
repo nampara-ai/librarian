@@ -163,6 +163,7 @@ impl<'a> Crew<'a> {
                 options: request.options,
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
+                vision: None,
                 structure: request.structure,
                 spread: spread(request, items, room, crowd),
             },
@@ -178,6 +179,11 @@ impl<'a> Crew<'a> {
             notes: HashSet::new(),
             crowd,
         }
+    }
+
+    pub fn consulting(mut self, vision: Option<String>) -> Self {
+        self.settings.vision = vision;
+        self
     }
 
     fn widen(&mut self, queue: &mut Queue) {
@@ -591,7 +597,7 @@ impl<'a> Crew<'a> {
         };
         self.workers[at].heard = Instant::now();
         match reply {
-            Reply::Ready => {}
+            Reply::Ready | Reply::Busy => {}
             Reply::Page(page, pages) => {
                 if self.shown.elapsed() >= Duration::from_secs(1)
                     && let Some(held) = &self.workers[at].held

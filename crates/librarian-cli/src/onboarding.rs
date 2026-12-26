@@ -12,7 +12,7 @@ use librarian_native::{
     assets, catalog,
     config::Config,
     credentials::{self, CredentialRef, SystemVault},
-    ocr,
+    ocr, parse,
     profile::{self, Ai, Location, ProviderCheck, SavedIncomplete, Verification},
     store::{Library, now},
 };
@@ -266,21 +266,25 @@ fn install_task(
     title: &str,
     description: &str,
     root: PathBuf,
-    need: &'static [&'static str],
+    need: &[&'static str],
     tesseract: Option<String>,
 ) -> Result<ui::Ended<()>> {
+    let need = need.to_vec();
     ui::task_ended(t, title, description, move |progress, cancel| {
-        install_engines(&root, need, tesseract.as_deref(), &cancel, |message| {
+        install_engines(&root, &need, tesseract.as_deref(), &cancel, |message| {
             let _ = progress.send(message);
         })
     })
 }
 
 pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&str>) -> Result<()> {
-    if need.len() > 1 {
+    if need.contains(&"rec") {
         assets::load_engines(engines)?;
     } else {
         assets::load_pdf(engines)?;
+    }
+    if need.contains(&"layout") {
+        parse::Modelled::load(engines.to_owned(), parse::Scope::Every)?;
     }
     if let Some(language) = tesseract {
         let installed = ocr::tesseract_languages()?;
@@ -291,7 +295,7 @@ pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&s
 
 pub(crate) fn install_engines(
     root: &Path,
-    need: &'static [&'static str],
+    need: &[&'static str],
     tesseract: Option<&str>,
     cancel: &AtomicBool,
     progress: impl Fn(String),
@@ -331,7 +335,7 @@ pub(crate) fn install_engines(
     }
     progress(
         if need.len() > 1 {
-            "The PDF engine and the OCR models are installed and load"
+            "The local engines are installed and load"
         } else {
             "The PDF engine is installed and loads"
         }
@@ -345,15 +349,24 @@ pub(crate) fn install_engines(
 pub fn ensure_engines(
     t: &mut ratatui::DefaultTerminal,
     root: &Path,
-    need: &'static [&'static str],
+    need: &[&'static str],
 ) -> Result<bool> {
     if assets::missing(&root.join("engines"), need).is_empty() {
         return Ok(true);
     }
-    let description = if need.len() > 1 {
-        "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
-    } else {
-        "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+    let description = match (need.contains(&"rec"), need.contains(&"layout")) {
+        (true, true) => {
+            "The PDF engine, the OCR models or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+        }
+        (true, false) => {
+            "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+        }
+        (false, true) => {
+            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 282 MB. Nothing else is installed."
+        }
+        (false, false) => {
+            "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+        }
     };
     match install_task(
         t,

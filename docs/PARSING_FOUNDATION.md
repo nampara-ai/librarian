@@ -210,7 +210,7 @@ With the words option, `pages` holds for each page:
 | Member | Meaning |
 | --- | --- |
 | `number`, `width`, `height` | The page |
-| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `leftward` is true for a word that was rebuilt in a line read from right to left. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
+| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `leftward` is true for a word that was rebuilt in a line read from right to left. `reread` is true for a word taken from the careful reading of section 4.1. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
 | `images` | Image positions |
 | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
 | `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `empty` |
@@ -273,6 +273,17 @@ The bundled engine works in these steps:
 7. **Boxes.** Each word receives the box of its ink. Size and baseline are derived from the letters it holds. A Chinese numeral one that the model reads between two digits is written as a hyphen.
 
 Tesseract reports a box for each word; each word is given the top and the height of its line.
+
+**Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, PaddleOCR-VL 1.8, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
+
+1. **Which lines.** A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4. Lines shorter than twice their height are left out. The doubtful lines of a page are read in order of their score, best first. Reading stops when fewer than one in six of at least 12 lines passed the check.
+2. **Reading.** Four lines at a time are cut from the page, set below each other on one image and read together. Formula marks in the answer are written as plain signs.
+3. **Matching.** Each line of the answer is assigned to the strip that supports it best, in order. A line that the model left out or added does not move the others.
+4. **Check.** The recognizer that read the line gives a probability for every letter at every place of the strip. The proposed text is laid over these probabilities along the best path. Its evidence is the mean of the logarithms along the path per letter. A line with an evidence of -2 or less is refused and keeps its earlier reading.
+5. **Words.** The same measure is taken for each word of an accepted line. A word at -2 or below is refused, and the place shows what the recognizer read there. A word whose letters the recognizer all read with a score of at least 0.97 is not replaced, so that a spelling mistake in the document stays.
+6. **Confidence.** An accepted word has the confidence exp(evidence / 4). A word with digits has at most the probability of its weakest digit, because context does not help the model to read a number. With the words option the word carries `reread`.
+
+One server is started for a run and is shared by the workers. It listens on a private Unix socket, has no network function and ends with the run. A file for which it does not answer fails with that reason. The option is available on macOS and Linux.
 
 **Levelling.** The words the engine read as one line are placed on one baseline. The slope of the lines is measured across the page, and the remaining bend of a warped or unevenly fed sheet is taken out of the positions, so that parts of one row meet at the same height. When a scan carries invisible text from an earlier OCR, the words read from the image take their position from the image. An invisible word confirmed by the reading takes that position too.
 
@@ -661,6 +672,30 @@ python tools/bench/typeset.py make --out /path/to/set --texts /path/to/opus --fo
 python tools/bench/typeset.py score --out /path/to/set --librarian target/release/librarian
 ```
 
+### 7.15 Careful reading of scans, 2026-12-26
+
+The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The score is its content faithfulness, the mean of text correctness and reading order. Both runs used `--structure=all` on four processor cores without a graphics processor.
+
+| Text | Development | Held out | All | Time |
+| --- | --- | --- | --- | --- |
+| Librarian `--ocr` | 0.852 | 0.841 | 0.847 | |
+| Librarian `--ocr=careful` | 0.858 | 0.844 | 0.851 | 35 and 28 minutes |
+| Nutrient, published | | | 0.845 | |
+
+Most pages hold no doubtful line and do not change. On the development half 35 pages gained more than 0.005 and 4 lost more than that. The largest gain was 0.296 and the largest loss 0.024. The reading takes one to two seconds for each doubtful line on this computer, so that a page of poor print takes minutes. The gain is large on pages that are hard to read and small on average.
+
+The limits of the check were set on 272 doubtful lines from 40 pages that had been damaged on purpose by blur, low resolution, fading or fax. The model read 148 of these lines without sufficient support, and 113 of the 148 had more than 40 percent of their characters wrong. These lines are refused. On the 124 supported lines with at least four characters the figures are:
+
+| Reading | Characters wrong | Words right, of 962 | Words unlike the print |
+| --- | --- | --- | --- |
+| Recognizers only | 25.5 % | 387 | 301 |
+| With the words that passed the check | 10.0 % | 773 | 92 |
+| Text of the model without the check of words | 8.2 % | 819 | 50 |
+
+The check of words gives up part of the gain. A word that it refuses shows the reading of the recognizer, which is often recognizable as damaged, in place of a fluent word that the image does not support.
+
+`tools/bench/parsebench.py --group text_content --structure all --careful /path/to/llama-server` repeats the measurement.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -693,7 +728,7 @@ For a captioned, ruled figure with native labels, the reading edition checks whe
 
 ## 10. Work not yet done
 
-1. Description of the pictures on pages routed `vision`, and a reading of the pages routed `ocr` that local OCR does not read. The page structure models of section 4.3 in the Parse form, the graphical interface and the fast pipeline.
+1. Description of the pictures on pages routed `vision`, and a reading of the pages routed `ocr` that local OCR does not read. The page structure models of section 4.3 in the graphical interface and the fast pipeline.
 2. Passing the editorial pipeline of `clean` through the parser, so that pages reconstructed deterministically are not sent to OCR or to a vision model. The fast pipeline already takes a PDF from the parser.
 3. Use of the readers of section 4.4 in `clean`.
 4. Editing of a document block by block on the layout model, in the terminal interface.

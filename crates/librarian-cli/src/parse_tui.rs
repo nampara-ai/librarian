@@ -18,6 +18,7 @@ struct Draft {
     plain: bool,
     words: bool,
     ocr: bool,
+    structure: bool,
     field: usize,
 }
 
@@ -49,10 +50,22 @@ pub fn latest(root: &Path) -> Option<String> {
     ))
 }
 
+fn needed(draft: &Draft) -> Vec<&'static str> {
+    use librarian_native::{assets, ocr};
+    let mut folders = assets::PDF.to_vec();
+    if draft.ocr && ocr::tesseract_languages().is_err() {
+        folders = assets::ALL.to_vec();
+    }
+    if draft.structure {
+        folders.extend(assets::STRUCTURE);
+    }
+    folders
+}
+
 fn describe(outcome: &parse_cmd::Outcome) -> String {
     let total = outcome.files.len() + outcome.failures.len();
     let mut text = format!(
-        "Parsed {} of {total} file(s) · {} pages · {:.1} s · no model calls\n\n",
+        "Parsed {} of {total} file(s) · {} pages · {:.1} s · on this computer\n\n",
         outcome.files.len(),
         outcome.pages(),
         outcome.seconds
@@ -219,13 +232,17 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.words)
             ),
             format!("   {} Read scanned pages with local OCR", check(draft.ocr)),
+            format!(
+                "   {} Find tables and headings with local models (slower)",
+                check(draft.structure)
+            ),
             "3  Parse now".into(),
             format!("   Earlier results ({})", past.len()),
         ];
         let Some(index) = ui::path_form(
             terminal,
             "Parse PDFs",
-            "Fast and local. Nothing leaves this computer and no AI model is called.\n\
+            "Fast and local. Nothing leaves this computer and no provider is called.\n\
              PDF, Word, PowerPoint, Excel, OpenDocument, web pages, books and mail\n\
              become Markdown plus a JSON file of typed blocks: headings, lists, tables.\n\
              Existing files are never replaced. Esc returns Home with this form saved.",
@@ -291,7 +308,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             4 => draft.plain = !draft.plain,
             5 => draft.words = !draft.words,
             6 => draft.ocr = !draft.ocr,
-            7 => {
+            7 => draft.structure = !draft.structure,
+            8 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
                     ui::notice(
                         terminal,
@@ -303,11 +321,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 }
                 let source = crate::setup::expand_path(&draft.source);
                 if (source.is_dir() || librarian_native::parse::supported(&source))
-                    && !crate::onboarding::ensure_engines(
-                        terminal,
-                        root,
-                        librarian_native::assets::PDF,
-                    )?
+                    && !crate::onboarding::ensure_engines(terminal, root, &needed(&draft))?
                 {
                     continue;
                 }
@@ -325,11 +339,14 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                         .map(|c| c.processing.ocr_language)
                         .unwrap_or_else(|_| "en".into())
                 });
+                let structure = draft
+                    .structure
+                    .then_some(librarian_native::parse::Scope::Every);
                 let record = root.to_owned();
                 let outcome = ui::task(
                     terminal,
                     "Parsing",
-                    "Reading the documents locally. No model is called.",
+                    "Reading the documents on this computer. Nothing is sent anywhere.",
                     move |updates, cancel| {
                         let request = parse_cmd::Request {
                             root: &library,
@@ -340,7 +357,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             options,
                             words,
                             ocr: language.as_deref(),
-                            structure: None,
+                            careful: None,
+                            structure,
                             pdfium: None,
                             json: false,
                             jobs: None,
@@ -385,7 +403,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     Next::Home | Next::Back => return Ok(message),
                 }
             }
-            8 => {
+            9 => {
                 if past.is_empty() {
                     ui::notice(
                         terminal,

@@ -556,7 +556,7 @@ The command `librarian budget` does the same from the command line. See section 
 
 ### 5.4 Parse PDFs
 
-Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine; reading scanned pages also needs a local OCR engine. If the PDF engine is neither supplied with the program nor installed in the workspace, it is downloaded and verified when "Parse now" is first chosen for a PDF file or a folder. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
+Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine. Reading scanned pages also needs the OCR engine, unless Tesseract is installed, and the local models for tables and headings are files of their own. What the chosen options need, and is neither supplied with the program nor installed in the workspace, is downloaded and verified when "Parse now" is first chosen for a document that uses these engines or for a folder. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
 
 | Field | Meaning |
 | --- | --- |
@@ -566,13 +566,14 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 | Keep headers, footers and page numbers | Keeps them in the Markdown |
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
-| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1). The form installs no OCR engine. With none found, a line says so and such pages are reported and not read |
+| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1) |
+| Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |
 
 After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file started last. Esc stops the run after the files in hand; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, the number of files that had been parsed before, any note on a file, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
 
-The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace` and `--structure` are also on the command line only.
+The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--ocr=careful` and `--structure=routed` are also on the command line only.
 
 ### 5.5 Clean documents with AI
 
@@ -860,7 +861,8 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 | `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
-| `--ocr` | Read scanned pages with a local OCR engine. See below |
+| `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
+| `--llama-server PATH` | The `llama-server` program that `--ocr=careful` starts |
 | `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
 | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
 | `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
@@ -880,7 +882,9 @@ A repeated parse without the record reuses matching outputs and completes a miss
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
 
-`--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form, the graphical interface and the cleaning pipelines do not use them.
+`--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. The option needs macOS or Linux, the files that `librarian engines install --careful` installs, and the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp). That program is not supplied. It is looked for beside this program, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, unless `--llama-server` names it. It is an error to use the option without the files or the program. The value is written with an equals sign. The server takes about 2.5 GB of memory while the run lasts. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check. The Parse form, the graphical interface and the cleaning pipelines do not use it.
+
+`--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form uses them when its box is set. The graphical interface and the cleaning pipelines do not use them.
 
 ### 6.2 Cleaning and the queue
 
@@ -965,6 +969,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
 | `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 282 MB |
+| `engines install --careful` | The same, with the vision model that `parse --ocr=careful` uses. It adds 1.8 GB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |
@@ -1163,12 +1168,13 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
 | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
 | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
+| PaddleOCR-VL | 1.8, GGUF | Second reading of doubtful lines for `parse --ocr=careful`. Installed by `engines install --careful` |
 | Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
 | TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 
-Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The PP-OCRv5 detector and recognizer of earlier releases are accepted and work without the tiny recognizer and the script models; `engines install` replaces them. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each archive may be at most 512 MiB and its download is allowed 600 seconds.
+Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The PP-OCRv5 detector and recognizer of earlier releases are accepted and work without the tiny recognizer and the script models; `engines install` replaces them. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each file may be at most 2 GiB. A download ends with an error when no data arrives for 120 seconds.
 
 Outside a Mac candidate, the terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
 

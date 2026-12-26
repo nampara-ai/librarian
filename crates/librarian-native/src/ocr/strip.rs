@@ -4,6 +4,7 @@ use image::{RgbImage, imageops, imageops::FilterType};
 pub const HEIGHT: u32 = 48;
 const GLIMPSE: u32 = 14 * HEIGHT;
 pub const LONGEST: u32 = 2400;
+const TALLEST: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Turn {
@@ -72,6 +73,71 @@ fn sample(page: &RgbImage, at: Point) -> [u8; 3] {
     })
 }
 
+fn drawn(page: &RgbImage, quad: &Quad, beside: f32, above: f32) -> RgbImage {
+    let (width, height) = size(quad);
+    let (across, down) = (beside * height / width.max(1.0), above);
+    let quad = [
+        blend(quad, -across, -down),
+        blend(quad, 1.0 + across, -down),
+        blend(quad, 1.0 + across, 1.0 + down),
+        blend(quad, -across, 1.0 + down),
+    ];
+    let (width, height) = size(&quad);
+    let (width, height) = (
+        width.ceil().clamp(2.0, 16000.0) as u32,
+        height.ceil().clamp(2.0, 4000.0) as u32,
+    );
+    RgbImage::from_fn(width, height, |x, y| {
+        let u = (x as f32 + 0.5) / width as f32;
+        let v = (y as f32 + 0.5) / height as f32;
+        image::Rgb(sample(page, blend(&quad, u, v)))
+    })
+}
+
+pub fn sheet(page: &RgbImage, quads: &[Quad]) -> RgbImage {
+    let crops: Vec<RgbImage> = quads
+        .iter()
+        .map(|quad| {
+            let crop = drawn(page, quad, 0.15, 0.05);
+            if crop.height() <= TALLEST {
+                return crop;
+            }
+            let width = (crop.width() * TALLEST).div_ceil(crop.height());
+            imageops::resize(&crop, width, TALLEST, FilterType::Triangle)
+        })
+        .collect();
+    let mut heights: Vec<u32> = crops.iter().map(RgbImage::height).collect();
+    heights.sort_unstable();
+    let gap = heights
+        .get(heights.len() / 2)
+        .map_or(4, |h| h * 7 / 20)
+        .max(4);
+    let paper: [u8; 3] = std::array::from_fn(|c| {
+        let mut tally = [0u32; 256];
+        for pixel in crops.iter().flat_map(|crop| crop.pixels()) {
+            tally[usize::from(pixel.0[c])] += 1;
+        }
+        let half = tally.iter().sum::<u32>() / 2;
+        let mut seen = 0;
+        tally
+            .iter()
+            .position(|&n| {
+                seen += n;
+                seen > half
+            })
+            .unwrap_or(255) as u8
+    });
+    let width = crops.iter().map(RgbImage::width).max().unwrap_or(1) + 2 * gap;
+    let height = heights.iter().sum::<u32>() + gap * (crops.len() as u32 + 1);
+    let mut sheet = RgbImage::from_pixel(width, height, image::Rgb(paper));
+    let mut top = gap;
+    for crop in &crops {
+        imageops::replace(&mut sheet, crop, i64::from(gap), i64::from(top));
+        top += crop.height() + gap;
+    }
+    sheet
+}
+
 impl Strip {
     pub fn cut(page: &RgbImage, quad: Quad, turn: Turn) -> Self {
         let quad = match turn {
@@ -80,17 +146,8 @@ impl Strip {
             Turn::Right => [quad[3], quad[0], quad[1], quad[2]],
             Turn::Over => [quad[2], quad[3], quad[0], quad[1]],
         };
-        let (width, height) = size(&quad);
-        let (width, height) = (
-            width.ceil().clamp(2.0, 16000.0) as u32,
-            height.ceil().clamp(2.0, 4000.0) as u32,
-        );
-        let crop = RgbImage::from_fn(width, height, |x, y| {
-            let u = (x as f32 + 0.5) / width as f32;
-            let v = (y as f32 + 0.5) / height as f32;
-            image::Rgb(sample(page, blend(&quad, u, v)))
-        });
-        let reach = (f64::from(HEIGHT) * f64::from(width) / f64::from(height)).ceil();
+        let crop = drawn(page, &quad, 0.0, 0.0);
+        let reach = (f64::from(HEIGHT) * f64::from(crop.width()) / f64::from(crop.height())).ceil();
         let image = imageops::resize(
             &crop,
             reach.clamp(4.0, 60000.0) as u32,

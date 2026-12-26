@@ -9,6 +9,7 @@ struct Group {
     from: f32,
     to: f32,
     score: f32,
+    reread: bool,
 }
 
 pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) -> Vec<OcrWord> {
@@ -34,12 +35,14 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
                 group.text.push_str(letter);
                 group.to = centre;
                 group.score = group.score.min(run.score);
+                group.reread |= run.reread;
             }
             None => groups.push(Group {
                 text: letter.to_owned(),
                 from: centre,
                 to: centre,
                 score: run.score,
+                reread: run.reread,
             }),
         }
         apart = false;
@@ -69,6 +72,7 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
                 score: group.score.clamp(0.0, 1.0),
                 ink: bounds.map(|b| strip::place(&strip.quad, width, b)),
                 turn: strip.turn.quarters(),
+                reread: group.reread,
             }
         })
         .collect()

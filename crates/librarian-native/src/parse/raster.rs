@@ -297,6 +297,7 @@ fn read(
                         line: base.saturating_add(word.line),
                         origin: Origin::Ocr,
                         confidence: word.score,
+                        reread: word.reread,
                         ..Default::default()
                     };
                     let source = source_slot(&mut page.words, &token, phrase_matches[index]);
@@ -387,6 +388,7 @@ fn read(
                     line: base + word.line,
                     origin: Origin::Ocr,
                     confidence: word.score,
+                    reread: word.reread,
                     ..Default::default()
                 });
             }

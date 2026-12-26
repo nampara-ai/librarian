@@ -81,6 +81,7 @@ pub fn restore(reading: &mut Reading, blanks: &[(u32, u32)], letters: &[String])
                 start: end,
                 end: start.max(end),
                 score: 1.0,
+                reread: false,
             },
         );
     }

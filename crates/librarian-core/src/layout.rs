@@ -118,6 +118,8 @@ pub struct Word {
     pub scripts: Vec<ScriptRun>,
     #[serde(default, skip_serializing_if = "Marks::is_empty")]
     pub marks: Marks,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread: bool,
     /// A local reader returned this exact word at the same source position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub corroborated: bool,

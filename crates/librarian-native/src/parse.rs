@@ -105,6 +105,16 @@ impl Reader {
             _ => None,
         }
     }
+    pub fn consult(&mut self, vision: crate::ocr::Vision) -> Result<()> {
+        match self {
+            Reader::Paddle(engine) => engine.consult(vision),
+            Reader::Tesseract(_) => anyhow::bail!(
+                "Careful reading needs the bundled OCR engine; run librarian engines install --careful"
+            ),
+        }
+        Ok(())
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Reader::Paddle(_) => "the bundled OCR engine",
@@ -154,8 +164,13 @@ impl ReadRaster for Reader {
         let recruit: Recruit = match self {
             Reader::Paddle(engine) => {
                 let engines = engine.engines().to_owned();
+                let vision = engine.vision().map(crate::ocr::Vision::again);
+                let vision = vision.and_then(Result::ok);
                 Box::new(move |threads| {
-                    let engine = crate::ocr::Paddle::staffed(&engines, threads)?;
+                    let mut engine = crate::ocr::Paddle::staffed(&engines, threads)?;
+                    if let Some(vision) = &vision {
+                        engine.consult(vision.again()?);
+                    }
                     Ok(Box::new(Reader::Paddle(Box::new(engine))))
                 })
             }
@@ -1752,6 +1767,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     corroborated: false,
                     origin: Origin::Native,
                     confidence: 1.0,
+                    reread: false,
                 });
             }
         };

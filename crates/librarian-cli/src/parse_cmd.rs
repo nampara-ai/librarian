@@ -6,7 +6,7 @@ mod worker;
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{parse, parse_outputs::Outputs};
+use librarian_native::{ocr::Service, parse, parse_outputs::Outputs};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -27,6 +27,7 @@ pub struct Request<'a> {
     pub words: bool,
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
+    pub careful: Option<Careful<'a>>,
     pub structure: Option<parse::Scope>,
     pub json: bool,
     pub jobs: Option<usize>,
@@ -35,7 +36,13 @@ pub struct Request<'a> {
     pub stop: Option<&'a AtomicBool>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Careful<'a> {
+    pub server: Option<&'a Path>,
+}
+
 pub const PATIENCE: u64 = 300;
+const VISION_ROOM: u64 = 5 << 29;
 
 fn shown<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(&path.display())
@@ -322,12 +329,16 @@ fn work(
     each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
 ) -> Result<(Outcome, Option<String>)> {
     let started = Instant::now();
-    let settings = serde_json::json!([
-        request.options,
-        request.words,
-        request.ocr,
-        request.structure
-    ]);
+    let mut settings = vec![
+        serde_json::to_value(request.options)?,
+        serde_json::to_value(request.words)?,
+        serde_json::to_value(request.ocr)?,
+        serde_json::to_value(request.structure)?,
+    ];
+    if request.careful.is_some() {
+        settings.push("careful".into());
+    }
+    let settings = serde_json::Value::Array(settings);
     let settings = blake3::hash(settings.to_string().as_bytes()).to_hex()[..16].to_owned();
     let ledger = ledger::Ledger::open(request.output, settings)?;
     let items = plan::named(sources, base, &ledger);
@@ -341,7 +352,19 @@ fn work(
         (None, Some(folder)) => folder.path().to_owned(),
         (None, None) => bail!("No place to write results"),
     };
-    let room = memory::available().map_or(u64::MAX / 2, |room| room / 10 * 9);
+    let mut room = memory::available().map_or(u64::MAX / 2, |room| room / 10 * 9);
+    let service = request
+        .careful
+        .filter(|_| items.iter().any(|item| parse::drawn(&item.source)))
+        .map(|careful| {
+            progress("Starting the careful reader");
+            let cores = std::thread::available_parallelism().map_or(2, usize::from);
+            Service::start(&request.root.join("engines"), careful.server, cores)
+        })
+        .transpose()?;
+    if service.is_some() {
+        room = room.saturating_sub(VISION_ROOM);
+    }
     let workers = crew::workers(request, &items, room);
     let mut outcome = crew::Crew::new(
         request,
@@ -351,6 +374,11 @@ fn work(
         staging.clone(),
         workers,
         room,
+    )
+    .consulting(
+        service
+            .as_ref()
+            .map(|service| service.endpoint().to_owned()),
     )
     .run(progress, each)?;
     outcome.destination = request.output.map(Path::to_owned);
@@ -461,7 +489,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             tell(&outcome);
         } else if let Some(file) = outcome.files.first() {
             println!(
-                "Parsed {} pages ({} words) in {:.0} ms with no model calls",
+                "Parsed {} pages ({} words) in {:.0} ms on this computer",
                 file.pages, file.words, file.total_ms
             );
             println!("Elements: {}", counts(&file.roles));
@@ -481,7 +509,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
 
 fn tell(outcome: &Outcome) {
     println!(
-        "Parsed {} of {} files ({} pages) in {:.1} s with no model calls",
+        "Parsed {} of {} files ({} pages) in {:.1} s on this computer",
         outcome.files.len(),
         outcome.files.len() + outcome.failures.len() + outcome.skipped,
         outcome.pages(),

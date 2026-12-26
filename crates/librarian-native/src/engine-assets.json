@@ -292,6 +292,23 @@
                     "path": "inference.yml"
                 }
             ]
+        },
+        {
+            "name": "Careful reader for scans (PaddleOCR-VL 1.8)",
+            "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/PaddleOCR-VL-1.8-GGUF.gguf",
+            "sha256": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+            "archive": "file",
+            "folder": "rec-vision",
+            "members": {
+                "PaddleOCR-VL-1.8-GGUF.gguf": "model.gguf"
+            },
+            "parts": [
+                {
+                    "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
+                    "sha256": "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567",
+                    "path": "projector.gguf"
+                }
+            ]
         }
     ],
     "structure": [

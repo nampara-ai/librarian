@@ -3,14 +3,17 @@ use super::{
     detect::{self, Limits, Quad},
     gather, spacing,
     strip::{self, HEIGHT, Mask, Strip, Turn},
+    support::{self, Support},
+    vision::Vision,
 };
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, RgbImage, imageops, imageops::FilterType};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -27,6 +30,12 @@ const LEAST_SCORE: f32 = 0.5;
 const DOUBTED: f32 = 0.85;
 const PROBES: usize = 5;
 const LEAD: f32 = 0.06;
+const SHEET: usize = 4;
+const BORNE_OUT: f32 = -2.0;
+const CERTAIN: f32 = 0.97;
+const WEAK: f32 = 0.4;
+const TRIAL: usize = 12;
+const WORTHWHILE: usize = 6;
 pub const SCRIPTS: [&str; 8] = [
     "rec-cyrillic",
     "rec-arabic",
@@ -48,6 +57,7 @@ pub struct Paddle {
     scripts: Vec<Script>,
     recent: Option<usize>,
     workers: usize,
+    vision: Option<Vision>,
 }
 
 struct Script {
@@ -79,10 +89,12 @@ struct Recognizer {
     path: PathBuf,
     sessions: Vec<Session>,
     letters: Vec<String>,
+    classes: OnceLock<HashMap<String, usize>>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Reading {
+    pub script: Option<usize>,
     pub runs: Vec<Run>,
     pub stride: f32,
     pub score: f32,
@@ -94,6 +106,7 @@ pub struct Run {
     pub start: usize,
     pub end: usize,
     pub score: f32,
+    pub reread: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -106,6 +119,118 @@ struct Line {
     strip: Strip,
     reading: Reading,
     letters: Vec<String>,
+}
+
+fn trust(evidence: f32) -> f32 {
+    (evidence / 4.0).exp()
+}
+
+impl Line {
+    fn doubtful(&self) -> bool {
+        let mut at = 0;
+        let mut words = self.letters.split(|letter| letter == " ").map(|word| {
+            let runs = &self.reading.runs[at..at + word.len()];
+            at += word.len() + 1;
+            runs
+        });
+        self.reading.score < SURE
+            || words.any(|word| word.len() >= 3 && word.iter().any(|run| run.score < WEAK))
+    }
+
+    fn adopt(&mut self, support: &Support, text: &[String]) {
+        let width = (self.strip.image.width() as usize).max(NARROWEST);
+        let stride = width.next_multiple_of(32) as f32 / support.steps as f32;
+        for word in self.letters.split_mut(|letter| letter == " ") {
+            logical(word);
+        }
+        let step = |at: usize| (at as f32 * self.reading.stride / stride).round() as usize;
+        let earlier: Vec<(Run, &String)> = self
+            .reading
+            .runs
+            .iter()
+            .map(|run| Run {
+                start: step(run.start),
+                end: step(run.end),
+                ..*run
+            })
+            .zip(&self.letters)
+            .collect();
+        let mut merged: Vec<(Run, String)> = Vec::new();
+        let mut open = None;
+        let restore = |merged: &mut Vec<(Run, String)>, from: usize, to: usize| {
+            let within = |run: &Run| (2 * from..=2 * to).contains(&(run.start + run.end));
+            let mut runs: Vec<_> = earlier
+                .iter()
+                .filter(|(run, _)| within(run))
+                .skip_while(|(_, letter)| *letter == " ")
+                .map(|(run, letter)| (*run, (*letter).clone()))
+                .collect();
+            while runs.pop_if(|(_, letter)| letter == " ").is_some() {}
+            if !runs.is_empty() {
+                merged.append(&mut runs);
+                merged.push(blank(to));
+            }
+        };
+        let mut at = 0;
+        for word in text.split(|letter| letter == " ") {
+            let places = &support.places[at..at + word.len()];
+            at += word.len() + 1;
+            let (Some(first), Some(last)) = (places.first(), places.last()) else {
+                continue;
+            };
+            let evidence = support::evidence(places);
+            let certain = earlier
+                .iter()
+                .filter(|(run, letter)| {
+                    let middle = run.start + run.end;
+                    (2 * first.start..=2 * last.end).contains(&middle) && *letter != " "
+                })
+                .map(|(run, _)| run.score)
+                .reduce(f32::min)
+                .is_some_and(|least| least >= CERTAIN);
+            if certain || evidence <= BORNE_OUT {
+                open = open.or(Some(merged.last().map_or(0, |(run, _)| run.end)));
+                continue;
+            }
+            if let Some(from) = open.take() {
+                restore(&mut merged, from, first.start);
+            }
+            merged.extend(places.iter().zip(word).map(|(place, letter)| {
+                let figure = letter.chars().any(char::is_numeric);
+                let seen = if figure { place.score } else { 1.0 };
+                let run = Run {
+                    letter: 0,
+                    start: place.start,
+                    end: place.end,
+                    score: trust(evidence).min(seen),
+                    reread: true,
+                };
+                (run, letter.clone())
+            }));
+            merged.push(blank(last.end));
+        }
+        if let Some(from) = open {
+            restore(&mut merged, from, support.steps);
+        }
+        merged.pop();
+        self.reading.stride = stride;
+        self.reading.score = trust(support.evidence);
+        (self.reading.runs, self.letters) = merged.into_iter().unzip();
+        for word in self.letters.split_mut(|letter| letter == " ") {
+            logical(word);
+        }
+    }
+}
+
+fn blank(at: usize) -> (Run, String) {
+    let run = Run {
+        letter: 0,
+        start: at,
+        end: at,
+        score: 1.0,
+        reread: false,
+    };
+    (run, " ".to_owned())
 }
 
 fn session(environment: &Environment, path: &Path, threads: usize) -> Result<Session> {
@@ -177,6 +302,7 @@ impl Recognizer {
             path,
             sessions: Vec::new(),
             letters,
+            classes: OnceLock::new(),
         };
         reader.staff(environment, workers)?;
         Ok(reader)
@@ -195,24 +321,65 @@ impl Recognizer {
     }
 
     fn read(&mut self, strips: &[&Strip]) -> Result<Vec<Reading>> {
+        let letters = self.letters.len();
+        self.each(strips, |session, _, strip| {
+            listen(session, &strip.image, letters, decode)
+        })
+    }
+
+    fn weigh(
+        &mut self,
+        strips: &[&Strip],
+        texts: &[Vec<String>],
+    ) -> Result<Vec<Vec<Option<Support>>>> {
+        let classes = self.classes.get_or_init(|| {
+            let known = self.letters.iter().enumerate();
+            known.map(|(at, letter)| (letter.clone(), at + 1)).collect()
+        });
+        let asked: Vec<Vec<Option<usize>>> = texts
+            .iter()
+            .map(|text| {
+                let class = |letter: &String| {
+                    let known = classes.get(letter.as_str());
+                    known.or_else(|| classes.get(alike(letter))).copied()
+                };
+                text.iter().map(class).collect()
+            })
+            .collect();
+        let letters = self.letters.len();
+        self.each(strips, |session, _, strip| {
+            listen(session, &strip.image, letters, |values, classes, _| {
+                let score = |step: usize, class: usize| values[step * classes + class];
+                let steps = values.len() / classes;
+                let weigh = |text: &Vec<_>| support::align(steps, score, text);
+                asked.iter().map(weigh).collect()
+            })
+        })
+    }
+
+    fn each<T: Send>(
+        &mut self,
+        strips: &[&Strip],
+        work: impl Fn(&mut Session, usize, &Strip) -> Result<T> + Sync,
+    ) -> Result<Vec<T>> {
         let mut order: Vec<usize> = (0..strips.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(strips[i].image.width()));
         let next = AtomicUsize::new(0);
-        let results: Mutex<Vec<Reading>> = Mutex::new(vec![Reading::default(); strips.len()]);
-        let letters = self.letters.len();
+        let results: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::with_capacity(strips.len()));
         std::thread::scope(|scope| -> Result<()> {
             let workers: Vec<_> = self
                 .sessions
                 .iter_mut()
                 .take(strips.len())
                 .map(|session| {
-                    let (next, order, results) = (&next, &order, &results);
+                    let (next, order, results, work) = (&next, &order, &results, &work);
                     scope.spawn(move || -> Result<()> {
                         while let Some(&at) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            let reading = decode(session, &strips[at].image, letters)?;
+                            let result = work(session, at, strips[at])?;
                             results
                                 .lock()
-                                .map_err(|_| anyhow::anyhow!("OCR worker failed"))?[at] = reading;
+                                .map_err(|_| anyhow::anyhow!("OCR worker failed"))?
+                                .push((at, result));
                         }
                         Ok(())
                     })
@@ -225,13 +392,20 @@ impl Recognizer {
             }
             Ok(())
         })?;
-        results
+        let mut results = results
             .into_inner()
-            .map_err(|_| anyhow::anyhow!("OCR worker failed"))
+            .map_err(|_| anyhow::anyhow!("OCR worker failed"))?;
+        results.sort_unstable_by_key(|(at, _)| *at);
+        Ok(results.into_iter().map(|(_, result)| result).collect())
     }
 }
 
-fn decode(session: &mut Session, image: &RgbImage, letters: usize) -> Result<Reading> {
+fn listen<T>(
+    session: &mut Session,
+    image: &RgbImage,
+    letters: usize,
+    hear: impl FnOnce(&[f32], usize, f32) -> T,
+) -> Result<T> {
     let height = image.height() as usize;
     let width = (image.width() as usize).max(NARROWEST).next_multiple_of(32);
     let input = Tensor::from_array((
@@ -253,6 +427,10 @@ fn decode(session: &mut Session, image: &RgbImage, letters: usize) -> Result<Rea
         steps > 0 && steps.checked_mul(classes) == Some(values.len()),
         "Invalid OCR recognition output length"
     );
+    Ok(hear(values, classes, width as f32 / steps as f32))
+}
+
+fn decode(values: &[f32], classes: usize, stride: f32) -> Reading {
     let mut runs: Vec<Run> = Vec::new();
     let mut previous = 0;
     for (step, row) in values.chunks_exact(classes).enumerate() {
@@ -265,17 +443,19 @@ fn decode(session: &mut Session, image: &RgbImage, letters: usize) -> Result<Rea
                     start: step,
                     end: step + 1,
                     score,
+                    reread: false,
                 }),
             }
         }
         previous = class;
     }
     let score = runs.iter().map(|r| r.score).sum::<f32>() / runs.len().max(1) as f32;
-    Ok(Reading {
+    Reading {
+        script: None,
         runs,
-        stride: width as f32 / steps as f32,
+        stride,
         score,
-    })
+    }
 }
 
 impl Paddle {
@@ -323,7 +503,16 @@ impl Paddle {
             recent: None,
             workers,
             environment,
+            vision: None,
         })
+    }
+
+    pub fn consult(&mut self, vision: Vision) {
+        self.vision = Some(vision);
+    }
+
+    pub fn vision(&self) -> Option<&Vision> {
+        self.vision.as_ref()
     }
 
     pub fn recognize(
@@ -514,7 +703,7 @@ impl Paddle {
                 *best = (reading.score, turn);
             }
         }
-        Ok(strips
+        let mut lines: Vec<Line> = strips
             .into_iter()
             .zip(readings)
             .zip(origin)
@@ -524,7 +713,58 @@ impl Paddle {
                 reading,
                 letters,
             })
-            .collect())
+            .collect();
+        if let Some(vision) = self.vision.take() {
+            let read = self.reread(&vision, page, &mut lines);
+            self.vision = Some(vision);
+            read?;
+        }
+        Ok(lines)
+    }
+
+    fn reread(&mut self, vision: &Vision, page: &RgbImage, lines: &mut [Line]) -> Result<()> {
+        let mut doubtful: Vec<usize> = (0..lines.len())
+            .filter(|&at| lines[at].doubtful() && lines[at].strip.image.width() > 2 * HEIGHT)
+            .collect();
+        doubtful.sort_by(|&a, &b| {
+            let score = |at: usize| lines[at].reading.score;
+            score(b).total_cmp(&score(a))
+        });
+        let (mut asked, mut accepted) = (0, 0);
+        for group in doubtful.chunks_mut(SHEET) {
+            if asked >= TRIAL && accepted * WORTHWHILE < asked {
+                break;
+            }
+            group.sort_unstable();
+            asked += group.len();
+            let quads: Vec<Quad> = group.iter().map(|&at| lines[at].strip.quad).collect();
+            let reach: u32 = group.iter().map(|&at| lines[at].strip.image.width()).sum();
+            let longest = 40 + 5 * (reach / HEIGHT) as usize / 2;
+            let texts: Vec<Vec<String>> = vision
+                .read(&strip::sheet(page, &quads), longest)?
+                .iter()
+                .map(|text| visual(text))
+                .collect();
+            let mut found = Vec::with_capacity(group.len());
+            for &at in group.iter() {
+                let reader = match lines[at].reading.script {
+                    Some(script) => {
+                        self.scripts[script].reader(&self.environment, &self.engines, 1)?
+                    }
+                    None => &mut self.careful,
+                };
+                found.extend(reader.weigh(&[&lines[at].strip], &texts)?);
+            }
+            for (row, column) in support::paired(&found, &texts) {
+                let line = &mut lines[group[row]];
+                let Some(support) = found[row][column].take_if(|s| s.evidence > BORNE_OUT) else {
+                    continue;
+                };
+                accepted += 1;
+                line.adopt(&support, &texts[column]);
+            }
+        }
+        Ok(())
     }
 
     fn improve(
@@ -545,7 +785,8 @@ impl Paddle {
             }
             None => &mut self.careful,
         };
-        for (at, reading) in doubtful.into_iter().zip(reader.read(&again)?) {
+        for (at, mut reading) in doubtful.into_iter().zip(reader.read(&again)?) {
+            reading.script = script;
             if reading.score >= readings[at].0.score {
                 readings[at] = finish(reading, &strips[at], &reader.letters);
             }
@@ -728,6 +969,36 @@ fn finish(mut reading: Reading, strip: &Strip, letters: &[String]) -> (Reading, 
     (reading, text)
 }
 
+fn alike(letter: &str) -> &str {
+    match letter {
+        "\u{2018}" | "\u{2019}" | "\u{201b}" | "`" | "´" => "'",
+        "\u{201c}" | "\u{201d}" | "\u{201f}" | "«" | "»" => "\"",
+        "\u{2010}" | "\u{2011}" | "\u{2012}" | "\u{2013}" | "\u{2014}" | "\u{2212}" => "-",
+        "\u{a0}" | "\u{2009}" | "\u{202f}" => " ",
+        "•" => "·",
+        other => other,
+    }
+}
+
+fn visual(text: &str) -> Vec<String> {
+    let mut letters: Vec<String> = text.chars().map(String::from).collect();
+    let mut tally = [0usize; 2];
+    for letter in letters
+        .iter()
+        .filter(|l| l.chars().any(char::is_alphabetic))
+    {
+        tally[usize::from(leftward(letter))] += 1;
+    }
+    if tally[1] <= tally[0] {
+        return letters;
+    }
+    for word in letters.split_mut(|letter| letter == " ") {
+        logical(word);
+    }
+    let words: Vec<&[String]> = letters.split(|letter| letter == " ").rev().collect();
+    words.join(&" ".to_owned())
+}
+
 fn leftward(letter: &str) -> bool {
     letter.chars().any(|c| {
         matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
@@ -761,5 +1032,86 @@ fn logical(word: &mut [String]) {
         if run.iter().all(onward) {
             run.reverse();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ocr::support::Place;
+
+    const STEPS: usize = 40;
+
+    fn letters(text: &str) -> Vec<String> {
+        text.chars().map(String::from).collect()
+    }
+
+    fn line(text: &str, score: f32) -> Line {
+        let runs = (0..text.len()).map(|at| Run {
+            letter: 0,
+            start: 2 * at,
+            end: 2 * at + 1,
+            score,
+            reread: false,
+        });
+        Line {
+            strip: Strip {
+                image: RgbImage::new(320, HEIGHT),
+                quad: [[0.0; 2]; 4],
+                turn: Turn::Upright,
+            },
+            reading: Reading {
+                script: None,
+                runs: runs.collect(),
+                stride: 320.0 / STEPS as f32,
+                score,
+            },
+            letters: letters(text),
+        }
+    }
+
+    fn proposed(text: &str, invented: &str) -> Support {
+        let weak = text.find(invented).unwrap();
+        let places = (0..text.len()).map(|at| Place {
+            start: 2 * at,
+            end: 2 * at + 1,
+            score: if (weak..weak + invented.len()).contains(&at) {
+                0.001
+            } else {
+                0.9
+            },
+        });
+        Support {
+            evidence: -1.0,
+            steps: STEPS,
+            places: places.collect(),
+        }
+    }
+
+    #[test]
+    fn a_word_without_support_leaves_the_earlier_reading_in_its_place() {
+        for (before, invented, after) in [
+            ("thc ovt sat", "cat", "the ovt sat"),
+            ("ovt thc sat", "cat", "ovt the sat"),
+            ("thc sat ovt", "cat", "the sat ovt"),
+        ] {
+            let text = after.replace("ovt", invented);
+            let mut line = line(before, 0.6);
+            line.adopt(&proposed(&text, invented), &letters(&text));
+            assert_eq!(line.letters.concat(), after);
+            assert_eq!(line.letters.len(), line.reading.runs.len());
+            for (at, run) in line.reading.runs.iter().enumerate() {
+                let letter = &line.letters[at];
+                if letter != " " {
+                    assert_eq!((run.start, run.end), (2 * at, 2 * at + 1), "{after} {at}");
+                    let word = after[..at].matches(' ').count();
+                    let kept = after.split(' ').nth(word) == Some("ovt");
+                    assert_eq!(run.reread, !kept);
+                }
+            }
+        }
+        let mut certain = line("the cat sat", 0.99);
+        certain.adopt(&proposed("the dog sit", "dog"), &letters("the dog sit"));
+        assert_eq!(certain.letters.concat(), "the cat sat");
     }
 }

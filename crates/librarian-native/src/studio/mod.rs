@@ -2,7 +2,7 @@
 //! opens a credential store or fetches a missing engine.
 pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
-mod diagnostics;
+pub(crate) mod diagnostics;
 pub mod host;
 pub(crate) use diagnostics::{bundled_asset, engines_path};
 pub use diagnostics::{
@@ -95,7 +95,7 @@ pub enum CacheMode {
 }
 mod inference;
 mod proof;
-mod runtime;
+pub(crate) mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;

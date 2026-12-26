@@ -222,14 +222,14 @@ e  Extract to the library
 
 v  PDF Studio · import, edit, review and clean a local project
 a  Parse PDFs now
-   Local. No provider, no model call, no charge. Each PDF, Word,
+   Local. No provider, no upload, no charge. Each PDF, Word,
    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
    becomes a Markdown file and a JSON file of typed blocks: headings,
    paragraphs, lists, tables, pictures. Needs only the workspace; the
-   PDF engine is installed the first time if it is missing. Scanned
-   pages are read only when the box in the form is set, by a local OCR
-   engine that is already installed. Parsing the same folder again
-   continues where it stopped.
+   PDF engine is installed the first time if it is missing. Two boxes
+   in the form add local OCR for scanned pages and local models for
+   tables and headings; what they need is installed when first used.
+   Parsing the same folder again continues where it stopped.
 
 HOME
 

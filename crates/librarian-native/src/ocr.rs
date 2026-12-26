@@ -7,7 +7,10 @@ mod gather;
 mod paddle;
 mod spacing;
 mod strip;
+mod support;
+mod vision;
 pub use paddle::Paddle;
+pub use vision::{Service, Vision};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcrLine {
@@ -109,6 +112,8 @@ pub struct OcrWord {
     pub ink: Option<[f32; 4]>,
     #[serde(default, skip_serializing_if = "upright")]
     pub turn: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread: bool,
 }
 
 fn upright(turn: &u32) -> bool {
@@ -165,6 +170,7 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
                 score: (c[10].parse::<f32>()? / 100.0).clamp(0.0, 1.0),
                 ink: None,
                 turn: 0,
+                reread: false,
             },
             key,
         ));

@@ -1,14 +1,14 @@
 use super::{Parsed, Report};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{export, inference, parse, parse_outputs};
+use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::Instant,
 };
 
@@ -73,6 +73,7 @@ pub struct Settings {
     pub options: RenderOptions,
     pub words: bool,
     pub ocr: Option<String>,
+    pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub spread: Spread,
 }
@@ -117,6 +118,7 @@ pub enum Order {
 pub enum Reply {
     Ready,
     Page(usize, usize),
+    Busy,
     Note(String),
     Unable(String),
     Failed(String),
@@ -199,7 +201,10 @@ impl Bench {
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
-            let reader = parse::Reader::find(&self.root, "paddle", language);
+            let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision) {
+                reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
+            }
             if reader.is_none() {
                 reply(&Reply::Note(
                     "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
