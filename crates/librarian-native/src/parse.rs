@@ -8,6 +8,7 @@ mod facsimile;
 mod frames;
 mod illustrations;
 mod ink;
+mod leftward;
 mod level;
 mod operators;
 mod pictures;
@@ -491,6 +492,15 @@ fn pixel_input(pdf: &PdfDocument<'_>, pages: usize) -> Result<DocumentInput> {
     Ok(input)
 }
 
+fn reset_substitute_faces(pdfium: &Pdfium) {
+    let sheet = include_bytes!("parse/faces.pdf");
+    if let Ok(pdf) = pdfium.load_pdf_from_byte_slice(sheet, None)
+        && let Ok(page) = pdf.pages().get(0)
+    {
+        let _ = page.render_with_config(&PdfRenderConfig::new().set_target_width(32));
+    }
+}
+
 pub(crate) fn parse_open<R: ReadRaster>(
     pdfium: &Pdfium,
     path: &Path,
@@ -505,6 +515,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         modelled,
     } = engines;
     let started = Instant::now();
+    reset_substitute_faces(pdfium);
     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
@@ -1708,6 +1719,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let mut words = Vec::new();
         let mut cells: Vec<spacing::Cell> = Vec::new();
         let mut pale = Vec::new();
+        let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
         let text = page.text()?;
         let chars = text.chars();
@@ -1736,6 +1748,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     hidden: p.hidden || p.clipped,
                     rotated: p.rotated,
                     quarter_turns: p.quarter_turns,
+                    leftward: false,
                     corroborated: false,
                     origin: Origin::Native,
                     confidence: 1.0,
@@ -1795,6 +1808,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             }
             if c.is_whitespace() {
                 flush(&mut current, &mut words, line);
+                if !studio {
+                    marks.push(leftward::Mark {
+                        text: c,
+                        index: character.index(),
+                        word: 0,
+                    });
+                }
                 continue;
             }
             text_chars += 1;
@@ -1872,6 +1892,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 Ok((x, y)) if rotation == 0 => display.point(x.value, y.value).1,
                 _ => bbox.bottom(),
             };
+            if !studio {
+                marks.push(leftward::Mark {
+                    text: glyph,
+                    index: character.index(),
+                    word: words.len(),
+                });
+            }
             let slanted = !studio
                 && character.matrix().is_ok_and(|m| {
                     let lean = m.c() / m.d();
@@ -1970,6 +1997,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
 
         check_pale_text(&page, width, height, &mut words, &pale);
         if !studio {
+            if leftward::present(&marks) {
+                leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+            }
             spacing::mend(&mut words, &cells, |first| {
                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
                 blank.is_some_and(|c| {

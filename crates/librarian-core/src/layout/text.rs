@@ -1,4 +1,5 @@
 //! Lines, document statistics and text composition.
+use super::bidi::{self, Kind};
 use super::geom::{median, quantile, union_all};
 use super::{Font, PageInput, Rect, Span, Word};
 use crate::lexicon::recognized;
@@ -208,20 +209,17 @@ impl Line {
                 .total_cmp(&ctx.word(*b).bbox.x)
                 .then(a.cmp(b))
         });
-        // Right-to-left scripts read from the right edge.
-        let (mut rtl, mut ltr) = (0usize, 0usize);
-        for &id in &words {
-            for c in ctx.word(id).text.chars() {
-                if matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
-                {
-                    rtl += 1;
-                } else if c.is_alphabetic() {
-                    ltr += 1;
-                }
-            }
-        }
-        if rtl > ltr {
-            words.reverse();
+        let kinds: Vec<Kind> = words
+            .iter()
+            .map(|id| bidi::word_kind(&ctx.word(*id).text))
+            .collect();
+        if kinds.iter().any(|kind| kind.right_to_left()) {
+            let leftward = words.iter().any(|id| ctx.word(*id).leftward)
+                || bidi::mostly_right_to_left(kinds.iter().copied());
+            words = bidi::logical(&kinds, |_| true, leftward)
+                .into_iter()
+                .map(|step| words[step.at])
+                .collect();
         }
         let bbox = union_all(words.iter().map(|id| ctx.word(*id).bbox));
         let mut sizes = Vec::with_capacity(words.len());
@@ -637,7 +635,7 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
         return false; // The file itself marks a soft hyphen.
     }
     let next = right.chars().next().unwrap_or(' ');
-    if !next.is_alphabetic() || next.is_uppercase() {
+    if !next.is_alphabetic() || next.is_uppercase() || bidi::kind(next) == Kind::Arabic {
         return true;
     }
     let head = core_token(left.trim_end_matches(hyphen_char));
@@ -761,6 +759,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     let stretched = gap < 0.6 * word_size(word)
                         && left.text.ends_with(wide)
                         && word.text.starts_with(wide);
+                    let gap = gap.max(left.bbox.x - word.bbox.right());
                     let trailing = gap < 0.15 * word_size(word)
                         && word.text.starts_with([',', ';', '.', ')'])
                         && !word.text.contains(char::is_alphanumeric)

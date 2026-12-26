@@ -210,7 +210,7 @@ With the words option, `pages` holds for each page:
 | Member | Meaning |
 | --- | --- |
 | `number`, `width`, `height` | The page |
-| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
+| `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `leftward` is true for a word that was rebuilt in a line read from right to left. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
 | `images` | Image positions |
 | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
 | `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `empty` |
@@ -237,6 +237,19 @@ For each page the first stage records:
 - the number of characters that could not be decoded.
 
 Positions are corrected for a page whose visible area is an offset or rotated window on its coordinate space. Words are separated where the file has no space characters but leaves a gap between letters. A word that its spacing broke into letters is joined again. This applies to a line or a typeface with many single letters, where the gaps inside words and between words fall into two clearly separate groups, or where the file has real space characters and the gaps between the letters are even. The joined text must look like ordinary words, a real space is never removed, and pieces divided by punctuation or an operator stay apart. A letter that stands more than one type size above or below the word before it begins a new word, so a word divided at the foot of a column is not joined to its remainder at the head of the next. A fraction slash between small, raised numerator digits and lowered denominator digits is transcribed as a fraction with a plain slash. A preceding whole number is separated by a space, as in `12 5/8`. The document's bookmarks are recorded.
+
+**Right-to-left text.** A PDF file places the letters of Arabic, Persian, Urdu and Hebrew where they are drawn, and often in an order other than the reading order. On a page that holds such letters, the lines concerned are rebuilt from the positions of the letters:
+
+- Letters whose baselines agree form a line. Letters of a sloping script such as Nastaliq join the line they hang from.
+- Pieces that belong to one drawn letter, such as a dot stored apart from its base, are joined. A letter drawn twice in the same place is read once. A ligature is written as its letters, in the order that the joining rules of the script allow. Vowel marks follow the letter that bears them.
+- Words end at a space of the file or at a gap that is wide for the line. A space drawn on top of a letter does not end a word.
+- Each line takes its direction from its own words, from the lines above and below it, and from the page. Numbers and passages in Latin letters keep their own order inside a line read from the right. In a line read from the left, only the right-to-left passages are rebuilt.
+- Brackets and quotation marks are written as opening or closing by their place in the text, because files store them in either form.
+- Between two letters that would join but are drawn apart, a zero-width non-joiner is written on a page that uses Persian or Urdu letters, or where the file has a space without width at that place.
+
+A page on which a quarter or more of these words also hold letters of a more distant script, such as Devanagari or Chinese, has a font with a wrong mapping. Its lines are not rebuilt. PDF Studio keeps the order of the file.
+
+**Fonts that the file does not contain.** PDFium replaces such a font by one of the computer's fonts or by an adjustable font of its own. The adjustable font keeps the shape last given to it. The parser sets it to one shape before each file, so that the result does not depend on the files read before.
 
 **Scanned and mixed pages.** `parse --ocr`, the Parse form's local OCR option and the fast cleaner can read raster placements inside a PDF. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
 
@@ -487,6 +500,8 @@ A December 11, 2026 field sweep ran 242 files in separate processes. These inclu
 python3 tools/bench/sweep.py --librarian target/release/librarian /path/to/pdf-collections
 ```
 
+On 2026-12-26 the 1,699 files of section 7.11 were parsed three times without models by long-lived worker processes, which share the files differently each time. All 1,637 layouts were equal in the three runs, apart from the recorded times. With the build before the parser set the adjustable font, 43 of them differed between four runs. 41 of these use a font that the file does not contain.
+
 ### 7.5 One brochure
 
 On 2026-11-10 the owner supplied a six-page product brochure with photographs, a shaded panel of captioned illustrations, and a 39-row specification table beneath a dimensioned drawing. The first parse was wrong in the ways listed. Each fault was corrected by a rule of section 4.2. With those rules the holdout score of section 7.1 rose from 0.859 to 0.866.
@@ -623,6 +638,28 @@ The 526 modern Word, PowerPoint and Excel files were also converted with LibreOf
 In a further test, parts of these files were damaged at random before reading: cut short, overwritten, repeated, removed, or given extreme numbers. 661,000 damaged files were given to the parser. Each was read or refused, without a crash and in less than four seconds.
 
 Images were tested with one page of the benchmark collection at 200 dots per inch, saved as 28 TIFF files that differ in compression, tiling, colour encoding, byte order and orientation. With `--ocr`, 26 of them gave between 94 and 97 percent of the words of the reference text. One stored with half of its rows gave 76 percent, and one tiled LZW file was refused. Eight JPEG files covered the eight recorded orientations, and each gave at least 93 percent. 14,500 damaged image files were read or refused without a crash.
+
+### 7.14 Right-to-left text, 2026-12-26
+
+Paragraphs of Arabic, Persian, Urdu and Hebrew from the [OPUS-100](https://huggingface.co/datasets/Helsinki-NLP/opus-100) collection were typeset as PDF files, so that the correct text is known. Three fifths of them hold Latin words, brackets or numbers. Chromium set 16 files, one for each combination of script and typeface, and LibreOffice set six of them a second time. The score is the share of words that agree with the original, as F1, first without and then with regard to their order. The rules were written on two other draws of paragraphs. The figures are for a third draw of 22 files that was made after the rules were finished.
+
+| Parser | Words | Words in order |
+| --- | --- | --- |
+| Librarian | 0.998 | 0.998 |
+| Librarian before the change | 0.570 | 0.562 |
+| LiteParse 2.26, without OCR | 0.792 | 0.639 |
+| Poppler 24.02 `pdftotext` | 0.712 | 0.708 |
+| PyMuPDF 2.3 | 0.675 | 0.578 |
+| PDFium text, pypdfium2 5.16 | 0.631 | 0.617 |
+
+The seven Hebrew files had no wrong word. The lowest score was 0.988, for a Persian file. Most remaining differences are zero-width characters that leave no trace on the page.
+
+`tools/bench/typeset.py` makes the files and scores them. `make` needs `pyarrow`, Node with Playwright, LibreOffice, the OPUS-100 files and unpacked `@fontsource` packages.
+
+```sh
+python tools/bench/typeset.py make --out /path/to/set --texts /path/to/opus --fonts /path/to/fonts --seed 23
+python tools/bench/typeset.py score --out /path/to/set --librarian target/release/librarian
+```
 
 ## 8. Rules for changing the parser
 

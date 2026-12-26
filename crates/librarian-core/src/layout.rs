@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 mod arbiter;
 mod aside;
+pub mod bidi;
 mod blocks;
 pub mod finder;
 mod geom;
@@ -107,6 +108,8 @@ pub struct Word {
     /// Omitted when upright or when no cardinal direction is available.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub quarter_turns: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leftward: bool,
     /// First UTF-8 byte of a terminal raised digit run measured in the PDF.
     /// The source text and word index are preserved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
