@@ -243,6 +243,11 @@ fn order_captioned_panels(
     }
 }
 
+fn plain(ctx: &Ctx, ids: &[u32]) -> String {
+    let words: Vec<&str> = ids.iter().map(|id| ctx.word(*id).text.as_str()).collect();
+    words.join(" ")
+}
+
 fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let page = ctx.page;
     let number = page.number;
@@ -263,6 +268,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     };
     let mut available: Vec<bool> = page.words.iter().map(in_flow).collect();
     let mut taken = vec![false; total];
+    let numbering = super::numbering::line_numbers(ctx, &available);
+    for &id in &numbering {
+        available[id as usize] = false;
+        taken[id as usize] = true;
+    }
     let mut atoms: Vec<Node> = Vec::new();
     let mut uncertain_tables: Vec<Rect> = Vec::new();
 
@@ -572,7 +582,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         figures.push(bbox);
     }
     let mut meaningful: Vec<Rect> = Vec::new();
-    for region in figures {
+    for region in figures.iter().copied() {
         let mut inside: Vec<u32> = (0..total as u32)
             .filter(|id| {
                 let bbox = &ctx.word(*id).bbox;
@@ -696,6 +706,48 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
     // 4. Words outside the reading flow stay in the model, out of the text.
+    if !numbering.is_empty() {
+        let bounds = union_all(numbering.iter().map(|id| ctx.word(*id).bbox));
+        let mut e = element(number, Role::Footer, bounds);
+        e.text = plain(ctx, &numbering);
+        e.words = numbering;
+        elements.push(e);
+        flows.push(u32::MAX);
+    }
+    let sideways: Vec<u32> = (0..total as u32)
+        .filter(|id| {
+            let word = &page.words[*id as usize];
+            word.rotated
+                && word.origin == Origin::Native
+                && !word.hidden
+                && word.excluded.is_none()
+                && !taken[*id as usize]
+                && word.bbox.finite()
+                && visible.contains_center(&word.bbox)
+        })
+        .collect();
+    let body = union_all(
+        elements
+            .iter()
+            .filter(|e| !e.words.is_empty())
+            .map(|e| e.bbox),
+    );
+    for draft in super::aside::blocks(ctx, &sideways) {
+        let label = draft.bbox.grow(2.0 * draft.size);
+        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) {
+            continue;
+        }
+        for &id in &draft.words {
+            taken[id as usize] = true;
+        }
+        let marginal = draft.bbox.right() <= body.x || draft.bbox.x >= body.right();
+        let mut e = from_draft(number, draft, tally);
+        if marginal {
+            e.role = Role::Footer;
+        }
+        elements.push(e);
+        flows.push(u32::MAX);
+    }
     let leftover: Vec<u32> = (0..total as u32)
         .filter(|id| !in_flow(&page.words[*id as usize]) && !taken[*id as usize])
         .collect();
@@ -710,11 +762,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .filter(Rect::finite),
             ),
         );
-        e.text = leftover
-            .iter()
-            .map(|id| ctx.word(*id).text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
+        e.text = plain(ctx, &leftover);
         e.words = leftover;
         elements.push(e);
         flows.push(u32::MAX);
@@ -1292,6 +1340,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
     let mut margins = Vec::new();
     let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
     let typed = super::typewriter::pages(&views, &input.fonts);
+    let fonts = super::typewriter::code_fonts(&views, &input.fonts);
     let proportional: Vec<Font> = input
         .fonts
         .iter()
@@ -1303,7 +1352,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
     for (page, typed) in reading.iter().zip(typed) {
         let ctx = Ctx {
             page,
-            fonts: if typed { &proportional } else { &input.fonts },
+            fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
         };
         let result = page_elements(&ctx, &mut tally);

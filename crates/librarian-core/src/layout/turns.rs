@@ -65,7 +65,10 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
     for word in &mut view.words {
         word.bbox = unrotate(word.bbox);
         word.baseline = 0.;
-        word.rotated = word.quarter_turns != turn;
+        if !(word.rotated && word.quarter_turns == 0) {
+            word.quarter_turns = (word.quarter_turns + 4 - turn) % 4;
+            word.rotated = word.quarter_turns != 0;
+        }
     }
     for rect in view
         .rules

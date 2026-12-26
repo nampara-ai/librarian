@@ -26,6 +26,12 @@ struct Reach {
 }
 
 fn reach(text: &str) -> Reach {
+    if text.contains(square) {
+        return Reach {
+            up: 0.86,
+            down: 0.08,
+        };
+    }
     let any = |set: &str| text.contains(|c| set.contains(c));
     let tall = text.contains(|c: char| {
         c.is_uppercase() || c.is_ascii_digit() || (c.is_alphabetic() && !c.is_ascii())
@@ -81,6 +87,7 @@ struct Look {
     stroke: f32,
     slant: f32,
     letters: usize,
+    dense: bool,
 }
 
 fn look(gray: &GrayImage, area: [u32; 4]) -> Option<(f32, f32)> {
@@ -183,6 +190,14 @@ fn read(word: &Word) -> bool {
         && word.bbox.finite()
 }
 
+fn dense(c: char) -> bool {
+    matches!(u32::from(c), 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
+}
+
+fn square(c: char) -> bool {
+    dense(c) || matches!(u32::from(c), 0x3040..=0x30FF)
+}
+
 fn barred(c: char) -> bool {
     matches!(u32::from(c), 0x0600..=0x07FF | 0x08A0..=0x0A7F | 0xFB50..=0xFEFC)
 }
@@ -213,6 +228,7 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
                 stroke,
                 slant,
                 letters,
+                dense: word.text.chars().any(dense),
             });
         }
     }

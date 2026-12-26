@@ -64,3 +64,22 @@ pub(crate) fn pages(pages: &[&PageInput], fonts: &[Font]) -> Vec<bool> {
         .prose();
     counts.iter().map(|count| whole || count.prose()).collect()
 }
+
+pub(crate) fn code_fonts(pages: &[&PageInput], fonts: &[Font]) -> Vec<Font> {
+    let mut uses = vec![(0usize, 0usize); fonts.len()];
+    for word in pages.iter().flat_map(|page| &page.words) {
+        if let Some((all, accented)) = uses.get_mut(word.font as usize) {
+            let foreign = |c: char| c.is_alphabetic() && !c.is_ascii();
+            *all += 1;
+            *accented += usize::from(word.text.contains(foreign));
+        }
+    }
+    fonts
+        .iter()
+        .zip(uses)
+        .map(|(font, (all, accented))| Font {
+            mono: font.mono && accented * 2 < all,
+            ..font.clone()
+        })
+        .collect()
+}

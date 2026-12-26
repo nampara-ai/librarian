@@ -10,6 +10,7 @@ const SHARE: f32 = 0.22;
 const APART: f32 = 0.2;
 const DIP: f32 = 0.75;
 const PARAGRAPHS: usize = 40;
+const DENSE: f32 = 0.15;
 const SWITCH: f32 = 1.5;
 
 #[derive(Clone, Copy)]
@@ -75,7 +76,8 @@ fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
     let mut came: Vec<[usize; 2]> = Vec::with_capacity(looks.len());
     for look in looks {
         let usual = regular(look);
-        let lead = ((weight(look) - usual.threshold()) / usual.spread).clamp(-2.5, 2.5)
+        let extra = if look.dense { DENSE } else { 0.0 };
+        let lead = ((weight(look) - usual.threshold() - extra) / usual.spread).clamp(-2.5, 2.5)
             * (look.letters as f32 / 4.0).min(1.0)
             / 2.0;
         let from: [usize; 2] = std::array::from_fn(|state| {

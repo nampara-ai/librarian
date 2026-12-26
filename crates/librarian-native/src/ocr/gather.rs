@@ -17,7 +17,13 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
     let width = strip.image.width();
     let mut groups: Vec<Group> = Vec::new();
     let mut apart = true;
-    for (run, letter) in reading.runs.iter().zip(letters) {
+    let digit = |at: Option<usize>| {
+        let letter = at.and_then(|at| letters.get(at)).map(String::as_str);
+        letter.is_some_and(|text| text.bytes().all(|b| b.is_ascii_digit()))
+    };
+    for (at, (run, letter)) in reading.runs.iter().zip(letters).enumerate() {
+        let dashed = letter == "一" && digit(at.checked_sub(1)) && digit(Some(at + 1));
+        let letter = if dashed { "-" } else { letter.as_str() };
         if letter.trim().is_empty() {
             apart = true;
             continue;
@@ -30,7 +36,7 @@ pub fn words(strip: &Strip, reading: &Reading, letters: &[String], line: u32) ->
                 group.score = group.score.min(run.score);
             }
             None => groups.push(Group {
-                text: letter.clone(),
+                text: letter.to_owned(),
                 from: centre,
                 to: centre,
                 score: run.score,

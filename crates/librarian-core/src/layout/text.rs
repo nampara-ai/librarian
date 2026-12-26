@@ -188,6 +188,11 @@ pub(crate) struct Line {
     pub mono: bool,
     pub ocr_typography: bool,
     pub chars: usize,
+    pub tokens: usize,
+}
+
+fn wide(c: char) -> bool {
+    matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
 }
 
 impl Line {
@@ -243,6 +248,11 @@ impl Line {
         } else {
             median(&mut main)
         };
+        let wide = words
+            .iter()
+            .flat_map(|id| ctx.word(*id).text.chars())
+            .filter(|c| wide(*c))
+            .count();
         let most = |n: usize| n * 10 >= chars.max(1) * 6;
         let ocr_typography = words.iter().all(|id| ctx.word(*id).ocr_typography());
         Line {
@@ -254,7 +264,8 @@ impl Line {
             italic: italic * 10 >= chars.max(1) * 9,
             mono: most(mono),
             ocr_typography,
-            chars,
+            chars: chars + wide,
+            tokens: words.len() + wide / 2,
             words,
         }
     }
@@ -717,7 +728,12 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 {
                     separator = "";
                 } else if word_index > 0 {
-                    separator = " ";
+                    let left = ctx.word(before);
+                    let gap = word.bbox.x - left.bbox.right();
+                    let stretched = gap < 0.6 * word_size(word)
+                        && left.text.ends_with(wide)
+                        && word.text.starts_with(wide);
+                    separator = if stretched { "" } else { " " };
                 } else if join == Join::Lines {
                     separator = "\n";
                 } else {

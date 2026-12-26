@@ -6,11 +6,14 @@
 //! Coordinates are PDF points with a top-left origin. No I/O happens here.
 use serde::{Deserialize, Serialize};
 
+mod arbiter;
+mod aside;
 mod blocks;
 mod geom;
 mod guide;
 mod lattice;
 mod marks;
+mod numbering;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
@@ -335,6 +338,8 @@ pub struct PageInput {
     /// Bounds of vector artwork that is not a rule or a plain fill.
     #[serde(default)]
     pub drawings: Vec<Rect>,
+    #[serde(skip)]
+    pub outlined: Vec<Rect>,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

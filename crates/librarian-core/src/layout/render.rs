@@ -79,10 +79,25 @@ impl Setting {
     }
 }
 
+fn bare(piece: &str, uri: &str) -> bool {
+    let plain = |text: &str| {
+        let text = text.strip_prefix("mailto:").unwrap_or(text);
+        text.strip_suffix('/').unwrap_or(text).to_owned()
+    };
+    let address = plain(uri);
+    let short = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))
+        .filter(|short| short.starts_with("www."));
+    let shown = plain(piece);
+    let mail = uri.starts_with("mailto:") && shown.contains('@');
+    (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
+}
+
 fn linked(piece: &str, uri: &str, setting: Setting) -> String {
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
-    } else if setting == Setting::Heading {
+    } else if setting == Setting::Heading || bare(piece, uri) {
         piece.to_owned()
     } else {
         format!("[{piece}]({uri})")

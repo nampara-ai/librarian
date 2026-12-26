@@ -65,9 +65,25 @@ pub fn broken_fonts(input: &DocumentInput) -> Vec<bool> {
     tallies.into_iter().map(Tally::broken).collect()
 }
 
+fn within(words: &[Word], at: usize) -> bool {
+    let word = &words[at];
+    let beside = |other: Option<&Word>| {
+        other.is_some_and(|other| {
+            let gap = (word.bbox.x - other.bbox.right()).max(other.bbox.x - word.bbox.right());
+            other.line == word.line
+                && plain(other)
+                && gap <= word.size
+                && other.text.chars().any(char::is_alphanumeric)
+        })
+    };
+    beside(at.checked_sub(1).and_then(|at| words.get(at))) && beside(words.get(at + 1))
+}
+
 pub fn unreadable(page: &PageInput, broken: &[bool]) -> Vec<usize> {
     let mut chars = 0;
     let mut bad = 0;
+    let mut certain = 0;
+    let mut signs = 0;
     let mut found = Vec::new();
     for (index, word) in page.words.iter().enumerate().filter(|(_, w)| plain(w)) {
         let size = word.text.chars().count();
@@ -76,10 +92,15 @@ pub fn unreadable(page: &PageInput, broken: &[bool]) -> Vec<usize> {
         let partly = word.text.chars().any(lost) && word.text.chars().any(char::is_alphanumeric);
         if font || partly {
             bad += size;
+            if font {
+                certain += word.text.chars().filter(|c| c.is_alphanumeric()).count();
+                let gone = word.text.chars().all(|c| c == char::REPLACEMENT_CHARACTER);
+                signs += usize::from(gone && within(&page.words, index));
+            }
             found.push(index);
         }
     }
-    if bad >= 12 && bad * 50 > chars {
+    if certain >= 12 || signs >= 3 || (bad >= 12 && bad * 50 > chars) {
         found
     } else {
         Vec::new()

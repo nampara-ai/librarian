@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod clip;
 mod decoding;
 mod face;
 mod facsimile;
@@ -8,6 +9,7 @@ mod frames;
 mod illustrations;
 mod ink;
 mod level;
+mod operators;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
@@ -773,6 +775,18 @@ fn check_pale_text(
     }
 }
 
+fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
+    let upright = character.angle_degrees().unwrap_or(0.0);
+    let askew = |angle: f32| (angle / 90.0 - (angle / 90.0).round()).abs() * 90.0;
+    if askew(upright) <= 5.0 {
+        return upright;
+    }
+    character.matrix().map_or(upright, |m| {
+        let along = (-m.b().atan2(m.a())).to_degrees().rem_euclid(360.0);
+        if askew(along) <= 5.0 { along } else { upright }
+    })
+}
+
 fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
     matches!(
         c.render_mode(),
@@ -792,6 +806,7 @@ struct Pending {
     size: f32,
     hyphen: bool,
     hidden: bool,
+    clipped: bool,
     rotated: bool,
     quarter_turns: u32,
     runs: Vec<(u32, f32, f32)>,
@@ -1062,6 +1077,7 @@ struct Drawn {
     rules: Vec<Rect>,
     fills: Vec<Rect>,
     drawings: Vec<Rect>,
+    outlined: Vec<Rect>,
     tints: Vec<Rect>,
     paths: usize,
 }
@@ -1077,6 +1093,7 @@ fn tint(object: &PdfPageObject<'_>) -> bool {
 
 const PATH_BUDGET: usize = 6000;
 const SEGMENT_BUDGET: u32 = 400;
+const CONTOUR_BUDGET: u32 = 20_000;
 
 fn apply(chain: &[PdfMatrix], x: f32, y: f32) -> (f32, f32) {
     let mut point = (PdfPoints::new(x), PdfPoints::new(y));
@@ -1147,6 +1164,17 @@ fn walk<'a>(
                     continue;
                 }
                 let segments = path.segments();
+                if filled
+                    && rect.w >= 2.5 * rect.h
+                    && (40..=CONTOUR_BUDGET).contains(&segments.len())
+                    && segments
+                        .iter()
+                        .filter(|s| s.segment_type() == PdfPathSegmentType::MoveTo)
+                        .count()
+                        >= 4
+                {
+                    drawn.outlined.push(rect);
+                }
                 if drawn.paths > PATH_BUDGET || segments.len() > SEGMENT_BUDGET {
                     drawn.drawings.push(rect);
                     continue;
@@ -1667,7 +1695,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     line,
                     baseline: p.baseline,
                     hyphen: p.hyphen,
-                    hidden: p.hidden,
+                    hidden: p.hidden || p.clipped,
                     rotated: p.rotated,
                     quarter_turns: p.quarter_turns,
                     corroborated: false,
@@ -1711,7 +1739,10 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 let shifted = *shifted.get_or_insert_with(|| {
                     let whole = text.all();
                     let blanks = whole.chars().filter(|c| *c == '\u{231}').count();
-                    blanks * 40 >= whole.chars().count()
+                    let inkless = character
+                        .tight_bounds()
+                        .is_ok_and(|bounds| to_rect(bounds).h <= 0.05);
+                    blanks * 40 >= whole.chars().count() || inkless
                 });
                 if shifted {
                     c = if c == '\u{231}' { ' ' } else { '-' };
@@ -1860,9 +1891,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     }
                     let font = font_of(&character);
                     let baseline = foot;
-                    let angle = (character.angle_degrees().unwrap_or(0.0)
-                        + 90.0 * f32::from(rotation))
-                    .rem_euclid(360.0);
+                    let angle =
+                        (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
                     let rotated = angle > 5.0 && angle < 355.0;
                     let cardinal = (angle / 90.0).round();
                     let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {
@@ -1881,6 +1911,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         size,
                         hyphen: soft,
                         hidden,
+                        clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
                         runs: vec![(0, size, foot)],
@@ -1968,6 +1999,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
+            outlined: drawn.outlined,
             links,
             text_chars,
             bad_chars,
@@ -2002,10 +2034,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     }
     face::judge(&mut fonts, &faces, &usage);
     let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
-    Ok(DocumentInput {
+    let mut input = DocumentInput {
         format: "pdf".to_owned(),
         fonts,
         outline: outline(pdf, &heights),
         pages,
-    })
+    };
+    operators::restore(&mut input);
+    Ok(input)
 }

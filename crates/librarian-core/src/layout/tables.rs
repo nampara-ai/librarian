@@ -41,7 +41,10 @@ impl TableNode {
                 .map(|id| ctx.word(*id).text.as_str())
                 .collect()
         };
-        mostly_figures(self.rows, self.cells.iter().map(|c| (c.row, text(c))))
+        mostly_figures(
+            self.rows,
+            self.cells.iter().map(|c| (c.row, c.col, text(c))),
+        )
     }
 
     pub(crate) fn filled(&self) -> bool {
@@ -62,15 +65,17 @@ impl TableNode {
     }
 }
 
-fn mostly_figures(rows: u32, cells: impl Iterator<Item = (u32, String)>) -> bool {
-    let (mut figures, mut all) = (0usize, 0usize);
-    for (_, text) in cells.filter(|(row, text)| *row > 0 && !text.trim().is_empty()) {
+fn mostly_figures(rows: u32, cells: impl Iterator<Item = (u32, u32, String)>) -> bool {
+    let (mut figures, mut all, mut labels) = (0usize, 0usize, 0usize);
+    for (_, col, text) in cells.filter(|(row, _, text)| *row > 0 && !text.trim().is_empty()) {
         let digits = text.chars().filter(char::is_ascii_digit).count();
         let letters = text.chars().filter(|c| c.is_alphabetic()).count();
         all += 1;
-        figures += usize::from(digits >= 2 * letters);
+        let figure = digits >= 2 * letters;
+        figures += usize::from(figure);
+        labels += usize::from(figure && col == 0);
     }
-    rows >= 3 && figures * 2 >= all
+    rows >= 3 && figures * 2 >= all && figures > labels
 }
 
 impl Element {
@@ -78,7 +83,7 @@ impl Element {
         self.role == Role::Table
             && mostly_figures(
                 self.rows,
-                self.cells.iter().map(|c| (c.row, c.text.clone())),
+                self.cells.iter().map(|c| (c.row, c.col, c.text.clone())),
             )
     }
 }
@@ -219,6 +224,12 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
+    if table.cols == 1 {
+        let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();
+        if written_across(lines_from(ctx, &words).iter(), table.bbox.w) {
+            return None;
+        }
+    }
     expand_data_bands(ctx, &mut table);
     mark_header(ctx, &mut table);
     Some(table)
@@ -294,7 +305,7 @@ fn split_data_band(
             col.len() * 5 >= anchors.len() * 4
                 && col
                     .iter()
-                    .filter(|line| numeric(line) || (line.words.len() <= 5 && line.chars <= 48))
+                    .filter(|line| numeric(line) || (line.tokens <= 5 && line.chars <= 48))
                     .count()
                     * 5
                     >= col.len() * 4
@@ -552,6 +563,15 @@ pub(crate) fn column_gaps(lines: &[Line], min: f32) -> Vec<(f32, f32)> {
 
 /// A grid with horizontal lines only. When the lines separate individual rows
 /// the bands are the rows and columns come from the text.
+fn written_across<'a>(lines: impl Iterator<Item = &'a Line>, width: f32) -> bool {
+    let (mut all, mut full) = (0, 0);
+    for line in lines {
+        all += 1;
+        full += usize::from(line.bbox.w >= 0.7 * width);
+    }
+    all >= 5 && full * 5 >= all * 2
+}
+
 fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
     let edges = &grid.row_edges;
     let bands = edges.len().saturating_sub(1);
@@ -597,7 +617,10 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
         // Rules between paragraphs divide sections; a one-column table has
         // short entries, one or two lines to a row.
         let mut chars: Vec<f32> = all_lines.iter().map(|l| l.chars as f32).collect();
-        if band_lines.iter().any(|b| b.len() > 2) || median(&mut chars) > 50.0 {
+        if band_lines.iter().any(|b| b.len() > 2)
+            || median(&mut chars) > 50.0
+            || written_across(band_lines.iter().flatten(), grid.bbox.w)
+        {
             return None;
         }
     }
@@ -780,12 +803,9 @@ pub(crate) fn prose_like(lines: &[Line], size: f32) -> bool {
     if lines.len() < 3 {
         return false;
     }
-    let left = lines.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);
-    let right = lines
-        .iter()
-        .map(|l| l.bbox.right())
-        .fold(f32::MIN, f32::max);
-    let width = right - left;
+    let mut lefts: Vec<f32> = lines.iter().map(|l| l.bbox.x).collect();
+    let mut rights: Vec<f32> = lines.iter().map(|l| l.bbox.right()).collect();
+    let width = quantile(&mut rights, 0.9) - quantile(&mut lefts, 0.1);
     if width < 8.0 * size {
         return false;
     }

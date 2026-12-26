@@ -141,6 +141,21 @@ fn foresee(history: &[usize], reach: usize) -> Vec<usize> {
     seen.split_off(length)
 }
 
+fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
+    use RegionKind::*;
+    let mut area = 0.0;
+    let mut trust = 0.0;
+    let within = surer.iter().filter(|r| {
+        matches!(r.kind, Text | ListItem | SectionHeader | Footnote | Code)
+            && r.bbox.intersection_area(&table.bbox) > 0.8 * r.bbox.area()
+    });
+    for region in within {
+        area += region.bbox.area();
+        trust += region.score * region.bbox.area();
+    }
+    area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
+}
+
 impl Structure {
     pub fn load(engines: &Path) -> Result<Self> {
         let environment = crate::inference::environment(engines)?;
@@ -179,13 +194,14 @@ impl Structure {
             let known = regions.iter().any(|r| {
                 r.tabular() && r.bbox.intersection_area(bbox) > 0.3 * r.bbox.area().min(bbox.area())
             });
-            if !known {
-                regions.push(ModelRegion {
-                    kind: RegionKind::Table,
-                    bbox: *bbox,
-                    score: MIN_SCORE,
-                    table: None,
-                });
+            let table = ModelRegion {
+                kind: RegionKind::Table,
+                bbox: *bbox,
+                score: MIN_SCORE,
+                table: None,
+            };
+            if !known && !written_out(&table, &regions) {
+                regions.push(table);
             }
         }
         for index in 0..regions.len() {
@@ -268,7 +284,8 @@ impl Structure {
                     && k.bbox.intersection_area(&region.bbox)
                         > 0.7 * k.bbox.area().min(region.bbox.area())
             });
-            if !repeated {
+            let outvoted = region.tabular() && written_out(&region, &kept);
+            if !repeated && !outvoted {
                 kept.push(region);
             }
         }

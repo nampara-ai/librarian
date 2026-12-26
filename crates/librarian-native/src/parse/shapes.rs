@@ -4,13 +4,16 @@ use std::collections::BTreeSet;
 
 const LETTERS: usize = 4;
 
-fn letters(page: &PageInput) -> Vec<Rect> {
-    let typed: Vec<Rect> = page
-        .words
+fn typed(page: &PageInput) -> Vec<Rect> {
+    page.words
         .iter()
         .filter(|word| !word.hidden && word.excluded.is_none())
         .map(|word| word.bbox)
-        .collect();
+        .collect()
+}
+
+fn letters(page: &PageInput) -> Vec<Rect> {
+    let typed = typed(page);
     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
     let mut found: Vec<Rect> = page
         .drawings
@@ -54,10 +57,29 @@ pub fn worded(line: &[&OcrWord]) -> bool {
     letters.len() >= 2 && 3 * letters.len() >= count.min(24) && trust >= 0.45 + 0.4 * short
 }
 
+fn join(regions: &mut Vec<Rect>, mut region: Rect) {
+    while let Some(at) = regions
+        .iter()
+        .position(|other| other.intersection_area(&region) > 0.0)
+    {
+        region = region.union(&regions.swap_remove(at));
+    }
+    regions.push(region);
+}
+
 pub fn lettering(page: &PageInput) -> Vec<Rect> {
     let shapes = letters(page);
-    if shapes.len() < LETTERS {
-        return Vec::new();
+    let typed = typed(page);
+    let sheet = Rect::new(0.0, 0.0, page.width, page.height);
+    let lines = page.outlined.iter().filter(|line| {
+        line.finite()
+            && (0.006..=0.2).contains(&(line.h / page.height))
+            && sheet.contains_center(line)
+            && !typed.iter().any(|word| line.contains_center(word))
+    });
+    let mut regions: Vec<Rect> = Vec::new();
+    for line in lines {
+        join(&mut regions, line.grow(0.3 * line.h));
     }
     let mut parents: Vec<usize> = (0..shapes.len()).collect();
     for (at, shape) in shapes.iter().enumerate() {
@@ -82,19 +104,11 @@ pub fn lettering(page: &PageInput) -> Vec<Rect> {
         line.0 += 1;
         line.2 = line.2.max(shape.h);
     }
-    let mut regions: Vec<Rect> = Vec::new();
     for (count, line, tallest) in lines {
         if count < LETTERS || line.w < 2.5 * tallest || line.h > 2.0 * tallest {
             continue;
         }
-        let mut region = line.grow(tallest);
-        while let Some(at) = regions
-            .iter()
-            .position(|other| other.intersection_area(&region) > 0.0)
-        {
-            region = region.union(&regions.swap_remove(at));
-        }
-        regions.push(region);
+        join(&mut regions, line.grow(tallest));
     }
     let area: f32 = regions.iter().map(Rect::area).sum();
     if regions.len() > 6 || area > 0.4 * page.width * page.height {

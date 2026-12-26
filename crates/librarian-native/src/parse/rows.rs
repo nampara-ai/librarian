@@ -187,7 +187,9 @@ pub fn level(page: &mut PageInput, first: u32, drawn: usize) -> Bend {
             let line = row.y + slope * (word.bbox.cx() - row.x);
             let mut shift = target - line;
             if word.baseline > 0.0 {
-                if (word.baseline - line).abs() <= 0.2 * word.size {
+                let letters = word.text.chars().filter(|c| c.is_alphabetic()).count();
+                let stray = if letters >= 2 { 0.6 } else { 0.2 };
+                if (word.baseline - line).abs() <= stray * word.size {
                     shift = target - word.baseline;
                 }
                 word.baseline += shift;
