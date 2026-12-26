@@ -85,6 +85,18 @@ pub(super) fn placements(page: &PageInput, studio: bool, lettering: bool) -> Vec
         regions.push(rect);
     }
     regions.retain(|region| sizable(page, region));
+    if regions.is_empty() && !studio {
+        let left = page.residue.iter().flatten().map(|area| {
+            let around = area.grow(6.0);
+            Rect::from_edges(
+                around.x.max(0.),
+                around.y.max(0.),
+                around.right().min(page.width),
+                around.bottom().min(page.height),
+            )
+        });
+        regions.extend(left.filter(|region| sizable(page, region)));
+    }
     regions
 }
 

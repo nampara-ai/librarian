@@ -349,6 +349,8 @@ pub struct PageInput {
     pub drawings: Vec<Rect>,
     #[serde(skip)]
     pub outlined: Vec<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residue: Option<Vec<Rect>>,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

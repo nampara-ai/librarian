@@ -85,10 +85,11 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         ink::settle(&mut page.words, first);
         ink::style(page, image, font);
         rows::level(page, first, drawn);
-        let images = &page.images;
+        let left = page.residue.iter().flatten();
+        let shown: Vec<Rect> = page.images.iter().chain(left).copied().collect();
         page.raster_regions.retain(|region| {
             region.status != layout::RasterStatus::NoText
-                || images
+                || shown
                     .iter()
                     .any(|r| r.intersection_area(&region.bbox) > 0.0)
         });

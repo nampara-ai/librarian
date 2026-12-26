@@ -14,6 +14,7 @@ mod operators;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
+mod residue;
 mod rows;
 mod scans;
 mod shapes;
@@ -337,6 +338,7 @@ impl Modelled {
 pub struct Engines<'a, R = Reader> {
     pub reader: Option<&'a mut R>,
     pub modelled: Option<&'a mut Modelled>,
+    pub drawing: Option<&'a mut dyn FnMut(bool)>,
 }
 
 impl<R> Default for Engines<'_, R> {
@@ -344,6 +346,7 @@ impl<R> Default for Engines<'_, R> {
         Self {
             reader: None,
             modelled: None,
+            drawing: None,
         }
     }
 }
@@ -528,6 +531,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let Engines {
         mut reader,
         modelled,
+        drawing,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -553,7 +557,11 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        mine_pdf(&pdf, pass != RasterPass::Legacy)?
+        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+        if let Some(drawing) = drawing {
+            residue::look(&pdf, &mut mined, drawing);
+        }
+        mined
     };
     let mut tilts: HashMap<usize, f32> = HashMap::new();
     let read = if pass == RasterPass::Pixels {
@@ -2102,6 +2110,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             fills: drawn.fills,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
+            residue: None,
             links,
             text_chars,
             bad_chars,

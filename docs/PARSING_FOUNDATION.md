@@ -76,7 +76,7 @@ In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate co
 
 ## 1. Purpose
 
-The parser reads a document file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. For a PDF it works from the text and drawing instructions in the file. For the other formats it works from the structure the file declares. On request it also reads scanned pages with a local OCR engine. It calls no model and contacts no service. Without OCR its output is the same for the same input.
+The parser reads a document file and produces a typed description of its contents in reading order: titles, headings, paragraphs, list items, tables, code, captions, footnotes, pictures and page furniture. For a PDF it works from the text and drawing instructions in the file. For the other formats it works from the structure the file declares. On request it also reads scanned pages with a local OCR engine and finds tables and page structure with local models. Everything runs on this computer, and no service is contacted. The output is the same for the same input and options on the same computer. Careful reading of scans is an exception, because `llama-server` does not promise it.
 
 The parser is the base layer of the program. On 2026-11-08 the owner directed that every later function, including OCR, picture description and copyediting, be built on it and be applied only to the pages and regions the parser identifies as needing them. Two of them are connected. Local OCR reads scanned pages on request (section 4.1). The fast pipeline of `clean` takes the parser's Markdown for a PDF, cuts it into sections at the headings the parser found, and copyedits it. Picture description, and the application of a model to the pages and regions that routing names, are not connected. See sections 9 and 10.
 
@@ -217,6 +217,7 @@ With the words option, `pages` holds for each page:
 | `rules` | Straight line segments from the PDF and detected image grids |
 | `fills` | Filled rectangles |
 | `drawings` | Bounds of other drawings |
+| `residue` | Present when `parse` drew the page to check it (section 5). It holds the area with marks that the text does not explain, or nothing when there are none |
 | `links` | Each link: `rect`, and `uri` or `page` |
 | `text_chars`, `bad_chars` | Characters in the text layer, and how many could not be decoded |
 
@@ -375,7 +376,7 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 
 | Tier | Assigned when | Reason text |
 | --- | --- | --- |
-| `ocr` | The page has fewer than 16 letters and digits and no region has been read by OCR | "no usable text layer", or "scanned or image-only page: no usable text layer" |
+| `ocr` | The page has fewer than 16 letters and digits, no region has been read by OCR, and the check below did not find that its text explains the page | "no usable text layer", or "scanned or image-only page: no usable text layer" |
 | `ocr` | More than 2 percent of characters could not be decoded | "text layer contains undecodable characters" |
 | `ocr` | More than one fifth of the letters, digits and private-use characters are private-use code points | "much of the text uses a font with no Unicode mapping" |
 | `ocr` | A raster region has not been read | "image region has not been read by local OCR" |
@@ -387,7 +388,9 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `review` | The text is an OCR layer | "text comes from an embedded OCR layer of unknown quality" |
 | `vision` | The page has a picture region covering at least 3 percent of its area, other than a background image | "N figure(s) may carry information not in the text layer" |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
-| `deterministic` | None of the above | "native text layer reconstructed deterministically" |
+| `deterministic` | None of the above | "native text layer reconstructed deterministically", or "the page is blank" |
+
+**Short pages.** A page with fewer than 16 letters and digits can be a scan, or it can be a slip sheet, a page number or a blank page. The command `parse` draws such a page at low resolution, unless an image region is already reported or the text holds no more letters and digits than other signs. It compares each pixel with its neighbors. Edges inside the boxes of the words, along ruled lines and along the borders of filled boxes at least 36 points long are explained. If fewer than 40 edge pixels remain, the text explains the page. Otherwise the area of the remaining marks is recorded as a region that has not been read, and with `--ocr` that region is read. A drawing that takes more than 30 seconds is stopped, and the page is then reported as having no usable text layer.
 
 The first applicable text-layer reason is recorded. The parser adds image and table reasons with their affected regions. The page takes the highest tier among those recorded, in the order `ocr`, `vision`, `review`, `deterministic`.
 

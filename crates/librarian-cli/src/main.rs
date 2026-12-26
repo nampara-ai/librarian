@@ -294,8 +294,8 @@ enum Command {
     },
     /// Parse a document, or a folder of documents, locally into typed layout
     /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
-    /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. No model
-    /// calls.
+    /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
+    /// is sent to a provider.
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,

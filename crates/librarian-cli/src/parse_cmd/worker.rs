@@ -104,6 +104,7 @@ pub struct Job {
     pub layout: Option<Spot>,
     pub known: Option<Known>,
     pub reduced: bool,
+    pub look: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -119,6 +120,7 @@ pub enum Reply {
     Ready,
     Page(usize, usize),
     Busy,
+    Drawing,
     Note(String),
     Unable(String),
     Failed(String),
@@ -253,6 +255,8 @@ impl Bench {
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
         let started = Instant::now();
         let mut note = None;
+        let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
+        let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));
         let engines = if job.reduced {
             parse::Engines::default()
         } else {
@@ -265,6 +269,7 @@ impl Bench {
             parse::Engines {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
                 modelled: self.modelled.as_mut(),
+                drawing,
             }
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);

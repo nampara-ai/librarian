@@ -377,6 +377,7 @@ fn parsed_pdf(
         crate::parse::Engines {
             reader: reader.as_deref_mut(),
             modelled: None,
+            drawing: None,
         },
         Some(&mut |crop| save_image(library, crop)),
         |done, total| {

@@ -302,6 +302,7 @@ impl Import<'_> {
             parse::Engines {
                 reader: (self.ocr != Recognize::Off).then_some(&mut reader),
                 modelled: None,
+                drawing: None,
             },
             None,
             |page, pages| {

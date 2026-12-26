@@ -1032,7 +1032,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             *tier = to;
         }
     };
+    let settled = page.residue.as_ref().is_some_and(Vec::is_empty);
     if alnum < 16
+        && !settled
         && !page
             .raster_regions
             .iter()
@@ -1114,7 +1116,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         regions.extend(uncertain_tables.iter().copied());
     }
     if reasons.is_empty() {
-        reasons.push("native text layer reconstructed deterministically".to_owned());
+        reasons.push(if settled && page.words.is_empty() {
+            "the page is blank".to_owned()
+        } else {
+            "native text layer reconstructed deterministically".to_owned()
+        });
     }
     PageResult {
         elements,

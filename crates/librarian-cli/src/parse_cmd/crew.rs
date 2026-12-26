@@ -15,6 +15,7 @@ use std::{
 use worker::{Job, Known, Order, Reply, Settings, Spread};
 
 const GIB: u64 = 1 << 30;
+const DRAWING: u64 = 30;
 const PASSED: &[&str] = &[
     "PATH",
     "HOME",
@@ -53,6 +54,7 @@ struct Worker {
     input: ChildStdin,
     held: Option<Held>,
     heard: Instant,
+    drawing: bool,
     limit: u64,
     fault: Option<String>,
     size: u64,
@@ -262,6 +264,7 @@ impl<'a> Crew<'a> {
             input,
             held: None,
             heard: Instant::now(),
+            drawing: false,
             limit,
             fault: None,
             size: 0,
@@ -303,11 +306,13 @@ impl<'a> Crew<'a> {
             layout: layout.as_deref().map(Into::into),
             known,
             reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
+            look: !self.trouble.contains_key(&item),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
         line.push(b'\n');
         let worker = &mut self.workers[at];
         worker.heard = Instant::now();
+        worker.drawing = false;
         worker.held = Some(Held {
             item,
             since: Instant::now(),
@@ -322,6 +327,7 @@ impl<'a> Crew<'a> {
         let ids: Vec<u32> = self.workers.iter().map(|w| w.child.id()).collect();
         let sizes = memory::held(&ids);
         let patience = Duration::from_secs(self.request.patience);
+        let drawing = Duration::from_secs(DRAWING);
         for worker in &mut self.workers {
             worker.size = sizes.get(&worker.child.id()).copied().unwrap_or(0);
             if worker.fault.is_some() || worker.held.is_none() {
@@ -336,6 +342,12 @@ impl<'a> Crew<'a> {
                 worker.fault = Some(format!(
                     "it made no progress for {} seconds",
                     patience.as_secs()
+                ));
+            }
+            if worker.drawing && worker.heard.elapsed() > patience.min(drawing) {
+                worker.fault = Some(format!(
+                    "a page took more than {} seconds to draw",
+                    patience.min(drawing).as_secs()
                 ));
             }
             if worker.fault.is_some() {
@@ -596,8 +608,9 @@ impl<'a> Crew<'a> {
             return Ok(());
         };
         self.workers[at].heard = Instant::now();
+        self.workers[at].drawing = matches!(reply, Reply::Drawing);
         match reply {
-            Reply::Ready | Reply::Busy => {}
+            Reply::Ready | Reply::Busy | Reply::Drawing => {}
             Reply::Page(page, pages) => {
                 if self.shown.elapsed() >= Duration::from_secs(1)
                     && let Some(held) = &self.workers[at].held
