@@ -2,6 +2,7 @@
 //! aligned text when no grid was drawn.
 mod framed;
 pub(super) mod grouped;
+pub mod open;
 pub(super) mod paint;
 pub(crate) mod refine;
 pub(super) mod shaped;

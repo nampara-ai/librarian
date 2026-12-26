@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 mod arbiter;
 mod aside;
 mod blocks;
+pub mod finder;
 mod geom;
 mod guide;
+mod judge;
 mod lattice;
 mod marks;
 mod numbering;
@@ -18,10 +20,11 @@ mod outline;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
-mod tables;
+pub mod tables;
 #[cfg(test)]
 mod tests;
 mod text;
+pub mod traits;
 mod turns;
 mod typewriter;
 
@@ -29,7 +32,7 @@ pub use geom::Rect;
 pub use guide::table_extent;
 pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
-pub use reconstruct::reconstruct;
+pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
     markdown_with_sources,

@@ -49,6 +49,7 @@ struct Segmenter<'a, 'b> {
     atoms: Vec<Option<Node>>,
     /// y positions and extents of horizontal rules on the page.
     rules: &'a [Rect],
+    expected: Option<&'a [f32]>,
     out: Vec<Node>,
 }
 
@@ -60,7 +61,16 @@ enum Kind {
     Reject,
 }
 
-pub(crate) fn segment(ctx: &Ctx, words: &[u32], atoms: Vec<Node>, rules: &[Rect]) -> Vec<Node> {
+const CANDIDATES: usize = 48;
+const TABULAR: f32 = 0.25;
+
+pub(crate) fn segment(
+    ctx: &Ctx,
+    words: &[u32],
+    atoms: Vec<Node>,
+    rules: &[Rect],
+    expected: Option<&[f32]>,
+) -> Vec<Node> {
     let mut entries: Vec<Entry> = words
         .iter()
         .map(|id| Entry {
@@ -78,6 +88,7 @@ pub(crate) fn segment(ctx: &Ctx, words: &[u32], atoms: Vec<Node>, rules: &[Rect]
         ctx,
         atoms: atoms.into_iter().map(Some).collect(),
         rules,
+        expected,
         out: Vec::new(),
     };
     segmenter.split(entries, 0);
@@ -294,7 +305,7 @@ impl Segmenter<'_, '_> {
                 .cmp(&(a.last - a.first))
                 .then((b.gap.1 - b.gap.0).total_cmp(&(a.gap.1 - a.gap.0)))
         });
-        found.truncate(24);
+        found.truncate(CANDIDATES * 4);
         for candidate in &mut found {
             let run = &rows[candidate.first..=candidate.last];
             candidate.support = self
@@ -307,7 +318,9 @@ impl Segmenter<'_, '_> {
                 .cmp(&a.support)
                 .then((b.gap.1 - b.gap.0).total_cmp(&(a.gap.1 - a.gap.0)))
         });
-        found.truncate(10);
+        let mut tried = std::collections::HashSet::new();
+        found.retain(|c| tried.insert((c.first, c.last)));
+        found.truncate(CANDIDATES);
         found
     }
 
@@ -489,7 +502,15 @@ impl Segmenter<'_, '_> {
                         }
                     }
                     self.split(before, depth + 1);
-                    self.out.push(Node::Table(table));
+                    let better = match self.expected {
+                        Some(_) => super::tables::open::rebuilt(self.ctx, &table),
+                        None => Vec::new(),
+                    };
+                    if better.is_empty() {
+                        self.out.push(Node::Table(table));
+                    } else {
+                        self.out.extend(better.into_iter().map(Node::Table));
+                    }
                     self.split(after, depth + 1);
                     return;
                 }
@@ -905,6 +926,7 @@ impl Segmenter<'_, '_> {
                     .sum();
                 if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
+                    && self.expects(&table)
                 {
                     return Kind::Table(table);
                 }
@@ -916,6 +938,17 @@ impl Segmenter<'_, '_> {
             return Kind::Columns;
         }
         Kind::Reject
+    }
+
+    fn expects(&self, table: &TableNode) -> bool {
+        self.expected.is_none_or(|expected| {
+            let (mut sum, mut count) = (0.0, 0.0f32);
+            for id in table.words() {
+                sum += expected[id as usize];
+                count += 1.0;
+            }
+            sum >= TABULAR * count
+        })
     }
 
     /// Horizontal rules directly above and below a region suggest a table.

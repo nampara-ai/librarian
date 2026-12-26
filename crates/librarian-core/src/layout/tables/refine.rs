@@ -12,7 +12,7 @@ fn atom(text: &str) -> bool {
     !numbering(text) && (value(text) || (1..=3).contains(&text.chars().count()))
 }
 
-fn figure(ctx: &Ctx, piece: &Piece) -> bool {
+pub(super) fn figure(ctx: &Ctx, piece: &Piece) -> bool {
     let text = content(ctx, &piece.words);
     value(&text) && !numbering(&text)
 }
