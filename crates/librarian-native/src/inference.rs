@@ -10,9 +10,36 @@ use std::{
 
 static SHARED: Mutex<Option<Environment>> = Mutex::new(None);
 static THREADS: AtomicUsize = AtomicUsize::new(0);
+static HANDS: AtomicUsize = AtomicUsize::new(1);
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+
+pub struct Busy;
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+pub fn busy() -> Busy {
+    BUSY.fetch_add(1, Ordering::Relaxed);
+    Busy
+}
+
+pub fn share() -> usize {
+    (threads() / BUSY.load(Ordering::Relaxed).max(1)).max(1)
+}
 
 pub fn limit_threads(count: usize) {
     THREADS.store(count, Ordering::Relaxed);
+}
+
+pub fn limit_hands(count: usize) {
+    HANDS.store(count.max(1), Ordering::Relaxed);
+}
+
+pub fn hands() -> usize {
+    HANDS.load(Ordering::Relaxed)
 }
 
 pub fn threads() -> usize {

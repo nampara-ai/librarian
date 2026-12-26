@@ -1,7 +1,7 @@
 //! Page segmentation by whitespace. A gutter is a vertical strip of white that
 //! persists over consecutive rows; each gutter is then explained as separating
 //! independent text columns, separating table columns, or as noise.
-use super::geom::{cluster, free_of, intersect, median, merge_intervals, union_all};
+use super::geom::{cluster, free_of, intersect, median, merge_intervals, quantile, union_all};
 use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line};
 use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
 use super::{Rect, RegionKind};
@@ -387,6 +387,16 @@ impl Segmenter<'_, '_> {
                     k += 1;
                 }
             }
+            let mut k = 0;
+            while k + 1 < strips.len() {
+                if strips.len() > 2 && self.bulleted(&strips[k], &strips[k + 1]) {
+                    let bullets = strips.remove(k);
+                    strips[k].extend(bullets);
+                    gutters.remove(k);
+                } else {
+                    k += 1;
+                }
+            }
             let run_middle = (run[0].top + run[run.len() - 1].bottom) / 2.0;
             let narrowest = gutters.iter().map(|g| g.1 - g.0).fold(f32::MAX, f32::min);
             match self.classify(&strips, narrowest, size) {
@@ -697,6 +707,34 @@ impl Segmenter<'_, '_> {
         }
     }
 
+    fn bulleted(&self, strip: &[Entry], beside: &[Entry]) -> bool {
+        let mut signs = strip.iter().map(|entry| match entry.item {
+            Item::Word(id) => Some(self.ctx.word(id).text.as_str()),
+            Item::Atom(_) => None,
+        });
+        let Some(Some(first)) = signs.next() else {
+            return false;
+        };
+        if strip.len() < 2 || first.chars().count() != 1 || !signs.all(|sign| sign == Some(first)) {
+            return false;
+        }
+        let bounds = union_all(beside.iter().map(|e| e.bbox));
+        let lead = |mark: &Entry| {
+            let on_line = |e: &&Entry| {
+                matches!(e.item, Item::Word(_)) && e.bbox.overlap_y(&mark.bbox) > 0.5 * mark.bbox.h
+            };
+            beside
+                .iter()
+                .filter(on_line)
+                .map(|e| e.bbox.x)
+                .fold(f32::MAX, f32::min)
+        };
+        strip.iter().all(|mark| {
+            lead(mark) - bounds.x <= 0.1 * bounds.w
+                && lead(mark) - mark.bbox.right() <= 4.0 * mark.bbox.h
+        }) && beside.len() >= 6 * strip.len()
+    }
+
     fn classify(&self, strips: &[Vec<Entry>], narrowest: f32, size: f32) -> Kind {
         let ctx = self.ctx;
         let mut lines: Vec<Vec<Line>> = Vec::with_capacity(strips.len());
@@ -725,24 +763,33 @@ impl Segmenter<'_, '_> {
             .windows(2)
             .all(|pair| super::guide::divides(ctx.page, &pair[0], &pair[1]));
         let wide = divided || narrowest >= 1.0 * size || (narrowest >= 0.75 * size && fewest >= 8);
-        let any_atom = atomic.iter().any(|a| *a);
-        if (0..strips.len()).all(|k| prose[k] || atomic[k]) {
-            return if wide { Kind::Columns } else { Kind::Reject };
-        }
-        if any_atom {
-            // A picture beside text: independent columns when clearly apart.
-            return if divided || narrowest >= 1.5 * size {
-                Kind::Columns
-            } else {
-                Kind::Reject
-            };
-        }
         // A strip of bullets or item numbers beside its text is a list.
         if strips.len() == 2 && !lines[0].is_empty() {
             let markers = lines[0].iter().filter(|l| marker_only(ctx, l)).count();
             if markers * 5 >= lines[0].len() * 3 {
                 return Kind::Reject;
             }
+        }
+        let any_atom = atomic.iter().any(|a| *a);
+        let parted = divided || narrowest >= 1.5 * size || (wide && fewest >= 8);
+        if any_atom && parted && !prose[0] {
+            let written = union_all(lines[0].iter().map(|l| l.bbox));
+            let clear = strips[0].iter().all(|entry| {
+                matches!(entry.item, Item::Word(_)) || entry.bbox.overlap_y(&written) <= 0.0
+            });
+            if clear
+                && let Some(Kind::Labels { side: 0, tops }) = side_labels(ctx, &lines, &prose, size)
+                && tops.len() >= 4
+            {
+                return Kind::Labels { side: 0, tops };
+            }
+        }
+        if (0..strips.len()).all(|k| prose[k] || atomic[k]) {
+            return if wide { Kind::Columns } else { Kind::Reject };
+        }
+        if any_atom {
+            // A picture beside text: independent columns when clearly apart.
+            return if parted { Kind::Columns } else { Kind::Reject };
         }
         // A contents list (titles, then page numbers) reads as lines, not cells.
         if strips.len() <= 3
@@ -824,6 +871,9 @@ impl Segmenter<'_, '_> {
             aligned_rows >= 3 || (aligned_rows >= 2 && (strips.len() >= 3 || ruled))
         };
         if table_like {
+            if wide && !ruled && !tabular && independent(ctx, &lines, size) {
+                return Kind::Columns;
+            }
             let body = trim(&lines, size);
             if !ruled && flowing_pair(ctx, &body, size) {
                 return Kind::Columns;
@@ -968,7 +1018,9 @@ fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Opt
     for (group, at) in groups.iter().zip(&anchors) {
         if !titled || colon(group[group.len() - 1]) {
             expected += 1;
-            anchored += usize::from(at.is_some_and(|at| titled || opens(at)));
+            anchored += usize::from(
+                at.is_some_and(|at| titled || opens(at)) || straddled(group[0]).is_some(),
+            );
         }
     }
     if anchored * 5 < expected * 4 {
@@ -987,6 +1039,63 @@ fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Opt
         })
         .collect();
     Some(Kind::Labels { side, tops })
+}
+
+fn independent(ctx: &Ctx, lines: &[Vec<Line>], size: f32) -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Start {
+        Opens,
+        Continues,
+        Unknown,
+    }
+    let starts = |strip: &[Line]| -> Vec<Start> {
+        let mut rights: Vec<f32> = strip.iter().map(|l| l.bbox.right()).collect();
+        let edge = quantile(&mut rights, 0.9);
+        let wrapped = |at: usize| {
+            let (above, line) = (&strip[at - 1], &strip[at]);
+            let first = ctx.word(line.words[0]).bbox.w;
+            line.bbox.y - above.bbox.bottom() <= 0.8 * size
+                && above.bbox.right() + 0.25 * size + first > edge
+        };
+        (0..strip.len())
+            .map(|at| {
+                let first = strip[at].words.first();
+                let sign = first.and_then(|id| ctx.word(*id).text.chars().next());
+                match sign {
+                    Some(c) if at > 0 && c.is_lowercase() => Start::Continues,
+                    Some(c) if c.is_lowercase() => Start::Unknown,
+                    Some(_) if at == 0 || !wrapped(at) => Start::Opens,
+                    _ => Start::Unknown,
+                }
+            })
+            .collect()
+    };
+    let kinds: Vec<Vec<Start>> = lines.iter().map(|strip| starts(strip)).collect();
+    let flowing = kinds.iter().all(|kinds| {
+        let wrapped = kinds.iter().filter(|k| **k == Start::Continues).count();
+        wrapped >= 3 && wrapped * 6 >= kinds.len()
+    });
+    if !flowing {
+        return false;
+    }
+    let (mut together, mut apart) = (0, 0);
+    for (k, strip) in lines.iter().enumerate() {
+        for (line, kind) in strip.iter().zip(&kinds[k]) {
+            for (other, theirs) in lines[k + 1..].iter().zip(&kinds[k + 1..]) {
+                let level = other
+                    .iter()
+                    .position(|l| (l.baseline - line.baseline).abs() <= 0.3 * size);
+                match level.map(|at| (*kind, theirs[at])) {
+                    Some((Start::Opens, Start::Opens)) => together += 1,
+                    Some((Start::Opens, Start::Continues) | (Start::Continues, Start::Opens)) => {
+                        apart += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    apart >= 3 && 4 * apart >= together
 }
 
 pub(super) fn index_entries(ctx: &Ctx, strip: &[Line]) -> bool {

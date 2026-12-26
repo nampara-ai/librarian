@@ -591,6 +591,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     && !super::guide::titled(page, bbox)
             })
             .collect();
+        let covered = inside.len();
         // A figure's edge never cuts a line of text: a word whose neighbour
         // on the same line lies outside belongs to that line, not the figure.
         let mut beside: Vec<u32> = (0..total as u32)
@@ -623,6 +624,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             inside.retain(|id| !leaving.contains(id));
             beside = leaving;
         }
+        let crossing = covered - inside.len();
         let ink: f32 = inside.iter().map(|id| ctx.word(*id).bbox.area()).sum();
         let illustration = micro_regions
             .iter()
@@ -630,6 +632,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         let authored = captioned_images.iter().any(|r| region.contains_center(r));
         // Dense text over a shape is a framed or tinted text box, not a figure.
         if inside.len() > 25 && ink > 0.12 * region.area() && !illustration && !authored {
+            continue;
+        }
+        if crossing >= 20 && crossing > inside.len() && !illustration && !authored {
             continue;
         }
         // A line or two of ordinary text on a low band is a heading or label
@@ -1512,7 +1517,7 @@ pub fn reconstruct(input: &DocumentInput) -> Document {
             continue;
         }
         let (first, second) = (&elements[a], &elements[b]);
-        if first.role == Role::Paragraph
+        if matches!(first.role, Role::Paragraph | Role::ListItem)
             && second.role == Role::Paragraph
             && (first.font_size - second.font_size).abs() <= 0.5
             && !terminal(&first.text)

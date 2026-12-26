@@ -105,7 +105,7 @@ pub(super) fn read_region(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
     drawn: bool,
     save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
@@ -125,7 +125,7 @@ pub(crate) fn read_for_studio(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
     save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
 ) -> Result<()> {
@@ -138,7 +138,7 @@ pub(crate) fn read_slice(
     page: &mut PageInput,
     bbox: Rect,
     image: &DynamicImage,
-    reader: &mut impl ReadRaster,
+    reader: &mut (impl ReadRaster + ?Sized),
     font: u32,
 ) -> Result<()> {
     read(
@@ -162,7 +162,7 @@ fn read(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
     mut save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
     policy: Policy,

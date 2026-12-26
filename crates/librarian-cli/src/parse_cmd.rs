@@ -341,18 +341,18 @@ fn work(
         (None, Some(folder)) => folder.path().to_owned(),
         (None, None) => bail!("No place to write results"),
     };
-    let room = memory::available().map(|room| room / 10 * 9);
-    let share = crew::share(request, &items, room);
+    let room = memory::available().map_or(u64::MAX / 2, |room| room / 10 * 9);
+    let workers = crew::workers(request, &items, room);
     let mut outcome = crew::Crew::new(
         request,
         &items,
         ledger,
         outputs,
         staging.clone(),
-        share.threads,
-        room.unwrap_or(u64::MAX / 2),
+        workers,
+        room,
     )
-    .run(share.workers, progress, each)?;
+    .run(progress, each)?;
     outcome.destination = request.output.map(Path::to_owned);
     outcome.seconds = started.elapsed().as_secs_f64();
     let text = scratch

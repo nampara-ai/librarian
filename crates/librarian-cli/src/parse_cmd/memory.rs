@@ -27,7 +27,18 @@ pub fn available() -> Option<u64> {
     Some(whole / 10 * 7)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+pub fn available() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let told = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (told != 0).then_some(status.ullAvailPhys)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn available() -> Option<u64> {
     None
 }
@@ -70,7 +81,33 @@ pub fn held(processes: &[u32]) -> HashMap<u32, u64> {
         .collect()
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+pub fn held(processes: &[u32]) -> HashMap<u32, u64> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+    let held = |id: u32| {
+        let mut counters = PROCESS_MEMORY_COUNTERS::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let told = unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+            if process.is_null() {
+                return None;
+            }
+            let told = K32GetProcessMemoryInfo(process, &mut counters, size);
+            CloseHandle(process);
+            told
+        };
+        (told != 0).then_some((id, counters.PagefileUsage as u64))
+    };
+    processes.iter().filter_map(|id| held(*id)).collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn held(_: &[u32]) -> HashMap<u32, u64> {
     HashMap::new()
 }

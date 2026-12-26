@@ -12,7 +12,7 @@ use std::{
     sync::{atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
-use worker::{Job, Known, Reply, Settings};
+use worker::{Job, Known, Order, Reply, Settings, Spread};
 
 const GIB: u64 = 1 << 30;
 const PASSED: &[&str] = &[
@@ -107,29 +107,36 @@ pub struct Crew<'a> {
     early: usize,
     shown: Instant,
     notes: HashSet<String>,
+    crowd: usize,
 }
 
-pub struct Share {
-    pub workers: usize,
-    pub threads: usize,
-}
-
-pub fn share(request: &Request<'_>, items: &[Item], room: Option<u64>) -> Share {
-    let cores = std::thread::available_parallelism().map_or(2, usize::from);
+fn need(request: &Request<'_>, items: &[Item]) -> u64 {
     let pdf = items.iter().any(|item| parse::drawn(&item.source));
-    let need = match (pdf, request.ocr.is_some(), request.structure.is_some()) {
+    match (pdf, request.ocr.is_some(), request.structure.is_some()) {
         (true, _, true) => 9 * GIB / 4,
         (true, true, false) => 5 * GIB / 4,
         _ => GIB / 2,
-    };
-    let fits = room.map_or(cores, |room| (room / need).max(1) as usize);
-    let workers = request
+    }
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(2, usize::from)
+}
+
+pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
+    let fits = (room / need(request, items)).max(1) as usize;
+    request
         .jobs
-        .unwrap_or(cores.min(fits))
-        .clamp(1, items.len().max(1));
-    Share {
-        workers,
-        threads: (cores / workers).max(1),
+        .unwrap_or(cores().min(fits))
+        .clamp(1, items.len().max(1))
+}
+
+fn spread(request: &Request<'_>, items: &[Item], room: u64, crowd: usize) -> Spread {
+    let threads = (cores() / crowd).max(1);
+    let spare = (room / crowd as u64).saturating_sub(need(request, items));
+    Spread {
+        threads,
+        hands: threads.min(1 + (spare / GIB) as usize),
     }
 }
 
@@ -140,7 +147,7 @@ impl<'a> Crew<'a> {
         ledger: Ledger,
         outputs: Option<Outputs>,
         staging: PathBuf,
-        threads: usize,
+        crowd: usize,
         room: u64,
     ) -> Self {
         let (send, events) = mpsc::channel();
@@ -157,7 +164,7 @@ impl<'a> Crew<'a> {
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
                 structure: request.structure,
-                threads,
+                spread: spread(request, items, room, crowd),
             },
             workers: Vec::new(),
             send,
@@ -169,6 +176,28 @@ impl<'a> Crew<'a> {
             early: 0,
             shown: Instant::now(),
             notes: HashSet::new(),
+            crowd,
+        }
+    }
+
+    fn widen(&mut self, queue: &mut Queue) {
+        if !queue.last() {
+            return;
+        }
+        self.workers.retain(|worker| worker.held.is_some());
+        let crowd = self.workers.len();
+        if crowd == 0 || crowd == self.crowd {
+            return;
+        }
+        self.crowd = crowd;
+        self.settings.spread = spread(self.request, self.items, self.room, crowd);
+        let Ok(mut line) = serde_json::to_vec(&Order::Spread(self.settings.spread)) else {
+            return;
+        };
+        line.push(b'\n');
+        for worker in &mut self.workers {
+            worker.limit = worker.limit.max(self.room / crowd as u64);
+            let _ = worker.input.write_all(&line);
         }
     }
 
@@ -269,7 +298,7 @@ impl<'a> Crew<'a> {
             known,
             reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
         };
-        let mut line = serde_json::to_vec(&job)?;
+        let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
         line.push(b'\n');
         let worker = &mut self.workers[at];
         worker.heard = Instant::now();
@@ -444,10 +473,10 @@ impl<'a> Crew<'a> {
 
     pub fn run(
         mut self,
-        workers: usize,
         progress: &mut impl FnMut(&str),
         each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
     ) -> Result<Outcome> {
+        let workers = self.crowd;
         let mut queue = Queue::new(self.items);
         let mut outcome = Vec::new();
         let limit = (self.room / workers as u64).max(2 * GIB);
@@ -461,6 +490,7 @@ impl<'a> Crew<'a> {
             if self.workers.iter().all(|worker| worker.held.is_none()) {
                 break;
             }
+            self.widen(&mut queue);
             let mut heard = Heard::default();
             let mut event = self.events.recv_timeout(Duration::from_millis(250)).ok();
             while let Some(now) = event {

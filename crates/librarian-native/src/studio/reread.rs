@@ -236,7 +236,7 @@ impl Project {
         } else {
             let mut input = mem::take(&mut original.input);
             let mut rebuild = BTreeSet::new();
-            let font = parse::ocr_font(&mut input);
+            let font = parse::ocr_font(&mut input.fonts);
             let mut done = 0;
             {
                 let path = parse::pdfium_engine(root)?;

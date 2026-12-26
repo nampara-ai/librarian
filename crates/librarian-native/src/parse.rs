@@ -16,12 +16,14 @@ pub(crate) mod raster;
 mod rows;
 mod scans;
 mod shapes;
+mod sheets;
 mod spacing;
 pub(crate) mod symbols;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
+use crate::{hands::Stock, inference, structure::Structure};
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
@@ -116,7 +118,27 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     }
 }
 
+type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
+
+enum Hand<'a> {
+    Lent(&'a mut (dyn ReadRaster + Send)),
+    Own(Box<dyn ReadRaster + Send>),
+}
+
+impl Hand<'_> {
+    fn reader(&mut self) -> &mut (dyn ReadRaster + Send) {
+        match self {
+            Hand::Lent(reader) => *reader,
+            Hand::Own(reader) => &mut **reader,
+        }
+    }
+}
+
 pub(crate) trait ReadRaster {
+    fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
+        None
+    }
+
     /// A second reader with the same settings for whole-page scanning.
     /// Engines with shared state remain on the PDF thread.
     fn companion(&mut self) -> Result<Option<Box<dyn ReadRaster + Send>>> {
@@ -127,6 +149,23 @@ pub(crate) trait ReadRaster {
 }
 
 impl ReadRaster for Reader {
+    fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
+        let recruit: Recruit = match self {
+            Reader::Paddle(engine) => {
+                let engines = engine.engines().to_owned();
+                Box::new(move |threads| {
+                    let engine = crate::ocr::Paddle::staffed(&engines, threads)?;
+                    Ok(Box::new(Reader::Paddle(Box::new(engine))))
+                })
+            }
+            Reader::Tesseract(language) => {
+                let language = language.clone();
+                Box::new(move |_| Ok(Box::new(Reader::Tesseract(language.clone()))))
+            }
+        };
+        Some((recruit, self))
+    }
+
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         match self {
             Reader::Paddle(engine) => Ok(engine.recognize_with_words(image, || Ok(()))?.1),
@@ -139,18 +178,18 @@ impl ReadRaster for Reader {
     }
 }
 
-pub(crate) fn ocr_font(input: &mut DocumentInput) -> u32 {
-    let font = input.fonts.len() as u32;
-    input.fonts.push(Font {
+pub(crate) fn ocr_font(fonts: &mut Vec<Font>) -> u32 {
+    let font = fonts.len() as u32;
+    fonts.push(Font {
         name: "ocr".into(),
         ..Default::default()
     });
     font
 }
 
-fn ocr_faces(input: &mut DocumentInput) -> u32 {
-    let font = input.fonts.len() as u32;
-    input.fonts.extend(ink::faces());
+fn ocr_faces(fonts: &mut Vec<Font>) -> u32 {
+    let font = fonts.len() as u32;
+    fonts.extend(ink::faces());
     font
 }
 
@@ -164,7 +203,7 @@ pub(crate) fn raster_document(
         format: format.into(),
         ..Default::default()
     };
-    let font = ocr_font(&mut input);
+    let font = ocr_font(&mut input.fonts);
     let (width, height) = (image.width() as f32, image.height() as f32);
     let bbox = Rect::new(0., 0., width, height);
     let mut page = PageInput {
@@ -199,11 +238,22 @@ pub enum Scope {
 }
 
 pub struct Modelled {
-    pub structure: crate::structure::Structure,
-    pub scope: Scope,
+    engines: PathBuf,
+    readers: Stock<Structure>,
+    scope: Scope,
 }
 
 impl Modelled {
+    pub fn load(engines: PathBuf, scope: Scope) -> Result<Self> {
+        let readers = Stock::default();
+        readers.put(Structure::load(&engines, inference::threads())?);
+        Ok(Self {
+            engines,
+            readers,
+            scope,
+        })
+    }
+
     fn wants(&self, page: &PageInput, document: &Document) -> bool {
         self.scope == Scope::Every
             || !page.images.is_empty()
@@ -221,25 +271,23 @@ impl Modelled {
         tilts: &HashMap<usize, f32>,
         progress: &mut impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<Vec<u32>> {
-        let mut read = Vec::new();
         let total = input.pages.len();
-        for (index, page) in input.pages.iter_mut().enumerate() {
+        let mut wanted: Vec<(usize, &mut PageInput)> = input.pages.iter_mut().enumerate().collect();
+        wanted.retain(|(_, page)| {
             let sideways = page.words.iter().filter(|w| w.quarter_turns != 0).count();
-            if page.words.is_empty()
-                || sideways * 2 > page.words.len()
-                || !self.wants(page, document)
-            {
-                continue;
-            }
+            !page.words.is_empty() && sideways * 2 <= page.words.len() && self.wants(page, document)
+        });
+        let count = wanted.len();
+        let jobs = wanted.into_iter().map(|(index, page)| {
             progress(index, total)?;
             let config = PdfRenderConfig::new()
                 .set_target_width((page.width * 2.0).clamp(200.0, 3000.0) as i32)
                 .set_maximum_height(4200);
-            let mut image = pdf
-                .pages()
-                .get(index as i32)?
-                .render_with_config(&config)?
-                .as_image()?;
+            let source = pdf.pages().get(index as i32)?;
+            let drawn = source.render_with_config(&config);
+            let Ok(mut image) = drawn.and_then(|bitmap| bitmap.as_image()) else {
+                return Ok(None);
+            };
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
@@ -253,10 +301,20 @@ impl Modelled {
                 })
                 .map(|e| e.bbox)
                 .collect();
-            self.structure.read(&image, page, &measured)?;
-            read.push(page.number);
-        }
-        Ok(read)
+            Ok(Some((page, image, measured)))
+        });
+        self.readers.share(
+            jobs,
+            || {
+                let threads = inference::threads();
+                let share = threads / inference::hands().clamp(1, count.max(1));
+                Structure::load(&self.engines, share)
+            },
+            |reader, (page, image, measured)| {
+                reader.read(&image, page, &measured)?;
+                Ok(page.number)
+            },
+        )
     }
 }
 
@@ -476,144 +534,93 @@ pub(crate) fn parse_open<R: ReadRaster>(
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
     } else {
-        let mut read = Vec::new();
-        let mut font = None;
+        let legacy = pass == RasterPass::Legacy;
         let broken = match reader.as_deref_mut() {
-            Some(reader) if pass == RasterPass::Legacy => broken_fonts(&pdf, &input, reader)?,
+            Some(reader) if legacy => broken_fonts(&pdf, &input, reader)?,
             _ => Vec::new(),
         };
-        for index in 0..input.pages.len() {
+        let (reading, cropping) = (reader.is_some(), save_crop.is_some());
+        let DocumentInput {
+            pages: sheets,
+            fonts,
+            ..
+        } = &mut input;
+        let mut font = None;
+        let mut plans = sheets.iter_mut().enumerate().map(|(index, page)| {
             if index > 0 {
                 progress(index, pages)?;
             }
-            if let Some(reader) = reader.as_deref_mut().filter(|_| pass == RasterPass::Legacy) {
-                let unreadable = decoding::unreadable(&input.pages[index], &broken);
-                if !unreadable.is_empty() {
-                    let font = *font.get_or_insert_with(|| ocr_faces(&mut input));
-                    let page = &mut input.pages[index];
-                    let image = render_page(&pdf.pages().get(index as i32)?, page.width)?;
-                    let sheet = Rect::new(0., 0., page.width, page.height);
-                    let (before, rules) = (page.words.len(), page.rules.len());
-                    let first = page.next_line();
-                    decoding::exclude(page, &unreadable);
-                    raster::read_region(
-                        page,
-                        sheet,
-                        Some(&image),
-                        Some(reader),
-                        font,
-                        false,
-                        |_| Ok(None),
-                    )?;
-                    page.raster_regions.pop();
-                    if rules > 0 {
-                        page.rules.truncate(rules);
-                    }
-                    read.push(page.number);
-                    if (page.words.len() - before) * 3 >= unreadable.len() {
-                        ink::settle(&mut page.words, first);
-                        ink::style(page, &image, font);
-                        rows::level(page, first, rules);
-                        continue;
-                    }
-                    page.words.truncate(before);
-                    decoding::restore(page, &unreadable);
-                }
-            }
-            let regions = raster::placements(
-                &input.pages[index],
-                pass != RasterPass::Legacy,
-                pass == RasterPass::Legacy && reader.is_some(),
-            );
-            if regions.is_empty() {
-                continue;
-            }
-            // A region may lack text even on a page with a good text layer.
-            // Decide from the original words before adding any local OCR.
-            let page = &input.pages[index];
-            let selected: Vec<bool> = regions
-                .iter()
-                .map(|r| {
-                    reader.is_some()
-                        && (pass != RasterPass::Studio { only_missing: true }
-                            || page.needs_reading(*r))
+            let unreadable = if legacy && reading {
+                decoding::unreadable(page, &broken)
+            } else {
+                Vec::new()
+            };
+            let boxes = raster::placements(page, !legacy, legacy && reading);
+            let regions: Vec<(Rect, bool)> = boxes
+                .into_iter()
+                .map(|rect| {
+                    let missing = pass == RasterPass::Studio { only_missing: true };
+                    (rect, reading && (!missing || page.needs_reading(rect)))
                 })
                 .collect();
-            let needs_ocr = selected.iter().any(|&s| s);
-            let font = if needs_ocr {
+            if unreadable.is_empty() && regions.is_empty() {
+                return Ok(None);
+            }
+            let read = !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+            let image = if read || cropping {
+                let source = pdf.pages().get(index as i32);
+                let drawn = source
+                    .map_err(anyhow::Error::from)
+                    .and_then(|source| render_page(&source, page.width));
+                if legacy { drawn.ok() } else { Some(drawn?) }
+            } else {
+                None
+            };
+            let font = if read {
                 *font.get_or_insert_with(|| {
-                    if pass == RasterPass::Legacy {
-                        ocr_faces(&mut input)
+                    if legacy {
+                        ocr_faces(fonts)
                     } else {
-                        ocr_font(&mut input)
+                        ocr_font(fonts)
                     }
                 })
             } else {
                 0
             };
-            let page = &mut input.pages[index];
-            let (first, drawn) = (page.next_line(), page.rules.len());
-            let image = if needs_ocr || save_crop.is_some() {
-                Some(render_page(&pdf.pages().get(index as i32)?, page.width)?)
-            } else {
-                None
-            };
-            let straight = image
-                .as_ref()
-                .filter(|_| {
-                    pass == RasterPass::Legacy && needs_ocr && level::scanned(page, &regions)
-                })
-                .and_then(level::straighten);
-            if let Some((_, degrees)) = &straight {
-                tilts.insert(index, *degrees);
-                level::follow(page, *degrees);
-            }
-            let viewed = straight.as_ref().map(|(level, _)| level).or(image.as_ref());
-            for (rect, read_this) in regions.into_iter().zip(selected) {
-                let active = if read_this {
-                    reader.as_deref_mut()
-                } else {
-                    None
-                };
-                match pass {
-                    RasterPass::Legacy => {
-                        let (across, down) = (page.width, page.height);
-                        raster::read_region(page, rect, viewed, active, font, true, |crop| {
-                            let source = image
-                                .as_ref()
-                                .filter(|_| straight.is_some())
-                                .and_then(|image| raster::cut(image, rect, across, down));
-                            let shown = source.as_ref().unwrap_or(crop);
-                            save_crop.as_mut().map(|save| save(shown)).transpose()
-                        })?
-                    }
-                    RasterPass::Studio { .. } | RasterPass::Pixels => {
-                        raster::read_for_studio(page, rect, image.as_ref(), active, font, |_| {
-                            Ok(None)
-                        })?
-                    }
+            Ok(Some(sheets::Sheet {
+                index,
+                page,
+                image,
+                unreadable,
+                regions,
+                font,
+                pass,
+            }))
+        });
+        let crew = reader
+            .as_deref_mut()
+            .filter(|_| legacy && !cropping)
+            .and_then(ReadRaster::crew);
+        let done = if let Some((recruit, first)) = crew {
+            let readers = Stock::default();
+            readers.put(Hand::Lent(first));
+            readers.share(
+                plans,
+                || recruit(inference::share()).map(Hand::Own),
+                |hand, sheet| sheets::read(sheet, Some(hand.reader()), None),
+            )?
+        } else {
+            let mut done = Vec::new();
+            while let Some(plan) = plans.next().transpose()? {
+                if let Some(sheet) = plan {
+                    let save = save_crop.as_mut().map(|save| &mut **save as SaveCrop<'_>);
+                    done.push(sheets::read(sheet, reader.as_deref_mut(), save)?);
                 }
             }
-            if pass == RasterPass::Legacy
-                && needs_ocr
-                && let Some(image) = viewed
-            {
-                ink::settle(&mut page.words, first);
-                ink::style(page, image, font);
-                rows::level(page, first, drawn);
-                let images = &page.images;
-                page.raster_regions.retain(|region| {
-                    region.status != layout::RasterStatus::NoText
-                        || images
-                            .iter()
-                            .any(|r| r.intersection_area(&region.bbox) > 0.0)
-                });
-            }
-            if needs_ocr && read.last() != Some(&page.number) {
-                read.push(page.number);
-            }
-        }
-        read
+            done
+        };
+        tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
+        done.iter().filter_map(|r| r.read).collect()
     };
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
@@ -652,7 +659,9 @@ fn broken_fonts(
     for group in suspects.chunk_by(|a, b| a.1 == b.1) {
         let index = group[0].1;
         let page = &input.pages[index];
-        let image = render_page(&pdf.pages().get(index as i32)?, page.width)?;
+        let Ok(image) = render_page(&pdf.pages().get(index as i32)?, page.width) else {
+            continue;
+        };
         for (font, _) in group {
             broken[*font as usize] = proof::wrong(page, *font, &image, reader)?;
         }
@@ -1839,6 +1848,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 |_| character.scaled_font_size().value.abs(),
                 |m| character.unscaled_font_size().value.abs() * m.c().hypot(m.d()),
             );
+            let elsewhere = |p: &Pending| {
+                (bbox.y - p.bbox.bottom()).max(p.bbox.y - bbox.bottom()) > size.max(1.0)
+            };
+            if !studio && current.as_ref().is_some_and(|p| !p.rotated && elsewhere(p)) {
+                flush(&mut current, &mut words, line);
+                line += 1;
+            }
             // Some files carry no space characters at all. The advance boxes
             // of neighbouring letters touch; a clear gap between them is a
             // word space the file left implicit.

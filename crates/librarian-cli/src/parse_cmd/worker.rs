@@ -74,7 +74,20 @@ pub struct Settings {
     pub words: bool,
     pub ocr: Option<String>,
     pub structure: Option<parse::Scope>,
+    pub spread: Spread,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spread {
     pub threads: usize,
+    pub hands: usize,
+}
+
+impl Spread {
+    fn apply(self) {
+        inference::limit_threads(self.threads);
+        inference::limit_hands(self.hands);
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -90,6 +103,13 @@ pub struct Job {
     pub layout: Option<Spot>,
     pub known: Option<Known>,
     pub reduced: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    Job(Box<Job>),
+    Spread(Spread),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -129,7 +149,10 @@ pub fn serve_if_requested() -> Option<ExitCode> {
     let (send, lines) = mpsc::channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().split(b'\n') {
-            if line.map(|line| send.send(line).is_err()).unwrap_or(true) {
+            let Ok(line) = line else { break };
+            if let Ok(Order::Spread(spread)) = serde_json::from_slice(&line) {
+                spread.apply();
+            } else if send.send(line).is_err() {
                 break;
             }
         }
@@ -153,7 +176,7 @@ struct Bench {
 
 fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
     let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
-    inference::limit_threads(settings.threads);
+    settings.spread.apply();
     reply(&Reply::Ready);
     let mut bench = Bench {
         root: settings.root.clone().into(),
@@ -162,8 +185,9 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
         modelled: None,
     };
     while let Ok(line) = lines.recv() {
-        let job: Job = serde_json::from_slice(&line)?;
-        bench.take(job)?;
+        if let Order::Job(job) = serde_json::from_slice(&line)? {
+            bench.take(*job)?;
+        }
     }
     Ok(())
 }
@@ -187,11 +211,10 @@ impl Bench {
         if let Some(scope) = self.settings.structure
             && self.modelled.is_none()
         {
-            let structure =
-                librarian_native::structure::Structure::load(&self.root.join("engines")).context(
-                    "The page structure models could not be loaded. Run `librarian engines install --structure`",
-                )?;
-            self.modelled = Some(parse::Modelled { structure, scope });
+            let modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
+                "The page structure models could not be loaded. Run `librarian engines install --structure`",
+            )?;
+            self.modelled = Some(modelled);
         }
         Ok(())
     }

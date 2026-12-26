@@ -125,7 +125,7 @@ fn turned(page: &RgbImage, degrees: f32) -> RgbImage {
     let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
     let row = 3 * width as usize;
     let mut pixels = vec![255u8; row * height as usize];
-    let workers = crate::inference::threads().min(8);
+    let workers = crate::inference::share().min(8);
     let share = (height as usize).div_ceil(workers).max(1);
     std::thread::scope(|scope| {
         for (part, rows) in pixels.chunks_mut(share * row).enumerate() {

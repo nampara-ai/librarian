@@ -158,9 +158,9 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
 }
 
 impl Structure {
-    pub fn load(engines: &Path) -> Result<Self> {
+    pub fn load(engines: &Path, threads: usize) -> Result<Self> {
         let environment = crate::inference::environment(engines)?;
-        let threads = crate::inference::threads().min(8);
+        let threads = threads.clamp(1, 8);
         let open = |folder: &str| -> Result<Session> {
             let path = crate::assets::locate(engines, folder, "model.onnx")?;
             Ok(Session::builder(&environment)?
