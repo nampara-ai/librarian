@@ -934,7 +934,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         .filter(|id| {
             let word = &page.words[*id as usize];
             word.rotated
-                && word.origin == Origin::Native
+                && (word.origin == Origin::Native
+                    || (word.origin == Origin::Ocr && word.confidence >= 0.9))
                 && !word.hidden
                 && word.excluded.is_none()
                 && !taken[*id as usize]

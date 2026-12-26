@@ -1,47 +1,9 @@
 //! Conservative English OCR alternatives. Never rewrite the evidence.
 use super::variants::Variant;
 use crate::layout::{DocumentInput, Origin, Word};
+pub(super) use crate::lexicon::recognized;
+use crate::lexicon::{COMMON, WIDE, listed};
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
-
-type List = HashSet<&'static str>;
-static COMMON: LazyLock<List> =
-    LazyLock::new(|| include_str!("../../data/6of12.txt").lines().collect());
-static WIDE: LazyLock<List> =
-    LazyLock::new(|| include_str!("../../data/2of12.txt").lines().collect());
-
-fn listed(s: &str) -> bool {
-    COMMON.contains(s) || WIDE.contains(s)
-}
-
-// Recognition only. Never propose a spelling invented by stemming.
-pub(super) fn recognized(s: &str) -> bool {
-    if listed(s) {
-        return true;
-    }
-    for suffix in ["s", "es", "ed", "ing", "er", "est", "ly", "ness"] {
-        let Some(base) = s.strip_suffix(suffix).filter(|b| b.len() >= 3) else {
-            continue;
-        };
-        if listed(base) {
-            return true;
-        }
-        if let Some(stem) = base.strip_suffix('i')
-            && listed(&format!("{stem}y"))
-        {
-            return true;
-        }
-        if matches!(suffix, "ed" | "ing" | "er" | "est") {
-            let short = &base[..base.len() - 1];
-            if (short.ends_with(&base[base.len() - 1..]) && listed(short))
-                || listed(&format!("{base}e"))
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
 
 /// A single dictionary word printed across a line boundary. Intact
 /// compounds, ambiguous fragments, names and mixed case remain literal.

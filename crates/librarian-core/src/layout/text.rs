@@ -1,6 +1,7 @@
 //! Lines, document statistics and text composition.
 use super::geom::{median, quantile, union_all};
 use super::{Font, PageInput, Rect, Span, Word};
+use crate::lexicon::recognized;
 use std::collections::{HashMap, HashSet};
 
 /// Statistics measured on the document itself. Most thresholds in the layout
@@ -15,6 +16,7 @@ pub(crate) struct DocStats {
     pub vocab: HashSet<String>,
     /// The typesetter breaks words at line ends (justified, hyphenated text).
     pub hyphenating: bool,
+    pub english: bool,
 }
 
 pub(crate) struct Ctx<'a> {
@@ -165,10 +167,12 @@ impl DocStats {
         } else {
             quantile(&mut ratios, 0.25)
         };
+        let english = hyphen_ends > 0 && mostly_english(&vocab);
         DocStats {
             body,
             pitch,
             vocab,
+            english,
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
             hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
@@ -647,7 +651,31 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
     if stats.vocab.contains(&format!("{head}-{tail}")) {
         return true;
     }
+    if stats.english {
+        if recognized(&format!("{head}{tail}")) {
+            return false;
+        }
+        let named = left
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(char::is_uppercase);
+        let least = if named { 4 } else { 3 };
+        if head.len().min(tail.len()) >= least && recognized(&head) && recognized(&tail) {
+            return true;
+        }
+    }
     !stats.hyphenating
+}
+
+fn mostly_english(vocab: &HashSet<String>) -> bool {
+    let (mut known, mut words) = (0usize, 0usize);
+    for word in vocab {
+        if word.chars().nth(1).is_some() && word.chars().all(char::is_alphabetic) {
+            words += 1;
+            known += usize::from(recognized(word));
+        }
+    }
+    words > 0 && known * 2 >= words
 }
 
 /// Join lines into text with inline style spans and repaired line breaks.
@@ -733,7 +761,12 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                     let stretched = gap < 0.6 * word_size(word)
                         && left.text.ends_with(wide)
                         && word.text.starts_with(wide);
-                    separator = if stretched { "" } else { " " };
+                    let trailing = gap < 0.15 * word_size(word)
+                        && word.text.starts_with([',', ';', '.', ')'])
+                        && !word.text.contains(char::is_alphanumeric)
+                        && !word.text.starts_with("..")
+                        && left.text.ends_with(char::is_alphanumeric);
+                    separator = if stretched || trailing { "" } else { " " };
                 } else if join == Join::Lines {
                     separator = "\n";
                 } else {

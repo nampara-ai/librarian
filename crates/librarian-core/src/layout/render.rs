@@ -89,7 +89,7 @@ fn bare(piece: &str, uri: &str) -> bool {
         .strip_prefix("https://")
         .or_else(|| address.strip_prefix("http://"))
         .filter(|short| short.starts_with("www."));
-    let shown = plain(piece);
+    let shown = plain(piece.trim_matches(['(', ')', '<', '>', '[', ']', ',', ';']));
     let mail = uri.starts_with("mailto:") && shown.contains('@');
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }

@@ -20,7 +20,7 @@ Markdown diagrams use the common Mermaid flowchart syntax. The graphical reader 
 
 ## PDF Studio
 
-Librarian uses the public-domain American 2of12 and 6of12 spelling lists from Alan Beale's 12dicts 6.0.2. The spelling notice records the source, archive checksum and filtering rules. Both packages include `crates/librarian-core/data/README.md` unchanged as `licenses/12dicts-README.md`.
+Librarian uses the public-domain American 2of12 and 6of12 spelling lists from Alan Beale's 12dicts 6.0.2, in the parser for hyphens at line ends and in Studio for spelling evidence. The spelling notice records the source, archive checksum and filtering rules. Both packages include `crates/librarian-core/data/README.md` unchanged as `licenses/12dicts-README.md`.
 
 The macOS CLI and Desk include `librarian-vision`. The worker uses the Apple Vision framework supplied by macOS. Neither package redistributes the framework.
 

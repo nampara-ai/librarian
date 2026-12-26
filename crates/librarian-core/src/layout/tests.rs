@@ -177,6 +177,32 @@ fn line_end_hyphens_follow_the_documents_own_vocabulary() {
     assert!(document.stats.accounted(), "{:?}", document.stats);
 }
 
+#[test]
+fn line_end_hyphens_of_english_text_follow_the_word_lists() {
+    let rows: [&[&str]; 4] = [
+        &["The", "court", "gave", "an", "evidence-"],
+        &["based", "answer", "to", "the", "educa-"],
+        &["tional", "question", "about", "the", "Hobo-"],
+        &["ken", "and", "caféed", "records", "today."],
+    ];
+    let mut words = Vec::new();
+    for page in 0..6 {
+        for (row, texts) in rows.iter().enumerate() {
+            let (at, start) = (page * rows.len() + row, words.len());
+            line(&mut words, texts, 72.0, 100.0 + 12.0 * at as f32, 10.0);
+            for word in &mut words[start..] {
+                word.line = at as u32;
+            }
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    let text = body_text(&document, 1);
+    assert!(text.contains("evidence-based answer"), "{text}");
+    assert!(text.contains("the educational question"), "{text}");
+    assert!(text.contains("Hoboken"), "{text}");
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+}
+
 /// Borders drawn one cell at a time, with thin spacer bands between rows:
 /// the grid must keep its rows and columns instead of merging through the
 /// spacers, and two stacked tables must stay separate.
