@@ -446,7 +446,7 @@ impl PageInput {
     }
 
     /// Older miners marked an embedded OCR layer only as invisible text.
-    fn has_hidden_ocr_layer(&self) -> bool {
+    pub fn has_hidden_ocr_layer(&self) -> bool {
         let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
         let total = embedded.clone().count();
         !self.images.is_empty()
@@ -454,7 +454,7 @@ impl PageInput {
             && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
     }
 
-    fn readable(&self, w: &Word, layer: bool) -> bool {
+    pub fn readable(&self, w: &Word, layer: bool) -> bool {
         w.excluded.is_none()
             && (!w.hidden
                 || w.origin == Origin::OcrLayer

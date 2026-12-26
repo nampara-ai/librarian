@@ -12,6 +12,7 @@ use ort::{
 use std::path::Path;
 
 mod decoder;
+mod slices;
 mod weights;
 use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
 
@@ -215,9 +216,22 @@ impl Structure {
                 regions[index].bbox = table_extent(page, regions[index].bbox, &others);
             }
         }
+        let mut regions: Vec<ModelRegion> = regions
+            .into_iter()
+            .flat_map(|region| {
+                let parts = if region.tabular() {
+                    slices::abreast(page, region.bbox)
+                } else {
+                    vec![region.bbox]
+                };
+                parts.into_iter().map(move |bbox| ModelRegion {
+                    bbox,
+                    ..region.clone()
+                })
+            })
+            .collect();
         let (sx, sy) = (rgb.width() as f32 / width, rgb.height() as f32 / height);
-        for region in regions.iter_mut().filter(|r| r.tabular()) {
-            let b = region.bbox;
+        let crop = |b: Rect| {
             let (x, y) = ((b.x * sx) as u32, (b.y * sy) as u32);
             let (w, h) = (
                 ((b.right() * sx) as u32).min(rgb.width()).saturating_sub(x),
@@ -225,11 +239,27 @@ impl Structure {
                     .min(rgb.height())
                     .saturating_sub(y),
             );
-            if w < 8 || h < 8 {
+            (w >= 8 && h >= 8).then(|| image::imageops::crop_imm(&rgb, x, y, w, h).to_image())
+        };
+        for region in regions.iter_mut().filter(|r| r.tabular()) {
+            let mut parts = slices::cut(page, region.bbox);
+            if parts.len() > 1
+                && let Some(crop) = crop(region.bbox)
+                && let Some(shape) = self.shape(&crop, region.bbox, slices::ROWS)?
+            {
+                region.table = Some(shape);
                 continue;
             }
-            let crop = image::imageops::crop_imm(&rgb, x, y, w, h).to_image();
-            region.table = self.shape(&crop, b)?;
+            let mut shapes = Vec::new();
+            for part in parts.drain(..) {
+                let shape = match crop(part) {
+                    Some(crop) => self.shape(&crop, part, MAX_TAGS)?,
+                    None => None,
+                };
+                shapes.push(shape);
+            }
+            let shapes: Option<Vec<TableShape>> = shapes.into_iter().collect();
+            region.table = shapes.and_then(slices::stitch);
         }
         page.regions = Some(regions);
         Ok(())
@@ -298,7 +328,12 @@ impl Structure {
         Ok(kept)
     }
 
-    fn shape(&mut self, crop: &RgbImage, area: Rect) -> Result<Option<TableShape>> {
+    fn shape(
+        &mut self,
+        crop: &RgbImage,
+        area: Rect,
+        most_rows: usize,
+    ) -> Result<Option<TableShape>> {
         let encoded = self.encoder.run(ort::inputs![
             "imgs" => Tensor::from_array(([1, 3, TABLE_SIDE as usize, TABLE_SIDE as usize], table_pixels(crop)))?,
         ])?;
@@ -308,6 +343,7 @@ impl Structure {
         let mut tags: Vec<Tag> = Vec::new();
         let mut history = vec![START];
         let mut cells = CellStates::default();
+        let mut rows = 0;
         let mut reach = FIRST_REACH;
         'reading: while history.len() <= MAX_TAGS {
             let past = history.len() - 1;
@@ -334,6 +370,10 @@ impl Structure {
                 let state = state.to_slice().context("Unexpected table model state")?;
                 cells.observe(tag, tags.last().copied(), state);
                 tags.push(tag);
+                rows += usize::from(tag == Tag::Line);
+                if rows > most_rows {
+                    return Ok(None);
+                }
                 history.push(tag.index());
                 if guesses.get(agreed) != Some(&tag.index()) {
                     break;

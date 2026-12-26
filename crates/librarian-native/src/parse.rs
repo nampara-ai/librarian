@@ -16,6 +16,7 @@ pub(crate) mod raster;
 mod rows;
 mod scans;
 mod shapes;
+mod spacing;
 pub(crate) mod symbols;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
@@ -766,10 +767,32 @@ fn check_pale_text(
         }
         budget -= area;
         use image::GenericImageView;
-        if area >= 4
-            && (y..bottom)
-                .all(|j| (x..right).all(|i| image.get_pixel(i, j).0[..3].iter().all(|v| *v >= 252)))
-        {
+        let (left, top) = (x.saturating_sub(2), y.saturating_sub(2));
+        let (far, low) = (
+            (right + 2).min(image.width()),
+            (bottom + 2).min(image.height()),
+        );
+        let blank = |i: u32, j: u32| image.get_pixel(i, j).0[..3].iter().all(|v| *v >= 252);
+        let rows: Vec<u32> = (top..low)
+            .filter(|&j| (left..far).any(|i| blank(i, j)))
+            .collect();
+        let inked = rows.chunk_by(|a, b| a + 1 == *b).any(|band| {
+            (x..right)
+                .filter(|&i| band.iter().any(|&j| blank(i, j)))
+                .any(|i| {
+                    let mut within = band.iter().filter(|j| (y..bottom).contains(*j));
+                    within.any(|&j| !blank(i, j))
+                })
+        });
+        let edge = (top..low)
+            .flat_map(|j| (left..far).map(move |i| (i, j)))
+            .filter(|(i, j)| !((x..right).contains(i) && (y..bottom).contains(j)));
+        let (mut pale, mut ring) = (0u32, 0u32);
+        for (i, j) in edge {
+            ring += 1;
+            pale += u32::from(blank(i, j));
+        }
+        if area >= 4 && !inked && pale * 2 >= ring {
             word.excluded = Some(Exclusion::NoContrast);
         }
     }
@@ -801,6 +824,7 @@ struct Pending {
     bbox: Rect,
     /// Right edge of the last glyph's advance box.
     cell_right: f32,
+    cell: Rect,
     baseline: f32,
     font: u32,
     size: f32,
@@ -1673,13 +1697,18 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             ])
         };
         let mut words = Vec::new();
+        let mut cells: Vec<spacing::Cell> = Vec::new();
         let mut pale = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
         let text = page.text()?;
         let chars = text.chars();
         let mut current: Option<Pending> = None;
-        let flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
+        let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
             if let Some(mut p) = current.take() {
+                cells.push(spacing::Cell {
+                    bounds: p.cell,
+                    first: p.first_index,
+                });
                 if !studio && p.runs.len() > 1 && !p.rotated {
                     (p.size, p.baseline) = p.base();
                 }
@@ -1878,6 +1907,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     }
                     p.text.push(glyph);
                     p.cell_right = cell_right;
+                    p.cell = p.cell.union(&cell.unwrap_or(bbox));
                     p.bbox = p.bbox.union(&bbox);
                     p.hyphen = soft;
                 }
@@ -1906,6 +1936,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         small_digit_end: None,
                         bbox,
                         cell_right,
+                        cell: cell.unwrap_or(bbox),
                         baseline,
                         font,
                         size,
@@ -1922,6 +1953,15 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         flush(&mut current, &mut words, line);
 
         check_pale_text(&page, width, height, &mut words, &pale);
+        if !studio {
+            spacing::mend(&mut words, &cells, |first| {
+                let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
+                blank.is_some_and(|c| {
+                    c.unicode_char().is_some_and(char::is_whitespace)
+                        && matches!(c.is_generated(), Ok(false))
+                })
+            });
+        }
         let mut drawn = Drawn::default();
         let mut chain = Vec::new();
         walk(

@@ -903,7 +903,12 @@ fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Opt
         _ => return None,
     };
     let (labels, body) = (&lines[side], &lines[1 - side]);
-    if body.is_empty() {
+    let figures = body.iter().filter(|line| {
+        let chars = || line.words.iter().flat_map(|id| ctx.word(*id).text.chars());
+        chars().filter(char::is_ascii_digit).count()
+            >= 2 * chars().filter(|c| c.is_alphabetic()).count().max(1)
+    });
+    if body.is_empty() || (body.len() >= 3 && figures.count() * 5 >= body.len() * 3) {
         return None;
     }
     let left = body.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);

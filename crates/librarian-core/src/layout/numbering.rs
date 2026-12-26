@@ -130,8 +130,9 @@ impl Ladder {
         let right = rungs.iter().map(|m| m.right).fold(f32::MIN, f32::max);
         let size = rungs[0].size;
         let (top, bottom) = (rungs[0].y - size, rungs[rungs.len() - 1].y + 0.5 * size);
-        let mut beside: Vec<Vec<(f32, f32)>> = vec![Vec::new(); rungs.len()];
+        let mut beside: Vec<Vec<(f32, f32, u32)>> = vec![Vec::new(); rungs.len()];
         let mut crossing = 0;
+        let mut between: Vec<f32> = Vec::new();
         for id in (0..available.len() as u32).filter(|id| available[*id as usize]) {
             let word = ctx.word(id);
             let y = word_baseline(word);
@@ -142,21 +143,47 @@ impl Ladder {
                 crossing += 1;
             }
             if let Some(row) = rungs.iter().position(|m| (m.y - y).abs() <= 0.35 * m.size) {
-                beside[row].push((word.bbox.x, word.bbox.right()));
+                beside[row].push((word.bbox.x, word.bbox.right(), id));
+            } else if word.bbox.x >= left - size {
+                between.push(y);
             }
         }
         let mut broken = 0;
         for row in &mut beside {
             row.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let gap = |pair: &[(f32, f32)]| pair[1].0 - pair[0].1 > 2.0 * size;
+            let gap = |pair: &[(f32, f32, u32)]| pair[1].0 - pair[0].1 > 2.0 * size;
             broken += usize::from(row.windows(2).any(gap));
         }
+        let empty = beside.iter().filter(|row| row.is_empty()).count();
+        let running = beside
+            .iter()
+            .filter_map(|row| ctx.word(row.first()?.2).text.chars().next())
+            .filter(|c| c.is_lowercase())
+            .count();
         let ruled =
             ctx.page.rules.iter().filter(|r| {
                 r.h <= 1.5 && r.x < right && r.right() > left && r.y > top && r.y < bottom
             });
-        crossing * 10 <= rungs.len()
+        between.sort_by(f32::total_cmp);
+        between.dedup_by(|a, b| *a - *b <= 0.35 * size);
+        let tabular = ctx.page.regions.iter().flatten().any(|r| {
+            let inside = rungs.iter().filter(|m| {
+                m.left >= r.bbox.x
+                    && m.right <= r.bbox.right()
+                    && r.bbox.y <= m.y
+                    && m.y <= r.bbox.bottom()
+            });
+            r.tabular() && inside.count() * 2 > rungs.len()
+        });
+        !tabular
+            && crossing * 10 <= rungs.len()
             && ruled.count() * 2 <= rungs.len()
-            && (self.step > 1.0 || broken * 5 <= rungs.len() * 2)
+            && if self.step > 1.0 {
+                between.len() >= 2 * (rungs.len() - 1)
+            } else {
+                broken * 5 <= rungs.len() * 2
+                    && (running * 5 > rungs.len() - empty
+                        || (rungs[0].value <= 3.0 && empty * 4 >= rungs.len()))
+            }
     }
 }

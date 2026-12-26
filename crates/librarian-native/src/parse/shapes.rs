@@ -57,6 +57,13 @@ pub fn worded(line: &[&OcrWord]) -> bool {
     letters.len() >= 2 && 3 * letters.len() >= count.min(24) && trust >= 0.45 + 0.4 * short
 }
 
+pub fn certain(line: &[&OcrWord]) -> bool {
+    let glyphs = line.iter().flat_map(|word| word.text.chars());
+    let letters: BTreeSet<char> = glyphs.filter(|c| c.is_alphanumeric()).collect();
+    let trust = line.iter().map(|word| word.score).fold(1.0, f32::min);
+    worded(line) && (letters.len() >= 4 || (letters.len() == 3 && trust >= 0.95))
+}
+
 fn join(regions: &mut Vec<Rect>, mut region: Rect) {
     while let Some(at) = regions
         .iter()

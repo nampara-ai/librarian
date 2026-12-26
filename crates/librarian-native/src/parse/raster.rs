@@ -3,6 +3,7 @@ use super::*;
 use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
+use std::collections::BTreeSet;
 
 // Outlined lettering is drawn with paths. A PDF can have thousands of
 // these, one small bitmap and a few selectable words in the footer. Look
@@ -202,10 +203,19 @@ fn read(
             let (ocr_image, rules) = remove_grid(&crop);
             region.ruled = !rules.is_empty();
             if !matches!(policy, Policy::Corroborate) {
-                page.rules.extend(rules.into_iter().map(to_page));
+                let drawn = matches!(policy, Policy::Legacy { drawn: true });
+                let pictured = |rule: &Rect| {
+                    !drawn
+                        || page.images.iter().any(|image| {
+                            sizable(page, image) && image.grow(1.0).contains_center(rule)
+                        })
+                };
+                let found: Vec<Rect> = rules.into_iter().map(to_page).filter(pictured).collect();
+                page.rules.extend(found);
             }
             let mut words = reader.read(&ocr_image)?;
             let mut seen = false;
+            let mut repeated: Vec<bool> = Vec::new();
             let native = page.words.len();
             let base = page.next_line();
             let word_box = |word: &OcrWord| {
@@ -219,24 +229,48 @@ fn read(
                         .iter()
                         .any(|other| other.contains_center(&rect) || rect.contains_center(other))
                 };
+                let pictures: Vec<Rect> = page
+                    .images
+                    .iter()
+                    .copied()
+                    .filter(|r| sizable(page, r))
+                    .collect();
                 let backing: Vec<Rect> = page
                     .words
                     .iter()
                     .filter(|word| embedded(word))
                     .map(|word| word.bbox)
-                    .chain(page.images.iter().copied().filter(|r| sizable(page, r)))
+                    .chain(pictures.iter().copied())
                     .collect();
-                let mut kept = Vec::with_capacity(words.len());
-                for line in words.chunk_by(|a, b| a.line == b.line) {
-                    let (backed, drawn): (Vec<&OcrWord>, Vec<&OcrWord>) =
-                        line.iter().partition(|word| within(&backing, word));
-                    if drawn.is_empty() || shapes::worded(&drawn) {
-                        kept.extend(line.iter().cloned());
-                    } else {
-                        kept.extend(backed.into_iter().cloned());
-                    }
-                }
-                words = kept;
+                let typed: Vec<Rect> = page
+                    .words
+                    .iter()
+                    .filter(|word| !word.hidden && word.excluded.is_none())
+                    .map(|word| word.bbox)
+                    .collect();
+                let printed = |word: &OcrWord| {
+                    let rect = word_box(word);
+                    typed.iter().any(|other| {
+                        let least = rect.area().min(other.area());
+                        rect.intersection_area(other) > 0.3 * least
+                    })
+                };
+                let lines: Vec<Vec<&OcrWord>> = words
+                    .chunk_by(|a, b| a.line == b.line)
+                    .map(|line| line.iter().filter(|w| !within(&backing, w)).collect())
+                    .collect();
+                let lettered = lines.iter().any(|line| {
+                    let new = line.iter().copied().filter(|word| !printed(word));
+                    shapes::certain(&new.collect::<Vec<_>>())
+                });
+                let read: BTreeSet<u32> = lines
+                    .iter()
+                    .filter(|line| lettered && shapes::worded(line))
+                    .filter_map(|line| Some(line.first()?.line))
+                    .collect();
+                words.retain(|word| within(&backing, word) || read.contains(&word.line));
+                let pictured = |word: &OcrWord| within(&pictures, word);
+                repeated = words.iter().map(|w| printed(w) && !pictured(w)).collect();
             }
             let phrase_matches: Vec<_> = words
                 .chunk_by(|a, b| a.line == b.line)
@@ -333,6 +367,9 @@ fn read(
                         existing.quarter_turns = word.turn;
                         existing.line = base + word.line;
                     }
+                    continue;
+                }
+                if repeated.get(index) == Some(&true) {
                     continue;
                 }
                 page.words.push(Word {

@@ -363,8 +363,11 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
     merged
         .windows(2)
         .filter(|pair| pair[1].0 - pair[0].1 >= 0.5 * size)
-        .map(|pair| (pair[0].1 + pair[1].0) / 2.0)
-        .find(|at| {
+        .map(|pair| {
+            let wide = pair[1].0 - pair[0].1 >= size;
+            ((pair[0].1 + pair[1].0) / 2.0, wide)
+        })
+        .find(|(at, wide)| {
             let (mut left, mut right, mut values, mut before) = (0, 0, 0, 0);
             for row in &body {
                 let ahead: Vec<&Piece> = row.iter().filter(|p| spans(p).1 <= *at).collect();
@@ -374,11 +377,14 @@ fn corridor(ctx: &Ctx, table: &TableNode, col: u32) -> Option<f32> {
                 right += usize::from(!after.is_empty());
                 values += usize::from(after.iter().any(|p| figure(ctx, p)));
             }
-            left * 2 >= body.len()
+            let sparse = *wide && left >= 3 && before == left && right * 10 >= body.len() * 9;
+            let paired = left * 2 >= body.len()
                 && right * 2 >= body.len()
                 && values * 2 >= right
-                && (!table.ruled || before * 2 >= left)
+                && (!table.ruled || before * 2 >= left);
+            paired || sparse
         })
+        .map(|found| found.0)
 }
 
 pub(crate) fn split_columns(ctx: &Ctx, table: &mut TableNode) {
