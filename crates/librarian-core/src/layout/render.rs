@@ -566,7 +566,7 @@ pub fn markdown_with_locations(
                     if head
                         .chars()
                         .next()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '(')
+                        .is_some_and(|c| c.is_alphanumeric() || "(☐☑☒".contains(c))
                     {
                         // Markdown renumbers "1." lists; keep the printed label.
                         format!("{indent}- {head} {}", body(marker))

@@ -455,3 +455,26 @@ fn aligned_schedules_keep_their_own_units_and_measurements() {
         );
     }
 }
+
+#[test]
+fn a_page_that_could_not_be_opened_is_reported_and_marked() {
+    let mut text = Vec::new();
+    line(
+        &mut text,
+        &["Rent", "is", "due", "monthly."],
+        72.0,
+        90.0,
+        11.0,
+    );
+    let lost = PageInput {
+        unopened: true,
+        ..page(1, Vec::new())
+    };
+    let document = document(vec![lost, page(2, text)]);
+    assert_eq!(document.routing[0].tier, Tier::Review);
+    assert!(document.routing[0].reasons[0].contains("could not be opened"));
+    assert_eq!(
+        markdown(&document, RenderOptions::default()),
+        "<!-- picture: page 1, x 0 y 0 w 612 h 792 -->\n\nRent is due monthly.\n"
+    );
+}

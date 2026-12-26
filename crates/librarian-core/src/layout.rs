@@ -77,6 +77,7 @@ pub enum Exclusion {
     /// Visible pixels do not support the underlying text in a filled box.
     Covered,
     Undecodable,
+    Filled,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -351,6 +352,10 @@ pub struct PageInput {
     pub outlined: Vec<Rect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residue: Option<Vec<Rect>>,
+    #[serde(skip)]
+    pub frames: Vec<Rect>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unopened: bool,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.

@@ -881,7 +881,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<u32> = Vec::new();
-    for background in &backgrounds {
+    let sheet = Rect::new(0.0, 0.0, page.width, page.height);
+    for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
         elements.push(element(number, Role::Picture, *background));
         flows.push(u32::MAX);
     }
@@ -1033,7 +1034,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     };
     let settled = page.residue.as_ref().is_some_and(Vec::is_empty);
-    if alnum < 16
+    if page.unopened {
+        raise(&mut tier, Tier::Review);
+        reasons
+            .push("the page is damaged and could not be opened; its content is missing".to_owned());
+    } else if alnum < 16
         && !settled
         && !page
             .raster_regions

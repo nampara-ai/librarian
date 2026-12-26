@@ -14,6 +14,9 @@ pub(super) fn retain(
     for elements in doc.elements.chunk_by_mut(|a, b| a.page == b.page) {
         let n = elements[0].page;
         let page = &input.pages[n as usize - 1];
+        if page.unopened {
+            continue;
+        }
         let full_page = |r: Rect| r.area() >= 0.6 * page.width * page.height;
         let has_native = page
             .words

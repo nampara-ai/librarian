@@ -831,6 +831,25 @@ impl Sheet {
         (likely, fields)
     }
 
+    fn gather(&self, groups: &[Group], held: &mut [Vec<usize>]) {
+        let mut taken = vec![false; self.pieces.len()];
+        held.iter().flatten().for_each(|&at| taken[at] = true);
+        for (at, piece) in self.pieces.iter().enumerate().filter(|(at, _)| !taken[*at]) {
+            let inside = |group: &Group| {
+                let (x, y) = (piece.bbox.cx(), piece.bbox.cy());
+                x >= group.bbox.x
+                    && x <= group.bbox.right()
+                    && y >= group.bbox.y
+                    && y <= group.bbox.bottom()
+            };
+            let homes: Vec<usize> = (0..groups.len()).filter(|&g| inside(&groups[g])).collect();
+            if let [home] = homes[..] {
+                held[home].push(at);
+                held[home].sort_unstable();
+            }
+        }
+    }
+
     fn reunite(
         &self,
         page: &PageInput,
@@ -910,20 +929,26 @@ impl Sheet {
                 bbox: band.bbox,
             });
         }
-        self.reunite(page, grids, likely, &bands, groups, &mut same)
-            .into_iter()
+        let groups = self.reunite(page, grids, likely, &bands, groups, &mut same);
+        let mut held: Vec<Vec<usize>> = groups
+            .iter()
             .map(|group| {
-                let pieces: Vec<usize> = group
+                group
                     .bands
                     .iter()
                     .flat_map(|&at| bands[at].pieces.iter().copied())
-                    .collect();
-                Field {
-                    bbox: group.bbox,
-                    words: pieces.iter().map(|&at| self.pieces[at].words.len()).sum(),
-                    likely: pieces.iter().map(|&at| likely[at]).sum::<f32>() / pieces.len() as f32,
-                    pieces,
-                }
+                    .collect()
+            })
+            .collect();
+        self.gather(&groups, &mut held);
+        groups
+            .into_iter()
+            .zip(held)
+            .map(|(group, pieces)| Field {
+                bbox: group.bbox,
+                words: pieces.iter().map(|&at| self.pieces[at].words.len()).sum(),
+                likely: pieces.iter().map(|&at| likely[at]).sum::<f32>() / pieces.len() as f32,
+                pieces,
             })
             .collect()
     }

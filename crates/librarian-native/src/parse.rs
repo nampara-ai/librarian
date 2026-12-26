@@ -5,6 +5,7 @@ mod clip;
 mod decoding;
 mod face;
 mod facsimile;
+mod forms;
 mod frames;
 mod illustrations;
 mod ink;
@@ -1694,6 +1695,41 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false)
 }
 
+fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
+    let mut links = Vec::new();
+    for link in page.links().iter().take(2000) {
+        let Ok(rect) = link.rect() else {
+            continue;
+        };
+        let rect = display.rect([
+            (rect.left().value, rect.bottom().value),
+            (rect.right().value, rect.bottom().value),
+            (rect.right().value, rect.top().value),
+            (rect.left().value, rect.top().value),
+        ]);
+        let uri = link
+            .action()
+            .and_then(|a| a.as_uri_action().and_then(|u| u.uri().ok()));
+        let target = link
+            .destination()
+            .and_then(|d| d.page_index().ok())
+            .or_else(|| {
+                let action = link.action()?;
+                let local = action.as_local_destination_action()?;
+                local.destination().ok()?.page_index().ok()
+            })
+            .map(|p| p as u32 + 1);
+        if rect.finite() && (uri.is_some() || target.is_some()) {
+            links.push(Link {
+                rect,
+                uri,
+                page: target,
+            });
+        }
+    }
+    links
+}
+
 fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
     let (width, height) = (page.width().value, page.height().value);
     let page_rotation = page.rotation();
@@ -1721,13 +1757,49 @@ fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
     (width, height, display)
 }
 
+fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
+    let size = pdf.pages().page_size(index);
+    let (width, height) = size.map_or((612.0, 792.0), |size| {
+        (size.width().value, size.height().value)
+    });
+    PageInput {
+        number: index as u32 + 1,
+        width,
+        height,
+        unopened: true,
+        ..PageInput::default()
+    }
+}
+
 fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
-    for (index, page) in pdf.pages().iter().enumerate() {
-        let (width, height, display) = page_geometry(&page);
+    for index in 0..pdf.pages().len() {
+        let Ok(mut page) = pdf.pages().get(index) else {
+            pages.push(unopened(pdf, index));
+            continue;
+        };
+        let (mut width, mut height, mut display) = page_geometry(&page);
+        let links = page_links(&page, display);
+        let marked = if studio {
+            Vec::new()
+        } else {
+            markup(&page, display)
+        };
+        let mut form = forms::Form::default();
+        let mut own = usize::MAX;
+        if !studio {
+            form = forms::survey(&page, display);
+            if form.drawn {
+                own = page.objects().len();
+                page.flatten()?;
+                drop(page);
+                page = pdf.pages().get(index)?;
+                (width, height, display) = page_geometry(&page);
+            }
+        }
         let rotation = display.rotation;
         // Text positions are reported in page user space; the visible page may
         // be an offset or rotated window onto it.
@@ -1744,7 +1816,10 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let mut pale = Vec::new();
         let mut marks: Vec<leftward::Mark> = Vec::new();
         let (mut text_chars, mut bad_chars, mut line) = (0u32, 0u32, 0u32);
-        let text = page.text()?;
+        let Ok(text) = page.text() else {
+            pages.push(unopened(pdf, index));
+            continue;
+        };
         let chars = text.chars();
         let mut current: Option<Pending> = None;
         let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
@@ -2032,16 +2107,42 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 })
             });
         }
+        forms::fill(&form, &mut words, || {
+            fonts.push(Font {
+                name: "field".into(),
+                ..Font::default()
+            });
+            faces.push(None);
+            fonts.len() as u32 - 1
+        });
         let mut drawn = Drawn::default();
         let mut chain = Vec::new();
         walk(
-            page.objects().iter(),
+            page.objects().iter().take(own),
             &mut chain,
             &display,
             width * height,
             &mut drawn,
             0,
         );
+        let mut added = Drawn::default();
+        if form.drawn {
+            walk(
+                page.objects().iter().skip(own),
+                &mut chain,
+                &display,
+                width * height,
+                &mut added,
+                0,
+            );
+        }
+        drawn.images.append(&mut added.images);
+        drawn.drawings.append(&mut added.drawings);
+        drawn.outlined.append(&mut added.outlined);
+        added.fills.append(&mut added.rules);
+        added
+            .fills
+            .append(&mut forms::unframe(&form, &mut drawn.rules));
         let overlays = studio.then(|| pdf_overlays(&page, display, width));
         if let Some(survey) = &overlays {
             // Annotation rectangles are only candidates. Require the actual
@@ -2063,37 +2164,6 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             );
             check_covered_text(&page, width, height, &mut words, &covers)?;
         }
-        let mut links = Vec::new();
-        for link in page.links().iter().take(2000) {
-            let Ok(rect) = link.rect() else {
-                continue;
-            };
-            let rect = display.rect([
-                (rect.left().value, rect.bottom().value),
-                (rect.right().value, rect.bottom().value),
-                (rect.right().value, rect.top().value),
-                (rect.left().value, rect.top().value),
-            ]);
-            let uri = link
-                .action()
-                .and_then(|a| a.as_uri_action().and_then(|u| u.uri().ok()));
-            let target = link
-                .destination()
-                .and_then(|d| d.page_index().ok())
-                .or_else(|| {
-                    let action = link.action()?;
-                    let local = action.as_local_destination_action()?;
-                    local.destination().ok()?.page_index().ok()
-                })
-                .map(|p| p as u32 + 1);
-            if rect.finite() && (uri.is_some() || target.is_some()) {
-                links.push(Link {
-                    rect,
-                    uri,
-                    page: target,
-                });
-            }
-        }
         let mut input = PageInput {
             regions: None,
             number: index as u32 + 1,
@@ -2111,6 +2181,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             drawings: drawn.drawings,
             outlined: drawn.outlined,
             residue: None,
+            frames: added.fills,
+            unopened: false,
             links,
             text_chars,
             bad_chars,
@@ -2119,7 +2191,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             recognize_sparse_layer(&page, &mut input)?;
             input.screen_invisible();
         } else {
-            layout::mark_words(&mut input, &drawn.tints, &markup(&page, display));
+            layout::mark_words(&mut input, &drawn.tints, &marked);
         }
         for word in &mut input.words {
             if word.superscript_start.is_some()

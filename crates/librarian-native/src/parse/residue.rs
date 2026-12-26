@@ -110,7 +110,8 @@ fn borders(area: &Rect) -> [Rect; 4] {
 pub fn look(pdf: &PdfDocument<'_>, input: &mut DocumentInput, told: &mut dyn FnMut(bool)) {
     let mut drew = false;
     for (index, page) in input.pages.iter_mut().enumerate() {
-        let doubtful = page.width > 0.0
+        let doubtful = !page.unopened
+            && page.width > 0.0
             && page.height > 0.0
             && sparse(page)
             && legible(page)
@@ -138,7 +139,8 @@ pub fn look(pdf: &PdfDocument<'_>, input: &mut DocumentInput, told: &mut dyn FnM
         for rule in page.rules.iter().filter(|rule| long(rule)) {
             canvas.explain(rule.grow(MARGIN));
         }
-        for fill in page.fills.iter().filter(|fill| long(fill)) {
+        let filled = page.fills.iter().filter(|fill| long(fill));
+        for fill in filled.chain(&page.frames) {
             for border in borders(fill) {
                 canvas.explain(border);
             }

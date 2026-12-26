@@ -361,7 +361,7 @@ pub(crate) fn list_marker(text: &str) -> Option<usize> {
     let first = text.chars().next()?;
     // Symbol and dingbat fonts map their bullets into the private-use area.
     let symbol = matches!(first, '\u{E000}'..='\u{F8FF}');
-    let marker_end = if symbol || "•◦▪▫‣⁃●○■□–—-*·➢►▶✓✔❖◆◇➤".contains(first)
+    let marker_end = if symbol || "•◦▪▫‣⁃●○■□–—-*·➢►▶✓✔❖◆◇➤☐☑☒".contains(first)
     {
         first.len_utf8()
     } else {

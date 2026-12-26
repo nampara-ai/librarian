@@ -9,6 +9,7 @@ fn marked(word: &Word) -> bool {
         && !word.rotated
         && word.excluded.is_none()
         && word.bbox.finite()
+        && !word.text.chars().all(|c| matches!(c, '☐' | '☑' | '☒'))
 }
 
 fn hugged(page: &PageInput, line: &Rect, held: impl Fn(&Word, f32) -> bool) -> Vec<usize> {
