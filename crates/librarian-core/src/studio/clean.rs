@@ -316,14 +316,14 @@ fn source<'a>(map: &'a SourceMap, b: &super::Block) -> Option<&'a PageInput> {
 }
 
 // Alternative OCR slots need not belong to the block being aligned.
-fn touches_invisible(map: &SourceMap, page: u32, slots: &[u32], other: &[u32]) -> bool {
+fn unsupported_reading(map: &SourceMap, page: u32, slots: &[u32], other: &[u32]) -> bool {
     let Some(p) = map.input.pages.get(page.wrapping_sub(1) as usize) else {
         return false;
     };
     slots.iter().chain(other).any(|&id| {
         p.words
             .get(id as usize)
-            .is_some_and(|w| w.excluded == Some(crate::layout::Exclusion::Invisible))
+            .is_some_and(crate::layout::Word::lacks_visible_support)
     })
 }
 
@@ -567,7 +567,7 @@ fn build_inner(
                      aligned: bool,
                      check: Check| {
         // Check both readings before reserving slots or recording diagnostics.
-        if touches_invisible(map, page, &slots, &other_words) {
+        if unsupported_reading(map, page, &slots, &other_words) {
             return;
         }
         let owner = index.owner(page, &slots);
@@ -1017,7 +1017,7 @@ pub fn changes<'a>(
             let position = index.owner(q.page, &q.words).ok_or_else(fail)?;
             if position.0 != block
                 || e.page != q.page
-                || touches_invisible(map, q.page, &q.words, &q.other_words)
+                || unsupported_reading(map, q.page, &q.words, &q.other_words)
                 || index.offset(map, position, q.words.len(), &q.current) != Some(q.offset)
             {
                 return Err(fail());

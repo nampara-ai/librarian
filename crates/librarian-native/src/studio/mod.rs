@@ -12,7 +12,7 @@ mod engine;
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
-pub use render::{Preview, PreviewCache, PreviewInfo};
+pub use render::{ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationStep};
 
 /// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,
 /// while the Mac host can map the type to a fixed recovery instruction.
@@ -99,7 +99,9 @@ mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;
-pub use proof::{Backend, CleanCoverage, CleanOptions, CleanReport, Profile, Progress};
+pub use proof::{
+    Backend, CleanCoverage, CleanOptions, CleanReport, JobProgress, Profile, Progress,
+};
 mod reread;
 mod squares;
 mod storage;

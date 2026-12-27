@@ -4,8 +4,8 @@ use crate::ui;
 use anyhow::{Context, Result, ensure};
 use librarian_core::studio::Edition;
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, Engine, Profile, Project, Recognize, RereadMode,
-    RereadOptions,
+    Backend, CacheMode, CleanOptions, Engine, ExportOptions, Profile, Project, Recognize,
+    RereadMode, RereadOptions,
 };
 use ratatui::DefaultTerminal as Term;
 use std::{
@@ -671,12 +671,9 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
             .enable_all()
             .build()?;
         runtime.block_on(async {
-            let run = project.clean(&lib, options, |p| {
+            let run = project.clean_with_progress(&lib, options, |p| {
                 ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
-                let _ = tx.send(format!(
-                    "{} · {}/{} choices · {} cached",
-                    p.phase, p.done, p.total, p.cached
-                ));
+                let _ = tx.send(p.to_string());
                 Ok(())
             });
             let stop = async {
@@ -730,7 +727,7 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     };
     let lib = library.to_owned();
     let dest = display(&out);
-    ui::studio_publish(t, move || {
+    ui::studio_publish(t, move |messages| {
         let n = project.pending_ocr_pages().len();
         let caution = if n == 0 {
             String::new()
@@ -738,12 +735,24 @@ fn export(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             format!("\nPossible unread text on {n} page(s). Check receipt.json or run Reread.")
         };
         let dest = format!("{dest}\n{RECEIPT_SCOPE}");
-        if kind >= 2 {
-            project.check_publication_at(Some(&lib), sensitive_copy, |_| Ok(()))?;
-            project.publish(None, &out, mode, false, sensitive_copy)?;
+        let text_only = kind >= 2;
+        let images = project.publish_with_progress(
+            &lib,
+            &out,
+            ExportOptions {
+                edition: mode,
+                text_only,
+                reuse_page: !text_only,
+                sensitive_copy,
+            },
+            |step| {
+                messages.send(step.to_string())?;
+                Ok(())
+            },
+        )?;
+        if text_only {
             return Ok(format!("Saved text.md and receipt.json{caution}\n{dest}"));
         }
-        let images = project.publish(Some(&lib), &out, mode, true, sensitive_copy)?;
         Ok(format!(
             "Saved {images} images, edition.md, text.md and receipt.json{caution}\n{dest}"
         ))

@@ -145,6 +145,7 @@ extension Workspace {
                 return launch(kind,args + ["--plan-only"],ocr:request,reply:reply)
             }
         case "export":
+            args += ["--progress"]
             title = "Export Markdown"
             suffix = " — Markdown"
             if data["transcript"] as? Bool == true { args.append("--transcript") }

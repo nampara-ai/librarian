@@ -200,8 +200,15 @@ final class StudioJob {
     }
 
     // Forward only CLI progress fields, never arbitrary diagnostics.
+    private enum Step: String, Codable {
+        case checkPaint = "check_paint", checkInk = "check_ink", images, saving
+        case checkingModel = "checking_model"
+    }
+
     private struct Record: Codable {
         let phase: String
+        let step: Step?
+        let region, regions: UInt?
         let page, cached: UInt?
         let file, files, pages, done, total: UInt?
     }
@@ -214,6 +221,18 @@ final class StudioJob {
         case "prepare", "connect", "compare", "publish":
             guard r.done != nil, r.total != nil, r.cached != nil else { return }
         default: return
+        }
+        switch r.step {
+        case .checkPaint, .checkInk:
+            guard r.phase == "prepare" || r.phase == "publish",
+                  let page = r.page, let pages = r.pages, page > 0, page <= pages else { return }
+        case .checkingModel:
+            guard r.phase == "prepare" else { return }
+        case .images:
+            guard r.phase == "publish", let i = r.region, let n = r.regions, i > 0, i <= n else { return }
+        case .saving:
+            guard r.phase == "publish" else { return }
+        case nil: break
         }
         guard let data = try? JSONEncoder().encode(r) else { return }
         latest = String(decoding: data, as: UTF8.self)

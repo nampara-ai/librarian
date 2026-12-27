@@ -411,7 +411,9 @@ async fn cli_main() -> ExitCode {
                 studio::job::emit(studio::job::code(&error));
                 return ExitCode::FAILURE;
             }
-            eprintln!("error: {error:#}");
+            if !studio::job::stderr_unavailable(&error) {
+                eprintln!("error: {error:#}");
+            }
             ExitCode::FAILURE
         }
     }

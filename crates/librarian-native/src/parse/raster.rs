@@ -3,6 +3,7 @@ use super::*;
 use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
+use librarian_core::studio::targets::PhraseProbe;
 
 // Outlined lettering is drawn with paths. A PDF can have thousands of
 // these, one small bitmap and a few selectable words in the footer. Look
@@ -106,6 +107,7 @@ pub(crate) fn read_slice(
     image: &DynamicImage,
     reader: &mut impl ReadRaster,
     font: u32,
+    probe: Option<PhraseProbe>,
 ) -> Result<()> {
     read(
         page,
@@ -114,14 +116,14 @@ pub(crate) fn read_slice(
         Some(reader),
         font,
         |_| Ok(None),
-        Policy::Corroborate,
+        Policy::Corroborate(probe),
     )
 }
 
 enum Policy {
     Legacy,
     Alternate,
-    Corroborate,
+    Corroborate(Option<PhraseProbe>),
 }
 
 fn read(
@@ -147,7 +149,7 @@ fn read(
         let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
         let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
         if x >= right || y >= bottom {
-            if matches!(policy, Policy::Corroborate) {
+            if matches!(policy, Policy::Corroborate(_)) {
                 anyhow::bail!("The requested line has no visible pixels");
             }
             page.raster_regions.push(region);
@@ -168,7 +170,7 @@ fn read(
             };
             let (ocr_image, rules) = remove_grid(&crop);
             region.ruled = !rules.is_empty();
-            if !matches!(policy, Policy::Corroborate) {
+            if !matches!(policy, Policy::Corroborate(_)) {
                 page.rules.extend(rules.into_iter().map(to_page));
             }
             let words = reader.read(&ocr_image)?;
@@ -184,10 +186,14 @@ fn read(
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
             };
-            let phrase_matches: Vec<_> = words
-                .chunk_by(|a, b| a.line == b.line)
-                .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
-                .collect();
+            let phrase_matches: Vec<_> = if matches!(policy, Policy::Corroborate(Some(_))) {
+                Vec::new()
+            } else {
+                words
+                    .chunk_by(|a, b| a.line == b.line)
+                    .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
+                    .collect()
+            };
             if !matches!(policy, Policy::Legacy) {
                 let mut readings = Vec::new();
                 for (index, word) in words.iter().enumerate() {
@@ -211,11 +217,41 @@ fn read(
                         confidence: word.score,
                         ..Default::default()
                     };
+                    if let Policy::Corroborate(Some(probe)) = policy {
+                        // source_slot can mark several hidden words as covered.
+                        // The context of a phrase probe must be read-only.
+                        let slot = probe.slot();
+                        let Some(w) = page.words.get(slot).filter(|w| embedded(w)) else {
+                            continue;
+                        };
+                        if w.bbox.contains_center(&rect) || rect.contains_center(&w.bbox) {
+                            readings.push((token, Some(slot)));
+                        }
+                        continue;
+                    }
                     let source = source_slot(&mut page.words, &token, phrase_matches[index]);
                     readings.push((token, source));
                 }
-                region.status =
-                    merge_alternates(page, bbox, readings, matches!(policy, Policy::Corroborate));
+                region.status = if let Policy::Corroborate(Some(probe)) = policy {
+                    // An optional spelling check cannot reclassify a hidden
+                    // source word or affect the confidence of a neighbor.
+                    if single_reading(page, probe, &readings) {
+                        let (token, _) = readings.remove(0);
+                        record_conflict(page, probe.slot(), token);
+                    }
+                    if words.is_empty() {
+                        RasterStatus::NoText
+                    } else {
+                        RasterStatus::NativeCovered
+                    }
+                } else {
+                    merge_alternates(
+                        page,
+                        bbox,
+                        readings,
+                        matches!(policy, Policy::Corroborate(_)),
+                    )
+                };
                 page.raster_regions.push(region);
                 return Ok(());
             }
@@ -315,6 +351,26 @@ fn embedded(w: &Word) -> bool {
         && !w.text.trim().is_empty()
 }
 
+fn single_reading(
+    page: &PageInput,
+    probe: PhraseProbe,
+    readings: &[(Word, Option<usize>)],
+) -> bool {
+    let [(token, Some(slot))] = readings else {
+        return false;
+    };
+    let source = &page.words[*slot];
+    let r = token.bbox;
+    source.bbox.contains_center(&r)
+        && r.contains_center(&source.bbox)
+        && !page
+            .words
+            .iter()
+            .enumerate()
+            .any(|(i, w)| i != *slot && embedded(w) && r.contains_center(&w.bbox))
+        && probe.accepts(page, &token.text)
+}
+
 // A single edge is all Exclusion can encode. Keep the complete observed box
 // for the slice reader; never split a merged amount across invented tokens.
 fn source_slot(words: &mut [Word], token: &Word, phrase: Option<usize>) -> Option<usize> {
@@ -365,6 +421,19 @@ fn in_grid(rules: &[Rect], r: Rect) -> bool {
     left && right && top && bottom
 }
 
+// Literal comparison includes signs, decimal separators and dates.
+fn record_conflict(page: &mut PageInput, i: usize, mut token: Word) {
+    if page.words.iter().any(|prior| {
+        matches!(prior.excluded,Some(Exclusion::OcrConflict(idx)) if idx as usize==i)
+            && prior.text == token.text
+            && prior.bbox.contains_center(&token.bbox)
+    }) {
+        return;
+    }
+    token.excluded = Some(Exclusion::OcrConflict(i as u32));
+    page.words.push(token);
+}
+
 fn merge_alternates(
     page: &mut PageInput,
     region: Rect,
@@ -407,15 +476,8 @@ fn merge_alternates(
                 }
                 continue;
             }
-            // Literal comparison includes signs, decimal separators and dates.
-            if page.words.iter().any(|prior| {
-                matches!(prior.excluded,Some(Exclusion::OcrConflict(idx)) if idx as usize == i)
-                    && prior.text == token.text
-                    && prior.bbox.contains_center(&token.bbox)
-            }) {
-                continue;
-            }
-            token.excluded = Some(Exclusion::OcrConflict(i as u32));
+            record_conflict(page, i, token);
+            continue;
         } else if corroborate {
             token.excluded = Some(Exclusion::UnanchoredOcr);
         } else {

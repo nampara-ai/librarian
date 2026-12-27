@@ -686,6 +686,7 @@ pub struct Project {
     // None while map.blocks itself is the validated, page-sorted original.
     source_boxes: Option<Vec<SourceBox>>,
     pub(super) parallel_audit: bool,
+    pub(super) native_ink: std::sync::OnceLock<blake3::Hash>,
     pub(super) layer_audit: std::sync::OnceLock<(blake3::Hash, super::LayerAudit)>,
     pub(super) dir: PathBuf,
     pub map: SourceMap,
@@ -700,7 +701,7 @@ pub(super) fn visit_readings(
     map: &SourceMap,
     mut visit: impl FnMut(u32, u32, &librarian_core::layout::Word),
 ) -> Result<()> {
-    use librarian_core::{layout::Exclusion, studio::Layer};
+    use librarian_core::studio::Layer;
     for block in &map.blocks {
         if block.removed || matches!(block.layer, Layer::Evidence | Layer::Background) {
             continue;
@@ -720,7 +721,7 @@ pub(super) fn visit_readings(
             let word = page
                 .words
                 .get(slot as usize)
-                .filter(|w| w.excluded != Some(Exclusion::Invisible))
+                .filter(|w| !w.lacks_visible_support())
                 .ok_or(super::ProjectError::UnsupportedReading(e.page))?;
             visit(e.page, slot, word);
         }
@@ -991,6 +992,7 @@ impl Project {
                 history_targets: HistoryTargets::default(),
                 source_boxes: None,
                 parallel_audit: false,
+                native_ink: std::sync::OnceLock::new(),
                 layer_audit: std::sync::OnceLock::new(),
             },
             history,

@@ -760,6 +760,11 @@ impl Display {
 
 #[derive(Default)]
 struct Drawn {
+    // A background painted after text can obscure it. Keep these separate
+    // from small boxes used for table and paragraph reconstruction.
+    overpaint: Vec<Rect>,
+    saw_text: bool,
+    only_overpaint: bool,
     images: Vec<Rect>,
     rules: Vec<Rect>,
     fills: Vec<Rect>,
@@ -801,12 +806,13 @@ fn walk<'a>(
             rect.finite().then_some(rect)
         };
         match &object {
-            PdfPageObject::Image(_) => {
+            PdfPageObject::Text(_) => drawn.saw_text = true,
+            PdfPageObject::Image(_) if !drawn.only_overpaint => {
                 if let Some(rect) = bounds(chain) {
                     drawn.images.push(rect);
                 }
             }
-            PdfPageObject::Shading(_) => {
+            PdfPageObject::Shading(_) if !drawn.only_overpaint => {
                 if let Some(rect) = bounds(chain) {
                     drawn.drawings.push(rect);
                 }
@@ -821,12 +827,21 @@ fn walk<'a>(
                 }
             }
             PdfPageObject::Path(path) => {
+                if drawn.only_overpaint && !drawn.saw_text {
+                    continue;
+                }
                 let Some(rect) = bounds(chain) else {
                     continue;
                 };
                 drawn.paths += 1;
                 let stroked = path.is_stroked().unwrap_or(false);
                 let filled = !matches!(path.fill_mode(), Ok(PdfPathFillMode::None) | Err(_));
+                if drawn.saw_text && filled && rect.w > 1. && rect.h > 1. {
+                    drawn.overpaint.push(rect);
+                }
+                if drawn.only_overpaint {
+                    continue;
+                }
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
@@ -1047,15 +1062,16 @@ fn pdf_overlays(
 /// Guard a common PDF failure mode: text is still selectable, but a solid
 /// vector fill obscures it. Retain the original words for inspection. This
 /// cannot establish that a document is redacted or suitable for disclosure.
-fn check_covered_text(
+fn covered_slots(
     page: &PdfPage<'_>,
     width: f32,
     height: f32,
-    words: &mut [Word],
+    words: &[Word],
     fills: &[Rect],
-) -> Result<()> {
+    eligible: impl Fn(usize, &Word) -> bool,
+) -> Result<Vec<usize>> {
     if fills.is_empty() || width <= 0. || height <= 0. {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let boxes: Vec<_> = fills
         .iter()
@@ -1066,7 +1082,7 @@ fn check_covered_text(
         .enumerate()
         .filter_map(|(i, w)| {
             let r = w.bbox;
-            (w.excluded.is_none()
+            (eligible(i, w)
                 && r.area() > 0.
                 && boxes.iter().any(|b| {
                     b.x <= r.x && b.y <= r.y && b.right() >= r.right() && b.bottom() >= r.bottom()
@@ -1075,7 +1091,7 @@ fn check_covered_text(
         })
         .collect();
     if covered.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let preview = page
         .render_with_config(
@@ -1090,8 +1106,9 @@ fn check_covered_text(
         preview.height() as f32 / height,
     );
     use image::GenericImageView;
+    let mut blocked = Vec::new();
     for i in covered {
-        let word = &mut words[i];
+        let word = &words[i];
         let r = word.bbox;
         if r.x < 0. || r.y < 0. || r.right() > width || r.bottom() > height {
             continue;
@@ -1112,8 +1129,59 @@ fn check_covered_text(
         // An inaccurate OCR rectangle often lies entirely on white paper.
         // For hidden text, act only on a distinctly dark, uniform surface.
         if uniform && (!word.hidden || sample[..3].iter().all(|&v| v <= 48)) {
-            word.excluded = Some(Exclusion::Covered);
+            blocked.push(i);
         }
+    }
+    Ok(blocked)
+}
+
+// A project may have been imported before Studio checked late backgrounds.
+// Revisit the source, independent of the layout's list of cell fills. No
+// stored projection or edit is rewritten as a result of this check.
+pub(crate) fn check_overpaint(
+    page: &PdfPage<'_>,
+    input: &PageInput,
+    slots: &std::collections::BTreeSet<u32>,
+) -> Result<()> {
+    let (width, height, display) = page_geometry(page);
+    let mut drawn = Drawn {
+        only_overpaint: true,
+        ..Default::default()
+    };
+    walk(
+        page.objects().iter(),
+        &mut Vec::new(),
+        &display,
+        width * height,
+        &mut drawn,
+        0,
+    );
+    if drawn.overpaint.is_empty() {
+        return Ok(());
+    }
+    if (input.width, input.height) != (width, height)
+        || input
+            .pdf_to_view
+            .is_some_and(|stored| stored != display.matrix())
+    {
+        bail!(
+            "The page geometry on page {} no longer matches the original. Import the PDF into a new project.",
+            input.number
+        );
+    }
+    let hidden = covered_slots(
+        page,
+        width,
+        height,
+        &input.words,
+        &drawn.overpaint,
+        |i, _| slots.contains(&(i as u32)),
+    )?;
+    if !hidden.is_empty() {
+        bail!(
+            "Page {} contains a reading obscured by a later fill. Inspect the PDF and import it into a new project before using this reading.",
+            input.number
+        );
     }
     Ok(())
 }
@@ -1504,6 +1572,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             // Annotation rectangles are only candidates. Require the actual
             // page pixels to be uniform before excluding a covered word.
             let mut covers = drawn.fills.clone();
+            covers.append(&mut drawn.overpaint);
             covers.extend(
                 survey
                     .items
@@ -1518,7 +1587,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     })
                     .filter_map(|a| a.bbox),
             );
-            check_covered_text(&page, width, height, &mut words, &covers)?;
+            for i in covered_slots(&page, width, height, &words, &covers, |_, w| {
+                w.excluded.is_none()
+            })? {
+                words[i].excluded = Some(Exclusion::Covered);
+            }
         }
         let mut links = Vec::new();
         for link in page.links().iter().take(2000) {

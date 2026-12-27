@@ -173,16 +173,12 @@ impl CheckHeld {
         let expected = self.plan_id.as_deref().zip(self.mark_revision.as_deref());
         let reader =
             (!self.plan_only).then(|| self.reader.map_or(Engine::Auto, LocalReader::engine));
+        let mut send = super::progress_writer(None);
         let report = tokio::task::block_in_place(|| {
             project.check_held(root, &self.edition, reader, expected, self.include_reading, |done, total, page| {
                 check_stop(shutdown.as_mut())?;
                 if self.progress {
-                    writeln!(
-                        io::stderr().lock(),
-                        "{}",
-                        serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page})
-                    )
-                    .context(JobIssue::Progress)?;
+                    send(&serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page}))?;
                 }
                 Ok(())
             })
@@ -202,17 +198,13 @@ pub(crate) fn run(
 ) -> Result<RereadReport> {
     let mut check = || check_stop(shutdown.as_mut());
     check()?;
+    let mut send = super::progress_writer(None);
     let tty = !progress && io::stderr().is_terminal();
     let result = tokio::task::block_in_place(|| {
         project.reread(root, output, options, |done, total, page| {
             check()?;
             if progress {
-                writeln!(
-                    io::stderr().lock(),
-                    "{}",
-                    serde_json::json!({"phase":"reread","done":done,"total":total,"page":page})
-                )
-                .context(JobIssue::Progress)?;
+                send(&serde_json::json!({"phase":"reread","done":done,"total":total,"page":page}))?;
             } else if tty {
                 eprint!("\rLocal reread · page {page} · {done}/{total} complete    ");
                 io::stderr().flush()?;

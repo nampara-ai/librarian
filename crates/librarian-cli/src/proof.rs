@@ -1,9 +1,9 @@
 //! Local proofreader. Everything selecting a model comes from the operator.
-use crate::studio::{LocalReader, reread};
+use crate::studio::{LocalReader, progress_step, progress_writer, reread};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, Profile, Project,
+    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, JobProgress, Profile, Project,
     RereadOptions,
 };
 use std::{
@@ -209,8 +209,21 @@ impl Clean {
                 .is_none_or(|rev| rev == project.version.revision),
             librarian_native::studio::ProjectError::Stale
         );
+        let mut send = progress_writer(None);
+        let mut report = |event: JobProgress| -> Result<()> {
+            if self.progress {
+                send(&event)?;
+            } else if std::io::stderr().is_terminal() {
+                let mut err = std::io::stderr().lock();
+                write!(err, "\r{:<76}    ", event.to_string())?;
+                err.flush()?;
+            }
+            Ok(())
+        };
         if check_parent {
-            project.check_publication_at(Some(root), self.sensitive_copy, |_| Ok(()))?;
+            project.check_publication_with_progress(Some(root), self.sensitive_copy, |step| {
+                report(progress_step("prepare", step))
+            })?;
         }
         let mark_revision = project.marks_for(&[])?.1;
         ensure!(
@@ -334,7 +347,7 @@ impl Clean {
             (project, None)
         };
         let derived = self.reread.map(|_| project.path().to_owned());
-        let job = project.clean(
+        let job = project.clean_with_progress(
             root,
             CleanOptions {
                 sensitive_copy: self.sensitive_copy,
@@ -346,19 +359,7 @@ impl Clean {
                 cache,
                 page: self.page,
             },
-            |p| {
-                if self.progress {
-                    writeln!(std::io::stderr().lock(), "{}", serde_json::to_string(&p)?)
-                        .context(JobIssue::Progress)?;
-                } else if std::io::stderr().is_terminal() {
-                    eprint!(
-                        "\r{} · {}/{} · {} cached    ",
-                        p.phase, p.done, p.total, p.cached
-                    );
-                    std::io::stderr().flush()?;
-                }
-                Ok(())
-            },
+            report,
         );
         let result = tokio::select! {
             biased;

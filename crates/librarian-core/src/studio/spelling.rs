@@ -495,4 +495,6 @@ pub(super) fn suggest(input: &DocumentInput) -> Vec<Variant> {
 }
 
 mod screen;
-pub(super) use screen::{PLAIN, Recovery, Run, bare, doubts, familiar, index_recovery, recovery};
+pub(super) use screen::{
+    PLAIN, Recovery, Run, bare, doubts, familiar, index_recovery, plausible_reading, recovery,
+};

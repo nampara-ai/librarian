@@ -31,6 +31,18 @@ On a page with stacked tables, Studio can separate columns even where one group 
 
 Studio keeps dates together in the row label when a clear gap separates them from the figures. A printed `x` among aligned measurements stays visible as `x`.
 
+On scanned English prose, Studio can use repeated phrases to find damaged words. It asks the optical reader for a fresh look and keeps the source reading available.
+
+Studio checks for native text hidden behind a later page fill. If an older project exposes such text, inspect the original PDF and import it into a separate project before exporting or using a model. Existing copies can still contain hidden text.
+
+See the [Studio benchmark](docs/STUDIO_BENCHMARK.md) for separate counts of ordinary exports and internal working copies, scores by document split and instructions to repeat both runs.
+
+Use `studio export PROJECT -o FOLDER --progress` to follow source checks, image preparation and saving. Read the final JSON on stdout and drain progress on stderr while the job runs.
+
+Review separates open questions from saved marks and source inspections. If you edit a block by hand, you can still record a check of its original OCR readings when Studio can identify the pair. In the terminal review, press `u` for Evidence and `i` for inspection status. The [private inspection guide](docs/STUDIO_SESSION.md#private-ocr-inspection) covers `studio plan --include-alignment`, `studio inspection` and the project’s `inspections.json`.
+
+Studio can recheck a possible scan artifact at the left edge of a page. A dark binding can look like an opening bracket. Check the printed word before accepting any change to punctuation.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
