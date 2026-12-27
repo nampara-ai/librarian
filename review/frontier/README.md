@@ -107,6 +107,54 @@ Development half, before (69833fa) and after the merge (3f0d4b6).
 
 40 pages of opendataloader-bench, one worker, processor time: 0.35 s without local reading, 26 s with `--ocr`, 17 s with `--ocr=selective`. 13 of the pages hold pictures, and nearly all of the time goes into photographs, logos and figures. Reading must become the default for scans, and must first ask at almost no cost whether a picture holds text.
 
+### Automatic reading, second measurement
+
+The engine now starts at the first picture that needs it, and the page models are used only for pages whose words come from OCR. Development half, ParseBench 1:
+
+| Part | Off | Automatic |
+| --- | --- | --- |
+| Text (253 pages): correctness, order, together | 0.802, 0.599, 0.736 | 0.877, 0.804, 0.854 |
+| Formatting (241 pages) | 0.579 | 0.754 |
+| Tables (211 pages): GriTS, records, together | not finished | 0.887, 0.744, 0.825 |
+
+Processor time for ten scanned pages by step: finding the lines 3.9 s, reading them 1.4 s, looking for foreign scripts 1.2 s, headings 0.65 s, loading 0.53 s. The line finder is the part to replace.
+
+## Tables declared by the author, 2026-12-27
+
+A tagged PDF says which words belong to which cell. In a sample of 602 PDFs from Common Crawl, 37 % had a usable structure tree and 17 % had tagged tables. None of the test collections shows this: their pages were cut out of their files and mostly lost the tags.
+
+* **What the tags leave out.** Word and Excel state no spans and leave out covered cells; Excel also leaves out empty ones. The spans follow from the positions. Excel writes a sheet with hidden columns as one table a cell. Those pieces are put together again.
+* **First reading of 150 unseen files with frozen rules**, 36 changed pages looked at: about 25 better, 7 no different, 4 worse. The rules changed after that, so this is not the score of the present ones.
+* **Tags for the text and the reading order of whole pages:** worse than our own reading, 0.827 against 0.864. Not used.
+* **Training material.** 1,501 more tagged files give labels for the table network, from documents nobody chose for a benchmark.
+
+## Ideas that failed, 2026-12-27
+
+* **Clipping rectangles as cell borders.** Found on 0 to 3 % of pages. Not worth code.
+* **A router for text pages.** The gain of a perfect choice was too small to pay for it.
+* **A judge between our own two readings of a table.** The first one scored 0.8657, the page models alone 0.8671. A perfect choice reaches 0.893 between rules and page models and 0.900 with the learned reader added. It stays open only for regions, and only if that ceiling is clearly higher.
+* **A table network trained on annual reports only.** Better on financial tables (0.581 to 0.646) and worse everywhere else (ParseBench 1 tables 0.7685 to 0.7442). It joins neighbouring tables. Mixed training replaces it.
+
+## Where formatting is lost, 2026-12-27
+
+Automatic reading, 230 pages of the development half, score 0.754. Lost on titles 0.133, on styling 0.079, on formulas 0.034, on code 0.012. The share lost on titles, by cause, for each page with titles:
+
+| Cause | Loss |
+| --- | --- |
+| Title right, level wrong against its parent | 0.078 |
+| Text not read | 0.055 |
+| Text slightly different, from OCR | 0.036 |
+| Title split or joined | 0.028 |
+| Written as a bold line | 0.021 |
+| Written as a plain line | 0.017 |
+| Inside a table | 0.013 |
+
+Finding titles is nearly solved. Their levels are not.
+
+## A claim that cannot be checked
+
+`docs/PARSING_FOUNDATION.md` says that companies of the benchmark collections were left out of the training of a model. The list used for it is not in the repository, so the claim cannot be confirmed. Treat it as unproven until the list is stored.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
@@ -119,6 +167,10 @@ Development half, before (69833fa) and after the merge (3f0d4b6).
 
 ## Ideas not started
 
+* **Embedded invoices.** Factur-X and ZUGFeRD invoices carry their data as XML inside the PDF. Read it, and compare it with the page.
+* **Descriptions of figures** from the tags of tagged PDFs.
+* **Text objects as evidence.** Words drawn by one text command usually share a cell. A feature for the table network.
+* **Heading levels** from the whole document at once, instead of page by page.
 * **A judge between readings.** MiniCPM-OCR-Jev (2B, Apache-2.0) scores how likely a reading of a region is to be correct. First measure the ceiling with `tools/bench/rivals.py` and `tools/bench/oracle.py`.
 * **Schemas by pointing.** A decision model chooses, for each field of a schema, among the exact values found in the document. Nothing is generated, so nothing is invented. Candidates: Laya (149M encoder, Apache-2.0), TinyJev 0.6B (MIT).
 * **A router on page geometry**, only if the ceiling measurement shows that one engine per page is worth it.
