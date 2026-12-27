@@ -215,6 +215,38 @@ fn panel(page: &[Element], i: usize) -> bool {
         && !super::text::leader(&line.text)
 }
 
+// A chart title can start well to the left of its first plotted value.
+// Require several smaller, numeric annotations under the title. A sibling
+// chart in the same face and row supplies the other half of the evidence.
+fn chart_panel(page: &[Element], i: usize) -> bool {
+    let [head, a, b, c, ..] = &page[i..] else {
+        return false;
+    };
+    let size = head.font_size;
+    let annotation = |entry: &Element| {
+        entry.role == Role::Paragraph
+            && entry.origin == Origin::Native
+            && entry.font_size * 1.5 < size
+            && entry.bbox.y >= head.bbox.bottom()
+            && (head.bbox.x..=head.bbox.right()).contains(&entry.bbox.cx())
+            && entry.text.chars().any(|ch| ch.is_ascii_digit())
+    };
+    head.role == Role::Paragraph
+        && head.origin == Origin::Native
+        && head.evidence == Evidence::Layout
+        && head.bbox.h <= 3.0 * size
+        && head.text.starts_with(char::is_alphabetic)
+        && !super::text::sentence_end(&head.text)
+        && !super::text::leader(&head.text)
+        && (0.0..=3.0 * size).contains(&(a.bbox.y - head.bbox.bottom()))
+        && [a, b, c].iter().all(|entry| annotation(entry))
+        // A stack of amounts may belong to one column of a ledger.
+        // Look past possible y-axis ticks for a value across the plot.
+        && page[i + 1..].iter().take(16)
+            .take_while(|entry| annotation(entry))
+            .any(|entry| (entry.bbox.cx() - a.bbox.cx()).abs() > 2.0 * size)
+}
+
 fn step(line: &Element) -> Option<u16> {
     let end = line.text.find(|c: char| !c.is_ascii_digit())?;
     let (prefix, rest) = line.text.split_at(end);
@@ -330,10 +362,12 @@ pub(super) fn reconcile(page: &mut [Element], faces: &[u32], rules: &[super::Rec
                 continue;
             }
         }
-        if panel(page, i)
+        let chart = chart_panel(page, i);
+        if (chart || panel(page, i))
             && (i.saturating_sub(32)..(i + 33).min(page.len())).any(|j| {
                 let other = &page[j];
-                (other.role == Role::Heading
+                (chart
+                    || other.role == Role::Heading
                     || (other.role == Role::Paragraph && size < page[i + 1].font_size))
                     && line.bold == other.bold
                     && faces[i] == faces[j]
@@ -341,7 +375,11 @@ pub(super) fn reconcile(page: &mut [Element], faces: &[u32], rules: &[super::Rec
                     && (other.bbox.y - line.bbox.y).abs() < size * 0.5
                     && (line.bbox.right() + size < other.bbox.x
                         || other.bbox.right() + size < line.bbox.x)
-                    && panel(page, j)
+                    && (if chart {
+                        chart_panel(page, j)
+                    } else {
+                        panel(page, j)
+                    })
                     && (page[i + 1].font_size - page[j + 1].font_size).abs() < size * 0.1
             })
         {
@@ -801,6 +839,34 @@ mod tests {
         line.bbox.x = x;
         line.bbox.y = y;
         line
+    }
+
+    #[test]
+    fn chart_titles_require_values_across_both_plots() {
+        let mut page = Vec::new();
+        for (name, x) in [("Orders", 40.), ("Returns", 280.)] {
+            let mut title = paragraph(name, 14., x, 50.);
+            title.bbox.w = 160.;
+            page.push(title);
+            for (amount, y) in [("90", 80.), ("60", 100.), ("30", 120.), ("18", 140.)] {
+                let mut entry = paragraph(amount, 8., x + 20., y);
+                entry.bbox.w = 8.;
+                page.push(entry);
+            }
+        }
+        let roles = |mut items: Vec<Element>| {
+            reconcile(&mut items, &[1; 10], &[]);
+            [items[0].role, items[5].role]
+        };
+        // Aligned amounts in a pair of unruled ledger columns.
+        assert_eq!(roles(page.clone()), [Role::Paragraph; 2]);
+        // One plot and a detached value outside the second panel.
+        page[4].bbox.x += 80.;
+        page[9].bbox.x += 180.;
+        assert_eq!(roles(page.clone()), [Role::Paragraph; 2]);
+        // Both plots now have a value offset from their y-axis ticks.
+        page[9].bbox.x -= 100.;
+        assert_eq!(roles(page), [Role::Heading; 2]);
     }
 
     #[test]

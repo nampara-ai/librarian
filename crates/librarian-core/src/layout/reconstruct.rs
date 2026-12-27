@@ -24,6 +24,7 @@ const COVERED: f32 = 0.9;
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
         image_asset: None,
+        display: false,
         id: String::new(),
         page,
         role,
@@ -1805,6 +1806,105 @@ fn scan_headings_need_support_beyond_ink_height() {
     assert!(retain_ocr_role(&line, 10.0));
 }
 
+// Scans can use the same symbol to introduce a succession of
+// sections. Check its repeated position before changing any roles. Line
+// height alone is weak evidence near lists, figures and table cells.
+fn scan_series(elements: &[Element], index: usize) -> bool {
+    let line = &elements[index];
+    let size = line.font_size;
+    let marker = |e: &Element| {
+        let (first, rest) = e.text.trim().split_once(char::is_whitespace)?;
+        let mut chars = first.chars();
+        let c = chars.next()?;
+        (chars.next().is_none()
+            && !c.is_alphanumeric()
+            && !matches!(c, '-' | '+' | '*' | '•' | '(' | ')' | '|' | '=')
+            && rest.trim().starts_with(char::is_uppercase)
+            && rest
+                .split_whitespace()
+                .filter(|s| s.chars().any(char::is_alphabetic))
+                .take(3)
+                .count()
+                == 3)
+            .then_some(c)
+    };
+    let Some(c) = marker(line) else { return false };
+    if size <= 0.0 {
+        return false;
+    }
+    let mut above = 0;
+    let mut below = 0;
+    let mut top = line.bbox.y;
+    let mut bottom = line.bbox.bottom();
+    let near = |e: &Element| {
+        e.page == line.page
+            && e.origin == Origin::Ocr
+            && e.role == Role::Heading
+            && (e.bbox.x - line.bbox.x).abs() <= 0.5 * size
+            && (e.font_size - size).abs() <= 0.15 * size
+            && marker(e) == Some(c)
+    };
+    for e in elements[..index].iter().rev().take(32).filter(|e| near(e)) {
+        if e.bbox.bottom() + size <= top {
+            top = e.bbox.y;
+            above += 1;
+        }
+    }
+    for e in elements[index + 1..].iter().take(32).filter(|e| near(e)) {
+        if e.bbox.y >= bottom + size {
+            bottom = e.bbox.bottom();
+            below += 1;
+        }
+    }
+    above + below >= 2
+}
+
+// A printed title can be the only prominent text on a cover. A running
+// label in a dense body column must also have corroboration below it.
+fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
+    let line = &elements[i];
+    let s = line.font_size;
+    let text = line.text.trim();
+    if !text.starts_with(char::is_uppercase)
+        || text::caption_like(text)
+        || text::leader(text)
+        || text::sentence_end(text)
+        || text.split_whitespace().nth(1).is_none()
+        || text.chars().filter(|c| c.is_alphabetic()).nth(3).is_none()
+    {
+        return false;
+    }
+    let Some(after) = elements.get(i + 1).filter(|x| x.page == line.page) else {
+        return false;
+    };
+    let gap = after.bbox.y - line.bbox.bottom();
+    if !(0.0..=3.0 * s).contains(&gap)
+        || s <= 0.0
+        || after.font_size <= 0.0
+        || !matches!(after.role, Role::Paragraph | Role::ListItem | Role::Heading)
+    {
+        return false;
+    }
+    let aligned = (line.bbox.x - after.bbox.x).abs() <= s;
+    let centered =
+        (line.bbox.cx() - width * 0.5).abs() < s && (after.bbox.cx() - line.bbox.cx()).abs() < s;
+    let display = s >= 1.15 * body && s >= 1.2 * after.font_size;
+    let separated = elements[..i].last().is_none_or(|prev| {
+        prev.page != line.page
+            || prev.role == Role::Picture
+            || line.bbox.y >= prev.bbox.bottom() + s
+    });
+    (display && centered && separated)
+        || (line.bold
+            && aligned
+            && separated
+            && after.role == Role::Paragraph
+            && !after.bold
+            && after.text.chars().count() > 2 * text.chars().count()
+            && line.bbox.w < after.bbox.w
+            && display)
+}
+
 pub fn reconstruct(input: &DocumentInput) -> Document {
     observe(input, |_, _| {})
 }
@@ -1912,11 +2012,24 @@ pub fn observe(
         .filter(|page| page.regions.is_some())
         .map(|page| page.number)
         .collect();
+    let supported: HashSet<usize> = elements
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            (e.origin == Origin::Ocr
+                && e.role == Role::Heading
+                && !guided.contains(&e.page)
+                && (scan_series(&elements, i)
+                    || scan_opener(&elements, i, body, sheets[&e.page].0)))
+            .then_some(i)
+        })
+        .collect();
     for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
         let element = &mut elements[index];
         record(element, &traits);
         if guided.contains(&element.page)
-            || (element.origin == Origin::Ocr && retain_ocr_role(element, body))
+            || (element.origin == Origin::Ocr
+                && (supported.contains(&index) || retain_ocr_role(element, body)))
         {
             continue;
         }
@@ -1925,6 +2038,10 @@ pub fn observe(
             element.role = Role::Heading;
             element.level = None;
         } else if likely <= HEADING && element.role == Role::Heading {
+            // Markdown has no font size. A display line can retain emphasis
+            // when the heading judge leaves it out of the section tree.
+            element.display =
+                element.origin == Origin::Ocr && element.font_size >= 1.15 * body.max(1.0);
             element.role = if text::list_marker(&element.text).is_some() {
                 Role::ListItem
             } else {
@@ -2239,4 +2356,59 @@ fn infer_the_boundary_between_wrapped_labels_and_amounts() {
     assert_eq!(read(3, 1, "Item"), [true, true, false, false]);
     assert_eq!(read(1, 2, ""), [true, false, false, false]);
     assert_eq!(read(1, 1, "Item"), [true, false, false, false]);
+}
+
+#[cfg(test)]
+mod scan_role_tests {
+    use super::*;
+
+    fn line(text: &str, y: f32) -> Element {
+        let mut e = element(1, Role::Heading, Rect::new(36., y, 180., 14.));
+        e.origin = Origin::Ocr;
+        e.text = text.into();
+        e.font_size = 14.;
+        e
+    }
+
+    #[test]
+    fn separated_symbol_openers_require_same_page_and_alignment() {
+        let mut page = [
+            line("◆ Terms of delivery", 20.),
+            line("◆ Time of payment", 90.),
+            line("◆ Method of collection", 160.),
+        ];
+        for i in 0..page.len() {
+            assert!(scan_series(&page, i));
+        }
+        page[2].page = 2;
+        assert!(!scan_series(&page, 0));
+        page[2].page = 1;
+        page[2].bbox.x += 20.;
+        assert!(!scan_series(&page, 1));
+        for (i, entry) in page.iter_mut().enumerate() {
+            entry.bbox.x = 40.;
+            entry.bbox.y = i as f32 * 15.;
+        }
+        assert!(!scan_series(&page, 1));
+    }
+
+    #[test]
+    fn larger_opener_needs_space_and_a_compatible_column() {
+        let mut head = line("Monthly summary", 40.);
+        head.bold = true;
+        let mut body = line(
+            "This paragraph gives the exact amount received for every order.",
+            60.,
+        );
+        body.role = Role::Paragraph;
+        body.font_size = 10.;
+        body.bbox.w = 410.;
+        let mut page = [head, body];
+        assert!(scan_opener(&page, 0, 10., 610.));
+        page[1].bbox.x = 265.;
+        assert!(!scan_opener(&page, 0, 10., 610.));
+        page[1].bbox.x = 36.;
+        page[1].bbox.y = 25.;
+        assert!(!scan_opener(&page, 0, 10., 610.));
+    }
 }

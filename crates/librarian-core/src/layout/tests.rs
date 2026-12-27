@@ -944,3 +944,51 @@ fn parallel_ruled_panels_have_separate_headers_and_records() {
         assert!(tables::open::parallel(ctx, &sheet, &field, &grids, usable).is_none());
     });
 }
+
+#[test]
+fn short_panels_keep_their_own_descriptions_in_reading_order() {
+    let mut words = vec![];
+    line(&mut words, &["Client", "status"], 45., 100., 13.);
+    line(&mut words, &["Payment", "status"], 330., 100., 13.);
+    line(&mut words, &["Current", "account"], 45., 130., 17.);
+    line(&mut words, &["Awaiting", "receipt"], 330., 130., 17.);
+    let doc = document(vec![page(1, words)]);
+    assert!(doc.stats.accounted());
+    assert_eq!(
+        body_text(&doc, 1),
+        "Client status Current account Payment status Awaiting receipt"
+    );
+}
+
+#[test]
+fn narrow_word_spaces_keep_short_lines_in_row_order() {
+    let mut words = vec![];
+    for (name, text, x) in [("Other", "Current", 125.), ("Rapid", "Pending", 45.)] {
+        line(&mut words, &[name, "status"], x, 100., 12.);
+        line(&mut words, &[text], x, 130., 17.);
+    }
+    let doc = document(vec![page(1, words)]);
+    assert!(doc.stats.accounted());
+    assert_eq!(
+        body_text(&doc, 1),
+        "Rapid status Other status Pending Current"
+    );
+}
+
+#[test]
+fn display_emphasis_preserves_source_weight_and_plain_output() {
+    let mut doc = document(vec![page(1, vec![word("Summary", 40., 100., 12.)])]);
+    let e = &mut doc.elements[0];
+    e.role = Role::Paragraph;
+    e.origin = Origin::Ocr;
+    e.bold = false;
+    e.display = true;
+    assert_eq!(
+        markdown(&doc, RenderOptions::default()).trim(),
+        "**Summary**"
+    );
+    assert_eq!(markdown(&doc, RenderOptions::plain()).trim(), "Summary");
+    assert!(!doc.elements[0].bold);
+    doc.elements[0].origin = Origin::Native;
+    assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
+}

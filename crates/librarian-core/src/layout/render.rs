@@ -285,6 +285,17 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     if !options.styles {
         return text[from..].to_owned();
     }
+    if element.display
+        && element.origin == super::Origin::Ocr
+        && element.spans.is_empty()
+        && !element.continues
+        && matches!(element.role, Role::Paragraph | Role::ListItem)
+        && let Some(piece) = text.get(from..)
+        && !piece.trim().is_empty()
+        && !piece.contains('*')
+    {
+        return format!("**{}**", piece.trim());
+    }
     // Some academic styles set a numbered subsection title in bold on
     // the same line as its opening sentence. Preserve the title boundary.
     if element.role == Role::Paragraph

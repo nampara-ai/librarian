@@ -643,6 +643,10 @@ pub struct Element {
     pub bbox: Rect,
     /// Document-wide reading order.
     pub order: u32,
+    /// An OCR display line demoted by the heading classifier. The measured
+    /// font weight stays independent of emphasis in the Markdown projection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
     pub font_size: f32,
     #[serde(default)]
     pub bold: bool,

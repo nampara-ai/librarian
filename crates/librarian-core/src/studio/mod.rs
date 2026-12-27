@@ -299,6 +299,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
         text,
         bbox,
         image_asset: None,
+        display: false,
         level: None,
         order: 0,
         font_size: 0.,

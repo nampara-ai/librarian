@@ -572,7 +572,25 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 let open = !sentence_end(&before);
                 let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
                 let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
-                step > 1.2 * pitch * size
+                // Widely led display text can wrap a final phrase on a
+                // short follow-up line. Require an open, aligned run.
+                let wrap = display
+                    && ctx.page.regions.is_none()
+                    && lower
+                    && open
+                    && !line.ocr_typography
+                    && !previous.ocr_typography
+                    && step <= 2.0 * size
+                    && (line.bbox.x - previous.bbox.x).abs() < 0.5 * size
+                    && line.bbox.w < 0.5 * previous.bbox.w
+                    && block.lines.len() == 1
+                    && !line.mono
+                    && line
+                        .words
+                        .first()
+                        .zip(previous.words.last())
+                        .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
+                (step > 1.2 * pitch * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))

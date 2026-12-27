@@ -371,6 +371,7 @@ impl Builder {
         let order = self.elements.len() as u32;
         self.elements.push(Element {
             image_asset: None,
+            display: false,
             id: format!("e{order}"),
             page: self.page,
             role,
@@ -501,6 +502,7 @@ impl Builder {
         if self.add(Role::Picture, Rich::made(description)).is_none() {
             self.elements.push(Element {
                 image_asset: None,
+                display: false,
                 id: format!("e{order}"),
                 page: self.page,
                 role: Role::Picture,
