@@ -1,5 +1,5 @@
 use super::{
-    build::{doubt, letters},
+    build::letters,
     charset, docx,
     draft::{self, Draft, Merge, Row, Story, escaped},
     styles::{Look, Shape},
@@ -327,10 +327,10 @@ impl Reader<'_> {
                 "tracked changes are shown as accepted: {} deleted characters left out",
                 self.removed
             );
-            doubt(&mut document, 1, text);
+            document.doubt(0, text);
         }
         if let Some(text) = question {
-            doubt(&mut document, 1, text);
+            document.doubt(0, text);
         }
         Ok(document)
     }

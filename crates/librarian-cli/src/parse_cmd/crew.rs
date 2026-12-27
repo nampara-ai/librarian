@@ -12,7 +12,7 @@ use std::{
     sync::{atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
-use worker::{Images, Job, Known, Order, Reply, Settings, Spread};
+use worker::{Job, Known, Order, Reply, Settings, Side, Spread};
 
 const GIB: u64 = 1 << 30;
 const DRAWING: u64 = 30;
@@ -47,6 +47,7 @@ struct Held {
     markdown: PathBuf,
     layout: Option<PathBuf>,
     images: Option<PathBuf>,
+    attachments: Option<PathBuf>,
 }
 
 struct Worker {
@@ -290,42 +291,54 @@ impl<'a> Crew<'a> {
         let file = |ending: &str| self.staging.join(format!("{item}.{ending}"));
         let markdown = file("md");
         let layout = self.outputs.is_some().then(|| file("json"));
-        let known =
-            self.request
-                .output
-                .zip(self.ledger.settled(&source.source))
-                .and_then(|(folder, record)| {
-                    let mut files = vec![
-                        (
-                            source.markdown(folder).as_path().into(),
-                            record.markdown_blake3.clone()?,
-                        ),
-                        (
-                            source.layout(folder).as_path().into(),
-                            record.layout_blake3.clone()?,
-                        ),
-                    ];
-                    let images = source.images(folder);
-                    files.extend(record.images.iter().map(|(name, digest)| {
-                        (images.join(name).as_path().into(), digest.clone())
+        let known = self
+            .request
+            .output
+            .zip(self.ledger.settled(&source.source))
+            .and_then(|(folder, record)| {
+                let mut files = vec![
+                    (
+                        source.markdown(folder).as_path().into(),
+                        record.markdown_blake3.clone()?,
+                    ),
+                    (
+                        source.layout(folder).as_path().into(),
+                        record.layout_blake3.clone()?,
+                    ),
+                ];
+                for (folder, saved) in [
+                    (source.images(folder), &record.images),
+                    (source.attachments(folder), &record.attachments),
+                ] {
+                    files.extend(saved.iter().map(|(name, digest)| {
+                        (folder.join(name).as_path().into(), digest.clone())
                     }));
-                    Some(Known {
-                        source: record.source_blake3.clone()?,
-                        files,
-                    })
-                });
+                }
+                Some(Known {
+                    source: record.source_blake3.clone()?,
+                    files,
+                })
+            });
         let images =
             (self.request.options.linked && self.outputs.is_some()).then(|| file("images"));
-        let link = source.images(Path::new(""));
-        let link = link.file_name().unwrap_or_default().to_string_lossy();
+        let attachments =
+            (self.request.attachments && self.outputs.is_some()).then(|| file("attachments"));
+        let side = |folder: &Option<PathBuf>, target: PathBuf| {
+            folder.as_deref().map(|folder| Side {
+                folder: folder.into(),
+                link: target
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            })
+        };
         let job = Job {
             source: source.source.as_path().into(),
             markdown: markdown.as_path().into(),
             layout: layout.as_deref().map(Into::into),
-            images: images.as_deref().map(|folder| Images {
-                folder: folder.into(),
-                link: link.into_owned(),
-            }),
+            images: side(&images, source.images(Path::new(""))),
+            attachments: side(&attachments, source.attachments(Path::new(""))),
             known,
             reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
             look: !self.trouble.contains_key(&item),
@@ -341,6 +354,7 @@ impl<'a> Crew<'a> {
             markdown,
             layout,
             images,
+            attachments,
         });
         let _ = worker.input.write_all(&line);
         Ok(())
@@ -437,13 +451,23 @@ impl<'a> Crew<'a> {
                 });
                 record.markdown = Some(markdown.clone());
                 record.json = Some(json.clone());
-                let folder = item.images(folder);
-                let mut files: Vec<_> = held
-                    .images
-                    .iter()
-                    .flat_map(|held| record.images.iter().map(move |(name, _)| (held, name)))
-                    .map(|(held, name)| (held.join(name), folder.join(name)))
-                    .collect();
+                let sides = [
+                    (&held.images, item.images(folder), &record.images),
+                    (
+                        &held.attachments,
+                        item.attachments(folder),
+                        &record.attachments,
+                    ),
+                ];
+                let mut files = Vec::new();
+                for (held, target, saved) in &sides {
+                    let Some(held) = held else { continue };
+                    files.extend(
+                        saved
+                            .iter()
+                            .map(|(name, _)| (held.join(name), target.join(name))),
+                    );
+                }
                 files.extend([(layout, json), (held.markdown, markdown)]);
                 Staged {
                     files,

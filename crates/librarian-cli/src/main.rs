@@ -320,6 +320,9 @@ enum Command {
         /// Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to <name>.images and link them in the Markdown.
         #[arg(long, requires = "output")]
         images: bool,
+        /// Save files held in other files to <name>.attachments and parse those of a kind that can be parsed: mail attachments, files embedded in PDF and Office files, and the contents of ZIP archives and mbox mailboxes.
+        #[arg(long, requires = "output")]
+        attachments: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
@@ -555,6 +558,7 @@ async fn run(cli: Cli) -> Result<u8> {
             page_markers,
             plain,
             images,
+            attachments,
             words,
             ocr,
             ref llama_server,
@@ -597,6 +601,7 @@ async fn run(cli: Cli) -> Result<u8> {
                     }
                 }),
                 pdfium: pdfium.as_deref(),
+                attachments,
                 json: cli.json,
                 jobs: jobs.map(usize::from),
                 patience: timeout,

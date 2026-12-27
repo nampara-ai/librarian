@@ -402,6 +402,7 @@ pub struct Engines<'a, R = Reader> {
     pub modelled: Option<&'a mut Modelled>,
     pub drawing: Option<&'a mut dyn FnMut(bool)>,
     pub keep: Option<Keep<'a>>,
+    pub attach: Option<Attach<'a>>,
 }
 
 impl<R> Default for Engines<'_, R> {
@@ -411,6 +412,7 @@ impl<R> Default for Engines<'_, R> {
             modelled: None,
             drawing: None,
             keep: None,
+            attach: None,
         }
     }
 }
@@ -420,6 +422,7 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
 }
 
 pub type Keep<'a> = &'a mut dyn FnMut(u32, &str, &[u8]) -> Result<String>;
+pub type Attach<'a> = &'a mut dyn FnMut(&str, &[u8]) -> Result<String>;
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
 pub fn drawn(path: &Path) -> bool {
@@ -430,10 +433,14 @@ pub fn readable(path: &Path) -> bool {
     drawn(path) || crate::office::supported(&crate::extract::format(path))
 }
 
-fn office(path: &Path, keep: Option<Keep<'_>>) -> Result<Parsed> {
+pub fn collection(path: &Path) -> bool {
+    crate::office::COLLECTIONS.contains(&crate::extract::format(path).as_str())
+}
+
+fn office(path: &Path, keep: Option<Keep<'_>>, attach: Option<Attach<'_>>) -> Result<Parsed> {
     let started = Instant::now();
-    let mut document =
-        crate::office::parse(path).with_context(|| format!("Cannot open {}", path.display()))?;
+    let mut document = crate::office::parse(path, attach)
+        .with_context(|| format!("Cannot open {}", path.display()))?;
     crate::office::pictures(path, &mut document, keep)?;
     Ok(Parsed {
         input: DocumentInput {
@@ -479,14 +486,11 @@ pub fn parse_file(
             parsed.document.format.clone_from(&parsed.input.format);
         }
         for (page, reason) in lost {
-            if let Some(route) = parsed.document.routing.get_mut(page) {
-                route.tier = layout::Tier::Review;
-                route.reasons.insert(0, reason);
-            }
+            parsed.document.doubt(page, reason);
         }
         Ok(parsed)
     } else {
-        office(path, engines.keep)
+        office(path, engines.keep, engines.attach)
     }
 }
 
@@ -599,6 +603,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         modelled,
         drawing,
         keep,
+        attach,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -739,6 +744,15 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if let Some(keep) = keep {
         pictures::export(&pdf, &input, &mut document, &tilts, &mut progress, keep)?;
     }
+    let left = enclosed(&pdf, &input, attach)?;
+    if left > 0
+        && let Some(route) = document.routing.first_mut()
+    {
+        match route.tier {
+            layout::Tier::Ocr | layout::Tier::Vision => route.reasons.push(unread(left)),
+            _ => document.doubt(0, unread(left)),
+        }
+    }
     let finished = started.elapsed();
     Ok(Parsed {
         input,
@@ -751,6 +765,25 @@ pub(crate) fn parse_open<R: ReadRaster>(
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+pub fn unread(count: usize) -> String {
+    format!("the file holds {count} other file(s), which are not read")
+}
+
+fn enclosed(
+    pdf: &PdfDocument<'_>,
+    input: &DocumentInput,
+    mut attach: Option<Attach<'_>>,
+) -> Result<usize> {
+    let mut unread = input.pages.iter().map(|page| page.enclosed as usize).sum();
+    for file in pdf.attachments().iter() {
+        match attach.as_mut().map(|attach| (attach, file.save_to_bytes())) {
+            Some((attach, Ok(data))) => drop(attach(&file.name(), &data)?),
+            _ => unread += 1,
+        }
+    }
+    Ok(unread)
 }
 
 fn broken_fonts(
@@ -1434,7 +1467,7 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
     items
 }
 
-fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
+fn markup(page: &PdfPage<'_>, display: Display, enclosed: &mut u32) -> Vec<(Rect, Marks)> {
     use PdfPageAnnotationType as A;
     let annotations = page.annotations();
     let mut found = Vec::new();
@@ -1447,6 +1480,10 @@ fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
             A::Highlight => marks.highlight = true,
             A::Underline | A::Squiggly => marks.underline = true,
             A::Strikeout => marks.strikeout = true,
+            A::FileAttachment => {
+                *enclosed += 1;
+                continue;
+            }
             _ => continue,
         }
         if note.is_hidden() {
@@ -1853,10 +1890,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let (mut width, mut height, mut display) = page_geometry(&page);
         let links = page_links(&page, display);
+        let mut enclosed = 0;
         let marked = if studio {
             Vec::new()
         } else {
-            markup(&page, display)
+            markup(&page, display, &mut enclosed)
         };
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
@@ -2253,6 +2291,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             residue: None,
             frames: added.fills,
             unopened: false,
+            enclosed,
             links,
             text_chars,
             bad_chars,

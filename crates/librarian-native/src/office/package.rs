@@ -4,15 +4,19 @@ use roxmltree::Node;
 use std::{
     collections::HashMap,
     fs::File,
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Cursor, Read, Seek},
     path::Path,
 };
 
-const PART: u64 = 512 * 1024 * 1024;
+pub const PART: u64 = 512 * 1024 * 1024;
+
+trait Source: BufRead + Seek {}
+
+impl<T: BufRead + Seek> Source for T {}
 
 #[derive(Default)]
 pub struct Package {
-    archive: Option<zip::ZipArchive<BufReader<File>>>,
+    archive: Option<zip::ZipArchive<Box<dyn Source>>>,
     names: HashMap<String, String>,
     made: HashMap<String, Vec<u8>>,
     flaws: Vec<String>,
@@ -29,7 +33,15 @@ pub type Relations = HashMap<String, Relation>;
 
 impl Package {
     pub fn open(path: &Path) -> Result<Self> {
-        let archive = zip::ZipArchive::new(BufReader::new(File::open(path)?))
+        Self::archived(Box::new(BufReader::new(File::open(path)?)))
+    }
+
+    pub fn over(data: Vec<u8>) -> Result<Self> {
+        Self::archived(Box::new(Cursor::new(data)))
+    }
+
+    fn archived(source: Box<dyn Source>) -> Result<Self> {
+        let archive = zip::ZipArchive::new(source)
             .context("it is damaged or not a document of the kind its name says")?;
         let names = archive
             .file_names()
@@ -182,6 +194,27 @@ impl Package {
                 ))
             })
             .collect())
+    }
+
+    pub fn parts(&self, folder: &str) -> Vec<String> {
+        let stored = self.names.iter();
+        let made = self.made.keys().map(|name| (name, name));
+        let mut parts: Vec<String> = stored
+            .chain(made)
+            .filter(|(name, _)| name.contains(folder) && !name.ends_with('/'))
+            .map(|(_, stored)| stored.clone())
+            .collect();
+        parts.sort();
+        parts
+    }
+
+    pub fn ending(&mut self) -> &'static str {
+        match self.main().unwrap_or_default().split('/').next() {
+            Some("word") => "docx",
+            Some("ppt") => "pptx",
+            Some("xl") => "xlsx",
+            _ => "zip",
+        }
     }
 
     pub fn holds(&self, name: &str) -> bool {

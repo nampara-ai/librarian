@@ -1,9 +1,10 @@
-use super::{Careful, Parsed, Report};
+use super::{Careful, Parsed, Report, plan};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     ffi::OsString,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
@@ -99,7 +100,7 @@ pub struct Known {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct Images {
+pub struct Side {
     pub folder: Spot,
     pub link: String,
 }
@@ -109,7 +110,8 @@ pub struct Job {
     pub source: Spot,
     pub markdown: Spot,
     pub layout: Option<Spot>,
-    pub images: Option<Images>,
+    pub images: Option<Side>,
+    pub attachments: Option<Side>,
     pub known: Option<Known>,
     pub reduced: bool,
     pub look: bool,
@@ -286,6 +288,7 @@ impl Bench {
                 modelled: self.modelled.as_mut(),
                 drawing,
                 keep: None,
+                attach: None,
             }
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
@@ -308,8 +311,26 @@ impl Bench {
             saved.push((name, blake3::hash(data).to_hex().to_string()));
             Ok(place)
         };
+        let mut attached = Vec::new();
+        let mut taken = HashSet::new();
+        let beside = job.attachments.as_ref();
+        let beside = beside.map(|side| (PathBuf::from(side.folder.clone()), &side.link));
+        if let Some((folder, _)) = &beside {
+            let _ = std::fs::remove_dir_all(folder);
+            std::fs::create_dir(folder)?;
+        }
+        let mut attach = |name: &str, data: &[u8]| {
+            let (folder, link) = beside.as_ref().context("No place to write attachments")?;
+            let name = plan::filed(name, data, &taken);
+            taken.insert(name.to_lowercase());
+            write(&folder.join(&name), data)?;
+            let place = librarian_core::layout::address(&format!("{link}/{name}"));
+            attached.push((name, blake3::hash(data).to_hex().to_string()));
+            Ok(place)
+        };
         let engines = parse::Engines {
             keep: (job.images.is_some() && !job.reduced).then_some(&mut keep),
+            attach: beside.is_some().then_some(&mut attach),
             ..engines
         };
         let parsed = parse::parse_file(
@@ -345,6 +366,7 @@ impl Bench {
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
             images: saved,
+            attachments: attached,
             ..Parsed::default()
         };
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;

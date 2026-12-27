@@ -18,7 +18,7 @@ pub struct RenderOptions {
     pub reading_edition: bool,
 }
 
-fn address(place: &str) -> String {
+pub fn address(place: &str) -> String {
     place
         .chars()
         .map(|c| match c {
@@ -112,13 +112,36 @@ fn bare(piece: &str, uri: &str) -> bool {
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }
 
+fn target(uri: &str) -> String {
+    let mut open = 0i32;
+    let balanced = uri.chars().all(|c| {
+        open += i32::from(c == '(') - i32::from(c == ')');
+        open >= 0
+    }) && open == 0;
+    let whole = |c: char| match c {
+        '(' | ')' => balanced,
+        '<' | '>' => false,
+        _ => !c.is_whitespace() && !c.is_control(),
+    };
+    uri.trim()
+        .chars()
+        .map(|c| {
+            if whole(c) {
+                c.to_string()
+            } else {
+                address(&c.to_string())
+            }
+        })
+        .collect()
+}
+
 fn linked(piece: &str, shown: &str, uri: &str, setting: Setting) -> String {
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
     } else if setting == Setting::Heading || bare(shown, uri) {
         piece.to_owned()
     } else {
-        format!("[{piece}]({uri})")
+        format!("[{piece}]({})", target(uri))
     }
 }
 

@@ -379,6 +379,7 @@ fn parsed_pdf(
             modelled: None,
             drawing: None,
             keep: None,
+            attach: None,
         },
         Some(&mut |crop| save_image(library, crop)),
         |done, total| {

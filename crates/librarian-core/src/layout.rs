@@ -36,7 +36,7 @@ pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
 pub use render::{
-    CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
+    CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
     markdown_with_sources,
 };
 
@@ -365,6 +365,8 @@ pub struct PageInput {
     pub frames: Vec<Rect>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unopened: bool,
+    #[serde(skip)]
+    pub enclosed: u32,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
@@ -789,6 +791,26 @@ pub struct Document {
 }
 
 impl Document {
+    pub fn doubt(&mut self, page: usize, reason: String) {
+        let Some(route) = self.routing.get_mut(page) else {
+            return;
+        };
+        if route.tier == Tier::Deterministic {
+            route.reasons.clear();
+        }
+        route.reasons.insert(0, reason);
+        if let Some(count) = self.stats.tiers.get_mut(route.tier.name()) {
+            *count = count.saturating_sub(1);
+        }
+        route.tier = Tier::Review;
+        let tiers = &mut self.stats.tiers;
+        *tiers.entry(route.tier.name().into()).or_default() += 1;
+        tiers.retain(|_, count| *count > 0);
+        if let Some(summary) = self.pages.get_mut(page) {
+            summary.tier = route.tier;
+        }
+    }
+
     pub fn source_element(&self, order: u32) -> Option<&Element> {
         self.elements.get(order as usize).or_else(|| {
             self.reading_figures

@@ -304,6 +304,7 @@ impl Import<'_> {
                 modelled: None,
                 drawing: None,
                 keep: None,
+                attach: None,
             },
             None,
             |page, pages| {

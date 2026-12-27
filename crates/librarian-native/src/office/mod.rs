@@ -1,3 +1,4 @@
+pub mod archive;
 mod build;
 mod charset;
 mod compound;
@@ -6,6 +7,7 @@ mod doc;
 mod docx;
 mod draft;
 mod drawing;
+mod enclosed;
 mod epub;
 mod escher;
 mod flat;
@@ -24,10 +26,12 @@ mod pptx;
 mod rtf;
 mod sheet;
 mod styles;
+mod tnef;
 mod xls;
 mod xlsb;
 mod xlsx;
 
+use crate::parse::Attach;
 use anyhow::{Result, bail};
 use compound::Compound;
 use librarian_core::layout::Document;
@@ -41,20 +45,32 @@ pub const FORMATS: &[&str] = &[
     "fodt", "fods", "fodp", "fodg", "csv", "tsv", "txt",
 ];
 
+pub const COLLECTIONS: &[&str] = &["zip", "mbox"];
+
 pub fn supported(extension: &str) -> bool {
     FORMATS.contains(&extension)
 }
 
-pub fn parse(path: &Path) -> Result<Document> {
+pub fn parse(path: &Path, attach: Option<Attach<'_>>) -> Result<Document> {
     let mut head = Vec::new();
     std::fs::File::open(path)?
         .take(4096)
         .read_to_end(&mut head)?;
     if compound::is(&head) {
-        return older(&Compound::new(std::fs::read(path)?)?);
+        return older(&Compound::new(std::fs::read(path)?)?, attach);
+    }
+    let named = crate::extract::format(path);
+    if named == "mbox" {
+        return archive::mailbox(path, attach);
     }
     if head.starts_with(b"PK") {
-        return packaged(path);
+        if named == "zip" {
+            return archive::zipped(path, attach);
+        }
+        let mut document = opened(Package::open(path)?)?;
+        let found = enclosed::within(&mut Package::open(path)?);
+        embedded(found, &mut document, attach)?;
+        return Ok(document);
     }
     if rtf::is(&head) {
         return rtf::read(&std::fs::read(path)?);
@@ -68,9 +84,9 @@ pub fn parse(path: &Path) -> Result<Document> {
     if matches!(head.as_slice(), [9, 0 | 2 | 4, ..]) {
         bail!("it was written by an Excel version older than 5.0; save it as .xlsx");
     }
-    match crate::extract::format(path).as_str() {
+    match named.as_str() {
         "html" | "htm" | "xhtml" => web(path),
-        "eml" => mail::read(path),
+        "eml" => mail::read(path, attach),
         "csv" => delimited::read(&std::fs::read(path)?, b',', "csv"),
         "tsv" => delimited::read(&std::fs::read(path)?, b'\t', "tsv"),
         "txt" => Ok(delimited::text(&std::fs::read(path)?)),
@@ -131,8 +147,21 @@ pub fn pictures(
     Ok(())
 }
 
-fn packaged(path: &Path) -> Result<Document> {
-    opened(Package::open(path)?)
+fn embedded(
+    found: Vec<enclosed::Enclosed>,
+    document: &mut Document,
+    attach: Option<Attach<'_>>,
+) -> Result<()> {
+    let Some(attach) = attach else {
+        if !found.is_empty() {
+            document.doubt(0, crate::parse::unread(found.len()));
+        }
+        return Ok(());
+    };
+    for file in found {
+        attach(&file.name, &file.data)?;
+    }
+    Ok(())
 }
 
 fn opened(mut package: Package) -> Result<Document> {
@@ -151,25 +180,25 @@ fn opened(mut package: Package) -> Result<Document> {
     }
 }
 
-fn older(compound: &Compound) -> Result<Document> {
+fn older(compound: &Compound, attach: Option<Attach<'_>>) -> Result<Document> {
     let names = compound.names();
     let has = |name: &str| names.iter().any(|own| own.eq_ignore_ascii_case(name));
     if has("EncryptedPackage") {
         bail!("it is password-protected; supply an unlocked copy");
     }
-    if has("Workbook") || has("Book") {
-        return xls::read(compound);
-    }
-    if has("WordDocument") {
-        return doc::read(compound);
-    }
-    if has("PowerPoint Document") {
-        return ppt::read(compound);
-    }
-    if has("__properties_version1.0") {
-        return msg::read(compound);
-    }
-    bail!("it is damaged or not a document of the kind its name says")
+    let mut document = if has("Workbook") || has("Book") {
+        xls::read(compound)?
+    } else if has("WordDocument") {
+        doc::read(compound)?
+    } else if has("PowerPoint Document") {
+        ppt::read(compound)?
+    } else if has("__properties_version1.0") {
+        return msg::read(compound, attach);
+    } else {
+        bail!("it is damaged or not a document of the kind its name says")
+    };
+    embedded(enclosed::pooled(compound), &mut document, attach)?;
+    Ok(document)
 }
 
 fn web(path: &Path) -> Result<Document> {

@@ -1090,10 +1090,10 @@ pub fn read(compound: &Compound) -> Result<Document> {
             "tracked changes are shown as accepted: {} deleted characters left out",
             file.removed
         );
-        super::build::doubt(&mut document, 1, text);
+        document.doubt(0, text);
     }
     if let Some(text) = doubt {
-        super::build::doubt(&mut document, 1, text);
+        document.doubt(0, text);
     }
     Ok(document)
 }

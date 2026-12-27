@@ -179,30 +179,6 @@ impl Rich {
     }
 }
 
-pub fn doubt(document: &mut Document, page: u32, text: String) {
-    let Some(at) = document.routing.iter().position(|route| route.page == page) else {
-        return;
-    };
-    let route = &mut document.routing[at];
-    if route.tier != Tier::Review {
-        let count = document.stats.tiers.entry(route.tier.name().to_owned());
-        count.and_modify(|count| *count = count.saturating_sub(1));
-        document
-            .stats
-            .tiers
-            .entry(Tier::Review.name().to_owned())
-            .and_modify(|count| *count += 1)
-            .or_insert(1);
-        document.stats.tiers.retain(|_, count| *count > 0);
-        route.tier = Tier::Review;
-        route.reasons.clear();
-    }
-    route.reasons.push(text);
-    if let Some(summary) = document.pages.get_mut(at) {
-        summary.tier = Tier::Review;
-    }
-}
-
 #[derive(Default)]
 pub struct Grid {
     pub rows: u32,

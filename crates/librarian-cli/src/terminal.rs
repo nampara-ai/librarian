@@ -229,6 +229,7 @@ a  Parse PDFs now
    PDF engine is installed the first time if it is missing. Two boxes
    in the form add local OCR for scanned pages and local models for
    tables and headings; what they need is installed when first used.
+   Another box saves and reads attached and embedded files.
    Parsing the same folder again continues where it stopped.
 
 HOME

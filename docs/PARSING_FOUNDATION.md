@@ -96,6 +96,7 @@ The parser accepts files with these extensions, in any letter case.
 | Mail | `eml` `msg` |
 | Data and text | `csv` `tsv` `txt` |
 | Images | `png` `jpg` `jpeg` `tif` `tiff` `bmp` `webp` `gif` |
+| Collections | `zip` `mbox`, with the attachments option of section 3.1 |
 
 For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
 
@@ -110,6 +111,19 @@ The PDF engine is PDFium. A Mac release candidate uses its own bundled PDFium, O
 ### 3.1 Files
 
 For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. Section 6.1 of the Librarian reference gives the names used when two sources share one, and describes the record `librarian-parse.jsonl` that the parser keeps in the results folder. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved, unless `--replace` is given. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints the Markdown of one document.
+
+**Attached and embedded files.** With the attachments option the parser saves the files that a source holds in the folder `NAME.attachments`, and parses each of them that is of a kind listed in section 2.
+
+| Source | Files saved |
+| --- | --- |
+| `eml` | The parts marked as attachments, and other parts that are not the text of the message. A picture shown in the text is not saved. For a `winmail.dat` part, which Outlook writes, the files packed in it are saved in its place |
+| `msg` | The attachments, except pictures shown in the text |
+| `pdf` | The files listed in the document as embedded, as in a PDF portfolio. A file attached to a place on a page is counted and not saved |
+| Word, PowerPoint and Excel, in the current and the older binary formats | Embedded documents and packaged files. The data of charts, equations and form controls are not saved |
+| `zip` | Every file except hidden ones. One file may hold at most 512 MiB. Together they may hold 200 times the size of the archive, or 256 MiB where that is more |
+| `mbox` | Each message, as `00001.eml` and so on |
+
+A message attached to a message is written into the Markdown of the outer message and is not saved as a file. The Markdown of a mail message, an archive or a mailbox links to the saved files. For the other sources the files are saved without a link. A file that cannot be saved, for example an encrypted member of an archive, is named or counted, and reported. Files embedded in OpenDocument, RTF, HTML and EPUB files are not saved.
 
 #### Inspect a PDF in the graphical interface
 
@@ -149,7 +163,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
-In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
+In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Spaces and unpaired brackets in the address are percent-encoded. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
 
 The plain option omits inline marks and picture comments.
 
@@ -374,11 +388,11 @@ The parser reads these files with its own code. It starts no other program and c
 
 **Pages.** A PowerPoint slide, a sheet of a workbook and a part of an EPUB book each count as one page. In Word files a page begins where the file records a page break or where Word last placed one. The other formats have one page. Widths, heights and positions are 0, because these files do not state them.
 
-**Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named and not read.
+**Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named, and with the attachments option of section 3.1 they are saved and read. A ZIP archive or a mailbox gives the list of its files or messages.
 
 **Formulas, charts and diagrams.** Word and OpenDocument formulas are written in LaTeX between `$` signs. The values of a chart are written as a table under its title, except in a workbook that already shows them in a sheet. The texts of a diagram are written as a list.
 
-**What is left out.** Comments and tracked deletions are left out, and tracked insertions are kept. Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these is reported in the routing reasons of the page. Embedded documents are not read, and this is reported.
+**What is left out.** Comments and tracked deletions are left out, and tracked insertions are kept. Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these is reported in the routing reasons of the page. Embedded documents are read only with the attachments option. Without it their number is reported on the first page.
 
 **Accounting.** The letters and digits of the text parts of the file are counted separately from the reading. The count must equal the number written. A difference is reported as a finding with the tier `review`.
 
@@ -406,6 +420,7 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `review` | The page holds words read by local OCR | "text was read from the page image by local OCR" |
 | `review` | The text is an OCR layer | "text comes from an embedded OCR layer of unknown quality" |
 | `vision` | The page has a picture region covering at least 3 percent of its area, other than a background image | "N figure(s) may carry information not in the text layer" |
+| `review` | The PDF holds embedded or attached files that were not saved. The first page carries the reason | "the file holds N other file(s), which are not read" |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
 | `deterministic` | None of the above | "native text layer reconstructed deterministically", or "the page is blank" |
 

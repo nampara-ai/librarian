@@ -4,12 +4,13 @@ use super::{
     draft::{escaped, held},
     drawing,
     escher::{self, Record, property},
-    package::Package,
+    package::{PART, Package},
     pptx,
 };
 use anyhow::{Context, Result, bail};
+use flate2::read::ZlibDecoder;
 use librarian_core::layout::Document;
-use std::{collections::HashMap, fmt::Write};
+use std::{collections::HashMap, fmt::Write, io::Read};
 
 const UNIT: f64 = 1587.5;
 const NESTING: u32 = 30;
@@ -796,7 +797,7 @@ fn listed(document: &Record<'_>, instance: u16) -> Vec<Listed> {
     found
 }
 
-pub fn read(compound: &Compound) -> Result<Document> {
+fn opened(compound: &Compound) -> Result<(Deck, usize)> {
     let data = compound
         .stream(0, "PowerPoint Document")
         .context("The file holds no presentation")?;
@@ -844,6 +845,38 @@ pub fn read(compound: &Compound) -> Result<Document> {
     let start = main
         .and_then(|id| deck.places.get(&id).copied())
         .context("the file is damaged")?;
+    Ok((deck, start))
+}
+
+pub fn embedded(compound: &Compound) -> Vec<Vec<u8>> {
+    let Ok((deck, start)) = opened(compound) else {
+        return Vec::new();
+    };
+    let Some(list) = deck.record(start).and_then(|own| own.part(0x0409)) else {
+        return Vec::new();
+    };
+    list.parts()
+        .filter(|record| record.kind == 0x0fcc)
+        .filter_map(|record| {
+            let id = word(record.part(0x0fc3)?.body, 16)?;
+            let stored = deck.persisted(id).filter(|own| own.kind == 0x1011)?;
+            if stored.instance == 0 {
+                return Some(stored.body.to_vec());
+            }
+            let size = word(stored.body, 0)? as usize;
+            let packed = stored.body.get(4..)?;
+            let mut data = Vec::with_capacity(size.min(packed.len().saturating_mul(32)));
+            ZlibDecoder::new(packed)
+                .take(PART)
+                .read_to_end(&mut data)
+                .ok()?;
+            Some(data)
+        })
+        .collect()
+}
+
+pub fn read(compound: &Compound) -> Result<Document> {
+    let (mut deck, start) = opened(compound)?;
     let held_data = deck.data.clone();
     let document = escher::records(held_data.get(start..).unwrap_or_default())
         .next()
@@ -990,9 +1023,8 @@ pub fn read(compound: &Compound) -> Result<Document> {
     );
     let mut document = pptx::read(Package::made(parts), "ppt/presentation.xml", "ppt")?;
     for (page, expected, count) in doubts {
-        super::build::doubt(
-            &mut document,
-            page as u32,
+        document.doubt(
+            page - 1,
             format!("{expected} characters in the file and {count} after reading"),
         );
     }
