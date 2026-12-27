@@ -134,8 +134,9 @@ impl<'a> Edition<'a> {
         &self,
         temp: &mut impl Write,
         output: Option<&Output>,
-        mut visit: impl FnMut(u64, &Content) -> Result<()>,
-    ) -> Result<()> {
+        mut visit: impl FnMut(u64) -> Result<()>,
+    ) -> Result<edition::Images> {
+        let mut images = edition::Images::default();
         let library = self.library;
         let state = &self.state;
         let job = state.id;
@@ -206,7 +207,8 @@ impl<'a> Edition<'a> {
             if output.is_some_and(|o| o.review_notes) {
                 review_notes.record(&block, ordinal, None);
             }
-            visit(ordinal + 1, &block.content)?;
+            images.observe(&block, library, state.document.as_deref())?;
+            visit(ordinal + 1)?;
         }
         let review_notes = review_notes.lines();
         if !review_notes.is_empty() {
@@ -222,7 +224,7 @@ impl<'a> Edition<'a> {
             }
         }
         writeln!(temp)?;
-        Ok(())
+        Ok(images)
     }
 }
 
@@ -249,23 +251,33 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let mut temp = tempfile::NamedTempFile::new_in(&destination)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".librarian-document-")
+        .tempfile_in(&destination)?;
 
-    edition.render(&mut temp, Some(&config.output), |done, content| {
+    let mut last_report = None;
+    let active = || -> Result<()> {
         if !library.active(job)? {
             bail!("Job paused or cancelled before publication");
         }
-        match content {
-            Content::Figure { asset, .. } => edition::copy_asset(library, &destination, asset)?,
-            Content::Markdown { text } | Content::MarkdownProse { text } => {
-                for asset in edition::markdown_assets(text) {
-                    edition::copy_asset(library, &destination, &asset)?;
-                }
-            }
-            _ => {}
+        Ok(())
+    };
+    let images = edition.render(&mut temp, Some(&config.output), |done| {
+        active()?;
+        // The accepted blocks are already durable. Avoid a synchronous
+        // database commit for every progress tick on long books.
+        if done == edition.count
+            || last_report.is_none_or(|at: std::time::Instant| {
+                at.elapsed() >= std::time::Duration::from_millis(250)
+            })
+        {
+            library.progress(job, "exporting", done, edition.count)?;
+            last_report = Some(std::time::Instant::now());
         }
-        library.progress(job, "exporting", done, edition.count)
+        Ok(())
     })?;
+    let assets = images.staged(temp.as_file_mut(), active)?;
+    edition::copy_assets(library, &destination, assets, active)?;
     let digest = file_digest(temp.path())?;
     let mut recovered = false;
     if let Some((path, previous, _)) = &prior {
@@ -317,7 +329,8 @@ pub fn publish(library: &Library, job: i64, config: &Config) -> Result<PathBuf> 
             );
         }
     } else {
-        crate::persist_new(temp, &target)?;
+        // The prepared publication above already synchronized this file.
+        crate::publish_synced(temp, &target).map_err(|failure| failure.error)?;
     }
     #[cfg(unix)]
     File::open(&destination)?
