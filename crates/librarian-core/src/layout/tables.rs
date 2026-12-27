@@ -104,8 +104,60 @@ fn inside_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Vec<u32>> {
     Some(inside)
 }
 
+/// Index each word once, even when many cells span the same rows.
+/// Keep the direct scan for small tables or unusable row geometry.
+fn ruled_homes(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<Vec<Option<usize>>> {
+    let edges = &grid.row_edges;
+    if grid.cells.len() < 32 || inside.len() < 8 || edges.len() < 2 || !edges.is_sorted() {
+        return None;
+    }
+    let mut rows = vec![Vec::new(); edges.len() - 1];
+    // Interior cuts put the outer margins in the first and last rows.
+    let cuts = &edges[1..rows.len()];
+    for (pos, &id) in inside.iter().enumerate() {
+        let bbox = ctx.word(id).bbox;
+        let (x, y) = (bbox.cx(), bbox.cy());
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let row = cuts.partition_point(|&edge| edge <= y);
+        rows[row].push((x, pos));
+    }
+    for row in &mut rows {
+        row.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    }
+
+    let mut homes = vec![None; inside.len()];
+    for (index, cell) in grid.cells.iter().enumerate() {
+        let rect = cell.rect.grow(0.5);
+        let area = cell.rect.area();
+        // Use the exact expanded interval. Centers on a cut belong to
+        // the lower row, including a bottom edge that lands on that cut.
+        let first = cuts.partition_point(|&edge| edge <= rect.y);
+        let last = cuts.partition_point(|&edge| edge <= rect.bottom());
+        for row in rows.get(first..=last)? {
+            let left = row.partition_point(|&(x, _)| x < rect.x);
+            for &(x, pos) in &row[left..] {
+                if x > rect.right() {
+                    break;
+                }
+                // As in min_by, the first cell wins an equal-area tie.
+                if rect.contains_center(&ctx.word(inside[pos]).bbox)
+                    && homes[pos].is_none_or(|old: usize| {
+                        area.total_cmp(&grid.cells[old].rect.area()).is_lt()
+                    })
+                {
+                    homes[pos] = Some(index);
+                }
+            }
+        }
+    }
+    Some(homes)
+}
+
 fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option<TableNode> {
     let area = grid.bbox.grow(1.5);
+    let homes = ruled_homes(ctx, grid, &inside);
     let mut cells: Vec<TableCell> = grid
         .cells
         .iter()
@@ -119,14 +171,16 @@ fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option
             rect: c.rect,
         })
         .collect();
-    for id in inside {
+    for (pos, id) in inside.into_iter().enumerate() {
         let bbox = ctx.word(id).bbox;
-        let home = cells
-            .iter_mut()
-            .filter(|c| c.rect.grow(0.5).contains_center(&bbox))
-            .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()));
-        if let Some(cell) = home {
-            cell.words.push(id);
+        let home = match &homes {
+            Some(homes) => homes[pos],
+            None => (0..cells.len())
+                .filter(|&i| cells[i].rect.grow(0.5).contains_center(&bbox))
+                .min_by(|&a, &b| cells[a].rect.area().total_cmp(&cells[b].rect.area())),
+        };
+        if let Some(index) = home {
+            cells[index].words.push(id);
         } else if let Some(cell) = cells.iter_mut().min_by(|a, b| {
             let distance = |c: &TableCell| (c.rect.cx() - bbox.cx()).hypot(c.rect.cy() - bbox.cy());
             distance(a).total_cmp(&distance(b))

@@ -610,7 +610,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             })
             .copied()
             .collect();
-        let project = |dividers: &[Stroke]| {
+        let project = |include_implied: bool| {
             // Implied row edges run between the outermost vertical borders that
             // support them; outer columns without a border still share the row.
             let hs: Vec<Stroke> = hs
@@ -622,6 +622,12 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                                 && d.from < s.to - SNAP
                                 && d.to > s.from + SNAP
                         })
+                        // Retry only the implied edges that cross blank space.
+                        // Drawn dividers keep their endpoints on both passes.
+                        || (include_implied && !page.words.iter().any(|word| {
+                            let b = word.bbox;
+                            b.cx() >= s.from && b.cx() <= s.to && b.y < s.at && b.bottom() > s.at
+                        }))
                 })
                 .copied()
                 .map(|mut s| {
@@ -677,12 +683,12 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 with_implied_edges: None,
             })
         };
-        if let Some(mut grid) = project(&dividers) {
+        if let Some(mut grid) = project(false) {
             if !dividers.is_empty()
                 && !grid.rows_only
                 && grid.cols >= 3
                 && page.regions.is_none()
-                && let Some(other) = project(&[])
+                && let Some(other) = project(true)
                 && !other.ambiguous
                 && other.cells != grid.cells
             {

@@ -274,6 +274,21 @@ pub(super) fn attach_aligned(ctx: &Ctx, head: &mut TableNode, available: &[bool]
         return false;
     }
     let bounds = head.bbox;
+    let rules: Vec<_> = ctx
+        .page
+        .rules
+        .iter()
+        .copied()
+        .filter(|r| {
+            r.cy() > bounds.bottom() + 2.5 && r.h <= 1.5 && r.w >= 6.0 && r.overlap_x(&bounds) > 0.
+        })
+        .collect();
+    // Do not read through a separator into another table on the same page.
+    let stop = rules
+        .iter()
+        .filter(|r| r.overlap_x(&bounds) >= 0.8 * bounds.w)
+        .map(|r| r.cy())
+        .fold(f32::INFINITY, f32::min);
     let below: Vec<u32> = ctx
         .page
         .words
@@ -281,14 +296,18 @@ pub(super) fn attach_aligned(ctx: &Ctx, head: &mut TableNode, available: &[bool]
         .enumerate()
         .filter_map(|(i, w)| {
             let x = w.bbox.cx();
-            (available[i] && w.bbox.y >= bounds.bottom() && x >= bounds.x && x <= bounds.right())
-                .then_some(i as u32)
+            (available[i]
+                && w.bbox.y >= bounds.bottom()
+                && w.bbox.cy() < stop
+                && x >= bounds.x
+                && x <= bounds.right())
+            .then_some(i as u32)
         })
         .collect();
     if below.len() < head.cols as usize * 2 {
         return false;
     }
-    let Some(Node::Table(mut body)) = segment(ctx, &below, Vec::new(), &[], None)
+    let Some(Node::Table(mut body)) = segment(ctx, &below, Vec::new(), &rules, None)
         .into_iter()
         .next()
     else {

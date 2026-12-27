@@ -738,9 +738,15 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .find(|table| {
                     // A single enclosing frame has no competing partition.
                     let rival = grids.iter().enumerate().any(|(j, g)| {
-                        j != index
-                            && (g.rows > 1 || g.cols > 1)
-                            && g.bbox.intersection_area(&table.bbox) > 0.
+                        let b = table.bbox;
+                        if j == index || g.bbox.intersection_area(&b) <= 0. {
+                            return false;
+                        }
+                        let frame = g.bbox.grow(2.5);
+                        !(g.rows == 1
+                            && g.cols == 1
+                            && frame.contains_point(b.x, b.y)
+                            && frame.contains_point(b.right(), b.bottom()))
                     });
                     !rival
                         && !figures
@@ -1742,6 +1748,16 @@ fn margin_rows(
     rows
 }
 pub(super) fn supported_header(table: &Element) -> bool {
+    // A repeated prefix may be elided at a page join. Internal panel
+    // headings can repeat too, with genuine records between them.
+    let Some(last) = table.cells.iter().filter(|c| c.header).map(|c| c.row).max() else {
+        return false;
+    };
+    if last.saturating_add(1) >= table.rows
+        || table.cells.iter().any(|c| !c.header && c.row <= last)
+    {
+        return false;
+    }
     let mut labels = 0;
     let mut labelled_columns = HashSet::new();
     for cell in table
