@@ -37,6 +37,7 @@ The published figures cover the whole collections, ours one half.
 * PP-DocLayoutV4 (Apache-2.0) with native words assigned to its regions scored 0.703 on grounding without OCR or tuning, against 0.525 for the present layout model with OCR.
 * Many tables have nearly perfect cells and no matching record, because a title is read as a header row or a header row as data.
 * On 12 of 154 native text pages the score is 0. Several have fonts whose character map is missing or false.
+* 32 of 165 development pages of ParseBench 2 financial tables score 0.03 because of the letters, not the tables. Digits with glyph names such as `two.tnum` come out as punctuation, and one filing producer writes subset fonts whose character map belongs to another numbering, so that "The Security" is read as "IWT HTRdaXch". Nothing looks missing, and the text is printed with confidence.
 * A score cache wrote false zeros when only part of the pages was scored again. Fixed on 2026-12-27; a partly cached run now equals a fresh one.
 
 ## In progress
