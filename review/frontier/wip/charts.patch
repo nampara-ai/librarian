@@ -164,10 +164,10 @@ index 0000000..61ca685
 +}
 diff --git a/crates/librarian-charts/src/band.rs b/crates/librarian-charts/src/band.rs
 new file mode 100644
-index 0000000..0018892
+index 0000000..ea4dca3
 --- /dev/null
 +++ b/crates/librarian-charts/src/band.rs
-@@ -0,0 +1,937 @@
+@@ -0,0 +1,946 @@
 +//! Names of the categories: the texts that stand beside an axis in step with
 +//! the bars or points.
 +use crate::{num, scene::Frame, text::join, view::View};
@@ -545,8 +545,14 @@ index 0000000..0018892
 +    };
 +    let rows = rows(view, region, side, taken, 90.0);
 +    let mut last: Option<Row> = None;
++    let mut cut = false;
 +    for (n, row) in rows.iter().take(9).enumerate() {
 +        let items = explode(view, row, slots, pitch);
++        // Further lines of the names are cut where the first one was.
++        if last.is_some() && items.len() > row.items.len() && !cut {
++            break;
++        }
++        cut |= items.len() > row.items.len();
 +        // The name of the axis stands below the names of the categories.
 +        if last.is_some() && row.items.len() == 1 && items.len() > 1 && items.len() * 2 < slots.len()
 +        {
@@ -922,7 +928,10 @@ index 0000000..0018892
 +    let mut pool: Vec<usize> = (0..view.phrases.len())
 +        .filter(|&i| {
 +            let p = &view.phrases[i];
++            // Numbers further out belong to the chart beside this one.
++            let number = num::read(&p.text).is_some() && crate::calendar::read(&p.text).is_none();
 +            !taken[i]
++                && !number
 +                && p.frame.cx() > first - pitch
 +                && p.frame.cx() < last + pitch
 +                && p.frame.y1 <= frame.y0 + 1.0
@@ -2048,10 +2057,10 @@ index 0000000..9e152a2
 +}
 diff --git a/crates/librarian-charts/src/curves.rs b/crates/librarian-charts/src/curves.rs
 new file mode 100644
-index 0000000..189744b
+index 0000000..553d91b
 --- /dev/null
 +++ b/crates/librarian-charts/src/curves.rs
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,460 @@
 +//! Lines, areas and rows of markers as functions of the position along the
 +//! category axis.
 +use crate::{
@@ -2242,6 +2251,55 @@ index 0000000..189744b
 +            knots: Vec::new(),
 +        })
 +        .collect()
++}
++
++/// Lines anywhere on the page, joined only where one piece begins at the end of
++/// another.
++pub fn chains(view: &View<'_>) -> Vec<Curve> {
++    let traces = &view.marks.traces;
++    if traces.len() > 1500 || view.marks.segs.len() > 6000 {
++        return Vec::new();
++    }
++    // A level piece of a line that was painted piece by piece.
++    let segs = view.marks.segs.iter().filter(|s| s.flat() && s.frame.w() > 3.0 && !white(s.ink));
++    let mut parts: Vec<Curve> = Vec::new();
++    let line = |dots: Vec<(f32, f32)>, ink: Ink, width: f32, dashed: bool, order: usize| Curve {
++        shape: Shape::Line,
++        ink,
++        width,
++        dashed,
++        sample: Sample::Line,
++        dots,
++        foot: Vec::new(),
++        order,
++        knots: Vec::new(),
++    };
++    for t in traces.iter().filter(|t| !white(t.ink) && t.frame.w() >= 3.0) {
++        let dots: Vec<(f32, f32)> = t.dots.iter().map(|d| (d.x, d.y)).collect();
++        if let Some(dots) = onward(&dots) {
++            parts.push(line(dots, t.ink, t.width, t.dash.iter().any(|d| *d > 0.0), t.shape));
++        }
++    }
++    for s in segs {
++        let ends = vec![(s.frame.x0, s.frame.cy()), (s.frame.x1, s.frame.cy())];
++        parts.push(line(ends, s.ink, s.width, s.dashed, s.shape));
++    }
++    parts.sort_by(|a, b| a.x0().total_cmp(&b.x0()));
++    let mut out: Vec<Curve> = Vec::new();
++    for part in parts {
++        let start = part.dots[0];
++        let home = out.iter_mut().find(|c| {
++            c.ink == part.ink
++                && (c.width - part.width).abs() < 0.1
++                && c.dots.last().is_some_and(|d| (d.0 - start.0).abs() < 0.4 && (d.1 - start.1).abs() < 0.4)
++        });
++        match home {
++            Some(home) => home.dots.extend(part.dots.into_iter().skip(1)),
++            None => out.push(part),
++        }
++    }
++    out.retain(|c| c.dots.len() >= 3);
++    out
 +}
 +
 +/// Straight lines across the chart that are no grid: they differ from the grid
@@ -2465,10 +2523,10 @@ index 0000000..189744b
 +}
 diff --git a/crates/librarian-charts/src/lattice.rs b/crates/librarian-charts/src/lattice.rs
 new file mode 100644
-index 0000000..d443852
+index 0000000..760b33e
 --- /dev/null
 +++ b/crates/librarian-charts/src/lattice.rs
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,250 @@
 +//! Finds the rhythm of a bar chart: which bars belong to one category.
 +use crate::scene::Ink;
 +
@@ -2538,7 +2596,15 @@ index 0000000..d443852
 +            slack,
 +        );
 +        if own.len() >= 2 {
-+            let step = gaps(&own).into_iter().fold(f32::MAX, f32::min);
++            // The least step, corrected over the length of the chart.
++            let mut step = gaps(&own).into_iter().fold(f32::MAX, f32::min);
++            for x in &own[1..] {
++                let run = x - own[0];
++                let n = (run / step).round();
++                if n >= 1.0 && (run - n * step).abs() < 0.2 * step {
++                    step = run / n;
++                }
++            }
 +            rounds.push((own.len(), step));
 +        }
 +    }
@@ -2713,7 +2779,7 @@ index 0000000..d443852
 +}
 diff --git a/crates/librarian-charts/src/legend.rs b/crates/librarian-charts/src/legend.rs
 new file mode 100644
-index 0000000..80c121a
+index 0000000..9510ed7
 --- /dev/null
 +++ b/crates/librarian-charts/src/legend.rs
 @@ -0,0 +1,451 @@
@@ -2936,7 +3002,7 @@ index 0000000..80c121a
 +                .enumerate()
 +                .filter(|(j, o)| {
 +                    *j != i
-+                        && (o.mark.w() - e.mark.w()).abs() < 0.6
++                        && (o.mark.w() - e.mark.w()).abs() < (0.06 * e.mark.w()).max(0.6)
 +                        && (o.mark.h() - e.mark.h()).abs() < 0.6
 +                        && (o.mark.cy() - e.mark.cy()).abs() < 80.0
 +                })
@@ -3846,16 +3912,16 @@ index 0000000..147aa72
 +}
 diff --git a/crates/librarian-charts/src/names.rs b/crates/librarian-charts/src/names.rs
 new file mode 100644
-index 0000000..9ecb774
+index 0000000..58a1ae4
 --- /dev/null
 +++ b/crates/librarian-charts/src/names.rs
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,366 @@
 +//! Names of the series: from a legend, or from texts at the marks and texts in
 +//! the colour of the marks.
 +use crate::{
 +    band::Name,
 +    chart::Kind,
-+    legend::Entry,
++    legend::{Entry, Sample},
 +    marks::apart,
 +    num,
 +    plot::{Plot, Strand, pale},
@@ -3916,6 +3982,7 @@ index 0000000..9ecb774
 +            });
 +            used.push(entry);
 +        }
++        rest(view, block, plot, &mut names, &mut used);
 +    }
 +    if plot.strands.len() == 1 && names[0].is_some() {
 +        return (names, used);
@@ -3983,6 +4050,53 @@ index 0000000..9ecb774
 +        }
 +    }
 +    (names, used)
++}
++
++/// Series that the best legend does not know: one of its samples may be left
++/// over, or a second legend stands next to the first.
++fn rest(view: &View<'_>, block: usize, plot: &Plot, names: &mut [Option<Name>], used: &mut Vec<usize>) {
++    let name = |e: usize| {
++        Some(Name {
++            text: view.entries[e].text.clone(),
++            words: view.entries[e].words.clone(),
++        })
++    };
++    let own: Vec<usize> = (0..view.entries.len()).filter(|&e| view.entries[e].block == block).collect();
++    let Some(frame) = own.iter().map(|&e| view.entries[e].frame).reduce(|a, b| a.union(&b)) else {
++        return;
++    };
++    for s in 0..names.len() {
++        let strand = &plot.strands[s];
++        if names[s].is_some() {
++            continue;
++        }
++        let near = (0..view.entries.len()).find(|&e| {
++            let entry = &view.entries[e];
++            !used.contains(&e)
++                && entry.block != block
++                && gap(&frame, &entry.frame) < 24.0
++                && !inside_marks(view, &plot.bars, entry)
++                && strand
++                    .inks
++                    .iter()
++                    .any(|ink| entry.distance(*ink, strand.sample, strand.dashed, strand.width).is_some_and(|d| d < 8))
++        });
++        if let Some(e) = near {
++            names[s] = name(e);
++            used.push(e);
++        }
++    }
++    let open: Vec<usize> = (0..names.len()).filter(|&s| names[s].is_none()).collect();
++    let free: Vec<usize> = own.iter().copied().filter(|e| !used.contains(e)).collect();
++    let line = |s: Sample| s == Sample::Line;
++    if let ([s], [e]) = (&open[..], &free[..])
++        && names.len() > 1
++        && own.len() == names.len()
++        && line(view.entries[*e].sample) == line(plot.strands[*s].sample)
++    {
++        names[*s] = name(*e);
++        used.push(*e);
++    }
 +}
 +
 +fn gap(a: &Frame, b: &Frame) -> f32 {
@@ -4143,6 +4257,7 @@ index 0000000..9ecb774
 +                })
 +                .min();
 +            if let Some(far) = far {
++                let far = far + u32::from(entries[e].sample == Sample::Box && entries[e].hollow != strand.hollow);
 +                // Of two legends side by side the nearer one counts. Among
 +                // equals the order of the legend is that of the chart.
 +                let twin = own.iter().any(|&o| {
@@ -4486,10 +4601,10 @@ index 0000000..b949df7
 +}
 diff --git a/crates/librarian-charts/src/pie.rs b/crates/librarian-charts/src/pie.rs
 new file mode 100644
-index 0000000..d772e25
+index 0000000..5aa04f7
 --- /dev/null
 +++ b/crates/librarian-charts/src/pie.rs
-@@ -0,0 +1,716 @@
+@@ -0,0 +1,719 @@
 +//! Pies and rings: wedges around a common centre whose angles are the values.
 +use crate::{
 +    band::{Band, Name, Side},
@@ -5158,9 +5273,11 @@ index 0000000..d772e25
 +            kind: Kind::Pie,
 +            ink: wedges[order[0]].ink,
 +            sample: Sample::Box,
++            hollow: false,
 +            dashed: false,
 +            width: 0.0,
 +            second: false,
++            own: None,
 +        share: false,
 +            points,
 +            order: wedges[0].shape,
@@ -5175,6 +5292,7 @@ index 0000000..d772e25
 +        label: middle,
 +        track: false,
 +        total: None,
++        tags: Vec::new(),
 +    };
 +    Some(plot)
 +}
@@ -5208,10 +5326,10 @@ index 0000000..d772e25
 +}
 diff --git a/crates/librarian-charts/src/plot.rs b/crates/librarian-charts/src/plot.rs
 new file mode 100644
-index 0000000..c293ce2
+index 0000000..ec407d8
 --- /dev/null
 +++ b/crates/librarian-charts/src/plot.rs
-@@ -0,0 +1,1784 @@
+@@ -0,0 +1,2056 @@
 +//! Puts bars, lines and markers of one plotting area on a common row of
 +//! categories and turns their places into values.
 +use crate::{
@@ -5246,9 +5364,13 @@ index 0000000..c293ce2
 +    pub kind: Kind,
 +    pub ink: Ink,
 +    pub sample: Sample,
++    /// Only the outline is drawn.
++    pub hollow: bool,
 +    pub dashed: bool,
 +    pub width: f32,
 +    pub second: bool,
++    /// The numbers printed at the marks follow a scale of their own.
++    pub own: Option<Scale>,
 +    /// Values are per cent of the stack, not on the axis.
 +    pub share: bool,
 +    pub points: Vec<Option<Point>>,
@@ -5287,6 +5409,8 @@ index 0000000..c293ce2
 +    pub track: bool,
 +    /// Position of the series that holds the sums of the stacks.
 +    pub total: Option<usize>,
++    /// Names of the series that every category prints anew beside its bars.
++    pub tags: Vec<Option<band::Name>>,
 +}
 +
 +impl Plot {
@@ -5368,12 +5492,20 @@ index 0000000..c293ce2
 +) -> Block {
 +    let all = &view.marks.bars;
 +    // Columns of different width in one place belong together.
++    // Outlines of different weight are different series.
++    let heavy = |b: &usize| (all[*b].line * 8.0).round().min(250.0) as u8;
++    let mut looks: Vec<(Ink, u8, bool)> = columns
++        .iter()
++        .flat_map(|c| &c.bars)
++        .map(|b| (all[*b].ink, heavy(b), all[*b].hollow))
++        .collect();
++    looks.sort_unstable();
++    looks.dedup();
++    let weighed = looks.len() > 1 && looks.iter().all(|l| l.2 && l.0 == looks[0].0);
 +    let posts: Vec<Post> = columns
 +        .iter()
 +        .map(|c| {
-+            let mut inks: Vec<Ink> = c.bars.iter().map(|&b| all[b].ink).collect();
-+            // Outlines of different weight are different series.
-+            let heavy = |b: &usize| (all[*b].line * 8.0).round().min(250.0) as u8;
++            let mut inks: Vec<Ink> = c.bars.iter().map(|&b| all[b].ink).filter(|_| !weighed).collect();
 +            inks.extend(c.bars.iter().filter(|b| all[**b].hollow).map(|b| [255, 255, heavy(b)]));
 +            inks.sort_unstable();
 +            inks.dedup();
@@ -5522,9 +5654,11 @@ index 0000000..c293ce2
 +            },
 +            ink: bar.ink,
 +            sample: Sample::Box,
++            hollow: bar.hollow,
 +            dashed: false,
 +            width: 0.0,
 +            second: false,
++            own: None,
 +            share: false,
 +            points: vec![None; lattice.slots.len()],
 +            order: bar.shape,
@@ -5795,7 +5929,11 @@ index 0000000..c293ce2
 +    fn attempt(&self, region: &Region, bars: bool) -> Result<Plot, &'static str> {
 +        let view = self.view;
 +        let mut main = self.scales[region.main].clone();
-+        let mut other = region.other.map(|o| self.scales[o].clone());
++        // The axis of the chart above, or labels repeated on the other side.
++        let mut other = region
++            .other
++            .map(|o| self.scales[o].clone())
++            .filter(|o| !main.same(o));
 +        let pitch = main.pitch();
 +        let open = Frame::new(
 +            region.frame.x0,
@@ -5950,6 +6088,7 @@ index 0000000..c293ce2
 +            label: None,
 +            track,
 +            total: None,
++            tags: Vec::new(),
 +        };
 +        if let Some(block) = block {
 +            plot.slots = block.slots;
@@ -6002,6 +6141,8 @@ index 0000000..c293ce2
 +        for strand in &mut plot.strands {
 +            confirm(view, strand, &mut free, &pool);
 +        }
++        self.prefer(&mut plot, &mut free, &pool);
++        self.loose(&mut plot, &curves, &mut free, &pool);
 +        self.constants(&mut plot, &mut free);
 +        self.zeros(&mut plot, &mut free, &pool);
 +        self.tracks(&mut plot);
@@ -6015,6 +6156,7 @@ index 0000000..c293ce2
 +                return Err("dots without rows");
 +            }
 +        }
++        self.tags(&mut plot, &taken);
 +        plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
 +        if plot.points() == 0 {
 +            return Err("no values");
@@ -6027,7 +6169,7 @@ index 0000000..c293ce2
 +        for second in [false, true] {
 +            let slot = if second { &plot.second } else { &plot.scale };
 +            let Some(scale) = slot else { continue };
-+            let on = |s: &&Strand| s.second == second;
++            let on = |s: &&Strand| s.second == second && s.own.is_none();
 +            let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar);
 +            let base = plot
 +                .base
@@ -6046,7 +6188,7 @@ index 0000000..c293ce2
 +                }
 +            }
 +            let Some(new) = scale.gauge(&readings, base) else { continue };
-+            for strand in plot.strands.iter_mut().filter(|s| s.second == second) {
++            for strand in plot.strands.iter_mut().filter(|s| s.second == second && s.own.is_none()) {
 +                rescale(strand, &new);
 +            }
 +            if second {
@@ -6055,6 +6197,169 @@ index 0000000..c293ce2
 +                plot.scale = Some(new);
 +            }
 +        }
++    }
++
++    /// Lines whose printed numbers follow a scale of their own, drawn over the
++    /// bars without an axis.
++    fn loose(&self, plot: &mut Plot, curves: &[Curve], free: &mut [bool], pool: &[usize]) {
++        for curve in curves.iter().filter(|c| c.shape == Shape::Line) {
++            let at = plot
++                .strands
++                .iter()
++                .position(|s| s.kind == Kind::Line && s.order == curve.order);
++            if let Some(at) = at
++                && plot.strands[at].points.iter().flatten().any(|p| p.hit.is_some())
++            {
++                continue;
++            }
++            let nodes: Vec<(f32, f32)> = if curve.knots.is_empty() {
++                curve.dots.clone()
++            } else {
++                curve.knots.iter().filter_map(|x| Some((*x, curve.value(*x)?))).collect()
++            };
++            let half = 0.4 * plot.pitch;
++            let Some((base, slope, _)) = printed::fit(self.view, &nodes, half, free, pool) else {
++                continue;
++            };
++            let own = Scale::bare(base, slope, 0.0);
++            let Some(mut strand) = self.trace(plot, curve, &own) else {
++                continue;
++            };
++            confirm(self.view, &mut strand, free, pool);
++            strand.own = Some(own);
++            match at {
++                Some(at) => plot.strands[at] = strand,
++                None => plot.strands.push(strand),
++            }
++        }
++    }
++
++    /// Lines without any axis whose points all carry their value.
++    pub fn alone(&self) -> Vec<Plot> {
++        let view = self.view;
++        let mut out: Vec<Plot> = Vec::new();
++        if view.flip {
++            return out;
++        }
++        let mut curves = curves::chains(view);
++        curves::dots(view, &view.page(), &mut curves);
++        for (at, curve) in curves.iter().enumerate() {
++            let nodes: Vec<(f32, f32)> = if curve.knots.is_empty() {
++                curve.dots.clone()
++            } else {
++                curve.knots.iter().filter_map(|x| Some((*x, curve.value(*x)?))).collect()
++            };
++            let known = |p: &Plot| p.strands.iter().any(|s| s.order == curve.order);
++            if !(3..=60).contains(&nodes.len()) || out.iter().any(known) {
++                continue;
++            }
++            let steps: Vec<f32> = nodes.windows(2).map(|w| w[1].0 - w[0].0).collect();
++            let pitch = steps.iter().copied().fold(f32::MAX, f32::min);
++            if pitch < 4.0 {
++                continue;
++            }
++            let frame = curve.frame();
++            let pool = printed::pool(view, &frame, &self.free);
++            if printed::fit(view, &nodes, 0.4 * pitch, &self.free, &pool).is_none() {
++                continue;
++            }
++            // Other lines over the same places belong to the chart.
++            let group: Vec<Curve> = curves
++                .iter()
++                .enumerate()
++                .filter(|(i, c)| {
++                    let f = c.frame();
++                    let near = f.gap(&frame).1 < 60.0;
++                    *i == at || near && {
++                        let hits = nodes.iter().filter(|n| c.node(n.0, 1.0).is_some()).count();
++                        hits >= 2 && f.x0 > frame.x0 - 2.0 * pitch && f.x1 < frame.x1 + 2.0 * pitch
++                    }
++                })
++                .map(|(_, c)| c.clone())
++                .collect();
++            let region = group.iter().map(Curve::frame).reduce(|a, b| a.union(&b)).unwrap_or(frame);
++            let mut plot = Plot {
++                flip: false,
++                region,
++                scale: None,
++                second: None,
++                across: None,
++                slots: nodes.iter().map(|n| n.0).collect(),
++                pitch,
++                names: Vec::new(),
++                band: Band::default(),
++                side: Side::After,
++                strands: Vec::new(),
++                base: None,
++                bars: Vec::new(),
++                score: 0.0,
++                confidence: 0.8,
++                sampled: false,
++                missed: 0,
++                label: None,
++                track: false,
++                total: None,
++                tags: Vec::new(),
++            };
++            let mut free = self.free.clone();
++            let pool = printed::pool(view, &region, &free);
++            self.loose(&mut plot, &group, &mut free, &pool);
++            if plot.strands.is_empty() {
++                continue;
++            }
++            let mut taken = self.ticks(&[], &plot.inks(), &[]);
++            for hit in plot.strands.iter().flat_map(|s| s.points.iter().flatten()).filter_map(|p| p.hit) {
++                taken[view.numbers[hit.number].phrase] = true;
++            }
++            self.name(&mut plot, &taken);
++            let named = plot.names.iter().flatten().count();
++            if named * 10 < plot.slots.len() * 8 {
++                continue;
++            }
++            plot.score = 0.8 * plot.points() as f32;
++            out.push(plot);
++        }
++        out
++    }
++
++    /// Bars that agree with their numbers but not with the axis: the labels of
++    /// the axis were placed by hand.
++    fn prefer(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
++        let view = self.view;
++        let (Some(base), Some(scale)) = (plot.base, &plot.scale) else { return };
++        let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar) && !s.second;
++        if scale.log || scale.ticks.len() < 3 || !plot.strands.iter().all(barred) || (scale.at(0.0) - base).abs() > 1.5 {
++            return;
++        }
++        let (hits, points) = (plot.hits(), plot.points());
++        if points < 6 || hits * 10 > points * 7 {
++            return;
++        }
++        let mut left = free.to_vec();
++        for hit in plot.strands.iter().flat_map(|s| s.points.iter().flatten()).filter_map(|p| p.hit) {
++            left[hit.number] = true;
++        }
++        let rods: Vec<Rod> = plot
++            .strands
++            .iter()
++            .flat_map(|s| s.points.iter().flatten().map(|p| p.rod.clone()))
++            .collect();
++        let Some((slope, count)) = printed::calibrate(view, &rods, &left, pool) else {
++            return;
++        };
++        if count * 10 < points * 9 || count < hits + 3 {
++            return;
++        }
++        let new = scale.through(base, slope);
++        for strand in &mut plot.strands {
++            rescale(strand, &new);
++            for point in strand.points.iter_mut().flatten() {
++                point.hit = None;
++            }
++            confirm(view, strand, &mut left, pool);
++        }
++        plot.scale = Some(new);
++        free.copy_from_slice(&left);
 +    }
 +
 +    /// A level line has one number for all categories.
@@ -6619,6 +6924,66 @@ index 0000000..c293ce2
 +    }
 +
 +    /// Names for the slots from the labels beside the axis.
++    /// Bars of a group that each have a name of their own, the same in every
++    /// group: they name the series, and what stands beyond names the groups.
++    fn tags(&self, plot: &mut Plot, taken: &[bool]) {
++        let view = self.view;
++        let Some(base) = plot.base else { return };
++        if plot.strands.len() < 2
++            || plot.slots.len() < 2
++            || plot.total.is_some()
++            || plot.strands.iter().any(|s| s.kind != Kind::Bar)
++        {
++            return;
++        }
++        let edge = plot
++            .bars
++            .iter()
++            .map(|&b| &view.marks.bars[b].frame)
++            .map(|f| if view.flip { f.y0 } else { f.y1 })
++            .fold(base, if view.flip { f32::min } else { f32::max });
++        let mut busy = taken.to_vec();
++        let mut tags: Vec<Option<band::Name>> = Vec::new();
++        for strand in &plot.strands {
++            let mut tag = band::Name::default();
++            let mut count = 0;
++            for point in strand.points.iter().flatten() {
++                let (at, half) = (point.rod.frame.cx(), point.rod.half);
++                let gap = |p: &crate::text::Phrase| {
++                    if view.flip { edge - p.frame.y1 } else { p.frame.y0 - edge }
++                };
++                let found = view
++                    .phrases
++                    .iter()
++                    .enumerate()
++                    .filter(|(i, p)| {
++                        let middle = if view.flip { p.mid } else { p.frame.cx() };
++                        !taken[*i]
++                            && p.upright()
++                            && (middle - at).abs() < 0.7 * half
++                            && (-1.5..60.0).contains(&gap(p))
++                            && p.text.chars().any(char::is_alphabetic)
++                    })
++                    .min_by(|a, b| gap(a.1).total_cmp(&gap(b.1)));
++                let Some((i, p)) = found else { return };
++                if count == 0 {
++                    tag.text = p.text.clone();
++                } else if tag.text != p.text {
++                    return;
++                }
++                count += 1;
++                busy[i] = true;
++                tag.words.extend(&p.words);
++            }
++            if count < 2 || tags.iter().flatten().any(|t| t.text == tag.text) {
++                return;
++            }
++            tags.push(Some(tag));
++        }
++        plot.tags = tags;
++        self.name(plot, &busy);
++    }
++
 +    fn name(&self, plot: &mut Plot, taken: &[bool]) {
 +        let view = self.view;
 +        let mut band;
@@ -6800,9 +7165,11 @@ index 0000000..c293ce2
 +            },
 +            ink: curve.ink,
 +            sample: curve.sample,
++            hollow: false,
 +            dashed: curve.dashed,
 +            width: curve.width,
 +            second: false,
++            own: None,
 +            share: false,
 +            points,
 +            order: curve.order,
@@ -6859,10 +7226,17 @@ index 0000000..c293ce2
 +            label: None,
 +            track: end.is_some(),
 +            total: None,
++            tags: Vec::new(),
 +        };
 +        self.zeros(&mut plot, &mut free, &pool);
 +        self.tracks(&mut plot);
 +        self.totals(&mut plot, &mut free, &pool);
++        if !view.flip {
++            let mut curves = curves::lines(view, &plot.region);
++            curves::dots(view, &plot.region, &mut curves);
++            curves.retain(|c| c.dots.len() > 2);
++            self.loose(&mut plot, &curves, &mut free, &pool);
++        }
 +        let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);
 +        for strand in &plot.strands {
 +            for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
@@ -6870,6 +7244,7 @@ index 0000000..c293ce2
 +            }
 +        }
 +        self.name(&mut plot, &taken);
++        self.tags(&mut plot, &taken);
 +        Ok(plot)
 +    }
 +}
@@ -6890,7 +7265,21 @@ index 0000000..c293ce2
 +                    let f = &view.numbers[n].frame;
 +                    free[n] && area.holds(f.cx(), f.cy())
 +                });
-+                let (number, other) = (inside.next()?, inside.next());
++                let (number, other) = (inside.next(), inside.next());
++                // A part too thin for its number has it beyond the end.
++                let rod = &point.rod;
++                let thin = (rod.end - rod.start).abs();
++                let number = number.or_else(|| {
++                    pool.iter().copied().find(|&n| {
++                        let (f, size) = (&view.numbers[n].frame, view.numbers[n].size);
++                        let gap = if rod.end < rod.start { rod.end - f.y1 } else { f.y0 - rod.end };
++                        let beside = (f.cy() - rod.frame.cy()).abs() < 0.8 * size;
++                        free[n]
++                            && thin < 1.5 * size
++                            && ((-0.5..1.2 * size).contains(&gap) || beside)
++                            && (f.cx() - rod.frame.cx()).abs() < rod.half.min(size)
++                    })
++                })?;
 +                let num = view.numbers[number].nums.first()?;
 +                if other.is_some() || !(0.0..=100.0).contains(&num.value) {
 +                    return None;
@@ -6906,7 +7295,7 @@ index 0000000..c293ce2
 +                length += (point.rod.end - point.rod.start).abs();
 +                parts += 1;
 +            }
-+            if parts < 2 || (sum - 100.0).abs() > 1.6 {
++            if parts < 2 || (sum - 100.0).abs() > 0.6 + 0.5 * f64::from(parts) {
 +                return None;
 +            }
 +            lengths.push(length);
@@ -6945,6 +7334,7 @@ index 0000000..c293ce2
 +            label: None,
 +            track: false,
 +            total: None,
++            tags: Vec::new(),
 +        };
 +        plot.score = 0.8 * plot.points() as f32;
 +        let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);
@@ -6998,10 +7388,10 @@ index 0000000..c293ce2
 +}
 diff --git a/crates/librarian-charts/src/printed.rs b/crates/librarian-charts/src/printed.rs
 new file mode 100644
-index 0000000..3cfb928
+index 0000000..a0b14c9
 --- /dev/null
 +++ b/crates/librarian-charts/src/printed.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,245 @@
 +//! Numbers printed beside the marks. They are taken instead of the measured
 +//! value when both agree, and they calibrate a chart that has no axis.
 +use crate::{
@@ -7071,9 +7461,10 @@ index 0000000..3cfb928
 +) -> Vec<Reading> {
 +    near(view, rod, free, pool)
 +        .into_iter()
-+        .flat_map(|(i, _)| &view.numbers[i].nums)
-+        .map(|num| Reading {
++        .flat_map(|(i, _)| view.numbers[i].nums.iter().map(move |num| (i, num)))
++        .map(|(number, num)| Reading {
 +            mark,
++            number,
 +            at: rod.end,
 +            value: num.value,
 +            slack: num.slack(),
@@ -7179,12 +7570,79 @@ index 0000000..3cfb928
 +    let enough = count >= 3 && count * 10 >= labelled.len() * 7;
 +    (enough && varied && bottom > 0.0).then(|| (top / bottom, count))
 +}
++
++/// A straight-line function from position to value that the numbers printed at
++/// the points of a line agree with. Returns base, slope and how many agree.
++pub fn fit(
++    view: &View<'_>,
++    nodes: &[(f32, f32)],
++    half: f32,
++    free: &[bool],
++    pool: &[usize],
++) -> Option<(f64, f64, usize)> {
++    if !(3..=60).contains(&nodes.len()) {
++        return None;
++    }
++    let mut readings: Vec<Reading> = Vec::new();
++    for (mark, &(x, y)) in nodes.iter().enumerate() {
++        let rod = Rod {
++            frame: Frame::new(x, y, x, y),
++            end: y,
++            start: y,
++            half,
++            value: None,
++        };
++        readings.extend(self::readings(view, &rod, free, pool, mark));
++    }
++    let slope_of = |a: &Reading, b: &Reading| (b.value - a.value) / f64::from(b.at - a.at);
++    let agree = |base: f64, slope: f64| -> Vec<&Reading> {
++        let mut out: Vec<&Reading> = Vec::new();
++        for r in &readings {
++            let off = (base + slope * f64::from(r.at) - r.value).abs();
++            if off <= r.slack + 0.9 * slope.abs() && !out.iter().any(|o| o.mark == r.mark || o.number == r.number) {
++                out.push(r);
++            }
++        }
++        out
++    };
++    let mut best: Vec<&Reading> = Vec::new();
++    for (i, a) in readings.iter().enumerate() {
++        for b in &readings[i + 1..] {
++            if a.mark == b.mark || a.number == b.number || (a.at - b.at).abs() < 3.0 {
++                continue;
++            }
++            // Larger values stand higher.
++            let slope = slope_of(a, b);
++            if slope >= 0.0 {
++                continue;
++            }
++            let hits = agree(a.value - slope * f64::from(a.at), slope);
++            if hits.len() > best.len() {
++                best = hits;
++            }
++        }
++    }
++    let count = best.len();
++    if count < 3 || count * 10 < nodes.len() * 8 {
++        return None;
++    }
++    let n = count as f64;
++    let mx = best.iter().map(|r| f64::from(r.at)).sum::<f64>() / n;
++    let my = best.iter().map(|r| r.value).sum::<f64>() / n;
++    let sxx: f64 = best.iter().map(|r| (f64::from(r.at) - mx).powi(2)).sum();
++    let sxy: f64 = best.iter().map(|r| (f64::from(r.at) - mx) * (r.value - my)).sum();
++    let slope = sxy / sxx.max(1e-9);
++    let mut inks: Vec<Option<crate::scene::Ink>> = best.iter().map(|r| view.numbers[r.number].ink).collect();
++    inks.dedup();
++    let alike = inks.len() == 1;
++    (slope < 0.0 && (count > 3 || alike && count == nodes.len())).then_some((my - slope * mx, slope, count))
++}
 diff --git a/crates/librarian-charts/src/proof.rs b/crates/librarian-charts/src/proof.rs
 new file mode 100644
-index 0000000..9944d4a
+index 0000000..ab5fcc9
 --- /dev/null
 +++ b/crates/librarian-charts/src/proof.rs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,193 @@
 +//! Weighs whether the marks and numbers of a page are a chart at all. Tables,
 +//! forms and maps also have numbers in columns, rules and shaded rectangles;
 +//! what they lack is the agreement between the size of a mark and a number.
@@ -7252,6 +7710,14 @@ index 0000000..9944d4a
 +        }
 +        if self.track {
 +            sum += 2.0;
++        }
++        if self.bars == 0 && self.ticks == 0 && !self.pie {
++            // A line without an axis is known by the numbers at its points.
++            sum += over(self.kinds, 1, 6) - 0.5 * self.kinds.min(6) as f32;
++            sum -= 4.0 * self.points.saturating_sub(self.hits) as f32 / self.points.max(1) as f32;
++            if self.named * 10 >= self.slots * 8 {
++                sum += 1.5;
++            }
 +        }
 +        if self.ticks == 2 {
 +            sum -= 2.0;
@@ -7335,12 +7801,16 @@ index 0000000..9944d4a
 +                Kind::Scatter => out.dots += 1,
 +                Kind::Pie => out.pie = true,
 +            }
-+            if let Some(hit) = &p.hit {
++            if let Some(hit) = &p.hit
++                && matches!(strand.kind, Kind::Bar | Kind::StackedBar)
++            {
 +                pairs.push((
 +                    (p.rod.end - p.rod.start).abs(),
 +                    hit.value.abs(),
 +                    0.55 * 10f64.powi(-i32::from(hit.decimals)),
 +                ));
++            }
++            if let Some(hit) = &p.hit {
 +                values.push((hit.value * 1000.0).round() as i64);
 +            }
 +        }
@@ -7368,10 +7838,10 @@ index 0000000..9944d4a
 +}
 diff --git a/crates/librarian-charts/src/read.rs b/crates/librarian-charts/src/read.rs
 new file mode 100644
-index 0000000..04ed5b3
+index 0000000..0a2b513
 --- /dev/null
 +++ b/crates/librarian-charts/src/read.rs
-@@ -0,0 +1,780 @@
+@@ -0,0 +1,785 @@
 +//! From a page to its charts.
 +use crate::{
 +    band::Name,
@@ -7446,6 +7916,7 @@ index 0000000..04ed5b3
 +                            })
 +                            .filter_map(|s| context.labelled(s).ok()),
 +                    );
++                    found.extend(context.alone());
 +                } else {
 +                    found.extend(
 +                        region::panels(view, &scales[side], region::find(view, &scales[side]))
@@ -7787,6 +8258,8 @@ index 0000000..04ed5b3
 +    }
 +    let names = if plot.label.is_some() || plot.strands.iter().any(|s| s.kind == Kind::Pie) {
 +        vec![plot.label.clone()]
++    } else if !plot.tags.is_empty() {
++        plot.tags.clone()
 +    } else if let Some(at) = plot.total {
 +        let mut parts = plot.clone();
 +        parts.strands.remove(at);
@@ -7984,6 +8457,8 @@ index 0000000..04ed5b3
 +        .map(|(strand, name)| {
 +            let scale = if strand.share {
 +                None
++            } else if strand.own.is_some() {
++                strand.own.as_ref()
 +            } else if strand.second {
 +                plot.second.as_ref()
 +            } else {
@@ -8447,10 +8922,10 @@ index 0000000..1eca7ca
 +}
 diff --git a/crates/librarian-charts/src/scale.rs b/crates/librarian-charts/src/scale.rs
 new file mode 100644
-index 0000000..410fa8c
+index 0000000..369599e
 --- /dev/null
 +++ b/crates/librarian-charts/src/scale.rs
-@@ -0,0 +1,604 @@
+@@ -0,0 +1,659 @@
 +//! Finds the numeric axes of a page. A row or column of printed numbers is an
 +//! axis when the numbers are a straight-line function of their positions, or
 +//! their logarithms are. Grid lines and tick marks then give the exact places
@@ -8563,6 +9038,7 @@ index 0000000..410fa8c
 +#[derive(Debug, Clone, Copy)]
 +pub struct Reading {
 +    pub mark: usize,
++    pub number: usize,
 +    pub at: f32,
 +    pub value: f64,
 +    pub slack: f64,
@@ -8590,11 +9066,18 @@ index 0000000..410fa8c
 +            Some(_) => vec![0.0],
 +            None => near.iter().map(|r| r.at - self.at(r.value)).collect(),
 +        };
++        // Marks with a number, each number counted once.
 +        let marks = |list: &[&Reading]| {
-+            let mut out: Vec<usize> = list.iter().map(|r| r.mark).collect();
-+            out.sort_unstable();
-+            out.dedup();
-+            out.len()
++            [|r: &Reading| r.mark, |r: &Reading| r.number]
++                .map(|key| {
++                    let mut out: Vec<usize> = list.iter().map(|r| key(r)).collect();
++                    out.sort_unstable();
++                    out.dedup();
++                    out.len()
++                })
++                .into_iter()
++                .min()
++                .unwrap_or(0)
 +        };
 +        let mut best: Option<(usize, f32, Vec<&Reading>)> = None;
 +        for &shift in &shifts {
@@ -8616,7 +9099,13 @@ index 0000000..410fa8c
 +                best = Some((count, shift, hits));
 +            }
 +        }
-+        let (count, _, hits) = best?;
++        let (count, shift, mut hits) = best?;
++        // One reading for each mark, the nearest.
++        let off = |r: &Reading| (self.at(r.value) + shift - r.at).abs();
++        hits.sort_by(|a, b| a.mark.cmp(&b.mark).then(off(a).total_cmp(&off(b))));
++        hits.dedup_by_key(|r| r.mark);
++        hits.sort_by(|a, b| a.number.cmp(&b.number).then(off(a).total_cmp(&off(b))));
++        hits.dedup_by_key(|r| r.number);
 +        if count < 3 || count * 10 < marks(&near) * 7 {
 +            return None;
 +        }
@@ -8669,6 +9158,47 @@ index 0000000..410fa8c
 +        }
 +        out.exact = true;
 +        Some(out)
++    }
++}
++
++impl Scale {
++    /// A scale without labels, known from the numbers printed at the marks.
++    pub fn bare(base: f64, slope: f64, size: f32) -> Scale {
++        Scale {
++            ticks: Vec::new(),
++            log: false,
++            base,
++            slope,
++            lane: Frame::default(),
++            size,
++            style: Style::default(),
++            decimals: 0,
++            grid: None,
++            exact: true,
++            shift: 0.0,
++        }
++    }
++
++    /// The scale with zero at a position and another value per point, where
++    /// the bars say that the labels are not in their place.
++    pub fn through(&self, zero: f32, slope: f64) -> Scale {
++        let mut out = self.clone();
++        out.slope = slope.abs() * self.slope.signum();
++        out.base = -out.slope * f64::from(zero);
++        out.log = false;
++        for tick in &mut out.ticks {
++            tick.at = ((tick.value - out.base) / out.slope) as f32;
++        }
++        out
++    }
++
++    /// Whether another scale has the same values in the same places.
++    pub fn same(&self, other: &Scale) -> bool {
++        self.log == other.log
++            && other
++                .ticks
++                .iter()
++                .all(|t| (self.at(t.value) - other.at(t.value)).abs() < 1.2 * self.size)
 +    }
 +}
 +
@@ -9221,10 +9751,10 @@ index 0000000..673db31
 +}
 diff --git a/crates/librarian-charts/src/text.rs b/crates/librarian-charts/src/text.rs
 new file mode 100644
-index 0000000..7e04050
+index 0000000..e3aa3e1
 --- /dev/null
 +++ b/crates/librarian-charts/src/text.rs
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,181 @@
 +//! Words joined to phrases: runs of words on one baseline, at any angle.
 +use crate::scene::{Frame, Ink, Scene, Word};
 +
@@ -9367,7 +9897,13 @@ index 0000000..7e04050
 +            let (_, long) = axis(&scene.words[w]);
 +            let start = keys[w].2 - long / 2.0;
 +            let gap = start - edge;
-+            let space = 0.48 * scene.words[w].size;
++            // Numbers in a row stand closer than the words of justified text.
++            let wordy = |i: usize| {
++                let text = &scene.words[i].text;
++                text.chars().filter(|c| c.is_alphabetic()).count() > 1 && !text.chars().any(|c| c.is_ascii_digit())
++            };
++            let prose = wordy(w) && run.last().is_some_and(|&l| wordy(l));
++            let space = if prose { 0.6 } else { 0.48 } * scene.words[w].size;
 +            let style = run
 +                .last()
 +                .is_none_or(|&l| scene.words[l].ink == scene.words[w].ink || gap < 0.33 * size);
@@ -9402,10 +9938,10 @@ index 0000000..7e04050
 +}
 diff --git a/crates/librarian-charts/src/title.rs b/crates/librarian-charts/src/title.rs
 new file mode 100644
-index 0000000..7e2d3a1
+index 0000000..450743b
 --- /dev/null
 +++ b/crates/librarian-charts/src/title.rs
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,255 @@
 +//! Titles of charts and axes: texts set apart above the chart, and texts along
 +//! its axes.
 +use crate::{band::Name, num, scene::Frame, text::Phrase};
@@ -9628,12 +10164,18 @@ index 0000000..7e2d3a1
 +            order,
 +        ));
 +    }
++    // A heading in bold type above plain labels is the title of the chart.
++    let bold = phrases
++        .iter()
++        .filter(|p| lane.touches(&p.frame) && num::read(&p.text).is_some())
++        .any(|p| p.bold);
 +    phrases
 +        .iter()
 +        .enumerate()
 +        .filter(|(i, p)| {
 +            !taken[*i]
 +                && p.upright()
++                && (bold || !p.bold)
 +                && num::read(&p.text).is_none()
 +                && p.text.chars().count() < 45
 +                && p.frame.y1 < lane.y0 + 1.0

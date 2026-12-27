@@ -49,7 +49,7 @@ index b8baa17..f9d25d3 100644
              output.join(format!("{stem}.md")),
              layout::markdown(&document, options),
 diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
-index bf013be..e2e7107 100644
+index bf013be..a776f63 100644
 --- a/crates/librarian-core/src/layout.rs
 +++ b/crates/librarian-core/src/layout.rs
 @@ -19,6 +19,7 @@ mod lattice;
@@ -90,18 +90,31 @@ index bf013be..e2e7107 100644
  }
  
  #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-@@ -253,6 +270,9 @@ pub struct ModelRegion {
+@@ -253,10 +270,22 @@ pub struct ModelRegion {
      pub kind: RegionKind,
      pub bbox: Rect,
      pub score: f32,
 +    /// Rank in the reading order of the page, when the model gave one.
 +    #[serde(default, skip_serializing_if = "Option::is_none")]
 +    pub order: Option<u32>,
++    /// What else the model took the same place for, with a lower score.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub also: Vec<Rival>,
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub table: Option<TableShape>,
  }
+ 
++#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
++pub struct Rival {
++    pub kind: RegionKind,
++    pub score: f32,
++}
++
+ impl ModelRegion {
+     pub fn tabular(&self) -> bool {
+         self.kind == RegionKind::Table
 diff --git a/crates/librarian-core/src/layout/blocks.rs b/crates/librarian-core/src/layout/blocks.rs
-index 2d0b58c..62fe948 100644
+index 2d0b58c..e845aab 100644
 --- a/crates/librarian-core/src/layout/blocks.rs
 +++ b/crates/librarian-core/src/layout/blocks.rs
 @@ -24,6 +24,24 @@ pub(crate) struct Draft {
@@ -129,6 +142,38 @@ index 2d0b58c..62fe948 100644
      fn follow(&mut self, number: Draft) {
          let shift = number.text.len() as u32 + 1;
          for span in &mut self.spans {
+@@ -1086,7 +1104,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
+         if pictured {
+             draft.role = Role::Paragraph;
+         }
+-        draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
++        if !super::panes::ranked(ctx) {
++            draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
++        }
+     }
+     for at in 1..drafts.len() {
+         if drafts[at].stacked && field(&drafts[at - 1].text) && field(&drafts[at].text) {
+diff --git a/crates/librarian-core/src/layout/geom.rs b/crates/librarian-core/src/layout/geom.rs
+index 5c88f37..f6d896a 100644
+--- a/crates/librarian-core/src/layout/geom.rs
++++ b/crates/librarian-core/src/layout/geom.rs
+@@ -50,6 +50,16 @@ impl Rect {
+     pub fn intersection_area(&self, other: &Rect) -> f32 {
+         self.overlap_x(other) * self.overlap_y(other)
+     }
++    /// The part of this place that lies inside another, if any does.
++    pub fn within(&self, other: &Rect) -> Option<Rect> {
++        let part = Rect::from_edges(
++            self.x.max(other.x),
++            self.y.max(other.y),
++            self.right().min(other.right()),
++            self.bottom().min(other.bottom()),
++        );
++        (part.w >= 0.0 && part.h >= 0.0).then_some(part)
++    }
+     pub fn contains_point(&self, x: f32, y: f32) -> bool {
+         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+     }
 diff --git a/crates/librarian-core/src/layout/guide.rs b/crates/librarian-core/src/layout/guide.rs
 index 5d2da7a..60243c9 100644
 --- a/crates/librarian-core/src/layout/guide.rs
@@ -144,18 +189,19 @@ index 5d2da7a..60243c9 100644
              | RegionKind::KeyValueRegion
 diff --git a/crates/librarian-core/src/layout/panes.rs b/crates/librarian-core/src/layout/panes.rs
 new file mode 100644
-index 0000000..b43cf74
+index 0000000..368b60b
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/panes.rs
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,305 @@
 +//! A page divided by the regions of the page layout model. Every word belongs
 +//! to one region or to none, and a line of text is never cut by the edge of a
 +//! region. Words that no region holds keep the measured segmentation.
 +use super::blocks::{Draft, flow_blocks};
 +use super::geom::union_all;
 +use super::regions::{Node, segment};
-+use super::text::{Ctx, lines_from, word_size};
-+use super::{Rect, RegionKind, Role};
++use super::tables::TableNode;
++use super::text::{Ctx, caption_like, lines_from, word_size};
++use super::{Element, PageInput, Rect, RegionKind, Role};
 +
 +pub(super) fn trial(letter: char) -> bool {
 +    static SET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -176,6 +222,77 @@ index 0000000..b43cf74
 +pub(super) fn ranked(ctx: &Ctx) -> bool {
 +    let mut regions = ctx.page.regions.iter().flatten();
 +    regions.any(|region| region.order.is_some())
++}
++
++/// Whether a block is a heading. The model weighs how the place looks against
++/// its other readings of it, the judge how the type of the file is set. Both
++/// speak in odds, and the second is discounted because it sees much of what the
++/// first sees.
++pub(super) fn heads(page: &PageInput, element: &Element, judged: f32) -> Option<bool> {
++    // One block in nine is a heading. Of the titles over figures and panels,
++    // which the model does not tell from captions, one in five is.
++    const USUAL: f32 = 0.12;
++    const OVER_FIGURE: f32 = 0.25;
++    const FIGURES: f32 = 0.05;
++    const DISCOUNT: f32 = 0.7;
++    let title = |kind| matches!(kind, RegionKind::Title | RegionKind::SectionHeader);
++    let region = page
++        .regions
++        .iter()
++        .flatten()
++        .filter(|region| region.order.is_some() && !region.tabular() && !region.kind.pictorial())
++        .filter(|region| region.bbox.contains_center(&element.bbox))
++        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))?;
++    if region.kind == RegionKind::Caption && caption_like(&element.text) {
++        return Some(false);
++    }
++    let best = |wanted: bool| {
++        let rivals = region.also.iter().map(|rival| (rival.kind, rival.score));
++        std::iter::once((region.kind, region.score))
++            .chain(rivals)
++            .filter(|(kind, _)| title(*kind) == wanted)
++            .map(|(_, score)| score)
++            .fold(0.01, f32::max)
++    };
++    let mut seen = best(true) / best(false);
++    if region.kind == RegionKind::Caption {
++        seen = seen.max(OVER_FIGURE);
++    }
++    let count = |of: fn(char) -> bool| element.text.chars().filter(|c| of(*c)).count();
++    if 2 * count(|c| c.is_ascii_digit()) > count(char::is_alphabetic) {
++        seen *= FIGURES;
++    }
++    let judged = judged.clamp(0.01, 0.99);
++    let typed = judged / (1.0 - judged) / USUAL;
++    Some(seen * typed.powf(DISCOUNT) > 1.0)
++}
++
++/// A table of prose that the model did not see: it reads the words as text.
++pub(super) fn refuted(ctx: &Ctx, table: &TableNode) -> bool {
++    let regions = || {
++        ctx.page
++            .regions
++            .iter()
++            .flatten()
++            .filter(|r| r.order.is_some())
++    };
++    let backed = regions().any(|region| {
++        (region.tabular() || region.kind == RegionKind::DocumentIndex)
++            && region.bbox.intersection_area(&table.bbox)
++                > 0.3 * region.bbox.area().min(table.bbox.area())
++    });
++    if backed || table.numeric(ctx) {
++        return false;
++    }
++    let (mut read, mut all) = (0, 0);
++    for id in table.words() {
++        let word = &ctx.word(id).bbox;
++        all += 1;
++        read += usize::from(regions().any(|region| {
++            !region.tabular() && !region.kind.pictorial() && region.bbox.contains_center(word)
++        }));
++    }
++    read * 2 > all
 +}
 +
 +/// Give each free word to the smallest region around its centre.
@@ -258,23 +375,43 @@ index 0000000..b43cf74
 +            atoms.push(Node::Pane(at, pane.bounds(ctx)));
 +        }
 +    }
-+    let mut parts: Vec<(Option<u32>, Vec<Node>)> = vec![(None, Vec::new())];
 +    let nodes = segment(ctx, loose, atoms, rules, None);
 +    if trial('o') {
 +        return nodes;
 +    }
-+    for node in nodes {
-+        match rank(ctx, panes, &node) {
-+            Some(rank) => parts.push((Some(rank), vec![node])),
-+            None => {
-+                if let Some((_, part)) = parts.last_mut() {
-+                    part.push(node);
-+                }
++    let ranks: Vec<Option<u32>> = nodes.iter().map(|node| rank(ctx, panes, node)).collect();
++    let boxes: Vec<Rect> = nodes.iter().map(|node| node.bbox(ctx)).collect();
++    let mut last = 0;
++    let keys: Vec<u32> = (0..nodes.len())
++        .map(|at| {
++            if let Some(rank) = ranks[at] {
++                last = 4 * rank + 2;
++                return 4 * rank + 1;
 +            }
-+        }
-+    }
-+    parts.sort_by_key(|(rank, _)| *rank);
-+    parts.into_iter().flat_map(|(_, part)| part).collect()
++            // What no region holds follows the region above it in its column, or
++            // leads the region below it.
++            let bbox = &boxes[at];
++            let column = || {
++                (0..nodes.len()).filter_map(|other| {
++                    let near = &boxes[other];
++                    let shared = near.overlap_x(bbox) > 0.3 * near.w.min(bbox.w);
++                    ranks[other].filter(|_| shared).map(|rank| (near, rank))
++                })
++            };
++            let above = column()
++                .filter(|(near, _)| near.cy() <= bbox.cy())
++                .max_by(|a, b| a.0.bottom().total_cmp(&b.0.bottom()).then(a.1.cmp(&b.1)));
++            let below = column().min_by(|a, b| a.0.y.total_cmp(&b.0.y));
++            match (above, below) {
++                (Some((_, rank)), _) => 4 * rank + 2,
++                (None, Some((_, rank))) => 4 * rank,
++                (None, None) => last,
++            }
++        })
++        .collect();
++    let mut placed: Vec<(u32, Node)> = keys.into_iter().zip(nodes).collect();
++    placed.sort_by_key(|(key, _)| *key);
++    placed.into_iter().map(|(_, node)| node).collect()
 +}
 +
 +fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
@@ -323,41 +460,46 @@ index 0000000..b43cf74
 +        })
 +    }
 +
-+    /// The blocks of the region. A region of one kind is one block; running
-+    /// text keeps the lists, code and entries measured in it.
-+    pub fn blocks(&self, ctx: &Ctx) -> Vec<Draft> {
-+        let mut drafts = flow_blocks(ctx, &self.words);
++    /// The blocks of the region, and what their type alone would make of them.
++    /// Running text keeps the items, code and entries measured in it. Anything
++    /// else that the model saw as one block is one, whatever its type sizes.
++    pub fn blocks(&self, ctx: &Ctx) -> Vec<(Draft, Role)> {
++        let drafts = flow_blocks(ctx, &self.words);
 +        let role = self.role(ctx);
-+        if let Some(role) = role {
-+            let mut rest = drafts.into_iter();
-+            let Some(mut whole) = rest.next() else {
-+                return Vec::new();
-+            };
-+            rest.for_each(|draft| whole.join(draft));
-+            whole.role = role;
-+            return vec![whole];
-+        }
-+        for draft in &mut drafts {
-+            if draft.role.furniture() || (draft.role == Role::Heading && !trial('h')) {
-+                draft.role = Role::Paragraph;
++        let count = |role| drafts.iter().filter(|draft| draft.role == role).count();
++        let itemized = role.is_none()
++            && (trial('w')
++                || self.kind == RegionKind::DocumentIndex
++                || count(Role::ListItem) > 1
++                || count(Role::Code) > 0);
++        let plain = |role: Role| {
++            if role.furniture() || role == Role::Heading {
++                Role::Paragraph
++            } else {
++                role
 +            }
-+        }
-+        if trial('w') {
-+            let mut rest = drafts.into_iter();
-+            let mut whole: Vec<Draft> = rest.next().into_iter().collect();
-+            for draft in rest {
-+                match whole.last_mut() {
-+                    Some(last) if last.role == draft.role => last.join(draft),
-+                    _ => whole.push(draft),
++        };
++        let mut parts: Vec<(Draft, Role)> = Vec::new();
++        for draft in drafts {
++            let typed = draft.role;
++            match parts.last_mut() {
++                Some((part, before)) if !itemized => {
++                    if *before == Role::Heading {
++                        *before = typed;
++                    }
++                    part.join(draft);
 +                }
++                _ => parts.push((draft, typed)),
 +            }
-+            return whole;
 +        }
-+        drafts
++        for (part, typed) in &mut parts {
++            part.role = role.unwrap_or(plain(*typed));
++        }
++        parts
 +    }
 +}
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..cac3e7e 100644
+index a849f05..af1026d 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
 @@ -67,6 +67,19 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
@@ -380,7 +522,17 @@ index a849f05..cac3e7e 100644
  /// Keep currency rows in the body. Column names may extend onto one or
  /// two lines above a stable run of numeric rows, even in an unruled table.
  fn settle_body_boundary(table: &mut Element) {
-@@ -842,8 +855,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -293,6 +306,9 @@ struct PageResult {
+     elements: Vec<Element>,
+     /// Flow identity per element; elements of one column share a flow.
+     flows: Vec<u32>,
++    /// What its type alone makes of a block that a region of the layout model
++    /// holds, by the first word of the block.
++    typed: Vec<(u32, Role)>,
+     route: Route,
+ }
+ 
+@@ -842,8 +858,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
              continue;
          }
          let pictured = page.regions.iter().flatten().any(|r| {
@@ -390,13 +542,27 @@ index a849f05..cac3e7e 100644
          });
          // A grid the author captioned as a figure is a drawing of a table.
          if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
-@@ -991,6 +1003,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -991,6 +1006,31 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          table_boxes.push(table.bbox);
          atoms.push(Node::Table(table));
      }
 +    // The page layout model saw the page as a reader does: what it calls a
 +    // picture is one, and a scan behind the text is not.
 +    let panes = if super::panes::ranked(ctx) {
++        atoms.retain(|atom| {
++            let Node::Table(table) = atom else {
++                return true;
++            };
++            let refuted = !super::panes::trial('t') && super::panes::refuted(ctx, table);
++            if refuted {
++                for id in table.words() {
++                    available[id as usize] = true;
++                    taken[id as usize] = false;
++                }
++                table_boxes.retain(|bbox| *bbox != table.bbox);
++            }
++            !refuted
++        });
 +        super::panes::cut(ctx, &available)
 +    } else {
 +        Vec::new()
@@ -408,7 +574,7 @@ index a849f05..cac3e7e 100644
      // Vector figures, with the words drawn inside them. A single shape that
      // holds running text is a panel or frame around content, not a figure:
      // left in, it would glue everything it surrounds into one picture.
-@@ -1031,12 +1054,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1031,12 +1071,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
              None => figures.push(region),
          }
      }
@@ -422,7 +588,7 @@ index a849f05..cac3e7e 100644
          let bbox = region.bbox;
          if bbox.area() < 0.0015 * page_area
              || bbox.area() >= 0.6 * page_area
-@@ -1049,8 +1067,45 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1049,8 +1084,45 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
          figures.push(bbox);
      }
@@ -469,7 +635,7 @@ index a849f05..cac3e7e 100644
          let mut inside: Vec<u32> = (0..total as u32)
              .filter(|id| {
                  let bbox = &ctx.word(*id).bbox;
-@@ -1134,13 +1189,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1134,16 +1206,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          .filter(|r| r.h <= 1.5 && r.w >= 6.0)
          .copied()
          .collect();
@@ -494,7 +660,11 @@ index a849f05..cac3e7e 100644
  
      let mut elements: Vec<Element> = Vec::new();
      let mut flows: Vec<u32> = Vec::new();
-@@ -1181,18 +1240,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
++    let mut typed: Vec<(u32, Role)> = Vec::new();
+     let sheet = Rect::new(0.0, 0.0, page.width, page.height);
+     for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
+         elements.push(element(number, Role::Picture, *background));
+@@ -1181,18 +1258,27 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                  flows.push(flow as u32);
              }
              Node::Figure(rect, words) => {
@@ -513,12 +683,15 @@ index a849f05..cac3e7e 100644
              }
 +            Node::Pane(at, rect) => {
 +                let pane = &panes[at];
-+                let blocks = if pane.kind.pictorial() {
-+                    vec![picture(ctx, rect, pane.words.clone(), tally)]
++                let mut blocks = Vec::new();
++                if pane.kind.pictorial() {
++                    blocks.push(picture(ctx, rect, pane.words.clone(), tally));
 +                } else {
-+                    let drafts = pane.blocks(ctx).into_iter();
-+                    drafts.map(|d| from_draft(number, d, tally)).collect()
-+                };
++                    for (draft, role) in pane.blocks(ctx) {
++                        typed.extend(draft.words.first().map(|&word| (word, role)));
++                        blocks.push(from_draft(number, draft, tally));
++                    }
++                }
 +                for mut e in blocks {
 +                    e.evidence = Evidence::Model;
 +                    e.confidence = pane.score;
@@ -529,6 +702,83 @@ index a849f05..cac3e7e 100644
          }
      }
      // 4. Words outside the reading flow stay in the model, out of the text.
+@@ -1403,6 +1489,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     PageResult {
+         elements,
+         flows,
++        typed,
+         route: Route {
+             page: number,
+             tier,
+@@ -2032,6 +2119,7 @@ pub fn observe(
+     let mut flows: Vec<(u32, u32)> = Vec::new();
+     let mut routing = Vec::new();
+     let mut margins = Vec::new();
++    let mut typeset: HashMap<(u32, u32), Role> = HashMap::new();
+     let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
+     let typed = super::typewriter::pages(&views, &input.fonts);
+     let fonts = super::typewriter::code_fonts(&views, &input.fonts);
+@@ -2050,6 +2138,8 @@ pub fn observe(
+             stats: &stats,
+         };
+         let result = page_elements(&ctx, &mut tally);
++        let own = result.typed.iter();
++        typeset.extend(own.map(|&(word, role)| ((page.number, word), role)));
+         let start = elements.len();
+         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
+             e.id = format!("p{}-e{index}", page.number);
+@@ -2129,9 +2219,37 @@ pub fn observe(
+             .then_some(i)
+         })
+         .collect();
+-    for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
++    // The judge knows a block by the role its type suggests, not by the one the
++    // layout model gave it.
++    let given: Vec<Role> = elements.iter().map(|e| e.role).collect();
++    for element in elements.iter_mut().filter(|e| !e.role.furniture()) {
++        let word = element.words.first().map(|&word| (element.page, word));
++        if let Some(role) = word.and_then(|word| typeset.get(&word)) {
++            element.role = *role;
++        }
++    }
++    let measured = super::traits::measure(&elements, &sheets, &faces, body, |_| true);
++    for (element, role) in elements.iter_mut().zip(given) {
++        element.role = role;
++    }
++    for (index, traits) in measured {
+         let element = &mut elements[index];
+         record(element, &traits);
++        if element.evidence == Evidence::Model
++            && matches!(
++                element.role,
++                Role::Paragraph | Role::Heading | Role::Caption
++            )
++            && let Some(page) = reading.iter().find(|page| page.number == element.page)
++            && let Some(heads) = super::panes::heads(page, element, super::judge::heading(&traits))
++        {
++            if heads {
++                element.role = Role::Heading;
++            } else if element.role == Role::Heading {
++                element.role = Role::Paragraph;
++            }
++            continue;
++        }
+         if guided.contains(&element.page)
+             || (element.origin == Origin::Ocr
+                 && (supported.contains(&index) || retain_ocr_role(element, body)))
+@@ -2375,6 +2493,12 @@ pub fn observe(
+ 
+     for (order, e) in elements.iter_mut().enumerate() {
+         e.order = order as u32;
++        // A stroke may end past the edge of the paper; the element does not.
++        if let Some(&page) = page_index.get(&e.page) {
++            let page = &input.pages[page];
++            let sheet = Rect::new(0.0, 0.0, page.width, page.height);
++            e.bbox = e.bbox.within(&sheet).unwrap_or(e.bbox);
++        }
+     }
+     let mut roles = BTreeMap::new();
+     for e in &elements {
 diff --git a/crates/librarian-core/src/layout/regions.rs b/crates/librarian-core/src/layout/regions.rs
 index a0e6a90..8c26cb1 100644
 --- a/crates/librarian-core/src/layout/regions.rs
@@ -552,10 +802,10 @@ index a0e6a90..8c26cb1 100644
      }
  }
 diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
-index e90b9ae..0da4a53 100644
+index e90b9ae..5716072 100644
 --- a/crates/librarian-core/src/layout/tests.rs
 +++ b/crates/librarian-core/src/layout/tests.rs
-@@ -271,6 +271,67 @@ fn offset_columns_read_down_each_column() {
+@@ -271,6 +271,68 @@ fn offset_columns_read_down_each_column() {
      assert!(!document.elements.iter().any(|e| e.role == Role::Table));
  }
  
@@ -591,6 +841,7 @@ index e90b9ae..0da4a53 100644
 +        bbox: Rect::new(x, y, w, h),
 +        score: 0.9,
 +        order: Some(order),
++        also: Vec::new(),
 +        table: None,
 +    };
 +    let mut sheet = page(1, words);
@@ -613,9 +864,9 @@ index e90b9ae..0da4a53 100644
 +        [
 +            (Role::Paragraph, "First story comes before"),
 +            (Role::Paragraph, "Second story ends here"),
++            (Role::Paragraph, "Unclaimed closing line"),
 +            (Role::Picture, ""),
 +            (Role::Caption, "Inset label"),
-+            (Role::Paragraph, "Unclaimed closing line"),
 +        ]
 +    );
 +}
@@ -624,7 +875,7 @@ index e90b9ae..0da4a53 100644
  /// Characters are accounted for either way.
  #[test]
 diff --git a/crates/librarian-core/src/layout/turns.rs b/crates/librarian-core/src/layout/turns.rs
-index 6abddf9..ec5d2fa 100644
+index 6abddf9..f321174 100644
 --- a/crates/librarian-core/src/layout/turns.rs
 +++ b/crates/librarian-core/src/layout/turns.rs
 @@ -1,6 +1,6 @@
@@ -635,7 +886,7 @@ index 6abddf9..ec5d2fa 100644
  use std::borrow::Cow;
  
  /// Clockwise quarter turns from reading coordinates to the displayed PDF.
-@@ -85,9 +85,92 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
+@@ -85,9 +85,93 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
      for link in &mut view.links {
          link.rect = unrotate(link.rect);
      }
@@ -722,6 +973,7 @@ index 6abddf9..ec5d2fa 100644
 +                bbox: turned,
 +                score: 0.9,
 +                order: Some(0),
++                also: Vec::new(),
 +                table: None,
 +            }]);
 +            assert_eq!(view.regions().expect("regions are kept")[0].bbox, shown);
@@ -818,7 +1070,7 @@ index e146c31..ef43350 100644
              },
          )
 diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
-index b3764b2..6585e7c 100644
+index b3764b2..43a5578 100644
 --- a/crates/librarian-native/src/structure.rs
 +++ b/crates/librarian-native/src/structure.rs
 @@ -14,6 +14,7 @@ use std::path::Path;
@@ -887,15 +1139,16 @@ index b3764b2..6585e7c 100644
          for bbox in measured {
              let known = regions.iter().any(|r| {
                  r.tabular() && r.bbox.intersection_area(bbox) > 0.3 * r.bbox.area().min(bbox.area())
-@@ -208,6 +188,7 @@ impl Structure {
+@@ -208,6 +188,8 @@ impl Structure {
                  kind: RegionKind::Table,
                  bbox: *bbox,
                  score: MIN_SCORE,
 +                order: None,
++                also: Vec::new(),
                  table: None,
              };
              if !known && !written_out(&table, &regions) {
-@@ -274,69 +255,6 @@ impl Structure {
+@@ -274,69 +256,6 @@ impl Structure {
          Ok(())
      }
  
@@ -966,41 +1219,45 @@ index b3764b2..6585e7c 100644
          &mut self,
          crop: &RgbImage,
 diff --git a/crates/librarian-native/src/structure/placing.rs b/crates/librarian-native/src/structure/placing.rs
-index c108112..9f86f8a 100644
+index c108112..161d519 100644
 --- a/crates/librarian-native/src/structure/placing.rs
 +++ b/crates/librarian-native/src/structure/placing.rs
-@@ -638,6 +638,7 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
+@@ -638,6 +638,8 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
              kind: RegionKind::Table,
              bbox: hull,
              score: covered,
 +            order: None,
++            also: Vec::new(),
              table: Some(TableShape {
                  rows,
                  cols: columns,
-@@ -1338,6 +1339,7 @@ mod source_order_tests {
+@@ -1338,6 +1340,8 @@ mod source_order_tests {
              kind: RegionKind::Table,
              bbox: Rect::new(45.0, 90.0, 360.0, 25.0 * (rows + 1) as f32),
              score: 0.97,
 +            order: None,
++            also: Vec::new(),
              table: Some(TableShape {
                  rows: (rows + 1) as u32,
                  cols: 3,
 diff --git a/crates/librarian-native/src/structure/sheet.rs b/crates/librarian-native/src/structure/sheet.rs
 new file mode 100644
-index 0000000..e3f3829
+index 0000000..0c71a84
 --- /dev/null
 +++ b/crates/librarian-native/src/structure/sheet.rs
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,267 @@
 +//! The regions of a page, their kinds and their reading order, found by the
 +//! page layout model.
 +use super::MIN_SCORE;
 +use anyhow::{Result, ensure};
 +use image::{RgbImage, imageops::FilterType};
-+use librarian_core::layout::{ModelRegion, Rect, RegionKind};
++use librarian_core::layout::{ModelRegion, Rect, RegionKind, Rival};
 +use ort::{session::Session, value::Tensor};
 +
 +const SIDE: u32 = 800;
 +const FIELDS: usize = 10;
++/// Below this a second reading of a place says nothing.
++const FAINT: f32 = 0.02;
 +
 +fn kind(class: usize) -> Option<RegionKind> {
 +    use RegionKind::*;
@@ -1072,7 +1329,7 @@ index 0000000..e3f3829
 +    let mut found: Vec<Found> = rows
 +        .chunks_exact(FIELDS)
 +        .zip(queries)
-+        .filter(|(row, _)| row[1] >= MIN_SCORE)
++        .filter(|(row, _)| row[1] >= FAINT)
 +        .filter_map(|(row, query)| {
 +            let edge = |from: usize, best: fn(f32, f32) -> f32| {
 +                (0..4)
@@ -1092,6 +1349,7 @@ index 0000000..e3f3829
 +                    bbox,
 +                    score: row[1],
 +                    order: None,
++                    also: Vec::new(),
 +                    table: None,
 +                },
 +                query: *query as usize,
@@ -1101,8 +1359,17 @@ index 0000000..e3f3829
 +    found.sort_by(|a, b| b.region.score.total_cmp(&a.region.score));
 +    let mut kept: Vec<Found> = Vec::new();
 +    for one in found {
-+        if !kept.iter().any(|k| repeats(&k.region, &one.region)) {
-+            kept.push(one);
++        let (kind, score) = (one.region.kind, one.region.score);
++        // The surest reading of a place names it. The others remain as doubts.
++        match kept.iter_mut().find(|k| repeats(&k.region, &one.region)) {
++            Some(known) => {
++                let region = &mut known.region;
++                if region.kind != kind && region.also.iter().all(|r| r.kind != kind) {
++                    region.also.push(Rival { kind, score });
++                }
++            }
++            None if score >= MIN_SCORE => kept.push(one),
++            None => {}
 +        }
 +    }
 +    let among = |matrix: &[f32]| -> Vec<Vec<f32>> {

@@ -32,6 +32,52 @@ index a61f8ba..5878877 100644
  sha2.workspace = true
 +ndarray.workspace = true
  regex = "1"
+diff --git a/crates/librarian-core/examples/table_gate.rs b/crates/librarian-core/examples/table_gate.rs
+new file mode 100644
+index 0000000..d96af55
+--- /dev/null
++++ b/crates/librarian-core/examples/table_gate.rs
+@@ -0,0 +1,40 @@
++//! How likely the finder holds each word of a page to be part of a table.
++//! Reads JSON lines of the example `table_pages`, writes name, page and pairs
++//! of word and likelihood.
++use librarian_core::layout::{self, DocumentInput};
++use std::io::{BufRead, Write};
++
++#[derive(serde::Deserialize)]
++struct Page {
++    name: String,
++    input: DocumentInput,
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    for line in std::io::stdin().lock().lines() {
++        let page: Page = serde_json::from_str(&line?)?;
++        let mut lines = Vec::new();
++        layout::survey(
++            &page.input,
++            |survey| {
++                let likely = survey.sheet.likely(&survey.first);
++                let pieces = survey.sheet.pieces.iter().zip(&likely);
++                let words: Vec<(u32, f32)> = pieces
++                    .flat_map(|(piece, value)| piece.words.iter().map(move |id| (*id, *value)))
++                    .collect();
++                lines.push(
++                    serde_json::json!({"name": page.name, "page": survey.page, "words": words}),
++                );
++                None
++            },
++            |_, _| false,
++            |_, _| false,
++            |_, _| {},
++        );
++        for line in lines {
++            writeln!(out, "{line}")?;
++        }
++    }
++    Ok(())
++}
 diff --git a/crates/librarian-core/examples/table_reader.rs b/crates/librarian-core/examples/table_reader.rs
 new file mode 100644
 index 0000000..01af354
@@ -230,15 +276,17 @@ index bf013be..34f9632 100644
  pub(crate) mod render;
 diff --git a/crates/librarian-core/src/layout/reader.rs b/crates/librarian-core/src/layout/reader.rs
 new file mode 100644
-index 0000000..2915402
+index 0000000..6671976
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader.rs
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,102 @@
 +//! The table reader: a small network over the words of a page, their positions
 +//! and the lines drawn around them. It uses no pixels.
 +pub mod grid;
 +pub mod net;
 +mod place;
++#[cfg(test)]
++mod tests;
 +pub mod tokens;
 +
 +use super::tables::TableNode;
@@ -276,9 +324,16 @@ index 0000000..2915402
 +}
 +
 +fn net() -> Option<&'static net::Net> {
++    // EXPERIMENT: weights from PROGRAM.net beside the program; to be embedded before a commit.
 +    static NET: std::sync::OnceLock<Option<net::Net>> = std::sync::OnceLock::new();
-+    NET.get_or_init(|| net::Net::read(&std::fs::read(std::env::var("READER_NET").ok()?).ok()?))
-+        .as_ref()
++    NET.get_or_init(|| {
++        let path = std::env::current_exe().ok()?.with_extension("net");
++        path.exists().then(|| {
++            let bytes = std::fs::read(&path).expect("weights of the reader");
++            net::Net::read(&bytes).expect("weights of the reader")
++        })
++    })
++    .as_ref()
 +}
 +
 +/// Look over the tables the rules found on a page. Returns the tables the page
@@ -895,10 +950,10 @@ index 0000000..86d5305
 +}
 diff --git a/crates/librarian-core/src/layout/reader/net.rs b/crates/librarian-core/src/layout/reader/net.rs
 new file mode 100644
-index 0000000..9918824
+index 0000000..8151df4
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader/net.rs
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,454 @@
 +//! The network of the table reader, run on the processor without an engine.
 +//! `tools/train/tables/model.py` holds the same network for training.
 +use super::tokens::{ABOVE, BELOW, RIGHT, SHAPES, SLANTED, SLOTS, TRAITS, Tokens};
@@ -919,6 +974,9 @@ index 0000000..9918824
 +/// Same table, same row, same column, same cell.
 +pub const PAIR: usize = 4;
 +const BOND: usize = 28;
++/// Numbers of one attention head. A fixed count lets the compiler unroll the
++/// loops that run most often.
++const HEAD: usize = 16;
 +/// Whether the rules were asked, and whether they put the word in a table and
 +/// in its heading.
 +const TOLD: usize = 3;
@@ -932,13 +990,24 @@ index 0000000..9918824
 +    fn on(&self, input: ArrayView2<f32>) -> Array2<f32> {
 +        let mut out = Array2::zeros((input.nrows(), self.bias.len()));
 +        general_mat_mul(1.0, &input, &self.weight, 0.0, &mut out);
-+        for mut row in out.rows_mut() {
-+            for (value, bias) in row.iter_mut().zip(&self.bias) {
-+                *value += bias;
-+            }
++        for row in rows(&mut out) {
++            add(row, &self.bias, 1.0);
 +        }
 +        out
 +    }
++}
++
++/// The rows of a table that lies in memory row by row, as all of these do.
++fn rows(table: &mut Array2<f32>) -> std::slice::ChunksExactMut<'_, f32> {
++    let width = table.ncols().max(1);
++    table
++        .as_slice_mut()
++        .unwrap_or_default()
++        .chunks_exact_mut(width)
++}
++
++fn flat(table: &Array2<f32>) -> &[f32] {
++    table.as_slice().unwrap_or_default()
 +}
 +
 +struct Norm {
@@ -950,12 +1019,25 @@ index 0000000..9918824
 +    fn on(&self, input: &Array2<f32>) -> Array2<f32> {
 +        let mut out = input.clone();
 +        let width = self.scale.len() as f32;
-+        for mut row in out.rows_mut() {
-+            let mean = row.sum() / width;
-+            let spread = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / width;
-+            let by = 1.0 / (spread + 1e-5).sqrt();
++        for row in rows(&mut out) {
++            let (groups, _) = row.as_chunks::<8>();
++            let mut sums = [0.0f32; 8];
++            for group in groups {
++                for (sum, v) in sums.iter_mut().zip(group) {
++                    *sum += v;
++                }
++            }
++            let mean = sums.iter().sum::<f32>() / width;
++            let mut squares = [0.0f32; 8];
++            for group in row.as_chunks_mut::<8>().0 {
++                for (sum, v) in squares.iter_mut().zip(group) {
++                    *v -= mean;
++                    *sum += *v * *v;
++                }
++            }
++            let by = 1.0 / (squares.iter().sum::<f32>() / width + 1e-5).sqrt();
 +            for ((value, scale), shift) in row.iter_mut().zip(&self.scale).zip(&self.shift) {
-+                *value = (*value - mean) * by * scale + shift;
++                *value = *value * by * scale + shift;
 +            }
 +        }
 +        out
@@ -989,17 +1071,42 @@ index 0000000..9918824
 +    pair: Linear,
 +}
 +
-+/// Added up in lanes, which the processor can do side by side.
-+fn dot(a: &[f32], b: &[f32]) -> f32 {
++// The loops below work in lanes, which the compiler turns into vector
++// instructions; sums of floats in plain order cannot be.
++
++#[inline(always)]
++fn dot<const N: usize>(a: &[f32; N], b: &[f32; N]) -> f32 {
 +    let mut lanes = [0.0f32; 8];
-+    let (a, b) = (a.as_chunks::<8>(), b.as_chunks::<8>());
-+    for (a, b) in a.0.iter().zip(b.0) {
++    for (a, b) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
 +        for (lane, (a, b)) in lanes.iter_mut().zip(a.iter().zip(b)) {
 +            *lane += a * b;
 +        }
 +    }
-+    let rest: f32 = a.1.iter().zip(b.1).map(|(a, b)| a * b).sum();
-+    lanes.iter().sum::<f32>() + rest
++    lanes.iter().sum()
++}
++
++#[inline(always)]
++fn add(to: &mut [f32], from: &[f32], share: f32) {
++    for (to, from) in to.iter_mut().zip(from) {
++        *to += share * from;
++    }
++}
++
++/// The exponential of each value, for values that are not above zero.
++#[inline(always)]
++fn exp(values: &mut [f32; SLOTS]) {
++    // Adding this number leaves the nearest whole number in the last bits.
++    const ROUND: f32 = 12_582_912.0;
++    for value in values {
++        let scaled = value.max(-80.0) * std::f32::consts::LOG2_E;
++        let whole = scaled + ROUND;
++        let part = scaled - (whole - ROUND);
++        let power = whole.to_bits().wrapping_sub(ROUND.to_bits());
++        let power = f32::from_bits(power.wrapping_add(127) << 23);
++        let curve = 0.009_618_13 + part * 0.001_333_355_8;
++        let curve = 0.240_226_5 + part * (0.055_504_11 + part * curve);
++        *value = power * (1.0 + part * (std::f32::consts::LN_2 + part * curve));
++    }
 +}
 +
 +/// What the network says about the words of a page, as logits.
@@ -1049,18 +1156,15 @@ index 0000000..9918824
 +}
 +
 +fn half(bits: u16) -> f32 {
-+    let sign = if bits & 0x8000 == 0 { 1.0 } else { -1.0 };
-+    let exponent = i32::from((bits >> 10) & 0x1f);
-+    let fraction = f32::from(bits & 0x3ff);
-+    sign * if exponent == 0 {
-+        fraction * 2f32.powi(-24)
-+    } else {
-+        (1024.0 + fraction) * 2f32.powi(exponent - 25)
-+    }
++    // Moved to the places of a 32-bit number, the exponent is 112 too small.
++    let value = f32::from_bits(u32::from(bits & 0x7fff) << 13) * f32::from_bits(0x7780_0000);
++    if bits & 0x8000 == 0 { value } else { -value }
 +}
 +
 +fn relu(values: &mut Array2<f32>) {
-+    values.mapv_inplace(|v| v.max(0.0));
++    for value in values.as_slice_mut().unwrap_or_default() {
++        *value = value.max(0.0);
++    }
 +}
 +
 +fn far(distance: f32) -> f32 {
@@ -1119,7 +1223,7 @@ index 0000000..9918824
 +        let mut source = Source(bytes);
 +        let (width, layers, heads) = (source.count()?, source.count()?, source.count()?);
 +        let (shape, bond, pair) = (source.count()?, source.count()?, source.count()?);
-+        if heads == 0 || !width.is_multiple_of(heads) || layers > 32 {
++        if bond == 0 || width != heads * HEAD || layers > 32 {
 +            return None;
 +        }
 +        let net = Self {
@@ -1192,18 +1296,17 @@ index 0000000..9918824
 +
 +    fn links(&self, tokens: &Tokens) -> Array2<f32> {
 +        let mut raw = Array2::zeros((tokens.near.len(), BOND));
-+        for at in 0..tokens.len() {
-+            for slot in 0..SLOTS {
-+                if let Some(other) = tokens.near(at, slot) {
-+                    let place = at * SLOTS + slot;
-+                    let values = bond(tokens, at, other, tokens.drawn[place]);
-+                    raw.row_mut(place).assign(&ndarray::aview1(&values));
-+                }
++        for (place, row) in rows(&mut raw).enumerate() {
++            let (at, slot) = (place / SLOTS, place % SLOTS);
++            if let Some(other) = tokens.near(at, slot) {
++                row.copy_from_slice(&bond(tokens, at, other, tokens.drawn[place]));
 +            }
 +        }
 +        let mut links = self.bond.on(raw.view());
-+        for (place, mut row) in links.rows_mut().into_iter().enumerate() {
-+            row += &self.slot.row(place % SLOTS);
++        let width = links.ncols();
++        for (place, row) in rows(&mut links).enumerate() {
++            let slot = place % SLOTS * width;
++            add(row, &flat(&self.slot)[slot..slot + width], 1.0);
 +        }
 +        relu(&mut links);
 +        self.bond2.on(links.view())
@@ -1219,49 +1322,50 @@ index 0000000..9918824
 +        links: &Array2<f32>,
 +    ) -> Array2<f32> {
 +        let (count, width) = x.dim();
-+        let each = width / self.heads;
-+        let bond = links.ncols();
++        let (heads, bond) = (self.heads, links.ncols());
 +        let asked = layer.ask.on(layer.before.on(x).view());
 +        let lean = layer.lean.on(links.view());
-+        let asked = asked.as_slice().unwrap_or_default();
-+        let lean = lean.as_slice().unwrap_or_default();
-+        let links = links.as_slice().unwrap_or_default();
-+        let part = |at: usize, which: usize, head: usize| {
-+            let from = at * 3 * width + which * width + head * each;
-+            &asked[from..from + each]
++        let (lean, links) = (flat(&lean), flat(links));
++        // Of each word its question, its key and its value, one after the other.
++        let asked = flat(&asked).as_chunks::<HEAD>().0;
++        let part = |at: usize, which: usize| {
++            let from = (3 * at + which) * heads;
++            &asked[from..from + heads]
 +        };
-+        let scale = 1.0 / (each as f32).sqrt();
-+        let mut out = Array2::zeros((count, width + self.heads * bond));
-+        for (at, mut row) in out.rows_mut().into_iter().enumerate() {
-+            let row = row.as_slice_mut().unwrap_or_default();
++        let scale = 1.0 / (HEAD as f32).sqrt();
++        let mut out = Array2::zeros((count, width + heads * bond));
++        let mut shares = vec![[0.0f32; SLOTS]; heads];
++        for (at, row) in rows(&mut out).enumerate() {
 +            let (seen, how) = row.split_at_mut(width);
-+            let near: Vec<(usize, usize)> = (0..SLOTS)
-+                .filter_map(|slot| Some((at * SLOTS + slot, tokens.near(at, slot)?)))
-+                .collect();
-+            let mut scores = [0.0f32; SLOTS];
-+            for head in 0..self.heads {
-+                let query = part(at, 0, head);
-+                let mut top = 0.0f32;
-+                for (score, (place, other)) in scores.iter_mut().zip(&near) {
-+                    let key = part(*other, 1, head);
-+                    *score = dot(query, key) * scale + lean[place * self.heads + head];
-+                    top = top.max(*score);
++            let seen = seen.as_chunks_mut::<HEAD>().0;
++            let questions = part(at, 0);
++            let mut near = [(0, 0); SLOTS];
++            let mut held = 0;
++            for slot in 0..SLOTS {
++                if let Some(other) = tokens.near(at, slot) {
++                    near[held] = (at * SLOTS + slot, other);
++                    held += 1;
 +                }
-+                let mut total = (-top).exp();
-+                for score in &mut scores[..near.len()] {
-+                    *score = (*score - top).exp();
-+                    total += *score;
++            }
++            let near = &near[..held];
++            for (k, (place, other)) in near.iter().enumerate() {
++                let keys = part(*other, 1);
++                let lean = &lean[place * heads..(place + 1) * heads];
++                for (head, share) in shares.iter_mut().enumerate() {
++                    share[k] = dot(&questions[head], &keys[head]) * scale + lean[head];
 +                }
-+                let seen = &mut seen[head * each..(head + 1) * each];
-+                let how = &mut how[head * bond..(head + 1) * bond];
-+                for (score, (place, other)) in scores.iter().zip(&near) {
-+                    let share = score / total;
-+                    for (to, from) in seen.iter_mut().zip(part(*other, 2, head)) {
-+                        *to += share * from;
-+                    }
-+                    for (to, from) in how.iter_mut().zip(&links[place * bond..]) {
-+                        *to += share * from;
-+                    }
++            }
++            for (head, share) in shares.iter_mut().enumerate() {
++                // A silent entry of score zero lets a word look at nobody.
++                let top = share[..held].iter().fold(0.0f32, |top, v| top.max(*v));
++                share.iter_mut().for_each(|v| *v -= top);
++                exp(share);
++                let total = (-top).exp() + share[..held].iter().sum::<f32>();
++                let (seen, how) = (&mut seen[head], &mut how[head * bond..(head + 1) * bond]);
++                for ((place, other), share) in near.iter().zip(share) {
++                    *share /= total;
++                    add(seen, &part(*other, 2)[head], *share);
++                    add(how, &links[place * bond..(place + 1) * bond], *share);
 +                }
 +            }
 +        }
@@ -1463,6 +1567,167 @@ index 0000000..586e520
 +    };
 +    crate::layout::tables::drop_empty_tracks(&mut node);
 +    Some(node)
++}
+diff --git a/crates/librarian-core/src/layout/reader/tests.rs b/crates/librarian-core/src/layout/reader/tests.rs
+new file mode 100644
+index 0000000..7823923
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader/tests.rs
+@@ -0,0 +1,155 @@
++//! The decoder apart from the network: with right answers it must give the
++//! right tables, and with any answers a table in which nothing overlaps.
++use super::super::{DocumentInput, Font, PageInput, Rect, Word};
++use super::grid::{self, Table};
++use super::net::{ASKED, PAIR, Said, WORD};
++use super::tokens::Tokens;
++
++/// A word and its place: table, row, column, whether it is a heading.
++type Placed = (Word, usize, usize, usize, bool);
++
++/// Columns 90 points apart; a row stands at each of the given heights.
++fn printed(table: usize, left: f32, rows: &[f32], cols: usize) -> Vec<Placed> {
++    let mut out = Vec::new();
++    for (row, y) in rows.iter().enumerate() {
++        for col in 0..cols {
++            let texts: &[&str] = match (row, col) {
++                (0, 0) => continue,
++                (0, _) => &["Year", "2019"],
++                (_, 0) => &["Net", "sales"],
++                _ => &["1,204"],
++            };
++            let mut x = left + 90.0 * col as f32;
++            for text in texts {
++                let w = text.len() as f32 * 4.5;
++                let word = Word {
++                    text: (*text).into(),
++                    bbox: Rect::new(x, *y, w, 7.0),
++                    size: 9.0,
++                    baseline: y + 7.0,
++                    confidence: 1.0,
++                    ..Default::default()
++                };
++                x += w + 2.5;
++                out.push((word, table, row, col, row == 0));
++            }
++        }
++    }
++    out
++}
++
++fn tokens(placed: &[Placed]) -> Tokens {
++    let page = PageInput {
++        number: 1,
++        width: 612.0,
++        height: 792.0,
++        words: placed.iter().map(|p| p.0.clone()).collect(),
++        ..Default::default()
++    };
++    let input = DocumentInput {
++        format: "test".into(),
++        fonts: vec![Font::default()],
++        pages: vec![page],
++        outline: Vec::new(),
++    };
++    super::looks(&input).remove(0).2
++}
++
++/// What a network without fault would say.
++fn faultless(tokens: &Tokens, placed: &[Placed]) -> Said {
++    let say = |holds: bool| if holds { 5.0 } else { -5.0 };
++    let of = |at: usize| &placed[tokens.ids[at] as usize];
++    Said {
++        words: (0..tokens.len())
++            .map(|at| [5.0, say(of(at).4), -5.0, -5.0, -5.0])
++            .collect(),
++        pairs: (0..tokens.len())
++            .map(|at| {
++                ASKED.map(|slot| {
++                    let Some(other) = tokens.near(at, slot) else {
++                        return [0.0; PAIR];
++                    };
++                    let (a, b) = (of(at), of(other));
++                    let (same, row, col) = (a.1 == b.1, a.2 == b.2, a.3 == b.3);
++                    [same, same && row, same && col, same && row && col].map(say)
++                })
++            })
++            .collect(),
++    }
++}
++
++fn agrees(table: &Table, tokens: &Tokens, placed: &[Placed]) -> bool {
++    table.cells.iter().all(|cell| {
++        cell.words.iter().all(|at| {
++            let (_, _, row, col, header) = placed[tokens.ids[*at] as usize];
++            (cell.row, cell.col, cell.header) == (row, col, header)
++        })
++    })
++}
++
++#[test]
++fn blank_bands_do_not_divide_a_table_and_a_narrow_gap_does() {
++    // Bands of 90 and 130 points without a word, as in a sparse filing.
++    let sparse = [100.0, 114.0, 128.0, 225.0, 239.0, 376.0, 390.0];
++    let mut placed = printed(0, 40.0, &sparse, 3);
++    // A second table with the same rows starts a few points further right.
++    let edge = placed.iter().map(|p| p.0.bbox.right()).fold(0.0, f32::max);
++    placed.extend(printed(1, edge + 8.0, &sparse, 3));
++    // A third one stands directly below the first.
++    placed.extend(printed(2, 40.0, &[401.0, 412.0, 423.0], 3));
++    let tokens = tokens(&placed);
++    let tables = grid::tables(&tokens, &faultless(&tokens, &placed));
++    let mut shapes: Vec<_> = tables
++        .iter()
++        .map(|t| (t.rows, t.cols, t.headings))
++        .collect();
++    shapes.sort_unstable();
++    assert_eq!(shapes, [(3, 3, 1), (7, 3, 1), (7, 3, 1)]);
++    assert!(tables.iter().all(|t| agrees(t, &tokens, &placed)));
++    let words: usize = tables
++        .iter()
++        .flat_map(|t| &t.cells)
++        .map(|c| c.words.len())
++        .sum();
++    assert_eq!(words, placed.len());
++}
++
++#[test]
++fn whatever_the_network_says_no_word_and_no_slot_is_used_twice() {
++    let placed = printed(0, 40.0, &[100.0, 114.0, 128.0, 142.0, 156.0, 170.0], 5);
++    let tokens = tokens(&placed);
++    let mut state = 1u32;
++    let mut noise = move || {
++        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
++        (state >> 16) as f32 / 65_536.0 * 12.0 - 5.0
++    };
++    let mut found = 0;
++    for _ in 0..300 {
++        let said = Said {
++            words: (0..tokens.len())
++                .map(|_| std::array::from_fn::<_, WORD, _>(|_| noise()))
++                .collect(),
++            pairs: (0..tokens.len())
++                .map(|_| std::array::from_fn(|_| std::array::from_fn(|_| noise())))
++                .collect(),
++        };
++        let mut used = vec![false; tokens.len()];
++        for table in grid::tables(&tokens, &said) {
++            found += 1;
++            let mut slots = vec![false; table.rows * table.cols];
++            for cell in &table.cells {
++                assert!(!cell.words.is_empty());
++                for word in &cell.words {
++                    assert!(!std::mem::replace(&mut used[*word], true));
++                }
++                for row in cell.row..cell.row + cell.rowspan {
++                    for col in cell.col..cell.col + cell.colspan {
++                        assert!(col < table.cols);
++                        assert!(!std::mem::replace(&mut slots[row * table.cols + col], true));
++                    }
++                }
++            }
++        }
++    }
++    assert!(found > 100);
 +}
 diff --git a/crates/librarian-core/src/layout/reader/tokens.rs b/crates/librarian-core/src/layout/reader/tokens.rs
 new file mode 100644
@@ -2132,10 +2397,10 @@ index 0000000..bfe38a7
 +}
 diff --git a/tools/train/tables/README.md b/tools/train/tables/README.md
 new file mode 100644
-index 0000000..49fbe13
+index 0000000..7db04ad
 --- /dev/null
 +++ b/tools/train/tables/README.md
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,46 @@
 +# Training the table reader
 +
 +The table reader (`crates/librarian-core/src/layout/reader`) is a small network over the words of a page. It sees positions, fonts, letter shapes and drawn lines, and no pixels. These scripts make its training data, train it and write the file of weights that the Rust code reads. No data is kept in the repository, and no benchmark is used for training.
@@ -2144,10 +2409,24 @@ index 0000000..49fbe13
 +
 +| Set | Pages | Labels |
 +|---|---|---|
-+| FinTabNet, 400 random blocks of the archive, seed 7 | 14,950 | Corrected annotations of FinTabNet.c |
-+| Pages made by `synth.py`, seeds 1000 and later, 40 pages per seed | 40 per seed | The cell of each printed word, taken from the page itself |
++| FinTabNet, 400 random blocks of the archive, seed 7 | 14,950, less the companies left out | Corrected annotations of FinTabNet.c |
++| Pages made by `synth.py`, 40 pages per seed | 40 per seed | The cell of each printed word, taken from the page itself |
 +
-+Companies whose SHA-256 of the ticker begins with a byte below 13, and one in sixteen made documents, are kept for validation.
++The pages made by `synth.py` contain altered tables of the same reports. Companies whose SHA-256 of the ticker begins with a byte below 13, and one in sixteen made documents, are kept for validation.
++
++## Documents used for measuring
++
++Some companies of FinTabNet also occur in the benchmark collections. `overlap.py` compares every fetched page and every annotated table with the PDFs of the collections and writes `excluded.json`. It names the companies that were compared and those to leave out, and holds the digest of the PDFs. It is kept here so that every training run leaves out the same companies.
++
++| Compared | A company is left out when |
++|---|---|
++| Fetched page with 40 runs of six words or more | More than 12% of the runs stand in the PDFs |
++| Annotated table with 8 runs or more that are mostly numbers | More than 12% of these runs stand in the PDFs |
++| Other annotated table with 15 runs or more | More than half of its runs stand in the PDFs |
++
++Tables with fewer runs cannot be compared by their text. They are used if nothing else of the company matches.
++
++The SHA-256 of `excluded.json` is the stamp. Labels, made pages, held-out checks and checkpoints carry it. The scripts stop at a company that was not compared, and at data or weights without the present stamp. After a new collection is measured, or new pages are fetched, `overlap.py` runs again and the labels are written again.
 +
 +## Steps
 +
@@ -2156,20 +2435,24 @@ index 0000000..49fbe13
 +| Examples that read pages | `cargo build --release -p librarian-native --example table_pages` and `cargo build --release -p librarian-core --example table_tokens --example table_reader` |
 +| Annotations | `pack_fintabnet.py FinTabNet.c-PDF_Annotations.tar.gz ann.zip` |
 +| Pages of FinTabNet | `fetch_fintabnet.py ann.zip index.tsv pdf 400 7` |
-+| Made pages | `synth.py ann.zip made/s1000.html 40 1000`, then `node render.mjs PLAYWRIGHT_MODULE made/s1000.html` |
 +| Words of the pages | Lines of `name<TAB>path` to `table_pages LIBPDFIUM`, compressed with gzip |
++| Companies to leave out | `overlap.py ann.zip pages.jsonl.gz excluded.json BENCHMARK_FOLDER...` |
++| Made pages | `synth.py ann.zip made/s1000.html 40 1000`, then `node render.mjs PLAYWRIGHT_MODULE made/s1000.html`, then their words as above |
 +| Labels | `label_fintabnet.py table_tokens ann.zip pages.jsonl.gz ftn` and `label_synth.py table_tokens made.jsonl.gz made syn` |
-+| Training | `train.py model.pt --data ftn-train:0.55 --data syn-train:0.45 --val ftn-val --val syn-val` |
++| Training | `train.py model.pt --data ftn-train:0.45 --data syn-train:0.55 --val ftn-val --val syn-val` |
 +| Weights | `export.py model.pt reader.bin` |
 +| Whole tables on held-out pages | `check.py make table_tokens ann.zip pages.jsonl.gz made.jsonl.gz made val`, then `check.py score table_reader reader.bin val` |
++| The decoder on its own | `check.py answers table_tokens val answers.bin`, then `check.py score table_reader =answers.bin val` |
 +
-+Python 3.12 with NumPy and PyTorch is enough, and training runs on the processor. `synth.py` draws the words of its tables from the annotations of the training companies.
++Python 3.12 with NumPy and PyTorch is enough for training, which runs on the processor; `overlap.py` also needs PyMuPDF. Every batch has another shape. With `ONEDNN_PRIMITIVE_CACHE_CAPACITY=16` in the environment, the memory of a run stays below 1.5 GB.
++
++`table_tokens` also writes down which tables the rules of the parser find on the page. The network receives them as a hint on most pages and must read a quarter of the pages without it.
 diff --git a/tools/train/tables/check.py b/tools/train/tables/check.py
 new file mode 100644
-index 0000000..921e101
+index 0000000..a0b9084
 --- /dev/null
 +++ b/tools/train/tables/check.py
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,157 @@
 +"""Whole tables read by the program against the labels of held-out pages.
 +
 +usage: check.py make TOKENS ANNOTATIONS.zip PAGES.jsonl.gz|- SYNTH_PAGES.jsonl.gz SYNTH_FOLDER OUT
@@ -2183,7 +2466,6 @@ index 0000000..921e101
 +writes what a perfect network would say, to test the decoder on its own.
 +"""
 +import gzip
-+import hashlib
 +import json
 +import pickle
 +import subprocess
@@ -2204,10 +2486,10 @@ index 0000000..921e101
 +    archive = zipfile.ZipFile(annotations)
 +    truth = {}
 +    with gzip.open(f"{out}.jsonl.gz", "wb", 1) as keep:
-+        lines, names = [], []
++        lines, names, usable = [], [], common.usable()
 +        for line in () if real == "-" else gzip.open(real, "rb"):
 +            name = json.loads(line)["name"]
-+            if hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13 and len(lines) < 400:
++            if common.held_out(name) and len(lines) < 400 and usable(name):
 +                lines.append(line)
 +                names.append(name)
 +        texts = [[w["text"] for w in json.loads(x)["input"]["pages"][0]["words"]] for x in lines]
@@ -2220,22 +2502,27 @@ index 0000000..921e101
 +        lines = [x for x in gzip.open(made, "rb") if zlib.crc32(json.loads(x)["name"].encode()) % 16 == 0][:8]
 +        for name, _, _, _, page in common.tokens(binary, iter(lines)):
 +            document, number = name.rsplit("#", 1)
-+            with open(f"{folder}/{document}.words.json") as f:
-+                cells = json.load(f)[int(number)]
++            cells = common.made(folder, document)[int(number)]
 +            if len(page) and label_synth.label(page, cells):
 +                truth[name] = ("made", page)
 +        for line in lines:
 +            keep.write(line)
 +    with open(f"{out}.pickle", "wb") as f:
-+        pickle.dump(truth, f)
++        pickle.dump({"stamp": common.stamp(), "pages": truth}, f)
 +    print("pages", Counter(kind for kind, _ in truth.values()))
++
++
++def labelled(out):
++    with open(f"{out}.pickle", "rb") as f:
++        data = pickle.load(f)
++    common.stamped(data.get("stamp"), out)
++    return data["pages"]
 +
 +
 +def answers(binary, out, path):
 +    from model import ASKED
 +
-+    with open(f"{out}.pickle", "rb") as f:
-+        truth = pickle.load(f)
++    truth = labelled(out)
 +    with gzip.open(f"{out}.jsonl.gz", "rb") as pages, open(path, "wb") as f:
 +        for name, _, _, _, page in common.tokens(binary, iter(pages)):
 +            page = truth[name][1] if name in truth else page
@@ -2260,8 +2547,7 @@ index 0000000..921e101
 +
 +
 +def score(binary, net, out):
-+    with open(f"{out}.pickle", "rb") as f:
-+        truth = pickle.load(f)
++    truth = labelled(out)
 +    run = subprocess.run([binary, net], stdin=subprocess.Popen(["zcat", f"{out}.jsonl.gz"], stdout=subprocess.PIPE).stdout,
 +                         capture_output=True, check=True)
 +    sums = {"real": Counter(), "made": Counter()}
@@ -2326,12 +2612,14 @@ index 0000000..921e101
 +    {"make": make, "score": score, "answers": answers}[sys.argv[1]](*sys.argv[2:])
 diff --git a/tools/train/tables/common.py b/tools/train/tables/common.py
 new file mode 100644
-index 0000000..8b8b305
+index 0000000..97e8ac5
 --- /dev/null
 +++ b/tools/train/tables/common.py
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,145 @@
 +"""Reading and writing the records the table reader is trained on."""
++import hashlib
 +import json
++import os
 +import struct
 +import subprocess
 +
@@ -2404,6 +2692,53 @@ index 0000000..8b8b305
 +    return out
 +
 +
++def ticker(name):
++    return name.split("_")[0]
++
++
++LEFT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "excluded.json")
++
++
++def stamp():
++    """Digest of the comparison with the measured documents. Labels, made pages and checkpoints carry it."""
++    with open(LEFT_OUT, "rb") as f:
++        return hashlib.sha256(f.read()).hexdigest()
++
++
++def stamped(found, what):
++    if found != stamp():
++        raise SystemExit(f"{what} was not made with the present {os.path.basename(LEFT_OUT)}; make it again")
++
++
++def usable():
++    """Test for names of pages: false for a company to leave out, an error for one that was never compared."""
++    with open(LEFT_OUT) as f:
++        record = json.load(f)
++    checked, left_out = set(record["checked"]), set(record["left_out"])
++    assert checked and left_out
++
++    def test(name):
++        if ticker(name) not in checked:
++            raise SystemExit(f"{ticker(name)} was not compared with the measured documents; run overlap.py")
++        return ticker(name) not in left_out
++
++    return test
++
++
++def held_out(name):
++    """Whether a company is kept for validation."""
++    return hashlib.sha256(ticker(name).encode()).digest()[0] < 13
++
++
++def made(folder, document):
++    """The cells of the words of a document made by synth.py, page by page."""
++    path = f"{folder}/{document}.words.json"
++    with open(path) as f:
++        data = json.load(f)
++    stamped(data["stamp"] if isinstance(data, dict) else None, path)
++    return data["pages"]
++
++
 +class Writer:
 +    """Pages packed in one file of words, with an index of (first word, number of words)."""
 +
@@ -2418,18 +2753,593 @@ index 0000000..8b8b305
 +    def close(self):
 +        self.file.close()
 +        with open(f"{self.path}.json", "w") as f:
-+            json.dump(self.index, f)
++            json.dump({"stamp": stamp(), "pages": self.index}, f)
 +
 +
 +def opened(path):
 +    with open(f"{path}.json") as f:
-+        return np.memmap(f"{path}.words", WORD, "r"), json.load(f)
++        data = json.load(f)
++    stamped(data["stamp"] if isinstance(data, dict) else None, path)
++    return np.memmap(f"{path}.words", WORD, "r"), data["pages"]
+diff --git a/tools/train/tables/excluded.json b/tools/train/tables/excluded.json
+new file mode 100644
+index 0000000..65e0ae9
+--- /dev/null
++++ b/tools/train/tables/excluded.json
+@@ -0,0 +1,567 @@
++{
++ "rule": {
++  "run": 6,
++  "page": [
++   40,
++   0.12
++  ],
++  "numbers": [
++   8,
++   0.12
++  ],
++  "words": [
++   15,
++   0.5
++  ]
++ },
++ "documents": {
++  "count": 6533,
++  "unread": 0,
++  "digest": "42699d052b1b690d32b687359a73ae99c73604130e6da7a7d790e00d0ceeee61"
++ },
++ "left_out": [
++  "AAL",
++  "AAP",
++  "AAPL",
++  "ADP",
++  "ADS",
++  "AEE",
++  "AES",
++  "ALK",
++  "AMAT",
++  "AMD",
++  "AMP",
++  "AMT",
++  "AMZN",
++  "ANSS",
++  "APD",
++  "APTV",
++  "ARE",
++  "AXP",
++  "BEN",
++  "BWA",
++  "BXP",
++  "C",
++  "CAH",
++  "CB",
++  "CDW",
++  "CE",
++  "CHD",
++  "CINF",
++  "CL",
++  "CMA",
++  "CMI",
++  "DGX",
++  "DHR",
++  "DLR",
++  "DPZ",
++  "DVN",
++  "ESS",
++  "ETFC",
++  "FFIV",
++  "FIS",
++  "FISV",
++  "FLIR",
++  "GPN",
++  "GS",
++  "HAS",
++  "HFC",
++  "HII",
++  "HLT",
++  "HOLX",
++  "HPQ",
++  "HWM",
++  "ILMN",
++  "INTC",
++  "IP",
++  "IPGP",
++  "IQV",
++  "IT",
++  "IVZ",
++  "JNPR",
++  "KEY",
++  "KLAC",
++  "KMI",
++  "KMX",
++  "KO",
++  "LKQ",
++  "MA",
++  "MAS",
++  "MCD",
++  "MCHP",
++  "MCK",
++  "MCO",
++  "MKTX",
++  "MTD",
++  "NEM",
++  "NFLX",
++  "NOC",
++  "NRG",
++  "NTRS",
++  "ORLY",
++  "PEP",
++  "PNW",
++  "PPG",
++  "PSA",
++  "PSX",
++  "QCOM",
++  "RCL",
++  "REG",
++  "RF",
++  "ROL",
++  "SBAC",
++  "SLB",
++  "SNA",
++  "SNPS",
++  "SPG",
++  "STX",
++  "STZ",
++  "SYF",
++  "SYK",
++  "UNH",
++  "UNM",
++  "UPS",
++  "V",
++  "VRSK",
++  "VRSN",
++  "VRTX",
++  "WDC",
++  "WHR",
++  "WLTW",
++  "WMB",
++  "WRB",
++  "WST",
++  "WU",
++  "XLNX"
++ ],
++ "checked": [
++  "A",
++  "AAL",
++  "AAP",
++  "AAPL",
++  "ABBV",
++  "ABC",
++  "ABMD",
++  "ABT",
++  "ACN",
++  "ADBE",
++  "ADI",
++  "ADM",
++  "ADP",
++  "ADS",
++  "ADSK",
++  "AEE",
++  "AES",
++  "AFL",
++  "AIG",
++  "AIV",
++  "AIZ",
++  "AJG",
++  "AKAM",
++  "ALB",
++  "ALGN",
++  "ALK",
++  "ALL",
++  "ALLE",
++  "ALXN",
++  "AMAT",
++  "AMCR",
++  "AMD",
++  "AME",
++  "AMGN",
++  "AMP",
++  "AMT",
++  "AMZN",
++  "ANET",
++  "ANSS",
++  "ANTM",
++  "AON",
++  "AOS",
++  "APA",
++  "APD",
++  "APH",
++  "APTV",
++  "ARE",
++  "ATO",
++  "ATVI",
++  "AVB",
++  "AVY",
++  "AWK",
++  "AXP",
++  "BA",
++  "BAC",
++  "BAX",
++  "BBY",
++  "BDX",
++  "BEN",
++  "BIIB",
++  "BKNG",
++  "BKR",
++  "BLK",
++  "BLL",
++  "BMY",
++  "BR",
++  "BSX",
++  "BWA",
++  "BXP",
++  "C",
++  "CAG",
++  "CAH",
++  "CAT",
++  "CB",
++  "CBOE",
++  "CBRE",
++  "CCI",
++  "CCL",
++  "CDNS",
++  "CDW",
++  "CE",
++  "CERN",
++  "CF",
++  "CFG",
++  "CHD",
++  "CHRW",
++  "CHTR",
++  "CI",
++  "CINF",
++  "CL",
++  "CMA",
++  "CMCSA",
++  "CME",
++  "CMG",
++  "CMI",
++  "CMS",
++  "CNC",
++  "CNP",
++  "D",
++  "DAL",
++  "DE",
++  "DFS",
++  "DG",
++  "DGX",
++  "DHI",
++  "DHR",
++  "DIS",
++  "DISCA",
++  "DISH",
++  "DLR",
++  "DLTR",
++  "DOV",
++  "DPZ",
++  "DRE",
++  "DRI",
++  "DUK",
++  "DVA",
++  "DVN",
++  "DXC",
++  "EA",
++  "EBAY",
++  "ECL",
++  "ED",
++  "EFX",
++  "EIX",
++  "EL",
++  "EMN",
++  "EMR",
++  "EOG",
++  "EQIX",
++  "EQR",
++  "ES",
++  "ESS",
++  "ETFC",
++  "ETN",
++  "ETR",
++  "EVRG",
++  "EW",
++  "EXC",
++  "EXPD",
++  "EXPE",
++  "EXR",
++  "F",
++  "FAST",
++  "FB",
++  "FBHS",
++  "FCX",
++  "FDX",
++  "FE",
++  "FFIV",
++  "FIS",
++  "FISV",
++  "FITB",
++  "FLIR",
++  "FLS",
++  "FLT",
++  "FMC",
++  "FOX",
++  "FRT",
++  "FTI",
++  "FTNT",
++  "FTV",
++  "GD",
++  "GE",
++  "GIS",
++  "GL",
++  "GLW",
++  "GM",
++  "GPC",
++  "GPN",
++  "GPS",
++  "GRMN",
++  "GS",
++  "HAL",
++  "HAS",
++  "HBAN",
++  "HBI",
++  "HCA",
++  "HD",
++  "HES",
++  "HFC",
++  "HIG",
++  "HII",
++  "HLT",
++  "HOG",
++  "HOLX",
++  "HON",
++  "HPE",
++  "HPQ",
++  "HRB",
++  "HRL",
++  "HSIC",
++  "HST",
++  "HSY",
++  "HUM",
++  "HWM",
++  "ICE",
++  "IDXX",
++  "IEX",
++  "IFF",
++  "ILMN",
++  "INCY",
++  "INFO",
++  "INTC",
++  "INTU",
++  "IP",
++  "IPG",
++  "IPGP",
++  "IQV",
++  "IRM",
++  "ISRG",
++  "IT",
++  "ITW",
++  "IVZ",
++  "J",
++  "JBHT",
++  "JCI",
++  "JKHY",
++  "JNJ",
++  "JNPR",
++  "JPM",
++  "K",
++  "KEY",
++  "KEYS",
++  "KHC",
++  "KIM",
++  "KLAC",
++  "KMB",
++  "KMI",
++  "KMX",
++  "KO",
++  "KR",
++  "KSS",
++  "KSU",
++  "L",
++  "LB",
++  "LDOS",
++  "LEG",
++  "LEN",
++  "LH",
++  "LHX",
++  "LKQ",
++  "LLY",
++  "LMT",
++  "LNC",
++  "MA",
++  "MAA",
++  "MAR",
++  "MAS",
++  "MCD",
++  "MCHP",
++  "MCK",
++  "MCO",
++  "MDLZ",
++  "MDT",
++  "MET",
++  "MGM",
++  "MHK",
++  "MKC",
++  "MKTX",
++  "MMC",
++  "MMM",
++  "MNST",
++  "MO",
++  "MOS",
++  "MPC",
++  "MRK",
++  "MRO",
++  "MS",
++  "MSCI",
++  "MSFT",
++  "MSI",
++  "MTB",
++  "MTD",
++  "MU",
++  "MXIM",
++  "NBL",
++  "NCLH",
++  "NDAQ",
++  "NEE",
++  "NEM",
++  "NFLX",
++  "NKE",
++  "NLOK",
++  "NLSN",
++  "NOC",
++  "NOV",
++  "NRG",
++  "NSC",
++  "NTAP",
++  "NTRS",
++  "NVDA",
++  "NVR",
++  "NWL",
++  "NWS",
++  "O",
++  "ODFL",
++  "OKE",
++  "OMC",
++  "ORCL",
++  "ORLY",
++  "OXY",
++  "PAYC",
++  "PAYX",
++  "PBCT",
++  "PCAR",
++  "PEAK",
++  "PEP",
++  "PFE",
++  "PFG",
++  "PG",
++  "PGR",
++  "PH",
++  "PHM",
++  "PKG",
++  "PKI",
++  "PM",
++  "PNC",
++  "PNR",
++  "PNW",
++  "PPG",
++  "PPL",
++  "PRGO",
++  "PRU",
++  "PSA",
++  "PSX",
++  "PVH",
++  "PWR",
++  "PXD",
++  "QCOM",
++  "QRVO",
++  "RCL",
++  "RE",
++  "REG",
++  "REGN",
++  "RF",
++  "RHI",
++  "RJF",
++  "RL",
++  "RMD",
++  "ROK",
++  "ROL",
++  "ROP",
++  "ROST",
++  "RSG",
++  "SBAC",
++  "SBUX",
++  "SCHW",
++  "SEE",
++  "SIVB",
++  "SJM",
++  "SLB",
++  "SLG",
++  "SNA",
++  "SNPS",
++  "SO",
++  "SPG",
++  "SPGI",
++  "STE",
++  "STT",
++  "STX",
++  "STZ",
++  "SWK",
++  "SWKS",
++  "SYF",
++  "SYK",
++  "SYY",
++  "TAP",
++  "TDG",
++  "TEL",
++  "TFX",
++  "TGT",
++  "TIF",
++  "TJX",
++  "TMO",
++  "TMUS",
++  "TROW",
++  "TRV",
++  "TSCO",
++  "TSN",
++  "TTWO",
++  "TWTR",
++  "TXN",
++  "TXT",
++  "UA",
++  "UAA",
++  "UDR",
++  "UHS",
++  "ULTA",
++  "UNH",
++  "UNM",
++  "UNP",
++  "UPS",
++  "URI",
++  "V",
++  "VAR",
++  "VFC",
++  "VLO",
++  "VMC",
++  "VNO",
++  "VRSK",
++  "VRSN",
++  "VRTX",
++  "VTR",
++  "WAB",
++  "WAT",
++  "WBA",
++  "WDC",
++  "WEC",
++  "WELL",
++  "WHR",
++  "WLTW",
++  "WM",
++  "WMB",
++  "WMT",
++  "WRB",
++  "WRK",
++  "WST",
++  "WU",
++  "WY",
++  "XEL",
++  "XLNX",
++  "XRAY",
++  "XYL",
++  "YUM",
++  "ZBH",
++  "ZBRA",
++  "ZION"
++ ]
++}
 diff --git a/tools/train/tables/export.py b/tools/train/tables/export.py
 new file mode 100644
-index 0000000..de668a3
+index 0000000..fdb8633
 --- /dev/null
 +++ b/tools/train/tables/export.py
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,52 @@
 +"""Write a trained model as the file the program embeds. usage: export.py MODEL.pt OUT.bin"""
 +import struct
 +import sys
@@ -2437,9 +3347,11 @@ index 0000000..de668a3
 +import numpy as np
 +import torch
 +
++import common
 +from model import Reader, widened
 +
 +data = torch.load(sys.argv[1], map_location="cpu")
++common.stamped(data.get("stamp"), sys.argv[1])
 +model = Reader(**data["shape"])
 +model.load_state_dict(widened(data["model"]))
 +out = bytearray(struct.pack("<6I", model.enter2.weight.shape[0], len(model.layers), model.layers[0].heads,
@@ -2595,10 +3507,10 @@ index 0000000..24aacc4
 +    main()
 diff --git a/tools/train/tables/label_fintabnet.py b/tools/train/tables/label_fintabnet.py
 new file mode 100644
-index 0000000..e55d498
+index 0000000..3496ff4
 --- /dev/null
 +++ b/tools/train/tables/label_fintabnet.py
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,110 @@
 +"""Label pages of FinTabNet with the corrected annotations of FinTabNet.c.
 +
 +usage: label_fintabnet.py TOKENS ANNOTATIONS.zip PAGES.jsonl.gz OUT
@@ -2607,7 +3519,6 @@ index 0000000..e55d498
 +`table_pages` for the PDFs of FinTabNet, named TICKER_YEAR_page_N.
 +"""
 +import gzip
-+import hashlib
 +import json
 +import random
 +import re
@@ -2671,13 +3582,13 @@ index 0000000..e55d498
 +    rng = random.Random(5)
 +    archive = zipfile.ZipFile(annotations)
 +    writers = {"train": common.Writer(f"{out}-train"), "val": common.Writer(f"{out}-val")}
-+    texts = []
++    texts, usable = [], common.usable()
 +
 +    def lines():
 +        with gzip.open(pages, "rb") as f:
 +            for line in f:
 +                data = json.loads(line)
-+                if len(data["input"]["pages"]) != 1:
++                if len(data["input"]["pages"]) != 1 or not usable(data["name"]):
 +                    continue
 +                texts.append((data["name"], [w["text"] for w in data["input"]["pages"][0]["words"]]))
 +                yield line
@@ -2700,7 +3611,7 @@ index 0000000..e55d498
 +        for number in set(page["table"][inside]):
 +            box = page["box"][page["table"] == number]
 +            near |= (page["box"][:, 3] > box[:, 1].min() - margin) & (page["box"][:, 1] < box[:, 3].max() + margin)
-+        split = "val" if hashlib.sha256(key.split("_")[0].encode()).digest()[0] < 13 else "train"
++        split = "val" if common.held_out(key) else "train"
 +        writers[split].add(key, common.cropped(page, near))
 +        kept += 1
 +    for writer in writers.values():
@@ -2712,10 +3623,10 @@ index 0000000..e55d498
 +    main()
 diff --git a/tools/train/tables/label_synth.py b/tools/train/tables/label_synth.py
 new file mode 100644
-index 0000000..1a247f0
+index 0000000..41d9d9c
 --- /dev/null
 +++ b/tools/train/tables/label_synth.py
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,86 @@
 +"""Label pages made by synth.py and render.mjs.
 +
 +usage: label_synth.py TOKENS PAGES.jsonl.gz FOLDER OUT
@@ -2788,8 +3699,7 @@ index 0000000..1a247f0
 +    for name, _, _, ids, page in common.tokens(binary, lines()):
 +        document, number = name.rsplit("#", 1)
 +        if document != name_of_truth:
-+            with open(f"{folder}/{document}.words.json") as f:
-+                truth, name_of_truth = json.load(f), document
++            truth, name_of_truth = common.made(folder, document), document
 +        seen += 1
 +        if name in damaged:
 +            continue
@@ -2944,6 +3854,110 @@ index 0000000..3cae20c
 +        state["bond.weight"] = grown(state["bond.weight"], old, BOND - old)
 +        state["enter.weight"] = grown(state["enter.weight"], TRAITS, TOLD)
 +    return state
+diff --git a/tools/train/tables/overlap.py b/tools/train/tables/overlap.py
+new file mode 100644
+index 0000000..a0a63a0
+--- /dev/null
++++ b/tools/train/tables/overlap.py
+@@ -0,0 +1,98 @@
++"""Companies of FinTabNet whose reports share text with documents that are used for measuring.
++
++usage: overlap.py ANNOTATIONS.zip PAGES.jsonl.gz excluded.json FOLDER...
++
++Compares runs of six words in every fetched page and every annotated table with
++the PDFs below the folders. Writes which companies were checked and which of
++them to leave out of training. Nothing else about the PDFs is written or
++printed. The digest of the file is the stamp that labels, made pages and
++checkpoints carry (see common.py). Needs PyMuPDF.
++
++A run with four numbers or more that are not years identifies a table: nearly
++all tables share none of theirs with the PDFs, and copies share all. Tables with
++few numbers are compared by their other runs, of which reports of different
++companies have many in common, so that only a majority counts.
++"""
++import collections
++import gzip
++import hashlib
++import json
++import re
++import sys
++import zipfile
++import zlib
++from pathlib import Path
++
++import fitz
++
++RUN = 6
++# (least number of runs, share of them that may stand in the PDFs)
++PAGE, NUMBERS, WORDS = (40, 0.12), (8, 0.12), (15, 0.5)
++
++
++def runs(text):
++    """Runs of words and, apart from them, runs that are mostly numbers."""
++    words = re.findall(r"[a-z0-9]+", text.lower())
++    number = [w.isdigit() and len(w) >= 2 and not (len(w) == 4 and w[:2] in ("19", "20")) for w in words]
++    out = set(), set()
++    for at in range(len(words) - RUN + 1):
++        out[sum(number[at:at + RUN]) >= 4].add(zlib.crc32(" ".join(words[at:at + RUN]).encode()))
++    return out
++
++
++def shares(mine, theirs, rule):
++    return len(mine) >= rule[0] and len(mine & theirs) > rule[1] * len(mine)
++
++
++def main():
++    annotations, pages, out, *folders = sys.argv[1:]
++    fitz.TOOLS.mupdf_display_errors(False)
++    seen, numbers, prints, unread = collections.Counter(), set(), [], 0
++    for folder in folders:
++        for path in sorted(Path(folder).rglob("*.pdf")):
++            data = path.read_bytes()
++            prints.append(hashlib.sha256(data).hexdigest())
++            try:
++                with fitz.open(stream=data, filetype="pdf") as document:
++                    parts = [runs(page.get_text()) for page in document]
++            except Exception:
++                unread += 1
++                continue
++            seen.update(set().union(*(p[0] for p in parts)))
++            numbers.update(*(p[1] for p in parts))
++    # What stands in many documents is boilerplate.
++    words = {run for run, count in seen.items() if count <= 6}
++    print("documents", len(prints), "unread", unread, "runs", len(words), "of numbers", len(numbers), flush=True)
++    every = words | numbers
++    found, checked, small = collections.defaultdict(set), set(), 0
++    with gzip.open(pages, "rb") as f:
++        for line in f:
++            data = json.loads(line)
++            company = data["name"].split("_")[0]
++            checked.add(company)
++            text, figures = runs(" ".join(w["text"] for p in data["input"]["pages"] for w in p["words"]))
++            if shares(text | figures, every, PAGE):
++                found[company].add("page")
++    archive = zipfile.ZipFile(annotations)
++    for name in archive.namelist():
++        company = name.split("_")[0]
++        checked.add(company)
++        for table in json.loads(archive.read(name)):
++            cells = sorted(table["cells"], key=lambda c: (min(c["row_nums"]), min(c["column_nums"])))
++            text, figures = runs(" ".join(c["pdf_text_content"] for c in cells))
++            if shares(figures, numbers, NUMBERS) or (len(figures) < NUMBERS[0] and shares(text, words, WORDS)):
++                found[company].add("table")
++            small += len(figures) < NUMBERS[0] and len(text) < WORDS[0]
++    print("companies", len(checked), "left out", len(found), "by a page", sum("page" in s for s in found.values()),
++          "by a table alone", sum(s == {"table"} for s in found.values()), "tables too small to compare", small)
++    record = {
++        "rule": {"run": RUN, "page": PAGE, "numbers": NUMBERS, "words": WORDS},
++        "documents": {"count": len(prints), "unread": unread, "digest": hashlib.sha256("".join(sorted(prints)).encode()).hexdigest()},
++        "left_out": sorted(found),
++        "checked": sorted(checked),
++    }
++    Path(out).write_text(json.dumps(record, indent=1) + "\n")
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/tools/train/tables/pack_fintabnet.py b/tools/train/tables/pack_fintabnet.py
 new file mode 100644
 index 0000000..61f66ae
@@ -2988,10 +4002,10 @@ index 0000000..61f66ae
 +    main()
 diff --git a/tools/train/tables/render.mjs b/tools/train/tables/render.mjs
 new file mode 100644
-index 0000000..6dc7b5f
+index 0000000..ff26ba0
 --- /dev/null
 +++ b/tools/train/tables/render.mjs
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,39 @@
 +// Print pages made by synth.py and write down the cell of every word.
 +// usage: node render.mjs PLAYWRIGHT_MODULE FILE.html... (writes FILE.pdf and FILE.words.json)
 +import { pathToFileURL } from "node:url";
@@ -3024,18 +4038,19 @@ index 0000000..6dc7b5f
 +      }
 +      return out;
 +    }));
++  const stamp = await page.evaluate(() => document.querySelector("meta[name=stamp]").content);
 +  const base = file.replace(/\.html$/, "");
 +  await page.pdf({ path: `${base}.pdf`, width: "816px", height: "1056px", printBackground: true, margin: { top: 0, right: 0, bottom: 0, left: 0 } });
-+  writeFileSync(`${base}.words.json`, JSON.stringify(words));
++  writeFileSync(`${base}.words.json`, JSON.stringify({ stamp, pages: words }));
 +  await page.close();
 +}
 +await browser.close();
 diff --git a/tools/train/tables/synth.py b/tools/train/tables/synth.py
 new file mode 100644
-index 0000000..e7842ab
+index 0000000..db724fa
 --- /dev/null
 +++ b/tools/train/tables/synth.py
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,689 @@
 +"""Compose pages with tables of known structure as HTML.
 +
 +usage: synth.py ANNOTATIONS.zip OUT.html PAGES SEED
@@ -3044,13 +4059,14 @@ index 0000000..e7842ab
 +part only) and from recipes for rate grids, text tables, lists and forms. The
 +script render.mjs prints the page and writes down which word stands in which cell.
 +"""
-+import hashlib
 +import html
 +import json
 +import random
 +import sys
 +import zipfile
 +from pathlib import Path
++
++import common
 +
 +W, H = 816, 1056
 +FONTS = ["Liberation Sans", "Liberation Serif", "Carlito", "Caladea", "Inter", "DejaVu Sans", "DejaVu Serif",
@@ -3063,11 +4079,12 @@ index 0000000..e7842ab
 +
 +    def __init__(self, folder, rng, count=4000):
 +        archive = zipfile.ZipFile(folder)
++        usable = common.usable()
 +        files = sorted(archive.namelist())
 +        rng.shuffle(files)
 +        self.tables, self.labels, self.heads, self.prose = [], [], [], []
 +        for name in files:
-+            if hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13:
++            if common.held_out(name) or not usable(name):
 +                continue
 +            for t in json.loads(archive.read(name)):
 +                cells = [(min(c["row_nums"]), max(c["row_nums"]) + 1, min(c["column_nums"]), max(c["column_nums"]) + 1,
@@ -3717,7 +4734,7 @@ index 0000000..e7842ab
 +    rng = random.Random(seed)
 +    pool = Pool(folder, rng, 1500)
 +    body = "".join(page(rng, pool, i) for i in range(pages))
-+    Path(out).write_text("<!doctype html><meta charset=utf-8><style>*{margin:0}table{break-inside:avoid}body{width:816px}"
++    Path(out).write_text(f"<!doctype html><meta charset=utf-8><meta name=stamp content={common.stamp()}>" "<style>*{margin:0}table{break-inside:avoid}body{width:816px}"
 +                         f"@page{{size:{W}px {H}px;margin:0}}</style>{body}", encoding="utf-8")
 +
 +
@@ -3725,10 +4742,10 @@ index 0000000..e7842ab
 +    main()
 diff --git a/tools/train/tables/train.py b/tools/train/tables/train.py
 new file mode 100644
-index 0000000..64b4014
+index 0000000..98824f0
 --- /dev/null
 +++ b/tools/train/tables/train.py
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,221 @@
 +"""Train the table reader. usage: train.py OUT.pt --data SET[:SHARE] ... [--val SET] [--steps N]
 +
 +One thread is faster than two on a machine that is busy with other work.
@@ -3864,7 +4881,7 @@ index 0000000..64b4014
 +    torch.set_flush_denormal(True)
 +    torch.manual_seed(args.seed)
 +    rng = np.random.default_rng(args.seed)
-+    sets = []
++    sets, stamp = [], common.stamp()  # of the data opened here, should the list change during the run
 +    for item in args.data:
 +        path, _, share = item.partition(":")
 +        sets.append((*common.opened(path), float(share or 1)))
@@ -3873,7 +4890,9 @@ index 0000000..64b4014
 +    shape = {"width": args.width, "layers": args.layers, "heads": args.width // 16}
 +    model = Reader(**shape)
 +    if args.start:
-+        model.load_state_dict(widened(torch.load(args.start)["model"]))
++        start = torch.load(args.start)
++        common.stamped(start.get("stamp"), args.start)
++        model.load_state_dict(widened(start["model"]))
 +    print("parameters", sum(p.numel() for p in model.parameters()), "pages", [len(s[1]) for s in sets], flush=True)
 +    decay = [p for p in model.parameters() if p.dim() > 1]
 +    plain = [p for p in model.parameters() if p.dim() <= 1]
@@ -3925,7 +4944,7 @@ index 0000000..64b4014
 +            print(f"{step + 1} {(time.time() - start) / (step + 1):.2f}s/step {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss >> 10} MB {text}", flush=True)
 +            sums, seen = torch.zeros(len(NAMES)), torch.zeros(len(NAMES))
 +        if step % 250 == 249 or step + 1 == args.steps:
-+            torch.save({"model": mean, "shape": shape, "step": step + 1, "args": vars(args)}, args.out)
++            torch.save({"model": mean, "shape": shape, "step": step + 1, "args": vars(args), "stamp": stamp}, args.out)
 +            check(Reader(**shape), mean, args.val)
 +
 +

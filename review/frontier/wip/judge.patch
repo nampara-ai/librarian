@@ -1,9 +1,83 @@
+diff --git a/crates/librarian-core/examples/table_choice.rs b/crates/librarian-core/examples/table_choice.rs
+new file mode 100644
+index 0000000..53d9259
+--- /dev/null
++++ b/crates/librarian-core/examples/table_choice.rs
+@@ -0,0 +1,68 @@
++//! Lay out stored pages with a given choice between the readings of a table.
++//!
++//! usage: table_choice OUT WAY LAYOUT.json...
++//! The files are written by `parse --words`, with or without the regions of the models. WAY is
++//! `judge`, or the number of the reader whose tables are always taken: 0 for the models, 1 for
++//! the words and lines alone. Writes OUT/NAME.md, and OUT/disputes.jsonl with every dispute.
++use librarian_core::layout::umpire::{Verdict, choose, traits};
++use librarian_core::layout::{self, DocumentInput, RenderOptions};
++use std::io::Write;
++use std::path::PathBuf;
++
++fn main() {
++    let mut args = std::env::args_os().skip(1).map(PathBuf::from);
++    let usage = "usage: table_choice OUT WAY LAYOUT_JSON...";
++    let output = args.next().expect(usage);
++    let way = args.next().expect(usage).to_string_lossy().into_owned();
++    std::fs::create_dir_all(&output).expect("the folder can be created");
++    let log = std::fs::File::create(output.join("disputes.jsonl")).expect("the log can be created");
++    let mut log = std::io::BufWriter::new(log);
++    let mut options = RenderOptions::default();
++    options.furniture = true;
++    for path in args {
++        let report: serde_json::Value =
++            serde_json::from_slice(&std::fs::read(&path).expect("the file can be read"))
++                .expect("the file is JSON");
++        let input: DocumentInput = serde_json::from_value(serde_json::json!({
++            "format": report["document"]["format"],
++            "pages": report["pages"],
++            "fonts": report["fonts"],
++            "outline": report["outline"],
++        }))
++        .expect("the file was written with --words");
++        let name = path.file_name().unwrap().to_string_lossy();
++        let stem = name.trim_end_matches(".layout.json").to_owned();
++        let document = layout::decide(&input, |dispute| {
++            let verdict = match way.parse() {
++                Ok(reading) => Verdict { reading, sure: 1.0 },
++                Err(_) => choose(dispute),
++            };
++            let found: Vec<Vec<f32>> = dispute
++                .readings
++                .iter()
++                .map(|r| traits(dispute.page, dispute.fonts, &dispute.area, r).to_vec())
++                .collect();
++            let shape = |r: &Vec<layout::umpire::Grid>| -> Vec<[u32; 2]> {
++                r.iter().map(|g| [g.rows, g.cols]).collect()
++            };
++            let record = serde_json::json!({
++                "name": stem,
++                "page": dispute.page.number,
++                "reading": verdict.reading,
++                "readers": dispute.readers,
++                "sure": verdict.sure,
++                "words": dispute.area.len(),
++                "shapes": dispute.readings.iter().map(shape).collect::<Vec<_>>(),
++                "traits": found,
++            });
++            writeln!(log, "{record}").expect("the log can be written");
++            verdict
++        });
++        assert!(document.stats.accounted(), "{}", path.display());
++        std::fs::write(
++            output.join(format!("{stem}.md")),
++            layout::markdown(&document, options.clone()),
++        )
++        .expect("Markdown can be written");
++    }
++}
 diff --git a/crates/librarian-core/examples/table_judge.rs b/crates/librarian-core/examples/table_judge.rs
 new file mode 100644
-index 0000000..ff9d81c
+index 0000000..5abc97a
 --- /dev/null
 +++ b/crates/librarian-core/examples/table_judge.rs
-@@ -0,0 +1,648 @@
+@@ -0,0 +1,608 @@
 +//! Training examples for the judge between table readings.
 +//!
 +//! Each input line is a document with the true tables of its pages:
@@ -13,9 +87,10 @@ index 0000000..ff9d81c
 +//! truth and of the readings. It writes the measurements of each and how good it is.
 +//!
 +//! usage: table_judge OUT < pages.jsonl      writes OUT.bin and OUT.names
-+use librarian_core::layout::umpire::{Grid, Slot, TRAITS, traits};
++use librarian_core::layout::mend::{mixtures, repairs};
++use librarian_core::layout::umpire::{Grid, Slot, TRAITS, same, traits};
 +use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Role, reconstruct};
-+use std::collections::{BTreeMap, HashMap, HashSet};
++use std::collections::{HashMap, HashSet};
 +use std::io::{BufRead, Write};
 +
 +type Entry = (u32, u32, u32, u32, u8, Vec<u32>);
@@ -310,64 +385,6 @@ index 0000000..ff9d81c
 +    }
 +}
 +
-+fn heads(grid: &Grid) -> u32 {
-+    let mut head = 0;
-+    while head < grid.rows {
-+        let mut line = grid.slots.iter().filter(|s| s.row == head).peekable();
-+        if line.peek().is_none() || !line.all(|s| s.header) {
-+            break;
-+        }
-+        head += 1;
-+    }
-+    head
-+}
-+
-+fn heading(mut grid: Grid, head: u32) -> Grid {
-+    grid.slots.iter_mut().for_each(|s| s.header = s.row < head);
-+    grid
-+}
-+
-+/// Join the tracks `at` and `at + 1` of one direction.
-+fn join(mut grid: Grid, at: u32, across: bool) -> Grid {
-+    let fold = |from: &mut u32, span: &mut u32| {
-+        let mut end = *from + *span;
-+        if *from > at {
-+            *from -= 1;
-+        }
-+        if end > at + 1 {
-+            end -= 1;
-+        }
-+        *span = (end - *from).max(1);
-+    };
-+    for slot in &mut grid.slots {
-+        if across {
-+            fold(&mut slot.col, &mut slot.cols);
-+        } else {
-+            fold(&mut slot.row, &mut slot.rows);
-+        }
-+    }
-+    if across {
-+        grid.cols -= 1;
-+    } else {
-+        grid.rows -= 1;
-+    }
-+    let mut cells: BTreeMap<(u32, u32), Slot> = BTreeMap::new();
-+    for slot in grid.slots {
-+        match cells.get_mut(&(slot.row, slot.col)) {
-+            Some(old) => {
-+                old.words.extend(slot.words);
-+                old.rows = old.rows.max(slot.rows);
-+                old.cols = old.cols.max(slot.cols);
-+            }
-+            None => {
-+                cells.insert((slot.row, slot.col), slot);
-+            }
-+        }
-+    }
-+    grid.slots = cells.into_values().collect();
-+    grid
-+}
-+
 +/// Open a new track after `at`; `goes` says which words move there.
 +fn part(mut grid: Grid, at: u32, across: bool, goes: impl Fn(&Slot) -> Vec<u32>) -> Grid {
 +    let mut more = Vec::new();
@@ -419,13 +436,13 @@ index 0000000..ff9d81c
 +const WAYS: usize = 15;
 +
 +fn disturbed(page: &PageInput, grid: &Grid, way: usize, luck: &mut Luck) -> Option<Vec<Grid>> {
-+    let head = heads(grid);
++    let head = grid.head();
 +    let body = grid.rows - head;
 +    let word = |id: u32| &page.words[id as usize];
 +    let g = grid.clone();
 +    let one = |grid: Grid| Some(vec![grid]);
 +    match way {
-+        0 if grid.cols > 2 => one(join(g, luck.below(grid.cols as usize - 1) as u32, true)),
++        0 if grid.cols > 2 => one(g.joined(luck.below(grid.cols as usize - 1) as u32, true)),
 +        // The last or the first word of each cell becomes a column of its own.
 +        1 => {
 +            let at = luck.below(grid.cols as usize) as u32;
@@ -442,15 +459,15 @@ index 0000000..ff9d81c
 +                }
 +            }))
 +        }
-+        2 if head > 0 => one(heading(g, head - 1)),
-+        3 if body > 2 => one(heading(g, head + 1)),
-+        4 if head > 1 => one(heading(g, 1)),
++        2 if head > 0 => one(g.headed(head - 1)),
++        3 if body > 2 => one(g.headed(head + 1)),
++        4 if head > 1 => one(g.headed(1)),
 +        5 if grid.slots.iter().any(|s| s.cols > 1) => {
 +            let mut g = g;
 +            g.slots.iter_mut().for_each(|s| s.cols = 1);
 +            one(g)
 +        }
-+        6 if body > 2 => one(join(g, head + luck.below(body as usize - 1) as u32, false)),
++        6 if body > 2 => one(g.joined(head + luck.below(body as usize - 1) as u32, false)),
 +        // Every wrapped row falls apart into its lines.
 +        7 => {
 +            let mut g = g;
@@ -480,7 +497,7 @@ index 0000000..ff9d81c
 +            let at = head + 1 + luck.below(body as usize - 2) as u32;
 +            let top = window(grid, 0..at, 0..grid.cols);
 +            let low = window(grid, at..grid.rows, 0..grid.cols);
-+            Some(vec![top, heading(low, luck.below(2) as u32)])
++            Some(vec![top, low.headed(luck.below(2) as u32)])
 +        }
 +        9 if grid.rows > 3 => {
 +            let at = 1 + luck.below(2.min(grid.rows as usize - 2)) as u32;
@@ -523,7 +540,7 @@ index 0000000..ff9d81c
 +            g.slots.push(Slot { row: 0, rows: 1, col: 0, cols: grid.cols, header, words });
 +            one(g)
 +        }
-+        13 if head > 0 => one(heading(g, 0)),
++        13 if head > 0 => one(g.headed(0)),
 +        // Two disturbances at once.
 +        14 => {
 +            let first = disturbed(page, grid, luck.below(13), luck)?;
@@ -606,7 +623,24 @@ index 0000000..ff9d81c
 +                        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
 +                    }),
 +                );
-+                for (from, sources) in [(2, truth_here.clone()), (3, readings[0].1.clone())] {
++                // The readings that the parser itself would make from these, one step and two.
++                let first: Vec<Vec<Grid>> = readings.iter().map(|(_, r)| r.clone()).collect();
++                let mut made = mixtures(&first);
++                first.iter().for_each(|r| made.extend(repairs(page, r)));
++                for _ in 0..if made.is_empty() { 0 } else { 2 } {
++                    let which = luck.below(made.len());
++                    let mut again = repairs(page, &made[which].1);
++                    if !again.is_empty() {
++                        made.push(again.swap_remove(luck.below(again.len())));
++                    }
++                }
++                for (way, new) in made {
++                    if !readings.iter().any(|(_, old)| same(old, &new)) {
++                        readings.push((400 + way as u32, new));
++                    }
++                }
++                let plain = first[0].clone();
++                for (from, sources) in [(2, truth_here.clone()), (3, plain)] {
 +                    let first = luck.below(WAYS);
 +                    for step in 0..if from == 2 { 5 } else { 2 } {
 +                        if sources.is_empty() {
@@ -653,10 +687,18 @@ index 0000000..ff9d81c
 +    Ok(())
 +}
 diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
-index bf013be..91ac2da 100644
+index bf013be..218e708 100644
 --- a/crates/librarian-core/src/layout.rs
 +++ b/crates/librarian-core/src/layout.rs
-@@ -29,6 +29,7 @@ mod text;
+@@ -17,6 +17,7 @@ mod guide;
+ mod judge;
+ mod lattice;
+ mod marks;
++pub mod mend;
+ mod numbering;
+ mod outline;
+ mod reconstruct;
+@@ -29,6 +30,7 @@ mod text;
  pub mod traits;
  mod turns;
  mod typewriter;
@@ -664,18 +706,1118 @@ index bf013be..91ac2da 100644
  
  pub use apparent::{Placed, headings as apparent_headings};
  pub use geom::Rect;
+@@ -36,7 +38,7 @@ pub use guide::table_extent;
+ pub use judge::{FACE, bold, italic};
+ pub use marks::mark_words;
+ pub(crate) use reconstruct::MarginRow;
+-pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
++pub use reconstruct::{Survey, decide, observe, plans, reconstruct, survey};
+ pub use render::{
+     CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
+     markdown_with_sources,
+@@ -710,11 +712,23 @@ pub struct Element {
+     #[serde(default)]
+     pub evidence: Evidence,
+     pub confidence: f32,
++    /// Two readings of this table differed, and a judge chose one.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub disputed: Option<Disputed>,
+     /// Indices into the page's word list. Omitted from compact output.
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub words: Vec<u32>,
+ }
+ 
++/// How a judge settled a table that was read in different ways.
++#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
++pub struct Disputed {
++    /// Different readings of the table.
++    pub readings: u32,
++    /// How likely the chosen reading is the better one, from 0.5 to 1.
++    pub sure: f32,
++}
++
+ fn is_zero(value: &u32) -> bool {
+     *value == 0
+ }
+diff --git a/crates/librarian-core/src/layout/judge.rs b/crates/librarian-core/src/layout/judge.rs
+index 9314db4..76697cc 100644
+--- a/crates/librarian-core/src/layout/judge.rs
++++ b/crates/librarian-core/src/layout/judge.rs
+@@ -22,6 +22,7 @@ forest!(SEAMS, "seams.bin", SEAM);
+ forest!(CROWNS, "crowns.bin", CROWN);
+ forest!(STROKES, "strokes.bin", FACE);
+ forest!(SLANTS, "slants.bin", FACE);
++forest!(READINGS, "readings.bin", super::umpire::TRAITS);
+ 
+ pub const FACE: usize = 40;
+ 
+@@ -150,3 +151,8 @@ pub fn bold(traits: &[f32; FACE]) -> f32 {
+ pub fn italic(traits: &[f32; FACE]) -> f32 {
+     SLANTS.total(traits)
+ }
++
++/// The worth of one reading of a table, on a scale where differences count.
++pub(super) fn reading(traits: &[f32; super::umpire::TRAITS]) -> f32 {
++    READINGS.total(traits)
++}
+diff --git a/crates/librarian-core/src/layout/mend.rs b/crates/librarian-core/src/layout/mend.rs
+new file mode 100644
+index 0000000..4bdb1ce
+--- /dev/null
++++ b/crates/librarian-core/src/layout/mend.rs
+@@ -0,0 +1,308 @@
++//! Readings of a table made from other readings: the rows of one with the columns of another, the
++//! header of one over the body of another, and small repairs. A judge decides whether any of them
++//! is better than the readings they come from.
++use super::umpire::{Grid, Slot};
++use super::{PageInput, Rect};
++use std::collections::{BTreeMap, HashMap};
++
++/// How a reading was made. The numbers are used in training files only.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Way {
++    Crossed = 0,
++    Crowned = 1,
++    HeadShorter = 2,
++    HeadLonger = 3,
++    RowsJoined = 4,
++    ColumnsJoined = 5,
++}
++
++impl Grid {
++    /// Rows at the top in which every cell with words is a header cell.
++    pub fn head(&self) -> u32 {
++        let mut head = 0;
++        while head < self.rows {
++            let mut line = self
++                .slots
++                .iter()
++                .filter(|s| s.row == head && !s.words.is_empty())
++                .peekable();
++            if line.peek().is_none() || !line.all(|s| s.header) {
++                break;
++            }
++            head += 1;
++        }
++        head
++    }
++
++    pub fn headed(mut self, head: u32) -> Self {
++        self.slots.iter_mut().for_each(|s| s.header = s.row < head);
++        self
++    }
++
++    /// Join the tracks `at` and `at + 1` of one direction.
++    pub fn joined(mut self, at: u32, across: bool) -> Self {
++        let fold = |from: &mut u32, span: &mut u32| {
++            let mut end = *from + *span;
++            if *from > at {
++                *from -= 1;
++            }
++            if end > at + 1 {
++                end -= 1;
++            }
++            *span = (end - *from).max(1);
++        };
++        for slot in &mut self.slots {
++            if across {
++                fold(&mut slot.col, &mut slot.cols);
++            } else {
++                fold(&mut slot.row, &mut slot.rows);
++            }
++        }
++        if across {
++            self.cols -= 1;
++        } else {
++            self.rows -= 1;
++        }
++        let mut cells: BTreeMap<(u32, u32), Slot> = BTreeMap::new();
++        for slot in self.slots {
++            match cells.get_mut(&(slot.row, slot.col)) {
++                Some(old) => {
++                    old.words.extend(slot.words);
++                    old.rows = old.rows.max(slot.rows);
++                    old.cols = old.cols.max(slot.cols);
++                }
++                None => {
++                    cells.insert((slot.row, slot.col), slot);
++                }
++            }
++        }
++        self.slots = cells.into_values().collect();
++        self
++    }
++
++    /// Every place of the grid belongs to at most one cell with words.
++    fn sound(&self) -> bool {
++        let mut held = vec![false; self.rows as usize * self.cols as usize];
++        self.slots.iter().filter(|s| !s.words.is_empty()).all(|s| {
++            (s.row..s.row + s.rows).all(|r| {
++                (s.col..s.col + s.cols).all(|c| {
++                    r < self.rows
++                        && c < self.cols
++                        && !std::mem::replace(
++                            &mut held[r as usize * self.cols as usize + c as usize],
++                            true,
++                        )
++                })
++            })
++        })
++    }
++}
++
++/// The rows of one table with the columns of another, over the words they share.
++fn crossed(rows: &Grid, cols: &Grid) -> Option<Grid> {
++    let place = |grid: &Grid| -> HashMap<u32, usize> {
++        let slots = grid.slots.iter().enumerate();
++        slots
++            .flat_map(|(at, s)| s.words.iter().map(move |w| (*w, at)))
++            .collect()
++    };
++    let (down, across) = (place(rows), place(cols));
++    let shared = down.keys().filter(|w| across.contains_key(w)).count();
++    if 10 * shared < 9 * down.len().max(across.len()) {
++        return None;
++    }
++    let mut cells: BTreeMap<(u32, u32, u32, u32), Slot> = BTreeMap::new();
++    for slot in &rows.slots {
++        for word in &slot.words {
++            let Some(other) = across.get(word).map(|at| &cols.slots[*at]) else {
++                continue;
++            };
++            cells
++                .entry((slot.row, other.col, slot.rows, other.cols))
++                .or_insert_with(|| Slot {
++                    row: slot.row,
++                    rows: slot.rows,
++                    col: other.col,
++                    cols: other.cols,
++                    header: slot.header,
++                    words: Vec::new(),
++                })
++                .words
++                .push(*word);
++        }
++    }
++    let grid = Grid {
++        rows: rows.rows,
++        cols: cols.cols,
++        slots: cells.into_values().collect(),
++    };
++    (grid.slots.len() >= 2 && grid.sound()).then_some(grid)
++}
++
++/// One table with as many header rows as another reading marks.
++fn crowned(body: &Grid, other: &Grid) -> Option<Grid> {
++    let marked: HashMap<u32, bool> = other
++        .slots
++        .iter()
++        .flat_map(|s| s.words.iter().map(|w| (*w, s.header)))
++        .collect();
++    let mut head = 0;
++    while head < body.rows {
++        let words = body.slots.iter().filter(|s| s.row == head).flat_map(|s| &s.words);
++        let (mut top, mut all) = (0, 0);
++        for mark in words.filter_map(|w| marked.get(w)) {
++            top += usize::from(*mark);
++            all += 1;
++        }
++        if 2 * top <= all {
++            break;
++        }
++        head += 1;
++    }
++    (head != body.head()).then(|| body.clone().headed(head))
++}
++
++fn text(page: &PageInput, slot: &Slot) -> String {
++    let mut words: Vec<&super::Word> =
++        slot.words.iter().map(|w| &page.words[*w as usize]).collect();
++    words.sort_by(|a, b| {
++        let line = (a.bbox.cy() - b.bbox.cy()).abs() < 0.5 * a.bbox.h.max(b.bbox.h);
++        if line {
++            a.bbox.x.total_cmp(&b.bbox.x)
++        } else {
++            a.bbox.cy().total_cmp(&b.bbox.cy())
++        }
++    });
++    let words: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
++    words.join(" ")
++}
++
++/// Join a row that only goes on with one label to the row above it.
++fn rows_joined(page: &PageInput, grid: &Grid) -> Option<Grid> {
++    let head = grid.head();
++    let mut made = grid.clone();
++    for row in (head + 1..grid.rows).rev() {
++        let line = |at: u32| made.slots.iter().filter(move |s| s.row == at && !s.words.is_empty());
++        let mut here = line(row);
++        let (Some(only), None) = (here.next(), here.next()) else {
++            continue;
++        };
++        let goes_on = text(page, only).starts_with(|c: char| c.is_lowercase() || c == '(');
++        let above = line(row - 1).any(|s| s.col == only.col && s.rows == 1);
++        if goes_on && above && only.rows == 1 {
++            made = made.joined(row - 1, false);
++        }
++    }
++    (made.rows < grid.rows).then_some(made)
++}
++
++/// Join columns that never stand beside each other, and columns of lone signs to their numbers.
++fn columns_joined(page: &PageInput, grid: &Grid) -> Option<Grid> {
++    let mut made = grid.clone();
++    let mut col = 1;
++    while col < made.cols && made.cols > 2 {
++        let head = made.head();
++        let (mut left, mut right, mut both) = (0, 0, 0);
++        let (mut signs, mut closing) = (0, 0);
++        for row in head..made.rows {
++            let at = |c: u32| {
++                made.slots
++                    .iter()
++                    .find(|s| s.row == row && s.col == c && s.cols == 1 && !s.words.is_empty())
++            };
++            let (a, b) = (at(col - 1), at(col));
++            left += usize::from(a.is_some());
++            right += usize::from(b.is_some());
++            both += usize::from(a.is_some() && b.is_some());
++            let sign = |s: &Slot, set: &[&str]| set.contains(&text(page, s).as_str());
++            signs += usize::from(a.is_some_and(|s| sign(s, &["$", "€", "£", "¥", "(", "$ ("])));
++            closing += usize::from(b.is_some_and(|s| sign(s, &["%", ")", ")%", ") %"])));
++        }
++        let apart = both == 0 && left >= 2 && right >= 2;
++        let opened = left >= 1 && signs == left;
++        let closed = right >= 1 && closing == right;
++        if apart || opened || closed {
++            made = made.joined(col - 1, true);
++        } else {
++            col += 1;
++        }
++    }
++    (made.cols < grid.cols && made.sound()).then_some(made)
++}
++
++/// Small repairs of one reading, one at a time.
++pub fn repairs(page: &PageInput, tables: &[Grid]) -> Vec<(Way, Vec<Grid>)> {
++    let mut made = Vec::new();
++    for (at, table) in tables.iter().enumerate().take(4) {
++        let mut add = |way: Way, new: Option<Grid>| {
++            if let Some(new) = new {
++                let mut all = tables.to_vec();
++                all[at] = new;
++                made.push((way, all));
++            }
++        };
++        let head = table.head();
++        add(
++            Way::HeadShorter,
++            (head > 0).then(|| table.clone().headed(head - 1)),
++        );
++        add(
++            Way::HeadLonger,
++            (head + 2 <= table.rows).then(|| table.clone().headed(head + 1)),
++        );
++        add(Way::RowsJoined, rows_joined(page, table));
++        add(Way::ColumnsJoined, columns_joined(page, table));
++    }
++    made
++}
++
++/// Readings that take one part from one reader and the rest from another.
++pub fn mixtures(readings: &[Vec<Grid>]) -> Vec<(Way, Vec<Grid>)> {
++    let mut made = Vec::new();
++    for (i, a) in readings.iter().enumerate() {
++        for (j, b) in readings.iter().enumerate() {
++            if let ([a], [b]) = (a.as_slice(), b.as_slice())
++                && i != j
++            {
++                made.extend(crossed(a, b).map(|g| (Way::Crossed, vec![g])));
++                made.extend(crowned(a, b).map(|g| (Way::Crowned, vec![g])));
++            }
++        }
++    }
++    made
++}
++
++/// Extents of the rows and columns, for the places of empty cells.
++pub(super) fn tracks(page: &PageInput, grid: &Grid) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
++    let mut rows: Vec<Option<(f32, f32)>> = vec![None; grid.rows as usize];
++    let mut cols: Vec<Option<(f32, f32)>> = vec![None; grid.cols as usize];
++    let widen = |e: &mut Option<(f32, f32)>, a: f32, b: f32| {
++        *e = Some(e.map_or((a, b), |e| (e.0.min(a), e.1.max(b))));
++    };
++    let mut bounds: Option<Rect> = None;
++    for slot in &grid.slots {
++        for word in &slot.words {
++            let b = page.words[*word as usize].bbox;
++            bounds = Some(bounds.map_or(b, |all| all.union(&b)));
++            if slot.rows == 1 {
++                widen(&mut rows[slot.row as usize], b.y, b.bottom());
++            }
++            if slot.cols == 1 {
++                widen(&mut cols[slot.col as usize], b.x, b.right());
++            }
++        }
++    }
++    let bounds = bounds.unwrap_or_default();
++    let settle = |tracks: Vec<Option<(f32, f32)>>, low: f32| {
++        let mut end = low;
++        tracks
++            .into_iter()
++            .map(|track| {
++                let track = track.unwrap_or((end, end));
++                end = track.1;
++                track
++            })
++            .collect()
++    };
++    (settle(rows, bounds.y), settle(cols, bounds.x))
++}
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index a849f05..d7b108f 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -44,6 +44,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
+         origin: Origin::Native,
+         evidence: Evidence::Layout,
+         confidence: 1.0,
++        disputed: None,
+         words: Vec::new(),
+     }
+ }
+@@ -206,7 +207,13 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
+     })
+ }
+ 
+-fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
++fn from_table(
++    ctx: &Ctx,
++    page: u32,
++    table: TableNode,
++    decided: bool,
++    tally: &mut Tally,
++) -> Element {
+     let mut e = element(page, Role::Table, table.bbox);
+     e.rows = table.rows;
+     e.cols = table.cols;
+@@ -255,7 +262,7 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
+             spans: composed.spans,
+         });
+     }
+-    if !table.modelled {
++    if !table.modelled && !decided {
+         settle_body_boundary(&mut e);
+     }
+     e.text = rows
+@@ -532,7 +539,8 @@ pub fn plans(
+     }
+ }
+ 
+-fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
++/// Lay out one page. The tables that a judge has settled are taken as they are.
++fn page_elements(ctx: &Ctx, tally: &mut Tally, settled: Option<Vec<TableNode>>) -> PageResult {
+     let page = ctx.page;
+     let number = page.number;
+     let page_area = (page.width * page.height).max(1.0);
+@@ -710,7 +718,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             }
+         }
+     }
+-    for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
++    let decided = settled.is_some();
++    for table in settled.into_iter().flatten() {
++        for id in table.words() {
++            available[id as usize] = false;
++            taken[id as usize] = true;
++        }
++        table_boxes.push(table.bbox);
++        atoms.push(Node::Table(table));
++    }
++    let open = || page.regions.iter().flatten().filter(|_| !decided);
++    for region in open().filter(|r| r.spelled()) {
+         if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
+             for id in table.words() {
+                 available[id as usize] = false;
+@@ -730,6 +748,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         }
+         let mut check_occupancy = false;
+         let caption = figure_caption(&grid.bbox);
++        if decided && caption != Some(true) {
++            continue;
++        }
+         if learned
+             && caption != Some(true)
+             && let Some(table) = std::iter::once(grid)
+@@ -856,9 +877,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             }
+             continue;
+         }
+-        if table_boxes
+-            .iter()
+-            .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
++        if decided
++            || table_boxes
++                .iter()
++                .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+         {
+             continue;
+         }
+@@ -934,7 +956,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             }
+         }
+     }
+-    for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
++    for region in open().filter(|r| r.tabular()) {
+         let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
+         if table_boxes
+             .iter()
+@@ -977,6 +999,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+ 
+     // A page made entirely of labels may yield no text field.
+     if learned
++        && !decided
+         && table_boxes.is_empty()
+         && let Some(table) = super::tables::paint::standalone(ctx, &available)
+             .or_else(|| super::tables::framed::schedule(ctx, &available))
+@@ -1152,6 +1175,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     let mut nodes = nodes.into_iter().enumerate().peekable();
+     while let Some((flow, mut node)) = nodes.next() {
+         if let Node::Table(head) = &mut node
++            && !decided
+             && let Some((_, Node::Table(body))) = nodes.peek_mut()
+             && super::tables::grouped::join(ctx, head, body, false)
+         {
+@@ -1165,7 +1189,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                 }
+             }
+             Node::Table(mut table) => {
+-                if !table.modelled {
++                if !table.modelled && !decided {
+                     if let Some(label) = elements.last()
+                         && super::tables::columns::attach(ctx, &mut table, label)
+                     {
+@@ -1177,7 +1201,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                 if table.confidence < 0.6 {
+                     uncertain_tables.push(table.bbox);
+                 }
+-                elements.push(from_table(ctx, number, table, tally));
++                elements.push(from_table(ctx, number, table, decided, tally));
+                 flows.push(flow as u32);
+             }
+             Node::Figure(rect, words) => {
+@@ -1412,6 +1436,66 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     }
+ }
+ 
++/// The page as the models of the page structure read it, as the words and lines alone read it,
++/// and, where the tables of the two differ, as the judge settles it.
++fn judged(
++    ctx: &Ctx,
++    tally: &mut Tally,
++    choose: &mut impl FnMut(&umpire::Dispute) -> umpire::Verdict,
++) -> PageResult {
++    let mut first = Tally::default();
++    let mut result = page_elements(ctx, &mut first, None);
++    let read = |w: &Word| w.origin != Origin::Native || w.hidden;
++    let rivals = ctx.page.regions.iter().flatten().any(|r| r.tabular())
++        && !ctx.page.words.iter().any(read);
++    if rivals {
++        let plain = PageInput {
++            regions: None,
++            ..ctx.page.clone()
++        };
++        let plain = Ctx {
++            page: &plain,
++            fonts: ctx.fonts,
++            stats: ctx.stats,
++        };
++        let other = page_elements(&plain, &mut Tally::default(), None);
++        let table = |e: &&Element| e.role == Role::Table;
++        let readings = [&result, &other].map(|r| r.elements.iter().filter(table).collect());
++        if let Some(chosen) = umpire::settle(ctx.page, ctx.fonts, &readings, choose) {
++            let mut disputes = chosen.disputes;
++            first = Tally::default();
++            result = page_elements(ctx, &mut first, Some(chosen.tables));
++            for element in result.elements.iter_mut().filter(|e| e.role == Role::Table) {
++                let mine = |(words, _): &(Vec<u32>, Disputed)| {
++                    element.words.iter().any(|w| words.binary_search(w).is_ok())
++                };
++                if let Some(at) = disputes.iter().position(mine) {
++                    element.disputed = Some(disputes[at].1);
++                }
++            }
++            disputes.retain(|(_, d)| d.sure < umpire::SURE);
++            if !disputes.is_empty() {
++                result.route.tier = result.route.tier.max(Tier::Review);
++                result
++                    .route
++                    .reasons
++                    .retain(|r| r != "native text layer reconstructed deterministically");
++                result.route.reasons.push(format!(
++                    "{} table(s) can be read in two ways; compare rows, columns and header with the page",
++                    disputes.len()
++                ));
++                let area = |(words, _): &(Vec<u32>, Disputed)| {
++                    union_all(words.iter().map(|id| ctx.word(*id).bbox))
++                };
++                result.route.regions.extend(disputes.iter().map(area));
++            }
++        }
++    }
++    tally.hyphens_removed += first.hyphens_removed;
++    tally.hyphens_kept += first.hyphens_kept;
++    result
++}
++
+ // A folio is evidence only in a sequence. In particular, a Roman-looking
+ // word or a number on a single sheet is not sufficient.
+ fn numeral(token: &str) -> Option<(bool, i64)> {
+@@ -2011,12 +2095,28 @@ fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
+ }
+ 
+ pub fn reconstruct(input: &DocumentInput) -> Document {
+-    observe(input, |_, _| {})
++    layout(input, |_, _| {}, umpire::choose)
+ }
+ 
+ pub fn observe(
++    input: &DocumentInput,
++    record: impl FnMut(&Element, &super::traits::Traits),
++) -> Document {
++    layout(input, record, umpire::choose)
++}
++
++/// Reconstruct with another choice between the readings of a table.
++pub fn decide(
++    input: &DocumentInput,
++    choose: impl FnMut(&umpire::Dispute) -> umpire::Verdict,
++) -> Document {
++    layout(input, |_, _| {}, choose)
++}
++
++fn layout(
+     input: &DocumentInput,
+     mut record: impl FnMut(&Element, &super::traits::Traits),
++    mut choose: impl FnMut(&umpire::Dispute) -> umpire::Verdict,
+ ) -> Document {
+     let directions: Vec<_> = input.pages.iter().map(turns::direction).collect();
+     let reading: Vec<_> = input
+@@ -2049,7 +2149,7 @@ pub fn observe(
+             fonts: if typed { &proportional } else { &fonts },
+             stats: &stats,
+         };
+-        let result = page_elements(&ctx, &mut tally);
++        let result = judged(&ctx, &mut tally, &mut choose);
+         let start = elements.len();
+         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
+             e.id = format!("p{}-e{index}", page.number);
+diff --git a/crates/librarian-core/src/layout/tables.rs b/crates/librarian-core/src/layout/tables.rs
+index 343121f..4c63ee8 100644
+--- a/crates/librarian-core/src/layout/tables.rs
++++ b/crates/librarian-core/src/layout/tables.rs
+@@ -13,7 +13,7 @@ mod tracks;
+ use super::geom::{cluster, median, merge_intervals, quantile, union_all};
+ use super::lattice::Grid;
+ use super::text::{Ctx, Line, lines_from};
+-use super::{Element, Rect, Role};
++use super::{Element, Evidence, Rect, Role};
+ 
+ #[derive(Debug, Clone)]
+ pub(crate) struct TableCell {
+@@ -39,6 +39,31 @@ pub(crate) struct TableNode {
+ }
+ 
+ impl TableNode {
++    /// A finished table goes back to be placed among the other parts of its page.
++    pub(super) fn settled(table: &Element) -> Self {
++        Self {
++            bbox: table.bbox,
++            rows: table.rows,
++            cols: table.cols,
++            cells: table
++                .cells
++                .iter()
++                .map(|cell| TableCell {
++                    row: cell.row,
++                    col: cell.col,
++                    rowspan: cell.rowspan,
++                    colspan: cell.colspan,
++                    header: cell.header,
++                    words: cell.words.clone(),
++                    rect: cell.bbox,
++                })
++                .collect(),
++            ruled: table.evidence == Evidence::Ruling,
++            modelled: table.evidence == Evidence::Model,
++            confidence: table.confidence,
++        }
++    }
++
+     pub(crate) fn numeric(&self, ctx: &Ctx) -> bool {
+         let text = |cell: &TableCell| -> String {
+             cell.words
+diff --git a/crates/librarian-core/src/layout/trees/readings.bin b/crates/librarian-core/src/layout/trees/readings.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..866197512df39360a971c79301773b8fdcaffc78
+GIT binary patch
+literal 30154
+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
+RrB?fjUplST4KJ+O{{bEY{a641
+
+literal 0
+HcmV?d00001
+
 diff --git a/crates/librarian-core/src/layout/umpire.rs b/crates/librarian-core/src/layout/umpire.rs
 new file mode 100644
-index 0000000..82bdfdb
+index 0000000..318deb5
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/umpire.rs
-@@ -0,0 +1,1019 @@
+@@ -0,0 +1,1249 @@
 +//! A judge between readings of the same tables. It measures how well a grid
 +//! fits the words, lines and fills on the page and the numbers in its cells.
 +//! Where the grid came from is not among the measurements, so that any number
 +//! of readers can be compared.
 +use super::text::{word_baseline, word_size};
-+use super::{Element, Font, PageInput, Rect, Word};
++use super::mend::{mixtures, repairs, tracks};
++use super::tables::{TableCell, TableNode};
++use super::{Disputed, Element, Evidence, Font, PageInput, Rect, Word};
 +use std::collections::HashMap;
 +
 +#[derive(Debug, Clone, Default)]
@@ -719,6 +1861,234 @@ index 0000000..82bdfdb
 +    pub fn words(&self) -> impl Iterator<Item = u32> + '_ {
 +        self.slots.iter().flat_map(|slot| slot.words.iter().copied())
 +    }
++}
++
++/// A stretch of a page and the ways in which its words can be read as tables.
++pub struct Dispute<'a> {
++    pub page: &'a PageInput,
++    pub fonts: &'a [Font],
++    pub area: Vec<u32>,
++    /// The tables of each reader, in the order of the readers, and after them the readings made
++    /// from these. A reader can have found no table.
++    pub readings: Vec<Vec<Grid>>,
++    pub readers: usize,
++}
++
++#[derive(Debug, Clone, Copy)]
++pub struct Verdict {
++    /// The reading that is taken.
++    pub reading: usize,
++    /// How likely it is better than the best of the readers that say something else.
++    pub sure: f32,
++}
++
++/// Below this the page is marked for review.
++pub(super) const SURE: f32 = 0.8;
++/// A reading made from others must beat those of the readers by this much.
++const RESERVE: f32 = 0.4;
++
++pub(super) struct Settled {
++    pub tables: Vec<TableNode>,
++    pub disputes: Vec<(Vec<u32>, Disputed)>,
++}
++
++/// The same cells with the same words and the same header.
++pub fn same(a: &[Grid], b: &[Grid]) -> bool {
++    let form = |grids: &[Grid]| {
++        let mut forms: Vec<_> = grids
++            .iter()
++            .flat_map(|g| {
++                g.slots.iter().filter(|s| !s.words.is_empty()).map(|s| {
++                    let mut words = s.words.clone();
++                    words.sort_unstable();
++                    (words, s.row, s.rows, s.col, s.cols, s.header)
++                })
++            })
++            .collect();
++        forms.sort_unstable();
++        forms
++    };
++    a.len() == b.len() && form(a) == form(b)
++}
++
++/// Compare the tables of several readers, area by area. Nothing is returned
++/// when the first reader's tables stand as they are.
++pub(super) fn settle(
++    page: &PageInput,
++    fonts: &[Font],
++    readers: &[Vec<&Element>],
++    choose: &mut impl FnMut(&Dispute) -> Verdict,
++) -> Option<Settled> {
++    // Tables that share a word belong to one area.
++    let mut areas: Vec<std::collections::BTreeSet<u32>> = Vec::new();
++    for table in readers.iter().flatten() {
++        let mut words = table.words.iter().copied().collect();
++        areas.retain_mut(|area| {
++            let apart = area.is_disjoint(&words);
++            if !apart {
++                words.append(area);
++            }
++            apart
++        });
++        areas.push(words);
++    }
++    let mut settled = Settled {
++        tables: Vec::new(),
++        disputes: Vec::new(),
++    };
++    let mut changed = false;
++    for words in areas {
++        let mine: Vec<Vec<&Element>> = readers
++            .iter()
++            .map(|tables| {
++                let held = |t: &&&Element| t.words.iter().any(|w| words.contains(w));
++                tables.iter().filter(held).copied().collect()
++            })
++            .collect();
++        let mut readings: Vec<Vec<Grid>> = mine
++            .iter()
++            .map(|tables| tables.iter().map(|t| Grid::of(t)).collect())
++            .collect();
++        let different = (0..readings.len())
++            .filter(|at| !readings[..*at].iter().any(|r| same(r, &readings[*at])))
++            .count();
++        let words: Vec<u32> = words.into_iter().collect();
++        let Some(bbox) = hull(page, &words) else {
++            continue;
++        };
++        let area = (0..page.words.len() as u32)
++            .filter(|id| {
++                let w = &page.words[*id as usize];
++                w.excluded.is_none() && !w.hidden && w.bbox.finite() && bbox.contains_center(&w.bbox)
++            })
++            .collect();
++        offered(page, &mut readings);
++        let dispute = Dispute {
++            page,
++            fonts,
++            area,
++            readings,
++            readers: mine.len(),
++        };
++        let verdict = choose(&dispute);
++        changed |= verdict.reading > 0;
++        match mine.get(verdict.reading) {
++            Some(tables) => settled
++                .tables
++                .extend(tables.iter().map(|t| TableNode::settled(t))),
++            None => {
++                let like = mine.iter().flatten().next();
++                settled.tables.extend(
++                    dispute.readings[verdict.reading]
++                        .iter()
++                        .filter_map(|grid| node(page, grid, *like?)),
++                );
++            }
++        }
++        if different > 1 {
++            settled.disputes.push((
++                words,
++                Disputed {
++                    readings: different as u32,
++                    sure: verdict.sure,
++                },
++            ));
++        }
++    }
++    (changed || !settled.disputes.is_empty()).then_some(settled)
++}
++
++/// Add the readings that can be made from those of the readers.
++pub fn offered(page: &PageInput, readings: &mut Vec<Vec<Grid>>) {
++    let mut made = mixtures(readings);
++    for reading in readings.iter() {
++        made.extend(repairs(page, reading));
++    }
++    for (_, new) in made {
++        if !readings.iter().any(|old| same(old, &new)) {
++            readings.push(new);
++        }
++    }
++}
++
++/// The reading with the best score, and how likely it is better than the next.
++pub fn choose(dispute: &Dispute) -> Verdict {
++    best(dispute, super::judge::reading)
++}
++
++pub fn best(dispute: &Dispute, score: impl Fn(&[f32; TRAITS]) -> f32) -> Verdict {
++    let scores: Vec<f32> = dispute
++        .readings
++        .iter()
++        .map(|grids| score(&traits(dispute.page, dispute.fonts, &dispute.area, grids)))
++        .collect();
++    let top = |range: std::ops::Range<usize>| {
++        range
++            .rev()
++            .max_by(|a, b| scores[*a].total_cmp(&scores[*b]))
++            .unwrap_or(0)
++    };
++    let mut reading = top(0..dispute.readers);
++    let made = top(dispute.readers..scores.len());
++    if made >= dispute.readers && scores[made] > scores[reading] + RESERVE {
++        reading = made;
++    }
++    let rival = (0..dispute.readers)
++        .filter(|at| !same(&dispute.readings[*at], &dispute.readings[reading]))
++        .map(|at| scores[at])
++        .max_by(f32::total_cmp);
++    Verdict {
++        reading,
++        sure: rival.map_or(1.0, |r| 1.0 / (1.0 + (r - scores[reading]).exp())),
++    }
++}
++
++/// A made reading as a table of the page. It takes its evidence from the reading it resembles.
++fn node(page: &PageInput, grid: &Grid, like: &Element) -> Option<TableNode> {
++    let words: Vec<u32> = grid.words().collect();
++    let bbox = hull(page, &words)?;
++    let (rows, cols) = tracks(page, grid);
++    let head = grid.head();
++    let mut held = vec![false; rows.len() * cols.len()];
++    let mut cells = Vec::with_capacity(held.len());
++    for slot in grid.slots.iter().filter(|s| !s.words.is_empty()) {
++        for row in slot.row..slot.row + slot.rows {
++            for col in slot.col..slot.col + slot.cols {
++                held[row as usize * cols.len() + col as usize] = true;
++            }
++        }
++        cells.push(TableCell {
++            row: slot.row,
++            col: slot.col,
++            rowspan: slot.rows,
++            colspan: slot.cols,
++            header: slot.header,
++            words: slot.words.clone(),
++            rect: hull(page, &slot.words)?,
++        });
++    }
++    for (at, _) in held.iter().enumerate().filter(|(_, held)| !**held) {
++        let (row, col) = (at / cols.len(), at % cols.len());
++        cells.push(TableCell {
++            row: row as u32,
++            col: col as u32,
++            rowspan: 1,
++            colspan: 1,
++            header: (row as u32) < head,
++            words: Vec::new(),
++            rect: Rect::from_edges(cols[col].0, rows[row].0, cols[col].1, rows[row].1),
++        });
++    }
++    cells.sort_by_key(|c| (c.row, c.col));
++    Some(TableNode {
++        bbox,
++        rows: grid.rows,
++        cols: grid.cols,
++        cells,
++        ruled: like.evidence == Evidence::Ruling,
++        modelled: like.evidence == Evidence::Model,
++        confidence: like.confidence,
++    })
 +}
 +
 +macro_rules! traits {
@@ -1689,21 +3059,335 @@ index 0000000..82bdfdb
 +        if whole > 0.0 { part / whole } else { -9.0 }
 +    })
 +}
+diff --git a/crates/librarian-core/src/studio/mod.rs b/crates/librarian-core/src/studio/mod.rs
+index 4e1a8da..04d2906 100644
+--- a/crates/librarian-core/src/studio/mod.rs
++++ b/crates/librarian-core/src/studio/mod.rs
+@@ -314,6 +314,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
+         origin: Origin::Native,
+         evidence: Evidence::Layout,
+         confidence: 1.,
++        disputed: None,
+         words: vec![],
+     }
+ }
+diff --git a/crates/librarian-native/src/office/build.rs b/crates/librarian-native/src/office/build.rs
+index 0f7e3a2..021ee7c 100644
+--- a/crates/librarian-native/src/office/build.rs
++++ b/crates/librarian-native/src/office/build.rs
+@@ -386,6 +386,7 @@ impl Builder {
+             origin: Origin::Native,
+             evidence: Evidence::Declared,
+             confidence: 1.0,
++            disputed: None,
+             words: Vec::new(),
+         });
+         self.elements.last_mut()
+@@ -519,6 +520,7 @@ impl Builder {
+                 origin: Origin::Native,
+                 evidence: Evidence::Declared,
+                 confidence: 1.0,
++                disputed: None,
+                 words: Vec::new(),
+             });
+         }
+diff --git a/tools/train/judge/redraw.py b/tools/train/judge/redraw.py
+new file mode 100644
+index 0000000..32de711
+--- /dev/null
++++ b/tools/train/judge/redraw.py
+@@ -0,0 +1,85 @@
++"""Redraw stored pages as PDF files, so that the models of the page structure can read pages whose
++files are gone, and put the regions they find back on the stored pages.
++
++usage: redraw.py draw PAGES.jsonl FOLDER [PAGES PER FILE]
++       redraw.py join PAGES.jsonl FOLDER LAYOUTS EXCLUDED.json > pages-with-regions.jsonl
++
++PAGES.jsonl is the output of truth.py with one page per line. LAYOUTS holds the files that
++`parse --structure=all` wrote for FOLDER. The words are drawn at their places with a common face of
++the same kind and width; only the regions of the models are taken back.
++"""
++import json
++import sys
++from pathlib import Path
++
++import pymupdf
++
++
++def face(font):
++    name = font["name"].lower()
++    serif = any(k in name for k in ("times", "roman", "serif", "garamond", "georgia", "book", "minion", "caslon", "century"))
++    serif = serif and "sans" not in name
++    return (("tibi" if font["italic"] else "tibo") if font["bold"] else ("tiit" if font["italic"] else "tiro")) if serif else \
++        (("hebi" if font["italic"] else "hebo") if font["bold"] else ("heit" if font["italic"] else "helv"))
++
++
++def draw(pages, folder, most):
++    folder.mkdir(parents=True, exist_ok=True)
++    fonts = {}
++    file, count, made = None, 0, 0
++    for line in open(pages, encoding="utf-8"):
++        data = json.loads(line)
++        page = data["input"]["pages"][0]
++        if file is None:
++            file = pymupdf.open()
++        sheet = file.new_page(width=page["width"], height=page["height"])
++        shape = sheet.new_shape()
++        for f in page.get("fills", []):
++            if f["w"] > 0 and f["h"] > 0 and f["w"] * f["h"] < 0.5 * page["width"] * page["height"]:
++                shape.draw_rect(pymupdf.Rect(f["x"], f["y"], f["x"] + f["w"], f["y"] + f["h"]))
++                shape.finish(color=None, fill=(0.88, 0.91, 0.95) if f["h"] > 2 and f["w"] > 2 else (0, 0, 0))
++        for r in page.get("rules", []):
++            shape.draw_line((r["x"], r["y"] + r["h"] / 2), (r["x"] + r["w"], r["y"] + r["h"] / 2)) if r["w"] >= r["h"] else \
++                shape.draw_line((r["x"] + r["w"] / 2, r["y"]), (r["x"] + r["w"] / 2, r["y"] + r["h"]))
++            shape.finish(color=(0, 0, 0), width=max(0.4, min(r["w"], r["h"])))
++        shape.commit()
++        writer = {}
++        for w in page["words"]:
++            if w.get("rotated") or w.get("hidden") or w.get("excluded") or not w["text"].strip():
++                continue
++            name = face(data["input"]["fonts"][w["font"]])
++            font = fonts.setdefault(name, pymupdf.Font(name))
++            size = max(w["size"], 1)
++            wide = font.text_length(w["text"], size)
++            base = w.get("baseline") or w["bbox"]["y"] + 0.8 * w["bbox"]["h"]
++            if wide > 0:
++                size *= min(1.15, max(0.6, w["bbox"]["w"] / wide))
++            writer.setdefault(name, pymupdf.TextWriter(sheet.rect)).append((w["bbox"]["x"], base), w["text"], font=font, fontsize=size)
++        for text in writer.values():
++            text.write_text(sheet)
++        count += 1
++        if count == most:
++            file.save(folder / f"r{made:04}.pdf", deflate=True, garbage=3)
++            file, count, made = None, 0, made + 1
++    if file is not None:
++        file.save(folder / f"r{made:04}.pdf", deflate=True, garbage=3)
++
++
++def join(pages, folder, layouts, excluded):
++    lines = open(pages, encoding="utf-8")
++    for path in sorted(folder.glob("r*.pdf")):
++        count = len(pymupdf.open(path))
++        layout = layouts / f"{path.stem}.layout.json"
++        read = json.loads(layout.read_bytes())["pages"] if layout.exists() else None
++        for at in range(count):
++            data = json.loads(next(lines))
++            if read is not None and data["name"].split("_")[0] not in excluded and read[at].get("regions") is not None:
++                data["input"]["pages"][0]["regions"] = read[at]["regions"]
++                print(json.dumps(data))
++
++
++if __name__ == "__main__":
++    if sys.argv[1] == "draw":
++        draw(sys.argv[2], Path(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 40)
++    else:
++        join(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), json.loads(Path(sys.argv[5]).read_text())["left_out"])
+diff --git a/tools/train/judge/train.py b/tools/train/judge/train.py
+new file mode 100644
+index 0000000..8dd17b1
+--- /dev/null
++++ b/tools/train/judge/train.py
+@@ -0,0 +1,184 @@
++"""Fit the judge between table readings on the examples of `table_judge`.
++
++usage: train.py fit OUT.bin TRAIN... [--rounds N] [--leaves N] [--check VAL]...
++       train.py check MODEL.txt VAL...
++
++TRAIN and VAL are the names of files that `table_judge` wrote, without `.bin`. Every reading gets
++one score. The trees are fitted on pairs of readings of the same tables: the better one must score
++higher, and a pair counts as much as its two readings differ in worth. The scores are then scaled so
++that the logistic function of a difference is the measured chance that the higher one is better.
++OUT.bin is the file the parser reads. `check` measures the choice between the readings.
++"""
++import argparse
++import re
++import struct
++from pathlib import Path
++
++import lightgbm as lgb
++import numpy as np
++
++SOURCE = Path(__file__).resolve().parents[3] / "crates/librarian-core/src/layout/umpire.rs"
++ALIKE = 0.02
++RESERVE = float(re.search(r"const RESERVE: f32 = ([0-9.]+);", SOURCE.read_text())[1])
++PLAIN, MODEL, TRUTH, NOTHING, MADE = 0, 1, 99, 98, 400
++
++
++def traits():
++    text = SOURCE.read_text()
++    body = text[text.index("traits!(\n"):]
++    lines = body[:body.index(");")].splitlines()[1:]
++    return [name for line in lines if not line.strip().startswith("//") for name in re.findall(r"\w+", line)]
++
++
++NAMES = traits()
++RECORD = np.dtype([("group", "<u4"), ("tag", "<u4"), ("worth", "<f4"), ("weight", "<f4"), ("x", "<f4", len(NAMES))])
++
++
++def load(paths):
++    parts, base = [], 0
++    for path in paths:
++        part = np.fromfile(f"{path}.bin", RECORD)
++        part["group"] += base
++        base = int(part["group"].max()) + 1 if len(part) else base
++        parts.append(part)
++    data = np.concatenate(parts)
++    return data[np.argsort(data["group"], kind="stable")]
++
++
++def pairs(data, keep=None):
++    """Numbers of readings of the same tables, the better one first."""
++    group, better, worse = data["group"], [], []
++    starts = np.flatnonzero(np.r_[True, group[1:] != group[:-1]])
++    for a, b in zip(starts, np.r_[starts[1:], len(group)]):
++        worth = data["worth"][a:b]
++        i, j = np.nonzero(worth[:, None] > worth[None] + ALIKE)
++        better.append(a + i)
++        worse.append(a + j)
++    better, worse = np.concatenate(better), np.concatenate(worse)
++    if keep is not None:
++        good = keep(data["tag"][better]) & keep(data["tag"][worse])
++        better, worse = better[good], worse[good]
++    return better, worse
++
++
++def real(tag):
++    """Readings the parser can meet: those of the readers and those made from them."""
++    return (tag < 90) | (tag >= MADE)
++
++
++def fit(data, rounds, leaves, seed=0):
++    better, worse = pairs(data)
++    share = np.bincount(data["group"][better], minlength=data["group"].max() + 1)[data["group"][better]]
++    weight = (data["worth"][better] - data["worth"][worse]) / np.sqrt(share)
++    weight *= np.where(real(data["tag"][better]) & real(data["tag"][worse]), 4.0, 1.0)
++    weight /= weight.mean()
++    n = len(data)
++
++    def objective(score, _):
++        wrong = 1 / (1 + np.exp(np.clip(score[better] - score[worse], -30, 30)))
++        slope = np.bincount(worse, weight * wrong, n) - np.bincount(better, weight * wrong, n)
++        bend = weight * wrong * (1 - wrong)
++        return slope, np.maximum(np.bincount(better, bend, n) + np.bincount(worse, bend, n), 1e-3)
++
++    options = {"objective": objective, "num_leaves": leaves, "learning_rate": 0.08, "min_data_in_leaf": 40,
++               "feature_fraction": 0.5, "bagging_fraction": 0.7, "bagging_freq": 1, "lambda_l2": 5.0,
++               "num_threads": 2, "verbose": -1, "seed": seed}
++    return lgb.train(options, lgb.Dataset(data["x"], np.zeros(n), feature_name=NAMES), rounds)
++
++
++def scale(data, score):
++    """The factor that makes the logistic function of a difference the chance of being right."""
++    better, worse = pairs(data, real)
++    gap = np.abs(score[better] - score[worse])
++    right = score[better] > score[worse]
++    factors = np.geomspace(0.05, 5, 100)
++    loss = [np.mean(np.logaddexp(0, np.where(right, -1, 1) * gap * f)) for f in factors]
++    return float(factors[int(np.argmin(loss))])
++
++
++def write(model, factor, path):
++    trees = model.dump_model()["tree_info"]
++    out = bytearray(struct.pack("<HH", len(NAMES), len(trees)))
++    for tree in trees:
++        branches, leaves = {}, {}
++
++        def walk(node):
++            if "split_index" not in node:
++                at = node.get("leaf_index", 0)
++                leaves[at] = node["leaf_value"] * factor
++                return -1 - at
++            low, high = walk(node["left_child"]), walk(node["right_child"])
++            branches[node["split_index"]] = (node["split_feature"], node["threshold"], low, high)
++            return node["split_index"]
++
++        walk(tree["tree_structure"])
++        out += struct.pack("<H", len(branches))
++        for at in range(len(branches)):
++            out += struct.pack("<Bfhh", *branches[at])
++        out += struct.pack(f"<{len(leaves)}f", *(leaves[at] for at in range(len(leaves))))
++    Path(path).write_bytes(out)
++    return len(out)
++
++
++def check(name, data, score):
++    better, worse = pairs(data)
++    print(f"{name}: {data['group'].max() + 1} disputes, pairs in the right order {np.mean(score[better] > score[worse]):.4f}")
++    better, worse = pairs(data, real)
++    gap = score[better] - score[worse]
++    print(f"  among readings the parser can meet {np.mean(gap > 0):.4f} of {len(gap)}")
++    sure = 1 / (1 + np.exp(-np.abs(gap)))
++    for low, high in ((0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 0.95), (0.95, 0.99), (0.99, 1.01)):
++        part = (sure >= low) & (sure < high)
++        if part.any():
++            print(f"    sure {low:.2f} to {min(high, 1):.2f}: {part.sum():6} pairs, right {np.mean(gap[part] > 0):.3f}")
++    rows = {"plain": [], "model": [], "best of the readers": [], "judge, readers only": [], "judge, all readings": [], "best of all": []}
++    for number in np.unique(data["group"]):
++        mine = data["group"] == number
++        tag, worth, mark = data["tag"][mine], data["worth"][mine], score[mine]
++        readers, made = tag < 90, tag >= MADE
++        if not (tag == PLAIN).any():
++            continue
++        rows["plain"].append(worth[tag == PLAIN][0])
++        rows["model"].append(worth[tag == MODEL][0] if (tag == MODEL).any() else np.nan)
++        rows["best of the readers"].append(worth[readers].max())
++        pick = np.argmax(np.where(readers, mark, -np.inf))
++        rows["judge, readers only"].append(worth[pick])
++        if made.any():
++            other = np.argmax(np.where(made, mark, -np.inf))
++            pick = other if mark[other] > mark[pick] + RESERVE else pick
++        rows["judge, all readings"].append(worth[pick])
++        rows["best of all"].append(worth[readers | made].max())
++    print("  " + "  ".join(f"{k} {np.nanmean(v):.4f}" for k, v in rows.items() if not np.all(np.isnan(v))))
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("what", choices=["fit", "check"])
++    ap.add_argument("out", type=Path)
++    ap.add_argument("data", nargs="+")
++    ap.add_argument("--rounds", type=int, default=300)
++    ap.add_argument("--leaves", type=int, default=16)
++    ap.add_argument("--check", action="append", default=[])
++    args = ap.parse_args()
++    if args.what == "check":
++        model = lgb.Booster(model_file=str(args.out))
++        for path in args.data:
++            data = load([path])
++            check(path, data, model.predict(data["x"]))
++        return
++    data = load(args.data)
++    model = fit(data, args.rounds, args.leaves)
++    # The scale comes from readings the trees have not seen.
++    held = load(args.check) if args.check else data
++    factor = scale(held, model.predict(held["x"]))
++    print(f"{len(data)} readings, scale {factor:.3f}, {write(model, factor, args.out)} bytes")
++    model.save_model(str(args.out.with_suffix(".txt")))
++    gain = model.feature_importance("gain")
++    print("most useful:", ", ".join(NAMES[i] for i in np.argsort(-gain)[:12]))
++    for path in args.check:
++        part = load([path])
++        check(path, part, factor * model.predict(part["x"]))
++
++
++if __name__ == "__main__":
++    main()
 diff --git a/tools/train/judge/truth.py b/tools/train/judge/truth.py
 new file mode 100644
-index 0000000..1229eeb
+index 0000000..a2a28e0
 --- /dev/null
 +++ b/tools/train/judge/truth.py
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,141 @@
 +"""The true tables of training pages as cells of word numbers, for the example `table_judge`.
 +
-+usage: truth.py fintabnet ANNOTATIONS.zip PAGES.jsonl.gz train|val [SHARE] > pages.jsonl
-+       truth.py made FOLDER PAGES.jsonl.gz|LAYOUTS train|val [SHARE] > pages.jsonl
++usage: truth.py fintabnet ANNOTATIONS.zip PAGES.jsonl.gz train|val EXCLUDED.json [SHARE] > pages.jsonl
++       truth.py made FOLDER PAGES.jsonl.gz|LAYOUTS train|val - [SHARE] > pages.jsonl
 +
 +PAGES is the output of the example `table_pages`. LAYOUTS is a folder of files written by
 +`parse --words`, which can hold the regions of the models. FOLDER/NAME.words.json has the cell of
 +every printed word of a made page. Companies and documents that validate the table reader are the
-+part `val`; SHARE takes that part of the rest, by name.
++part `val`; SHARE takes that part of the rest, by name. EXCLUDED names the companies whose reports
++occur in the collections that the parser is measured with.
 +"""
 +import gzip
 +import hashlib
@@ -1810,8 +3494,9 @@ index 0000000..1229eeb
 +
 +
 +def main():
-+    kind, truths, source, part = sys.argv[1:5]
-+    share = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0
++    kind, truths, source, part, excluded = sys.argv[1:6]
++    share = float(sys.argv[6]) if len(sys.argv) > 6 else 1.0
++    excluded = set() if excluded == "-" else set(json.loads(Path(excluded).read_text())["left_out"])
 +    archive = zipfile.ZipFile(truths) if kind == "fintabnet" else None
 +    for data in documents(source):
 +        name, pages = data["name"], data["input"]["pages"]
@@ -1819,7 +3504,7 @@ index 0000000..1229eeb
 +            held = hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13
 +        else:
 +            held = zlib.crc32(name.encode()) % 16 == 0
-+        if held != (part == "val") or not taken(name, share):
++        if held != (part == "val") or not taken(name, share) or name.split("_")[0] in excluded:
 +            continue
 +        if archive:
 +            if len(pages) != 1:

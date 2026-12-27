@@ -1,3 +1,33 @@
+diff --git a/.github/workflows/rust-foundation.yml b/.github/workflows/rust-foundation.yml
+index bf766f4..1ab90fd 100644
+--- a/.github/workflows/rust-foundation.yml
++++ b/.github/workflows/rust-foundation.yml
+@@ -205,7 +205,9 @@ jobs:
+         # for a push to a working branch.
+         include: ${{ fromJSON(needs.changes.outputs.targets) }}
+     runs-on: ${{ matrix.runner }}
+-    timeout-minutes: 45
++    # A cold Intel Mac release plus persistence checks can leave under
++    # five minutes to verify and transfer the offline package.
++    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 65 || 45 }}
+     steps:
+       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+         with:
+diff --git a/README.md b/README.md
+index d2180ad..6143d04 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,10 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
+ 
+ The experimental branch documents its [CPU benchmarks and limits](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/cpu-recheck/README.md) and [supervised review protocol](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/teacher-trial/PILOT.md). Those measurements cover the standalone parser on the hardware named in that report. Studio and packaged builds need their own checks.
+ 
++See the [December 2026 parser comparison](docs/PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
++
++Use the [archived comparison guide](tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
++
+ ## Functions
+ 
+ | Function | Description |
 diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
 index 2ff1ec5..a8e7104 100644
 --- a/crates/librarian-cli/src/parse_cmd/crew.rs
@@ -33,16 +63,25 @@ index a849f05..3a54611 100644
      let (likely, fields) = sheet
          .as_ref()
 diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
-index 4bd7937..b598bcd 100644
+index 4bd7937..beeb8e3 100644
 --- a/crates/librarian-core/src/layout/render.rs
 +++ b/crates/librarian-core/src/layout/render.rs
-@@ -500,6 +500,29 @@ pub(crate) fn html_table(
+@@ -1,6 +1,7 @@
+ //! Deterministic projections of the layout model.
+ use super::text::{list_marker, solid};
+ use super::*;
++use std::collections::HashSet;
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct RenderOptions {
+@@ -500,6 +501,30 @@ pub(crate) fn html_table(
      out
  }
  
-+// The header mark already sets a header row apart. Type that every cell of the
-+// row shares says no more than that. Type of single cells does.
-+fn shared_type(element: &Element, set: fn(&Span) -> bool) -> std::collections::HashSet<u32> {
++/// The header rows whose every filled cell is set in one kind of type
++/// throughout. The header mark already sets such a row apart. Type that
++/// distinguishes some of its cells or words is worth writing.
++fn shared_type(element: &Element, set: fn(&Span) -> bool) -> HashSet<u32> {
 +    let whole = |cell: &Cell| {
 +        let mut at = 0;
 +        for span in cell.spans.iter().filter(|span| set(span)) {
@@ -56,7 +95,7 @@ index 4bd7937..b598bcd 100644
 +        !rest.contains(char::is_alphanumeric)
 +    };
 +    let filled = || element.cells.iter().filter(|c| !c.text.trim().is_empty());
-+    let mut rows: std::collections::HashSet<u32> = filled().map(|cell| cell.row).collect();
++    let mut rows: HashSet<u32> = filled().map(|cell| cell.row).collect();
 +    for cell in filled().filter(|cell| !cell.header || !whole(cell)) {
 +        rows.remove(&cell.row);
 +    }
@@ -66,34 +105,82 @@ index 4bd7937..b598bcd 100644
  pub(crate) fn table(
      element: &Element,
      options: RenderOptions,
-@@ -519,11 +542,27 @@ pub(crate) fn table(
+@@ -517,13 +542,20 @@ pub(crate) fn table(
+         .map(|c| c.row + 1)
+         .max()
          .unwrap_or(0);
++    let bold = shared_type(element, |span| span.bold);
++    let italic = shared_type(element, |span| span.italic);
      // A Markdown table can express grouped column headings by naming the whole
      // path. A body cell spanning rows or columns still needs the original HTML.
-+    let mode = std::env::var("EXP_HEADS").unwrap_or_default();
-+    let shared = [
-+        shared_type(element, |s| s.bold),
-+        shared_type(element, |s| s.italic),
-+    ];
      let written = |cell: &Cell, html: bool| {
-         // Header status describes a cell's role. Only the recorded spans
-         // determine which printed words receive inline emphasis.
+-        // Header status describes a cell's role. Only the recorded spans
+-        // determine which printed words receive inline emphasis.
          let setting = if html { Setting::Html } else { Setting::Cell };
-         if options.styles {
-+            let plain = shared.each_ref().map(|rows| {
-+                cell.header && (mode == "drop" || mode == "shared" && rows.contains(&cell.row))
-+            });
-+            if plain.contains(&true) {
-+                let mut spans = cell.spans.clone();
-+                for span in &mut spans {
-+                    span.bold &= !plain[0];
-+                    span.italic &= !plain[1];
-+                }
-+                return projected(&cell.text, &spans, 0, setting, options);
+-        if options.styles {
++        if options.styles && (bold.contains(&cell.row) || italic.contains(&cell.row)) {
++            let mut spans = cell.spans.clone();
++            for span in &mut spans {
++                span.bold &= !bold.contains(&cell.row);
++                span.italic &= !italic.contains(&cell.row);
 +            }
++            projected(&cell.text, &spans, 0, setting, options)
++        } else if options.styles {
              projected(&cell.text, &cell.spans, 0, setting, options)
          } else {
              dressed(&cell.text, &changes(&cell.spans), 0, setting)
+@@ -910,6 +942,51 @@ pub fn markdown_with_locations(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_header_row_in_one_type_keeps_only_type_that_sets_cells_apart() {
++        let cell = |row, col, text: &str, bold: &[(u32, u32)]| Cell {
++            row,
++            col,
++            rowspan: 1,
++            colspan: 1,
++            header: row < 2,
++            text: text.into(),
++            spans: bold
++                .iter()
++                .map(|&(start, end)| Span {
++                    start,
++                    end,
++                    bold: true,
++                    ..Span::default()
++                })
++                .collect(),
++            words: Vec::new(),
++            bbox: Rect::new(0.0, 0.0, 1.0, 1.0),
++        };
++        let cells = vec![
++            cell(0, 0, "Net sales", &[(0, 3), (4, 9)]),
++            cell(0, 1, "2026", &[(0, 4)]),
++            cell(1, 0, "Unit", &[]),
++            cell(1, 1, "EUR", &[(0, 3)]),
++            cell(2, 0, "Total", &[(0, 5)]),
++            cell(2, 1, "17", &[(0, 2)]),
++        ];
++        let element: Element = serde_json::from_value(serde_json::json!({
++            "id": "e1", "page": 1, "role": "table", "text": "", "order": 0, "font_size": 9.0,
++            "bbox": Rect::new(0.0, 0.0, 1.0, 1.0), "origin": "native", "confidence": 1.0,
++            "rows": 3, "cols": 2, "cells": cells
++        }))
++        .unwrap();
++        let text = table(&element, RenderOptions::default(), |_, _, _| {});
++        assert!(
++            text.contains("Net sales") && !text.contains("**Net"),
++            "{text}"
++        );
++        for kept in ["**EUR**", "**Total**", "**17**"] {
++            assert!(text.contains(kept), "{text}");
++        }
++    }
++
+     #[test]
+     fn visible_links_keep_emphasis_and_uri_in_the_source() {
+         let span = Span {
 diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
 index b3764b2..924ed70 100644
 --- a/crates/librarian-native/src/structure.rs
@@ -124,3 +211,2790 @@ index b3764b2..924ed70 100644
                  regions.push(table);
              }
          }
+diff --git a/docs/PARSER_COMPARISON.md b/docs/PARSER_COMPARISON.md
+new file mode 100644
+index 0000000..2640ee1
+--- /dev/null
++++ b/docs/PARSER_COMPARISON.md
+@@ -0,0 +1,55 @@
++# Local parsing against published predictions
++
++**27 December 2026 · Mac mini M2, 8 GB · One parser job.** These measurements cover raw Markdown from the general parser. A client would still need to verify the original, review skipped material and qualify a disconnected installation. Neither Studio edits nor AI cleanup enter the scores.
++
++The profiles have different uses. Fast read the 200 DP-Bench documents in 1.58 seconds using the text layer alone. Standard spent 119.28 seconds on the same set and led the Nutrient archive by 4.63 points on the holdout. On the three ParseBench tasks, the archive led on both the full set and the holdout. There is no timing measurement of a commercial service here.
++
++## DP-Bench
++
++The score is the mean overall score times 100. Differences and 95% intervals are in points. Each row compares the same documents with the published Nutrient predictions distributed with [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench/tree/7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109).
++
++| Profile and split | PDFs | Librarian | Archive | Difference | Paired 95% interval |
++| --- | ---: | ---: | ---: | ---: | ---: |
++| Fast, all | 200 | 91.40 | 88.51 | +2.89 | +1.25 to +4.62 |
++| Fast, holdout | 100 | 89.11 | 89.39 | −0.28 | −2.25 to +1.52 |
++| Standard, all | 200 | 94.39 | 88.51 | +5.89 | +4.18 to +7.71 |
++| Standard, holdout | 100 | 94.02 | 89.39 | +4.63 | +2.41 to +7.16 |
++
++Fast lost on 109 of 200 individual files, tied on 13 and won on 78. The larger gains on its wins lifted the mean. Standard won on 121 files, tied on three and lost on 76. On these inputs the parsers assigned every extracted word once. That check cannot detect words that were never extracted.
++
++### Frozen branch comparison
++
++Both executables used the same host, document set, profile, assets and runner. Timing covers local parsing and required outputs. Score computation is separate. Fast ran twice per binary in alternating order. Standard ran once per binary. Reported times are medians of those runs. Cache state and background activity can affect the measurements.
++
++| Profile | Build | Seconds for 200 PDFs | All | Holdout |
++| --- | --- | ---: | ---: | ---: |
++| Fast | [ddc5758](https://github.com/nampara-ai/librarian/commit/ddc57583a8efe34c9c6b64f7ceb1fb4736a0b253) | 3.24 | 90.39 | 89.10 |
++| Fast | [73bb51e](https://github.com/nampara-ai/librarian/commit/73bb51e67c85dd9de44d9ea7621f5005487ced66) | 1.58 | 91.40 | 89.11 |
++| Standard | ddc5758 | 112.02 | 94.52 | 94.27 |
++| Standard | 73bb51e | 119.28 | 94.39 | 94.02 |
++
++The Fast median fell 51.34%. Standard ran OCR on 101 pages in 73bb51e and took 7.27 seconds longer than the earlier build. Standard scored 0.25 points lower on the holdout, where 98 documents tied and each build won one. The paired 95% interval for that change spans −0.87 to +0.12 points.
++
++## ParseBench v1
++
++The comparator is the archived Nutrient DWS Agentic output. We evaluated both sets of predictions with the same local scorer and LLM normalization off. The metrics are content faithfulness, semantic formatting and the GriTS/TRM composite. Results cover these tasks only. The [ParseBench project](https://github.com/run-llama/ParseBench) also provides other tasks and versions.
++
++| Task and split | Scored / inputs | Librarian | Archive | Difference | Paired 95% interval |
++| --- | ---: | ---: | ---: | ---: | ---: |
++| Content, all | 506 / 506 | 85.29 | 88.73 | −3.44 | −4.29 to −2.60 |
++| Content, holdout | 253 / 253 | 84.64 | 89.18 | −4.54 | −5.94 to −3.29 |
++| Formatting, all | 456 / 476 | 74.51 | 77.75 | −3.24 | −5.79 to −0.71 |
++| Formatting, holdout | 226 / 235 | 73.87 | 79.08 | −5.22 | −9.00 to −1.47 |
++| Tables, all | 503 / 503 | 82.51 | 86.13 | −3.61 | −5.83 to −1.62 |
++| Tables, holdout | 292 / 292 | 79.22 | 84.77 | −5.55 | −8.24 to −3.74 |
++
++Differences are calculated before rounding. The formatting metric was inapplicable on 20 inputs. Candidate and archive were paired on the same eligible IDs. The text tasks share input PDFs, so adding their denominators would double count documents.
++
++- 73bb51e parsed the 507 text PDFs (509 pages) in 452.01 seconds with Standard, including 319 OCR pages. We checked the two Markdown changes from [5e01991](https://github.com/nampara-ai/librarian/commit/5e01991435a0a44d0c903a0efd57cceac7e8bd2b) against the public development PDFs. Two printed navigation buttons and a seal placeholder disappeared. Both files have widget annotations without a document form tree. Inspect the original for annotations and signatures.
++- [2736051](https://github.com/nampara-ai/librarian/commit/273605169b04c8034c32787752efc32cbc5683bb) parsed the 503 table PDFs in 809.33 seconds with Standard, including 71 OCR pages. This run predates the final widget changes. The table score belongs to that commit. The grouping rule inferred 94 source groups from filenames, including groups with multiple pages.
++
++## Repeat and interpret
++
++Follow the [archived comparison guide](../tools/bench/comparison/README.md) with the commits in each table and the same mode, job count and flags. Use runs with 40 files per batch on ParseBench. The [aggregate record](../tools/bench/comparison/mac-2026-12-27.json) includes the build, prediction, scoring and dataset fingerprints, coverage, run times, split scores and unrounded intervals. It excludes document text, images, user paths and individual holdout results. The runner digest is from the original run. A subsequent guard rejects asymmetric eligibility for optional local `--reference` comparisons. That path was unused in the archive comparison.
++
++Each ParseBench run used 13 batches with zero reused batches and zero retried files. Elapsed time sums the accepted batches. Intervals use 10,000 paired bootstrap draws, sampling PDFs on DP-Bench and filename-based source groups on ParseBench. Each eligible PDF contributes one observation regardless of its page count. They describe sampling variation on those sets. Repeated use of holdout aggregates is useful for detecting regressions. An independent claim about future clients needs fresh material. These results establish neither performance on a current hosted product nor suitability for legal deployment.
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 869a91c..5e9d028 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -203,7 +203,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK
+ | Header, footer, page number | Omitted, unless furniture is requested |
+ | Hidden text | Omitted |
+ 
+-In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Spaces and unpaired brackets in the address are percent-encoded. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Printed list labels retain their styles. Table cells, including header cells, carry inline marks. Titles and headings omit bold and links. A single fixed-width span over a multiword alphabetic heading is rendered as prose. An inline code run can carry a deletion, link or script. A raised ordinal suffix keeps its superscript when the PDF records that position. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
++In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Spaces and unpaired brackets in the address are percent-encoded. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Printed list labels retain their styles. Table cells carry inline marks. When every filled cell of a header row is bold throughout, the row is written without bold, because the header mark already sets it apart. The same holds for italic. Bold or italic type that distinguishes some cells or words of a header row is marked. The layout file records the type in every case. Titles and headings omit bold and links. A single fixed-width span over a multiword alphabetic heading is rendered as prose. An inline code run can carry a deletion, link or script. A raised ordinal suffix keeps its superscript when the PDF records that position. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
+ 
+ The plain option omits inline marks and picture comments.
+ 
+@@ -531,6 +531,10 @@ For a PDF, after reconstruction the parser verifies that every word of the file,
+ 
+ ## 7. Measurements
+ 
++See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
++
++Use the [archived comparison guide](../tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
++
+ The first measurements below date from 2026-11-10. Subsequent runs are dated separately. Keep test documents and third-party outputs outside the repository.
+ 
+ Use a Python 3.12 or later virtual environment with `tools/bench/requirements.txt`. Install the dependencies in that environment. The isolated scorer skips user site packages. The three drivers accept `--pdfium FILE` to select a library. Otherwise Librarian uses its normal engine lookup. `tagged.py` also needs Poppler's `pdfinfo` on PATH. `sweep.py` accepts `--jobs` (default 4) and `--timeout` in seconds (default 60).
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index e3977a9..4c7cfbe 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -1528,6 +1528,10 @@ The graphical reader binds each request to the open library, edition block and i
+ 
+ ### 9.9 Measurements of the fast pipeline
+ 
++See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
++
++Use the [archived comparison guide](../tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
++
+ The figures below were taken on 2026-12-11 against Cerebras, with the editor of section 9.3. Each is the result of one run. The runs used synthetic damage of public-domain text. No run was made on the owner's documents.
+ 
+ **Method.** The script `tools/bench/clean_corpus.py` builds documents from the public-domain reference passages in `examples/editorial_holdout_v*.json`, grouped by category. Cases at odd positions form the development half and cases at even positions the holdout half. Each half has five documents of 649 to 1,074 words. Each document is damaged in three ways, with a fixed seed.
+diff --git a/docs/STUDIO_BENCHMARK.md b/docs/STUDIO_BENCHMARK.md
+index a5d6984..d9475f6 100644
+--- a/docs/STUDIO_BENCHMARK.md
++++ b/docs/STUDIO_BENCHMARK.md
+@@ -1,5 +1,7 @@
+ # Studio on DP-Bench
+ 
++See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
++
+ The ordinary export run on 24 December 2026 produced 198 of 200 editions. Studio stopped publication on two PDFs with covered text. The benchmark recorded both refusals and gave that run no score. A second run on the public set allowed two explicitly labeled internal copies, one per half. Both Markdown files matched byte for byte for each of the other 198 PDFs.
+ 
+ ## What ordinary publication delivered
+diff --git a/tools/bench/comparison/README.md b/tools/bench/comparison/README.md
+new file mode 100644
+index 0000000..d7d048e
+--- /dev/null
++++ b/tools/bench/comparison/README.md
+@@ -0,0 +1,140 @@
++# Archived CPU comparisons
++
++See the [December 2026 parser comparison](../../../docs/PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
++
++These scripts replay two fixed archives. They run outside the product. No firm material or provider account is needed. Report the two comparisons independently. Tune on development only. Report holdout aggregates separately. Never inspect individual holdout cases or export page data.
++
++## Run directory and interpreters
++
++Use one Bash session in a private, writable directory outside the checkouts. Relative arguments resolve there. Use a file system that supports hard links and directory symlinks. Parsed inputs are independent file copies. A hard link publishes completed JSON locally. Supply absolute paths below.
++
++| Variable | Required path |
++| --- | --- |
++| `SCRIPTS` | This `tools/bench/comparison` directory with all six scripts |
++| `REPO` | Separate authorized Librarian checkout at `5e01991435a0a44d0c903a0efd57cceac7e8bd2b` with `tools/bench` and `review` |
++| `CLI`, `LIB` | Candidate Librarian executable and workspace containing `engines/` |
++| `DP_PY` | Python executable with `rapidfuzz`, `beautifulsoup4`, `lxml` and `apted` |
++| `PB_PY` | Python executable with `parse-bench` from v1 archive `565cf06b5c89250e128308a3c10a682da076f2ae` and its dependencies, including `markdown2`, `rapidfuzz`, `numpy`, `scipy`, `lxml`, `beautifulsoup4` and `Levenshtein` |
++
++The comparison scripts use `hashlib.file_digest` from Python 3.11 or later. Use Python 3.12 for the archived ParseBench installation below. [DP-Bench](dp_pair.py#L327-L340) and [ParseBench](trial_parsebench.py#L383-L403) check evaluator files by SHA-256. The installed `parse_bench` tree of `.py` files must hash to `8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394`. Both runners record package versions, accept `--jobs` 1–4 and hide external tools from the parser.
++
++### Prepare the evaluation environments
++
++Here is one way to stage the interpreters with `uv` and Git on a connected workstation. Prepare the documents and models there as well. Use a private directory. Keep these dependencies outside the product bundle. The reference checkout also provides the exact evaluator and historical receipts.
++
++~~~bash
++umask 077
++set -euo pipefail
++export PYTHONDONTWRITEBYTECODE=1 LLAMACLOUD_BENCH_LLM_NORMALIZATION=off
++export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
++uv venv --python 3.12 dp-venv
++uv venv --python 3.12 pb-venv
++DP_PY="$PWD/dp-venv/bin/python"
++PB_PY="$PWD/pb-venv/bin/python"
++git clone https://github.com/run-llama/ParseBench.git upstream
++git -C upstream checkout --detach 565cf06b5c89250e128308a3c10a682da076f2ae
++uv pip install --python "$DP_PY" apted==1.1.0 beautifulsoup4==4.15.0 lxml==6.2.1 rapidfuzz==4.0.1
++uv pip install --python "$PB_PY" ./upstream markdown2==2.5.6 rapidfuzz==4.0.1 Levenshtein==0.28.0 \
++  scipy==1.18.1 numpy==2.5.5 beautifulsoup4==4.15.0 lxml==6.2.1
++test "$(git -C "$REPO" rev-parse HEAD)" = 5e01991435a0a44d0c903a0efd57cceac7e8bd2b
++~~~
++
++The [reference revision](https://github.com/nampara-ai/librarian/tree/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review) contains the pinned checkout. The current examples use one worker and the Standard profile, which runs OCR and enables structure on all pages. Keep mode, workers, executable fingerprint, storage location and timings with any comparison. Stage the cache first and deny network access during measurement.
++
++## Choose one runtime
++
++**macOS on Apple silicon** requires arm64 or aarch64 Python. Supply the [original distributions](trial_runtime.py#L22-L38). Installed PDFium and `$LIB/engines/onnxruntime/lib/libonnxruntime.1.22.0.dylib` must match their archive members.
++
++| Variable | Archive | SHA-256 |
++| --- | --- | --- |
++| `TGZ` | PDFium 8066 `pdfium-mac-arm64.tgz` | `336219e80580b93c6523f44db7dc1de59cc497b13a7390ddac84223f68ca162b` |
++| `NUPKG` | `microsoft.ml.onnxruntime.1.22.0.nupkg` | `d571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a` |
++
++```bash
++engine=(--library "$LIB" --pdfium "$LIB/engines/pdfium/lib/libpdfium.dylib"
++        --pdfium-archive "$TGZ" --onnxruntime-archive "$NUPKG")
++```
++
++**Linux x86-64** uses the reviewed `libpdfium.so` as `SO`. OCR needs `$LIB/engines/onnxruntime/lib/{libonnxruntime.so.1.22.0,libonnxruntime_providers_shared.so}`. DP timing reads `/proc/cpuinfo` and `/proc/meminfo`.
++
++```bash
++engine=(--library "$LIB" --pdfium "$SO")
++```
++
++`checks/` below means `$REPO/review/evidence/06-finish-line/checks/`. Its `engines.sha256` pins Linux libraries and both platforms’ OCR files. Supply `inference.onnx` and `inference.yml` in all 11 [OCR folders](trial_runtime.py#L39-L52) under `$LIB/engines/`. Except for explicit PDFium, [managed files](trial_runtime.py#L121-L239) require regular paths without redirects and one matching entry per basename in the folder’s `manifest.json`.
++
++For `fast` alone omit ONNX Runtime and OCR assets. DP `all`, ParseBench `structure` and both `standard` modes add four `model.onnx` files pinned by `$REPO/review/teacher-trial/pb/combined-structure-table-receipt.json`. DP `careful` requires those models plus pinned `vision/{model,projector}.gguf` and a CPU-only `--llama-server`.
++
++## DP-Bench against archived Nutrient
++
++Set `BENCH` to the [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) root at `7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109`. [Frozen hashes](dp_pair.py#L36-L42) cover the 200 single-page PDFs in `pdfs/`, `ground-truth/markdown/`, `prediction/nutrient/markdown/` and `prediction/nutrient/evaluation.json`.
++
++```bash
++"$DP_PY" -B "$SCRIPTS/dp_pair.py" --repo "$REPO" --bench "$BENCH" \
++  --after "$CLI" "${engine[@]}" --modes standard --jobs 1 --pairs 1 --out dp
++```
++
++Use a new `--out` for every attempt. Run each mode in a separate directory to protect finished reports if a later process stops. For an alternating comparison, add `--before "$PREVIOUS_CLI"` and increase `--pairs`. Each pair then contains both engines. Preserve the final `report.json`. There is no DP resume flag. The [rescore](dp_pair.py#L393-L422) must reproduce seven archived means within `1e-12`. Repeats must preserve routes, Markdown and layouts excluding timing. Only local binaries are timed. Optional `--before` adds a local baseline. `--reference-only` takes neither binary.
++
++In `dp/report.json`, `paired.after_standard_minus_nutrient` gives [paired deltas and 95% bootstrap intervals](dp_pair.py#L273-L308) by eligible PDF ID. Odd IDs are development, even IDs are holdout and `all` combines both.
++
++## ParseBench v1 against archived Nutrient DWS Agentic
++
++[Staging](acquire_parsebench.py) needs `curl` and authorized HTTPS access to Hugging Face even on retries. Rerun to fetch missing files. Existing files are verified and conflicts stop staging. Skip this command offline with complete `data/` and `agentic/` directories.
++
++| Input | Revision |
++| --- | --- |
++| v1 labels and PDFs | `c09a5adbece6786e5c09eb7d9c012b22e83cadaa` |
++| Submission document trees | `2805a1d940f95a203e0ae4b88be9934f7765b3fc` |
++| `nutrient_dws_agentic` predictions | `201e7101eea84c7f04e5d71076c1e7b989a7a589` |
++
++```bash
++"$PB_PY" -B "$SCRIPTS/acquire_parsebench.py" data --agentic agentic
++```
++
++Under `data/`, keep [the three labels](trial_parsebench.py#L38-L54) `{table,text_formatting,text_content}.jsonl` and 1,010 PDFs in `docs/{table,text}/`. The `agentic/` cache holds `{table,text}-tree.json`, `nuttable.jsonl` and `nuttext.jsonl`. This optional [offline rescore](score_published.py) reads the cache and prints aggregate JSON.
++
++```bash
++"$PB_PY" -B "$SCRIPTS/score_published.py" --repo "$REPO" --data data --cache agentic
++```
++
++The recorded comparison used different parser builds. Set `CLI_TABLE` to the absolute executable path built at `273605169b04c8034c32787752efc32cbc5683bb` and `CLI_TEXT` to the one at `73bb51e67c85dd9de44d9ea7621f5005487ced66`. The [record](mac-2026-12-27.json) includes both executable digests under `parsebench_v1.<part>.run.binary_sha256`. Check the selected digest before calling a run binary-identical. A local rebuild can differ. To measure a new candidate, set both variables to that executable and retain its new fingerprints.
++
++Run once with `part=table` (503 PDFs) and again with `part=text` (507 distinct PDFs across both text groups). Use a new output per mode and part. Set `BATCH` to 1–507 PDFs per process or 0 for the whole part. The optional selective profile reads `checks/lab6/files.json`. Scoring needs `checks/race-pb.json` and `checks/pbeval/scoretext.py`.
++
++```bash
++part=table
++case "$part" in
++  table) binary="${CLI_TABLE:?Set CLI_TABLE}" ;;
++  text) binary="${CLI_TEXT:?Set CLI_TEXT}" ;;
++  *) exit 2 ;;
++esac
++shasum -a 256 "$binary"
++BATCH=40
++trial=("$PB_PY" -B "$SCRIPTS/trial_parsebench.py" --repo "$REPO" --data data
++       --part "$part" --mode standard --jobs 1 --out "pb-$part")
++"${trial[@]}" --step parse --binary "$binary" "${engine[@]}" --batch-size "$BATCH" &&
++  "${trial[@]}" --step score --agentic agentic
++```
++
++Elapsed time sums accepted batches, including reused checkpoints. Interrupted or discarded work is outside that total. Inspect `reused_batches` and `retried_files` before interpreting times.
++
++If parsing stopped before `receipt.json`, add `--resume` to the same parse command. Keep `manifest.json`, `batches/`, platform, CPU count and affinity, scripts, binary, engines, inputs, flags, jobs and batch size unchanged. [Recovery](trial_parsebench.py#L282-L340) rechecks summaries, accounting and Markdown. With `receipt.json` rerun only scoring. Existing scores must match exactly. Local `--reference` excludes `--agentic`.
++
++| Score file under the part output | Target | Eligible / inputs |
++| --- | --- | --- |
++| `table.agentic.json` | `grits_trm_composite` | 503 / 503 |
++| `text_formatting.agentic.json` | `semantic_formatting` | 456 / 476 |
++| `text_content.agentic.json` | `content_faithfulness` | 506 / 506 |
++
++The [document check](acquire_parsebench.py#L58-L74) verifies identical PDF bytes. [Pairing](public_pairs.py#L24-L71) requires one nonempty published prediction per ID, matching target eligibility and finite scores. Both sides use v1 rules with LLM normalization off. Each split and the full set must reproduce [archived counts exactly and means within `1e-10`](trial_parsebench.py#L618-L642) from `$REPO/review/teacher-trial/agentic.json`.
++
++Read `agentic.splits.dev` and `agentic.splits.hold` separately. `agentic.difference` combines both as candidate minus published, with a [PDF-weighted 95% interval resampling source groups inferred from filenames](public_pairs.py#L73-L110). `delta_from_archive` uses earlier Librarian runs.
++
++## Coverage and interpretation
++
++These are local paired Markdown evaluations of the selected v1 tasks. They do not cover every ParseBench task, ParseBench v2, a current commercial product, deployment speed or client accuracy. Treat repeat use of a held-out aggregate as regression monitoring. Use fresh documents to support an independent product claim.
++
++## Stop conditions
++
++Stop on any hash, coverage or export mismatch. [Parser reports](trial_runtime.py#L242-L260) require exit zero, one fresh row per input, positive attempts and pages, and no errors, notes or model calls. Layouts must account for each word once, match reported word totals and satisfy `chars_in = chars_out + hyphens_removed`. Keep `private-errors.log-*` and `private-status.jsonl-*` local.
+diff --git a/tools/bench/comparison/acquire_parsebench.py b/tools/bench/comparison/acquire_parsebench.py
+new file mode 100644
+index 0000000..2360c81
+--- /dev/null
++++ b/tools/bench/comparison/acquire_parsebench.py
+@@ -0,0 +1,186 @@
++#!/usr/bin/env python3
++"""Acquire only v1 cases used in the Librarian tests. Verify every file."""
++
++import argparse
++import hashlib
++import json
++import os
++import subprocess
++import time
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++from tempfile import NamedTemporaryFile
++from urllib.parse import quote
++
++RESULTS = "201e7101eea84c7f04e5d71076c1e7b989a7a589"
++DOCS = "2805a1d940f95a203e0ae4b88be9934f7765b3fc"
++DIGEST = {
++    "table": "ecd2e4e104b2adc75e849cb172758c0b87f554abcb207410534a9dd41775367f",
++    "text": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612",
++}
++
++
++REVISION = "c09a5adbece6786e5c09eb7d9c012b22e83cadaa"
++ROOT = "https://huggingface.co/datasets/llamaindex/ParseBench"
++TREE = "https://huggingface.co/api/datasets/llamaindex/ParseBench/tree/"
++GROUPS = {"table": 503, "text_content": 506, "text_formatting": 476}
++
++
++def retrieve(url):
++    return subprocess.run(
++        ["curl", "-qfsSL", "--max-time", "55", "--proto", "=https", url],
++        capture_output=True,
++        check=True,
++    ).stdout
++
++
++def tree(name="", revision=REVISION):
++    suffix = "/docs/" + name + "?limit=1000" if name else ""
++    response = json.loads(retrieve(TREE + revision + suffix))
++    return index_tree(response)
++
++
++def index_tree(items):
++    index = {item["path"]: item for item in items}
++    if len(index) != len(items):
++        raise ValueError("Duplicate path in upstream tree")
++    return index
++
++
++# SHA-256 of [path, size, LFS SHA-256 or Git blob ID] in path order at DOCS.
++# Only the 1,010 inputs selected by the v1 labels participate.
++OBJECTS = {
++    "table": "fede1bd0b9020bd46fa880733766a794e792fbbe4456c355671fc06f9be5d45e",
++    "text": "798e235599d16c9ecc5b5533f4deff39be3e8aca5d59df309d73cdb0dc28c8f1",
++}
++
++
++def verify_documents(data, cache, part, paths, *, fetch=False):
++    dest = cache / (part + "-tree.json")
++    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
++        raise ValueError("Invalid public document manifest path")
++    missing = not dest.exists()
++    if missing and not fetch:
++        raise ValueError("Stage the archived document trees with --agentic first")
++    docs = tree(part, DOCS) if missing else index_tree(json.loads(dest.read_bytes()))
++    selected = [docs[str(p)] for p in sorted(paths)]
++    identities = [[x["path"], x["size"], x.get("lfs", x)["oid"]] for x in selected]
++    encoded = json.dumps(identities, separators=(",", ":")).encode()
++    if hashlib.sha256(encoded).hexdigest() != OBJECTS[part]:
++        raise ValueError(f"Unexpected archived {part} document manifest")
++    if not all(valid((data / obj["path"]).read_bytes(), obj) for obj in selected):
++        raise ValueError(f"PDF bytes differ from the archived {part} submission")
++    if missing:
++        install(dest, json.dumps(list(docs.values())).encode())
++
++
++def valid(buf, meta):
++    if len(buf) != meta["size"]:
++        return False
++    if "lfs" in meta:
++        return hashlib.sha256(buf).hexdigest() == meta["lfs"]["oid"]
++    blob = f"blob {len(buf)}\0".encode() + buf
++    # The upstream Git object identifier is a checksum for small files.
++    return hashlib.sha1(blob, usedforsecurity=False).hexdigest() == meta["oid"]
++
++
++def install(dest, buf):
++    # Never truncate existing files, including files from interrupted staging.
++    with NamedTemporaryFile(dir=dest.parent) as out:
++        out.write(buf)
++        out.flush()
++        os.link(out.name, dest)
++
++
++def acquire(root, meta):
++    rel = Path(meta["path"])
++    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
++        raise ValueError("Invalid dataset path")
++    dest = root / rel
++    if dest.resolve() != dest:
++        raise ValueError(f"Unexpected redirect for {rel}")
++    dest.parent.mkdir(parents=True, exist_ok=True)
++    if dest.exists():
++        if not dest.is_file() or not valid(dest.read_bytes(), meta):
++            raise ValueError(f"Check the existing file at {dest} before retrying")
++        return True
++    url = ROOT + "/resolve/" + REVISION + "/" + quote(str(rel))
++    for attempt in range(3):
++        try:
++            buf = retrieve(url + ("" if attempt == 0 else "?download=true"))
++            if valid(buf, meta):
++                install(dest, buf)
++                return True
++        except subprocess.CalledProcessError:
++            pass
++        time.sleep(2**attempt)
++    return False
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("data", type=Path)
++    parser.add_argument("--threads", type=int, default=8)
++    parser.add_argument(
++        "--agentic", type=Path, help="Also stage the published predictions in this directory"
++    )
++    args = parser.parse_args()
++    args.data = args.data.resolve()
++    if not 1 <= args.threads <= 16:
++        parser.error("Use 1 to 16 download threads")
++    with ThreadPoolExecutor(max_workers=args.threads) as pool:
++        top, tables, text = pool.map(tree, ["", "table", "text"])
++        docs = tables | text
++        needed = set()
++        for g, n in GROUPS.items():
++            name = g + ".jsonl"
++            if not acquire(args.data, top[name]):
++                raise SystemExit(f"Unable to verify labels for {g}")
++            with (args.data / name).open() as handle:
++                paths = {json.loads(row)["pdf"] for row in handle if row.strip()}
++            if len(paths) != n or not paths.issubset(docs):
++                raise ValueError(f"Wrong document set for {name}")
++            needed.update(paths)
++        if len(needed) != 1010 or len({Path(p).stem.casefold() for p in needed}) != 1010:
++            raise ValueError("Expected 1,010 unique document IDs")
++        todo = [docs[p] for p in sorted(needed)]
++        print(
++            "Downloading and verifying",
++            len(todo),
++            "files,",
++            sum(x["size"] for x in todo),
++            "bytes",
++            flush=True,
++        )
++        complete = 0
++        for count, ok in enumerate(pool.map(lambda m: acquire(args.data, m), todo), 1):
++            complete += ok
++            if count % 50 == 0 or count == len(todo):
++                print("Verified", complete, "of", count, flush=True)
++        if complete != len(todo):
++            raise SystemExit("Some downloads failed. Rerun to retry. Verified files are reused.")
++    if args.agentic is not None:
++        args.agentic.mkdir(mode=0o700, parents=True, exist_ok=True)
++        for part, expected in DIGEST.items():
++            paths = {path for path in needed if path.startswith("docs/" + part + "/")}
++            verify_documents(args.data, args.agentic, part, paths, fetch=True)
++            dest = args.agentic / ("nut" + part + ".jsonl")
++            if dest.is_symlink() or (dest.exists() and not dest.is_file()):
++                raise ValueError(f"Expected regular file at {dest}")
++            exists = dest.exists()
++            buf = (
++                dest.read_bytes()
++                if exists
++                else retrieve(
++                    "https://huggingface.co/datasets/llamaindex/"
++                    f"ParseBench-results/resolve/{RESULTS}/results/nutrient_dws_agentic/{part}.jsonl"
++                )
++            )
++            if hashlib.sha256(buf).hexdigest() != expected:
++                raise ValueError(f"Unexpected public results for {part}")
++            if not exists:
++                install(dest, buf)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/bench/comparison/dp_pair.py b/tools/bench/comparison/dp_pair.py
+new file mode 100644
+index 0000000..5b3b5c4
+--- /dev/null
++++ b/tools/bench/comparison/dp_pair.py
+@@ -0,0 +1,472 @@
++#!/usr/bin/env python3
++"""Cold process DP-Bench timing and scoring on Linux or Apple silicon with Python >=3.11.
++
++Linux example with the pinned opendataloader-bench checkout in ./bench and unmodified
++PDFium in ./engine/lib/libpdfium.so:
++    python -B dp_pair.py --repo ../repo --library ../assets_trial/lib \
++        --before /path/to/base --after /path/to/candidate --pairs 2 --out /new/folder
++Drop --before for a single build. Both all and standard use all-page structure.
++The former runs selective OCR, the latter standard OCR.
++For --modes careful, supply a CPU-only --llama-server. --reference-only checks the frozen
++data and scorer.
++Temporary predictions stay outside the report. Aggregate results are retained.
++On Apple silicon, use the workspace PDFium and supply --pdfium-archive and, for OCR,
++--onnxruntime-archive. The review files and tools/bench come from --repo.
++"""
++
++import argparse
++import hashlib
++import importlib.metadata
++import json
++import math
++import os
++import platform
++import random
++import re
++import resource
++import statistics
++import subprocess
++import sys
++import tempfile
++import time
++from pathlib import Path
++
++import trial_runtime as runtime
++
++BENCH = "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109"
++FROZEN = {
++    "pdfs": "2bfcd9dc7438598686530ab99d1a619111342f713915e55a20587221f4d4ef1e",
++    "truth": "38d7a0aae087998046d4f1739bd96a1f9e2342055a8861771214eb77b9cac8ac",
++    "nutrient": "8fb329a73b95f9643f0b3f23e8e54452bfcefdeb1be2d22d91ee643a057e5371",
++    "evaluation": "e03a9666a6502e0b8fc5bd4b9ef8b00cddcd07e98ff08c90ddb3131450d14219",
++}
++THREADS = runtime.THREADS
++MODES = {
++    "fast": [],
++    "selective": ["--ocr=selective"],
++    "all": ["--ocr=selective", "--structure=all"],
++    "standard": ["--ocr=standard", "--structure=all"],
++    "careful": ["--ocr=selective", "--structure=careful"],
++}
++
++
++def prepare():
++    p = argparse.ArgumentParser(
++        description=__doc__,
++        formatter_class=argparse.RawDescriptionHelpFormatter,
++    )
++    p.add_argument("--repo", type=Path, default="../repo")
++    p.add_argument("--bench", type=Path, default="bench")
++    p.add_argument("--library", type=Path, default="../assets_trial/lib")
++    for name in ("pdfium", "llama-server", "before", "after"):
++        p.add_argument("--" + name, type=Path)
++    runtime.add_archive_options(p)
++    p.add_argument("--modes", nargs="+", default=["fast", "selective"], choices=MODES)
++    p.add_argument("--out", type=Path, required=True)
++    p.add_argument("--jobs", type=int, default=4)
++    p.add_argument("--pairs", type=int, default=1)
++    p.add_argument("--reference-only", action="store_true")
++    a = p.parse_args()
++    if a.pdfium is None:
++        if platform.system() == "Darwin":
++            a.pdfium = a.library / "engines" / runtime.MAC_PDFIUM
++        else:
++            a.pdfium = Path("engine/lib/libpdfium.so")
++    if a.reference_only:
++        if a.before or a.after:
++            p.error("pass no binaries for --reference-only")
++        a.modes = []
++    elif not a.after:
++        p.error("provide --after")
++    if "careful" in a.modes and not a.llama_server:
++        p.error("provide --llama-server")
++    if len(set(a.modes)) != len(a.modes):
++        p.error("duplicate mode")
++    if a.jobs not in range(1, 5) or a.pairs < 1:
++        p.error("use 1 to 4 workers and positive repeats")
++    for k, v in vars(a).items():
++        if isinstance(v, Path):
++            setattr(a, k, v.resolve() if k != "out" else v.absolute())
++    return a
++
++
++def frozen(bm, b):
++    docs = bm.guard.pdfs(b / "pdfs")
++    truth = bm.guard.markdown(b / "ground-truth/markdown", docs)
++    ref = bm.guard.markdown(b / "prediction/nutrient/markdown", docs)
++    got = dict(
++        pdfs=bm.fingerprint(docs),
++        truth=bm.fingerprint(truth),
++        nutrient=bm.fingerprint(ref),
++        evaluation=bm.digest(b / "prediction/nutrient/evaluation.json"),
++    )
++    if got != FROZEN or len(docs) != 200:
++        raise ValueError("DP-Bench assets differ from frozen run")
++    return docs, ref, {(s.st_dev, s.st_ino) for s in map(Path.stat, truth)}
++
++
++def resources(a, bins):
++    tools = a.repo / "tools/bench"
++    files = {n: tools / n for n in ["score.py", "benchmark.py", "run_guard.py"]}
++    files["runner"] = Path(__file__)
++    files["trial_runtime.py"] = Path(runtime.__file__)
++    files.update(bins)
++    if "careful" in a.modes:
++        files["llama-server"] = a.llama_server
++    if bins:
++        files["pdfium"] = a.pdfium
++    return files
++
++
++def fingerprints(bm, a, files):
++    sha = {k: bm.digest(v) for k, v in files.items()}
++    if a.reference_only:
++        return sha
++    assets = runtime.verify_assets(
++        a,
++        a.library,
++        a.pdfium,
++        ocr=any(m != "fast" for m in a.modes),
++        structure=any(m in ("all", "standard", "careful") for m in a.modes),
++        careful="careful" in a.modes,
++    )
++    sha.update({str(Path("engines") / rel): value for rel, value in assets.items()})
++    return sha
++
++
++def host():
++    cpu = platform.machine()
++    mem = {}
++    if platform.system() == "Linux":
++        info = Path("/proc/meminfo").read_text().splitlines()
++        mem = {
++            line.split(":", 1)[0]: int(line.split()[1])
++            for line in info
++            if line.startswith(("MemTotal:", "MemAvailable:"))
++        }
++        cpu = next(
++            (
++                line.split(":", 1)[1].strip()
++                for line in Path("/proc/cpuinfo").read_text().splitlines()
++                if line.startswith("model name")
++            ),
++            None,
++        )
++    return dict(
++        cpu=cpu,
++        host_logical_cpus=os.cpu_count(),
++        memory_kib=mem,
++        load_average=os.getloadavg(),
++        epoch_seconds=time.time(),
++    )
++
++
++def account(export):
++    stable = hashlib.sha256()
++    total = dict(
++        unassigned_words=0,
++        duplicated_words=0,
++        chars_in=0,
++        chars_out=0,
++        hyphens_removed=0,
++        words=0,
++    )
++    failures = 0
++    for file in sorted(export.glob("*.layout.json")):
++        raw = file.read_bytes()
++        obj = json.loads(raw)
++        stats = obj["document"]["stats"]
++        failures += bool(
++            stats["unassigned_words"]
++            or stats["duplicated_words"]
++            or stats["chars_out"] + stats["hyphens_removed"] != stats["chars_in"]
++        )
++        for k in total:
++            total[k] += stats[k]
++        # The serialized report contains one flat summary.timing_ms object.
++        if not all(type(t) in (int, float) for t in obj["summary"]["timing_ms"].values()):
++            raise ValueError("unexpected timing object")
++        normalized, n = re.subn(rb'"timing_ms":\{[^{}]*\}', b'"timing_ms":{}', raw)
++        if n != 1:
++            raise ValueError("unexpected number of timing objects")
++        stable.update(file.name.encode() + b"\0" + hashlib.sha256(normalized).digest())
++    return dict(failed_documents=failures, **total), stable.hexdigest()
++
++
++def timed(bm, a, binary, mode, docs, work, save, truth_ids):
++    with tempfile.TemporaryDirectory(dir=work) as tmp:
++        export = Path(tmp) / "export"
++        incoming = work / "pdfs"
++        cmd = [
++            binary,
++            "--library",
++            a.library,
++            "parse",
++            incoming,
++            "--plain",
++            "--furniture",
++            "--words",
++            "--jobs",
++            str(a.jobs),
++            "--create-output",
++            "--pdfium",
++            a.pdfium,
++            "-o",
++            export,
++            "--json",
++            *MODES[mode],
++        ]
++        if mode == "careful":
++            cmd += ["--llama-server", a.llama_server]
++        env = runtime.parser_env(Path(tmp), Path(tmp) / "absent-tools")
++        before = host()
++        start = resource.getrusage(resource.RUSAGE_CHILDREN)
++        t = time.monotonic()
++        # Both local executables are selected by the operator and fingerprinted.
++        run = subprocess.run(cmd, capture_output=True, env=env, check=False)  # noqa: S603
++        elapsed = time.monotonic() - t
++        stop = resource.getrusage(resource.RUSAGE_CHILDREN)
++        after = host()
++        cpu = stop.ru_utime + stop.ru_stime - start.ru_utime - start.ru_stime
++        if run.returncode:
++            raise RuntimeError(
++                f"Parser {mode} exited {run.returncode}, {len(run.stderr)} stderr bytes"
++            )
++        rows = runtime.checked_rows(run, incoming, docs)
++        if any(r["pages"] != 1 for r in rows):
++            raise ValueError("Expected single-page DP-Bench inputs")
++        files = bm.guard.markdown(export, docs)
++        expected = {p.stem + ".layout.json" for p in docs}
++        if {p.name for p in export.glob("*.layout.json")} != expected:
++            raise ValueError("Unexpected layout set")
++        accounting, layout_hash = account(export)
++        if accounting["failed_documents"] or accounting["words"] != sum(r["words"] for r in rows):
++            raise ValueError("Layout accounting failed")
++        fingerprint = bm.fingerprint(files)
++        if save:
++            bm.stage(files, save, truth_ids)
++            if fingerprint != bm.fingerprint(bm.guard.markdown(save, docs)):
++                raise ValueError("Staging mismatch")
++        times = sorted(r["timing_ms"]["total"] for r in rows)
++        routes = {Path(r["source"]).stem: (r["ocr_pages"], r["structure_pages"]) for r in rows}
++        return dict(
++            seconds=elapsed,
++            cpu_seconds=cpu,
++            documents=len(docs),
++            before=before,
++            after=after,
++            process_exit=run.returncode,
++            retries=sum(r["attempts"] - 1 for r in rows),
++            notes=sum(r["note"] is not None for r in rows),
++            accounting=accounting,
++            layout_excluding_timing_sha256=layout_hash,
++            pages=sum(r["pages"] for r in rows),
++            words=sum(r["words"] for r in rows),
++            ocr_pages=sum(r["ocr_pages"] for r in rows),
++            structure_pages=sum(r["structure_pages"] for r in rows),
++            stderr_bytes=len(run.stderr),
++            parser_ms_p95=times[math.ceil(0.95 * len(times)) - 1],
++            markdown_sha256=fingerprint,
++        ), routes
++
++
++def interval(values):
++    # Independent paired resampling of eligible PDF IDs for each metric.
++    # A descriptive interval on this set, not a population-level guarantee.
++    if len(set(values)) == 1:
++        return [values[0]] * 2
++    rng = random.Random(20261226)  # noqa: S311 - repeatable paired bootstrap
++    n = len(values)
++    sample = sorted(sum(rng.choices(values, k=n)) / n for _ in range(10000))
++    return [sample[249], sample[9749]]
++
++
++def changes(bm, base, candidate):
++    if set(base) != set(candidate):
++        raise ValueError("document count mismatch")
++    stats = {}
++    for split, parity in [("development", 1), ("holdout", 0), ("all", None)]:
++        stats[split] = {}
++        for metric in bm.METRICS:
++            deltas = []
++            for k, r in base.items():
++                if parity is not None and int(k) % 2 != parity:
++                    continue
++                x, y = r[metric], candidate[k][metric]
++                if (x is None) != (y is None):
++                    raise ValueError("inconsistent coverage")
++                if x is not None:
++                    deltas.append(y - x)
++            stats[split][metric] = dict(
++                mean_delta=statistics.fmean(deltas),
++                count=len(deltas),
++                paired_resample_95=interval(deltas),
++                better=sum(d > 0 for d in deltas),
++                equal=sum(d == 0 for d in deltas),
++                worse=sum(d < 0 for d in deltas),
++            )
++    return stats
++
++
++def compare_time(pairs):
++    def median(rows, k):
++        return statistics.median(r[k]["seconds"] for r in rows)
++
++    def relative(rows):
++        return median(rows, "after") / median(rows, "before") - 1.0
++
++    out = dict(median_seconds={k: median(pairs, k) for k in pairs[0]}, trials=pairs)
++    if "before" in pairs[0]:
++        out["relative_change"] = relative(pairs)
++        if len(pairs) >= 4:
++            rng = random.Random(20261226)  # noqa: S311 - repeatable paired bootstrap
++            vals = sorted(relative(rng.choices(pairs, k=len(pairs))) for _ in range(10000))
++            out["descriptive_interval_95"] = [vals[249], vals[9749]]
++    return out
++
++
++def main():
++    a = prepare()
++    os.umask(0o077)
++    runtime.verify_files(
++        a.repo,
++        {
++            "tools/bench/benchmark.py": "425b436ed4c1a0beac38dd7e12999620ea7731aa2198b49be0f9716b5ed4f83b",
++            "tools/bench/score.py": "d7b3688d004bc288e9d379325cf5435c1e594df2123b5f1c9e75535c66c1764d",
++            "tools/bench/run_guard.py": "6026e0a0e33898f4db177a03601fed79c72a9ea7404b8e236defdb867be52293",
++        },
++    )
++    sys.path.insert(0, str(a.repo / "tools/bench"))
++    import benchmark as bm
++
++    cpus = runtime.affinity(limit=4)
++    bins = {k: getattr(a, k) for k in ["before", "after"] if getattr(a, k)}
++    files = resources(a, bins)
++    sha = fingerprints(bm, a, files)
++    docs, archive, truth_ids = frozen(bm, a.bench)
++    out = bm.guard.claim(a.out, a.bench, *files.values(), *([a.library] if bins else [])).resolve()
++    report = dict(
++        benchmark=BENCH,
++        inputs=FROZEN,
++        sha256=sha,
++        cpus=cpus,
++        jobs=a.jobs,
++        env=THREADS,
++        host_logical_cpus=os.cpu_count(),
++        machine=platform.machine(),
++        platform=platform.system(),
++        score_intervals=(
++            "PDF-paired bootstrap on eligible IDs within each split and metric, "
++            "10000 replicates, seed 20261226"
++        ),
++        flags={
++            k: MODES[k] + (["--llama-server", "<path>"] if k == "careful" else []) for k in a.modes
++        },
++        python=sys.version.split()[0],
++        external_tools_on_path=False,
++        timing={},
++        evaluator_packages={
++            k: importlib.metadata.version(k)
++            for k in ["rapidfuzz", "beautifulsoup4", "lxml", "apted"]
++        },
++        engines={},
++        paired={},
++    )
++    if bins and platform.system() == "Darwin":
++        report["runtime_archives"] = {
++            str(Path("engines") / name): pin
++            for name, pin in runtime.ARCHIVES.items()
++            if str(Path("engines") / name) in sha
++        }
++    with tempfile.TemporaryDirectory(dir=out) as tmp:
++        root = Path(tmp)
++        if bins:
++            # Independent inodes per invocation. Layout summaries include the source
++            # path, so keep it stable across sequential pairs and outside the timer.
++            bm.stage(docs, root / "pdfs")
++            docs = bm.guard.pdfs(root / "pdfs")
++            if bm.fingerprint(docs) != FROZEN["pdfs"]:
++                raise ValueError("DP-Bench PDF staging mismatch")
++            report["staging"] = "independent copies"
++        truth = a.bench / "ground-truth/markdown"
++        bm.stage(archive, root / "nutrient/markdown", truth_ids)
++        baseline = bm.evaluate(truth, root, "nutrient", None)
++        if set(baseline) != {p.stem for p in docs}:
++            raise ValueError("reference ID mismatch")
++        evaluation = a.bench / "prediction/nutrient/evaluation.json"
++        published = json.loads(evaluation.read_bytes())["metrics"]["score"]
++        measured = json.loads((root / "nutrient/evaluation.json").read_bytes())["mean"]
++        delta = {m: v - published[m + "_mean"] for m, v in measured.items()}
++        if len(delta) != 7 or max(map(abs, delta.values())) > 1e-12:
++            raise ValueError("archived reference mismatch")
++        report["engines"]["nutrient"] = dict(
++            source="archived_markdown",
++            published_delta=delta,
++            scores=bm.summarize(baseline),
++        )
++        outputs = ("markdown_sha256", "layout_excluding_timing_sha256")
++        for mode in a.modes:
++            pairs = []
++            routes = {}
++            for i in range(a.pairs):
++                row = {}
++                for key in list(bins)[::-1] if i % 2 else list(bins):
++                    tag = key + "_" + mode
++                    save = root / tag / "markdown" if i == 0 else None
++                    row[key], route = timed(bm, a, bins[key], mode, docs, root, save, truth_ids)
++                    if i and (
++                        routes[key] != route
++                        or any(pairs[0][key][k] != row[key][k] for k in outputs)
++                    ):
++                        raise ValueError(f"unstable routes or Markdown for {tag}")
++                    routes[key] = route
++                    print(
++                        tag,
++                        i + 1,
++                        "seconds",
++                        round(row[key]["seconds"], 4),
++                        "OCR",
++                        row[key]["ocr_pages"],
++                        "structure",
++                        row[key]["structure_pages"],
++                        file=sys.stderr,
++                        flush=True,
++                    )
++                pairs.append(row)
++            report["timing"][mode] = compare_time(pairs)
++            candidate = {}
++            for key in bins:
++                tag = key + "_" + mode
++                data = bm.evaluate(truth, root, tag, None)
++                candidate[key] = data
++                report["engines"][tag] = dict(
++                    scores=bm.summarize(data),
++                    markdown_sha256=pairs[0][key]["markdown_sha256"],
++                )
++                report["paired"][tag + "_minus_nutrient"] = changes(bm, baseline, data)
++            if "before" in bins:
++                report["paired"][mode + "_after_minus_before"] = changes(
++                    bm,
++                    candidate["before"],
++                    candidate["after"],
++                )
++                report["timing"][mode]["identical"] = {
++                    k: pairs[0]["before"][k] == pairs[0]["after"][k] for k in outputs
++                }
++                report["timing"][mode]["route_changes"] = sum(
++                    v != routes["after"][k] for k, v in routes["before"].items()
++                )
++        if bins and bm.fingerprint(bm.guard.pdfs(root / "pdfs")) != FROZEN["pdfs"]:
++            raise ValueError("Staged DP-Bench inputs changed")
++    if sha != fingerprints(bm, a, resources(a, bins)):
++        raise ValueError("Binary, engine or evaluator changed")
++    frozen(bm, a.bench)
++    with (out / "report.json").open("x") as f:
++        json.dump(report, f, indent=2, allow_nan=False)
++        f.write("\n")
++    bm.display(report["engines"])
++    print(out / "report.json")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/bench/comparison/mac-2026-12-27.json b/tools/bench/comparison/mac-2026-12-27.json
+new file mode 100644
+index 0000000..d3c7f5a
+--- /dev/null
++++ b/tools/bench/comparison/mac-2026-12-27.json
+@@ -0,0 +1,618 @@
++{
++  "date": "2026-12-27",
++  "system": "Mac mini M2 arm64, 8 GB",
++  "jobs": 1,
++  "dp": {
++    "fast": {
++      "before": "ddc57583a8efe34c9c6b64f7ceb1fb4736a0b253",
++      "after": "73bb51e67c85dd9de44d9ea7621f5005487ced66",
++      "commit": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
++      "inputs_sha256": {
++        "pdfs": "2bfcd9dc7438598686530ab99d1a619111342f713915e55a20587221f4d4ef1e",
++        "truth": "38d7a0aae087998046d4f1739bd96a1f9e2342055a8861771214eb77b9cac8ac",
++        "nutrient": "8fb329a73b95f9643f0b3f23e8e54452bfcefdeb1be2d22d91ee643a057e5371",
++        "evaluation": "e03a9666a6502e0b8fc5bd4b9ef8b00cddcd07e98ff08c90ddb3131450d14219"
++      },
++      "run_sha256": {
++        "score.py": "d7b3688d004bc288e9d379325cf5435c1e594df2123b5f1c9e75535c66c1764d",
++        "benchmark.py": "425b436ed4c1a0beac38dd7e12999620ea7731aa2198b49be0f9716b5ed4f83b",
++        "run_guard.py": "6026e0a0e33898f4db177a03601fed79c72a9ea7404b8e236defdb867be52293",
++        "runner": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
++        "trial_runtime.py": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
++        "before": "e37fe6befc4d71beaa144794a456e98c450af223ca02635831ec1acfb1de1ff8",
++        "after": "51bb5466ae26d827194f51aa33a0295e25bc14584926f73795d311f625ca8333",
++        "pdfium": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
++        "engines/pdfium/lib/libpdfium.dylib": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b"
++      },
++      "interval": "PDF-paired bootstrap on eligible IDs within each split and metric, 10000 replicates, seed 20261226",
++      "scores": {
++        "all": {
++          "overall": {
++            "before_fast": 0.9038864561924449,
++            "after_fast": 0.9139881850066054,
++            "nutrient": 0.885067428209288
++          },
++          "vs_archive": {
++            "mean_delta": 0.02892075679731744,
++            "count": 200,
++            "paired_resample_95": [
++              0.012546859435347281,
++              0.04623047258602526
++            ],
++            "better": 78,
++            "equal": 13,
++            "worse": 109
++          },
++          "vs_before": {
++            "mean_delta": 0.010101728814160535,
++            "count": 200,
++            "paired_resample_95": [
++              0.0037360192259414627,
++              0.017906323890858545
++            ],
++            "better": 13,
++            "equal": 186,
++            "worse": 1
++          }
++        },
++        "development": {
++          "overall": {
++            "before_fast": 0.9168050090776476,
++            "after_fast": 0.9368554614185122,
++            "nutrient": 0.8762359221970496
++          },
++          "vs_archive": {
++            "mean_delta": 0.06061953922146271,
++            "count": 100,
++            "paired_resample_95": [
++              0.03525631703676111,
++              0.08829403834460724
++            ],
++            "better": 42,
++            "equal": 6,
++            "worse": 52
++          },
++          "vs_before": {
++            "mean_delta": 0.02005045234086459,
++            "count": 100,
++            "paired_resample_95": [
++              0.007789914194926196,
++              0.03514586869218759
++            ],
++            "better": 12,
++            "equal": 88,
++            "worse": 0
++          }
++        },
++        "holdout": {
++          "overall": {
++            "before_fast": 0.8909679033072421,
++            "after_fast": 0.8911209085946985,
++            "nutrient": 0.8938989342215262
++          },
++          "vs_archive": {
++            "mean_delta": -0.0027780256268278365,
++            "count": 100,
++            "paired_resample_95": [
++              -0.02245302458314155,
++              0.015183922931742453
++            ],
++            "better": 36,
++            "equal": 7,
++            "worse": 57
++          },
++          "vs_before": {
++            "mean_delta": 0.00015300528745647968,
++            "count": 100,
++            "paired_resample_95": [
++              -0.0007639174044899294,
++              0.0012229332668593684
++            ],
++            "better": 1,
++            "equal": 98,
++            "worse": 1
++          }
++        }
++      },
++      "seconds": {
++        "before": 3.2366565209813416,
++        "after": 1.5750551875680685
++      },
++      "parser_runs": [
++        {
++          "before": {
++            "seconds": 3.3346626670099795,
++            "documents": 200,
++            "pages": 200,
++            "words": 62472,
++            "structure_pages": 0,
++            "ocr_pages": 0,
++            "retries": 0,
++            "process_exit": 0
++          },
++          "after": {
++            "seconds": 1.5907153331208974,
++            "documents": 200,
++            "pages": 200,
++            "words": 62472,
++            "structure_pages": 0,
++            "ocr_pages": 0,
++            "retries": 0,
++            "process_exit": 0
++          }
++        },
++        {
++          "before": {
++            "seconds": 3.1386503749527037,
++            "documents": 200,
++            "pages": 200,
++            "words": 62472,
++            "structure_pages": 0,
++            "ocr_pages": 0,
++            "retries": 0,
++            "process_exit": 0
++          },
++          "after": {
++            "seconds": 1.5593950420152396,
++            "documents": 200,
++            "pages": 200,
++            "words": 62472,
++            "structure_pages": 0,
++            "ocr_pages": 0,
++            "retries": 0,
++            "process_exit": 0
++          }
++        }
++      ],
++      "markdown_sha256": {
++        "before_fast": "cc5e39f0abd22acf3585b12f7aafc91da618a00410e976aa48f427bbed965717",
++        "after_fast": "a7392a63b9a216571481119b27c289db993ac89f254b3fbe9ca51212d2a0fbaa"
++      }
++    },
++    "standard": {
++      "before": "ddc57583a8efe34c9c6b64f7ceb1fb4736a0b253",
++      "after": "73bb51e67c85dd9de44d9ea7621f5005487ced66",
++      "commit": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
++      "inputs_sha256": {
++        "pdfs": "2bfcd9dc7438598686530ab99d1a619111342f713915e55a20587221f4d4ef1e",
++        "truth": "38d7a0aae087998046d4f1739bd96a1f9e2342055a8861771214eb77b9cac8ac",
++        "nutrient": "8fb329a73b95f9643f0b3f23e8e54452bfcefdeb1be2d22d91ee643a057e5371",
++        "evaluation": "e03a9666a6502e0b8fc5bd4b9ef8b00cddcd07e98ff08c90ddb3131450d14219"
++      },
++      "run_sha256": {
++        "score.py": "d7b3688d004bc288e9d379325cf5435c1e594df2123b5f1c9e75535c66c1764d",
++        "benchmark.py": "425b436ed4c1a0beac38dd7e12999620ea7731aa2198b49be0f9716b5ed4f83b",
++        "run_guard.py": "6026e0a0e33898f4db177a03601fed79c72a9ea7404b8e236defdb867be52293",
++        "runner": "26af6535b9fc6c35cd0eae12fd2e107f56000018347a51195abe85c94469ef97",
++        "trial_runtime.py": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
++        "before": "e37fe6befc4d71beaa144794a456e98c450af223ca02635831ec1acfb1de1ff8",
++        "after": "51bb5466ae26d827194f51aa33a0295e25bc14584926f73795d311f625ca8333",
++        "pdfium": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
++        "engines/det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
++        "engines/det/inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
++        "engines/rec-arabic/inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
++        "engines/rec-arabic/inference.yml": "21368419e6c016c31db55d316d59e11c128e1913e6e6fe10287084710043d3a6",
++        "engines/rec-cyrillic/inference.onnx": "5371ee1ddaa7983cc62d0818d99e982b6804638c85e4f960d59a574094e172e5",
++        "engines/rec-cyrillic/inference.yml": "5c76cc91fa98410178a09f498db10050d0ec1634a660053d3005ab7be581f501",
++        "engines/rec-devanagari/inference.onnx": "cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986",
++        "engines/rec-devanagari/inference.yml": "9bd172dd26440c8ce94d1cde5d5baea6aefdc7cf3c5c8492e0beedef656d4e54",
++        "engines/rec-greek/inference.onnx": "2acf17fcaea2bc81b878e311e6263b8885f48bb03796f75f9f30ed3242bbaa6d",
++        "engines/rec-greek/inference.yml": "17d85b2fe2d2f24cd4ab07bcbc33e0c126859b956ced36e281dc65e2d0c1f0bf",
++        "engines/rec-korean/inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
++        "engines/rec-korean/inference.yml": "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
++        "engines/rec-quick/inference.onnx": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
++        "engines/rec-quick/inference.yml": "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1",
++        "engines/rec-tamil/inference.onnx": "c6d2b682d2a0ea4cb1fccdba295976f93fd439964d16cdc666cadef531accbee",
++        "engines/rec-tamil/inference.yml": "88a28f5a1bb30cabe38a0985cb5e6619fa4f0c7c78e57a08274674228c5219a6",
++        "engines/rec-telugu/inference.onnx": "8238bfc46d4cffe720ed6706e3842802467343497428693ff2bfb4e6b3caa36b",
++        "engines/rec-telugu/inference.yml": "acebbe53f1831bf28ddfed75aedf58225d7aa5d09100c1d5a9140a2a53b137ce",
++        "engines/rec-thai/inference.onnx": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
++        "engines/rec-thai/inference.yml": "f6ba7fefc38ca1ff398ddafa75d67d16e0b3757c4e6c833adffee98a981766c9",
++        "engines/rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
++        "engines/rec/inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
++        "engines/pdfium/lib/libpdfium.dylib": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
++        "engines/onnxruntime/lib/libonnxruntime.1.22.0.dylib": "6c2f8af5def6e533f17383a4f07dc4eabbd4807d242a478b69f62fcfbe3c1dd3",
++        "engines/layout/model.onnx": "087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364",
++        "engines/table-boxes/model.onnx": "388df918233965c7b603a078f6414e89fa59c093336e87c89021f411ba840bba",
++        "engines/table-decoder/model.onnx": "a4d0f2d5c20c0837ece93da4f4e207b3dadc70577b8224fc4ffad59f1230d2ec",
++        "engines/table-encoder/model.onnx": "a97add8ce75877df0decb0cfa5888f75e192f4cdfeb10ef3821f0716cd81cdb8"
++      },
++      "interval": "PDF-paired bootstrap on eligible IDs within each split and metric, 10000 replicates, seed 20261226",
++      "scores": {
++        "all": {
++          "overall": {
++            "before_standard": 0.9452099165752261,
++            "after_standard": 0.9439440028924472,
++            "nutrient": 0.885067428209288
++          },
++          "vs_archive": {
++            "mean_delta": 0.058876574683159155,
++            "count": 200,
++            "paired_resample_95": [
++              0.0418164769730284,
++              0.07706909526722361
++            ],
++            "better": 121,
++            "equal": 3,
++            "worse": 76
++          },
++          "vs_before": {
++            "mean_delta": -0.0012659136827790848,
++            "count": 200,
++            "paired_resample_95": [
++              -0.004643095907173553,
++              0.000796573373405228
++            ],
++            "better": 3,
++            "equal": 195,
++            "worse": 2
++          }
++        },
++        "development": {
++          "overall": {
++            "before_standard": 0.94771211190595,
++            "after_standard": 0.9476667125800181,
++            "nutrient": 0.8762359221970496
++          },
++          "vs_archive": {
++            "mean_delta": 0.0714307903829685,
++            "count": 100,
++            "paired_resample_95": [
++              0.04673694127852634,
++              0.09871455904223726
++            ],
++            "better": 61,
++            "equal": 2,
++            "worse": 37
++          },
++          "vs_before": {
++            "mean_delta": -4.5399325931939075e-05,
++            "count": 100,
++            "paired_resample_95": [
++              -0.0016677569244347517,
++              0.0015156221794457936
++            ],
++            "better": 2,
++            "equal": 97,
++            "worse": 1
++          }
++        },
++        "holdout": {
++          "overall": {
++            "before_standard": 0.9427077212445023,
++            "after_standard": 0.9402212932048761,
++            "nutrient": 0.8938989342215262
++          },
++          "vs_archive": {
++            "mean_delta": 0.046322358983349826,
++            "count": 100,
++            "paired_resample_95": [
++              0.024067600934521892,
++              0.07157409332295563
++            ],
++            "better": 60,
++            "equal": 1,
++            "worse": 39
++          },
++          "vs_before": {
++            "mean_delta": -0.0024864280396262304,
++            "count": 100,
++            "paired_resample_95": [
++              -0.00868221738573806,
++              0.0012229332668593684
++            ],
++            "better": 1,
++            "equal": 98,
++            "worse": 1
++          }
++        }
++      },
++      "seconds": {
++        "before": 112.01587599981576,
++        "after": 119.28477866598405
++      },
++      "parser_runs": [
++        {
++          "before": {
++            "seconds": 112.01587599981576,
++            "documents": 200,
++            "pages": 200,
++            "words": 65098,
++            "structure_pages": 200,
++            "ocr_pages": 101,
++            "retries": 0,
++            "process_exit": 0
++          },
++          "after": {
++            "seconds": 119.28477866598405,
++            "documents": 200,
++            "pages": 200,
++            "words": 65098,
++            "structure_pages": 200,
++            "ocr_pages": 101,
++            "retries": 0,
++            "process_exit": 0
++          }
++        }
++      ],
++      "markdown_sha256": {
++        "before_standard": "b71458abd85b2733144f2660e206d303baf448c8ed19cee05fb7601d089c8dd6",
++        "after_standard": "adaab911e702b1f0ab138dd7d578dde4565a4fa3984f5330e7142f685e2e66d1"
++      }
++    }
++  },
++  "parsebench_v1": {
++    "table": {
++      "commit": "273605169b04c8034c32787752efc32cbc5683bb",
++      "run": {
++        "inputs": 503,
++        "pages": 503,
++        "words": 214479,
++        "flags": [
++          "--create-output",
++          "--words",
++          "--furniture",
++          "--json",
++          "--jobs",
++          "1",
++          "--link-labels",
++          "--ocr=standard",
++          "--structure=all"
++        ],
++        "batch_size": 40,
++        "ocr_pages": 71,
++        "elapsed_s": 809.3319001223426,
++        "structure_pages": 503,
++        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
++        "binary_sha256": "1a3db987664b8072380f757b89846c495bad16cb813542f6a45a008c80aa94bf",
++        "runner_sha256": "839c9072da2f7f7182e8f0af9b98068aefc58232f2a8cca1208e4655898c01e3",
++        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
++        "pdfium_sha256": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
++        "markdown_sha256": "c6011038b4abb14359e4f83606ecd53704e6e49ff26a8c6b6902f23de964d2d3",
++        "batches": 13,
++        "reused_batches": 0,
++        "retried_files": 0
++      },
++      "tasks": {
++        "table": {
++          "archive": {
++            "revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
++            "sha256": "ecd2e4e104b2adc75e849cb172758c0b87f554abcb207410534a9dd41775367f",
++            "pipeline": "nutrient_dws_agentic",
++            "document_revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
++            "objects_sha256": "fede1bd0b9020bd46fa880733766a794e792fbbe4456c355671fc06f9be5d45e",
++            "draws": 10000,
++            "target": "grits_trm_composite"
++          },
++          "evaluation": {
++            "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
++            "labels_sha256": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
++            "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
++            "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
++            "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
++            "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
++            "normalization": "off",
++            "python": "3.12.8"
++          },
++          "scores": {
++            "full": {
++              "n": 503,
++              "candidate": 0.8251462903996164,
++              "published": 0.8612650576174354,
++              "inputs": 503,
++              "source_groups": 94,
++              "wins": 179,
++              "ties": 148,
++              "losses": 176,
++              "difference": -0.036118767217819106,
++              "interval95": [
++                -0.05833706152577023,
++                -0.016157373568292742
++              ]
++            },
++            "dev": {
++              "n": 211,
++              "candidate": 0.8706888269008487,
++              "published": 0.8800217060619193,
++              "inputs": 211,
++              "source_groups": 46,
++              "wins": 97,
++              "ties": 50,
++              "losses": 64,
++              "difference": -0.00933287916107065,
++              "interval95": [
++                -0.04892319303440721,
++                0.016229979191770175
++              ]
++            },
++            "hold": {
++              "n": 292,
++              "candidate": 0.7922371287497534,
++              "published": 0.8477114520633735,
++              "inputs": 292,
++              "source_groups": 48,
++              "wins": 82,
++              "ties": 98,
++              "losses": 112,
++              "difference": -0.055474323313620226,
++              "interval95": [
++                -0.08243247430183366,
++                -0.03744686256520882
++              ]
++            }
++          }
++        }
++      }
++    },
++    "text": {
++      "commit": "73bb51e67c85dd9de44d9ea7621f5005487ced66",
++      "run": {
++        "inputs": 507,
++        "pages": 509,
++        "words": 246796,
++        "flags": [
++          "--create-output",
++          "--words",
++          "--furniture",
++          "--json",
++          "--jobs",
++          "1",
++          "--link-labels",
++          "--ocr=standard",
++          "--structure=all"
++        ],
++        "batch_size": 40,
++        "ocr_pages": 319,
++        "elapsed_s": 452.0076098307036,
++        "structure_pages": 504,
++        "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
++        "binary_sha256": "51bb5466ae26d827194f51aa33a0295e25bc14584926f73795d311f625ca8333",
++        "runner_sha256": "839c9072da2f7f7182e8f0af9b98068aefc58232f2a8cca1208e4655898c01e3",
++        "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
++        "pdfium_sha256": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
++        "markdown_sha256": "d5b5d04522de78d016b5cdea64461d747348b6c5c3e2dbfc9675383e621160d5",
++        "batches": 13,
++        "reused_batches": 0,
++        "retried_files": 0
++      },
++      "tasks": {
++        "text_content": {
++          "archive": {
++            "revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
++            "sha256": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612",
++            "pipeline": "nutrient_dws_agentic",
++            "document_revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
++            "objects_sha256": "798e235599d16c9ecc5b5533f4deff39be3e8aca5d59df309d73cdb0dc28c8f1",
++            "draws": 10000,
++            "target": "content_faithfulness"
++          },
++          "evaluation": {
++            "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
++            "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
++            "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
++            "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
++            "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
++            "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
++            "normalization": "off",
++            "python": "3.12.8"
++          },
++          "scores": {
++            "full": {
++              "n": 506,
++              "candidate": 0.8528965255883901,
++              "published": 0.8872648935163772,
++              "inputs": 506,
++              "source_groups": 506,
++              "wins": 158,
++              "ties": 58,
++              "losses": 290,
++              "difference": -0.03436836792798698,
++              "interval95": [
++                -0.04294630423518474,
++                -0.02604894162709347
++              ]
++            },
++            "dev": {
++              "n": 253,
++              "candidate": 0.859425397896257,
++              "published": 0.8827780045003807,
++              "inputs": 253,
++              "source_groups": 253,
++              "wins": 86,
++              "ties": 32,
++              "losses": 135,
++              "difference": -0.023352606604123603,
++              "interval95": [
++                -0.03426718978043266,
++                -0.012543709088651019
++              ]
++            },
++            "hold": {
++              "n": 253,
++              "candidate": 0.8463676532805232,
++              "published": 0.8917517825323736,
++              "inputs": 253,
++              "source_groups": 253,
++              "wins": 72,
++              "ties": 26,
++              "losses": 155,
++              "difference": -0.04538412925185037,
++              "interval95": [
++                -0.0594372535106947,
++                -0.032892339255089185
++              ]
++            }
++          }
++        },
++        "text_formatting": {
++          "archive": {
++            "revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
++            "sha256": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612",
++            "pipeline": "nutrient_dws_agentic",
++            "document_revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
++            "objects_sha256": "798e235599d16c9ecc5b5533f4deff39be3e8aca5d59df309d73cdb0dc28c8f1",
++            "draws": 10000,
++            "target": "semantic_formatting"
++          },
++          "evaluation": {
++            "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
++            "labels_sha256": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
++            "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
++            "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
++            "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
++            "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
++            "normalization": "off",
++            "python": "3.12.8"
++          },
++          "scores": {
++            "full": {
++              "n": 456,
++              "candidate": 0.7450567526608658,
++              "published": 0.7775060873122485,
++              "inputs": 476,
++              "source_groups": 456,
++              "wins": 114,
++              "ties": 228,
++              "losses": 114,
++              "difference": -0.03244933465138277,
++              "interval95": [
++                -0.05794389623648263,
++                -0.007128707873982015
++              ]
++            },
++            "dev": {
++              "n": 230,
++              "candidate": 0.7513464825884145,
++              "published": 0.7644057384905377,
++              "inputs": 241,
++              "source_groups": 230,
++              "wins": 63,
++              "ties": 115,
++              "losses": 52,
++              "difference": -0.013059255902123212,
++              "interval95": [
++                -0.04752858065476185,
++                0.021506353886812064
++              ]
++            },
++            "hold": {
++              "n": 226,
++              "candidate": 0.7386557000797319,
++              "published": 0.7908383007148745,
++              "inputs": 235,
++              "source_groups": 226,
++              "wins": 51,
++              "ties": 113,
++              "losses": 62,
++              "difference": -0.052182600635142504,
++              "interval95": [
++                -0.09004716789572602,
++                -0.014680544470956599
++              ]
++            }
++          }
++        }
++      }
++    }
++  }
++}
+diff --git a/tools/bench/comparison/public_pairs.py b/tools/bench/comparison/public_pairs.py
+new file mode 100644
+index 0000000..b70e484
+--- /dev/null
++++ b/tools/bench/comparison/public_pairs.py
+@@ -0,0 +1,110 @@
++"""In-memory, source-clustered uncertainty and diagnostics for a full v1 rescore.
++
++The public Markdown is pinned by score_published.py. Every metric uses the same
++v1 rules, adapter and offline settings for both systems. Never export page data.
++"""
++
++import hashlib
++import json
++import math
++from collections import defaultdict
++
++DIAGNOSTICS = {
++    "table": ("grits_con", "table_record_match"),
++    "text_formatting": (
++        "normalized_title_accuracy",
++        "normalized_text_styling",
++        "normalized_latex",
++        "normalized_code_block",
++    ),
++    "text_content": ("normalized_order", "normalized_text_correctness"),
++}
++
++
++def markdown(directory, part, pages):
++    from acquire_parsebench import DIGEST, RESULTS
++
++    path = directory / ("nut" + part + ".jsonl")
++    combined = path.read_bytes()
++    if hashlib.sha256(combined).hexdigest() != DIGEST[part]:
++        raise ValueError("Public output differs from pinned revision")
++    result = {}
++    for line in combined.splitlines():
++        row = json.loads(line)
++        key = row["request"]["example_id"]
++        text = row["output"]["markdown"]
++        if key in result or not text:
++            raise ValueError("Missing or repeated prediction")
++        result[key] = text
++    if set(result) != {part + "/" + p.stem for p in pages}:
++        raise ValueError("Public output IDs differ from inputs")
++    return result, dict(revision=RESULTS, sha256=DIGEST[part], pipeline="nutrient_dws_agentic")
++
++
++def score(job):
++    from scoretext import measure
++
++    case, path, metric, candidate, reference = job
++    left, right = (measure((case, path, md, False))[1] for md in (candidate, reference))
++    return path, left, right
++
++
++class Pairs:
++    def __init__(self, group, metric):
++        self.names = (metric, *DIAGNOSTICS[group])
++        self.values = defaultdict(list)
++        self.unpaired = defaultdict(int)
++
++    def append(self, path, left, right):
++        from parsebench import document
++
++        for name in self.names:
++            a, b = left.get(name), right.get(name)
++            if a is None and b is None:
++                continue
++            if name != self.names[0] and (a is None or b is None):
++                self.unpaired[name] += 1
++                continue
++            if a is None or b is None or not math.isfinite(a) or not math.isfinite(b):
++                raise ValueError("Metric eligibility mismatch or non-finite score: " + name)
++            self.values[name].append((document(path), a, b))
++        return left.get(self.names[0])
++
++    def report(self):
++        import numpy as np
++
++        stats = {}
++        for name, rows in self.values.items():
++            n = len(rows)
++            stats[name] = dict(
++                n=n,
++                candidate=math.fsum(r[1] for r in rows) / n,
++                published=math.fsum(r[2] for r in rows) / n,
++            )
++        target = self.names[0]
++        clusters = defaultdict(list)
++        for key, a, b in self.values[target]:
++            clusters[key].append(a - b)
++        # Draw source IDs with replacement, preserving repeated pages and the
++        # original page-weighted estimator. Bound temporary array size.
++        sums = np.array([math.fsum(clusters[k]) for k in sorted(clusters)])
++        counts = np.array([len(clusters[k]) for k in sorted(clusters)])
++        rng = np.random.default_rng(20261227)
++        draws = []
++        for _ in range(100):
++            index = rng.integers(0, len(sums), size=(100, len(sums)))
++            draws.append(sums[index].sum(axis=1) / counts[index].sum(axis=1))
++        diffs = [a - b for _, a, b in self.values[target]]
++        wins, losses = sum(d > 1e-9 for d in diffs), sum(d < -1e-9 for d in diffs)
++        return dict(
++            metrics=stats,
++            unpaired_diagnostics=dict(self.unpaired),
++            target=target,
++            source_groups=len(sums),
++            wins=wins,
++            losses=losses,
++            ties=len(diffs) - wins - losses,
++            difference=math.fsum(diffs) / len(diffs),
++            draws=10000,
++            interval95=np.quantile(np.concatenate(draws), [0.025, 0.975]).tolist(),
++        )
+diff --git a/tools/bench/comparison/score_published.py b/tools/bench/comparison/score_published.py
+new file mode 100644
+index 0000000..46c89a4
+--- /dev/null
++++ b/tools/bench/comparison/score_published.py
+@@ -0,0 +1,105 @@
++"""Rescore published Agentic Markdown on Librarian's exact ParseBench v1 labels.
++
++Run inside the frozen ParseBench Python environment. Only read normalized output.
++The two models share the adapter, table conversion, flags and aggregation.
++"""
++
++import argparse
++import hashlib
++import json
++import sys
++import tempfile
++from concurrent.futures import ProcessPoolExecutor
++from pathlib import Path
++
++import acquire_parsebench as acquire
++from acquire_parsebench import DIGEST, DOCS, RESULTS
++from public_pairs import markdown
++from trial_parsebench import (
++    GROUPS,
++    LABEL_SHA256,
++    PDF_SHA256,
++    SUITE,
++    digest,
++    inputs,
++    measurement,
++    selected,
++    verified_scorer,
++)
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--repo", type=Path, required=True)
++    p.add_argument("--data", type=Path, required=True)
++    p.add_argument("--cache", type=Path, required=True)
++    p.add_argument("--jobs", type=int, default=2)
++    args = p.parse_args()
++    if args.jobs not in range(1, 5):
++        p.error("use 1 to 4 workers")
++    verified_scorer(args.repo.resolve())
++    sys.path.insert(0, str(args.repo.resolve() / "tools/bench"))
++    sys.path.insert(0, str(args.repo.resolve() / SUITE / "pbeval"))
++    from parse_bench.test_cases.loader import load_test_cases
++    from parsebench import half
++
++    data = args.data.resolve()
++    answer = dict(
++        published_revision=RESULTS,
++        document_revision=DOCS,
++        label_revision=acquire.REVISION,
++        pipeline="nutrient_dws_agentic",
++        normalization="off",
++        input_sha256=DIGEST,
++    )
++    for part in DIGEST:
++        groups = [g for g in GROUPS if g.startswith(part)]
++        paths = set().union(*(inputs(data, g) for g in groups))
++        acquire.verify_documents(data, args.cache, part, paths)
++        records, _ = markdown(args.cache, part, paths)
++        submitted = hashlib.sha256()
++        for page in sorted(paths):
++            submitted.update(str(page).encode() + b"\0" + bytes.fromhex(digest(data / page)))
++        if submitted.hexdigest() != PDF_SHA256[part]:
++            raise ValueError(f"Unmatched document bytes in {part}")
++        print(f"{len(paths)} identical {part} PDFs", file=sys.stderr, flush=True)
++        for group in groups:
++            metric, size, expected_n = GROUPS[group]
++            if (
++                hashlib.sha256((data / (group + ".jsonl")).read_bytes()).hexdigest()
++                != LABEL_SHA256[group]
++            ):
++                raise ValueError("unexpected labels")
++            with tempfile.TemporaryDirectory() as td:
++                tmp = Path(td)
++                (tmp / "docs").symlink_to(data / "docs")
++                (tmp / (group + ".jsonl")).write_text(
++                    "".join(line.rstrip("\n") + "\n" for _, line in selected(data, group))
++                )
++                cases = load_test_cases(tmp)
++                lookup = {f.stem: f for f in inputs(data, group)}
++                keys = [c.test_id.split("/")[-1] for c in cases]
++                if len(keys) != size or set(keys) != lookup.keys():
++                    raise ValueError("mismatched cases")
++                tasks = (
++                    (c, lookup[k], metric, records[part + "/" + k], None)
++                    for c, k in zip(cases, keys, strict=True)
++                )
++                with ProcessPoolExecutor(max_workers=args.jobs) as pool:
++                    scores = [x for x, _ in pool.map(measurement, tasks)]
++                answer[group] = dict(metric=metric)
++                for split in ("dev", "hold", "full"):
++                    vals = [
++                        v
++                        for k, v in zip(keys, scores, strict=True)
++                        if v is not None and (split == "full" or half(lookup[k]) == split)
++                    ]
++                    answer[group][split] = dict(n=len(vals), score=sum(vals) / len(vals))
++                if answer[group]["full"]["n"] != expected_n:
++                    raise ValueError("unexpected applicability count")
++                print(group, answer[group]["full"], file=sys.stderr, flush=True)
++    print(json.dumps(answer, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/bench/comparison/trial_parsebench.py b/tools/bench/comparison/trial_parsebench.py
+new file mode 100644
+index 0000000..766cfbc
+--- /dev/null
++++ b/tools/bench/comparison/trial_parsebench.py
+@@ -0,0 +1,729 @@
++#!/usr/bin/env python3
++"""Deterministic CPU ParseBench v1 run. Keep dataset and outputs outside the repo.
++
++Use the pinned v1 harness with scoretext.py from the finish-line review.
++Never retain per-page holdout scores. A reference can supply identical local
++Markdown for paired evaluation. Compare only across the same scoring setup.
++On Apple silicon, use a native Python and the workspace's engines/pdfium/lib/libpdfium.dylib.
++Supply --pdfium-archive and, for OCR modes, --onnxruntime-archive from the pinned releases.
++"""
++
++import argparse
++import hashlib
++import json
++import math
++import os
++import platform
++import shutil
++import subprocess
++import sys
++import tempfile
++import time
++from concurrent.futures import ProcessPoolExecutor
++from importlib.metadata import version
++from pathlib import Path
++
++import trial_runtime as runtime
++
++sys.dont_write_bytecode = True
++os.environ.update(
++    LLAMACLOUD_BENCH_LLM_NORMALIZATION="off",
++    HF_HUB_OFFLINE="1",
++    BENCH_GRITS_PAIR_WORKERS="1",
++    **runtime.THREADS,
++)
++SUITE = runtime.SUITE
++digest = runtime.digest
++checked_rows = runtime.checked_rows
++SCORER = "565cf06b5c89250e128308a3c10a682da076f2ae"
++DATASET = "c09a5adbece6786e5c09eb7d9c012b22e83cadaa"
++SCORE_SOURCE_SHA256 = "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394"
++PDF_SHA256 = {
++    "table": "f293098a03815801bb5672cc4a90d6b7bdfc249359d93e34f5b7cf2ca14bde20",
++    "text": "4e0712ae60b2148f089f114faff2a127d2a6cf17f930fcdba232476cae9bf4c4",
++}
++LABEL_SHA256 = {
++    "table": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
++    "text_formatting": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
++    "text_content": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
++}
++GROUPS = {
++    "table": ("grits_trm_composite", 503, 503),
++    "text_formatting": ("semantic_formatting", 476, 456),
++    "text_content": ("content_faithfulness", 506, 506),
++}
++PROFILES = {
++    "fast": (),
++    "selective": ("--ocr=selective",),
++    "structure": ("--ocr=selective", "--structure=all"),
++    "standard": ("--ocr=standard", "--structure=all"),
++}
++
++
++def write_new(path, data):
++    # A stopped writer must not consume the final name with incomplete JSON.
++    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent) as f:
++        json.dump(data, f, indent=2, allow_nan=False)
++        f.write("\n")
++        f.flush()
++        os.link(f.name, path)
++
++
++def publish_score(path, data):
++    # A text run may already have completed one of the two scores. Recheck
++    # it in full on restart and leave all existing results untouched.
++    if path.is_symlink():
++        raise ValueError(f"Unexpected score link at {path}")
++    if path.exists():
++        if json.loads(path.read_bytes()) != data:
++            raise ValueError(f"Incompatible existing score at {path}")
++    else:
++        write_new(path, data)
++
++
++def verify_assets(args, library, pdfium):
++    return runtime.verify_assets(
++        args,
++        library,
++        pdfium,
++        ocr=args.mode != "fast",
++        structure="--structure=all" in PROFILES[args.mode],
++    )
++
++
++def selected(data, group):
++    with (data / (group + ".jsonl")).open(encoding="utf-8") as f:
++        for line in f:
++            if line.strip():
++                p = Path(json.loads(line)["pdf"])
++                if p.is_absolute() or ".." in p.parts or p.suffix.lower() != ".pdf":
++                    raise ValueError("Invalid dataset path")
++                yield p, line
++
++
++def inputs(data, group):
++    paths = {path for path, _ in selected(data, group)}
++    if len(paths) != len({p.stem.casefold() for p in paths}) or len(paths) != GROUPS[group][1]:
++        raise ValueError(f"Unexpected inputs for {group}")
++    return paths
++
++
++def md_fingerprint(directory, pages):
++    ids = {p.stem for p in pages}
++    if directory.is_symlink() or not directory.is_dir():
++        raise ValueError("Expected an ordinary Markdown directory")
++    files = list(directory.glob("*.md"))
++    if any(p.is_symlink() or not p.is_file() for p in files):
++        raise ValueError("Expected regular Markdown files")
++    if {p.stem for p in files} != ids:
++        raise ValueError("Missing or extra Markdown files")
++    return md_fingerprint_subset(directory, pages)
++
++
++def md_fingerprint_subset(directory, pages):
++    ids = {p.stem for p in pages}
++    h = hashlib.sha256()
++    for stem in sorted(ids):
++        h.update(stem.encode() + b"\0" + bytes.fromhex(digest(directory / (stem + ".md"))))
++    return h.hexdigest()
++
++
++def private_diagnostics(run, result):
++    """A failed JSON-mode parser can emit all file errors on stdout."""
++    for name, binary in (
++        ("private-errors.log", result.stderr),
++        ("private-status.jsonl", result.stdout),
++    ):
++        with tempfile.NamedTemporaryFile(dir=run, prefix=name + "-", delete=False) as log:
++            log.write(binary)
++
++
++def stage(src, dst):
++    # Link creation and cleanup touch the original inode's ctime. A parallel
++    # reader can legitimately reject that file as changed during parsing.
++    shutil.copyfile(src, dst)
++    return bytes.fromhex(digest(dst))
++
++
++def parse(args, pages):
++    import dp_pair
++
++    run = args.out
++    binary, pdfium, library = args.binary.resolve(), args.pdfium.resolve(), args.library.resolve()
++    sources = {
++        "binary_sha256": binary,
++        "runner_sha256": Path(__file__),
++        "runtime_sha256": Path(runtime.__file__),
++        "accounting_sha256": Path(dp_pair.__file__),
++    }
++    hashes = {key: digest(path) for key, path in sources.items()}
++    assets = verify_assets(args, library, pdfium)
++    flags = [
++        "--create-output",
++        "--words",
++        "--furniture",
++        "--json",
++        "--jobs",
++        str(args.jobs),
++        "--link-labels",
++        *PROFILES[args.mode],
++    ]
++    pdf_key = runtime.MAC_PDFIUM if runtime.MAC_PDFIUM in assets else runtime.LINUX_PDFIUM
++    ordered = sorted(pages)
++    fingerprints = {p: bytes.fromhex(digest(args.data / p)) for p in ordered}
++    input_hash = hashlib.sha256()
++    for p, value in fingerprints.items():
++        input_hash.update(str(p).encode() + b"\0" + value)
++    if input_hash.hexdigest() != PDF_SHA256[args.part]:
++        raise ValueError("Input PDFs differ from pinned dataset")
++    size = args.batch_size or len(ordered)
++    manifest = dict(
++        mode=args.mode,
++        part=args.part,
++        inputs=len(pages),
++        jobs=args.jobs,
++        staging="independent copies",
++        platform=platform.system(),
++        machine=platform.machine(),
++        logical_cpus=runtime.affinity(),
++        host_logical_cpus=os.cpu_count(),
++        flags=flags,
++        input_sha256=input_hash.hexdigest(),
++        verified_assets=assets,
++        tesseract="hidden",
++        pdfium_sha256=assets[pdf_key],
++        dataset_revision=DATASET,
++        batch_size=size,
++        **hashes,
++    )
++    if runtime.MAC_PDFIUM in assets:
++        manifest["runtime_archives"] = {k: v for k, v in runtime.ARCHIVES.items() if k in assets}
++
++    # A checkpoint is an independently checked batch, never a parser cache hit.
++    # The manifest fixes the entire ordered input set before reading any checkpoint.
++    batches = run / "batches"
++    if args.resume:
++        if (run / "receipt.json").exists():
++            raise ValueError("Already parsed. Use --step score to score this run.")
++        if not batches.is_dir() or batches.is_symlink():
++            raise ValueError("Missing or invalid batch directory")
++        if json.loads((run / "manifest.json").read_text()) != manifest:
++            raise ValueError("Parser, host, batch size, settings or inputs changed")
++    else:
++        run.mkdir(parents=True, exist_ok=False)
++        batches.mkdir()
++        write_new(run / "manifest.json", manifest)
++
++    def check_tools():
++        if any(digest(path) != hashes[key] for key, path in sources.items()):
++            raise ValueError("Executable or runner changed during run")
++        if verify_assets(args, library, pdfium) != assets:
++            raise ValueError("Engine assets changed during run")
++
++    def compute(batch, dst):
++        with tempfile.TemporaryDirectory(dir=run) as temp:
++            folder = Path(temp)
++            incoming, output = folder / "pdfs", folder / "out"
++            incoming.mkdir()
++            for p in batch:
++                if stage(args.data / p, incoming / p.name) != fingerprints[p]:
++                    raise ValueError("Changed PDF during staging")
++            cmd = [
++                binary,
++                "--library",
++                library,
++                "parse",
++                incoming,
++                "-o",
++                output,
++                "--pdfium",
++                pdfium,
++                *flags,
++            ]
++            env = runtime.parser_env(folder, folder / "no-tools")
++            start = time.monotonic()
++            # Local, operator-supplied CLI. Its bytes are checked at both boundaries.
++            result = subprocess.run(cmd, capture_output=True, env=env, check=False)  # noqa: S603
++            wall = time.monotonic() - start
++            try:
++                rows = checked_rows(result, incoming, batch)
++                h = md_fingerprint(output, batch)
++                check_tools()
++                expected = {p.stem + ".layout.json" for p in batch}
++                if {f.name for f in output.glob("*.layout.json")} != expected:
++                    raise ValueError("Incomplete layout export")
++                accounting, layout = dp_pair.account(output)
++                if accounting["failed_documents"] or accounting["words"] != sum(
++                    r["words"] for r in rows
++                ):
++                    raise ValueError("Layout accounting failed")
++            except (ValueError, KeyError, TypeError, OSError):
++                private_diagnostics(run, result)
++                raise
++            saved = folder / "checked"
++            (saved / "md").mkdir(parents=True)
++            for f in output.glob("*.md"):
++                f.rename(saved / "md" / f.name)
++            summary = dict(
++                manifest_sha256=manifest_hash,
++                inputs=len(rows),
++                retried_files=sum(r["attempts"] > 1 for r in rows),
++                accounting=accounting,
++                elapsed_s=wall,
++                markdown_sha256=h,
++                layout_sha256=layout,
++            )
++            for key in ["pages", "ocr_pages", "structure_pages", "words"]:
++                summary[key] = sum(row[key] for row in rows)
++            write_new(saved / "summary.json", summary)
++            (saved / "summary.sha256").write_text(digest(saved / "summary.json"))
++            saved.rename(dst)
++
++    manifest_hash = digest(run / "manifest.json")
++    receipt = dict(manifest, accounting={}, batches=[], reused_batches=0)
++    with tempfile.TemporaryDirectory(dir=run) as temp:
++        md = Path(temp) / "md"
++        md.mkdir()
++        for start in range(0, len(ordered), size):
++            batch = ordered[start : start + size]
++            dst = batches / f"{start:06}"
++            if not dst.exists():
++                compute(batch, dst)
++            elif args.resume and not dst.is_symlink():
++                receipt["reused_batches"] += 1
++            else:
++                raise ValueError("Unexpected batch checkpoint")
++            data = (dst / "summary.json").read_bytes()
++            part_hash = hashlib.sha256(data).hexdigest()
++            if (dst / "summary.sha256").read_text() != part_hash:
++                raise ValueError("Changed batch summary")
++            part = json.loads(data)
++            if (
++                part["manifest_sha256"] != manifest_hash
++                or part["inputs"] != len(batch)
++                or part["accounting"]["failed_documents"]
++                or part["accounting"]["words"] != part["words"]
++                or part["accounting"]["unassigned_words"]
++                or part["accounting"]["duplicated_words"]
++                or part["accounting"]["chars_in"]
++                != part["accounting"]["chars_out"] + part["accounting"]["hyphens_removed"]
++                or not (0 < part["elapsed_s"] < math.inf)
++                or md_fingerprint(dst / "md", batch) != part["markdown_sha256"]
++            ):
++                raise ValueError("Batch checkpoint mismatch")
++            for p in batch:
++                name = p.stem + ".md"
++                shutil.copyfile(dst / "md" / name, md / name)
++            if md_fingerprint_subset(md, batch) != part["markdown_sha256"]:
++                raise ValueError("Checkpoint changed while assembling Markdown")
++            for k, v in part["accounting"].items():
++                receipt["accounting"][k] = receipt["accounting"].get(k, 0) + v
++            for k in [
++                "pages",
++                "ocr_pages",
++                "structure_pages",
++                "words",
++                "retried_files",
++                "elapsed_s",
++            ]:
++                receipt[k] = receipt.get(k, 0) + part[k]
++            receipt["batches"].append(part_hash)
++            print(args.mode, args.part, start + len(batch), "of", len(pages), flush=True)
++        check_tools()
++        if digest(run / "manifest.json") != manifest_hash:
++            raise ValueError("Manifest changed during run")
++        h = receipt["markdown_sha256"] = md_fingerprint(md, pages)
++        if (run / "md").exists():
++            if not args.resume or md_fingerprint(run / "md", pages) != h:
++                raise ValueError("Conflicting Markdown output")
++        else:
++            md.rename(run / "md")
++        if args.mode == "selective":
++            archived = json.loads((args.repo / SUITE / "lab6/files.json").read_text())
++            examples = [archived[f"pb-{split}-{args.part}"] for split in ("dev", "hold")]
++            fields = (
++                ("inputs", "files"),
++                ("pages", "pages"),
++                ("words", "words"),
++                ("ocr_pages", "ocr"),
++            )
++            receipt["delta_from_archive"] = {
++                k: receipt[k] - sum(x[field] for x in examples) for k, field in fields
++            }
++        print(
++            args.mode,
++            args.part,
++            len(pages),
++            "files,",
++            receipt["ocr_pages"],
++            "OCR pages,",
++            round(receipt["elapsed_s"], 2),
++            "s",
++            flush=True,
++        )
++        final = Path(temp) / "receipt.json"
++        write_new(final, receipt)
++        os.link(final, run / "receipt.json")
++
++
++def measurement(job):
++    from scoretext import measure
++
++    case, path, metric, candidate, reference = job
++
++    def score(markdown):
++        value = measure((case, path, markdown, False))[1].get(metric)
++        if value is not None and not math.isfinite(value):
++            raise ValueError("Non-finite score")
++        return value
++
++    return score(candidate), score(reference) if reference is not None else None
++
++
++def verified_scorer(repo):
++    import parse_bench
++
++    runtime.verify_files(
++        repo,
++        {
++            "tools/bench/parsebench.py": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
++            "tools/bench/run_guard.py": "6026e0a0e33898f4db177a03601fed79c72a9ea7404b8e236defdb867be52293",
++            SUITE
++            + "/pbeval/scoretext.py": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
++        },
++    )
++    package = Path(parse_bench.__file__).resolve().parent
++    fingerprint = hashlib.sha256()
++    for src in sorted(package.rglob("*.py")):
++        fingerprint.update(
++            str(src.relative_to(package)).encode() + b"\0" + bytes.fromhex(digest(src))
++        )
++    if fingerprint.hexdigest() != SCORE_SOURCE_SHA256:
++        raise ValueError("Use the pinned upstream ParseBench package")
++    return fingerprint.hexdigest()
++
++
++def validate_reference(reference, group, paths_by_split):
++    _, count, eligible = GROUPS[group]
++    sizes = {split: len(paths) for split, paths in paths_by_split.items()}
++    sizes["full"] = count
++    incremental = "reference_sha256" in reference
++    counts = ("inputs", "n", "evaluated")
++    if incremental:
++        counts += ("improved", "regressed")
++    for split, size in sizes.items():
++        row = reference.get(split)
++        if (
++            not isinstance(row, dict)
++            or any(type(row.get(k)) is not int or not 0 <= row[k] <= size for k in counts)
++            or row["inputs"] != size
++            or not row["n"]
++            or (not incremental and row["evaluated"] != size)
++            or (incremental and row["improved"] + row["regressed"] > row["evaluated"])
++        ):
++            raise ValueError(f"Invalid reference counts for {group} {split}")
++        # Receipts store the unrounded quotient. Only terminal output is rounded.
++        total, score = row.get("total"), row.get("score")
++        if (
++            any(type(v) not in (int, float) or not math.isfinite(v) for v in (total, score))
++            or not 0 <= total <= row["n"]
++            or score != total / row["n"]
++        ):
++            raise ValueError(f"Invalid reference score for {group} {split}")
++
++    # Formatting has fewer applicable scores than inputs. Coverage is pinned per group.
++    full = reference["full"]
++    if full["n"] != eligible or any(
++        full[k] != reference["dev"][k] + reference["hold"][k] for k in (*counts, "total")
++    ):
++        raise ValueError(f"Inconsistent reference aggregate for {group}")
++
++
++def evaluate(args, groups, pages):
++    scorer_digest = verified_scorer(args.repo)
++    from parse_bench.test_cases.loader import load_test_cases
++    from parsebench import half
++
++    run = args.out
++    receipt = json.loads((run / "receipt.json").read_text())
++    if (receipt["mode"], receipt["part"]) != (args.mode, args.part):
++        raise ValueError("Incompatible parser settings")
++    if (
++        receipt["dataset_revision"] != DATASET
++        or receipt["input_sha256"] != PDF_SHA256[args.part]
++        or receipt["inputs"] != len(pages)
++        or receipt["accounting"]["failed_documents"]
++    ):
++        raise ValueError("Incompatible dataset or failed parser accounting")
++    if md_fingerprint(run / "md", pages) != receipt["markdown_sha256"]:
++        raise ValueError("Candidate output has changed")
++    if args.reference:
++        previous = json.loads((args.reference / "receipt.json").read_text())
++        if md_fingerprint(args.reference / "md", pages) != previous["markdown_sha256"]:
++            raise ValueError("Reference output has changed")
++        identity = ("input_sha256", "part", "pdfium_sha256", "dataset_revision")
++        if not all(previous[k] == receipt[k] for k in identity):
++            raise ValueError("Input provenance differs")
++        if args.cross_mode:
++            if (
++                previous["binary_sha256"] != receipt["binary_sha256"]
++                or previous["mode"] == receipt["mode"]
++            ):
++                raise ValueError("Cross-mode reuse requires the same binary and different modes")
++        elif not all(previous[k] == receipt[k] for k in ("mode", "verified_assets", "flags")):
++            raise ValueError("Run settings differ")
++    profile = {"fast": "recoverfast", "selective": "recover"}.get(receipt["mode"])
++    archive = json.loads((args.repo / SUITE / "race-pb.json").read_text()).get(profile)
++    if args.agentic:
++        import acquire_parsebench as acquire
++        import public_pairs
++
++        acquire.verify_documents(args.data, args.agentic, args.part, pages)
++        public, source = public_pairs.markdown(args.agentic, args.part, pages)
++        source.update(document_revision=acquire.DOCS, objects_sha256=acquire.OBJECTS[args.part])
++    for group in groups:
++        metric, count, eligible = GROUPS[group]
++        actual = inputs(args.data, group)
++        paths_by_split = {
++            split: {p.stem: p for p in actual if half(p) == split} for split in ("dev", "hold")
++        }
++        metadata = dict(
++            dataset_revision=DATASET,
++            labels_sha256=digest(args.data / (group + ".jsonl")),
++            scorer_revision=SCORER,
++            scorer_sha256=scorer_digest,
++            version=version("parse-bench"),
++            python=platform.python_version(),
++            packages={
++                k: version(k)
++                for k in [
++                    "markdown2",
++                    "rapidfuzz",
++                    "numpy",
++                    "scipy",
++                    "lxml",
++                    "beautifulsoup4",
++                    "Levenshtein",
++                ]
++            },
++            harness_sha256=digest(args.repo / SUITE / "pbeval/scoretext.py"),
++            adapter_sha256=digest(args.repo / "tools/bench/parsebench.py"),
++            metric=metric,
++            normalization="off",
++        )
++        reference = None
++        if args.reference:
++            reference = json.loads((args.reference / (group + ".json")).read_text())
++            if (
++                not isinstance(reference, dict)
++                or reference.get("scoring") != metadata
++                or reference.get("markdown_sha256") != previous["markdown_sha256"]
++            ):
++                raise ValueError("Incompatible reference receipts")
++            validate_reference(reference, group, paths_by_split)
++        record = dict(scoring=metadata, markdown_sha256=receipt["markdown_sha256"])
++        if reference:
++            record["reference_sha256"] = previous["markdown_sha256"]
++            record["reference_mode"] = previous["mode"]
++        if args.agentic:
++            record["agentic"] = dict(source)
++            paired = public_pairs.Pairs(group, metric)
++            by_split = {}
++        for split, paths in paths_by_split.items():
++            if args.agentic:
++                subset = public_pairs.Pairs(group, metric)
++            changed = paths
++            if reference:
++                changed = {
++                    k: p
++                    for k, p in paths.items()
++                    if (run / "md" / (k + ".md")).read_bytes()
++                    != (args.reference / "md" / (k + ".md")).read_bytes()
++                }
++            old = reference[split] if reference else None
++            total, n = (old["total"], old["n"]) if old else (0.0, 0)
++            wins = losses = 0
++            if changed:
++                with tempfile.TemporaryDirectory(dir=run) as td:
++                    folder = Path(td)
++                    (folder / "docs").symlink_to(args.data / "docs", target_is_directory=True)
++                    with (folder / (group + ".jsonl")).open("w") as f:
++                        for path, line in selected(args.data, group):
++                            if path.stem in changed:
++                                f.write(line.rstrip("\n") + "\n")
++                    cases = load_test_cases(folder)
++                    case_ids = {tc.test_id.split("/")[-1] for tc in cases}
++                    if len(cases) != len(changed) or case_ids != changed.keys():
++                        raise ValueError("Rule and case counts differ")
++
++                    def jobs(cases, changed, metric, reference):
++                        for tc in cases:
++                            key = tc.test_id.split("/")[-1]
++                            md = key + ".md"
++                            yield (
++                                tc,
++                                changed[key],
++                                metric,
++                                (run / "md" / md).read_text(),
++                                (args.reference / "md" / md).read_text()
++                                if reference
++                                else public[args.part + "/" + key]
++                                if args.agentic
++                                else None,
++                            )
++
++                    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
++                        score = public_pairs.score if args.agentic else measurement
++                        tasks = jobs(cases, changed, metric, reference)
++                        for values in pool.map(score, tasks, chunksize=1):
++                            if args.agentic:
++                                new, prev = paired.append(*values), None
++                                subset.append(*values)
++                            else:
++                                new, prev = values
++                            if reference and (new is None) != (prev is None):
++                                raise ValueError(f"Asymmetric reference eligibility for {group} {split}")
++                            if new is None:
++                                continue
++                            delta = new - (prev if prev is not None else 0)
++                            total += delta
++                            n += int(new is not None) - int(prev is not None)
++                            if reference:
++                                wins += int(delta > 1e-9)
++                                losses += int(delta < -1e-9)
++            record[split] = dict(
++                inputs=len(paths),
++                n=n,
++                total=total,
++                score=total / n,
++                evaluated=len(changed),
++            )
++            if args.agentic:
++                by_split[split] = subset.report()
++            if reference:
++                record[split].update(improved=wins, regressed=losses)
++            print(
++                receipt["mode"],
++                group,
++                split,
++                "scored",
++                n,
++                "of",
++                len(paths),
++                "evaluated",
++                len(changed),
++                "score",
++                round(total / n, 8),
++                flush=True,
++            )
++        splits = [record[s] for s in ("dev", "hold")]
++        record["full"] = {k: sum(x[k] for x in splits) for k in splits[0] if k != "score"}
++        full = record["full"]
++        if full["inputs"] != count or full["n"] != eligible:
++            raise ValueError("Unexpected applicable metric count")
++        full["score"] = full["total"] / full["n"]
++        if args.agentic:
++            stats = paired.report()
++            source_path = "review/teacher-trial/agentic.json"
++            runtime.verify_files(
++                args.repo,
++                {source_path: "81a048ce32d43f4a239b7f6dc2c72a5807a40f61fb8211d49e03a9193053dd1d"},
++            )
++            prior = json.loads((args.repo / source_path).read_text())[group]
++            for split, result in {"full": stats, **by_split}.items():
++                check = result["metrics"][metric]
++                if (
++                    check["n"] != record[split]["n"]
++                    or check["n"] != prior[split]["n"]
++                    or abs(check["candidate"] - record[split]["score"]) > 1e-10
++                    or abs(check["published"] - prior[split]["score"]) > 1e-10
++                ):
++                    raise ValueError(f"Paired rescore failed to reproduce {split} totals")
++            record["agentic"]["splits"] = by_split
++            record["agentic"].update(stats)
++        if archive:
++            for s in ["dev", "hold", "full"]:
++                record[s]["delta_from_archive"] = record[s]["score"] - archive[group][s]["score"]
++        print(receipt["mode"], group, "full", full, flush=True)
++        if md_fingerprint(run / "md", pages) != receipt["markdown_sha256"]:
++            raise ValueError("Candidate changed during scoring")
++        if (
++            args.reference
++            and md_fingerprint(args.reference / "md", pages) != previous["markdown_sha256"]
++        ):
++            raise ValueError("Reference changed during scoring")
++        suffix = ".agentic.json" if args.agentic else ".json"
++        publish_score(run / (group + suffix), record)
++
++
++def main():
++    cli = argparse.ArgumentParser(description=__doc__)
++    cli.add_argument("--repo", type=Path, required=True)
++    cli.add_argument("--data", type=Path, required=True)
++    cli.add_argument("--out", type=Path, required=True)
++    cli.add_argument("--part", choices=["table", "text"], required=True)
++    cli.add_argument("--mode", choices=PROFILES, required=True)
++    cli.add_argument("--binary", type=Path)
++    cli.add_argument("--pdfium", type=Path)
++    cli.add_argument("--library", type=Path)
++    runtime.add_archive_options(cli)
++    cli.add_argument("--jobs", type=int, default=2)
++    cli.add_argument(
++        "--batch-size",
++        type=int,
++        default=0,
++        help="PDFs per fresh process. Zero runs one invocation per part.",
++    )
++    cli.add_argument(
++        "--resume",
++        action="store_true",
++        help="Resume verified batches after an interrupted parse with matching settings.",
++    )
++    cli.add_argument("--step", choices=["parse", "score", "both"], default="both")
++    comparator = cli.add_mutually_exclusive_group()
++    comparator.add_argument(
++        "--agentic",
++        type=Path,
++        help="Cache from score_published.py for a full paired rescore in <group>.agentic.json",
++    )
++    comparator.add_argument(
++        "--reference",
++        type=Path,
++        help="Prior run with original Markdown and score receipts",
++    )
++    cli.add_argument(
++        "--cross-mode",
++        action="store_true",
++        help="Allow reuse across modes of the same executable and identical inputs",
++    )
++    args = cli.parse_args()
++    os.umask(0o077)
++    if args.jobs not in range(1, 5):
++        cli.error("Use one to four jobs")
++    if args.cross_mode and not args.reference:
++        cli.error("--cross-mode requires --reference")
++    if args.batch_size < 0 or args.batch_size > 507:
++        cli.error("Use zero or one to 507 PDFs per batch")
++    if args.step == "score" and (args.batch_size or args.resume):
++        cli.error("Batching and resume apply to the parse step only")
++    args.data = args.data.resolve()
++    args.repo = args.repo.resolve()
++    args.out = args.out.resolve()
++    groups = ["table"] if args.part == "table" else ["text_formatting", "text_content"]
++    for group in groups:
++        if digest(args.data / (group + ".jsonl")) != LABEL_SHA256[group]:
++            raise ValueError("Incorrect version of labels")
++    pages = set().union(*(inputs(args.data, group) for group in groups))
++    if len(pages) != {"table": 503, "text": 507}[args.part]:
++        raise ValueError("Unexpected unique PDF count")
++    if args.step in ("parse", "both"):
++        if not all([args.binary, args.pdfium, args.library]):
++            cli.error("Parsing requires --binary, --pdfium and --library")
++        parse(args, pages)
++    if args.step in ("score", "both"):
++        sys.path[:0] = [str(args.repo / "tools/bench"), str(args.repo / SUITE / "pbeval")]
++        evaluate(args, groups, pages)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/bench/comparison/trial_runtime.py b/tools/bench/comparison/trial_runtime.py
+new file mode 100644
+index 0000000..910d1dc
+--- /dev/null
++++ b/tools/bench/comparison/trial_runtime.py
+@@ -0,0 +1,267 @@
++"""Offline engine verification and process settings for the two CPU trials."""
++
++import hashlib
++import json
++import os
++import platform
++import re
++import tarfile
++import zipfile
++from pathlib import Path
++
++SUITE = "review/evidence/06-finish-line/checks"
++THREADS = {
++    "OPENBLAS_NUM_THREADS": "1",
++    "OMP_NUM_THREADS": "1",
++    "OMP_THREAD_LIMIT": "1",
++    "MKL_NUM_THREADS": "1",
++}
++if platform.system() == "Darwin":
++    THREADS["VECLIB_MAXIMUM_THREADS"] = "1"
++
++# Frozen from crates/librarian-native/src/engine-assets.json, macos-aarch64.
++# Archive hashes and installed library hashes are different pieces of evidence.
++MAC_PDFIUM = "./pdfium/lib/libpdfium.dylib"
++MAC_ONNX = "./onnxruntime/lib/libonnxruntime.1.22.0.dylib"
++LINUX_PDFIUM = "./pdfium/lib/libpdfium.so"
++ARCHIVES = {
++    MAC_PDFIUM: {
++        "name": "PDFium 8066",
++        "archive_sha256": "336219e80580b93c6523f44db7dc1de59cc497b13a7390ddac84223f68ca162b",
++        "member": "lib/libpdfium.dylib",
++    },
++    MAC_ONNX: {
++        "name": "ONNX Runtime 1.22.0 CPU",
++        "archive_sha256": "d571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a",
++        "member": "runtimes/osx-arm64/native/libonnxruntime.dylib",
++    },
++}
++OCR_FOLDERS = (
++    "det",
++    "rec",
++    "rec-quick",
++    "rec-cyrillic",
++    "rec-arabic",
++    "rec-devanagari",
++    "rec-korean",
++    "rec-thai",
++    "rec-tamil",
++    "rec-telugu",
++    "rec-greek",
++)
++TABLE_FOLDERS = ("layout", "table-boxes", "table-decoder", "table-encoder")
++
++
++def add_archive_options(parser):
++    parser.add_argument(
++        "--pdfium-archive",
++        type=Path,
++        help="Apple silicon parsing requires the original PDFium 8066 pdfium-mac-arm64.tgz",
++    )
++    parser.add_argument(
++        "--onnxruntime-archive",
++        type=Path,
++        help="Apple silicon OCR requires the original microsoft.ml.onnxruntime.1.22.0.nupkg",
++    )
++
++
++def affinity(limit=None):
++    """Keep Linux CPU IDs. A machine's CPU count cannot identify its affinity mask."""
++    if platform.system() != "Linux" or not hasattr(os, "sched_getaffinity"):
++        return None
++    allowed = sorted(os.sched_getaffinity(0))
++    if limit is not None and hasattr(os, "sched_setaffinity"):
++        os.sched_setaffinity(0, allowed[:limit])
++        return sorted(os.sched_getaffinity(0))
++    return allowed
++
++
++def parser_env(home, empty_path):
++    # Do not pass credentials, loader overrides or a fallback OCR tool to the CLI.
++    return dict(
++        THREADS,
++        HOME=str(home),
++        TMPDIR=str(home),
++        PATH=str(empty_path),
++        HF_HUB_OFFLINE="1",
++        LLAMACLOUD_BENCH_LLM_NORMALIZATION="off",
++    )
++
++
++def digest(path):
++    with path.open("rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def archive_member(path, library):
++    """Hash the exact member through the same handle as the verified distribution."""
++    pin = ARCHIVES[library]
++    if path is None or not path.is_file():
++        option = "--pdfium-archive" if library == MAC_PDFIUM else "--onnxruntime-archive"
++        raise ValueError(f"Apple silicon parsing requires {option}")
++    with path.open("rb") as raw:
++        if hashlib.file_digest(raw, "sha256").hexdigest() != pin["archive_sha256"]:
++            raise ValueError(f"Unexpected distribution archive for {library}")
++        raw.seek(0)
++        if library == MAC_PDFIUM:
++            with tarfile.open(fileobj=raw, mode="r:gz") as archive:
++                # The PDFium archive can prefix its names with ./.
++                entries = [e for e in archive if e.name in (pin["member"], "./" + pin["member"])]
++                if len(entries) != 1 or not entries[0].isfile():
++                    raise ValueError("Expected one regular PDFium library")
++                with archive.extractfile(entries[0]) as member:
++                    return hashlib.file_digest(member, "sha256").hexdigest()
++        with zipfile.ZipFile(raw) as archive:
++            if archive.namelist().count(pin["member"]) != 1:
++                raise ValueError("Expected one Apple silicon ONNX Runtime library")
++            with archive.open(pin["member"]) as member:
++                return hashlib.file_digest(member, "sha256").hexdigest()
++
++
++def managed_file(root, rel):
++    path = root / rel
++    if not path.is_file() or path.resolve(strict=True) != path:
++        raise ValueError(f"Expected a regular engine file without redirects at {rel}")
++    return path
++
++
++def check_manifest(root, rel, expected):
++    # assets::locate selects the first matching basename, or falls back to bundled
++    # engines if the workspace manifest is absent. Require an unambiguous match.
++    folder, *parts = Path(rel).parts
++    manifest = json.loads(managed_file(root, f"{folder}/manifest.json").read_bytes())
++    asset = manifest["asset"]
++    if asset["folder"] != folder:
++        raise ValueError(f"Wrong managed engine folder for {rel}")
++    path = Path(*parts)
++    if folder == "onnxruntime":
++        if asset["sha256"] != ARCHIVES[MAC_ONNX]["archive_sha256"]:
++            raise ValueError("Unexpected managed ONNX Runtime distribution")
++    elif path.name in ("inference.onnx", "model.onnx", "model.gguf"):
++        if asset["sha256"] != expected:
++            raise ValueError(f"Unexpected managed model version at {rel}")
++    matches = [entry for entry in manifest["files"] if Path(entry["path"]).name == path.name]
++    if len(matches) != 1 or Path(matches[0]["path"]) != path or matches[0]["sha256"] != expected:
++        raise ValueError(f"Engine manifest does not select the reviewed file at {rel}")
++
++
++def reviewed_engines(repo, *, mac, ocr):
++    if mac and not ocr:
++        return {}
++    prefixes = ("./det/", "./rec/", "./rec-")
++    if not mac:
++        prefixes += ("./onnxruntime/",)
++    verify_files(
++        repo,
++        {
++            SUITE
++            + "/engines.sha256": "43c3ab120250551204ab723a45b017013cfded4fa4244d4332e3dd269be7981d"
++        },
++    )
++    pins = {}
++    for line in (repo / SUITE / "engines.sha256").read_text().splitlines():
++        value, rel = line.split(maxsplit=1)
++        include = ocr and rel.startswith(prefixes)
++        if not mac and rel == LINUX_PDFIUM:
++            include = True
++        if not include or rel.endswith(("manifest.json", ".txt", "LICENSE")):
++            continue
++        if rel in pins or ".." in Path(rel).parts:
++            raise ValueError(f"Duplicate or unsafe engine pin at {rel}")
++        pins[rel] = value
++    required = set()
++    if ocr:
++        required.update(
++            f"./{folder}/inference.{ext}" for folder in OCR_FOLDERS for ext in ("onnx", "yml")
++        )
++        if not mac:
++            required.update(
++                (
++                    "./onnxruntime/lib/libonnxruntime.so.1.22.0",
++                    "./onnxruntime/lib/libonnxruntime_providers_shared.so",
++                )
++            )
++    if not mac:
++        required.add(LINUX_PDFIUM)
++    if pins.keys() != required:
++        raise ValueError("Expected the complete reviewed runtime, OCR models and settings")
++    return pins
++
++
++def verify_assets(args, library, pdfium, *, ocr, structure, careful=False):
++    """Use the v1 OCR and table pins on both platforms. Only runtime libraries vary."""
++    mac = platform.system() == "Darwin"
++    if mac and platform.machine() not in ("arm64", "aarch64"):
++        raise ValueError("Use a native Apple silicon Python for Mac trials")
++    if not mac and (platform.system() != "Linux" or platform.machine() != "x86_64"):
++        raise ValueError("These engine receipts cover Apple silicon and Linux x86-64")
++    root = library / "engines"
++    pins = reviewed_engines(args.repo, mac=mac, ocr=ocr)
++    if mac:
++        if pdfium != root / MAC_PDFIUM:
++            raise ValueError(f"Use --pdfium from the workspace engines/{Path(MAC_PDFIUM)}")
++        pins[MAC_PDFIUM] = archive_member(getattr(args, "pdfium_archive", None), MAC_PDFIUM)
++        if ocr:
++            pins[MAC_ONNX] = archive_member(getattr(args, "onnxruntime_archive", None), MAC_ONNX)
++    if structure:
++        path = args.repo / "review/teacher-trial/pb/combined-structure-table-receipt.json"
++        verify_files(
++            args.repo,
++            {
++                path.relative_to(
++                    args.repo
++                ): "644ac9350453119d4b474fbaa9c61d62740cc62403cc24ebb6a322535311a676"
++            },
++        )
++        reviewed = json.loads(path.read_bytes())["verified_assets"]
++        for folder in TABLE_FOLDERS:
++            rel = folder + "/model.onnx"
++            pins[rel] = reviewed[rel]
++    if careful:
++        pins["vision/model.gguf"] = (
++            "660a8931ba33c8a604076f69b8785b36eadcdb1cc90004e9f89bf67615a0456d"
++        )
++        pins["vision/projector.gguf"] = (
++            "23f0d5dba9b7ef73f760e6870826e72d265a8938fdb975ed3b751853f496ac06"
++        )
++    for rel, expected in pins.items():
++        if not isinstance(expected, str) or not re.fullmatch("[a-f0-9]{64}", expected):
++            raise ValueError(f"Invalid SHA-256 pin at {rel}")
++        # The CLI receives --pdfium explicitly. Every other selection must
++        # go through the managed manifest, never a bundled fallback.
++        if rel in (MAC_PDFIUM, LINUX_PDFIUM):
++            path = pdfium
++        else:
++            path = managed_file(root, rel)
++            check_manifest(root, rel, expected)
++        if digest(path) != expected:
++            raise ValueError(f"Engine asset differs from review at {rel}")
++    return pins
++
++
++def checked_rows(result, incoming, pages):
++    if result.returncode:
++        raise ValueError(f"Parser exited with status {result.returncode}")
++    rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
++    sources = {incoming / page.name for page in pages}
++    if len(rows) != len(pages) or {Path(row["source"]) for row in rows} != sources:
++        raise ValueError("Parser reports differ from staged input set")
++    if any(
++        "error" in r
++        or r["note"] is not None
++        or r["already_parsed"] is not False
++        or type(r["attempts"]) is not int
++        or r["attempts"] < 1
++        or r["pages"] < 1
++        or r.get("model_calls", 0) != 0
++        for r in rows
++    ):
++        raise ValueError("Parser reported a failed, degraded or reused result")
++    return rows
++
++
++def verify_files(repo, expected):
++    """Pin evaluator adapters before adding the frozen checkout to a run."""
++    for relative, sha in expected.items():
++        if digest(repo / relative) != sha:
++            raise ValueError(f"Use the frozen 5e01991 reference checkout for {relative}")

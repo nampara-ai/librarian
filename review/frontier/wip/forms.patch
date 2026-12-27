@@ -1,3 +1,43 @@
+diff --git a/crates/librarian-core/examples/relayout.rs b/crates/librarian-core/examples/relayout.rs
+index b8baa17..4c4de32 100644
+--- a/crates/librarian-core/examples/relayout.rs
++++ b/crates/librarian-core/examples/relayout.rs
+@@ -12,19 +12,27 @@ fn main() {
+         RenderOptions::default()
+     };
+     options.furniture = set("FURNITURE");
++    let mut failures = 0;
+     for path in args {
+         let report: serde_json::Value =
+             serde_json::from_slice(&std::fs::read(&path).expect("layout file can be read"))
+                 .expect("layout file is JSON");
+-        let input: DocumentInput = serde_json::from_value(serde_json::json!({
++        let mut input: DocumentInput = serde_json::from_value(serde_json::json!({
+             "format": report["document"]["format"],
+             "pages": report["pages"],
+             "fonts": report["fonts"],
+             "outline": report["outline"],
+         }))
+         .expect("layout file was written with --words");
++        // For pages that another miner wrote without this step.
++        if set("MARK") {
++            input.pages.iter_mut().for_each(layout::mark_boxes);
++        }
+         let document = layout::reconstruct(&input);
+-        assert!(document.stats.accounted(), "{}", path.display());
++        if !document.stats.accounted() {
++            eprintln!("not accounted: {}", path.display());
++            failures += 1;
++        }
+         let name = path.file_name().unwrap().to_string_lossy();
+         let stem = name.trim_end_matches(".layout.json");
+         if set("JSON") {
+@@ -40,4 +48,5 @@ fn main() {
+         )
+         .expect("Markdown can be written");
+     }
++    assert!(failures == 0, "{failures} documents are not accounted for");
+ }
 diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
 index bf013be..f872bfd 100644
 --- a/crates/librarian-core/src/layout.rs
@@ -193,17 +233,15 @@ index bf013be..f872bfd 100644
  }
 diff --git a/crates/librarian-core/src/layout/forms/compose.rs b/crates/librarian-core/src/layout/forms/compose.rs
 new file mode 100644
-index 0000000..78eb170
+index 0000000..288809d
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/compose.rs
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,255 @@
 +//! Text of a form line. The element keeps the words of the source; the places
 +//! for answers are byte ranges in it, and a blank place is an empty range.
 +use super::super::geom::median;
 +use super::super::text::{Composed, Ctx, Join, compose, lines_from};
-+use super::super::{
-+    Answer, FieldKind, FieldOption, FieldStatus, FormField, Rect, Span,
-+};
++use super::super::{Answer, FieldKind, FieldOption, FieldStatus, FormField, Rect, Span};
 +use super::places::{Kind, Place, filler, spaced_letters, unit};
 +use super::reader::Part;
 +use super::ticks::boxed;
@@ -226,11 +264,12 @@ index 0000000..78eb170
 +        }
 +        let start = self.text.len() as u32;
 +        self.text.push_str(&composed.text);
-+        self.spans.extend(composed.spans.into_iter().map(|span| Span {
-+            start: span.start + start,
-+            end: span.end + start,
-+            ..span
-+        }));
++        self.spans
++            .extend(composed.spans.into_iter().map(|span| Span {
++                start: span.start + start,
++                end: span.end + start,
++                ..span
++            }));
 +        self.hyphens_removed += composed.hyphens_removed;
 +        self.hyphens_kept += composed.hyphens_kept;
 +        (start, self.text.len() as u32)
@@ -394,6 +433,15 @@ index 0000000..78eb170
 +                }
 +            }
 +            Part::Place(place) => {
++                // The line to write on stays before the answer in the text.
++                if !place.dots.is_empty() {
++                    let dots = place.dots.iter().map(|&id| ctx.word(id).text.as_str());
++                    out.push(Composed {
++                        text: dots.collect::<Vec<_>>().join(" "),
++                        ..Composed::default()
++                    });
++                    out.words.extend(&place.dots);
++                }
 +                let composed = answer(ctx, place);
 +                let blank = place.words.iter().all(|&id| unit(&ctx.word(id).text));
 +                let value = composed.text.trim().to_owned();
@@ -416,7 +464,7 @@ index 0000000..78eb170
 +                if let Some(name) = &place.name {
 +                    field.name.clone_from(name);
 +                }
-+                field.status = if place.ink {
++                field.status = if place.ink || place.unsure {
 +                    FieldStatus::Unread
 +                } else if blank {
 +                    FieldStatus::Blank
@@ -444,15 +492,194 @@ index 0000000..78eb170
 +    }
 +    out
 +}
+diff --git a/crates/librarian-core/src/layout/forms/faces.rs b/crates/librarian-core/src/layout/forms/faces.rs
+new file mode 100644
+index 0000000..a66dcbf
+--- /dev/null
++++ b/crates/librarian-core/src/layout/forms/faces.rs
+@@ -0,0 +1,172 @@
++//! The cells between drawn lines: the faces of the line arrangement of a page.
++use super::super::{PageInput, Rect};
++
++const SNAP: f32 = 1.6;
++const TRACKS: usize = 260;
++
++#[derive(Clone, Copy)]
++struct Stroke {
++    at: f32,
++    from: f32,
++    to: f32,
++}
++
++fn strokes(page: &PageInput, level: bool) -> Vec<Stroke> {
++    let mut out: Vec<Stroke> = page
++        .rules
++        .iter()
++        .filter(|r| r.finite())
++        .filter_map(|r| {
++            let (thick, long) = if level { (r.h, r.w) } else { (r.w, r.h) };
++            (thick <= 2.0 && long >= 3.0).then(|| {
++                if level {
++                    Stroke {
++                        at: r.cy(),
++                        from: r.x,
++                        to: r.right(),
++                    }
++                } else {
++                    Stroke {
++                        at: r.cx(),
++                        from: r.y,
++                        to: r.bottom(),
++                    }
++                }
++            })
++        })
++        .collect();
++    out.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.from.total_cmp(&b.from)));
++    out
++}
++
++fn tracks(values: impl Iterator<Item = f32>) -> Vec<f32> {
++    let mut values: Vec<f32> = values.collect();
++    values.sort_by(f32::total_cmp);
++    let mut out: Vec<(f32, f32)> = Vec::new();
++    for v in values {
++        match out.last_mut() {
++            Some((sum, count)) if v - *sum / *count <= SNAP => {
++                *sum += v;
++                *count += 1.0;
++            }
++            _ => out.push((v, 1.0)),
++        }
++    }
++    out.into_iter().map(|(sum, count)| sum / count).collect()
++}
++
++/// For each step between neighbouring tracks of the other direction, whether
++/// a stroke covers it. One row of steps for each track of this direction.
++fn walls(strokes: &[Stroke], along: &[f32], steps: &[f32]) -> Vec<Vec<bool>> {
++    let mut covered = vec![vec![0.0f32; steps.len().saturating_sub(1)]; along.len()];
++    for stroke in strokes {
++        let Some(track) = along.iter().position(|v| (v - stroke.at).abs() <= SNAP) else {
++            continue;
++        };
++        for (i, pair) in steps.windows(2).enumerate() {
++            let span = stroke.to.min(pair[1]) - stroke.from.max(pair[0]);
++            if span > 0.0 {
++                covered[track][i] += span;
++            }
++        }
++    }
++    covered
++        .into_iter()
++        .map(|row| {
++            row.iter()
++                .zip(steps.windows(2))
++                .map(|(span, pair)| *span >= 0.8 * (pair[1] - pair[0]) - 0.8)
++                .collect()
++        })
++        .collect()
++}
++
++/// Rows of an open-sided form end at one height without a line between them.
++/// A line is implied there when a drawn one divides the same rows.
++fn close_sides(level: &[Stroke], upright: &mut Vec<Stroke>) {
++    let mut implied = Vec::new();
++    for (i, a) in level.iter().enumerate() {
++        for right in [false, true] {
++            let end = |s: &Stroke| if right { s.to } else { s.from };
++            let Some(b) = level[i + 1..]
++                .iter()
++                .find(|b| b.at - a.at > 5.0 && (end(b) - end(a)).abs() <= 2.0)
++            else {
++                continue;
++            };
++            if b.at - a.at > 120.0 {
++                continue;
++            }
++            let divided = upright.iter().any(|v| {
++                v.from <= a.at + SNAP
++                    && v.to >= b.at - SNAP
++                    && v.at > a.from.max(b.from) - SNAP
++                    && v.at < a.to.min(b.to) + SNAP
++            });
++            if divided {
++                implied.push(Stroke {
++                    at: end(a),
++                    from: a.at,
++                    to: b.at,
++                });
++            }
++        }
++    }
++    upright.extend(implied);
++}
++
++pub(super) fn faces(page: &PageInput) -> Vec<Rect> {
++    let level = strokes(page, true);
++    let mut upright = strokes(page, false);
++    if level.len() < 2 || upright.is_empty() || level.len() + upright.len() > 6000 {
++        return Vec::new();
++    }
++    close_sides(&level, &mut upright);
++    let ys = tracks(level.iter().map(|s| s.at));
++    let xs = tracks(upright.iter().map(|s| s.at));
++    if xs.len() < 2 || ys.len() < 2 || xs.len() > TRACKS || ys.len() > TRACKS {
++        return Vec::new();
++    }
++    let floors = walls(&level, &ys, &xs);
++    let sides = walls(&upright, &xs, &ys);
++    let (cols, rows) = (xs.len() - 1, ys.len() - 1);
++    // Flood from each cell; one that leaks over the edge is open ground.
++    let mut seen = vec![false; cols * rows];
++    let mut out = Vec::new();
++    for start in 0..cols * rows {
++        if seen[start] {
++            continue;
++        }
++        let mut queue = vec![start];
++        seen[start] = true;
++        let mut open = false;
++        let (mut left, mut right, mut top, mut bottom) = (cols, 0, rows, 0);
++        let mut area = 0.0f32;
++        while let Some(at) = queue.pop() {
++            let (r, c) = (at / cols, at % cols);
++            left = left.min(c);
++            right = right.max(c + 1);
++            top = top.min(r);
++            bottom = bottom.max(r + 1);
++            area += (xs[c + 1] - xs[c]) * (ys[r + 1] - ys[r]);
++            let mut step = |wall: bool, inside: bool, to: usize| {
++                if wall {
++                } else if !inside {
++                    open = true;
++                } else if !seen[to] {
++                    seen[to] = true;
++                    queue.push(to);
++                }
++            };
++            step(sides[c][r], c > 0, at.wrapping_sub(1));
++            step(sides[c + 1][r], c + 1 < cols, at + 1);
++            step(floors[r][c], r > 0, at.wrapping_sub(cols));
++            step(floors[r + 1][c], r + 1 < rows, at + cols);
++        }
++        let bbox = Rect::from_edges(xs[left], ys[top], xs[right], ys[bottom]);
++        if !open && area >= 0.96 * bbox.area() && bbox.w >= 4.0 && bbox.h >= 5.0 {
++            out.push(bbox);
++        }
++    }
++    out
++}
 diff --git a/crates/librarian-core/src/layout/forms/mod.rs b/crates/librarian-core/src/layout/forms/mod.rs
 new file mode 100644
-index 0000000..24811f0
+index 0000000..2f75526
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/mod.rs
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +//! Printed forms: check boxes, places for answers and the captions they
 +//! belong to.
 +mod compose;
++mod faces;
 +mod places;
 +mod reader;
 +mod ticks;
@@ -465,10 +692,10 @@ index 0000000..24811f0
 +mod tests;
 diff --git a/crates/librarian-core/src/layout/forms/places.rs b/crates/librarian-core/src/layout/forms/places.rs
 new file mode 100644
-index 0000000..d901723
+index 0000000..f793747
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/places.rs
-@@ -0,0 +1,536 @@
+@@ -0,0 +1,786 @@
 +//! Places for answers. A form draws them as cells, boxes, one box for each
 +//! character, or lines to write on; an answer typed onto a form is recognised
 +//! by its own typeface at the end of the page's content.
@@ -508,8 +735,12 @@ index 0000000..d901723
 +    /// The region that holds the place; none for the sheet itself.
 +    pub home: Option<usize>,
 +    pub words: Vec<u32>,
++    /// Dots or underscores typeset as the line to write on.
++    pub dots: Vec<u32>,
 +    /// Handwriting or a picture stands in the place.
 +    pub ink: bool,
++    /// Something else stands there that was not read, so it is not blank.
++    pub unsure: bool,
 +    /// Name of the interactive control, when the file has one here.
 +    pub name: Option<String>,
 +}
@@ -527,9 +758,7 @@ index 0000000..d901723
 +pub(super) fn unit(text: &str) -> bool {
 +    !text.contains(char::is_alphabetic)
 +        && text.chars().count() <= 4
-+        && text
-+            .chars()
-+            .all(|c| !c.is_ascii_digit() || c == '0')
++        && text.chars().all(|c| !c.is_ascii_digit() || c == '0')
 +}
 +
 +fn alike(a: &Rect, b: &Rect) -> bool {
@@ -567,6 +796,7 @@ index 0000000..d901723
 +        rects.push(grid.bbox);
 +        rects.extend(grid.cells.iter().map(|cell| cell.rect));
 +    }
++    rects.extend(super::faces::faces(page));
 +    rects.retain(|r| r.finite() && r.w >= 4.0 && r.h >= 5.0);
 +    rects.sort_by(|a, b| {
 +        b.area()
@@ -584,7 +814,10 @@ index 0000000..d901723
 +        }
 +        let around = |r: &Region| {
 +            let g = r.bbox.grow(1.5);
-+            g.x <= bbox.x && g.y <= bbox.y && g.right() >= bbox.right() && g.bottom() >= bbox.bottom()
++            g.x <= bbox.x
++                && g.y <= bbox.y
++                && g.right() >= bbox.right()
++                && g.bottom() >= bbox.bottom()
 +        };
 +        // Sorted by area: the last region around this one is the smallest.
 +        let parent = out.iter().rposition(around);
@@ -628,12 +861,9 @@ index 0000000..d901723
 +    // A dotted or dashed line is drawn in many pieces.
 +    let mut merged: Vec<Rect> = Vec::new();
 +    for rule in found {
-+        match merged
-+            .iter_mut()
-+            .rev()
-+            .take(8)
-+            .find(|m| (m.cy() - rule.cy()).abs() <= 1.0 && rule.x - m.right() <= 3.0 && rule.right() > m.x)
-+        {
++        match merged.iter_mut().rev().take(8).find(|m| {
++            (m.cy() - rule.cy()).abs() <= 1.0 && rule.x - m.right() <= 3.0 && rule.right() > m.x
++        }) {
 +            Some(m) => *m = m.union(&rule),
 +            None => merged.push(rule),
 +        }
@@ -685,6 +915,117 @@ index 0000000..d901723
 +    }
 +    for &i in &ids[start..] {
 +        out[i] = true;
++    }
++    out
++}
++
++/// Typed words by the part their face plays, for a form whose answers were
++/// written together with its captions. In a cell the answer stands under or
++/// well apart from the caption, in another face that is not smaller; on a
++/// writing line it stands alone. A face that does this and hardly anything
++/// else is the face of the answers.
++pub(super) fn typed_by_role(
++    ctx: &Ctx,
++    regions: &[Region],
++    lines: &[Rect],
++    available: &[bool],
++) -> Vec<bool> {
++    #[derive(Default)]
++    struct Part {
++        answers: usize,
++        groups: usize,
++        others: usize,
++    }
++    let words = &ctx.page.words;
++    let mut out = vec![false; words.len()];
++    let mut cells: std::collections::BTreeMap<Option<usize>, Vec<u32>> = Default::default();
++    for (i, word) in words.iter().enumerate() {
++        if available[i] && boxed(&word.text).is_none() && !filler(&word.text) {
++            cells
++                .entry(home(regions, &word.bbox))
++                .or_default()
++                .push(i as u32);
++        }
++    }
++    let mut parts: std::collections::HashMap<u32, Part> = Default::default();
++    let leaf = |cell: &Option<usize>| {
++        cell.is_some_and(|c| {
++            regions[c].children.is_empty() && regions[c].bbox.h <= 0.15 * ctx.page.height
++        })
++    };
++    for (cell, ids) in &cells {
++        if !leaf(cell) {
++            let mut on: std::collections::BTreeMap<(usize, u32), usize> = Default::default();
++            for &id in ids {
++                let b = ctx.word(id).bbox;
++                let font = ctx.word(id).font;
++                let line = lines.iter().position(|line| {
++                    b.x >= line.x - 2.0
++                        && b.right() <= line.right() + 2.0
++                        && (line.cy() - b.bottom()).abs() <= 0.45 * b.h
++                });
++                match line {
++                    Some(line) => *on.entry((line, font)).or_default() += 1,
++                    None => parts.entry(font).or_default().others += 1,
++                }
++            }
++            for ((_, font), count) in on {
++                let part = parts.entry(font).or_default();
++                part.answers += count;
++                part.groups += 1;
++            }
++            continue;
++        }
++        let rows = lines_from(ctx, ids);
++        let Some(&first) = rows.first().and_then(|row| row.words.first()) else {
++            continue;
++        };
++        let lead = ctx.word(first);
++        let mut seen: Vec<(u32, bool)> = vec![(lead.font, false)];
++        for row in &rows {
++            let mut before: Option<u32> = None;
++            for &id in &row.words {
++                let word = ctx.word(id);
++                if !seen.iter().any(|(font, _)| *font == word.font) {
++                    let apart = before.is_none_or(|last| {
++                        word.bbox.x - ctx.word(last).bbox.right() > 1.2 * row.size
++                    });
++                    seen.push((
++                        word.font,
++                        apart && word_size(word) >= 0.95 * word_size(lead),
++                    ));
++                }
++                before = Some(id);
++            }
++        }
++        let single = seen.len() == 1;
++        for (font, answer) in seen {
++            let count = ids.iter().filter(|&&id| ctx.word(id).font == font).count();
++            let part = parts.entry(font).or_default();
++            if answer {
++                part.answers += count;
++                part.groups += 1;
++            } else if !single {
++                part.others += count;
++            }
++        }
++    }
++    let total: usize = cells.values().map(Vec::len).sum();
++    let faces: Vec<u32> = parts
++        .iter()
++        .filter(|(_, p)| p.groups >= 3 && 8 * p.others <= p.answers)
++        .map(|(font, _)| *font)
++        .collect();
++    let chosen: Vec<u32> = cells
++        .values()
++        .flatten()
++        .copied()
++        .filter(|&id| faces.contains(&ctx.word(id).font))
++        .collect();
++    if chosen.len() * 10 <= total * 6 {
++        for id in chosen {
++            out[id as usize] = true;
++        }
 +    }
 +    out
 +}
@@ -765,7 +1106,11 @@ index 0000000..d901723
 +    if upright.len() < 3 {
 +        return found;
 +    }
-+    for base in page.rules.iter().filter(|r| r.finite() && r.h <= 1.5 && r.w >= 20.0) {
++    for base in page
++        .rules
++        .iter()
++        .filter(|r| r.finite() && r.h <= 1.5 && r.w >= 20.0)
++    {
 +        let mut on: Vec<(f32, f32)> = upright
 +            .iter()
 +            .filter(|r| {
@@ -782,7 +1127,10 @@ index 0000000..d901723
 +        }
 +        let mut gaps: Vec<f32> = on.windows(2).map(|w| w[1].0 - w[0].0).collect();
 +        let pitch = median(&mut gaps);
-+        let even = gaps.iter().filter(|g| (*g - pitch).abs() <= 0.15 * pitch).count();
++        let even = gaps
++            .iter()
++            .filter(|g| (*g - pitch).abs() <= 0.15 * pitch)
++            .count();
 +        if !(6.0..=30.0).contains(&pitch) || even * 10 < gaps.len() * 7 {
 +            continue;
 +        }
@@ -813,13 +1161,32 @@ index 0000000..d901723
 +        for &id in &words {
 +            self.used[id as usize] = true;
 +        }
-+        let ink = words.is_empty() && drawn_inside(self.ctx.page, &bbox);
++        let empty = words.is_empty();
++        let ink = empty && drawn_inside(self.ctx.page, &bbox);
++        let page = self.ctx.page;
++        let inner = bbox.grow(-0.1 * bbox.h);
++        let unsure = empty
++            && !ink
++            && (page.images.iter().any(|r| {
++                r.area() < 0.5 * page.width * page.height && r.intersection_area(&inner) > 4.0
++            }) || page
++                .shapes
++                .iter()
++                .any(|s| s.outline == Outline::Ink && inner.contains_center(&s.bbox))
++                || page.words.iter().any(|word| {
++                    word.excluded.is_none()
++                        && !filler(&word.text)
++                        && !unit(&word.text)
++                        && inner.contains_center(&word.bbox)
++                }));
 +        self.out.push(Place {
 +            bbox,
 +            kind,
 +            home,
 +            words,
++            dots: Vec::new(),
 +            ink,
++            unsure,
 +            name: None,
 +        });
 +    }
@@ -854,7 +1221,11 @@ index 0000000..d901723
 +        })
 +    };
 +    // Controls of an interactive form are places by declaration.
-+    for widget in page.widgets.iter().filter(|w| w.kind != FieldKind::Checkbox) {
++    for widget in page
++        .widgets
++        .iter()
++        .filter(|w| w.kind != FieldKind::Checkbox)
++    {
 +        if find.taken(&widget.bbox) {
 +            continue;
 +        }
@@ -878,7 +1249,12 @@ index 0000000..d901723
 +        }
 +        let mut words = find.words(&bbox, true);
 +        for &i in &run {
-+            words.extend(regions[i].printed.iter().filter(|&&id| !find.used[id as usize]));
++            words.extend(
++                regions[i]
++                    .printed
++                    .iter()
++                    .filter(|&&id| !find.used[id as usize]),
++            );
 +            spent[i] = true;
 +        }
 +        find.add(bbox, Kind::Comb, regions[run[0]].parent, words);
@@ -910,14 +1286,24 @@ index 0000000..d901723
 +            continue;
 +        }
 +        let area = rack.grow(1.0);
-+        if !find.words(&area, false).iter().all(|&id| unit(&ctx.word(id).text)) {
++        if !find
++            .words(&area, false)
++            .iter()
++            .all(|&id| unit(&ctx.word(id).text))
++        {
 +            continue;
 +        }
 +        let words = find.words(&area, true);
 +        find.add(rack, Kind::Comb, home(regions, &rack), words);
 +    }
++    dotted(&mut find, regions, body);
 +    for line in lines {
-+        let band = Rect::new(line.x - 1.0, line.cy() - 1.35 * body, line.w + 2.0, 1.45 * body);
++        let band = Rect::new(
++            line.x - 1.0,
++            line.cy() - 1.35 * body,
++            line.w + 2.0,
++            1.45 * body,
++        );
 +        let taken = |p: &Place| {
 +            p.bbox.overlap_x(&band) > 0.3 * band.w && p.bbox.overlap_y(&band) > 0.3 * band.h
 +        };
@@ -957,8 +1343,92 @@ index 0000000..d901723
 +            find.add(bbox, Kind::Open, home, run);
 +        }
 +    }
++    headed(&mut find, regions, body);
 +    let used = find.used;
 +    (find.out, used)
++}
++
++/// A run of dots or underscores is a line to write on, unless it leads the
++/// eye to something at its end.
++fn dotted(find: &mut Finder, regions: &[Region], body: f32) {
++    let page = find.ctx.page;
++    for i in 0..page.words.len() {
++        let word = &page.words[i];
++        let b = word.bbox;
++        if !find.available[i]
++            || find.used[i]
++            || !filler(&word.text)
++            || word.text.chars().count() < 6
++            || b.w < 2.5 * body
++        {
++            continue;
++        }
++        let ahead = |r: &Rect| {
++            r.x >= b.right() - 1.0
++                && r.x - b.right() <= 2.5 * body
++                && r.overlap_y(&b) >= 0.4 * b.h.min(r.h)
++        };
++        let leads = find.out.iter().any(|p| ahead(&p.bbox))
++            || (0..page.words.len()).any(|j| {
++                find.available[j]
++                    && !find.typed[j]
++                    && j != i
++                    && !filler(&page.words[j].text)
++                    && page.words[j].text.contains(char::is_numeric)
++                    && ahead(&page.words[j].bbox)
++            });
++        if leads {
++            continue;
++        }
++        let base = word_baseline(word);
++        let band = Rect::new(b.x, base - 1.2 * body, b.w, 1.45 * body);
++        if find.taken(&band) {
++            continue;
++        }
++        let words = find.words(&band, true);
++        find.add(band, Kind::Line, home(regions, &band), words);
++        find.used[i] = true;
++        if let Some(place) = find.out.last_mut() {
++            place.dots.push(i as u32);
++        }
++    }
++}
++
++/// The free part of a cell whose caption stands at its head.
++pub(super) fn room(ctx: &Ctx, region: &Region, body: f32) -> Option<Rect> {
++    let b = region.bbox;
++    if region.printed.is_empty()
++        || region.printed.len() > 14
++        || !region.children.is_empty()
++        || b.h > 14.0 * body
++        || region
++            .printed
++            .iter()
++            .any(|&id| boxed(&ctx.word(id).text).is_some())
++    {
++        return None;
++    }
++    let ink = union_all(region.printed.iter().map(|&id| ctx.word(id).bbox));
++    let (above, below) = (ink.y - b.y, b.bottom() - ink.bottom());
++    (below >= 0.9 * body && below >= 1.8 * above.max(0.0) && ink.x - b.x <= 0.25 * b.w)
++        .then(|| Rect::from_edges(b.x, ink.bottom(), b.right(), b.bottom()))
++}
++
++/// A cell with its caption at the head and room below is a place, also when
++/// nothing was entered.
++fn headed(find: &mut Finder, regions: &[Region], body: f32) {
++    for (i, region) in regions.iter().enumerate() {
++        if find.out.iter().any(|p| p.home == Some(i)) {
++            continue;
++        }
++        let Some(room) = room(find.ctx, region, body) else {
++            continue;
++        };
++        if find.taken(&room) {
++            continue;
++        }
++        find.add(room, Kind::Box, Some(i), Vec::new());
++    }
 +}
 +
 +/// Letters set one to a box have an even pitch wider than the letters.
@@ -974,7 +1444,11 @@ index 0000000..d901723
 +fn runs(ctx: &Ctx, ids: &[u32]) -> Vec<Vec<u32>> {
 +    let mut out: Vec<Vec<u32>> = Vec::new();
 +    for line in lines_from(ctx, ids) {
-+        let wide = if spaced_letters(ctx, &line.words) { 3.2 } else { 1.6 };
++        let wide = if spaced_letters(ctx, &line.words) {
++            3.2
++        } else {
++            1.6
++        };
 +        let mut run: Vec<u32> = Vec::new();
 +        for &id in &line.words {
 +            let apart = run.last().is_some_and(|&last: &u32| {
@@ -995,7 +1469,10 @@ index 0000000..d901723
 +        let base = word_baseline(ctx.word(run[0]));
 +        let above = joined.iter_mut().find(|above| {
 +            let a = rect(above);
-+            let last = above.iter().map(|&id| word_baseline(ctx.word(id))).fold(f32::MIN, f32::max);
++            let last = above
++                .iter()
++                .map(|&id| word_baseline(ctx.word(id)))
++                .fold(f32::MIN, f32::max);
 +            (a.x - r.x).abs() <= 1.0 * size && (0.5 * size..=1.6 * size).contains(&(base - last))
 +        });
 +        match above {
@@ -1007,17 +1484,18 @@ index 0000000..d901723
 +}
 diff --git a/crates/librarian-core/src/layout/forms/reader.rs b/crates/librarian-core/src/layout/forms/reader.rs
 new file mode 100644
-index 0000000..cf0541b
+index 0000000..f6928c8
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/reader.rs
-@@ -0,0 +1,1002 @@
+@@ -0,0 +1,1073 @@
 +//! The reading of a form: printed text in blocks, each place for an answer
 +//! tied to its caption, and both in reading order.
++use super::super::Rect;
 +use super::super::geom::{median, union_all};
-+use super::super::lattice::Grid;
++use super::super::lattice::{Grid, GridCell};
 +use super::super::tables::TableNode;
 +use super::super::text::{Ctx, lines_from, list_marker, word_size};
-+use super::super::Rect;
++use super::compose::plain_caption;
 +use super::places::{self, Kind, Place, Region, filler, ruled_blank};
 +use super::ticks::boxed;
 +
@@ -1098,12 +1576,22 @@ index 0000000..cf0541b
 +    count > 0
 +        && count <= 7
 +        && (letters == 0
-+            || (letters == 1 && (count == 1 || text.contains(|c: char| c.is_ascii_digit() || "().".contains(c)))))
++            || (letters == 1
++                && (count == 1
++                    || text.contains(|c: char| c.is_ascii_digit() || "().".contains(c)))))
 +}
 +
 +impl Reader<'_, '_> {
 +    fn rect(&self, ids: &[u32]) -> Rect {
 +        union_all(ids.iter().map(|&id| self.ctx.word(id).bbox))
++    }
++
++    fn printed(&self, block: usize) -> String {
++        let words = self.blocks[block].lines.iter().flat_map(|l| &l.words);
++        words
++            .map(|&id| self.ctx.word(id).text.as_str())
++            .collect::<Vec<_>>()
++            .join(" ")
 +    }
 +
 +    /// Lines of printed words divided at wide gaps, boxes and places.
@@ -1206,7 +1694,10 @@ index 0000000..cf0541b
 +                let to = pieces[i].2.bbox.x;
 +                let between = |r: &Rect| r.cx() > b.right() && r.cx() < to && same_row(r, &b);
 +                !self.places.iter().any(|p| between(&p.bbox))
-+                    && !self.ticks.iter().any(|(id, _)| between(&ctx.word(*id).bbox))
++                    && !self
++                        .ticks
++                        .iter()
++                        .any(|(id, _)| between(&ctx.word(*id).bbox))
 +            }) else {
 +                at += 1;
 +                continue;
@@ -1222,7 +1713,11 @@ index 0000000..cf0541b
 +    /// one side, so the clear cases decide the others.
 +    fn label(&mut self, pieces: &mut [Lettered]) {
 +        let ctx = self.ctx;
-+        let ticks: Vec<Rect> = self.ticks.iter().map(|(id, _)| ctx.word(*id).bbox).collect();
++        let ticks: Vec<Rect> = self
++            .ticks
++            .iter()
++            .map(|(id, _)| ctx.word(*id).bbox)
++            .collect();
 +        let near = |tick: usize, right: bool| -> Option<(f32, usize)> {
 +            let b = ticks[tick];
 +            pieces
@@ -1245,7 +1740,8 @@ index 0000000..cf0541b
 +                    let clear = !ticks.iter().enumerate().any(|(other, t)| {
 +                        other != tick && same_row(t, &b) && t.cx() > from && t.cx() < to
 +                    });
-+                    (gap >= -0.4 * b.w && gap <= 6.0 * piece.size && clear).then_some((gap.max(0.0), i))
++                    (gap >= -0.4 * b.w && gap <= 6.0 * piece.size && clear)
++                        .then_some((gap.max(0.0), i))
 +                })
 +                .min_by(|a, b| a.0.total_cmp(&b.0))
 +        };
@@ -1255,10 +1751,9 @@ index 0000000..cf0541b
 +        // Boxes of one row share a side; rows vote for the page.
 +        let mut rows: Vec<Vec<usize>> = Vec::new();
 +        for i in 0..ticks.len() {
-+            match rows
-+                .iter_mut()
-+                .find(|row| self.ticks[row[0]].1 == self.ticks[i].1 && same_row(&ticks[row[0]], &ticks[i]))
-+            {
++            match rows.iter_mut().find(|row| {
++                self.ticks[row[0]].1 == self.ticks[i].1 && same_row(&ticks[row[0]], &ticks[i])
++            }) {
 +                Some(row) => row.push(i),
 +                None => rows.push(vec![i]),
 +            }
@@ -1368,7 +1863,8 @@ index 0000000..cf0541b
 +    /// Something else stands between a caption and a place.
 +    fn blocked(&self, place: usize, block: usize, gap: &Rect) -> bool {
 +        let hit = |r: &Rect| {
-+            r.intersection_area(gap) > 0.2 * r.area().min(gap.area()).max(0.1) || gap.contains_center(r)
++            r.intersection_area(gap) > 0.2 * r.area().min(gap.area()).max(0.1)
++                || gap.contains_center(r)
 +        };
 +        self.places
 +            .iter()
@@ -1379,7 +1875,10 @@ index 0000000..cf0541b
 +                .iter()
 +                .enumerate()
 +                .any(|(i, b)| i != block && hit(&b.bbox))
-+            || self.ticks.iter().any(|(id, _)| hit(&self.ctx.word(*id).bbox))
++            || self
++                .ticks
++                .iter()
++                .any(|(id, _)| hit(&self.ctx.word(*id).bbox))
 +    }
 +
 +    /// The region that bounds where a caption may stand: a place inside a
@@ -1394,11 +1893,7 @@ index 0000000..cf0541b
 +                }
 +                let b = block.bbox;
 +                let em = block.size.max(4.0);
-+                let line = block
-+                    .lines
-+                    .iter()
-+                    .rev()
-+                    .find(|l| same_row(&l.bbox, &p));
++                let line = block.lines.iter().rev().find(|l| same_row(&l.bbox, &p));
 +                if let Some(line) = line
 +                    && b.x < p.x
 +                {
@@ -1514,7 +2009,10 @@ index 0000000..cf0541b
 +        let mut taken = vec![false; self.blocks.len()];
 +        let mut placed = vec![false; self.places.len()];
 +        let text = |b: &Block| -> Vec<u32> {
-+            b.lines.iter().flat_map(|l| l.words.iter().copied()).collect()
++            b.lines
++                .iter()
++                .flat_map(|l| l.words.iter().copied())
++                .collect()
 +        };
 +        // Choices: a row of boxes with their labels, after the question on
 +        // the same row.
@@ -1535,7 +2033,10 @@ index 0000000..cf0541b
 +                x(a).total_cmp(&x(b))
 +            });
 +            let home = self.ticks[row[0]].1;
-+            let boxes: Vec<Rect> = row.iter().map(|&i| ctx.word(self.ticks[i].0).bbox).collect();
++            let boxes: Vec<Rect> = row
++                .iter()
++                .map(|&i| ctx.word(self.ticks[i].0).bbox)
++                .collect();
 +            let mut words = Vec::new();
 +            let mut bbox = union_all(boxes.iter().copied());
 +            let mut parts = Vec::new();
@@ -1555,11 +2056,15 @@ index 0000000..cf0541b
 +            let mut beside = beside.into_iter().peekable();
 +            for &i in &row {
 +                let id = self.ticks[i].0;
-+                while let Some(at) = beside.next_if(|&at| self.blocks[at].bbox.x < ctx.word(id).bbox.x) {
++                while let Some(at) =
++                    beside.next_if(|&at| self.blocks[at].bbox.x < ctx.word(id).bbox.x)
++                {
 +                    taken[at] = true;
 +                    bbox = bbox.union(&self.blocks[at].bbox);
 +                    match parts.last_mut() {
-+                        Some(Part::Text(before)) if words.is_empty() && boxed(&ctx.word(before[0]).text).is_none() => {
++                        Some(Part::Text(before))
++                            if words.is_empty() && boxed(&ctx.word(before[0]).text).is_none() =>
++                        {
 +                            before.extend(text(&self.blocks[at]));
 +                        }
 +                        _ => parts.push(Part::Text(text(&self.blocks[at]))),
@@ -1610,6 +2115,7 @@ index 0000000..cf0541b
 +            let mut before = Vec::new();
 +            while bare(ctx, &text(&self.blocks[lead])) && before.len() < 3 {
 +                let b = self.blocks[lead].bbox;
++                let number = plain_caption(&self.printed(lead));
 +                let home = self.places[link.place].home;
 +                let nearest = (0..self.blocks.len())
 +                    .filter(|&i| {
@@ -1622,16 +2128,24 @@ index 0000000..cf0541b
 +                            && other.lines.iter().any(|l| {
 +                                same_row(&l.bbox, &b)
 +                                    && l.bbox.right() <= b.x + 1.0
-+                                    && b.x - l.reach <= 25.0 * other.size
++                                    && (b.x - l.reach <= 25.0 * other.size
++                                        || self.printed(i).split(' ').next()
++                                            == Some(number.as_str()))
 +                            })
 +                    })
 +                    .max_by(|&a, &c| {
-+                        self.blocks[a].bbox.right().total_cmp(&self.blocks[c].bbox.right())
++                        self.blocks[a]
++                            .bbox
++                            .right()
++                            .total_cmp(&self.blocks[c].bbox.right())
 +                    });
 +                let Some(at) = nearest.filter(|&i| {
 +                    let from = self.blocks[i].bbox.right();
 +                    !self.places.iter().any(|p| {
-+                        p.home == home && p.bbox.cx() > from && p.bbox.cx() < b.x && same_row(&p.bbox, &b)
++                        p.home == home
++                            && p.bbox.cx() > from
++                            && p.bbox.cx() < b.x
++                            && same_row(&p.bbox, &b)
 +                    })
 +                }) else {
 +                    break;
@@ -1663,7 +2177,10 @@ index 0000000..cf0541b
 +                            && b.bbox.x >= place.bbox.right() - 1.0
 +                            && b.bbox.x - place.bbox.right() <= 1.5 * b.size
 +                            && b.lines.iter().flat_map(|l| &l.words).all(|&id| {
-+                                !ctx.word(id).text.chars().any(|c| c.is_alphabetic() && c != 'x')
++                                !ctx.word(id)
++                                    .text
++                                    .chars()
++                                    .any(|c| c.is_alphabetic() && c != 'x')
 +                            })
 +                    })
 +                    .map(|l| **l);
@@ -1700,7 +2217,7 @@ index 0000000..cf0541b
 +            ));
 +        }
 +        for (i, place) in self.places.iter().enumerate() {
-+            if !placed[i] && !place.words.is_empty() {
++            if !placed[i] && !(place.words.is_empty() && place.dots.is_empty()) {
 +                out.push((
 +                    place.home,
 +                    place.bbox,
@@ -1794,7 +2311,9 @@ index 0000000..cf0541b
 +    let body = ctx.stats.body;
 +    let writes = |r: &Rect| {
 +        regions.iter().any(|region| {
-+            region.children.is_empty() && region.bbox.h <= 0.3 * page.height && region.bbox.contains_center(r)
++            region.children.is_empty()
++                && region.bbox.h <= 0.3 * page.height
++                && region.bbox.contains_center(r)
 +        }) || lines.iter().any(|line| {
 +            r.cx() >= line.x
 +                && r.cx() <= line.right()
@@ -1802,7 +2321,10 @@ index 0000000..cf0541b
 +                && line.cy() - r.bottom() <= body
 +        })
 +    };
-+    let typed = places::typed(ctx, available, writes);
++    let mut typed = places::typed(ctx, available, writes);
++    if !typed.contains(&true) {
++        typed = places::typed_by_role(ctx, &regions, &lines, available);
++    }
 +    for (i, word) in page.words.iter().enumerate() {
 +        if available[i]
 +            && let Some(at) = places::home(&regions, &word.bbox)
@@ -1817,7 +2339,7 @@ index 0000000..cf0541b
 +    let mut free: Vec<bool> = available.to_vec();
 +    let mut units: Vec<(Option<usize>, Rect, Unit)> = Vec::new();
 +    for grid in grids {
-+        if !tabular(&regions, grid) {
++        if !tabular(ctx, &regions, grid) {
 +            continue;
 +        }
 +        if let Some(node) = table(grid, &free) {
@@ -1826,7 +2348,9 @@ index 0000000..cf0541b
 +            }
 +            let bbox = node.bbox;
 +            for region in &mut regions {
-+                if bbox.grow(2.0).contains_center(&region.bbox) && region.bbox.area() <= 1.05 * bbox.area() {
++                if bbox.grow(2.0).contains_center(&region.bbox)
++                    && region.bbox.area() <= 1.05 * bbox.area()
++                {
 +                    region.printed.clear();
 +                    region.typed.clear();
 +                }
@@ -1889,7 +2413,9 @@ index 0000000..cf0541b
 +    reader.stack(pieces);
 +    let links = reader.links();
 +    let labelled = reader.blocks.iter().filter(|b| b.tick.is_some()).count();
-+    let printed = (0..page.words.len()).filter(|&i| available[i] && !typed[i]).count();
++    let printed = (0..page.words.len())
++        .filter(|&i| available[i] && !typed[i])
++        .count();
 +    let evidence = links.len() as f32 + 0.5 * labelled as f32;
 +    if evidence < 4.0 || evidence * 60.0 < printed as f32 {
 +        return None;
@@ -1938,7 +2464,9 @@ index 0000000..cf0541b
 +    let mut items: Vec<(Rect, usize)> = own.iter().map(|&i| (units[i].1, i)).collect();
 +    let children: Vec<usize> = match at {
 +        Some(at) => regions[at].children.clone(),
-+        None => (0..regions.len()).filter(|&i| regions[i].parent.is_none()).collect(),
++        None => (0..regions.len())
++            .filter(|&i| regions[i].parent.is_none())
++            .collect(),
 +    };
 +    let mut nested = std::collections::HashMap::new();
 +    for child in children {
@@ -1963,7 +2491,7 @@ index 0000000..cf0541b
 +
 +/// A grid with captions over at least two columns of places, or of printed
 +/// text only, is a table. Cells that carry their own captions are fields.
-+fn tabular(regions: &[Region], grid: &Grid) -> bool {
++fn tabular(ctx: &Ctx, regions: &[Region], grid: &Grid) -> bool {
 +    if grid.rows_only || grid.rows < 2 || grid.cols < 2 {
 +        return false;
 +    }
@@ -1974,14 +2502,19 @@ index 0000000..cf0541b
 +        Entry,
 +        Both,
 +    }
-+    let mut cells = vec![vec![Holds::Nothing; grid.cols as usize]; grid.rows as usize];
++    let mut held: Vec<(&GridCell, Holds)> = Vec::new();
 +    let mut count = [0usize; 4];
++    let mut roomy = 0;
 +    for cell in &grid.cells {
 +        let (mut print, mut entry) = (false, false);
-+        for region in regions.iter().filter(|r| cell.rect.grow(1.5).contains_center(&r.bbox)) {
++        for region in regions
++            .iter()
++            .filter(|r| cell.rect.grow(1.5).contains_center(&r.bbox))
++        {
 +            if region.bbox.area() <= 1.1 * cell.rect.area() {
 +                print |= !region.printed.is_empty();
 +                entry |= !region.typed.is_empty();
++                roomy += usize::from(places::room(ctx, region, ctx.stats.body).is_some());
 +            }
 +        }
 +        let holds = match (print, entry) {
@@ -1991,34 +2524,49 @@ index 0000000..cf0541b
 +            (true, true) => Holds::Both,
 +        };
 +        count[holds as usize] += 1;
-+        for row in cells.iter_mut().skip(cell.row as usize).take(cell.rowspan as usize) {
-+            for slot in row.iter_mut().skip(cell.col as usize).take(cell.colspan as usize) {
-+                *slot = holds;
-+            }
-+        }
++        held.push((cell, holds));
 +    }
-+    if count[Holds::Both as usize] * 4 > count[Holds::Entry as usize] + count[Holds::Print as usize] {
++    if count[Holds::Both as usize] * 4 > count[Holds::Entry as usize] + count[Holds::Print as usize]
++    {
++        return false;
++    }
++    if 2 * roomy > count[Holds::Print as usize] {
 +        return false;
 +    }
 +    if count[Holds::Entry as usize] == 0 && count[Holds::Nothing as usize] * 5 < grid.cells.len() {
 +        return grid.rows >= 3 && grid.cols >= 2;
 +    }
++    // A header row: printed cells side by side, each over open cells of its
++    // own width.
 +    let open = |h: Holds| matches!(h, Holds::Nothing | Holds::Entry);
-+    let headed = (0..grid.cols as usize)
-+        .filter(|&c| {
-+            cells.windows(3).any(|w| {
-+                w[0][c] == Holds::Print && open(w[1][c]) && open(w[2][c])
-+            })
-+        })
-+        .count();
-+    headed >= 2
++    let under = |head: &GridCell| {
++        let mut row = head.row + head.rowspan;
++        let mut count = 0;
++        while let Some((cell, holds)) = held.iter().find(|(cell, _)| {
++            cell.row == row && cell.col == head.col && cell.colspan == head.colspan
++        }) {
++            if !open(*holds) {
++                break;
++            }
++            count += 1;
++            row += cell.rowspan;
++        }
++        count
++    };
++    let mut rows = std::collections::BTreeMap::new();
++    for (cell, _) in held.iter().filter(|(_, h)| *h == Holds::Print) {
++        if under(cell) >= 2 {
++            *rows.entry(cell.row + cell.rowspan).or_insert(0) += 1;
++        }
++    }
++    rows.values().any(|count| *count >= 2)
 +}
 diff --git a/crates/librarian-core/src/layout/forms/tests.rs b/crates/librarian-core/src/layout/forms/tests.rs
 new file mode 100644
-index 0000000..b3a369a
+index 0000000..604a7a0
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/tests.rs
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,126 @@
 +use super::super::*;
 +use super::mark_boxes;
 +
@@ -2138,15 +2686,19 @@ index 0000000..b3a369a
 +    assert_eq!(field("Telephone").status, FieldStatus::Blank);
 +    let choice = field("Are you a resident?");
 +    assert_eq!(choice.kind, FieldKind::Choice);
-+    let ticked: Vec<_> = choice.options.iter().map(|o| (o.label.as_str(), o.ticked)).collect();
++    let ticked: Vec<_> = choice
++        .options
++        .iter()
++        .map(|o| (o.label.as_str(), o.ticked))
++        .collect();
 +    assert_eq!(ticked, [("Yes", false), ("No", true)]);
 +}
 diff --git a/crates/librarian-core/src/layout/forms/ticks.rs b/crates/librarian-core/src/layout/forms/ticks.rs
 new file mode 100644
-index 0000000..83cc1e8
+index 0000000..7c7bd4c
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/ticks.rs
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,339 @@
 +//! Check boxes. A drawn or typeset square or circle beside printed text is a
 +//! choice, and whatever stands inside it is its state. Each choice becomes one
 +//! word, `☒` or `☐`, at the place of the box.
@@ -2376,7 +2928,11 @@ index 0000000..83cc1e8
 +            && !(dark && long >= 0.92 * side)
 +    });
 +    if inside.is_empty() {
-+        return if ink { Held::Mark(inside) } else { Held::Nothing };
++        return if ink {
++            Held::Mark(inside)
++        } else {
++            Held::Nothing
++        };
 +    }
 +    if inside.iter().all(|&i| mark(&page.words[i].text)) {
 +        Held::Mark(inside)
@@ -2674,10 +3230,10 @@ index a0e6a90..0f91683 100644
      }
  }
 diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
-index 4bd7937..ee97eec 100644
+index 4bd7937..3f18177 100644
 --- a/crates/librarian-core/src/layout/render.rs
 +++ b/crates/librarian-core/src/layout/render.rs
-@@ -360,8 +360,87 @@ fn projected(
+@@ -360,8 +360,91 @@ fn projected(
      dressed(text, spans, from, setting)
  }
  
@@ -2702,7 +3258,11 @@ index 4bd7937..ee97eec 100644
 +        if !out.is_empty() {
 +            out.push(' ');
 +        }
-+        out.push_str(if word.len() >= shown.len() + 4 { shown } else { word });
++        out.push_str(if word.len() >= shown.len() + 4 {
++            shown
++        } else {
++            word
++        });
 +        at += 1;
 +    }
 +    out
@@ -2765,7 +3325,7 @@ index 4bd7937..ee97eec 100644
      // Letter-spaced headings can arrive as one source word per
      // capital. Keep those source words and their positions intact.
      if element.role == Role::Heading
-@@ -618,6 +697,7 @@ fn list_labels_keep_their_printed_styles() {
+@@ -618,6 +701,7 @@ fn list_labels_keep_their_printed_styles() {
          pages: vec![],
          elements: vec![item("II. Appeals"), item("• Notice")],
          reading_figures: vec![],
@@ -2802,57 +3362,8 @@ index 4e1a8da..c697e52 100644
          id,
          page,
          role,
-diff --git a/crates/librarian-native/examples/mine.rs b/crates/librarian-native/examples/mine.rs
-new file mode 100644
-index 0000000..083c23c
---- /dev/null
-+++ b/crates/librarian-native/examples/mine.rs
-@@ -0,0 +1,43 @@
-+//! Write the mined pages of documents for `relayout`, so that a change to the
-+//! layout code can be tried without reading the files again.
-+//!
-+//! cargo run --release -p librarian-native --example mine -- WORKSPACE OUTPUT DOCUMENT...
-+use anyhow::{Context, Result};
-+use librarian_native::parse;
-+use std::path::PathBuf;
-+
-+fn main() -> Result<()> {
-+    let mut args = std::env::args_os().skip(1).map(PathBuf::from);
-+    let usage = "usage: mine WORKSPACE OUTPUT DOCUMENT...";
-+    let workspace = args.next().context(usage)?;
-+    let output = args.next().context(usage)?;
-+    std::fs::create_dir_all(&output)?;
-+    let pdfium = parse::pdfium(&workspace, None)?;
-+    let (mut extract, mut layout, mut pages) = (0.0, 0.0, 0);
-+    for path in args {
-+        let parsed = match parse::parse(&pdfium, &path) {
-+            Ok(parsed) => parsed,
-+            Err(error) => {
-+                eprintln!("{}: {error:#}", path.display());
-+                continue;
-+            }
-+        };
-+        extract += parsed.timing.extract_ms;
-+        layout += parsed.timing.layout_ms;
-+        pages += parsed.input.pages.len();
-+        let stem = path.file_stem().context(usage)?.to_string_lossy();
-+        serde_json::to_writer(
-+            std::io::BufWriter::new(std::fs::File::create(
-+                output.join(format!("{stem}.layout.json")),
-+            )?),
-+            &serde_json::json!({
-+                "document": {"format": parsed.input.format},
-+                "pages": parsed.input.pages,
-+                "fonts": parsed.input.fonts,
-+                "outline": parsed.input.outline,
-+            }),
-+        )?;
-+    }
-+    println!("{pages} pages, {extract:.0} ms to read, {layout:.0} ms to lay out");
-+    Ok(())
-+}
 diff --git a/crates/librarian-native/src/office/build.rs b/crates/librarian-native/src/office/build.rs
-index 0f7e3a2..ddee78e 100644
+index 0f7e3a2..f69430d 100644
 --- a/crates/librarian-native/src/office/build.rs
 +++ b/crates/librarian-native/src/office/build.rs
 @@ -365,6 +365,7 @@ impl Builder {
@@ -2863,7 +3374,15 @@ index 0f7e3a2..ddee78e 100644
              image_asset: None,
              display: false,
              id: format!("e{order}"),
-@@ -603,6 +604,7 @@ impl Builder {
+@@ -498,6 +499,7 @@ impl Builder {
+             element.image_asset = part;
+         } else {
+             self.elements.push(Element {
++                answers: Vec::new(),
+                 image_asset: part,
+                 display: false,
+                 id: format!("e{order}"),
+@@ -603,6 +605,7 @@ impl Builder {
              },
              elements: self.elements,
              reading_figures: Vec::new(),

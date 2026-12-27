@@ -1,3 +1,48 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 14618fb..80d4357 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2005,6 +2005,7 @@ dependencies = [
+  "libc",
+  "librarian-app",
+  "librarian-core",
++ "librarian-tags",
+  "ndarray",
+  "ort",
+  "pdfium-render",
+@@ -2032,6 +2033,13 @@ dependencies = [
+  "zip",
+ ]
+ 
++[[package]]
++name = "librarian-tags"
++version = "0.1.0"
++dependencies = [
++ "pdfium-render",
++]
++
+ [[package]]
+ name = "librarian-wasm"
+ version = "0.1.0"
+diff --git a/Cargo.toml b/Cargo.toml
+index a44a54c..4d1bdee 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,5 @@
+ [workspace]
+-members = ["crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-cli", "crates/librarian-wasm"]
++members = ["crates/librarian-core", "crates/librarian-app", "crates/librarian-native", "crates/librarian-tags", "crates/librarian-cli", "crates/librarian-wasm"]
+ default-members = ["crates/librarian-cli"]
+ resolver = "3"
+ 
+@@ -14,6 +14,7 @@ license = "MIT"
+ librarian-core = { path = "crates/librarian-core" }
+ librarian-app = { path = "crates/librarian-app" }
+ librarian-native = { path = "crates/librarian-native" }
++librarian-tags = { path = "crates/librarian-tags" }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ thiserror = "2"
 diff --git a/crates/librarian-cli/src/gui/library/parsing.rs b/crates/librarian-cli/src/gui/library/parsing.rs
 index 3593cff..1363f6e 100644
 --- a/crates/librarian-cli/src/gui/library/parsing.rs
@@ -251,6 +296,350 @@ index 2105093..dd85ca0 100644
                              multilingual: false,
                              server: None,
                              careful: Default::default(),
+diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
+index bf013be..2cc1b3e 100644
+--- a/crates/librarian-core/src/layout.rs
++++ b/crates/librarian-core/src/layout.rs
+@@ -23,6 +23,7 @@ mod reconstruct;
+ mod regions;
+ pub(crate) mod render;
+ pub mod tables;
++pub mod tags;
+ #[cfg(test)]
+ mod tests;
+ mod text;
+@@ -135,6 +136,9 @@ pub struct Word {
+     pub origin: Origin,
+     #[serde(default = "full_confidence")]
+     pub confidence: f32,
++    /// Index into [`PageInput::tags`] of the innermost element that holds the word.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub tag: Option<u32>,
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+@@ -341,6 +345,19 @@ pub struct Overlays {
+     pub items: Vec<PageOverlay>,
+ }
+ 
++/// One element of a PDF structure tree. A parent comes before its children.
++#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
++pub struct Tag {
++    /// Standard structure type, for example `P`, `H1`, `LI` or `TD`.
++    pub kind: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub parent: Option<u32>,
++    #[serde(default = "one", skip_serializing_if = "is_one")]
++    pub rowspan: u32,
++    #[serde(default = "one", skip_serializing_if = "is_one")]
++    pub colspan: u32,
++}
++
+ #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+ pub struct PageInput {
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+@@ -360,6 +377,9 @@ pub struct PageInput {
+     pub raster_regions: Vec<RasterRegion>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub regions: Option<Vec<ModelRegion>>,
++    /// Structure that the author of a tagged PDF declared for this page.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub tags: Vec<Tag>,
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub list_markers: Vec<ListMarker>,
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index a849f05..084fda2 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -710,7 +710,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             }
+         }
+     }
++    for region in super::tags::tables(page) {
++        if let Some(table) = super::tables::shaped::declared(ctx, &region, &available) {
++            for id in table.words() {
++                available[id as usize] = false;
++                taken[id as usize] = true;
++            }
++            table_boxes.push(table.bbox);
++            atoms.push(Node::Table(table));
++        }
++    }
+     for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
++        let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
++        if table_boxes
++            .iter()
++            .any(|t| t.intersection_area(&region.bbox) > smaller(t))
++        {
++            continue;
++        }
+         if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
+             for id in table.words() {
+                 available[id as usize] = false;
+diff --git a/crates/librarian-core/src/layout/tables/shaped.rs b/crates/librarian-core/src/layout/tables/shaped.rs
+index 195efb5..393764d 100644
+--- a/crates/librarian-core/src/layout/tables/shaped.rs
++++ b/crates/librarian-core/src/layout/tables/shaped.rs
+@@ -234,3 +234,13 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
+     }
+     Some(table)
+ }
++
++/// A table from the author's tags. Few authors mark the header cells, so the
++/// header is read from the table when no leading row is marked.
++pub(crate) fn declared(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Option<TableNode> {
++    let mut table = from_shape(ctx, region, usable)?;
++    if !table.cells.iter().any(|cell| cell.header) {
++        settle_headers(ctx, &mut table);
++    }
++    Some(table)
++}
+diff --git a/crates/librarian-core/src/layout/tags.rs b/crates/librarian-core/src/layout/tags.rs
+new file mode 100644
+index 0000000..355c6a5
+--- /dev/null
++++ b/crates/librarian-core/src/layout/tags.rs
+@@ -0,0 +1,227 @@
++//! Tables that the author declared in the structure tree of a tagged PDF.
++//!
++//! The tree is a claim, not a measurement. A table is taken from it only when
++//! the words of its cells lie on the page as the rows and columns say.
++use super::geom::union_all;
++use super::{ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Tag};
++
++const ROWS_MOST: usize = 2_000;
++const COLUMNS_MOST: usize = 200;
++
++struct Cell {
++    row: usize,
++    col: usize,
++    rowspan: usize,
++    colspan: usize,
++    header: bool,
++    words: Vec<u32>,
++    bbox: Option<Rect>,
++}
++
++/// Tables of the page whose tags agree with the geometry.
++pub fn tables(page: &PageInput) -> Vec<ModelRegion> {
++    let tags = &page.tags;
++    let parent = |at: usize| tags[at].parent.map(|p| p as usize).filter(|p| *p < at);
++    let nearest = |from: Option<usize>, kinds: &[&str]| {
++        let mut at = from;
++        while let Some(tag) = at {
++            if kinds.contains(&tags[tag].kind.as_str()) {
++                return at;
++            }
++            at = parent(tag);
++        }
++        None
++    };
++    // A table that holds another table arranges the page.
++    let mut nested = vec![false; tags.len()];
++    for (at, tag) in tags.iter().enumerate() {
++        if tag.kind == "Table"
++            && let Some(outer) = nearest(parent(at), &["Table"])
++        {
++            nested[outer] = true;
++        }
++    }
++    let mut words: Vec<Vec<u32>> = vec![Vec::new(); tags.len()];
++    for (id, word) in page.words.iter().enumerate() {
++        let owner = word.tag.map(|o| o as usize).filter(|o| *o < tags.len());
++        if let Some(cell) = nearest(owner, &["TD", "TH"]) {
++            words[cell].push(id as u32);
++        }
++    }
++    let mut rows: Vec<Vec<usize>> = vec![Vec::new(); tags.len()];
++    let mut cells: Vec<Vec<usize>> = vec![Vec::new(); tags.len()];
++    for (at, tag) in tags.iter().enumerate() {
++        match tag.kind.as_str() {
++            "TR" => {
++                if let Some(table) = nearest(parent(at), &["Table"]) {
++                    rows[table].push(at);
++                }
++            }
++            "TD" | "TH" => {
++                if let Some(row) = nearest(parent(at), &["TR", "Table"]) {
++                    cells[row].push(at);
++                }
++            }
++            _ => {}
++        }
++    }
++    (0..tags.len())
++        .filter(|at| tags[*at].kind == "Table" && !nested[*at] && rows[*at].len() >= 2)
++        .filter_map(|at| table(page, tags, &rows[at], &cells, &mut words))
++        .collect()
++}
++
++fn table(
++    page: &PageInput,
++    tags: &[Tag],
++    rows: &[usize],
++    contents: &[Vec<usize>],
++    words: &mut [Vec<u32>],
++) -> Option<ModelRegion> {
++    if rows.len() > ROWS_MOST {
++        return None;
++    }
++    let mut cells: Vec<Cell> = Vec::new();
++    // Rows still covered by a cell from above, for each column.
++    let mut covered: Vec<usize> = Vec::new();
++    for (row, tag) in rows.iter().enumerate() {
++        let mut col = 0;
++        for &at in &contents[*tag] {
++            while covered.get(col).is_some_and(|left| *left > 0) {
++                col += 1;
++            }
++            let colspan = (tags[at].colspan as usize).max(1);
++            let rowspan = (tags[at].rowspan as usize).clamp(1, rows.len() - row);
++            if col + colspan > COLUMNS_MOST {
++                return None;
++            }
++            covered.resize(covered.len().max(col + colspan), 0);
++            covered[col..col + colspan].fill(rowspan);
++            let words = std::mem::take(&mut words[at]);
++            cells.push(Cell {
++                row,
++                col,
++                rowspan,
++                colspan,
++                header: tags[at].kind == "TH",
++                bbox: (!words.is_empty())
++                    .then(|| union_all(words.iter().map(|id| page.words[*id as usize].bbox))),
++                words,
++            });
++            col += colspan;
++        }
++        covered
++            .iter_mut()
++            .for_each(|left| *left = left.saturating_sub(1));
++    }
++    let cols = covered.len();
++    let columns = tracks(cols, &cells, |c| (c.col, c.colspan), |r| (r.x, r.right()))?;
++    let bands = tracks(
++        rows.len(),
++        &cells,
++        |c| (c.row, c.rowspan),
++        |r| (r.y, r.bottom()),
++    )?;
++    let bbox = union_all(cells.iter().filter_map(|cell| cell.bbox));
++    // The leading rows made of header cells only. A header cell farther down
++    // names its row.
++    let heading = (0..rows.len())
++        .take_while(|row| {
++            let mut row = cells.iter().filter(|c| c.row == *row && c.bbox.is_some());
++            row.clone().next().is_some() && row.all(|c| c.header)
++        })
++        .count();
++    let heading = if heading == rows.len() { 0 } else { heading };
++    let cells = cells
++        .into_iter()
++        .map(|cell| {
++            let (left, top) = (columns[cell.col].0, bands[cell.row].0);
++            let right = columns[cell.col + cell.colspan - 1].1;
++            let bottom = bands[cell.row + cell.rowspan - 1].1;
++            ShapeCell {
++                row: cell.row as u32,
++                col: cell.col as u32,
++                rowspan: cell.rowspan as u32,
++                colspan: cell.colspan as u32,
++                header: cell.row < heading,
++                empty: cell.bbox.is_none(),
++                bbox: cell
++                    .bbox
++                    .unwrap_or(Rect::from_edges(left, top, right, bottom)),
++                words: cell.words,
++            }
++        })
++        .collect();
++    Some(ModelRegion {
++        kind: RegionKind::Table,
++        bbox,
++        score: 1.0,
++        table: Some(TableShape {
++            rows: rows.len() as u32,
++            cols: cols as u32,
++            cells,
++        }),
++    })
++}
++
++/// Extent of each row or column, when at least two hold words and the words
++/// of hardly any cell reach into a neighbour. An empty track has no width.
++fn tracks(
++    count: usize,
++    cells: &[Cell],
++    place: impl Fn(&Cell) -> (usize, usize),
++    extent: impl Fn(&Rect) -> (f32, f32),
++) -> Option<Vec<(f32, f32)>> {
++    let single = || {
++        cells.iter().filter_map(|cell| {
++            let (track, span) = place(cell);
++            (span == 1).then_some((track, extent(cell.bbox.as_ref()?)))
++        })
++    };
++    let mut middles: Vec<Vec<f32>> = vec![Vec::new(); count];
++    for (track, (from, to)) in single() {
++        middles[track].push((from + to) / 2.0);
++    }
++    let filled: Vec<usize> = (0..count).filter(|t| !middles[*t].is_empty()).collect();
++    if filled.len() < 2 {
++        return None;
++    }
++    let centre = |track: usize| middles[track].iter().sum::<f32>() / middles[track].len() as f32;
++    let centres: Vec<f32> = filled.iter().map(|t| centre(*t)).collect();
++    if centres.windows(2).any(|pair| pair[1] <= pair[0]) {
++        return None;
++    }
++    // The cut between two neighbours is the one that the fewest cells cross.
++    let mut sides: Vec<(Vec<f32>, Vec<f32>)> = vec![Default::default(); count];
++    for (track, (from, to)) in single() {
++        sides[track].0.push(from);
++        sides[track].1.push(to);
++    }
++    for (from, to) in &mut sides {
++        from.sort_by(f32::total_cmp);
++        to.sort_by(f32::total_cmp);
++    }
++    let (mut strays, mut total) = (0, 0);
++    for pair in filled.windows(2) {
++        let (before, after) = (&sides[pair[0]].1, &sides[pair[1]].0);
++        let crossed = |cut: f32| {
++            before.len() - before.partition_point(|end| *end <= cut + 1.0)
++                + after.partition_point(|start| *start < cut - 1.0)
++        };
++        let ends = before.iter().chain(after);
++        strays += ends.map(|cut| crossed(*cut)).min().unwrap_or(0);
++        total += before.len() + after.len();
++    }
++    if strays * 50 > total {
++        return None;
++    }
++    let mut last = *sides[filled[0]].0.first()?;
++    let extents = sides.iter().map(|(from, to)| {
++        let (Some(from), Some(to)) = (from.first(), to.last()) else {
++            return (last, last);
++        };
++        last = *to;
++        (*from, *to)
++    });
++    Some(extents.collect())
++}
+diff --git a/crates/librarian-native/Cargo.toml b/crates/librarian-native/Cargo.toml
+index 5605b18..496c5bb 100644
+--- a/crates/librarian-native/Cargo.toml
++++ b/crates/librarian-native/Cargo.toml
+@@ -33,6 +33,7 @@ quick-xml.workspace = true
+ encoding_rs.workspace = true
+ scraper.workspace = true
+ ego-tree.workspace = true
++librarian-tags.workspace = true
+ pdfium-render.workspace = true
+ sha2.workspace = true
+ flate2.workspace = true
 diff --git a/crates/librarian-native/src/assets.rs b/crates/librarian-native/src/assets.rs
 index 7c77176..c1ea0e5 100644
 --- a/crates/librarian-native/src/assets.rs
@@ -285,7 +674,7 @@ index 7c77176..c1ea0e5 100644
          .as_array()
          .context("Invalid engine manifest")?;
 diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
-index e146c31..873584c 100644
+index e146c31..bf8ada0 100644
 --- a/crates/librarian-native/src/parse.rs
 +++ b/crates/librarian-native/src/parse.rs
 @@ -22,12 +22,14 @@ mod scans;
@@ -303,7 +692,18 @@ index e146c31..873584c 100644
  
  use crate::{
      hands::Stock,
-@@ -292,10 +294,15 @@ pub(crate) fn raster_document(
+@@ -37,8 +39,9 @@ use crate::{
+ use anyhow::{Context, Result, bail};
+ use librarian_core::layout::{
+     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
+-    Rect, ScriptRun, Word,
++    Rect, ScriptRun, Tag, Word,
+ };
++use librarian_tags::{Owner, Tagged};
+ pub use pdfium_render::prelude::Pdfium;
+ use pdfium_render::prelude::*;
+ use serde::{Deserialize, Serialize};
+@@ -292,10 +295,15 @@ pub(crate) fn raster_document(
  #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
  #[serde(rename_all = "snake_case")]
  pub enum Scope {
@@ -319,7 +719,7 @@ index e146c31..873584c 100644
  pub struct Modelled {
      engines: PathBuf,
      readers: Stock<Structure>,
-@@ -323,14 +330,27 @@ fn measured_tables(document: &Document, number: u32) -> Vec<Rect> {
+@@ -323,14 +331,27 @@ fn measured_tables(document: &Document, number: u32) -> Vec<Rect> {
  
  impl Modelled {
      pub fn load(engines: PathBuf, scope: Scope) -> Result<Self> {
@@ -352,7 +752,7 @@ index e146c31..873584c 100644
      }
  
      pub fn consult(&mut self, vision: crate::ocr::Vision) {
-@@ -376,12 +396,20 @@ impl Modelled {
+@@ -376,12 +397,20 @@ impl Modelled {
      }
  
      fn wants(&self, page: &PageInput, document: &Document) -> bool {
@@ -379,7 +779,7 @@ index e146c31..873584c 100644
      }
  
      fn read(
-@@ -416,7 +444,7 @@ impl Modelled {
+@@ -416,7 +445,7 @@ impl Modelled {
              || {
                  let threads = inference::threads();
                  let share = threads / inference::hands().clamp(1, count.max(1));
@@ -388,7 +788,7 @@ index e146c31..873584c 100644
              },
              |reader, (page, image, measured)| {
                  reader.read(&image, page, &measured)?;
-@@ -499,14 +527,25 @@ pub fn parse_file(
+@@ -499,14 +528,25 @@ pub fn parse_file(
      engines: Engines<'_>,
      progress: impl FnMut(usize, usize) -> Result<()>,
  ) -> Result<Parsed> {
@@ -417,6 +817,134 @@ index e146c31..873584c 100644
      selective: bool,
      progress: impl FnMut(usize, usize) -> Result<()>,
  ) -> Result<Parsed> {
+@@ -660,6 +700,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
+     } = engines;
+     let started = Instant::now();
+     reset_substitute_faces(pdfium);
++    let again = input.try_clone();
+     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
+         let reason = match error {
+             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
+@@ -684,7 +725,10 @@ pub(crate) fn parse_open<R: ReadRaster>(
+         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
+         pixel_input(&pdf, pages)?
+     } else {
+-        let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
++        let studio = pass != RasterPass::Legacy;
++        let tagged = again.ok().filter(|_| !studio);
++        let tagged = tagged.and_then(|file| Tagged::open(pdfium, file));
++        let mut mined = mine_pdf(&pdf, studio, tagged.as_ref())?;
+         if let Some(drawing) = drawing.as_deref_mut() {
+             residue::look(&pdf, &mut mined, drawing);
+         }
+@@ -1974,7 +2018,7 @@ fn text_like_ink(pixels: &image::GrayImage, sheet: Rect, r: Rect, single: bool)
+ }
+ 
+ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
+-    mine_pdf(pdf, false)
++    mine_pdf(pdf, false, None)
+ }
+ 
+ fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
+@@ -2064,7 +2108,48 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
+     }
+ }
+ 
+-fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
++/// Put the author's structure tags on the words of a page. The tree is read
++/// from a second view of the page, so its characters must be the same ones.
++fn declared(
++    tagged: Option<&Tagged>,
++    index: u32,
++    chars: &PdfPageTextChars<'_>,
++    cells: &[spacing::Cell],
++    words: &mut [Word],
++) -> Vec<Tag> {
++    let Some(sheet) = tagged.and_then(|tagged| tagged.page(index)) else {
++        return Vec::new();
++    };
++    if words.len() != cells.len() {
++        return Vec::new();
++    }
++    let mut owners = Vec::with_capacity(words.len());
++    for cell in cells {
++        let Some((letter, owner)) = sheet.chars.get(cell.first) else {
++            return Vec::new();
++        };
++        let here = chars.get(cell.first).ok().and_then(|c| c.unicode_char());
++        if here.unwrap_or('\0') != *letter {
++            return Vec::new();
++        }
++        owners.push(match owner {
++            Owner::Node(node) => Some(*node),
++            Owner::Artifact | Owner::None => None,
++        });
++    }
++    for (word, owner) in words.iter_mut().zip(owners) {
++        word.tag = owner;
++    }
++    let tag = |node: librarian_tags::Node| Tag {
++        kind: node.kind,
++        parent: node.parent,
++        rowspan: node.rowspan,
++        colspan: node.colspan,
++    };
++    sheet.nodes.into_iter().map(tag).collect()
++}
++
++fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Result<DocumentInput> {
+     let mut fonts: Vec<Font> = Vec::new();
+     let mut font_index = HashMap::new();
+     let mut faces: Vec<Option<face::Face>> = Vec::new();
+@@ -2146,6 +2231,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     origin: Origin::Native,
+                     confidence: 1.0,
+                     reread: false,
++                    tag: None,
+                 });
+             }
+         };
+@@ -2390,10 +2476,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+         flush(&mut current, &mut words, line);
+ 
+         check_pale_text(&page, width, height, &mut words, &pale);
++        let mut tags = Vec::new();
+         if !studio {
+             if leftward::present(&marks) {
+                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
+             }
++            tags = declared(tagged, index as u32, &chars, &cells, &mut words);
+             spacing::mend(&mut words, &cells, |first| {
+                 let blank = first.checked_sub(1).and_then(|at| chars.get(at).ok());
+                 blank.is_some_and(|c| {
+@@ -2466,6 +2554,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+             }
+         }
+         let mut input = PageInput {
++            tags,
+             regions: None,
+             number: index as u32 + 1,
+             pdf_to_view: Some(display.matrix()),
+diff --git a/crates/librarian-native/src/parse/raster.rs b/crates/librarian-native/src/parse/raster.rs
+index 8e24ac4..920334d 100644
+--- a/crates/librarian-native/src/parse/raster.rs
++++ b/crates/librarian-native/src/parse/raster.rs
+@@ -384,6 +384,7 @@ fn read(
+                         origin: Origin::Ocr,
+                         confidence: word.score,
+                         reread: word.reread,
++                        tag: None,
+                         ..Default::default()
+                     };
+                     if let Policy::Corroborate(Some(probe)) = policy {
+@@ -505,6 +506,7 @@ fn read(
+                     origin: Origin::Ocr,
+                     confidence: word.score,
+                     reread: word.reread,
++                    tag: None,
+                     ..Default::default()
+                 });
+             }
 diff --git a/crates/librarian-native/src/parse/standby.rs b/crates/librarian-native/src/parse/standby.rs
 new file mode 100644
 index 0000000..6bca75f
@@ -548,4 +1076,299 @@ index 0000000..6bca75f
 +    fn glance(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
 +        self.reader()?.glance(image)
 +    }
++}
+diff --git a/crates/librarian-tags/Cargo.toml b/crates/librarian-tags/Cargo.toml
+new file mode 100644
+index 0000000..7d64054
+--- /dev/null
++++ b/crates/librarian-tags/Cargo.toml
+@@ -0,0 +1,10 @@
++[package]
++name = "librarian-tags"
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[dependencies]
++pdfium-render.workspace = true
+diff --git a/crates/librarian-tags/src/lib.rs b/crates/librarian-tags/src/lib.rs
+new file mode 100644
+index 0000000..78739bc
+--- /dev/null
++++ b/crates/librarian-tags/src/lib.rs
+@@ -0,0 +1,273 @@
++//! The structure tree of a tagged PDF, read through PDFium.
++//!
++//! The PDF engine's safe wrapper does not offer the structure tree. This crate
++//! holds the few raw calls that read it. It opens the file a second time, and
++//! only pages of files that declare themselves tagged are loaded again.
++
++use pdfium_render::prelude::{Pdfium, PdfiumLibraryBindings, PdfiumLibraryBindingsAccessor};
++use std::{
++    collections::HashMap,
++    ffi::{c_int, c_uchar, c_ulong, c_void},
++    fs::File,
++    io::{Read, Seek, SeekFrom},
++    ptr::null_mut,
++};
++
++const DEEPEST: usize = 64;
++const MOST: usize = 100_000;
++
++/// One element of the tree, after its parent.
++#[derive(Debug, Clone, Default, PartialEq)]
++pub struct Node {
++    /// Standard structure type, for example `P`, `H1`, `LI` or `TD`.
++    pub kind: String,
++    pub parent: Option<u32>,
++    pub rowspan: u32,
++    pub colspan: u32,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Owner {
++    /// The element that holds the character.
++    Node(u32),
++    /// Marked by the author as page furniture.
++    Artifact,
++    None,
++}
++
++#[derive(Debug, Clone, Default)]
++pub struct Sheet {
++    pub nodes: Vec<Node>,
++    /// One entry for each character, in the order of the engine's text page.
++    pub chars: Vec<(char, Owner)>,
++}
++
++struct Raw;
++
++impl PdfiumLibraryBindingsAccessor<'static> for Raw {}
++
++#[repr(C)]
++struct Access {
++    length: c_ulong,
++    block: unsafe extern "C" fn(*mut c_void, c_ulong, *mut c_uchar, c_ulong) -> c_int,
++    file: *mut c_void,
++}
++
++unsafe extern "C" fn block(
++    file: *mut c_void,
++    at: c_ulong,
++    to: *mut c_uchar,
++    size: c_ulong,
++) -> c_int {
++    // SAFETY: `file` is the boxed file of a `Tagged`, which outlives the
++    // document. PDFium gives a buffer of `size` bytes, which `fill` starts by
++    // writing before it is read as a slice.
++    let (file, buffer) = unsafe {
++        to.write_bytes(0, size as usize);
++        (
++            &mut *file.cast::<File>(),
++            std::slice::from_raw_parts_mut(to, size as usize),
++        )
++    };
++    #[allow(clippy::unnecessary_cast)]
++    let read = file
++        .seek(SeekFrom::Start(at as u64))
++        .and_then(|_| file.read_exact(buffer));
++    c_int::from(read.is_ok())
++}
++
++pub struct Tagged {
++    bindings: &'static dyn PdfiumLibraryBindings,
++    document: *mut c_void,
++    access: *mut Access,
++}
++
++impl Tagged {
++    /// Open the file again when its catalog says that it is tagged.
++    /// The engine must be bound, which the reference to it shows.
++    pub fn open(_engine: &Pdfium, file: File) -> Option<Self> {
++        let length = c_ulong::try_from(file.metadata().ok()?.len()).ok()?;
++        let access = Box::into_raw(Box::new(Access {
++            length,
++            block,
++            file: Box::into_raw(Box::new(file)).cast(),
++        }));
++        let bindings = Raw.bindings();
++        // SAFETY: `access` has the layout of FPDF_FILEACCESS and lives until
++        // the document is closed in `drop`.
++        let document = unsafe { bindings.FPDF_LoadCustomDocument(access.cast(), None) };
++        let opened = Self {
++            bindings,
++            document: document.cast(),
++            access,
++        };
++        // SAFETY: the handle was checked and stays open while `opened` lives.
++        let tagged = !document.is_null()
++            && bindings.is_true(unsafe { bindings.FPDFCatalog_IsTagged(document) });
++        tagged.then_some(opened)
++    }
++
++    /// Structure of one page, or nothing when the tree has none for it.
++    pub fn page(&self, index: u32) -> Option<Sheet> {
++        let api = self.bindings;
++        // SAFETY: every handle is checked before use, used only within this
++        // call and closed in reverse order of opening.
++        unsafe {
++            let page = api.FPDF_LoadPage(self.document.cast(), index as c_int);
++            if page.is_null() {
++                return None;
++            }
++            let mut sheet = None;
++            let tree = api.FPDF_StructTree_GetForPage(page);
++            if !tree.is_null() {
++                let mut nodes = Vec::new();
++                let mut content = HashMap::new();
++                for at in 0..api.FPDF_StructTree_CountChildren(tree) {
++                    let root = api.FPDF_StructTree_GetChildAtIndex(tree, at);
++                    self.collect(root.cast(), None, 0, &mut nodes, &mut content);
++                }
++                if !content.is_empty() {
++                    let text = api.FPDFText_LoadPage(page);
++                    if !text.is_null() {
++                        let chars = self.owners(text.cast(), &content);
++                        sheet = Some(Sheet { nodes, chars });
++                        api.FPDFText_ClosePage(text);
++                    }
++                }
++                api.FPDF_StructTree_Close(tree);
++            }
++            api.FPDF_ClosePage(page);
++            sheet
++        }
++    }
++
++    unsafe fn collect(
++        &self,
++        element: *mut c_void,
++        parent: Option<u32>,
++        depth: usize,
++        nodes: &mut Vec<Node>,
++        content: &mut HashMap<c_int, u32>,
++    ) {
++        if element.is_null() || depth > DEEPEST || nodes.len() >= MOST {
++            return;
++        }
++        let api = self.bindings;
++        let me = nodes.len() as u32;
++        // SAFETY: the element belongs to the open tree of the caller.
++        unsafe {
++            let kind =
++                wide(|buffer, size| api.FPDF_StructElement_GetType(element.cast(), buffer, size));
++            let mut node = Node {
++                kind,
++                parent,
++                rowspan: 1,
++                colspan: 1,
++            };
++            if matches!(node.kind.as_str(), "TD" | "TH") {
++                for at in 0..api.FPDF_StructElement_GetAttributeCount(element.cast()) {
++                    let set = api.FPDF_StructElement_GetAttributeAtIndex(element.cast(), at);
++                    for (name, span) in [
++                        ("RowSpan", &mut node.rowspan),
++                        ("ColSpan", &mut node.colspan),
++                    ] {
++                        let value = match set.is_null() {
++                            true => continue,
++                            false => api.FPDF_StructElement_Attr_GetValue(set, name),
++                        };
++                        let mut number = 0f32;
++                        if !value.is_null()
++                            && api.is_true(
++                                api.FPDF_StructElement_Attr_GetNumberValue(value, &mut number),
++                            )
++                        {
++                            *span = (number as u32).clamp(1, 1000);
++                        }
++                    }
++                }
++            }
++            nodes.push(node);
++            for at in 0..api.FPDF_StructElement_CountChildren(element.cast()) {
++                let mark = api.FPDF_StructElement_GetChildMarkedContentID(element.cast(), at);
++                if mark >= 0 {
++                    content.entry(mark).or_insert(me);
++                    continue;
++                }
++                let child = api.FPDF_StructElement_GetChildAtIndex(element.cast(), at);
++                self.collect(child.cast(), Some(me), depth + 1, nodes, content);
++            }
++        }
++    }
++
++    unsafe fn owners(
++        &self,
++        text: *mut c_void,
++        content: &HashMap<c_int, u32>,
++    ) -> Vec<(char, Owner)> {
++        let api = self.bindings;
++        let mut known: HashMap<*mut c_void, Owner> = HashMap::new();
++        // SAFETY: the text page is open, and objects live as long as the page.
++        unsafe {
++            (0..api.FPDFText_CountChars(text.cast()))
++                .map(|at| {
++                    let code = api.FPDFText_GetUnicode(text.cast(), at);
++                    let object = api.FPDFText_GetTextObject(text.cast(), at);
++                    let owner = match object.is_null() {
++                        true => Owner::None,
++                        false => *known.entry(object.cast()).or_insert_with(|| {
++                            let mark = api.FPDFPageObj_GetMarkedContentID(object);
++                            match content.get(&mark) {
++                                Some(node) => Owner::Node(*node),
++                                None if self.furniture(object.cast()) => Owner::Artifact,
++                                None => Owner::None,
++                            }
++                        }),
++                    };
++                    (char::from_u32(code).unwrap_or('\0'), owner)
++                })
++                .collect()
++        }
++    }
++
++    unsafe fn furniture(&self, object: *mut c_void) -> bool {
++        let api = self.bindings;
++        // SAFETY: the object belongs to the page that the caller holds open.
++        unsafe {
++            (0..api.FPDFPageObj_CountMarks(object.cast()).max(0)).any(|at| {
++                let mark = api.FPDFPageObj_GetMark(object.cast(), at as c_ulong);
++                !mark.is_null()
++                    && wide(|buffer, size| {
++                        let mut needed: c_ulong = 0;
++                        api.FPDFPageObjMark_GetName(mark, buffer.cast(), size, &mut needed);
++                        needed
++                    }) == "Artifact"
++            })
++        }
++    }
++}
++
++impl Drop for Tagged {
++    fn drop(&mut self) {
++        // SAFETY: both boxes were made in `open`, and nothing uses them once
++        // the document is closed.
++        unsafe {
++            if !self.document.is_null() {
++                self.bindings.FPDF_CloseDocument(self.document.cast());
++            }
++            let access = Box::from_raw(self.access);
++            drop(Box::from_raw(access.file.cast::<File>()));
++        }
++    }
++}
++
++/// Read a UTF-16LE string from a call that reports the bytes it needs.
++fn wide(mut call: impl FnMut(*mut c_void, c_ulong) -> c_ulong) -> String {
++    let needed = call(null_mut(), 0) as usize;
++    if !(4..=4096).contains(&needed) {
++        return String::new();
++    }
++    let mut units = vec![0u16; needed.div_ceil(2)];
++    call(units.as_mut_ptr().cast(), needed as c_ulong);
++    let length = units.iter().position(|u| *u == 0).unwrap_or(units.len());
++    String::from_utf16_lossy(&units[..length])
 +}
