@@ -42,17 +42,30 @@ pub struct Check {
 }
 
 #[derive(Clone, Copy)]
-pub struct PhraseProbe(u32);
+pub struct PhraseProbe {
+    slot: u32,
+    kind: ProbeKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ProbeKind {
+    Spelling,
+    Margin,
+}
 
 impl PhraseProbe {
     pub fn slot(self) -> usize {
-        self.0 as usize
+        self.slot as usize
     }
 
     pub fn accepts(self, page: &PageInput, reading: &str) -> bool {
         page.words
             .get(self.slot())
-            .is_some_and(|w| spelling::plausible_reading(&w.text, reading))
+            .is_some_and(|w| match self.kind {
+                ProbeKind::Spelling => spelling::plausible_reading(&w.text, reading),
+                // Reject even a second difference. Context never gets a vote.
+                ProbeKind::Margin => w.text.strip_prefix('[') == Some(reading),
+            })
     }
 }
 
@@ -106,7 +119,9 @@ pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u
         let mut out = as_checks(out);
         // Share the remaining allowance. New phrase crops only fill spare
         // places after every existing text, locator and index crop is known.
-        phrases.sort_by_key(|p| (p.ordinal, p.page.reverse_bits()));
+        // Run margin checks last so they cannot consume a spelling check's
+        // place or change an existing crop by merging neighboring lines.
+        phrases.sort_by_key(|p| (p.probe.kind, p.ordinal, p.page.reverse_bits()));
         for band in phrases {
             if spare == 0 {
                 break;
@@ -125,7 +140,7 @@ pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u
             {
                 out.entry(band.page).or_default().push(Check {
                     bbox: rect,
-                    probe: Some(PhraseProbe(band.slot)),
+                    probe: Some(band.probe),
                 });
                 spare -= 1;
             }
@@ -167,7 +182,7 @@ fn prose(block: &Block) -> bool {
 
 struct PhraseBand {
     page: u32,
-    slot: u32,
+    probe: PhraseProbe,
     ordinal: usize,
     rect: Rect,
     em: f32,
@@ -364,13 +379,27 @@ fn scanned_text(
                 rank = doubts.ranks.get(&(p.number, id)).copied().unwrap_or(0);
             }
             let mut phrase = doubts.phrases.contains(&(p.number, id));
-            if (rank > 0 || phrase) && covered(rect) {
+            // A dark spine can join the first letter of a line in the
+            // hidden text layer. Test for the closing bracket after grouping
+            // the row, since it may be several words away.
+            let mut margin = rank == 0
+                && rect.x >= 0.
+                && rect.x <= 0.06 * p.width
+                && !w.corroborated
+                && w.text.strip_prefix('[').is_some_and(|tail| {
+                    tail.len() <= 80
+                        && tail.chars().nth(2).is_some()
+                        && tail.chars().all(char::is_alphabetic)
+                });
+            if (rank > 0 || phrase || margin) && covered(rect) {
+                margin = false;
                 rank = 0;
                 phrase = false;
             }
             ink.push(Ink {
                 slot: id,
                 rect,
+                margin,
                 phrase,
                 rank,
                 prose: w.text.chars().filter(|c| c.is_alphabetic()).take(2).count() == 2,
@@ -380,7 +409,7 @@ fn scanned_text(
         if !selected(p.number) {
             continue;
         }
-        if !lines.is_empty() || ink.iter().any(|w| w.rank != 0 || w.phrase) {
+        if !lines.is_empty() || ink.iter().any(|w| w.rank != 0 || w.phrase || w.margin) {
             for (nth, (rank, crop)) in groups(p, ink, lines, phrases).into_iter().enumerate() {
                 found.push(Found {
                     page: p.number,
@@ -905,6 +934,7 @@ struct Ink {
     slot: u32,
     rect: Rect,
     phrase: bool,
+    margin: bool,
     rank: u8,
     prose: bool,
 }
@@ -978,7 +1008,8 @@ fn groups(
 ) -> Vec<(u8, Rect)> {
     // A PDF line id can name just one run. Rebuild rows from centers, then
     // split at gutters before expanding a hit to its entire line of prose.
-    let base = phrases.len();
+    let mut spelling_count = 0;
+    let mut margin_count = 0;
     ink.sort_by(|a, b| a.rect.cy().total_cmp(&b.rect.cy()));
     let mut rest = ink.as_mut_slice();
     while let Some(first) = rest.first() {
@@ -990,12 +1021,36 @@ fn groups(
         let (row, tail) = rest.split_at_mut(n);
         rest = tail;
         row.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x));
+        let margin = margin_count < MAX_GROUPS
+            && row[0].margin
+            && !row
+                .iter()
+                .any(|w| p.words[w.slot as usize].text.contains(']'));
         for run in row.chunk_by(|a, b| b.rect.x - a.rect.right() <= 1.6 * a.rect.h.max(b.rect.h)) {
+            if margin && run[0].slot == row[0].slot && run.len() >= 2 {
+                let rect = run
+                    .iter()
+                    .take(3)
+                    .fold(run[0].rect, |r, w| r.union(&w.rect));
+                if rect.h <= 1.8 * anchor.h && rect.w <= 32. * anchor.h {
+                    phrases.push(PhraseBand {
+                        page: p.number,
+                        probe: PhraseProbe {
+                            slot: run[0].slot,
+                            kind: ProbeKind::Margin,
+                        },
+                        ordinal: margin_count,
+                        rect,
+                        em: rect.h,
+                    });
+                    margin_count += 1;
+                }
+            }
             // A neighbor on either side gives the reader context without
             // opening the entire line. A sole word can sit at a paragraph
             // end. In that case leave room for marks above and below it.
             for (i, word) in run.iter().enumerate().filter(|(_, w)| w.phrase) {
-                let ordinal = phrases.len() - base;
+                let ordinal = spelling_count;
                 if ordinal >= MAX_GROUPS {
                     break;
                 }
@@ -1009,11 +1064,15 @@ fn groups(
                     };
                     phrases.push(PhraseBand {
                         page: p.number,
-                        slot: word.slot,
+                        probe: PhraseProbe {
+                            slot: word.slot,
+                            kind: ProbeKind::Spelling,
+                        },
                         ordinal,
                         rect,
                         em,
                     });
+                    spelling_count += 1;
                 }
             }
             let rank = run.iter().map(|w| w.rank).max().unwrap_or(0);
