@@ -4,6 +4,10 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 
 The experimental branch documents its [CPU benchmarks and limits](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/cpu-recheck/README.md) and [supervised review protocol](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/teacher-trial/PILOT.md). Those measurements cover the standalone parser on the hardware named in that report. Studio and packaged builds need their own checks.
 
+See the [December 2026 parser comparison](docs/PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
+
+Use the [archived comparison guide](tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
+
 ## Functions
 
 | Function | Description |

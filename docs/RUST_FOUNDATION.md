@@ -1528,6 +1528,10 @@ The graphical reader binds each request to the open library, edition block and i
 
 ### 9.9 Measurements of the fast pipeline
 
+See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
+
+Use the [archived comparison guide](../tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
+
 The figures below were taken on 2026-12-11 against Cerebras, with the editor of section 9.3. Each is the result of one run. The runs used synthetic damage of public-domain text. No run was made on the owner's documents.
 
 **Method.** The script `tools/bench/clean_corpus.py` builds documents from the public-domain reference passages in `examples/editorial_holdout_v*.json`, grouped by category. Cases at odd positions form the development half and cases at even positions the holdout half. Each half has five documents of 649 to 1,074 words. Each document is damaged in three ways, with a fixed seed.

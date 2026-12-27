@@ -1,6 +1,7 @@
 //! Deterministic projections of the layout model.
 use super::text::{list_marker, solid};
 use super::*;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderOptions {
@@ -500,6 +501,30 @@ pub(crate) fn html_table(
     out
 }
 
+/// The header rows whose every filled cell is set in one kind of type
+/// throughout. The header mark already sets such a row apart. Type that
+/// distinguishes some of its cells or words is worth writing.
+fn shared_type(element: &Element, set: fn(&Span) -> bool) -> HashSet<u32> {
+    let whole = |cell: &Cell| {
+        let mut at = 0;
+        for span in cell.spans.iter().filter(|span| set(span)) {
+            let gap = cell.text.get(at..span.start as usize);
+            if gap.is_none_or(|gap| gap.contains(char::is_alphanumeric)) {
+                return false;
+            }
+            at = span.end as usize;
+        }
+        let rest = cell.text.get(at..).unwrap_or_default();
+        !rest.contains(char::is_alphanumeric)
+    };
+    let filled = || element.cells.iter().filter(|c| !c.text.trim().is_empty());
+    let mut rows: HashSet<u32> = filled().map(|cell| cell.row).collect();
+    for cell in filled().filter(|cell| !cell.header || !whole(cell)) {
+        rows.remove(&cell.row);
+    }
+    rows
+}
+
 pub(crate) fn table(
     element: &Element,
     options: RenderOptions,
@@ -517,13 +542,20 @@ pub(crate) fn table(
         .map(|c| c.row + 1)
         .max()
         .unwrap_or(0);
+    let bold = shared_type(element, |span| span.bold);
+    let italic = shared_type(element, |span| span.italic);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
     let written = |cell: &Cell, html: bool| {
-        // Header status describes a cell's role. Only the recorded spans
-        // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
-        if options.styles {
+        if options.styles && (bold.contains(&cell.row) || italic.contains(&cell.row)) {
+            let mut spans = cell.spans.clone();
+            for span in &mut spans {
+                span.bold &= !bold.contains(&cell.row);
+                span.italic &= !italic.contains(&cell.row);
+            }
+            projected(&cell.text, &spans, 0, setting, options)
+        } else if options.styles {
             projected(&cell.text, &cell.spans, 0, setting, options)
         } else {
             dressed(&cell.text, &changes(&cell.spans), 0, setting)
@@ -909,6 +941,51 @@ pub fn markdown_with_locations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_header_row_in_one_type_keeps_only_type_that_sets_cells_apart() {
+        let cell = |row, col, text: &str, bold: &[(u32, u32)]| Cell {
+            row,
+            col,
+            rowspan: 1,
+            colspan: 1,
+            header: row < 2,
+            text: text.into(),
+            spans: bold
+                .iter()
+                .map(|&(start, end)| Span {
+                    start,
+                    end,
+                    bold: true,
+                    ..Span::default()
+                })
+                .collect(),
+            words: Vec::new(),
+            bbox: Rect::new(0.0, 0.0, 1.0, 1.0),
+        };
+        let cells = vec![
+            cell(0, 0, "Net sales", &[(0, 3), (4, 9)]),
+            cell(0, 1, "2026", &[(0, 4)]),
+            cell(1, 0, "Unit", &[]),
+            cell(1, 1, "EUR", &[(0, 3)]),
+            cell(2, 0, "Total", &[(0, 5)]),
+            cell(2, 1, "17", &[(0, 2)]),
+        ];
+        let element: Element = serde_json::from_value(serde_json::json!({
+            "id": "e1", "page": 1, "role": "table", "text": "", "order": 0, "font_size": 9.0,
+            "bbox": Rect::new(0.0, 0.0, 1.0, 1.0), "origin": "native", "confidence": 1.0,
+            "rows": 3, "cols": 2, "cells": cells
+        }))
+        .unwrap();
+        let text = table(&element, RenderOptions::default(), |_, _, _| {});
+        for kept in [
+            "<th>Net sales</th><th>2026</th>",
+            "<th>Unit</th><th><b>EUR</b></th>",
+            "<td><b>Total</b></td><td><b>17</b></td>",
+        ] {
+            assert!(text.contains(kept), "{text}");
+        }
+    }
 
     #[test]
     fn visible_links_keep_emphasis_and_uri_in_the_source() {
