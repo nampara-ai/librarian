@@ -1,0 +1,5 @@
+Librarian scored 84.12 vs Nutrient’s archived 70.81 on 42 DP-Bench table pages. CPU only, selective OCR. 🏁
+
+Our internal averages led on 7 selected measures. Includes development data. ParseBench marks Nutrient’s entry unverified.
+
+https://github.com/nampara-ai/librarian/tree/codex/librarian-finish-line-20261226/review/scorecard

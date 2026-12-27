@@ -1,0 +1,42 @@
+# Librarian review for Root
+
+This branch starts at Claude's [240a0e8](https://github.com/nampara-ai/librarian/commit/240a0e8a12d4dc698b61496cd825f9e2f1d0ce62). The ten engine commits end at [a697872](https://github.com/nampara-ai/librarian/commit/a697872de2a0a0db036f87bad3d9f30da06e0a92). The remaining commits add the review files. The source and scores describe the December 26, 2026 candidate.
+
+[Engine changes only](https://github.com/nampara-ai/librarian/compare/240a0e8a12d4dc698b61496cd825f9e2f1d0ce62...a697872de2a0a0db036f87bad3d9f30da06e0a92) · [Engineering report](review/reports/Librarian-Finish-Line.txt) · [Scorecard and sources](review/scorecard/) · [All six original packages](review/packages/) · [Commit correspondence](review/source-map.json)
+
+## Start here
+
+Compare the code at the two pinned endpoints. Review uncertain text layers, decimal fragments and OCR fallbacks first. Then check geometry, headings and rendering. Keep benchmark ground truth out of parser decisions. The headline scores use selective local OCR. Structural classifiers and CPU OCR assets are part of that path.
+
+```sh
+git diff --stat 240a0e8 a697872 -- crates docs README.md
+git log --reverse --oneline 240a0e8..a697872
+python3 review/verify.py
+```
+
+Fetch full history for commit checks. The offline verification checks archive members, checksums, source trees and the recorded score comparisons. Repeating the actual evaluations requires the [external inputs and pinned revisions](review/evidence/06-finish-line/checks/sources.txt), local engines and the [evaluation notes](review/evidence/06-finish-line/checks/README.txt). Several scripts record the original Linux testing workspace and require its named directories. See [build and run instructions](review/evidence/06-finish-line/START-HERE.txt) for engine setup. The two optional review tools run separately.
+
+## What to challenge
+
+1. On 44 reserved heading pages, Librarian scored 81.82 against the archived 84.83. Both new DP-Bench gains came from development pages. Include unlabeled titles, narrow panels and bilingual court scans in a fresh independent acceptance set.
+2. A plausible wrong number in the hidden text can survive ordinary parsing. Exercise the [numeric review utility](review/evidence/06-finish-line/number-review/) on real forms, especially omissions, broken decimals and rotated pages. Review source crops before changing critical fields. The synthetic studies included repeated underlying forms.
+3. The [language suggestion tool](review/evidence/06-finish-line/checks/script5/) handles Bengali and Sinhala with operator confirmation. Check mixed batches, unfamiliar typefaces and accidental script switches. The language studies used generated pages.
+4. The selective OCR timing improved across eight alternating pairs on four logical Linux CPUs. The OCR-off timing check was inconclusive. Reproduce both on the intended 8 GB Mac mini. The [test harness](review/evidence/06-finish-line/checks/lab6/compare-speed.py) includes per-file time through output publication. Keep the [earlier timing failure](review/evidence/06-finish-line/checks/portable-summary.json) in view.
+5. Check interoperability for Rust callers constructing Element literals with the new display field. Older JSON defaults it to false. Test clean installation, offline engine checks and failure recovery before shipping.
+
+## Evidence by stage
+
+| Stage | Browse scripts and reports | Original ZIP |
+| --- | --- | --- |
+| Prototype | [Fast Lab](review/evidence/01-fast-lab/) | [Lab](review/packages/Librarian-Fast-Lab.zip) |
+| Table reconstruction | [Fast Structure](review/evidence/02-fast-structure/) | [Structure](review/packages/Librarian-Fast-Structure.zip) |
+| Selective vision | [Fast Vision](review/evidence/03-fast-vision/) | [Vision](review/packages/Librarian-Fast-Vision.zip) |
+| Scan reading | [Scan Reading](review/evidence/04-scan-reading/) | [Reading](review/packages/Librarian-Scan-Reading.zip) |
+| Recovery and OCR routing | [Scan Recovery](review/evidence/05-scan-recovery/) | [Recovery](review/packages/Librarian-Scan-Recovery.zip) |
+| Heading and CPU changes | [Finish Line](review/evidence/06-finish-line/) | [Final](review/packages/Librarian-Finish-Line.zip) |
+
+The original ZIP files preserve all 629 entries, including the original Git bundles, patch files, source archives and historical graphics. Each evidence directory exposes the text files directly and includes a CONTENTS.json index. Run a package's original manifest check from a fully unpacked copy of its ZIP. The [historical graphics](review/history/) cover earlier builds and settings. Use the [final scorecard](review/scorecard/Librarian-Scorecard.png) for this candidate.
+
+The benchmark build in the original reports is baf1bad. GitHub recreated the commits with new metadata. Each original and GitHub commit has the same Git tree, verified through [source-map.json](review/source-map.json). To recover the original IDs, extract the final ZIP and fetch its bundle from a local clone with the base commit. The private-use warning in the first prototype describes repository visibility at that earlier stage. Its two patch contexts are present in the public base revision.
+
+Keep these research assets on the review branch. The code-only comparison is the appropriate starting point for integration.
