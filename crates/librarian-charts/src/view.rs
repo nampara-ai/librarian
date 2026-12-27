@@ -86,18 +86,21 @@ impl<'a> View<'a> {
             phrases.to_vec()
         };
         let mut grounds = grounds(&marks, &phrases, scene);
+        // The samples of a legend with the names inside look like a bar, with
+        // a cell for the word "Key" in front.
+        let mut keys: Vec<Frame> = Vec::new();
         for entry in entries.iter().filter(|e| e.inner) {
-            // The samples of a legend with the names inside look like a bar.
-            let mark = turn(&entry.mark);
-            for (bar, ground) in marks.bars.iter().zip(&mut grounds) {
-                *ground |= (bar.frame.y0 - mark.y0).abs() < 0.5
-                    && (bar.frame.y1 - mark.y1).abs() < 0.5
-                    && bar.frame.meet(&mark).w() > 0.0
-                    || !flip
-                        && (bar.frame.x0 - mark.x0).abs() < 0.5
-                        && (bar.frame.x1 - mark.x1).abs() < 0.5
-                        && bar.frame.meet(&mark).h() > 0.0;
+            let mark = entry.mark;
+            match keys.iter_mut().find(|k| (k.y0 - mark.y0).abs() < 0.5) {
+                Some(key) => *key = key.union(&mark),
+                None => keys.push(mark),
             }
+        }
+        for (bar, ground) in marks.bars.iter().zip(&mut grounds) {
+            let f = turn(&bar.frame);
+            *ground |= keys.iter().any(|k| {
+                (f.y0 - k.y0).abs() < 0.5 && (f.y1 - k.y1).abs() < 0.5 && k.grow(4.0).touches(&f)
+            });
         }
         Self {
             scene,
@@ -120,10 +123,25 @@ impl<'a> View<'a> {
         if self.flip { frame.flip() } else { *frame }
     }
 
+    /// Numbers that may label an axis. Those written on a bar do not.
     pub fn tokens(&self) -> Vec<Token> {
+        let painted: Vec<&Frame> = self
+            .marks
+            .bars
+            .iter()
+            .zip(&self.grounds)
+            .filter(|(b, ground)| {
+                !b.hollow && !crate::plot::pale(b.ink) && (!**ground || self.keyed(&b.frame))
+            })
+            .map(|(b, _)| &b.frame)
+            .collect();
         self.numbers
             .iter()
             .enumerate()
+            .filter(|(_, n)| {
+                let (x, y) = (n.frame.cx(), n.frame.cy());
+                !painted.iter().any(|f| f.holds(x, y))
+            })
             .map(|(i, n)| Token {
                 phrase: i,
                 frame: n.frame,
@@ -132,6 +150,12 @@ impl<'a> View<'a> {
                 nums: n.nums.clone(),
             })
             .collect()
+    }
+
+    /// Whether a bar is the sample of a legend with the name inside.
+    fn keyed(&self, bar: &Frame) -> bool {
+        let page = self.turn(bar);
+        self.entries.iter().any(|e| e.inner && e.mark == page)
     }
 
     /// Axes whose values change along y.

@@ -114,9 +114,12 @@ fn swatches(marks: &Marks) -> Vec<Swatch> {
 pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
     let mut samples = swatches(marks);
     samples.sort_by(|a, b| a.frame.x0.total_cmp(&b.frame.x0));
+    let keys = keys(marks, phrases);
+    samples.retain(|s| !keys.iter().any(|k| k.mark == s.frame));
     let mut out: Vec<Entry> = Vec::new();
     for (index, phrase) in phrases.iter().enumerate() {
-        if !phrase.upright() || phrase.text.trim().is_empty() {
+        let named = keys.iter().any(|k| k.phrases.contains(&index));
+        if !phrase.upright() || phrase.text.trim().is_empty() || named {
             continue;
         }
         let size = phrase.size;
@@ -241,7 +244,7 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
     }
     let mut out = single;
     wrap(&mut out, phrases);
-    out.extend(keys(marks, phrases));
+    out.extend(keys);
     blocks(&mut out);
     out
 }

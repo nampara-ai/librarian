@@ -7,8 +7,9 @@ use crate::{
     chart::Kind,
     curves::{self, Curve, Shape},
     lattice::{self, Post},
-    legend::Sample,
-    marks::white,
+    legend::{Entry, Sample},
+    marks::{apart, white},
+    names,
     printed::{self, Hit, Rod},
     region::Region,
     scale::Scale,
@@ -80,6 +81,9 @@ impl Plot {
             .iter()
             .map(|s| s.points.iter().flatten().count())
             .sum()
+    }
+    fn inks(&self) -> Vec<Ink> {
+        self.strands.iter().flat_map(|s| s.inks.clone()).collect()
     }
     pub fn hits(&self) -> usize {
         self.strands
@@ -228,7 +232,8 @@ fn blocks(
     inks.sort_unstable();
     inks.dedup();
     let known = inks.iter().filter(|i| named(**i)).count();
-    let single = lattice.places == 1 && !multi && known < 2;
+    // Colours stand for classes only if they return.
+    let single = lattice.places == 1 && !multi && (known < 2 || inks.len() * 5 > items.len() * 3);
     // Within a group, a category may be painted in other colours.
     let varied = |place: usize| {
         let mut own: Vec<Ink> = items
@@ -318,6 +323,35 @@ fn blocks(
             strand.points[item.slot] = Some(point);
         }
     }
+    // Stacks whose colours change from one category to the next: what counts is
+    // the place in the stack.
+    if multi && lattice.places == 1 {
+        let most = items.iter().map(|i| i.count).max().unwrap_or(1);
+        let slots = cells.len();
+        let scattered = strands.len() * slots > 2 * items.len() && strands.len() > most;
+        let even = items.iter().filter(|i| i.count == most).count() * 10 >= items.len() * 8;
+        if scattered && even && known < 2 {
+            let mut levels: BTreeMap<(usize, Ink, usize), Strand> = BTreeMap::new();
+            for ((_, ink, _), strand) in strands {
+                for (slot, point) in strand.points.iter().enumerate() {
+                    let Some(point) = point else { continue };
+                    let Some(item) = items.iter().find(|i| {
+                        i.slot == slot && i.end == point.rod.end && i.start == point.rod.start
+                    }) else {
+                        continue;
+                    };
+                    let home = levels.entry((0, [0, 0, 0], item.level)).or_insert_with(|| Strand {
+                        points: vec![None; lattice.slots.len()],
+                        inks: Vec::new(),
+                        ..strand.clone()
+                    });
+                    home.points[slot] = Some(point.clone());
+                    home.inks.push(ink);
+                }
+            }
+            strands = levels;
+        }
+    }
     let mut strands: Vec<((usize, Ink, usize), Strand)> = strands.into_iter().collect();
     // From left to right, and in a stack from the base outwards.
     let away = |s: &Strand| {
@@ -378,6 +412,25 @@ fn gather(view: &View<'_>, sets: &[Set], frame: &Frame, used: &[bool]) -> Vec<Se
         }
     }
     for set in &mut out {
+        // Parts of icons stand beside the bars, thin and out of step.
+        let ink = |c: &crate::bars::Column| -> f32 {
+            c.bars.iter().map(|&b| view.marks.bars[b].frame.h()).sum::<f32>() * c.w()
+        };
+        let main = set
+            .columns
+            .iter()
+            .max_by(|a, b| ink(a).total_cmp(&ink(b)))
+            .map_or(0.0, |c| c.w());
+        let wide: Vec<f32> = set
+            .columns
+            .iter()
+            .filter(|c| c.w() > 0.45 * main)
+            .map(|c| c.at())
+            .collect();
+        if wide.len() >= 2 {
+            set.columns
+                .retain(|c| c.w() > 0.45 * main || wide.iter().any(|w| (w - c.at()).abs() < 0.6 * main));
+        }
         set.columns.sort_by(|a, b| a.x0.total_cmp(&b.x0));
     }
     out
@@ -480,17 +533,30 @@ impl Context<'_> {
         (out, Some(end))
     }
 
-    /// Phrases that serve an axis.
-    fn ticks(&self, scales: &[&Scale]) -> Vec<bool> {
+    /// Phrases that serve an axis or name one of the colours.
+    fn ticks(&self, scales: &[&Scale], inks: &[Ink], bars: &[usize]) -> Vec<bool> {
         let mut taken = vec![false; self.view.phrases.len()];
         for scale in scales {
             for tick in &scale.ticks {
                 taken[self.view.numbers[tick.phrase].phrase] = true;
             }
         }
-        for entry in self.view.entries {
-            for &p in &entry.phrases {
-                taken[p] = true;
+        let entries = self.view.entries;
+        let known = |e: &Entry| e.inks.iter().any(|i| inks.iter().any(|o| apart(*i, *o) < 40));
+        for entry in entries {
+            // The others of a legend look like the known ones.
+            let legend = || {
+                entries.iter().any(|o| {
+                    o.block == entry.block
+                        && known(o)
+                        && (o.mark.w() - entry.mark.w()).abs() < 1.0
+                        && (o.mark.h() - entry.mark.h()).abs() < 1.0
+                })
+            };
+            if (known(entry) || legend()) && !names::inside_marks(self.view, bars, entry) {
+                for &p in &entry.phrases {
+                    taken[p] = true;
+                }
             }
         }
         taken
@@ -676,11 +742,19 @@ impl Context<'_> {
             plot.strands = block.strands;
             plot.bars = block.bars;
         }
+        let inks: Vec<Ink> = plot
+            .strands
+            .iter()
+            .flat_map(|s| s.inks.clone())
+            .chain(curves.iter().map(|c| c.ink))
+            .collect();
         let taken = self.ticks(
             &[Some(&main), other.as_ref()]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>(),
+            &inks,
+            &plot.bars,
         );
         if plot.slots.is_empty() {
             if self.lay(&mut plot, &curves, &taken).is_none() {
@@ -694,6 +768,12 @@ impl Context<'_> {
         for curve in &curves {
             let scale = &main;
             match self.trace(&plot, curve, scale) {
+                // Among bars, a few small shapes are decoration.
+                Some(strand)
+                    if curve.shape == Shape::Dots
+                        && plot.base.is_some()
+                        && !self.named(curve.ink)
+                        && strand.points.iter().flatten().count() * 2 < plot.slots.len() => {}
                 Some(strand) => plot.strands.push(strand),
                 None if curve.knots.is_empty() => plot.missed += curve.dots.len(),
                 None => plot.missed += curve.knots.len(),
@@ -1492,7 +1572,7 @@ impl Context<'_> {
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         self.totals(&mut plot, &mut free, &pool);
-        let mut taken = self.ticks(&[]);
+        let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);
         for strand in &plot.strands {
             for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
                 taken[view.numbers[hit.number].phrase] = true;
@@ -1576,7 +1656,7 @@ impl Context<'_> {
             total: None,
         };
         plot.score = 0.8 * plot.points() as f32;
-        let mut taken = self.ticks(&[]);
+        let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);
         for strand in &plot.strands {
             for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
                 taken[view.numbers[hit.number].phrase] = true;

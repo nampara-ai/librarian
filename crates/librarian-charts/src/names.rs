@@ -28,7 +28,7 @@ pub fn find(
     let mut best: Option<(f32, Vec<(usize, usize)>)> = None;
     for block in blocks {
         let own: Vec<usize> = (0..view.entries.len())
-            .filter(|&i| view.entries[i].block == block && !inside_marks(view, plot, &view.entries[i]))
+            .filter(|&i| view.entries[i].block == block && !inside_marks(view, &plot.bars, &view.entries[i]))
             .collect();
         if own.is_empty() {
             continue;
@@ -53,6 +53,9 @@ pub fn find(
     if let Some((score, pairs)) = best
         && score > 0.0
     {
+        let mut pairs = pairs;
+        let block = view.entries[pairs[0].1].block;
+        pairs.extend(tints(view, block, plot, &pairs));
         for (strand, entry) in pairs {
             let e = &view.entries[entry];
             names[strand] = Some(Name {
@@ -92,7 +95,7 @@ pub fn find(
             let vivid = strand.ink.iter().max().zip(strand.ink.iter().min()).is_some_and(|(a, b)| a - b > 40);
             let only = inks.iter().filter(|i| apart(**i, strand.ink) < 40).count() == 1;
             let coloured = tone < 45 && vivid && only && !pale(strand.ink);
-            let end = tip(view, plot, strand, p);
+            let end = tip(view, strand, p);
             let cost = match (coloured, end) {
                 (true, Some(d)) => d * 0.3,
                 (true, None) => 3.0 + gap(&plot.region, &p.frame) / 40.0,
@@ -161,7 +164,7 @@ fn wrap(view: &View<'_>, at: usize, name: &mut Name, busy: &mut [bool]) {
 
 /// Distance in text heights from a text to the end of a line, or to the part of
 /// the last stack that it stands beside.
-fn tip(view: &View<'_>, plot: &Plot, strand: &Strand, p: &Phrase) -> Option<f32> {
+fn tip(view: &View<'_>, strand: &Strand, p: &Phrase) -> Option<f32> {
     if view.flip {
         return None;
     }
@@ -184,15 +187,21 @@ fn tip(view: &View<'_>, plot: &Plot, strand: &Strand, p: &Phrase) -> Option<f32>
             None
         }
         Kind::StackedBar | Kind::Area => {
-            let point = last;
-            let dx = p.frame.x0 - point.rod.frame.x1;
-            let (a, b) = (
-                point.rod.start.min(point.rod.end),
-                point.rod.start.max(point.rod.end),
-            );
-            let _ = plot;
-            ((0.0..5.0 * p.size).contains(&dx) && p.mid > a - 0.4 * p.size && p.mid < b + 0.4 * p.size)
-                .then(|| (p.mid - (a + b) / 2.0).abs() / (b - a).max(p.size))
+            // Level with its part of the last stack, or of the first.
+            for (point, dx, malus) in [
+                (last, p.frame.x0 - last.rod.frame.x1, 0.0),
+                (first, first.rod.frame.x0 - p.frame.x1, 0.3),
+            ] {
+                let (a, b) = (
+                    point.rod.start.min(point.rod.end),
+                    point.rod.start.max(point.rod.end),
+                );
+                let level = p.mid > a - 0.4 * p.size && p.mid < b + 0.4 * p.size;
+                if (0.0..5.0 * p.size).contains(&dx) && level {
+                    return Some((p.mid - (a + b) / 2.0).abs() / (b - a).max(p.size) + malus);
+                }
+            }
+            None
         }
         _ => None,
     }
@@ -200,15 +209,55 @@ fn tip(view: &View<'_>, plot: &Plot, strand: &Strand, p: &Phrase) -> Option<f32>
 
 /// The samples of a legend are small and stand apart; a mark of the chart with
 /// a text beside it is not one.
-fn inside_marks(view: &View<'_>, plot: &Plot, entry: &Entry) -> bool {
+pub fn inside_marks(view: &View<'_>, bars: &[usize], entry: &Entry) -> bool {
     let mark = view.turn(&entry.mark);
-    plot.bars.iter().any(|&b| {
+    bars.iter().any(|&b| {
         let f = &view.marks.bars[b].frame;
         (f.x0 - mark.x0).abs() < 0.6
             && (f.y0 - mark.y0).abs() < 0.6
             && (f.x1 - mark.x1).abs() < 0.6
             && (f.y1 - mark.y1).abs() < 0.6
     })
+}
+
+/// Fillings are often paler than the sample in the legend: the same colour made
+/// transparent. Pairs what is left over if no other entry comes close.
+fn tints(
+    view: &View<'_>,
+    block: usize,
+    plot: &Plot,
+    pairs: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
+    let deep = |ink: Ink| ink.map(|v| 255.0 - f32::from(v));
+    let angle = |a: Ink, b: Ink| {
+        let (a, b) = (deep(a), deep(b));
+        let dot: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
+        let len = |v: &[f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        (len(&a) > 15.0 && len(&b) > 15.0).then(|| (dot / (len(&a) * len(&b))).clamp(-1.0, 1.0).acos())
+    };
+    let left: Vec<usize> = (0..view.entries.len())
+        .filter(|&e| view.entries[e].block == block && !pairs.iter().any(|(_, o)| *o == e))
+        .collect();
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (s, strand) in plot.strands.iter().enumerate() {
+        if pairs.iter().any(|(o, _)| *o == s) {
+            continue;
+        }
+        let mut near: Vec<(f32, usize)> = left
+            .iter()
+            .filter_map(|&e| Some((angle(*view.entries[e].inks.first()?, strand.ink)?, e)))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let clear = near.get(1).is_none_or(|n| n.0 > 0.15);
+        if let Some(&(far, e)) = near.first()
+            && far < 0.06
+            && clear
+            && !out.iter().any(|(_, o)| *o == e)
+        {
+            out.push((s, e));
+        }
+    }
+    out
 }
 
 /// Pairs strands with entries by their look, the most alike first.

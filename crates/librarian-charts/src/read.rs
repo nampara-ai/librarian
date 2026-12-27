@@ -290,8 +290,13 @@ fn share(charts: &mut Vec<(Chart, Place)>) {
         let before = place.region.x1 < charts[donor].1.region.x0;
         charts[donor].1.proof.join(&place.proof);
         let main = &mut charts[donor].0;
-        head(main);
-        head(&mut extra);
+        // A title of its own for each side heads its columns.
+        if main.title.is_some() && extra.title.is_some() {
+            head(main);
+            head(&mut extra);
+        } else {
+            main.title = main.title.take().or(extra.title.take());
+        }
         main.frame = main.frame.union(&extra.frame);
         if before {
             std::mem::swap(&mut main.series, &mut extra.series);
