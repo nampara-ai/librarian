@@ -12,13 +12,14 @@ const CONFIRMED: f32 = 0.6;
 const STRAYED: f32 = 0.03;
 const MOST_PAIRS: usize = 4_000_000;
 
-pub fn strips(page: &PageInput) -> Vec<Rect> {
+pub fn strips(page: &PageInput, found: &[Rect]) -> Vec<Rect> {
     let mut tables: Vec<Rect> = page
         .regions
         .iter()
         .flatten()
         .filter(|r| r.tabular() && r.table.is_some())
         .map(|r| r.bbox)
+        .chain(found.iter().copied())
         .collect();
     tables.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut strips: Vec<(f32, f32)> = Vec::new();
@@ -36,7 +37,7 @@ pub fn strips(page: &PageInput) -> Vec<Rect> {
         .collect()
 }
 
-pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
+pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
     let layer = page.has_hidden_ocr_layer();
     let readable: Vec<u32> = (0..page.words.len() as u32)
         .filter(|&id| {
@@ -80,19 +81,27 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
     let (rivals, mut kept): (Vec<ModelRegion>, Vec<ModelRegion>) = regions
         .into_iter()
         .partition(|old| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox)));
-    for old in rivals {
+    let held = |tables: &[ModelRegion], old: &Rect| {
         let (mut read, mut all) = (0usize, 0usize);
         for word in readable.iter().map(|&id| &page.words[id as usize]) {
-            if !old.bbox.contains_center(&word.bbox) || leader(&word.text) {
+            if !old.contains_center(&word.bbox) || leader(&word.text) {
                 continue;
             }
             all += 1;
-            let held = tables
+            let inside = tables
                 .iter()
                 .any(|new| new.bbox.contains_center(&word.bbox));
-            read += usize::from(held || tokens(&word.text).iter().all(|t| spoken.contains(t)));
+            read += usize::from(inside || tokens(&word.text).iter().all(|t| spoken.contains(t)));
         }
-        if (read as f32) < COVERED * all as f32 {
+        read as f32 >= COVERED * all as f32
+    };
+    for old in found {
+        if !held(&tables, old) {
+            tables.retain(|new| !rival(old, &new.bbox));
+        }
+    }
+    for old in rivals {
+        if !held(&tables, &old.bbox) {
             tables.retain(|new| !rival(&old.bbox, &new.bbox));
             kept.push(old);
         } else if let Some(shape) = &old.table {
@@ -813,15 +822,23 @@ fn centre(cells: &mut [ShapeCell], members: &[usize], columns: &[Extent]) {
 }
 
 fn narrow(cells: &mut [ShapeCell], columns: &[Extent]) {
-    let Some(&end) = columns.last().filter(|_| columns.len() > 2) else {
+    let Some(&end) = columns.last() else {
         return;
     };
     for cell in cells {
-        if cell.empty || cell.colspan as usize != columns.len() {
+        if cell.empty || cell.colspan == 1 {
+            continue;
+        }
+        let next = columns.get(cell.col as usize + 1).map_or(end.1, |c| c.0);
+        let left = columns[cell.col as usize].0 + cell.bbox.h;
+        if !cell.header && cell.bbox.x < left && cell.bbox.right() < next {
+            cell.colspan = 1;
+        }
+        if cell.colspan as usize != columns.len() {
             continue;
         }
         let off = |first: usize| ((columns[first].0 + end.1) / 2.0 - cell.bbox.cx()).abs();
-        if cell.bbox.x > columns[0].1 && off(1) + 0.5 * cell.bbox.h < off(0) {
+        if columns.len() > 2 && cell.bbox.x > columns[0].1 && off(1) + 0.5 * cell.bbox.h < off(0) {
             cell.col = 1;
             cell.colspan -= 1;
         }
@@ -888,6 +905,10 @@ fn level(
             && same_line(a, b)
         {
             let members: Vec<usize> = above.cells.iter().chain(&line.cells).copied().collect();
+            let gap = |cell: &ShapeCell, c: u32| {
+                let band = columns[c as usize];
+                (band.0 - cell.bbox.cx()).max(cell.bbox.cx() - band.1)
+            };
             let mut places: Vec<(u32, u32)> = members
                 .iter()
                 .map(|&m| {
@@ -900,19 +921,25 @@ fn level(
                     if cell.colspan == 1 || !crowded {
                         return (cell.col, cell.colspan);
                     }
-                    let gap = |c: &u32| {
-                        let band = columns[*c as usize];
-                        (band.0 - cell.bbox.cx()).max(cell.bbox.cx() - band.1)
-                    };
                     let nearest = (cell.col..cell.col + cell.colspan)
-                        .min_by(|a, b| gap(a).total_cmp(&gap(b)));
+                        .min_by(|&a, &b| gap(cell, a).total_cmp(&gap(cell, b)));
                     (nearest.unwrap_or(cell.col), 1)
                 })
                 .collect();
-            let wanted = places.clone();
-            places.sort_unstable();
-            if places.windows(2).all(|p| p[0].0 + p[0].1 <= p[1].0) {
-                for (&member, (col, colspan)) in members.iter().zip(wanted) {
+            let apart = |places: &[(u32, u32)]| {
+                let mut places = places.to_vec();
+                places.sort_unstable();
+                places.windows(2).all(|p| p[0].0 + p[0].1 <= p[1].0)
+            };
+            if !apart(&places) {
+                for (place, &m) in places.iter_mut().zip(&members) {
+                    let nearest = (0..columns.len() as u32)
+                        .min_by(|&a, &b| gap(&cells[m], a).total_cmp(&gap(&cells[m], b)));
+                    *place = (nearest.unwrap_or(place.0), 1);
+                }
+            }
+            if apart(&places) {
+                for (&member, (col, colspan)) in members.iter().zip(places) {
                     cells[member].col = col;
                     cells[member].colspan = colspan;
                 }
@@ -1034,6 +1061,7 @@ mod tests {
             <tr><td>Costs</td><td>5</td><td>8%</td></tr></table>";
         adopt(
             &mut page,
+            &[],
             Rect::from_edges(0.0, 90.0, 600.0, 160.0),
             reading,
         );

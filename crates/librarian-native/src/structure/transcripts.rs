@@ -14,8 +14,8 @@ pub(crate) struct Strip {
     longest: usize,
 }
 
-pub(crate) fn strips(page: &PageInput) -> Vec<Strip> {
-    placing::strips(page)
+pub(crate) fn strips(page: &PageInput, found: &[Rect]) -> Vec<Strip> {
+    placing::strips(page, found)
         .into_iter()
         .filter_map(|area| {
             let inside = page.words.iter().filter(|w| area.contains_center(&w.bbox));
@@ -37,6 +37,7 @@ pub(crate) fn read(
     vision: &Vision,
     page: &mut PageInput,
     image: &DynamicImage,
+    found: &[Rect],
     strips: Vec<Strip>,
 ) -> Result<()> {
     let scale = image.width() as f32 / page.width;
@@ -48,7 +49,7 @@ pub(crate) fn read(
         }
         let part = image.crop_imm(0, top, image.width(), bottom - top);
         if let Some(reading) = vision.transcribe(&part.into_rgb8(), longest)? {
-            placing::adopt(page, area, &reading);
+            placing::adopt(page, found, area, &reading);
         }
     }
     Ok(())

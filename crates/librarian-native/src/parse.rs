@@ -293,8 +293,13 @@ impl Modelled {
             return Ok(());
         };
         let total = input.pages.len();
+        let document = reconstruct(input)?;
         for (index, page) in input.pages.iter_mut().enumerate() {
-            let strips = transcripts::strips(page);
+            let tables = document.elements.iter().filter(|e| {
+                e.page == page.number && e.role == layout::Role::Table && e.rows * e.cols > 1
+            });
+            let found: Vec<Rect> = tables.map(|e| e.bbox).collect();
+            let strips = transcripts::strips(page, &found);
             if strips.is_empty() {
                 continue;
             }
@@ -308,7 +313,7 @@ impl Modelled {
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
-            transcripts::read(vision, page, &image, strips)?;
+            transcripts::read(vision, page, &image, &found, strips)?;
         }
         Ok(())
     }
