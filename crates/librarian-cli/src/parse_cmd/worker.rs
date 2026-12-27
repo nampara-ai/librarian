@@ -183,6 +183,9 @@ struct Bench {
 }
 
 fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
+    // Select the same managed or bundled engines fingerprinted by the parent.
+    #[cfg(target_os = "macos")]
+    librarian_native::config::read_distribution()?;
     let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
     settings.spread.apply();
     reply(&Reply::Ready);

@@ -17,7 +17,7 @@ The experimental branch documents its [CPU benchmarks and limits](https://github
 
 ## PDF Studio
 
-Open the PDF for a fast first pass. Studio reports pages that still need OCR. In Export, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
+Open the PDF for a fast first pass. Studio reports pages that still need OCR. When exporting in the Mac app, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
 
 The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation.
 
@@ -49,7 +49,11 @@ Studio can recheck a possible scan artifact at the left edge of a page. A dark b
 
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
-For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
+In the terminal, **Reread locally → Selective** runs local OCR on unread image regions likely to contain text. Some images may remain unread. **Reread locally → Structure** uses installed models to infer layout and tables from existing words without OCR.
+
+Preview the work with `librarian studio reread book.librarian --mode selective --plan-only` or substitute `--mode structure`. Replace `--plan-only` with `--output copy.librarian` for a new project outside the original. Both modes run without a cache and reject `--fresh`. They skip protected and sensitive pages and retain them in the copy.
+
+For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [page replacement](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
 
 On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.
 
@@ -71,7 +75,7 @@ Focused OCR also checks damaged page references in a scanned back-of-book index.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
-Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. Use `studio doctor` to check which local readers this installation can use. The restricted Mac package uses its Apple Vision helper for automatic recognition.
+Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. `studio doctor` lists OCR and structure assets without running the readers. The restricted Mac package uses its Apple Vision helper for automatic recognition.
 
 Replace the quoted paths and choose output folders that do not yet exist. Use `studio desk` to edit blocks and undo changes. Exit the editor, review competing readings, then export the current revision as Markdown with local images and a receipt.
 
@@ -95,7 +99,7 @@ Run `librarian studio schema` for the running worker’s block and patch schemas
 
 In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
 
-The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
 
 In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
 

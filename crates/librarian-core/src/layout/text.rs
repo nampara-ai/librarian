@@ -230,6 +230,8 @@ pub(crate) struct Line {
     pub ocr_typography: bool,
     pub chars: usize,
     pub tokens: usize,
+    /// The opening letter and its continuation share a token.
+    pub drop_cap: bool,
 }
 
 pub(super) fn wide(c: char) -> bool {
@@ -304,14 +306,15 @@ impl Line {
             ocr_typography,
             chars: chars + wide,
             tokens: words.len() + wide / 2,
+            drop_cap: false,
             words,
         }
     }
 
     pub fn text(&self, ctx: &Ctx) -> String {
         let mut text = String::new();
-        for &id in &self.words {
-            if !text.is_empty() {
+        for (i, &id) in self.words.iter().enumerate() {
+            if !text.is_empty() && (i != 1 || !self.drop_cap) {
                 text.push(' ');
             }
             text.push_str(&ctx.word(id).text);
@@ -874,7 +877,8 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         && left.text.ends_with(char::is_alphabetic)
                         && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
                         && gap < 0.4 * word_size(word);
-                    separator = if stretched
+                    separator = if (word_index == 1 && line.drop_cap)
+                        || stretched
                         || trailing
                         || label
                         || cjk_ordinal(ctx, line, word_index)

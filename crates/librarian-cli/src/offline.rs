@@ -124,6 +124,12 @@ impl Cli {
 }
 
 fn main() -> ExitCode {
+    let code = dispatch();
+    librarian_native::inference::shutdown();
+    code
+}
+
+fn dispatch() -> ExitCode {
     librarian_native::studio::restrict_discovery();
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
         return code;

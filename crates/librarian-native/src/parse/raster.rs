@@ -94,6 +94,22 @@ pub(super) fn select(page: &PageInput, region: Rect) -> bool {
     true
 }
 
+/// Route the original unread placements together, before any OCR changes
+/// the page. A suspect transcript still uses Studio's alternate readings.
+pub(crate) fn select_for_studio(
+    page: &PageInput,
+    unread: impl Iterator<Item = (usize, Rect)>,
+) -> impl Iterator<Item = (usize, Rect)> {
+    let (slots, regions): (Vec<_>, Vec<_>) = unread
+        .map(|(slot, bbox)| (slot, (bbox, select(page, bbox))))
+        .unzip();
+    let suspect = super::transcript::suspect(page, &regions);
+    slots
+        .into_iter()
+        .zip(regions)
+        .filter_map(move |(slot, (bbox, selected))| (selected || suspect).then_some((slot, bbox)))
+}
+
 fn sizable(page: &PageInput, region: &Rect) -> bool {
     region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
 }

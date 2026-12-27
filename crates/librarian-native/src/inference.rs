@@ -59,3 +59,15 @@ pub fn environment(engines: &Path) -> Result<Environment> {
     *shared = Some(environment.clone());
     Ok(environment)
 }
+
+/// Release the last shared ONNX environment after the process has joined its
+/// readers. On macOS, retaining it into C++ static destruction can abort even
+/// after a successful job. The runtime allows only one initialization per
+/// process, so call this only at final shutdown.
+pub fn shutdown() {
+    let environment = SHARED
+        .lock()
+        .unwrap_or_else(|held| held.into_inner())
+        .take();
+    drop(environment);
+}

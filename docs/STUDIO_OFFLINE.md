@@ -4,20 +4,21 @@ Use an Apple Silicon Mac running macOS 14 or later for the local model tools. Di
 
 ## Request the complete kit
 
-You can use the [Mac app](STUDIO_MAC.md) or the terminal program. Keep local models and projects outside the app bundle. The default app can also use a service you select. Leave that option off on standalone machines.
+You can use the [Mac app](STUDIO_MAC.md) or the terminal program. Keep operator-supplied GGUF files and projects outside the app bundle. The default app can also use a service you select. Leave that option off on standalone machines.
 
-For the **rank-only kit**, request `librarian-rank` as the sole model tool. The Mac app and terminal desk use a separately approved local GGUF for likelihood comparisons. The CLI omits service arguments (`--endpoint`, `--model`, `--service-revision`, `--ca`, `--use-local-token`) and executable overrides (`--ranker`, `--llama-server`). The kit includes no model server and has no HTTP model path. Maintain physical and network isolation. Verify the packaging source and contents through an independent trusted channel.
+For the **rank-only kit**, request `librarian-rank` as the sole GGUF tool. The Mac app and terminal desk use a separately approved local GGUF for likelihood comparisons. The CLI omits service arguments (`--endpoint`, `--model`, `--service-revision`, `--ca`, `--use-local-token`) and executable overrides (`--ranker`, `--llama-server`). The kit includes no model server and has no HTTP model path. Maintain physical and network isolation. Verify the packaging source and contents through an independent trusted channel.
 
-Ask the distributor for the following folders on approved media. The examples use `/Volumes/Kit` and the filenames below. The two-executable row applies to the standard kit only. For model-free work, skip the `Model/` transfer, model checks and `model` assignment.
+Ask the distributor for the following folders on approved media. The examples use `/Volumes/Kit` and the filenames below. The two-executable row applies to the standard kit only. If you skip GGUF comparisons, omit the `Model/` transfer, GGUF checks and `model` assignment.
 
 | Location | Contents to check |
 | --- | --- |
 | `Studio/` | `librarian`, `librarian-vision` for Apple Vision OCR, `engines/pdfium/lib/libpdfium.dylib`, PDFium manifest and licenses, `build.json`, `SHA256SUMS`, manuals and notices |
-| `Studio/` with rank-only inference | Require `librarian-rank` and reject a kit containing `llama-server`. Check the `rank_only` flag and the `ranker` entry in `build.json`. |
+| `Studio/` with structure models | Check `structure` in `build.json`. Under `engines/` expect `onnxruntime` and a `model.onnx` in each of `layout`, `table-encoder`, `table-decoder` and `table-boxes`. All five directories include `manifest.json`. |
+| `Studio/` with rank-only inference | Require `librarian-rank` and reject a kit containing `llama-server`. Check the `rank_only` flag and the `inference.ranker` entry in `build.json`. |
 | `Studio/` with chat and ranking tools | Expect both `librarian-rank` and `llama-server`. For either inference package check `inference.revision` against the approved llama.cpp build, here b10470 at `34af94cd9ab277632e27caeec2d41de2fd091b31`. |
-| `Model/` supplied by the operator | Qwen3 0.6B Q8_0 GGUF weights named `Qwen3-0.6B-Q8_0.gguf` here, the license for those weights as `LICENSE`, and any required notices. Check the source, revision and permitted use before transfer. Studio packaging collects no models. |
+| `Model/` supplied by the operator | Qwen3 0.6B Q8_0 GGUF weights named `Qwen3-0.6B-Q8_0.gguf` here, the license for those weights as `LICENSE`, and any required notices. Check the source, revision and permitted use before transfer. |
 
-Obtain the approved SHA-256 values for `Studio/SHA256SUMS`, the GGUF and the model license through an independent trusted channel. Record the expected signer. Packaging signs the CLI, Vision worker, PDFium and included model tools without a timestamp. The default signature is ad hoc. It provides no publisher identity. Signature checks alone establish neither provenance nor notarization.
+Obtain the approved SHA-256 values for `Studio/SHA256SUMS` and any GGUF and license files through an independent trusted channel. Record the expected signer. Packaging signs the CLI, Vision worker, PDFium and any bundled ONNX Runtime library or GGUF tools without a timestamp. The default signature is ad hoc. It provides no publisher identity. Signature checks alone establish neither provenance nor notarization.
 
 ## Copy and verify
 
@@ -46,6 +47,8 @@ codesign --verify --strict --all-architectures Studio/librarian Studio/librarian
 codesign -dv --verbose=4 Studio/librarian
 ```
 
+For a kit with structure models, also run `codesign --verify --strict --all-architectures Studio/engines/onnxruntime/lib/libonnxruntime.1.22.0.dylib`.
+
 For a chat kit that includes `llama-server`, also run `codesign --verify --strict --all-architectures Studio/llama-server`. On a rank-only kit stop if this helper is present. Repeat the display command for each signed file and compare the signing details. If macOS blocks execution, request an approved package. Leave system protections enabled.
 
 ```sh
@@ -56,6 +59,8 @@ model="$base/Model/Qwen3-0.6B-Q8_0.gguf"
 ```
 
 Keep the executable folder intact. Doctor loads PDFium. Check that `rip_ready` is true and `pdfium.path` points to the verified copy. Check `ocr.apple.path` and the model tool paths. Doctor runs no OCR, inference or service trial.
+
+For layout inference, check `structure.installed` and `structure.files`. A complete set reports `structure.status` as `present_not_run`. If the status is `missing` or `invalid`, inspect the file entries. `structure.loadable` stays `null`. `rip_ready` covers PDFium alone.
 
 For rank-only, check that `rank_only`, `cli_rank_only`, `ranker.sibling_present` and `ranker.execute_bit` are true. Expect `disabled_rank_only` in `llama_server.status`. Check that `ranker.sibling_path` names the regular executable beside `librarian`.
 
@@ -74,6 +79,12 @@ Place `source.pdf` in `StudioOffline`. Use new destinations. Keep the whole proj
 ```
 
 `--ocr off` is the default. It keeps embedded OCR. Treat `raw.librarian/raw.md` as unreviewed internal evidence. It can include covered text. A reading hold requires a fresh import from the original and independent comparison of saved edits. A clear status cannot authenticate an embedded layer.
+
+### Optional local rereads
+
+In the terminal, **Reread locally → Selective** runs local OCR on unread image regions likely to contain text. Check for remaining gaps. **Reread locally → Structure** uses the optional models to infer layout and tables from existing words. It runs no OCR.
+
+Run `"$app/librarian" studio reread raw.librarian --mode selective --plan-only` or substitute `--mode structure`. Omit `--reader` for Structure. Replace `--plan-only` with `--output copy.librarian` to save a new sibling project. Both modes skip protected and sensitive pages and keep them in the copy. Check `reread.json`.
 
 ### Check a suspect embedded layer
 
@@ -141,7 +152,7 @@ For cleaning with either kit, use the bundled scorer. The following example assu
 
 Rank-only requires `--model-file` and supports only `likelihood`, the default. The standard kit also accepts `--ranker "$app/librarian-rank"` for this command and the retry below.
 
-The focused reread checks suspect and missing text in a new `edition.read.librarian` project. Omit both reread flags to use existing readings alone. Restricted Studio on this Mac requires the bundled Vision helper for automatic OCR. Use the full CLI if you need an installed Tesseract.
+The focused reread checks suspect and missing text in a new `edition.read.librarian` project. `studio clean --reread` accepts only `focused`, `missing` and `all`. To clean a Selective or Structure copy, use it as the input and omit `--reread` and `--reader`. Restricted Studio on this Mac requires the bundled Vision helper for automatic OCR. Use the full CLI if you need an installed Tesseract.
 
 Likelihood scores two fixed readings through local process pipes without generating text. Compare `edition/edition.md` and `review.json` in that folder with the PDF. Check unresolved readings, reused decisions and submitted calls. Keep the assets, `text.md`, `receipt.json` and `changes.patch.json` together. The edition includes proposed changes. Cleaning leaves project edits unapplied.
 
@@ -197,7 +208,7 @@ If no child was published, repeat the original clean from `raw.librarian` with a
 
 ## Retain and protect working files
 
-Studio normally reuses matching project caches (`observations`, `decisions`, `.marker-cache`). For cleaning and rereading, `--fresh` skips reuse and saves new results. `--no-cache` disables OCR and decision cache reads and writes for that run. Neither option erases existing data. Protect caches as document material, including any `renders` left by older versions.
+Clean and rereads with `focused`, `missing`, `all` or `--scan-pages` can reuse project caches. `--fresh` skips reuse and saves new results. `--no-cache` disables cache reads and writes. Existing data stays in place. Selective and Structure always run without caches and reject `--fresh` even when planning. Protect `observations`, `decisions`, `.marker-cache` and any older `renders` as document material.
 
 Studio renders published source crops from the checked project PDF without a disk cache. It can reuse one rendered page in memory. On `studio export`, `--no-cache` drops that page after each crop. The exported image files remain on disk.
 
@@ -205,7 +216,7 @@ After cancellation or interruption, check for completed projects and cached resu
 
 ## Install for multiple accounts
 
-The Mac app and standalone Studio package are staged inside a private temporary directory. Published program directories and executables use mode `0755` and data files use `0644`, even when the builder uses a private umask. Install the verified package in a location the intended accounts can read and traverse. Only a trusted administrator should be able to replace the program in a shared installation. Model files, projects and exports remain separate. Set their permissions for the intended users.
+The Mac app and standalone Studio package are staged inside a private temporary directory. Published program directories and executables use mode `0755` and data files use `0644`, even when the builder uses a private umask. Install the verified package in a location the intended accounts can read and traverse. Only a trusted administrator should be able to replace the program in a shared installation. Operator-supplied GGUF files, projects and exports remain separate. Set their permissions for the intended users.
 
 ## Build the Mac app
 
@@ -219,7 +230,13 @@ codesign --verify --strict --deep "$OUT/Librarian Studio.app"
 (cd "$OUT/Librarian Studio.app/Contents/Resources/Runtime" && shasum -a 256 -c SHA256SUMS)
 ```
 
-For the standard app, omit `--inference` to ship without bundled model tools. The default ad hoc signature is for local evaluation. Use a trusted signing identity with `--identity` and follow the receiving organization’s distribution and verification procedure before deployment. Transport the full bundle and verify it again at the destination.
+For the standard app, omit `--inference` to ship without bundled GGUF tools. The default ad hoc signature is for local evaluation. Use a trusted signing identity with `--identity` and follow the receiving organization’s distribution and verification procedure before deployment. Transport the full bundle and verify it again at the destination.
+
+### Optional structure models for either kit
+
+Both `tools/package_studio.py` and `tools/package_workbench.py` omit structure assets by default. For standard or rank-only builds, add `--structure-engines PATH` with the unmodified `engines` directory prepared by `librarian engines install --structure` in the full CLI. Use paths without links. Stage and publish outside that directory. Keep `--pdfium` and any required `--inference` argument.
+
+The packagers check manifests, sizes and pinned hashes. They copy only ONNX Runtime 1.22.0, its license and notices and the four `model.onnx` files from this directory. The library and models count toward the 512 MiB Runtime limit. Both packagers sign the library, write new manifests, record `structure` in `build.json` and include the files in `SHA256SUMS`. The staged CLI must report `structure.installed` as `true`. Packaging runs no layout inference.
 
 ### Rank-only app and terminal kit
 
@@ -233,6 +250,6 @@ python3 tools/package_studio.py --rank-only --binary target/release/librarian-st
   --pdfium "$PDFIUM" --inference "$INFERENCE" --output "$OUT/Studio"
 ```
 
-Both packagers require the static arm64 `--inference` build with server and scorer records. They check the CLI mode through `studio doctor`, compare the recorded scorer source hash with `tools/rank.cpp`, require distinct server and scorer hashes and ship only the scorer for inference. They check for consistent ad hoc signatures or a common signing certificate.
+Both rank-only packages require the static arm64 `--inference` build with server and scorer records. The packagers check the CLI mode through `studio doctor`, compare the recorded scorer source hash with `tools/rank.cpp`, require distinct server and scorer hashes and ship only the scorer for GGUF comparisons. They check for consistent ad hoc signatures or a common signing certificate.
 
 Repeat the app signature and inventory checks above. Run the copy and doctor checks for `Studio/` in the terminal kit and `Librarian Studio.app/Contents/Resources/Runtime/` in the app.

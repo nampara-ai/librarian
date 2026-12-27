@@ -802,9 +802,15 @@ librarian studio verify reading --project book.librarian
 | --- | --- |
 | Read missing raster text during import | `librarian rip book.pdf -o scan.librarian --ocr missing --reader auto` |
 | Check selected regions in a new project | `librarian studio reread book.librarian -o checked.librarian --mode focused` |
+| Plan local OCR for likely text in unread images | `librarian studio reread book.librarian --mode selective --pages 1,3 --plan-only` |
+| Plan layout and table inference from existing words | `librarian studio reread book.librarian --mode structure --pages 1,3 --plan-only` |
 | Replace selected pages from visible print | `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` followed by `librarian studio reread book.librarian --scan-pages 12,20 --output child.librarian` |
 | Inspect extraction problems or compare readings without a model | `librarian studio findings book.librarian`, `librarian studio plan book.librarian`, `librarian studio review book.librarian` |
 | Publish a reading edition with local images | `librarian studio export book.librarian -o illustrated` |
+
+In the terminal choose **Reread locally → Selective** or **Reread locally → Structure**. Enter comma-separated PDF page numbers starting at 1 or leave the field blank for all eligible pages. Selective asks for a local reader and can leave images unread. Structure uses installed models without OCR and rejects `--reader`.
+
+`--plan-only` loads no engines and writes no files. Check `protected` for pages skipped due to edit history or sensitive content. Selective lists OCR work in `pages` and `regions`. Structure lists candidates in `structure_pages` and skip reasons in `structure_skipped`. Replace `--plan-only` with `--output copy.librarian` outside the original project. Both modes leave the input unchanged and retain every page in the child. In `reread.json`, the top-level `structure_pages` lists processed pages when present.
 
 In the desk, choose **Reread locally → Scan pages**. Use one-based PDF page numbers. The CLI option `--scan-pages` excludes `--mode` and `--pages`. Check `protected` in the plan. Edit history including undone edits, covered text, redactions or incomplete annotation checks on a selected page stop the request. In the child, scans replace all text, links and outline entries on those pages. The original PDF remains intact. `--no-cache` avoids writing OCR results in the parent. Check `words_replaced`, `words_added` and any `scan_no_text` pages in the child’s `reread.json`. A scan without words requires visual inspection. A mixed project cannot serve as an independent scan with `--against`.
 
@@ -820,13 +826,13 @@ Index references share the contents reader’s crop budget, page selection and p
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. On a job error, check the exit status and read `error_code` from the `librarian.failure.v1` response. `doctor` can return its usual inventory with status 1 if PDFium is unavailable. Keep argument errors and progress messages on a separate stream. Folder imports use the ordinary `--json` option alone.
 
-Studio does not fetch missing engines. Use `studio doctor` to inspect installed readers. On macOS `auto` tries the sibling Vision worker first. The full CLI can fall back to PaddleOCR and Tesseract. The [restricted Mac program](STUDIO_OFFLINE.md) requires Vision for automatic OCR. It exposes only `rip`, `studio` and the desk. It disables Tesseract. Select `paddle` or `tesseract` explicitly, or `vision` or `vision-fast` on macOS. Without PDFium you can still edit an existing project and export `text.md` and `receipt.json` with `--text-only`. Rendering source crops and page previews requires PDFium. Add `--transcript` to export page markers and running matter.
+Studio does not fetch missing engines. `studio doctor` inventories local assets. `structure.installed` reports file checks only. On macOS `auto` tries the sibling Vision worker first. The full CLI can fall back to PaddleOCR and Tesseract. Select `paddle` or `tesseract` explicitly in the full CLI, or `vision` or `vision-fast` on macOS. The [restricted Mac program](STUDIO_OFFLINE.md) requires Vision for automatic OCR and disables Tesseract. It exposes only `rip`, `studio` and the desk. You can edit an existing project without PDFium. Page previews, source crops and publication checks require PDFium. Add `--transcript` to export page markers and running matter.
 
 Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.
 
 In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
 
-The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
 
 In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
 
@@ -865,7 +871,9 @@ The example uses the bundled `librarian-rank`. In a rank-only kit use `--model-f
 
 The bundled scorer reserves 512 context positions across two independent sequences. A single logical batch holds at most 510 inputs, since each candidate contributes at most 255 causal predecessors. llama.cpp handles physical batches of at most 256. Per-sequence positions, the comparison cutoff and the skip policy are unchanged. The executable and model digests remain part of cache identity. Scores can differ across engines and hardware.
 
-For a local GGUF, `--ranker PATH --profile likelihood` selects a helper that compares the likelihoods of the supplied readings. A sibling `librarian-rank` is preferred by default. `--llama-server PATH` selects local chat scoring. `--endpoint URL --model ID` sends comparisons to a selected service. Use a Unix socket, loopback or private HTTPS. `--page 1` limits decisions to the first page but exports the whole document. `--reread focused` first creates `proof.read.librarian` for this output name. If cleaning then stops, run `studio clean` on that project without `--reread` or `--reader`. Reread and clean reuse cached work by default. `--fresh` skips reuse and saves new results. `--no-cache` disables both.
+For a local GGUF, `--ranker PATH --profile likelihood` selects a helper that compares the likelihoods of the supplied readings. A sibling `librarian-rank` is preferred by default. `--llama-server PATH` selects local chat scoring. `--endpoint URL --model ID` sends comparisons to a selected service. Use a Unix socket, loopback or private HTTPS. `--page 1` limits decisions to the first page but exports the whole document. `studio clean --reread` accepts `focused`, `missing` or `all`. `--reread focused` first creates `proof.read.librarian` for this output name. If cleaning then stops, run `studio clean` on that project without `--reread` or `--reader`.
+
+Clean and rereads using `focused`, `missing`, `all` or `--scan-pages` reuse cached work by default. `--fresh` skips reuse and saves new results. `--no-cache` disables cache reads and writes. Selective and Structure always run without a cache and reject `--fresh` even for plans.
 
 Clean compares source-linked alternatives. Marked and review-only questions bypass model scoring. The separate edition includes recommendations, `review.json` and `changes.patch.json`. It does not apply the patch to the project. Review the choices before saving edits. Export and clean stage their files, recheck the project revision and publish to an unused directory.
 
@@ -1034,7 +1042,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
-| `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 282 MB |
+| `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 282 MB |
 | `engines install --careful` | The same, with the vision model that `parse --ocr=careful` and `parse --structure=careful` use. It adds 1.0 GB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
@@ -1231,12 +1239,12 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | Engine | Version | Use |
 | --- | --- | --- |
 | PDFium | Chromium build 8066 | PDF text, geometry and page rendering |
-| ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
+| ONNX Runtime | 1.22.0, CPU | Runs OCR, page layout and table models |
 | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
 | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
 | LightOnOCR | 3, 0.8B, GGUF | Reading of doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
-| Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
-| TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
+| Heron page layout model | docling-layout-heron | Page regions for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
+| TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 

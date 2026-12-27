@@ -15,6 +15,7 @@ mod operators;
 mod pictures;
 mod proof;
 pub(crate) mod raster;
+mod refinement;
 mod residue;
 mod rows;
 mod scans;
@@ -25,6 +26,7 @@ pub(crate) mod symbols;
 mod transcript;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
+pub(crate) use refinement::{structure_for_studio, structure_skip};
 pub(crate) use scans::read_page_from_ink;
 
 use crate::{
@@ -285,6 +287,24 @@ pub struct Modelled {
     vision: Option<crate::ocr::Vision>,
 }
 
+fn structure_image(source: &PdfPage<'_>, width: f32) -> Result<image::DynamicImage> {
+    let config = PdfRenderConfig::new()
+        .set_target_width((width * 2.0).clamp(200.0, 3000.0) as i32)
+        .set_maximum_height(4200);
+    Ok(source.render_with_config(&config)?.as_image()?)
+}
+
+fn measured_tables(document: &Document, number: u32) -> Vec<Rect> {
+    document
+        .elements
+        .iter()
+        .filter(|e| {
+            e.page == number && e.evidence == layout::Evidence::Layout && e.tabulates_figures()
+        })
+        .map(|e| e.bbox)
+        .collect()
+}
+
 impl Modelled {
     pub fn load(engines: PathBuf, scope: Scope) -> Result<Self> {
         let readers = Stock::default();
@@ -363,27 +383,14 @@ impl Modelled {
         let count = wanted.len();
         let jobs = wanted.into_iter().map(|(index, page)| {
             progress(index, total)?;
-            let config = PdfRenderConfig::new()
-                .set_target_width((page.width * 2.0).clamp(200.0, 3000.0) as i32)
-                .set_maximum_height(4200);
             let source = pdf.pages().get(index as i32)?;
-            let drawn = source.render_with_config(&config);
-            let Ok(mut image) = drawn.and_then(|bitmap| bitmap.as_image()) else {
+            let Ok(mut image) = structure_image(&source, page.width) else {
                 return Ok(None);
             };
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
-            let measured: Vec<Rect> = document
-                .elements
-                .iter()
-                .filter(|e| {
-                    e.page == page.number
-                        && e.evidence == layout::Evidence::Layout
-                        && e.tabulates_figures()
-                })
-                .map(|e| e.bbox)
-                .collect();
+            let measured = measured_tables(document, page.number);
             Ok(Some((page, image, measured)))
         });
         self.readers.share(

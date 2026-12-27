@@ -1,10 +1,10 @@
 //! Paragraph formation and role assignment inside one column of text.
-use super::geom::{quantile, union_all};
+use super::geom::{median, quantile, union_all};
 use super::text::{
     Composed, Ctx, Join, Line, caption_like, compose, leader, lines_from, list_marker,
     section_number, sentence_end,
 };
-use super::{Rect, Role, Span};
+use super::{Origin, Rect, Role, Span};
 
 pub(crate) struct Draft {
     pub role: Role,
@@ -444,11 +444,221 @@ fn all_caps(text: &str) -> bool {
     letters.len() >= 4 && letters.iter().all(|c| c.is_uppercase())
 }
 
+/// A raised symbol may send the right half of a scanned expression to a
+/// higher baseline. Require evidence from geometry, source order and both
+/// delimiters. Never guess the symbol or change any source reading.
+fn reversed_expression(ctx: &Ctx, upper: &Line, lower: &Line) -> bool {
+    let em = upper.size.max(lower.size);
+    let gap = upper.bbox.x - lower.bbox.right();
+    if !upper.ocr_typography
+        || !lower.ocr_typography
+        || upper.words.len() < 2
+        || lower.words.is_empty()
+        || !(0.0..=0.85 * em).contains(&gap)
+        || !(0.0..=0.45 * em).contains(&(lower.baseline - upper.baseline))
+        || lower.bbox.overlap_y(&upper.bbox) < 0.5 * upper.bbox.h.min(lower.bbox.h)
+        || upper.words.len() + lower.words.len() > 32
+    {
+        return false;
+    }
+    let first = ctx.word(lower.words[0]);
+    let right = ctx.word(*upper.words.last().unwrap());
+    let lifted = ctx.word(upper.words[0]);
+    let flank = ctx.word(*lower.words.last().unwrap());
+    let after = ctx.word(upper.words[1]);
+    if !matches!(
+        (first.text.chars().next(), right.text.chars().next_back()),
+        (Some('['), Some(']')) | (Some('('), Some(')')) | (Some('{'), Some('}'))
+    ) || lifted.text.chars().count() != 1
+        || lifted.bbox.y >= flank.bbox.y.min(after.bbox.y)
+        || lifted.bbox.bottom() >= flank.bbox.bottom().min(after.bbox.bottom())
+        || (flank.bbox.bottom() - after.bbox.bottom()).abs() > 0.25 * em
+    {
+        return false;
+    }
+    let mut operator = false;
+    let mut previous = None;
+    for &slot in lower.words.iter().chain(&upper.words) {
+        let w = ctx.word(slot);
+        if w.line != first.line
+            || w.origin != first.origin
+            || w.hidden != first.hidden
+            || w.rotated
+            || w.leftward
+            || w.quarter_turns != 0
+            || w.excluded.is_some()
+            || !w
+                .text
+                .chars()
+                .all(|c| c.is_ascii_graphic() || "×÷−±√·≠≤≥".contains(c))
+        {
+            return false;
+        }
+        if let Some(prev) = previous {
+            let distance = w.bbox.x - ctx.word(prev).bbox.right();
+            if slot != prev + 1 || !(-0.1 * em..=0.85 * em).contains(&distance) {
+                return false;
+            }
+        }
+        operator |= w
+            .text
+            .contains(['+', '*', '=', '^', '×', '÷', '−', '±', '√', '≠', '≤', '≥']);
+        previous = Some(slot);
+    }
+    operator
+}
+
+/// A dropped letter can widen its baseline cluster enough to interleave
+/// adjacent rows. Rebuild only its band, keeping the original on any doubt.
+fn drop_cap(ctx: &Ctx, lines: &[Line], at: usize) -> Option<(std::ops::Range<usize>, Vec<Line>)> {
+    let id = *lines[at].words.first()?;
+    let letter = ctx.word(id);
+    let [b'A'..=b'Z'] = letter.text.as_bytes() else {
+        return None;
+    };
+    let cap = letter.bbox;
+    // The bottom row can share the capital's cluster or follow it.
+    let end = (at + 1..lines.len())
+        .take(2)
+        .find(|&i| lines[i].bbox.cy() > cap.bottom())?;
+    let below = &lines[end];
+    let em = below.size;
+    if cap.h < 1.6 * em || (below.bbox.x - cap.x).abs() > 0.5 * em {
+        return None;
+    }
+    let start = lines[..at].partition_point(|l| l.baseline < cap.y);
+    let native = |id| {
+        let w = ctx.word(id);
+        w.origin == Origin::Native
+            && !w.hidden
+            && w.excluded.is_none()
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && w.bbox.area() > 0.0
+            && ctx.font(id).is_some_and(|f| !f.mono)
+            && w.text.chars().all(|c| c.is_ascii() || !c.is_alphabetic())
+    };
+    let page = ctx.page;
+    if lines[start..=end]
+        .iter()
+        .any(|l| l.drop_cap || !l.words.iter().all(|&i| native(i)))
+        || page
+            .images
+            .iter()
+            .chain(&page.drawings)
+            .any(|r| r.contains_center(&cap))
+    {
+        return None;
+    }
+    let mut ids: Vec<_> = lines[start..end]
+        .iter()
+        .flat_map(|l| &l.words)
+        .copied()
+        .collect();
+    ids.remove(ids.iter().position(|&slot| slot == id)?);
+    let mut rows = lines_from(ctx, &ids);
+    let first = rows.first()?;
+    let tail = &ctx.word(*first.words.first()?).text;
+    let margin = first.bbox.x;
+    let gap = margin - cap.right();
+    if rows.len() < 2
+        || below.bbox.right() <= margin
+        || margin - below.bbox.x < 0.8 * em
+        || (first.bbox.y - cap.y).abs() > 0.5 * em
+        || (rows.last()?.baseline - cap.bottom()).abs() > 0.5 * em
+        || !(-0.25 * em..=1.5 * em).contains(&gap)
+        || tail.len() < 2
+        || !tail.bytes().all(|b| b.is_ascii_lowercase())
+        || page
+            .rules
+            .iter()
+            .any(|r| r.overlap_y(&cap) > 0.0 && (cap.right()..=margin).contains(&r.cx()))
+    {
+        return None;
+    }
+    // The inset must repeat down the letter, then disappear on the very
+    // next ordinary line. A gutter or a side label supplies no such return.
+    let mut spaces = Vec::new();
+    let mut baseline = below.baseline;
+    for row in rows.iter().rev() {
+        if row.words.len() < 3
+            || row.bbox.w < 8.0 * em
+            || (row.size - em).abs() > 0.12 * em
+            || row.bold != below.bold
+            || (row.bbox.x - margin).abs() > 0.5 * em
+            || row.bbox.overlap_y(&cap) < 0.5 * row.bbox.h
+            || !(0.8 * em..=1.2 * ctx.stats.pitch * em).contains(&(baseline - row.baseline))
+        {
+            return None;
+        }
+        for pair in row.words.windows(2) {
+            let space = ctx.word(pair[1]).bbox.x - ctx.word(pair[0]).bbox.right();
+            if !(-0.25 * em..em).contains(&space) {
+                return None;
+            }
+            spaces.push(space);
+        }
+        baseline = row.baseline;
+    }
+    // Measure any extra space beyond the inset shared by the wrapped rows.
+    let space = median(&mut spaces);
+    if space <= 0.0 || rows[1..].iter().all(|r| margin - r.bbox.x >= space) {
+        return None;
+    }
+    // A typesetter can reserve a whole word space beside the letter.
+    // When the spelling is absent elsewhere, require three wrapped rows,
+    // adjacent fragments on one native line and a known spelling. A possible
+    // one-letter word still needs another occurrence in the document.
+    let ambiguous = matches!(letter.text.as_str(), "A" | "I" | "O");
+    if gap >= space || ambiguous {
+        let joined = format!("{}{tail}", letter.text.to_ascii_lowercase());
+        let adjacent = first.words[0] == id + 1 && ctx.word(first.words[0]).line == letter.line;
+        if !ctx.stats.vocab.contains(&joined)
+            && (ambiguous
+                || rows.len() < 3
+                || !adjacent
+                || gap > 0.5 * em
+                || !crate::lexicon::listed(&joined))
+        {
+            return None;
+        }
+    }
+    let first = &mut rows[0];
+    first.words.insert(0, id);
+    first.drop_cap = true;
+    first.chars += 1;
+    first.bbox = first.bbox.union(&cap);
+    Some((start..end, rows))
+}
+
 /// Split a column of words into paragraphs and classify each.
 pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
-    let lines = lines_from(ctx, words);
+    let mut lines = lines_from(ctx, words);
     if lines.is_empty() {
         return Vec::new();
+    }
+    let index = super::regions::index_entries(ctx, &lines);
+    if ctx.page.pdf_to_view.is_some() && !index {
+        // This repair belongs to the final text flow, after region, column
+        // and table decisions. Never use it for preliminary layout probes.
+        let mut i = 0;
+        while i + 1 < lines.len() {
+            if reversed_expression(ctx, &lines[i], &lines[i + 1]) {
+                let mut ids = lines.remove(i + 1).words;
+                ids.extend(&lines[i].words);
+                lines[i] = Line::build(ctx, ids);
+            }
+            i += 1;
+        }
+        let mut at = lines.len();
+        while at > 0 {
+            at -= 1;
+            if let Some((band, rows)) = drop_cap(ctx, &lines, at) {
+                at = band.start;
+                lines.splice(band, rows);
+            }
+        }
     }
     let body = ctx.stats.body;
     let left = lines.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);
@@ -480,7 +690,6 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         .filter(|l| l.bbox.right() >= right - 1.5)
         .count();
     let justified = lines.len() >= 4 && flush * 5 >= lines.len() * 3;
-    let index = super::regions::index_entries(ctx, &lines);
     let mut broken = deliberate_breaks(ctx, &lines, pitch, body, right).into_iter();
 
     let mut blocks: Vec<Block> = Vec::new();
@@ -526,7 +735,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
         let starts_new = match blocks.last() {
             None => true,
-            Some(_) if hard => true,
+            Some(_) if hard || line.drop_cap => true,
             Some(_) if guided.is_some() => guided == Some(true),
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
@@ -557,7 +766,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 // Display type (titles) wraps centred or ragged; only spacing
                 // and style separate its blocks.
                 let display = line.size >= 1.15 * body && previous.size >= 1.15 * body;
-                let (hanging, indented) = (hanging && !display, indented && !display);
+                // A drop capital insets several lines. Its last wrapped
+                // line returns to the body margin without a paragraph break.
+                let beside_cap = first.drop_cap && previous.bbox.cy() <= first.bbox.bottom();
                 let short_end = justified
                     && !display
                     && previous.bbox.right() < right - (3.0 * size).max(0.12 * (right - left))
@@ -608,8 +819,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
-                    || hanging
-                    || indented
+                    || ((hanging || indented) && !display && !beside_cap)
                     || short_end
             }
         };

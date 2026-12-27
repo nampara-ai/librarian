@@ -1,11 +1,11 @@
 //! Interactive entry to the same portable projects used by the CLI.
-use super::{batch, blocks, decide};
+use super::{batch, blocks, decide, reread::supports_cache};
 use crate::ui;
 use anyhow::{Context, Result, ensure};
 use librarian_core::studio::Edition;
 use librarian_native::studio::{
     Backend, CacheMode, CleanOptions, Engine, ExportOptions, Profile, Project, Recognize,
-    RereadMode, RereadOptions,
+    RereadMode, RereadOptions, RereadReport,
 };
 use ratatui::DefaultTerminal as Term;
 use std::{
@@ -806,49 +806,131 @@ fn require_unused(path: &Path) -> Result<()> {
     }
 }
 
+fn reread_pages(t: &mut Term, mode: RereadMode) -> Result<Option<Vec<u32>>> {
+    let (title, hint) = match mode {
+        RereadMode::Scan => (
+            "Scan pages in a new copy",
+            "Enter PDF page numbers separated by commas. The scan replaces text, links and document outline entries on these pages in the new copy.",
+        ),
+        RereadMode::Selective | RereadMode::Structure => (
+            "Reread · PDF pages",
+            "Enter PDF page numbers separated by commas, or leave blank for all eligible pages. Sensitive and protected pages are skipped.",
+        ),
+        _ => return Ok(Some(Vec::new())),
+    };
+    let Some(selection) = ui::input(t, title, hint, "", false)? else {
+        return Ok(None);
+    };
+    if mode != RereadMode::Scan && selection.trim().is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let pages = selection
+        .split(',')
+        .map(|token| token.trim().parse::<u32>())
+        .collect::<Result<Vec<_>, _>>()
+        .context("Enter page numbers separated by commas")?;
+    Ok(Some(pages))
+}
+
+fn page_summary(label: &str, mut pages: impl Iterator<Item = u32>) -> String {
+    let shown = pages
+        .by_ref()
+        .take(6)
+        .map(|page| page.to_string())
+        .collect::<Vec<_>>();
+    if shown.is_empty() {
+        return format!("{label} (0)");
+    }
+    let more = pages.count();
+    let total = shown.len() + more;
+    let suffix = if more == 0 { "" } else { " …" };
+    format!("{label} ({total}) · {}{suffix}", shown.join(", "))
+}
+
+fn reread_result(report: &RereadReport, child: &Project) -> String {
+    match report.plan.mode {
+        RereadMode::Structure => {
+            format!(
+                "{}\n{}\n{}",
+                page_summary("Layout inferred", report.structure_pages.iter().copied()),
+                page_summary(
+                    "Unavailable, empty or sideways",
+                    report.plan.structure_skipped.keys().copied()
+                ),
+                page_summary(
+                    "Protected or sensitive",
+                    report.plan.protected.iter().copied()
+                )
+            )
+        }
+        RereadMode::Selective => {
+            let mut summary = format!(
+                "Selective OCR · {} calls · {} words added · {} new conflicts",
+                report.recognized, report.words_added, report.new_conflicts
+            );
+            let pending = child.pending_ocr_pages();
+            if !pending.is_empty() {
+                summary.push_str(&format!(
+                    "\nWhole copy · {}",
+                    super::pending_ocr_notice(&pending)
+                ));
+            }
+            summary
+        }
+        _ => {
+            let mut summary = String::new();
+            if !report.scan_no_text.is_empty() {
+                summary.push_str(&format!(
+                    "No text recognized on PDF pages {:?}. Check the scans.\n",
+                    report.scan_no_text
+                ));
+            }
+            if let Some(before) = report.words_replaced {
+                summary.push_str(&format!(
+                    "Words on selected pages · {before} before · {} after\n",
+                    report.words_added
+                ));
+            }
+            format!(
+                "{summary}{} cached · {} OCR calls",
+                report.cached, report.recognized
+            )
+        }
+    }
+}
+
 fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<Option<PathBuf>> {
+    let modes = [
+        ("Focused  · Recommended", RereadMode::Focused),
+        ("Missing  · Only where text is missing", RereadMode::Missing),
+        ("All  · All eligible regions", RereadMode::All),
+        (
+            "Scan pages  · Replace selected pages from visible print",
+            RereadMode::Scan,
+        ),
+        (
+            "Selective  · OCR for likely text in unread images",
+            RereadMode::Selective,
+        ),
+        (
+            "Structure  · Infer layout with installed models, no OCR",
+            RereadMode::Structure,
+        ),
+    ];
     let Some(i) = menu(
         t,
         "PDF Studio · reread locally",
         "Keep the original project. Choose how to read the new copy.",
-        &[
-            "Focused  · Recommended",
-            "Missing  · Only where text is missing",
-            "All  · All eligible regions",
-            "Scan pages  · Replace selected pages from visible print",
-        ],
+        &modes.map(|(label, _)| label),
         0,
     )?
     else {
         return Ok(None);
     };
-    let mode = [
-        RereadMode::Focused,
-        RereadMode::Missing,
-        RereadMode::All,
-        RereadMode::Scan,
-    ][i];
-    let mut pages = Vec::new();
-    if mode == RereadMode::Scan {
-        let Some(selection) = ui::input(
-            t,
-            "Scan pages in a new copy",
-            "Enter PDF page numbers separated by commas. The scan replaces text, links and document outline entries on these pages in the new copy.",
-            "",
-            false,
-        )?
-        else {
-            return Ok(None);
-        };
-        for token in selection.split(',') {
-            pages.push(
-                token
-                    .trim()
-                    .parse::<u32>()
-                    .context("Enter page numbers separated by commas")?,
-            );
-        }
-    }
+    let mode = modes[i].1;
+    let Some(pages) = reread_pages(t, mode)? else {
+        return Ok(None);
+    };
     let plan = project.plan_reread(mode, &pages)?;
     if mode == RereadMode::Scan && !plan.protected.is_empty() {
         ui::notice(
@@ -861,18 +943,58 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         )?;
         return Ok(None);
     }
-    let counts = format!(
-        "{} pages · {} OCR regions · {} bullet checks · {} protected pages skipped",
-        plan.pages.len(),
-        plan.regions,
-        plan.marker_probes,
-        plan.protected.len()
-    );
-    if plan.pages.is_empty() {
-        ui::notice(t, "PDF Studio · nothing to reread", &counts)?;
+    let skipped = || {
+        page_summary(
+            "Skipped protected or sensitive pages",
+            plan.protected.iter().copied(),
+        )
+    };
+    let (counts, empty) = match mode {
+        RereadMode::Structure => {
+            let candidates =
+                page_summary("Layout candidates", plan.structure_pages.iter().copied());
+            (
+                format!(
+                    "{candidates}\n{}\n{}",
+                    page_summary(
+                        "Unavailable, empty or sideways",
+                        plan.structure_skipped.keys().copied()
+                    ),
+                    skipped()
+                ),
+                plan.structure_pages.is_empty(),
+            )
+        }
+        RereadMode::Selective => {
+            let targets = page_summary("PDF pages", plan.pages.iter().map(|job| job.page));
+            (
+                format!("{} OCR regions · {targets}\n{}", plan.regions, skipped()),
+                plan.regions == 0,
+            )
+        }
+        _ => (
+            format!(
+                "{} pages · {} OCR regions · {} bullet checks · {} protected pages skipped",
+                plan.pages.len(),
+                plan.regions,
+                plan.marker_probes,
+                plan.protected.len()
+            ),
+            plan.pages.is_empty(),
+        ),
+    };
+    if empty {
+        let title = match mode {
+            RereadMode::Structure => "PDF Studio · no eligible layout pages",
+            RereadMode::Selective => "PDF Studio · no regions selected for OCR",
+            _ => "PDF Studio · nothing to reread",
+        };
+        ui::notice(t, title, &counts)?;
         return Ok(None);
     }
-    let (label, engine) = if plan.regions == 0 {
+    let (label, engine) = if mode == RereadMode::Structure {
+        ("Requires installed structure models · no OCR", Engine::Auto)
+    } else if plan.regions == 0 {
         ("Marker check", Engine::Auto)
     } else {
         let Some(chosen) = reader(t)? else {
@@ -880,6 +1002,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         };
         chosen
     };
+    drop(plan);
     let source = path.canonicalize()?;
     let parent = source.parent().context("Select a named project folder")?;
     let stem = source
@@ -916,33 +1039,61 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     } else {
         format!("{mode:?}")
     };
+    let disclosure = match mode {
+        RereadMode::Selective => {
+            "No cache. Some images may remain unread. Skipped pages stay in the copy."
+        }
+        RereadMode::Structure => {
+            "No cache. Reading order and tables may change. Skipped pages stay in the copy."
+        }
+        _ => "A reusable local OCR cache may be written in the original project.",
+    };
     let summary = format!(
-        "{action} · {label}\n{counts}\nA reusable local OCR cache may be written in the original project.\nNo AI edition carried over. New project: {}",
+        "{action} · {label}\n{counts}\n{disclosure}\nNo AI edition carried over. New project: {}",
         display(&output)
     );
-    let cache = match menu(
-        t,
-        "Confirm local reread",
-        &summary,
-        &[
-            "Back",
-            "Reread and open new project",
-            "Reread fresh and update cache",
-            "Reread without cache",
-        ],
-        0,
-    )? {
-        Some(1) => CacheMode::Reuse,
-        Some(2) => CacheMode::Fresh,
-        Some(3) => CacheMode::Off,
-        _ => return Ok(None),
+    let cache = if supports_cache(mode) {
+        match menu(
+            t,
+            "Confirm local reread",
+            &summary,
+            &[
+                "Back",
+                "Reread and open new project",
+                "Reread fresh and update cache",
+                "Reread without cache",
+            ],
+            0,
+        )? {
+            Some(1) => CacheMode::Reuse,
+            Some(2) => CacheMode::Fresh,
+            Some(3) => CacheMode::Off,
+            _ => return Ok(None),
+        }
+    } else {
+        if menu(
+            t,
+            "Confirm local reread",
+            &summary,
+            &["Back", "Reread and open new project"],
+            0,
+        )? != Some(1)
+        {
+            return Ok(None);
+        }
+        CacheMode::Off
     };
 
+    let title = match mode {
+        RereadMode::Selective => "PDF Studio · selective OCR",
+        RereadMode::Structure => "PDF Studio · layout inference",
+        _ => "PDF Studio · local reread",
+    };
     let root = library.to_owned();
     let ended = ui::studio_task(
         t,
-        "PDF Studio · local reread",
-        "Esc stops at the next progress check.",
+        title,
+        "Esc requests a stop at the next progress check. Saving may finish first.",
         move |tx, cancel| {
             require_unused(&output)?;
             ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
@@ -957,34 +1108,31 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
                 let _ = tx.send(format!("Page {page} · {done}/{total} complete"));
                 Ok(())
             })?;
-            Project::open(&output)
+            let child = Project::open(&output)
                 .with_context(|| format!("Could not reopen {}", display(&output)))?;
             // StudioProgress retains just the latest message. Keep any warning
             // and the destination together in the final report.
-            let mut summary = String::new();
-            if !report.scan_no_text.is_empty() {
-                summary.push_str(&format!(
-                    "No text recognized on PDF pages {:?}. Check the scans.\n",
-                    report.scan_no_text
-                ));
-            }
-            if let Some(before) = report.words_replaced {
-                summary.push_str(&format!(
-                    "Words on selected pages · {before} before · {} after\n",
-                    report.words_added
-                ));
-            }
-            let _ = tx.send(format!(
-                "{summary}{} cached · {} OCR calls\nSaved {}",
-                report.cached,
-                report.recognized,
+            let summary = format!(
+                "{}\nSaved {}",
+                reread_result(&report, &child),
                 display(&output)
-            ));
-            Ok(output)
+            );
+            let _ = tx.send(summary.clone());
+            Ok((output, summary, cancel))
         },
     )?;
     Ok(match ended {
-        ui::Ended::Continue(output) => Some(output),
+        ui::Ended::Continue((output, ..)) => Some(output),
+        // A stop after the last progress check can race publication. Back
+        // skips the normal report in that case, but the child still exists.
+        ui::Ended::Back(Some((_, summary, cancel))) if cancel.load(Ordering::Relaxed) => {
+            ui::notice(
+                t,
+                "PDF Studio · reread saved despite stop request",
+                &summary,
+            )?;
+            None
+        }
         ui::Ended::Back(_) => None,
     })
 }

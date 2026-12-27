@@ -4,7 +4,7 @@ pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
 pub(crate) mod diagnostics;
 pub mod host;
-pub(crate) use diagnostics::{bundled_asset, engines_path};
+pub(crate) use diagnostics::{bundled_asset, engines_path, structure_assets};
 pub use diagnostics::{
     bundled_ranker, readiness, restrict_discovery, restricted, standalone_binary,
 };

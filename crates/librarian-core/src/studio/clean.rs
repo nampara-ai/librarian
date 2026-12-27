@@ -372,7 +372,16 @@ fn step(
         let end = at + token.len();
         let next = if more && rest.starts_with([' ', '\n']) {
             end + 1
-        } else if !more || mark.is_some() {
+        // A joined drop capital consumes no separator. The full replay
+        // still has to match and offset rejects either fragment on its own.
+        } else if !more
+            || mark.is_some()
+            || (i == 0
+                && matches!(token.as_bytes(), [b'A'..=b'Z'])
+                && rest.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && page.words.get(e.words[0] as usize)?.bbox.h
+                    >= 1.5 * page.words.get(e.words[1] as usize)?.bbox.h)
+        {
             end
         } else {
             return None;

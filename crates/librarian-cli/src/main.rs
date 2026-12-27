@@ -420,6 +420,12 @@ enum EngineCommand {
 }
 
 fn main() -> ExitCode {
+    let code = dispatch();
+    librarian_native::inference::shutdown();
+    code
+}
+
+fn dispatch() -> ExitCode {
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
         return code;
     }
