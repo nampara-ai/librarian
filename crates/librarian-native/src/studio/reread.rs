@@ -93,6 +93,9 @@ pub struct RereadReport {
     /// Pages processed by the structure reader.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub structure_pages: Vec<u32>,
+    /// Pages whose cross-page paragraph or table link no longer matched.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detached_pages: Vec<u32>,
     /// New active optical words, before subtracting any retired words.
     pub words_added: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -274,6 +277,9 @@ impl Project {
             mode != RereadMode::Scan || work.protected.is_empty(),
             "Cannot replace pages with edit history, covered text, redactions or incomplete annotation checks. Inspect the protected pages in the plan and select other pages"
         );
+        let mut fixed = branch.protected.clone();
+        fixed.extend(branch.base.sensitive_pages());
+        let mut detached_pages = Vec::new();
         let map = &mut branch.base.map;
         let (bytes, hash) = storage::copy_source(&self.dir.join("source.pdf"), &dir)?;
         ensure!(
@@ -456,7 +462,13 @@ impl Project {
             }
             let doc = parse::reconstruct(&input)?;
             let mut updated = studio::project(map.source.clone(), input, doc);
-            updated.keep_layout(map, &rebuild);
+            let detached = updated.keep_layout(map, &rebuild);
+            if let Some(page) = detached.intersection(&fixed).next() {
+                anyhow::bail!(
+                    "Rereading would change a continuation on protected page {page}. The original project is unchanged."
+                );
+            }
+            detached_pages.extend(detached);
             *map = updated;
         }
         storage::validate(map)?;
@@ -487,6 +499,7 @@ impl Project {
             marker_pages_cached,
             pages_rendered,
             structure_pages,
+            detached_pages,
             words_added,
             words_replaced: (mode == RereadMode::Scan).then_some(replaced),
             scan_no_text,

@@ -62,6 +62,12 @@ Under **Reread locally**, **Selective** and **Structure** skip pages with edit h
 
 During execution Studio checks display geometry, renders each candidate and measures tables without prior model regions. It validates inferred regions and reconstructs layout from existing word slots. Reading order and table cells can change. A failed check stops publication. The top-level `structure_pages` in `reread.json` lists processed pages even if inference found no regions. Empty structure lists and maps are omitted.
 
+For a short title in the bottom margin of a hidden OCR layer, Studio checks compatible running rows on both sides within four pages. It ignores a separate trailing page number for comparison. The title must match established footers on both sides or a nearby heading. Inferred matches cannot corroborate another recovery. The transcript retains running text.
+
+Rebuilding selected pages can replace the next visible block after a page break. Before replaying edits, Studio checks links across the splice by page, role, layer and rectangle. Paragraphs must still start with the same source word slot and token. Tables must retain their grid and cells. Studio clears incompatible links. For a tight join, it can restore an omitted line-end hyphen from the original word when the stem and visible evidence agree.
+
+After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child.
+
 `studio inspect` counts native, embedded, locally recognized and excluded words separately. In the export receipt, `unexamined_raster_pages` can include scans behind usable text. `pages_needing_ocr` lists only pages with unread regions that still need text. Check `pages_without_text` and `pictures_omitted_from_text` before relying on `text.md`. Empty lists do not establish transcription accuracy or completeness. `studio clean` compares eligible alternatives from `studio plan`. Human-only and marked questions skip inference. A likelihood comparison scores the supplied text directly. Chat comparisons ask the selected model to choose. Both publish a separate edition and a proposed patch. Neither changes the original map or the working text.
 
 ### Form and annotation coverage

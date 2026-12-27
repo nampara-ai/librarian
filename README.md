@@ -53,6 +53,10 @@ In the terminal, **Reread locally → Selective** runs local OCR on unread image
 
 Preview the work with `librarian studio reread book.librarian --mode selective --plan-only` or substitute `--mode structure`. Replace `--plan-only` with `--output copy.librarian` for a new project outside the original. Both modes run without a cache and reject `--fresh`. They skip protected and sensitive pages and retain them in the copy.
 
+Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
+
+After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child.
+
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [page replacement](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
 
 On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.

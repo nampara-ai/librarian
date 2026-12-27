@@ -14,6 +14,7 @@ static IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
 struct Row {
     margin: MarginRow,
     orders: Vec<(u32, Role)>,
+    scan: bool,
 }
 
 fn eligible(e: &Element, page: &PageInput) -> bool {
@@ -126,7 +127,77 @@ fn edge(page: &PageInput, elements: &[&Element], top: bool) -> Option<Row> {
         .iter()
         .map(|e| (e.order, margin.role(&e.text)))
         .collect();
-    Some(Row { margin, orders })
+    let scan = !top
+        && parts.iter().all(|e| {
+            matches!(e.origin, Origin::OcrLayer | Origin::Ocr)
+                && matches!(
+                    e.role,
+                    Role::Paragraph | Role::Heading | Role::Footer | Role::PageNumber
+                )
+        });
+    Some(Row {
+        margin,
+        orders,
+        scan,
+    })
+}
+
+// A one-page section can have a different running title from either
+// neighbour. Require two independently established footers, one on each
+// side. A new title also needs a matching section heading in the body.
+// A recovery never counts as corroboration for another recovery.
+fn scanned_title(
+    i: usize,
+    row: &Row,
+    rows: &[Option<Row>],
+    trusted: &[bool],
+    input: &DocumentInput,
+    pages: &BTreeMap<u32, Vec<&Element>>,
+) -> bool {
+    if !row.scan || !input.pages[i].has_hidden_ocr_layer() {
+        return false;
+    }
+    let Some(title) = row.margin.footer_title() else {
+        return false;
+    };
+    let mut matches = [false; 2];
+    let mut repeated = [false; 2];
+    for j in i.saturating_sub(4)..(i + 5).min(rows.len()) {
+        if !trusted[j] {
+            continue;
+        }
+        if let Some(other) = &rows[j]
+            && other.scan
+            && row.margin.compatible(&other.margin)
+        {
+            let side = usize::from(j > i);
+            matches[side] = true;
+            repeated[side] |= other.margin.footer_title() == Some(title);
+        }
+    }
+    if !matches.into_iter().all(|m| m) {
+        return false;
+    }
+    if repeated.into_iter().all(|m| m) {
+        return true;
+    }
+    // When a known running title recurs, the corresponding heading can
+    // start earlier in the same group of nearby pages. An unrelated
+    // title still needs its heading on this page or the preceding one.
+    let lookback = if repeated.contains(&true) { 4 } else { 1 };
+    title.contains(' ')
+        && input.pages[i.saturating_sub(lookback)..=i]
+            .iter()
+            .any(|page| {
+                pages.get(&page.number).is_some_and(|elements| {
+                    elements.iter().any(|e| {
+                        matches!(e.role, Role::Heading | Role::Title)
+                            && e.bbox.bottom() < page.height * 0.9
+                            && e.origin == Origin::OcrLayer
+                            && e.text.split_whitespace().eq(title.split_whitespace())
+                    })
+                })
+            })
 }
 
 /// Additional role assignments keyed by document-wide element order. Missing
@@ -160,11 +231,20 @@ pub(super) fn detect(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, Rol
                 edge(page, pages.get(&page.number)?, top)
             })
             .collect();
+        let trusted: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                row.as_ref().is_some_and(|row| {
+                    row.margin.supported(i, rows.len(), |j| {
+                        rows[j].as_ref().map(|other| &other.margin)
+                    })
+                })
+            })
+            .collect();
         for (i, row) in rows.iter().enumerate() {
             let Some(row) = row else { continue };
-            if row.margin.supported(i, rows.len(), |j| {
-                rows[j].as_ref().map(|other| &other.margin)
-            }) {
+            if trusted[i] || (!top && scanned_title(i, row, &rows, &trusted, input, &pages)) {
                 result.extend(row.orders.iter().copied());
             }
         }

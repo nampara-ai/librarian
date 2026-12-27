@@ -1497,6 +1497,33 @@ impl MarginRow {
         })
     }
 
+    /// A scanned running title can lose all or part of its outside folio.
+    /// Ignore separated trailing digits for comparison only. Identifiers
+    /// and form answers are ineligible even when the label repeats.
+    pub(crate) fn footer_title(&self) -> Option<&str> {
+        if self.y < 0.925 || self.height > 0.025 {
+            return None;
+        }
+        let title = self
+            .full
+            .trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
+        if self.full[title.len()..]
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .count()
+            > 5
+            || (!self.full[title.len()..].is_empty() && !self.full[title.len()..].starts_with(' '))
+            || !title.contains(char::is_alphabetic)
+            || !title
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '’' | '\''))
+            || field_label(&title.to_lowercase())
+        {
+            return None;
+        }
+        Some(title)
+    }
+
     pub(crate) fn role(&self, text: &str) -> Role {
         if self.number.is_some()
             && printed_number(&text.trim().to_lowercase()).is_some_and(|n| n.bare)
@@ -1509,7 +1536,7 @@ impl MarginRow {
         }
     }
 
-    fn compatible(&self, other: &Self) -> bool {
+    pub(crate) fn compatible(&self, other: &Self) -> bool {
         (self.y - other.y).abs() <= 0.012
             && self.height.min(other.height) >= 0.5 * self.height.max(other.height)
             && ((self.left - other.left).abs() < 0.045

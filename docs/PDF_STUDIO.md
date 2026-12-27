@@ -245,6 +245,10 @@ Either mode can run on its own. To use both, review the OCR copy before applying
 
 Both modes require a new destination outside the original project. They leave the input unchanged and run without a cache. `--no-cache` is optional. `--fresh` fails even with `--plan-only`. Both skip pages with edit history (including undone edits), covered text, redactions or missing or incomplete annotation checks. These pages appear in `protected` and remain in the copy.
 
+Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
+
+After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child. Open the indicated page and the next page with visible text. Check the last word, including a possible printed hyphen, or the table boundary. A line-end mark can reappear when the word provides matching evidence.
+
 ### Read the plan and report
 
 The plan gives the `parent` revision, `mode` and `protected` pages. Execution returns a report and saves it as `reread.json` in the child. It includes `project`, `version`, `plan`, `pages_rendered` and `elapsed_ms`.
@@ -253,6 +257,7 @@ The plan gives the `parent` revision, `mode` and `protected` pages. Execution re
 | --- | --- |
 | Plan `pages`, `regions`, `marker_probes` | OCR and marker work by page, total regions and total probes. Each entry gives `page`, `regions` and any `marker_probes`. Each region gives `bbox` and a zero-based `placement` or `null` for a line check or full scan. Structure returns `pages` as `[]` with both totals zero. |
 | Plan `structure_pages`, `structure_skipped` | Layout candidates and a map from skipped page numbers to `unopened`, `no_readable_words` or `sideways`. Protected pages appear separately. Each field is omitted when empty. |
+| Report `detached_pages` | PDF pages where Studio removed a continuation after a change to its target. Omitted when empty. |
 | Report `structure_pages` | PDF pages processed by the layout models. Omitted when empty. |
 | Report `reader`, `reader_id`, `cache`, `cached`, `recognized` | OCR engine and identity, cache policy, hits and new OCR calls. For Structure the reader fields are `null` and both counts are zero. |
 | Report `words_added`, `new_conflicts`, `list_markers_found`, `marker_pages_cached` | New active OCR words, new conflicting readings, detected markers and pages read from the marker cache. |

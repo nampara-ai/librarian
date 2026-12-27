@@ -848,7 +848,7 @@ fn page_summary(label: &str, mut pages: impl Iterator<Item = u32>) -> String {
 }
 
 fn reread_result(report: &RereadReport, child: &Project) -> String {
-    match report.plan.mode {
+    let mut result = match report.plan.mode {
         RereadMode::Structure => {
             format!(
                 "{}\n{}\n{}",
@@ -896,7 +896,15 @@ fn reread_result(report: &RereadReport, child: &Project) -> String {
                 report.cached, report.recognized
             )
         }
+    };
+    if !report.detached_pages.is_empty() {
+        result.push('\n');
+        result.push_str(&page_summary(
+            "Check page breaks",
+            report.detached_pages.iter().copied(),
+        ));
     }
+    result
 }
 
 fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<Option<PathBuf>> {
