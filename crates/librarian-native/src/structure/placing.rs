@@ -129,9 +129,91 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
             return;
         }
     }
+    // Restore only unambiguous header spans. Never move data between
+    // neighbouring columns based on overlap with a heading.
     let regions = page.regions.get_or_insert_with(Vec::new);
+    for new in &mut tables {
+        let mut prior = regions
+            .iter()
+            .filter(|r| r.tabular() && rival(&r.bbox, &new.bbox));
+        if let (Some(old), None, Some(proposed)) = (
+            prior.next().and_then(|r| r.table.as_ref()),
+            prior.next(),
+            new.table.as_mut(),
+        ) {
+            preserve_headers(old, proposed);
+        }
+    }
+    let displaced =
+        |old: &ModelRegion| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox));
     regions.retain(|r| !displaced(r));
     regions.extend(tables);
+}
+
+// A printed group heading may be transcribed as an anchor followed by
+// explicit blanks. Require matching grid dimensions, the same anchor and
+// source geometry, and an ordinary populated cell under every covered column.
+fn preserve_headers(old: &TableShape, proposed: &mut TableShape) {
+    if old.rows != proposed.rows || old.cols != proposed.cols {
+        return;
+    }
+    let headers = old
+        .cells
+        .iter()
+        .filter(|c| c.header && c.rowspan == 1 && c.colspan > 1);
+    let mut indices = BTreeMap::new();
+    let mut body = BTreeMap::new();
+    for (idx, c) in proposed.cells.iter().enumerate() {
+        if indices.insert((c.row, c.col), idx).is_some() {
+            return;
+        }
+        if !c.header && c.colspan == 1 && !c.words.is_empty() {
+            let last = body.entry(c.col).or_insert(c.row);
+            *last = (*last).max(c.row);
+        }
+    }
+    let mut remove = vec![false; proposed.cells.len()];
+    for header in headers {
+        let Some(&idx) = indices.get(&(header.row, header.col)) else {
+            continue;
+        };
+        let anchor = &proposed.cells[idx];
+        let Some(end) = header
+            .col
+            .checked_add(header.colspan)
+            .filter(|&e| e <= old.cols)
+        else {
+            continue;
+        };
+        if remove[idx]
+            || !anchor.header
+            || anchor.empty
+            || anchor.words.is_empty()
+            || anchor.colspan != 1
+            || anchor.rowspan != 1
+            || !header.bbox.contains_center(&anchor.bbox)
+            || !(header.col..end).all(|col| body.get(&col).is_some_and(|&r| r > header.row))
+        {
+            continue;
+        }
+        let mut blanks = Vec::new();
+        let complete = (header.col + 1..end).all(|col| {
+            let Some(&other) = indices.get(&(header.row, col)) else {
+                return false;
+            };
+            let c = &proposed.cells[other];
+            blanks.push(other);
+            !remove[other] && c.empty && c.words.is_empty() && c.colspan == 1 && c.rowspan == 1
+        });
+        if complete {
+            proposed.cells[idx].colspan = header.colspan;
+            for j in blanks {
+                remove[j] = true;
+            }
+        }
+    }
+    let mut remove = remove.into_iter();
+    proposed.cells.retain(|_| !remove.next().unwrap_or(false));
 }
 
 fn rival(old: &Rect, new: &Rect) -> bool {
@@ -332,14 +414,25 @@ impl Matching<'_> {
             *whole = Some(whole.map_or(*self.spot(at), |w| w.union(self.spot(at))));
         }
         let mut columns = vec![Vec::new(); self.columns];
+        let mut labels = vec![Vec::new(); self.columns];
         let mut rows = vec![Vec::new(); self.rows];
         for (field, whole) in self.fields.iter().zip(&found) {
             let Some(whole) = whole else { continue };
             if field.colspan == 1 {
-                columns[field.col as usize].push((whole.x, whole.right()));
+                let kind = if field.header {
+                    &mut labels
+                } else {
+                    &mut columns
+                };
+                kind[field.col as usize].push((whole.x, whole.right()));
             }
             if field.rowspan == 1 {
                 rows[field.row as usize].push((whole.y, whole.bottom()));
+            }
+        }
+        for (body, label) in columns.iter_mut().zip(labels) {
+            if body.is_empty() {
+                *body = label;
             }
         }
         Bands {
@@ -1048,7 +1141,7 @@ fn level(
 
 #[cfg(test)]
 mod source_order_tests {
-    use super::{adopt, strips};
+    use super::{adopt, preserve_headers, strips};
     use librarian_core::layout::{
         DocumentInput, Font, ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Word,
         markdown, reconstruct,
@@ -1139,6 +1232,36 @@ mod source_order_tests {
     }
 
     const SIZES: [usize; 8] = [1, 2, 3, 5, 8, 9, 12, 20];
+
+    #[test]
+    fn group_header_can_cover_an_empty_slot_only_above_supported_columns() {
+        let mut page = ledger(3);
+        let mut old = page.regions.take().unwrap().remove(0).table.unwrap();
+        let mut proposal = old.clone();
+        old.cells[1].colspan = 2;
+        old.cells.remove(2);
+        for (i, c) in proposal.cells.iter_mut().enumerate() {
+            c.words.push(i as u32);
+        }
+        let mut occupied = proposal.clone();
+        preserve_headers(&old, &mut occupied);
+        assert_eq!(occupied.cells[1].colspan, 1);
+        assert_eq!(occupied.cells[2].words, vec![2]);
+        proposal.cells[2].words.clear();
+        proposal.cells[2].empty = true;
+        let mut unsupported = proposal.clone();
+        for c in &mut unsupported.cells {
+            if c.col == 2 {
+                c.words.clear();
+            }
+        }
+        preserve_headers(&old, &mut unsupported);
+        assert_eq!(unsupported.cells[1].colspan, 1);
+        preserve_headers(&old, &mut proposal);
+        assert_eq!(proposal.cells[1].colspan, 2);
+        assert_eq!(proposal.cells.len(), 11);
+        assert_eq!(proposal.cells[2].words, vec![3]);
+    }
 
     #[test]
     fn careful_routes_adoptions_and_rollbacks_for_review() {
