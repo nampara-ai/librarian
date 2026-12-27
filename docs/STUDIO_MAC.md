@@ -134,13 +134,16 @@ Check suggested changes, unchanged readings, unresolved spans, invalid answers a
 
 Open **Review changes** with or without a proposal. To reopen a proposal, open its matching project and choose **Document actions → Attach review edition…**. Select the edition folder. A mismatch can leave only the current review sheet available.
 
-1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
+The header separates open questions, kept readings and deferred decisions. Studio opens the first available group in this order — **Open**, **To inspect**, **Later**, then the full list of questions or evidence. The bar counts inspections of eligible OCR pairs. **Unresolved** keeps the full evidence list, including reviewed and view-only readings. A zero in **Open** says only that every current question has a mark.
+
+1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **To inspect**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
 2. Choose **Inspect**. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. When the proposal records it, the assessment shows whether the comparison was new or reused at cleanup. Held for review shows model preferences with no current human mark. Find marked questions under Kept or Later. These remain separate from recommendations. Changing filters, switching question pages or saving a mark clears the previous word magnification. Inspect the next question to see its source.
 3. Check unresolved and unaligned readings against the PDF. Some unaligned items may have no card. Correct the block in **Edit** if needed. Already present readings need no acceptance.
 4. **Matches** groups questions with the same source, review category and pair of readings. Clear unrelated checks first. Inspect each occurrence before checking it. **Back to all questions** leaves the group.
 
 | Action | Effect |
 | --- | --- |
+| Reviewed or Reopen | After inspecting both readings against the source, save or clear the inspection. Neither action changes the text or accepts an alternative. Editing the block can require another inspection. |
 | Keep or Later | Immediately saves a mark and leaves the text intact. Both block acceptance and further model comparison for that question. Neither prevents manual edits. Use **Clear mark** to reconsider. |
 | Accept | Saves one located, unmarked alternative as a project revision. If other choices are checked, accepting just this one clears them after confirmation. |
 | Include in checked set or Check & next | Selects without saving text. **Check & next** advances across pages in the current filter, skipping marked and checked questions. Press Return once per reading when the button has focus. **Reset** clears the temporary set. |

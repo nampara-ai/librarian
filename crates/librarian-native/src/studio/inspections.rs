@@ -171,20 +171,19 @@ fn pair_key(map: &SourceMap, row: &Unresolved, owner: &blake3::Hash) -> Result<O
 }
 
 fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>> {
-    let indices = &sheet.alignment.unresolved_indices;
-    ensure!(indices.len() <= MAX_PAIRS, "Too many inspection candidates");
-    if indices.is_empty() {
+    // A manual edit can prevent automatic alignment even when the original
+    // source pair and its owner are still uniquely identifiable.
+    let rows = &sheet.unresolved;
+    ensure!(rows.len() <= MAX_PAIRS, "Too many inspection candidates");
+    if rows.is_empty() {
         return Ok(Vec::new());
     }
     // Disagreement groups partition page slots. Reject both occurrences of
-    // any duplicate, including duplicate indices and overlaps outside the subset.
+    // any overlap, including overlaps with otherwise ineligible rows.
     let mut slots = HashMap::new();
     let mut owners = HashMap::new();
-    let mut candidates = std::collections::BTreeMap::new();
-    for &i in indices {
-        let Some(row) = sheet.unresolved.get(i) else {
-            continue;
-        };
+    let mut candidates = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
         let Some(id) = row.block.as_deref().filter(|id| !id.is_empty()) else {
             continue;
         };
@@ -192,16 +191,13 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
         if row.words.len().saturating_add(row.other_words.len()) > 32 {
             continue;
         }
-        candidates
-            .entry(i)
-            .and_modify(|v| *v = None)
-            .or_insert(Some((row, id)));
+        candidates.push((i, row, id));
         owners.insert(id, None);
         for &slot in row.words.iter().chain(&row.other_words) {
             slots.insert((row.page, slot), (0u8, None));
         }
     }
-    for row in &sheet.unresolved {
+    for row in rows {
         for &slot in row.words.iter().chain(&row.other_words) {
             if let Some((count, _)) = slots.get_mut(&(row.page, slot)) {
                 *count = count.saturating_add(1);
@@ -233,10 +229,7 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
         }
     }
     let mut pairs = Vec::new();
-    for (i, candidate) in candidates {
-        let Some((row, id)) = candidate else {
-            continue;
-        };
+    for (i, row, id) in candidates {
         let Some(Some((page, key))) = owners.get(id) else {
             continue;
         };

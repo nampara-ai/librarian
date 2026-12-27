@@ -221,6 +221,8 @@ An inspection records that the operator examined a pair. Both readings remain vi
 
 `alignment.unresolved_indices` gives zero-based positions in the full `unresolved` array. `alignment.non_ocr` contains other failed matches with the same evidence fields plus `source`. The two lengths sum to `unaligned`.
 
+Eligible pairs can occur anywhere in `unresolved`, including rows with reason `edited block`. The alignment subset describes failed matches. It does not determine inspection eligibility. An operator can examine a pair after editing the block. The inspection confirms only that they checked the source. The saved wording may differ from either OCR reading.
+
 `inspections` returns `{stamp,entries}`. Each entry has `{unresolved_index,pair_id,reviewed}`. Join it to `unresolved[unresolved_index]` before sorting. Count entries with `reviewed:false` for remaining work. Only listed OCR pairs qualify. The worker checks ownership, unique slots, word boxes, conflict links and both source readings. Other rows remain view-only. If `inspections` contains `{error}`, show the evidence and disable status changes. Progress is unknown.
 
 Use `R`, `P`, `M` and `S` from the same private plan and `I` from the selected entry. Set `reviewed:false` to reopen the pair. For an attached review send `attach:true` on both actions. The worker rebuilds the sheet, revalidates any requested edition and checks eligibility and the current stamps. Success returns `{version,stamp}`. Adopt the new stamp even when the status was already set.
@@ -236,7 +238,7 @@ librarian studio inspection draft.librarian --revision R --plan-id P --mark-revi
 
 ### Inspection storage and progress
 
-The project sidecar `inspections.json` contains `source_blake3`, `previous_blake3` and a sorted, unique `reviewed` array of pair IDs. The stamp is the BLAKE3 digest of the exact file bytes. An absent file starts with an empty set and the digest of zero bytes. Each write records the preceding stamp and rechecks it under the project lock before publication. The file must be a regular file with one link. Status is unavailable on platforms without the Unix link check. The limits are 8 MiB and 65,536 saved IDs. The worker also limits the candidate list to 65,536 indices.
+The project sidecar `inspections.json` contains `source_blake3`, `previous_blake3` and a sorted, unique `reviewed` array of pair IDs. The stamp is the BLAKE3 digest of the exact file bytes. An absent file starts with an empty set and the digest of zero bytes. Each write records the preceding stamp and rechecks it under the project lock before publication. The file must be a regular file with one link. Status is unavailable on platforms without the Unix link check. The limits are 8 MiB and 65,536 saved IDs. The worker limits the candidate list to 65,536 unresolved OCR rows.
 
 Reload the private plan after edits, undo or redo. The versioned pair identity binds the source, page dimensions, both slot lists, word records and readings to the owning block's page, ID, slots, text, visibility, layer and removal state. Unrelated edits preserve matching progress. Changing the owner's text changes the identity even if the two source readings stay the same. Saved IDs remain in the sidecar and can match again if undo restores the pair.
 

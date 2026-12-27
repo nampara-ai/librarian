@@ -39,6 +39,8 @@ See the [Studio benchmark](docs/STUDIO_BENCHMARK.md) for separate counts of ordi
 
 Use `studio export PROJECT -o FOLDER --progress` to follow source checks, image preparation and saving. Read the final JSON on stdout and drain progress on stderr while the job runs.
 
+Review separates open questions from saved marks and source inspections. If you edit a block by hand, you can still record a check of its original OCR readings when Studio can identify the pair. In the terminal review, press `u` for Evidence and `i` for inspection status. The [private inspection guide](docs/STUDIO_SESSION.md#private-ocr-inspection) covers `studio plan --include-alignment`, `studio inspection` and the project’s `inspections.json`.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).

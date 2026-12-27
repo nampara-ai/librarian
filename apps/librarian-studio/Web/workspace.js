@@ -287,11 +287,10 @@
     qa('[data-tab]').forEach(el=>{
       active(el,!folded && el.dataset.tab===tab);
       if (el.dataset.tab==='issues') el.classList.toggle('flag',findings.length>0);
-      if (el.dataset.tab==='review') el.classList.toggle('flag',!!plan?.questions?.some((_,i)=>!plan.marks[i])||!!project.attached);
+      if (el.dataset.tab==='review') el.classList.toggle('flag',plan ? review.needsReview() : !!project.attached);
     });
     $('navTitle').textContent=labels[tab];
-    $('navCount').textContent=({pages:summary.pages.length,blocks:page?.blocks.length,issues:findings.length,
-      review:plan?.questions.length})[tab]??'';
+    $('navCount').textContent=({pages:summary.pages.length,blocks:page?.blocks.length,issues:findings.length})[tab]??'';
     qa('[data-mode]').forEach(el=>{
       active(el,el.dataset.mode===appearance);
       el.disabled=frozen || !page;
