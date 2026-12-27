@@ -1719,6 +1719,14 @@ pub(crate) fn check_overpaint(
     input: &PageInput,
     eligible: impl Fn(usize, &Word) -> bool,
 ) -> Result<()> {
+    overpaint_candidates(page, input, eligible).map(|_| ())
+}
+
+pub(crate) fn overpaint_candidates(
+    page: &PdfPage<'_>,
+    input: &PageInput,
+    eligible: impl Fn(usize, &Word) -> bool,
+) -> Result<Vec<Rect>> {
     let (width, height, display) = page_geometry(page);
     let mut drawn = Drawn {
         only_overpaint: true,
@@ -1733,7 +1741,7 @@ pub(crate) fn check_overpaint(
         0,
     );
     if drawn.overpaint.is_empty() {
-        return Ok(());
+        return Ok(drawn.overpaint);
     }
     if (input.width, input.height) != (width, height)
         || input
@@ -1759,7 +1767,7 @@ pub(crate) fn check_overpaint(
             input.number
         );
     }
-    Ok(())
+    Ok(drawn.overpaint)
 }
 
 // A sparse title sheet cannot establish an OCR layer by word count. Check

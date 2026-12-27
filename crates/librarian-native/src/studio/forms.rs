@@ -52,10 +52,7 @@ struct Widget {
 #[serde(untagged)]
 enum Stored {
     Text(String),
-    Button {
-        widget_state: &'static str,
-        group_state: Option<&'static str>,
-    },
+    Button { widget_state: &'static str },
 }
 
 struct Inspection {
@@ -85,13 +82,11 @@ fn read(a: &PdfPageAnnotation<'_>, bytes: &mut usize) -> Result<Stored, &'static
     if let Some(c) = field.as_checkbox_field() {
         return Ok(Stored::Button {
             widget_state: state(c.appearance_stream()).ok_or("unknown_state")?,
-            group_state: state(c.group_value()),
         });
     }
     if let Some(r) = field.as_radio_button_field() {
         return Ok(Stored::Button {
             widget_state: state(r.appearance_stream()).ok_or("unknown_state")?,
-            group_state: state(r.group_value()),
         });
     }
     if *bytes == 0 {
@@ -129,12 +124,19 @@ fn on_page(sheet: Option<PdfRect>, a: &PdfPageAnnotation<'_>) -> bool {
     let (Some(b), Ok(r)) = (sheet, a.bounds()) else {
         return false;
     };
-    r.left().value < r.right().value
-        && r.bottom().value < r.top().value
-        && r.left().value >= b.left().value
-        && r.bottom().value >= b.bottom().value
-        && r.right().value <= b.right().value
-        && r.top().value <= b.top().value
+    let (x0, y0, x1, y1) = (
+        r.left().value,
+        r.bottom().value,
+        r.right().value,
+        r.top().value,
+    );
+    [x0, y0, x1, y1].into_iter().all(f32::is_finite)
+        && x0 != x1
+        && y0 != y1
+        && x0.min(x1) >= b.left().value
+        && y0.min(y1) >= b.bottom().value
+        && x0.max(x1) <= b.right().value
+        && y0.max(y1) <= b.top().value
 }
 
 fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Result<FormPage> {
@@ -181,13 +183,22 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
             .is_some_and(|a| a.annotation_type() == PdfPageAnnotationType::XfaWidget);
         pending.push((item, annotation));
     }
-    let uncertain = || {
+    let mut covers = Vec::new();
+    let mut uncertain = || {
+        let Ok(painted) = parse::overpaint_candidates(&page, p, |_, _| true) else {
+            return true;
+        };
+        // A control can have no underlying native words. Check the entire
+        // widget as well as the text underneath any late paint.
+        if painted.len().saturating_mul(pending.len()) > 4_000_000 {
+            return true;
+        }
+        covers = painted;
         page.rotation().is_err()
             || sheet.is_none()
             || p.words
                 .iter()
                 .any(|w| w.lacks_visible_support() || w.hidden || w.origin == Origin::OcrLayer)
-            || parse::check_overpaint(&page, p, |_, _| true).is_err()
     };
     let hold = match &p.overlays {
         _ if count > work || out.omitted_widgets > 0 => Some("limit_reached"),
@@ -207,11 +218,12 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
     host::check()?;
     for (item, annotation) in pending {
         let overlaps = |r: Rect| {
-            current.items.iter().any(|o| {
-                o.index != item.index
-                    && !o.hidden
-                    && o.bbox.is_some_and(|b| b.intersection_area(&r) > 0.)
-            })
+            covers.iter().any(|b| b.intersection_area(&r) > 0.)
+                || current.items.iter().any(|o| {
+                    o.index != item.index
+                        && !o.hidden
+                        && o.bbox.is_some_and(|b| b.intersection_area(&r) > 0.)
+                })
         };
         let result = match (hold, item.bbox, annotation.as_ref()) {
             (_, _, None) => Err("annotation_unreadable"),
