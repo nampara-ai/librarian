@@ -61,14 +61,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("binary", "library", "pdfium", "exhibits", "out"):
         p.add_argument("--" + k, type=Path, required=True)
+    p.add_argument("--count", type=int, choices=(48, 72), default=48)
     args = p.parse_args()
     args.out.mkdir(mode=0o700)
     originals, scans = args.out / "original", args.out / "scan"
     originals.mkdir()
     scans.mkdir()
     cases = sorted(args.exhibits.glob("*.pdf"))
-    if len(cases) != 48:
-        raise ValueError("require 48 exhibits")
+    if len(cases) != args.count:
+        raise ValueError("unexpected exhibit count")
     for src in cases:
         (originals / src.name).write_bytes(src.read_bytes())
         raster(src, scans / src.name)

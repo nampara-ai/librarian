@@ -1,0 +1,10 @@
+{
+  "pages": 24,
+  "spans": 52,
+  "accepted": 22,
+  "native_exact_including_header_roles": 22,
+  "native_exact_anchors_text_and_spans": 22,
+  "final_exact_including_header_roles": 24,
+  "final_exact_anchors_text_and_spans": 24,
+  "incorrect_adoptions": 0
+}
