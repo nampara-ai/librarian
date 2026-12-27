@@ -342,6 +342,9 @@ pub struct Overlays {
 pub struct PageInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlays: Option<Overlays>,
+    /// Positive count from the printable form survey. Studio inspects overlays separately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub omitted_printable_widgets: Option<u32>,
     pub number: u32,
     /// Affine transform from original PDF user space to top-left display points.
     /// [a,b,c,d,e,f] maps (x,y) to (a*x+c*y+e, b*x+d*y+f).
@@ -385,6 +388,14 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    pub fn widget_notice(&self) -> Option<String> {
+        let count = self.omitted_printable_widgets.filter(|&n| n > 0)?;
+        let noun = if count == 1 { "widget" } else { "widgets" };
+        Some(format!(
+            "Skipped {count} printable {noun}. Check the original PDF for text or graphics."
+        ))
+    }
+
     pub fn next_line(&self) -> u32 {
         let last = self.words.iter().map(|word| word.line).max();
         last.map_or(0, |line| line.saturating_add(1))

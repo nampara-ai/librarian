@@ -242,7 +242,7 @@ async fn process(
     };
     let profile = if positioned {
         format!(
-            "layout-v7/{}/{}/{}",
+            "layout-v8/{}/{}/{}",
             config.processing.ocr,
             config.processing.ocr_language,
             local_reader
@@ -252,7 +252,7 @@ async fn process(
     } else if matches!(format.as_str(), "csv" | "tsv" | "html" | "xhtml" | "htm") {
         "extract-v3".into()
     } else if format == "docx" {
-        "extract-docx-v5".into()
+        "extract-docx-v6".into()
     } else {
         extract::EXTRACT_VERSION.into()
     };

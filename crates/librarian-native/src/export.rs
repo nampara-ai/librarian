@@ -3,6 +3,7 @@ use crate::{
     store::{Job, Library, now},
 };
 pub mod edition;
+pub mod review;
 
 use anyhow::{Context, Result, bail};
 use librarian_core::corpus::{Content, Metadata, render_content, safe_filename};
@@ -170,7 +171,7 @@ impl<'a> Edition<'a> {
         }
         let mut previous_page = 0;
         let mut previous_list = false;
-        let mut review_notes = Vec::new();
+        let mut review_notes = review::Summary::default();
         let continuous_editorial: bool = library.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM editorial_runs WHERE job=? AND version='editorial-v2')",
             [job],
@@ -202,20 +203,12 @@ impl<'a> Edition<'a> {
             // them as independent blocks can change literal data or page continuity.
             write!(temp, "{separator}{content}")?;
             previous_list = is_list;
-            if output.is_some_and(|o| o.review_notes) && !block.findings.is_empty() {
-                review_notes.push(format!(
-                    "Block {}{}: {}",
-                    ordinal + 1,
-                    if page > 0 {
-                        format!(" (page {page})")
-                    } else {
-                        String::new()
-                    },
-                    block.findings.join("; ")
-                ));
+            if output.is_some_and(|o| o.review_notes) {
+                review_notes.record(&block, ordinal, None);
             }
             visit(ordinal + 1, &block.content)?;
         }
+        let review_notes = review_notes.lines();
         if !review_notes.is_empty() {
             writeln!(temp, "\n\n## Review notes\n")?;
             for note in review_notes {
