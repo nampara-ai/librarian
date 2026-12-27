@@ -131,6 +131,12 @@ pub struct Word {
     pub origin: Origin,
     #[serde(default = "full_confidence")]
     pub confidence: f32,
+    /// Colour of the first glyph.
+    #[serde(skip)]
+    pub ink: Option<[u8; 3]>,
+    /// Text direction in degrees clockwise from upright.
+    #[serde(skip)]
+    pub angle: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -361,6 +367,13 @@ pub struct PageInput {
     pub drawings: Vec<Rect>,
     #[serde(skip)]
     pub outlined: Vec<Rect>,
+    /// Everything painted on the page, for the chart reader. `None` when the
+    /// page has no charts to look for or too many shapes.
+    #[serde(skip)]
+    pub shapes: Option<Vec<librarian_charts::Shape>>,
+    /// Charts read from the drawing, with word indices of this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<librarian_charts::Chart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residue: Option<Vec<Rect>>,
     #[serde(skip)]

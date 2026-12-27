@@ -1,0 +1,180 @@
+//! A page seen so that values grow along y and categories follow along x.
+//! For charts with horizontal bars this is the page mirrored on its diagonal.
+use crate::{
+    legend::Entry,
+    marks::Marks,
+    num::Num,
+    scale::{self, Token},
+    scene::{Frame, Ink, Scene},
+    text::Phrase,
+};
+
+pub struct View<'a> {
+    pub scene: &'a Scene,
+    pub flip: bool,
+    pub marks: Marks,
+    pub phrases: Vec<Phrase>,
+    pub numbers: Vec<Number>,
+    pub entries: &'a [Entry],
+    /// Rectangles that lie behind other things: panels, cards, page colour.
+    pub grounds: Vec<bool>,
+}
+
+/// A printed number: a phrase, or a word of a phrase that is none itself.
+#[derive(Debug, Clone)]
+pub struct Number {
+    pub phrase: usize,
+    pub words: Vec<usize>,
+    pub text: String,
+    pub frame: Frame,
+    pub at: f32,
+    pub size: f32,
+    pub ink: Option<Ink>,
+    pub nums: Vec<Num>,
+}
+
+impl<'a> View<'a> {
+    pub fn new(
+        scene: &'a Scene,
+        marks: &Marks,
+        phrases: &[Phrase],
+        entries: &'a [Entry],
+        flip: bool,
+    ) -> Self {
+        let turn = |f: &Frame| if flip { f.flip() } else { *f };
+        let mut numbers = Vec::new();
+        for (index, phrase) in phrases.iter().enumerate() {
+            if !phrase.upright() {
+                continue;
+            }
+            let at = |frame: &Frame, mid: f32| if flip { frame.cx() } else { mid };
+            let nums = scale::number(&phrase.text);
+            if !nums.is_empty() {
+                numbers.push(Number {
+                    phrase: index,
+                    words: phrase.words.clone(),
+                    text: phrase.text.clone(),
+                    frame: turn(&phrase.frame),
+                    at: at(&phrase.frame, phrase.mid),
+                    size: phrase.size,
+                    ink: phrase.ink,
+                    nums,
+                });
+            } else if phrase.words.len() > 1 {
+                for &w in &phrase.words {
+                    let word = &scene.words[w];
+                    let nums = scale::number(&word.text);
+                    if !nums.is_empty() {
+                        numbers.push(Number {
+                            phrase: index,
+                            words: vec![w],
+                            text: word.text.clone(),
+                            frame: turn(&word.frame),
+                            at: at(&word.frame, phrase.mid),
+                            size: word.size,
+                            ink: word.ink,
+                            nums,
+                        });
+                    }
+                }
+            }
+        }
+        let marks = if flip { marks.flip() } else { marks.clone() };
+        let phrases: Vec<Phrase> = if flip {
+            phrases.iter().map(Phrase::flip).collect()
+        } else {
+            phrases.to_vec()
+        };
+        let grounds = grounds(&marks, &phrases, scene);
+        Self {
+            scene,
+            flip,
+            marks,
+            phrases,
+            numbers,
+            entries,
+            grounds,
+        }
+    }
+
+    pub fn page(&self) -> Frame {
+        let page = Frame::new(0.0, 0.0, self.scene.width, self.scene.height);
+        if self.flip { page.flip() } else { page }
+    }
+
+    /// Turns a frame of the view into one of the page, or back.
+    pub fn turn(&self, frame: &Frame) -> Frame {
+        if self.flip { frame.flip() } else { *frame }
+    }
+
+    pub fn tokens(&self) -> Vec<Token> {
+        self.numbers
+            .iter()
+            .enumerate()
+            .map(|(i, n)| Token {
+                phrase: i,
+                frame: n.frame,
+                at: n.at,
+                size: n.size,
+                nums: n.nums.clone(),
+            })
+            .collect()
+    }
+
+    /// Axes whose values change along y.
+    pub fn scales(&self) -> Vec<crate::scale::Scale> {
+        let tokens = self.tokens();
+        if self.flip {
+            // A row of numbers on one baseline.
+            scale::find(&tokens, &[|t| t.frame.x1])
+        } else {
+            scale::find(
+                &tokens,
+                &[|t| t.frame.x1, |t| t.frame.x0, |t| t.frame.cx()],
+            )
+        }
+    }
+}
+
+fn grounds(marks: &Marks, phrases: &[Phrase], scene: &Scene) -> Vec<bool> {
+    let page = scene.width * scene.height;
+    marks
+        .bars
+        .iter()
+        .enumerate()
+        .map(|(i, bar)| {
+            let f = &bar.frame;
+            if f.w().min(f.h()) < 12.0 || f.area() < 900.0 {
+                return false;
+            }
+            if f.area() > 0.45 * page {
+                return true;
+            }
+            let texts = phrases
+                .iter()
+                .filter(|p| f.holds(p.frame.cx(), p.frame.cy()))
+                .count();
+            // A bar holds its value and a name at most.
+            if texts > 4 {
+                return true;
+            }
+            let inner = f.grow(-0.4);
+            let bars = marks
+                .bars
+                .iter()
+                .enumerate()
+                .filter(|(j, b)| {
+                    *j != i && b.frame.area() < 0.5 * f.area() && inner.contains(&b.frame)
+                })
+                .count();
+            let others = marks
+                .traces
+                .iter()
+                .map(|t| &t.frame)
+                .chain(marks.blobs.iter().map(|b| &b.frame))
+                .filter(|o| o.w() > 0.3 * f.w() && f.grow(0.5).contains(o))
+                .count();
+            bars >= 3 || others >= 1 && texts + bars > 0 || others >= 2
+        })
+        .collect()
+}

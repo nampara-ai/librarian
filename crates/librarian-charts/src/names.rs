@@ -1,0 +1,240 @@
+//! Names of the series: from a legend, or from texts at the marks and texts in
+//! the colour of the marks.
+use crate::{
+    band::Name,
+    chart::Kind,
+    legend::Entry,
+    marks::apart,
+    num,
+    plot::{Plot, Strand, pale},
+    scene::{Frame, Ink},
+    text::Phrase,
+    view::View,
+};
+
+/// One name for each strand, and the legend entries that gave them.
+pub fn find(
+    view: &View<'_>,
+    plot: &Plot,
+    taken: &[bool],
+) -> (Vec<Option<Name>>, Vec<usize>) {
+    let page = view.turn(&plot.region);
+    let mut names: Vec<Option<Name>> = vec![None; plot.strands.len()];
+    let mut used: Vec<usize> = Vec::new();
+    // The legend that knows most colours of the chart; the nearest of equals.
+    let mut blocks: Vec<usize> = view.entries.iter().map(|e| e.block).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut best: Option<(f32, Vec<(usize, usize)>)> = None;
+    for block in blocks {
+        let own: Vec<usize> = (0..view.entries.len())
+            .filter(|&i| view.entries[i].block == block && !inside_marks(view, plot, &view.entries[i]))
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        let pairs = matching(view.entries, &own, &plot.strands);
+        if pairs.is_empty() {
+            continue;
+        }
+        let frame = own
+            .iter()
+            .map(|&i| view.entries[i].frame)
+            .reduce(|a, b| a.union(&b))
+            .unwrap_or_default();
+        let (dx, dy) = page.gap(&frame);
+        let far = (dx * dx + dy * dy).sqrt();
+        let share = pairs.len() as f32 / own.len() as f32;
+        let score = pairs.len() as f32 + 0.5 * share - far / 160.0;
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+            best = Some((score, pairs));
+        }
+    }
+    if let Some((score, pairs)) = best
+        && score > 0.0
+    {
+        for (strand, entry) in pairs {
+            let e = &view.entries[entry];
+            names[strand] = Some(Name {
+                text: e.text.clone(),
+                words: e.words.clone(),
+            });
+            used.push(entry);
+        }
+    }
+    if plot.strands.len() == 1 && names[0].is_some() {
+        return (names, used);
+    }
+    // Text at the end of a line, or in the colour of the series.
+    let mut busy = taken.to_vec();
+    for name in names.iter().flatten() {
+        for (i, p) in view.phrases.iter().enumerate() {
+            if p.words.iter().any(|w| name.words.contains(w)) {
+                busy[i] = true;
+            }
+        }
+    }
+    let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+    let inks: Vec<Ink> = plot.strands.iter().map(|s| s.ink).collect();
+    let near = plot.region.grow(0.35 * page.h().min(page.w()) + 20.0);
+    for (i, p) in view.phrases.iter().enumerate() {
+        if busy[i] || !p.upright() || num::read(&p.text).is_some() || p.text.chars().count() > 70 {
+            continue;
+        }
+        if !near.touches(&p.frame) || !p.text.chars().any(char::is_alphabetic) {
+            continue;
+        }
+        for (s, strand) in plot.strands.iter().enumerate() {
+            if names[s].is_some() {
+                continue;
+            }
+            let tone = p.ink.map_or(765, |ink| apart(ink, strand.ink));
+            let vivid = strand.ink.iter().max().zip(strand.ink.iter().min()).is_some_and(|(a, b)| a - b > 40);
+            let only = inks.iter().filter(|i| apart(**i, strand.ink) < 40).count() == 1;
+            let coloured = tone < 45 && vivid && only && !pale(strand.ink);
+            let end = tip(view, plot, strand, p);
+            let cost = match (coloured, end) {
+                (true, Some(d)) => d * 0.3,
+                (true, None) => 3.0 + gap(&plot.region, &p.frame) / 40.0,
+                (false, Some(d)) if d < 1.6 => 1.5 + d,
+                _ => continue,
+            };
+            pairs.push((cost, s, i));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, s, i) in pairs {
+        if names[s].is_none() && !busy[i] {
+            busy[i] = true;
+            let mut name = Name {
+                text: view.phrases[i].text.clone(),
+                words: view.phrases[i].words.clone(),
+            };
+            wrap(view, i, &mut name, &mut busy);
+            names[s] = Some(name);
+        }
+    }
+    (names, used)
+}
+
+fn gap(a: &Frame, b: &Frame) -> f32 {
+    let (x, y) = a.gap(b);
+    x.max(y)
+}
+
+/// Lines above and below that carry on the text of a phrase.
+fn wrap(view: &View<'_>, at: usize, name: &mut Name, busy: &mut [bool]) {
+    let first = view.phrases[at].clone();
+    let page = |p: &Phrase| view.turn(&p.frame);
+    let mut lines = vec![at];
+    for step in [1.0f32, -1.0] {
+        let mut last = page(&first);
+        loop {
+            let next = view.phrases.iter().enumerate().find(|(i, p)| {
+                let f = page(p);
+                !busy[*i]
+                    && p.ink == first.ink
+                    && p.bold == first.bold
+                    && (p.size - first.size).abs() < 0.3
+                    && num::read(&p.text).is_none()
+                    && (0.8..1.35).contains(&((f.cy() - last.cy()) * step / p.size))
+                    && ((f.x0 - last.x0).abs() < 1.5 || (f.cx() - last.cx()).abs() < 1.5)
+            });
+            let Some((i, p)) = next else { break };
+            last = page(p);
+            busy[i] = true;
+            if step > 0.0 {
+                lines.push(i);
+            } else {
+                lines.insert(0, i);
+            }
+        }
+    }
+    if lines.len() > 1 {
+        name.text = crate::text::join(lines.iter().map(|&i| view.phrases[i].text.clone()));
+        name.words = lines
+            .iter()
+            .flat_map(|&i| view.phrases[i].words.clone())
+            .collect();
+    }
+}
+
+/// Distance in text heights from a text to the end of a line, or to the part of
+/// the last stack that it stands beside.
+fn tip(view: &View<'_>, plot: &Plot, strand: &Strand, p: &Phrase) -> Option<f32> {
+    if view.flip {
+        return None;
+    }
+    let mut points = strand.points.iter().flatten();
+    let first = points.next()?;
+    let last = points.next_back().unwrap_or(first);
+    match strand.kind {
+        Kind::Line | Kind::Scatter => {
+            for (point, right) in [(last, true), (first, false)] {
+                let dx = if right {
+                    p.frame.x0 - point.rod.frame.x1
+                } else {
+                    point.rod.frame.x0 - p.frame.x1
+                };
+                let dy = (p.mid - point.rod.end).abs();
+                if (-1.0..3.0 * p.size).contains(&dx) && dy < 1.3 * p.size {
+                    return Some(dy / p.size + 0.1 * dx.max(0.0) / p.size + if right { 0.0 } else { 0.5 });
+                }
+            }
+            None
+        }
+        Kind::StackedBar | Kind::Area => {
+            let point = last;
+            let dx = p.frame.x0 - point.rod.frame.x1;
+            let (a, b) = (
+                point.rod.start.min(point.rod.end),
+                point.rod.start.max(point.rod.end),
+            );
+            let _ = plot;
+            ((0.0..5.0 * p.size).contains(&dx) && p.mid > a - 0.4 * p.size && p.mid < b + 0.4 * p.size)
+                .then(|| (p.mid - (a + b) / 2.0).abs() / (b - a).max(p.size))
+        }
+        _ => None,
+    }
+}
+
+/// The samples of a legend are small and stand apart; a mark of the chart with
+/// a text beside it is not one.
+fn inside_marks(view: &View<'_>, plot: &Plot, entry: &Entry) -> bool {
+    let mark = view.turn(&entry.mark);
+    plot.bars.iter().any(|&b| {
+        let f = &view.marks.bars[b].frame;
+        (f.x0 - mark.x0).abs() < 0.6
+            && (f.y0 - mark.y0).abs() < 0.6
+            && (f.x1 - mark.x1).abs() < 0.6
+            && (f.y1 - mark.y1).abs() < 0.6
+    })
+}
+
+/// Pairs strands with entries by their look, the most alike first.
+fn matching(entries: &[Entry], own: &[usize], strands: &[Strand]) -> Vec<(usize, usize)> {
+    let mut costs: Vec<(u32, usize, usize)> = Vec::new();
+    for (s, strand) in strands.iter().enumerate() {
+        for (at, &e) in own.iter().enumerate() {
+            let far = strand
+                .inks
+                .iter()
+                .filter_map(|ink| {
+                    entries[e].distance(*ink, strand.sample, strand.dashed, strand.width)
+                })
+                .min();
+            if let Some(far) = far {
+                // Among equals the order of the legend is that of the chart.
+                costs.push((far * 16 + (s.abs_diff(at) as u32).min(15), s, e));
+            }
+        }
+    }
+    costs.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (_, s, e) in costs {
+        if !out.iter().any(|(a, b)| *a == s || *b == e) {
+            out.push((s, e));
+        }
+    }
+    out
+}

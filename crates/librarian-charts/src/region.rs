@@ -1,0 +1,188 @@
+//! Finds the plotting areas that belong to the numeric axes of a page.
+use crate::{
+    marks::white,
+    scale::{self, Scale},
+    scene::Frame,
+    view::View,
+};
+
+#[derive(Debug, Clone)]
+pub struct Region {
+    pub frame: Frame,
+    pub main: usize,
+    pub other: Option<usize>,
+    /// Grid lines, an axis line or a frame give the extent.
+    pub drawn: bool,
+}
+
+/// Axes of the view, moved to their grid lines.
+pub fn scales(view: &View<'_>) -> Vec<Scale> {
+    let mut scales = view.scales();
+    for scale in &mut scales {
+        scale::settle(scale, &view.marks.segs);
+    }
+    scales.retain(|s| !s.years() && s.high() - s.low() > 1.5 * s.size);
+    scales
+}
+
+/// Stretches along the category axis where lines cross at the ticks of a scale.
+fn spans(view: &View<'_>, scale: &Scale) -> Vec<(f32, f32)> {
+    let ticks: Vec<f32> = scale.ticks.iter().map(|t| scale.at(t.value)).collect();
+    let mut lines: Vec<(f32, f32, usize)> = Vec::new();
+    for seg in &view.marks.segs {
+        if seg.frame.h() > 0.6 || seg.frame.w() < 3.0 * scale.size {
+            continue;
+        }
+        let y = seg.frame.cy();
+        if let Some(i) = ticks.iter().position(|t| (t - y).abs() < 0.6) {
+            lines.push((seg.frame.x0, seg.frame.x1, i));
+        }
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f32, f32, Vec<usize>)> = Vec::new();
+    for (x0, x1, tick) in lines {
+        match out.last_mut() {
+            Some((_, end, seen)) if x0 < *end - 1.0 => {
+                *end = end.max(x1);
+                if !seen.contains(&tick) {
+                    seen.push(tick);
+                }
+            }
+            _ => out.push((x0, x1, vec![tick])),
+        }
+    }
+    let need = if ticks.len() <= 3 { 1 } else { 2 };
+    out.retain(|(_, _, seen)| seen.len() >= need);
+    out.into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
+/// A drawn rectangle that spans the axis.
+fn frames(view: &View<'_>, scale: &Scale) -> Vec<(f32, f32)> {
+    let (top, bottom) = (scale.low(), scale.high());
+    let pitch = scale.pitch();
+    let mut out: Vec<(f32, f32)> = view
+        .marks
+        .bars
+        .iter()
+        .filter(|b| {
+            let f = &b.frame;
+            f.w() > 6.0 * scale.size
+                && f.y0 < top + 1.5
+                && f.y0 > top - 1.3 * pitch
+                && f.y1 > bottom - 1.5
+                && f.y1 < bottom + 1.3 * pitch
+                && (b.hollow || !white(b.ink))
+        })
+        .map(|b| (b.frame.x0, b.frame.x1))
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.dedup_by(|a, b| (a.0 - b.0).abs() < 2.0);
+    out
+}
+
+pub fn find(view: &View<'_>, scales: &[Scale]) -> Vec<Region> {
+    // For each stretch, the axis whose labels stand nearest to it.
+    let mut claims: Vec<(Region, f32)> = Vec::new();
+    for (index, scale) in scales.iter().enumerate() {
+        let (top, bottom) = (scale.low(), scale.high());
+        let mut drawn = spans(view, scale);
+        if drawn.is_empty() {
+            drawn = frames(view, scale);
+        }
+        let lane = scale.lane;
+        for (x0, x1) in &drawn {
+            let frame = Frame::new(*x0, top, *x1, bottom);
+            let away = frame.gap(&lane).0;
+            claims.push((
+                Region {
+                    frame,
+                    main: index,
+                    other: None,
+                    drawn: true,
+                },
+                away,
+            ));
+        }
+        if drawn.is_empty() {
+            // Up to the next axis on either side.
+            let page = view.page();
+            let beside = |other: &Scale| {
+                other.low() < bottom && other.high() > top && !std::ptr::eq(other, scale)
+            };
+            let right = scales
+                .iter()
+                .filter(|o| beside(o) && o.lane.x0 > lane.x1)
+                .map(|o| o.lane.x0)
+                .fold(page.x1, f32::min);
+            let left = scales
+                .iter()
+                .filter(|o| beside(o) && o.lane.x1 < lane.x0)
+                .map(|o| o.lane.x1)
+                .fold(page.x0, f32::max);
+            for (x0, x1) in [(lane.x1, right), (left, lane.x0)] {
+                if x1 - x0 > 3.0 * scale.size {
+                    claims.push((
+                        Region {
+                            frame: Frame::new(x0, top, x1, bottom),
+                            main: index,
+                            other: None,
+                            drawn: false,
+                        },
+                        0.0,
+                    ));
+                }
+            }
+        }
+    }
+    let mut out: Vec<Region> = Vec::new();
+    claims.sort_by(|a, b| {
+        b.0.drawn
+            .cmp(&a.0.drawn)
+            .then((scales[b.0.main].ticks.len().min(3)).cmp(&scales[a.0.main].ticks.len().min(3)))
+            .then(a.1.total_cmp(&b.1))
+    });
+    for (mut region, away) in claims {
+        let same = out.iter().position(|o| {
+            let shared = o.frame.meet(&region.frame);
+            shared.w() > 0.6 * region.frame.w().min(o.frame.w())
+                && shared.h() > 0.5 * region.frame.h().min(o.frame.h())
+        });
+        if let Some(at) = same {
+            // The labels on the other side give a second axis.
+            let first = &mut out[at];
+            let (a, b) = (&scales[first.main].lane, &scales[region.main].lane);
+            let sides = (a.cx() - first.frame.cx()) * (b.cx() - first.frame.cx()) < 0.0;
+            if sides
+                && first.other.is_none()
+                && first.main != region.main
+                && first.frame.gap(b).0 < 5.0 * scales[region.main].size
+            {
+                first.other = Some(region.main);
+            }
+            continue;
+        }
+        if !region.drawn && away > 0.0 {
+            continue;
+        }
+        // A second axis without lines of its own.
+        let main = &scales[region.main];
+        region.other = scales
+            .iter()
+            .enumerate()
+            .filter(|(i, o)| {
+                *i != region.main
+                    && o.low() < region.frame.y1
+                    && o.high() > region.frame.y0
+                    && (o.high().min(region.frame.y1) - o.low().max(region.frame.y0))
+                        > 0.5 * region.frame.h().max(o.high() - o.low())
+                    && region.frame.gap(&o.lane).0 < 3.0 * o.size
+                    && (o.lane.cx() - region.frame.cx()) * (main.lane.cx() - region.frame.cx())
+                        < 0.0
+            })
+            .map(|(i, _)| i)
+            .next()
+            .filter(|_| region.drawn);
+        out.push(region);
+    }
+    out
+}

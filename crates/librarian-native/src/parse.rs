@@ -18,6 +18,7 @@ pub(crate) mod raster;
 mod residue;
 mod rows;
 mod scans;
+pub mod scene;
 mod shapes;
 mod sheets;
 mod spacing;
@@ -988,6 +989,8 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    angle: f32,
+    ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
 }
 
@@ -1259,6 +1262,7 @@ struct Drawn {
     outlined: Vec<Rect>,
     tints: Vec<Rect>,
     paths: usize,
+    sketch: scene::Sketch,
 }
 
 fn tint(object: &PdfPageObject<'_>) -> bool {
@@ -1334,6 +1338,9 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
+                drawn
+                    .sketch
+                    .add(&object, path, filled, stroked, chain, display);
                 if rect.h <= 1.5 && rect.w >= 4.0 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
@@ -1967,6 +1974,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     origin: Origin::Native,
                     confidence: 1.0,
                     reread: false,
+                    ink: p.ink,
+                    angle: p.angle,
                 });
             }
         };
@@ -2170,11 +2179,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     p.hyphen = soft;
                 }
                 None => {
-                    if !hidden
-                        && character
-                            .fill_color()
-                            .is_ok_and(|c| c.red().min(c.green()).min(c.blue()) >= 252)
-                    {
+                    let ink = character
+                        .fill_color()
+                        .ok()
+                        .map(|c| [c.red(), c.green(), c.blue()]);
+                    if !hidden && ink.is_some_and(|c| c.into_iter().all(|v| v >= 252)) {
                         pale.push(words.len());
                     }
                     let font = font_of(&character);
@@ -2203,6 +2212,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
+                        angle: if rotated { angle } else { 0.0 },
+                        ink,
                         runs: vec![(0, size, foot)],
                     });
                 }
@@ -2296,6 +2307,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             fills: drawn.fills,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
+            shapes: (!studio && !drawn.sketch.overflow).then_some(drawn.sketch.shapes),
+            charts: Vec::new(),
             residue: None,
             frames: added.fills,
             unopened: false,

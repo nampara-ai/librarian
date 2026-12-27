@@ -10,6 +10,7 @@ license.workspace = true
 rank-only = []
 
 [dependencies]
+librarian-charts.workspace = true
 librarian-app.workspace = true
 librarian-core.workspace = true
 thiserror.workspace = true
