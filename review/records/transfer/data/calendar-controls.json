@@ -1,0 +1,711 @@
+{
+  "pins": {
+    "first": "ce676e96f07bf8eb3fa70f4ffd55f8bd655f351317bd647c81e8de16dbb8b7b6",
+    "second": "83decc1a70d53e6cd740daa59d5c2a8500fe7d0c9ef98b33d9f0643e9268d9aa"
+  },
+  "results": {
+    "docx-bare": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-dated": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-identical": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-impossible": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-iso": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-phase": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-reversed": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-same_day": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "docx-years_as_cash": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-bare": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-dated": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-identical": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-impossible": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-iso": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-phase": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-reversed": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-same_day": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "html-years_as_cash": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 0,
+        "header_depth": 0,
+        "supported": 0,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-bare": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-dated": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-identical": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-impossible": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-iso": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-phase": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-reversed": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-same_day": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "pptx-years_as_cash": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-bare": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-dated": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-datetime": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-identical": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-impossible": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-iso": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-phase": {
+      "date_selector_hits": 0,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-reversed": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-same_day": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    },
+    "xlsx-years_as_cash": {
+      "date_selector_hits": 2,
+      "first": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      },
+      "second": {
+        "duplicated": 0,
+        "emitted": 4,
+        "header_depth": 2,
+        "supported": 4,
+        "tables": 1,
+        "wrong": 0
+      }
+    }
+  }
+}
