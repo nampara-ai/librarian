@@ -390,6 +390,24 @@ fn reach(
     best
 }
 
+fn split(ctx: &Ctx, piece: &Piece, breaks: impl IntoIterator<Item = usize>) -> Vec<Piece> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for end in breaks.into_iter().chain([piece.words.len()]) {
+        let words = piece.words[start..end].to_vec();
+        let anchor = words[1..].iter().fold(ctx.word(words[0]).bbox, |all, &id| {
+            all.union(&ctx.word(id).bbox)
+        });
+        parts.push(Piece {
+            words,
+            anchor,
+            size: piece.size,
+        });
+        start = end;
+    }
+    parts
+}
+
 fn squeezed(ctx: &Ctx, piece: &Piece, gutters: &[(f32, f32)]) -> Option<Vec<Piece>> {
     let mut breaks: Vec<usize> = Vec::new();
     for gutter in gutters {
@@ -404,21 +422,7 @@ fn squeezed(ctx: &Ctx, piece: &Piece, gutters: &[(f32, f32)]) -> Option<Vec<Piec
     if breaks.len() < 2 {
         return None;
     }
-    let mut parts = Vec::with_capacity(breaks.len() + 1);
-    let mut start = 0;
-    for end in breaks.into_iter().chain([piece.words.len()]) {
-        let words = piece.words[start..end].to_vec();
-        let anchor = words[1..].iter().fold(ctx.word(words[0]).bbox, |all, &id| {
-            all.union(&ctx.word(id).bbox)
-        });
-        parts.push(Piece {
-            words,
-            anchor,
-            size: piece.size,
-        });
-        start = end;
-    }
-    Some(parts)
+    Some(split(ctx, piece, breaks))
 }
 
 fn flag(value: bool) -> f32 {
@@ -846,6 +850,18 @@ fn fits(row: &[(usize, usize)], course: &Course) -> bool {
 type Label = (usize, usize, String);
 
 impl Course {
+    fn amounts(&self) -> usize {
+        let figures = self.parts.iter().filter(|part| part.figure && !part.year);
+        figures.count()
+    }
+
+    fn valued(&self) -> bool {
+        let values = self.parts.iter().filter(|part| part.from > 0);
+        let figures = values.clone().filter(|part| part.figure && !part.year);
+        let figures = figures.count();
+        figures >= 2 && 2 * figures >= values.count()
+    }
+
     fn labels(&self, ctx: &Ctx) -> Vec<Label> {
         self.parts
             .iter()
@@ -872,7 +888,25 @@ impl Plan {
             .iter()
             .map(super::super::judge::crown)
             .collect();
-        let depth = depth(&crowns);
+        let mut depth = depth(&crowns);
+        let heavy = |part: &Part| {
+            let mut fonts = part.words.iter().map(|&id| ctx.font(id));
+            fonts.all(|font| font.is_some_and(|font| font.bold))
+        };
+        while let Some([above, own, next, ..]) = self.courses.get(depth.wrapping_sub(1)..) {
+            let values = next.parts.iter().filter(|part| part.from > 0);
+            let named = own.parts.len() >= 2 && 2 * own.parts.len() >= self.tracks.len();
+            if !named
+                || !above.parts.iter().chain(&own.parts).all(heavy)
+                || own.parts.iter().any(|part| part.figure)
+                || values.clone().count() == 0
+                || !values.clone().all(|part| part.figure && !heavy(part))
+            {
+                break;
+            }
+            depth += 1;
+        }
+        depth = self.worded(ctx, depth).unwrap_or(depth);
         let print = |part: &Part| {
             let text: String = part
                 .words
@@ -911,6 +945,177 @@ impl Plan {
             .unwrap_or(depth)
     }
 
+    fn worded(&self, ctx: &Ctx, depth: usize) -> Option<usize> {
+        let start = (depth..self.courses.len()).find(|&at| self.valued(at))?;
+        (start > depth
+            && start - depth <= 6
+            && self.courses[depth..start].iter().all(|c| c.amounts() == 0)
+            && self.named(ctx, start - 1))
+        .then_some(start)
+    }
+
+    fn valued(&self, at: usize) -> bool {
+        let next = &self.courses[at..self.courses.len().min(at + 4)];
+        let count = next.iter().filter(|course| course.valued()).count();
+        self.courses[at].valued() && count * 4 >= 3 * next.len()
+    }
+
+    fn named(&self, ctx: &Ctx, at: usize) -> bool {
+        let course = &self.courses[at];
+        let filled: usize = course.parts.iter().map(|p| p.to - p.from + 1).sum();
+        let mut texts = course.labels(ctx);
+        texts.retain(|label| label.0 > 0);
+        let count = texts.len();
+        let lettered = texts.iter().all(|(_, _, text)| {
+            let letters = text.chars().filter(|c| c.is_alphabetic());
+            letters.count() >= 2
+        });
+        texts.sort_by(|a, b| a.2.cmp(&b.2));
+        texts.dedup_by(|a, b| a.2 == b.2);
+        count >= 2
+            && lettered
+            && texts.len() >= 2
+            && 2 * texts.len() >= count
+            && 2 * filled >= self.tracks.len()
+    }
+
+    fn renamed(&self, ctx: &Ctx, head: usize) -> Vec<usize> {
+        let mut starts = Vec::new();
+        let mut top = head;
+        for at in head + 1..self.courses.len() {
+            let rows = self.courses[top..at].iter().filter(|c| c.valued()).count();
+            if rows < 3 || !self.valued(at) || !self.named(ctx, at - 1) {
+                continue;
+            }
+            let above = |course: &Course| {
+                let opened = course.parts.iter().any(|part| part.from == 0);
+                let texts = course.parts.iter().any(|part| !part.figure);
+                course.amounts() == 0 || course.amounts() == 1 && !opened && texts
+            };
+            let block = self.courses[top..at].iter().rev().take_while(|c| above(c));
+            starts.push(at - block.count());
+            top = at;
+        }
+        starts
+    }
+
+    fn loosen(&mut self, ctx: &Ctx, head: usize) {
+        let size = self.size;
+        let mut inks: Vec<Option<Rect>> = vec![None; self.tracks.len()];
+        for part in self.courses[head..].iter().flat_map(|c| &c.parts) {
+            if part.from == part.to {
+                let ink = &mut inks[part.from];
+                *ink = Some(ink.map_or(part.bbox, |ink| ink.union(&part.bbox)));
+            }
+        }
+        let mut below = inks.clone();
+        for course in self.courses[..head].iter_mut().rev() {
+            let mut parts = Vec::with_capacity(course.parts.len());
+            let mut kinds = [true; 3];
+            for part in &course.parts {
+                let mut homes: Vec<Vec<u32>> = vec![Vec::new(); part.to - part.from + 1];
+                for &id in &part.words {
+                    let x = ctx.word(id).bbox.cx();
+                    let past = self.tracks[part.from + 1..=part.to]
+                        .iter()
+                        .zip(&self.tracks[part.from..part.to])
+                        .filter(|(next, own)| (own.1 + next.0) / 2.0 < x);
+                    homes[past.count()].push(id);
+                }
+                if homes.len() == 1 || homes.iter().any(Vec::is_empty) {
+                    parts.push((part.from, part.to, part.bbox, part.words.clone()));
+                    continue;
+                }
+                for (at, words) in homes.into_iter().enumerate() {
+                    let track = part.from + at;
+                    let bbox = union_all(words.iter().map(|&id| ctx.word(id).bbox));
+                    let apart = below[track].map(|under| {
+                        [
+                            bbox.x - under.x,
+                            bbox.cx() - under.cx(),
+                            bbox.right() - under.right(),
+                        ]
+                    });
+                    for (at, kind) in kinds.iter_mut().enumerate() {
+                        *kind &= apart.is_some_and(|apart| apart[at].abs() < 0.35 * size);
+                    }
+                    parts.push((track, track, bbox, words));
+                }
+            }
+            if course.parts.len() >= 3 && kinds.contains(&true) && parts.len() > course.parts.len()
+            {
+                course.parts = parts
+                    .into_iter()
+                    .map(|(from, to, bbox, words)| Part {
+                        bbox,
+                        from,
+                        to,
+                        figure: false,
+                        year: year(ctx, &words),
+                        words,
+                    })
+                    .collect();
+            }
+            below.clone_from(&inks);
+            for part in course.parts.iter().filter(|part| part.from == part.to) {
+                below[part.from] = Some(part.bbox);
+            }
+        }
+    }
+
+    fn unwrap(&mut self, ctx: &Ctx, mut head: usize, seams: &mut Vec<f32>) -> usize {
+        let size = self.size;
+        for at in (0..head.saturating_sub(1)).rev() {
+            let (upper, lower) = self.courses.split_at_mut(at + 1);
+            let (upper, lower) = (&mut upper[at], &mut lower[0]);
+            let opens = |part: &Part| ctx.word(part.words[0]).text.starts_with('(');
+            let units = lower.parts.iter().filter(|part| opens(part)).count() >= 2;
+            let homes: Vec<Option<usize>> = upper
+                .parts
+                .iter()
+                .map(|part| {
+                    let mut under = (0..lower.parts.len())
+                        .filter(|&i| lower.parts[i].bbox.overlap_x(&part.bbox) > 0.0);
+                    let home = under.next().filter(|_| under.next().is_none())?;
+                    let next = &lower.parts[home];
+                    let (a, b) = (&part.bbox, &next.bbox);
+                    let near = |x: f32, y: f32| (x - y).abs() < 0.35 * size;
+                    let aligned =
+                        near(a.x, b.x) || near(a.right(), b.right()) || near(a.cx(), b.cx());
+                    let ruled = ctx.page.rules.iter().any(|r| {
+                        r.h <= 1.5
+                            && r.cy() > a.cy()
+                            && r.cy() < b.cy()
+                            && r.overlap_x(a) > 0.5 * a.w.min(b.w)
+                    });
+                    let last = &ctx.word(part.words[part.words.len() - 1]).text;
+                    let texts = last.ends_with('-')
+                        || !part.figure && !part.year && (!next.figure || next.year);
+                    (texts
+                        && aligned
+                        && !ruled
+                        && !(units && opens(next))
+                        && (part.from, part.to) == (next.from, next.to)
+                        && b.y - a.bottom() < 0.8 * size)
+                        .then_some(home)
+                })
+                .collect();
+            if homes.iter().any(Option::is_none) {
+                continue;
+            }
+            for (part, home) in upper.parts.drain(..).zip(homes.into_iter().flatten()) {
+                let next = &mut lower.parts[home];
+                next.words.splice(0..0, part.words);
+                next.bbox = next.bbox.union(&part.bbox);
+            }
+            lower.bbox = lower.bbox.union(&upper.bbox);
+            self.courses.remove(at);
+            seams.remove(at);
+            head -= 1;
+        }
+        head
+    }
+
     fn stacked(self, ctx: &Ctx) -> Vec<Self> {
         let head = self.head(ctx);
         let labels: Vec<Vec<Label>> = self.courses.iter().map(|c| c.labels(ctx)).collect();
@@ -928,7 +1133,7 @@ impl Plan {
                     .collect::<Vec<usize>>()
             })
             .find(|starts| !starts.is_empty())
-            .unwrap_or_default();
+            .unwrap_or_else(|| self.renamed(ctx, head));
         if starts.is_empty() {
             return vec![self];
         }
@@ -1088,6 +1293,8 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
             *seam = 0.0;
         }
     }
+    plan.loosen(ctx, head);
+    let head = plan.unwrap(ctx, head, &mut seams);
     for course in &mut plan.courses[..head] {
         let inks: Vec<(f32, f32)> = course
             .parts

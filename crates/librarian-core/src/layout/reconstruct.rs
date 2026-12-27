@@ -622,7 +622,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .count()
                     * 2
                     >= grid.cells.len();
-            if !boxed && mean < if grid.rows_only { UNRULED } else { RULED } {
+            let banded = mean < UNRULED
+                && sheet
+                    .as_ref()
+                    .is_some_and(|sheet| sheet.banded(grid, &available));
+            if !boxed && !banded && mean < if grid.rows_only { UNRULED } else { RULED } {
                 continue;
             }
             let mut inside = vec![0usize; fields.len()];
@@ -636,7 +640,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 }
             }
             let owned = held.iter().filter(|&&i| owner[i].is_some()).count();
-            if grid.rows_only && owned as f32 >= held.len() as f32 * COVERED {
+            if grid.rows_only && !banded && owned as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
             let bounds: Vec<Rect> = fields
@@ -662,15 +666,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                             >= PROSE
                 })
             });
-            if parting {
+            if parting && !banded {
                 continue;
             }
-            let settled = grid.boxed
-                && inside
-                    .iter()
-                    .zip(&settled)
-                    .all(|(inside, settled)| *inside == 0 || *settled);
-            if !settled && gathered as f32 >= held.len() as f32 * WIDER {
+            let settled = banded
+                || grid.boxed
+                    && inside
+                        .iter()
+                        .zip(&settled)
+                        .all(|(inside, settled)| *inside == 0 || *settled);
+            let fuller = grid.rows == 1 && gathered > held.len();
+            if !settled && (fuller || gathered as f32 >= held.len() as f32 * WIDER) {
                 continue;
             }
         }
@@ -756,7 +762,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 taken[id as usize] = true;
             }
             table_boxes.push(table.bbox);
-            let better = if learned && grid.rows_only {
+            let better = if learned && (grid.rows_only || table.divided(ctx)) {
                 super::tables::open::rebuilt(ctx, &table)
             } else {
                 Vec::new()

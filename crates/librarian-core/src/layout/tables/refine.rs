@@ -33,7 +33,11 @@ impl TableNode {
         let abreast = filled.iter().filter(|c| separate(ctx, &c.words)).count();
         (packed >= 2 && packed * 3 >= filled.len())
             || (abreast >= 2 && abreast * 2 >= self.rows as usize)
-            || filled.iter().any(|cell| divided(ctx, &cell.words))
+            || self.divided(ctx)
+    }
+
+    pub(crate) fn divided(&self, ctx: &Ctx) -> bool {
+        self.cells.iter().any(|cell| divided(ctx, &cell.words))
     }
 }
 

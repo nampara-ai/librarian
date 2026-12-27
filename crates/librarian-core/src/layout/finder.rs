@@ -429,6 +429,7 @@ pub struct Side {
 const HOT: f32 = 0.45;
 const VOTERS: usize = 6;
 const WORDY: usize = 25;
+const BANDS: usize = 5;
 const CERTAIN: f32 = 0.95;
 const NAMED: f32 = 0.7;
 const RUN: usize = 4;
@@ -937,6 +938,50 @@ impl Sheet {
             |joint| super::judge::joint(&joint.traits) > 0.5,
         );
         (likely, fields)
+    }
+
+    pub(crate) fn banded(&self, grid: &Grid, usable: &[bool]) -> bool {
+        let bands = grid.row_edges.len().saturating_sub(1);
+        if !grid.rows_only || bands < BANDS {
+            return false;
+        }
+        let em = self.body;
+        let mut starts: Vec<(f32, usize)> = Vec::new();
+        let mut used = vec![false; bands];
+        for piece in &self.pieces {
+            let inside = grid.bbox.contains_center(&piece.bbox)
+                && piece.words.iter().all(|&id| usable[id as usize]);
+            let level = piece.bbox.cy();
+            let band = grid
+                .row_edges
+                .windows(2)
+                .position(|edge| level > edge[0] && level < edge[1]);
+            if let Some(band) = band.filter(|_| inside) {
+                used[band] = true;
+                starts.push((piece.bbox.x, band));
+            }
+        }
+        starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let busy = used.iter().filter(|used| **used).count();
+        let mut shared: Vec<f32> = Vec::new();
+        let mut at = 0;
+        while at < starts.len() {
+            let from = starts[at].0;
+            let run = starts[at..]
+                .iter()
+                .take_while(|start| start.0 - from <= 0.5 * em);
+            let mut own: Vec<usize> = run.map(|start| start.1).collect();
+            let count = own.len();
+            at += count;
+            own.sort_unstable();
+            own.dedup();
+            if own.len() * 4 >= busy * 3 && count * 4 <= own.len() * 5 {
+                shared.push(from);
+            }
+        }
+        busy >= BANDS
+            && shared.len() >= 2
+            && shared[shared.len() - 1] - shared[0] >= 0.15 * grid.bbox.w
     }
 
     fn gutters(&self, page: &PageInput, likely: &[f32]) -> Vec<Rect> {
