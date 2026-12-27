@@ -1,0 +1,9 @@
+{
+  "group": "archive",
+  "input": "012d5f26c3262ca5fec7d07b0cf05a1447e6730a919e01ab1dc862f30765f18a",
+  "reader": "c3fdcdbdd09ead4956eecb90fc7e994814d9590acb20de67905414b21034c16d",
+  "counters": {
+    "eligible": 10413,
+    "different_value": 0
+  }
+}
