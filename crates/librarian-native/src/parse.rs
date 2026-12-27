@@ -22,11 +22,16 @@ mod shapes;
 mod sheets;
 mod spacing;
 pub(crate) mod symbols;
+mod transcript;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
-use crate::{hands::Stock, inference, structure::Structure};
+use crate::{
+    hands::Stock,
+    inference,
+    structure::{Structure, transcripts},
+};
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
@@ -107,6 +112,14 @@ impl Reader {
             _ => None,
         }
     }
+    pub fn enable_multilingual(&mut self) -> Result<()> {
+        let Reader::Paddle(engine) = self else {
+            anyhow::bail!("Multilingual OCR requires the bundled Paddle engine")
+        };
+        crate::ocr::recovery::check()?;
+        engine.multilingual = true;
+        Ok(())
+    }
     pub fn consult(&mut self, vision: crate::ocr::Vision) -> Result<()> {
         match self {
             Reader::Paddle(engine) => engine.consult(vision),
@@ -165,11 +178,13 @@ impl ReadRaster for Reader {
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         let recruit: Recruit = match self {
             Reader::Paddle(engine) => {
+                let multilingual = engine.multilingual;
                 let engines = engine.engines().to_owned();
                 let vision = engine.vision().map(crate::ocr::Vision::again);
                 let vision = vision.and_then(Result::ok);
                 Box::new(move |threads| {
                     let mut engine = crate::ocr::Paddle::staffed(&engines, threads)?;
+                    engine.multilingual = multilingual;
                     if let Some(vision) = &vision {
                         engine.consult(vision.again()?);
                     }
@@ -186,7 +201,15 @@ impl ReadRaster for Reader {
 
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         match self {
-            Reader::Paddle(engine) => Ok(engine.recognize_with_words(image, || Ok(()))?.1),
+            Reader::Paddle(engine) => {
+                let primary = engine.recognize_with_words(image, || Ok(()))?.1;
+                if engine.multilingual
+                    && let Some(words) = crate::ocr::recovery::read(image, &primary)
+                {
+                    return Ok(words);
+                }
+                Ok(primary)
+            }
             Reader::Tesseract(language) => {
                 let file = tempfile::Builder::new().suffix(".png").tempfile()?;
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
@@ -259,6 +282,7 @@ pub struct Modelled {
     engines: PathBuf,
     readers: Stock<Structure>,
     scope: Scope,
+    vision: Option<crate::ocr::Vision>,
 }
 
 impl Modelled {
@@ -269,7 +293,48 @@ impl Modelled {
             engines,
             readers,
             scope,
+            vision: None,
         })
+    }
+
+    pub fn consult(&mut self, vision: crate::ocr::Vision) {
+        self.vision = Some(vision);
+    }
+
+    fn transcribe(
+        &self,
+        pdf: &PdfDocument<'_>,
+        input: &mut DocumentInput,
+        tilts: &HashMap<usize, f32>,
+        progress: &mut impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<()> {
+        let Some(vision) = &self.vision else {
+            return Ok(());
+        };
+        let total = input.pages.len();
+        for (index, page) in input.pages.iter_mut().enumerate() {
+            let strips = transcripts::strips(page);
+            if strips.is_empty() {
+                continue;
+            }
+            progress(index, total)?;
+            let config = PdfRenderConfig::new().set_target_width(transcripts::width(page));
+            let source = pdf.pages().get(index as i32)?;
+            let drawn = source.render_with_config(&config);
+            let mut image = drawn
+                .and_then(|bitmap| bitmap.as_image())
+                .with_context(|| {
+                    format!(
+                        "Cannot render page {} for careful table reading",
+                        page.number
+                    )
+                })?;
+            if let Some(&degrees) = tilts.get(&index) {
+                image = level::straightened(&image, degrees);
+            }
+            transcripts::read(vision, page, &image, strips)?;
+        }
+        Ok(())
     }
 
     fn wants(&self, page: &PageInput, document: &Document) -> bool {
@@ -391,6 +456,17 @@ pub fn parse_file(
     engines: Engines<'_>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
+    parse_file_with_routing(pdfium, path, engines, false, progress)
+}
+
+/// Selective OCR leaves small illustrations on text-rich sheets for review.
+pub fn parse_file_with_routing(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_>,
+    selective: bool,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
     if drawn(path) {
         let pdf = supported(path);
         let (file, lost) = if pdf {
@@ -407,7 +483,11 @@ pub fn parse_file(
             engines,
             None,
             progress,
-            RasterPass::Legacy,
+            if selective {
+                RasterPass::Selective
+            } else {
+                RasterPass::Legacy
+            },
         )?;
         if !pdf {
             parsed.input.format = crate::extract::format(path);
@@ -475,6 +555,7 @@ pub(crate) fn parse_retaining(
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum RasterPass {
     Legacy,
+    Selective,
     Studio { only_missing: bool },
     Pixels,
 }
@@ -532,7 +613,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let Engines {
         mut reader,
         modelled,
-        drawing,
+        mut drawing,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -554,12 +635,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let opened = started.elapsed();
     let pages = pdf.pages().len() as usize;
     progress(0, pages)?;
+    let selective = pass == RasterPass::Selective;
+    let pass = if selective { RasterPass::Legacy } else { pass };
     let mut input = if pass == RasterPass::Pixels {
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
         let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
-        if let Some(drawing) = drawing {
+        if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
         mined
@@ -595,13 +678,51 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 .into_iter()
                 .map(|rect| {
                     let missing = pass == RasterPass::Studio { only_missing: true };
-                    (rect, reading && (!missing || page.needs_reading(rect)))
+                    let selected = if selective {
+                        raster::select(page, rect)
+                    } else {
+                        !missing || page.needs_reading(rect)
+                    };
+                    (rect, reading && selected)
                 })
                 .collect();
+            let retry = selective
+                && reading
+                && !cropping
+                && unreadable.is_empty()
+                && transcript::suspect(page, &regions);
+            // Workers disable optional drawing on retry. A bad appearance
+            // stream must not prevent recovery of the original transcript.
+            if legacy
+                && !cropping
+                && (!reading || selective)
+                && !retry
+                && unreadable.is_empty()
+                && !regions.iter().any(|(_, selected)| *selected)
+                && let Some(tell) = drawing.as_deref_mut()
+                && ink::flat_layer(page)
+            {
+                tell(true);
+                let drawn = pdf.pages().get(index as i32).and_then(|source| {
+                    let bitmap = source.render_with_config(
+                        &PdfRenderConfig::new()
+                            .set_target_width(((page.width * 200. / 72.) as i32).clamp(900, 1800))
+                            .set_maximum_height(2400)
+                            .limit_render_image_cache_size(true),
+                    )?;
+                    bitmap.as_image()
+                });
+                tell(false);
+                if let Ok(image) = drawn {
+                    let first = *font.get_or_insert_with(|| ocr_faces(fonts));
+                    ink::layer(page, &image, first);
+                }
+            }
             if unreadable.is_empty() && regions.is_empty() {
                 return Ok(None);
             }
-            let read = !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+            let read =
+                retry || !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
             let image = if read || cropping {
                 let source = pdf.pages().get(index as i32);
                 let drawn = source
@@ -623,6 +744,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 0
             };
             Ok(Some(sheets::Sheet {
+                retry,
                 index,
                 page,
                 image,
@@ -663,7 +785,13 @@ pub(crate) fn parse_open<R: ReadRaster>(
     if let Some(modelled) = modelled {
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
-            document = reconstruct(&input)?;
+            document = if modelled.vision.is_some() {
+                crate::structure::checked_readings(&mut input, |pages| {
+                    modelled.transcribe(&pdf, pages, &tilts, &mut progress)
+                })?
+            } else {
+                reconstruct(&input)?
+            };
         }
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
@@ -1900,6 +2028,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     (p.size, p.baseline) = p.base();
                 }
                 words.push(Word {
+                    ink_font: None,
                     superscript_start: raised_digits(&p, &chars, display),
                     scripts: if studio { Vec::new() } else { p.scripts() },
                     marks: Marks::default(),

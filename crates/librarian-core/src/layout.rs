@@ -88,6 +88,10 @@ pub struct Word {
     pub bbox: Rect,
     /// Index into [`DocumentInput::fonts`].
     pub font: u32,
+    /// Face inferred from visible strokes behind a hidden transcript.
+    /// The source font index remains unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_font: Option<u32>,
     /// Effective font size in points.
     pub size: f32,
     /// Source line identifier from the miner; used only to break ties.
@@ -229,6 +233,8 @@ pub struct ShapeCell {
     pub header: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<u32>,
     pub bbox: Rect,
 }
 
@@ -251,6 +257,12 @@ pub struct ModelRegion {
 impl ModelRegion {
     pub fn tabular(&self) -> bool {
         self.kind == RegionKind::Table
+    }
+
+    pub fn spelled(&self) -> bool {
+        self.table
+            .as_ref()
+            .is_some_and(|shape| shape.cells.iter().any(|cell| !cell.words.is_empty()))
     }
 }
 
@@ -648,6 +660,10 @@ pub struct Element {
     pub bbox: Rect,
     /// Document-wide reading order.
     pub order: u32,
+    /// An OCR display line demoted by the heading classifier. The measured
+    /// font weight stays independent of emphasis in the Markdown projection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
     pub font_size: f32,
     #[serde(default)]
     pub bold: bool,

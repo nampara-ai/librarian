@@ -5,7 +5,8 @@ the Python of an environment that has parse-bench installed.
 
 usage: parsebench.py --librarian BIN --data DATASET --out DIR
                      [--half dev|hold|all] [--group table|text_content|text_formatting]...
-                     [--pdfium LIB] [--library WORKSPACE] [--ocr] [--careful LLAMA_SERVER] [--structure routed|all]
+                     [--pdfium LIB] [--library WORKSPACE] [--ocr[=selective|multilingual|careful]] [--link-labels]
+                     [--structure routed|all|careful] [--llama-server PROGRAM]
 """
 import argparse
 import datetime
@@ -66,20 +67,23 @@ def main():
     ap.add_argument("--group", choices=sorted(GROUPS), action="append")
     ap.add_argument("--pdfium", type=Path)
     ap.add_argument("--library", type=Path)
-    ap.add_argument("--ocr", action="store_true")
-    ap.add_argument("--careful", type=Path, help="llama-server program; reads doubtful lines again")
-    ap.add_argument("--structure", choices=["routed", "all"])
+    ap.add_argument("--ocr", nargs="?", const="standard", choices=["standard", "selective", "multilingual", "careful"])
+    ap.add_argument("--link-labels", action="store_true")
+    ap.add_argument("--structure", choices=["routed", "all", "careful"])
+    ap.add_argument("--llama-server", type=Path, help="program that careful reading starts")
     args = ap.parse_args()
     data = args.data.resolve()
     out = run_guard.claim(args.out, data).resolve()
     base = [str(args.librarian), "--library", str(args.library or out / "workspace"), "parse"]
     options = ["--furniture"]
+    if args.link_labels:
+        options.append("--link-labels")
     if args.pdfium:
         options += ["--pdfium", str(args.pdfium)]
-    if args.ocr and not args.careful:
-        options.append("--ocr")
-    if args.careful:
-        options += ["--ocr=careful", "--llama-server", str(args.careful)]
+    if args.ocr:
+        options.append(f"--ocr={args.ocr}")
+    if args.llama_server:
+        options += ["--llama-server", str(args.llama_server)]
     if args.structure:
         options.append(f"--structure={args.structure}")
     for group in args.group or sorted(GROUPS):

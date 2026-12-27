@@ -121,12 +121,23 @@ fn need(request: &Request<'_>, items: &[Item]) -> u64 {
     }
 }
 
+const READERS: usize = 4;
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(2, usize::from)
 }
 
 pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
     let fits = (room / need(request, items)).max(1) as usize;
+    // The shared vision server has one slot. Keep line reads from timing
+    // out behind a different worker's long-running table transcription.
+    let fits = if request.careful.tables && request.careful.lines {
+        1
+    } else if request.careful.tables {
+        fits.min(READERS)
+    } else {
+        fits
+    };
     request
         .jobs
         .unwrap_or(cores().min(fits))
@@ -165,8 +176,11 @@ impl<'a> Crew<'a> {
                 options: request.options,
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
+                selective: request.selective,
+                multilingual: request.multilingual,
                 vision: None,
                 structure: request.structure,
+                careful: request.careful,
                 spread: spread(request, items, room, crowd),
             },
             workers: Vec::new(),

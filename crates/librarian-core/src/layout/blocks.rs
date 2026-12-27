@@ -295,6 +295,85 @@ fn deliberate_breaks(ctx: &Ctx, lines: &[Line], pitch: f32, body: f32, right: f3
         }
         start += run.len();
     }
+    // A centered title stack, parallel field labels or a title over
+    // multiple document IDs carry a deliberate break on every line.
+    for (at, group) in lines.windows(3).enumerate() {
+        let size = group[0].size.max(1.0);
+        if group.iter().any(|l| {
+            !l.bold
+                || l.mono
+                || l.ocr_typography
+                || l.chars > 96
+                || (l.size - size).abs() > 0.1 * size
+        }) || group
+            .windows(2)
+            .any(|p| !(0.6..=1.8).contains(&((p[1].baseline - p[0].baseline) / size)))
+        {
+            continue;
+        }
+        let centered = group
+            .iter()
+            .all(|l| (l.bbox.cx() - group[0].bbox.cx()).abs() <= 0.6 * size)
+            && group
+                .iter()
+                .any(|l| (l.bbox.w - group[0].bbox.w).abs() > size);
+        let attached = group
+            .iter()
+            .all(|l| (l.bbox.x - group[0].bbox.x).abs() <= 0.6 * size);
+        if !centered && !attached {
+            continue;
+        }
+        let text = group.iter().map(|l| l.text(ctx)).collect::<Vec<_>>();
+        let display = centered
+            && size <= 1.15 * body
+            && (text.iter().all(|s| all_caps(s))
+                || text.iter().any(|s| s.contains(char::is_numeric)))
+            && text
+                .iter()
+                .all(|s| s.starts_with(char::is_uppercase) && !sentence_end(s));
+        let fields = attached
+            && text.iter().all(|s| {
+                s.split_once(':')
+                    .is_some_and(|(key, _)| key.split_whitespace().count() <= 5 && all_caps(key))
+            });
+        let ids = attached
+            && text[1..]
+                .iter()
+                .all(|s| identifier(s) && s.split_whitespace().count() == 1);
+        if display || fields || ids {
+            broken[at + 1..=at + 2].fill(true);
+        }
+    }
+    // A centered, underlined subtitle can sit as close as a
+    // wrapped continuation line, even below a plain title.
+    for (at, pair) in lines.windows(2).enumerate() {
+        let (a, b) = (&pair[0], &pair[1]);
+        let underlined = |line: &Line| line.words.iter().all(|&i| ctx.word(i).marks.underline);
+        if b.bbox.x > a.bbox.x + b.size
+            && b.bbox.right() < a.bbox.right() - b.size
+            && underlined(b)
+            && !underlined(a)
+            && all_caps(&b.text(ctx))
+            && a.text(ctx).split_whitespace().take(2).all(all_caps)
+        {
+            broken[at + 1] = true;
+        }
+    }
+    // Bilingual titles often put the translation immediately below
+    // the original, using the same size and weight for both scripts.
+    for (at, pair) in lines.windows(2).enumerate() {
+        if !pair.iter().all(|l| l.bold && !l.mono && l.size >= body) {
+            continue;
+        }
+        let first = pair[0].text(ctx);
+        let second = pair[1].text(ctx);
+        if first.chars().filter(|&c| super::text::wide(c)).count() >= 2
+            && second.starts_with(|c: char| c.is_ascii_uppercase())
+            && !second.contains(super::text::wide)
+        {
+            broken[at + 1] = true;
+        }
+    }
     broken
 }
 
@@ -493,7 +572,25 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 let open = !sentence_end(&before);
                 let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
                 let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
-                step > 1.2 * pitch * size
+                // Widely led display text can wrap a final phrase on a
+                // short follow-up line. Require an open, aligned run.
+                let wrap = display
+                    && ctx.page.regions.is_none()
+                    && lower
+                    && open
+                    && !line.ocr_typography
+                    && !previous.ocr_typography
+                    && step <= 2.0 * size
+                    && (line.bbox.x - previous.bbox.x).abs() < 0.5 * size
+                    && line.bbox.w < 0.5 * previous.bbox.w
+                    && block.lines.len() == 1
+                    && !line.mono
+                    && line
+                        .words
+                        .first()
+                        .zip(previous.words.last())
+                        .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
+                (step > 1.2 * pitch * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
@@ -797,7 +894,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
 pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
     let lines = lines_from(ctx, words);
     let refs: Vec<&Line> = lines.iter().collect();
-    compose(ctx, &refs, Join::Flow)
+    compose(ctx, &refs, Join::Cell)
 }
 
 pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {

@@ -2,7 +2,30 @@ use super::Look;
 
 const LEAST: usize = 20;
 const LETTERS: usize = 3;
-const HALO: f32 = 1.1;
+// An embedded text layer reports advance boxes in a substitute face.
+// A wider margin for evidence avoids classifying normal strokes as bold
+// when the boxes do not follow the actual outlines.
+#[derive(Clone, Copy)]
+pub(super) enum Boxes {
+    Recognized,
+    Transcript,
+}
+
+impl Boxes {
+    fn halo(self) -> f32 {
+        match self {
+            Self::Recognized => 1.1,
+            Self::Transcript => 0.5,
+        }
+    }
+    fn contrast(self) -> f32 {
+        match self {
+            Self::Recognized => 0.18,
+            Self::Transcript => 0.34,
+        }
+    }
+}
+
 const THINNEST: f32 = 0.012;
 const STEP: f32 = 0.02;
 const WIDTH: f32 = 0.04;
@@ -20,8 +43,8 @@ struct Regular {
 }
 
 impl Regular {
-    fn threshold(self) -> f32 {
-        self.middle + (2.1 * self.spread).clamp(0.18, 0.5)
+    fn threshold(self, boxes: Boxes) -> f32 {
+        self.middle + (2.1 * self.spread).clamp(boxes.contrast(), 0.5)
     }
 }
 
@@ -67,17 +90,20 @@ fn regular(values: &[f32]) -> Option<Regular> {
     })
 }
 
-fn weight(look: &Look) -> f32 {
-    ((look.stroke - HALO) / look.size).max(THINNEST).ln()
+fn weight(look: &Look, boxes: Boxes) -> f32 {
+    ((look.stroke - boxes.halo()) / look.size)
+        .max(THINNEST)
+        .ln()
 }
 
-fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
+fn trace(looks: &[Look], boxes: Boxes, regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
     let mut totals = [0.0f32; 2];
     let mut came: Vec<[usize; 2]> = Vec::with_capacity(looks.len());
     for look in looks {
         let usual = regular(look);
         let extra = if look.dense { DENSE } else { 0.0 };
-        let lead = ((weight(look) - usual.threshold() - extra) / usual.spread).clamp(-2.5, 2.5)
+        let lead = ((weight(look, boxes) - usual.threshold(boxes) - extra) / usual.spread)
+            .clamp(-2.5, 2.5)
             * (look.letters as f32 / 4.0).min(1.0)
             / 2.0;
         let from: [usize; 2] = std::array::from_fn(|state| {
@@ -102,12 +128,12 @@ fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
     bold
 }
 
-pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
+pub(super) fn bold(lines: &[Vec<Look>], boxes: Boxes) -> Option<Vec<Vec<bool>>> {
     let words: Vec<(f32, f32)> = lines
         .iter()
         .flatten()
         .filter(|look| look.letters >= LETTERS)
-        .map(|look| (look.size.ln(), weight(look)))
+        .map(|look| (look.size.ln(), weight(look, boxes)))
         .collect();
     if words.len() < LEAST {
         return None;
@@ -127,11 +153,15 @@ pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
         .collect();
     while left.len() >= PARAGRAPHS {
         let near = |size: f32| left.iter().filter(move |w| (w.0 - size).abs() < 0.07);
-        let Some(size) = left
-            .iter()
-            .map(|w| w.0)
-            .max_by_key(|&size| near(size).count())
-        else {
+        // Compare against a sorted copy. Keep original order for ties.
+        let mut sizes: Vec<_> = left.iter().map(|w| w.0).collect();
+        sizes.sort_unstable_by(f32::total_cmp);
+        let count = |size: f32| {
+            let lo = sizes.partition_point(|&x| x - size <= -0.07);
+            let hi = sizes.partition_point(|&x| x - size < 0.07);
+            hi.saturating_sub(lo)
+        };
+        let Some(size) = left.iter().map(|w| w.0).max_by_key(|&size| count(size)) else {
             break;
         };
         let group: Vec<f32> = near(size).map(|w| w.1).collect();
@@ -148,5 +178,42 @@ pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
             .find(|(at, _)| (size - at).abs() < 0.07 && (size - body).abs() > 0.1)
             .map_or(main, |found| found.1)
     };
-    Some(lines.iter().map(|looks| trace(looks, usual)).collect())
+    Some(
+        lines
+            .iter()
+            .map(|looks| trace(looks, boxes, usual))
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn line(stroke: f32) -> Vec<Look> {
+        (0..8)
+            .map(|i| Look {
+                word: i,
+                size: 24.,
+                stroke,
+                slant: 1.,
+                letters: 5,
+                dense: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn transcript_needs_visible_weight_change() {
+        let rows = [
+            line(1.8),
+            line(1.8),
+            line(1.8),
+            line(1.8),
+            line(2.05),
+            line(2.8),
+        ];
+        let got = bold(&rows, Boxes::Transcript).unwrap();
+        assert!(got[..5].iter().flatten().all(|&v| !v));
+        assert!(got[5].iter().all(|&v| v));
+    }
 }

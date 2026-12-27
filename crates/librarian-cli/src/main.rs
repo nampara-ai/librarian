@@ -317,18 +317,27 @@ enum Command {
         /// Text only: no bold/italic/link markup or picture markers.
         #[arg(long)]
         plain: bool,
+        /// Keep visible hyperlink text in Markdown for speech and indexing.
+        /// Destinations stay in the layout JSON when writing files.
+        #[arg(long)]
+        link_labels: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// `careful` also reads doubtful lines with a local vision model, which is much slower
+        /// The bundled reader can recheck the script on later lines of a mixed scan.
+        /// Verify amounts and language changes against the original.
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
-        /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
+        /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
-        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page
+        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
+        /// `careful` keeps the initial tables and adds an advisory local vision check. Verify flagged pages against the source. Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
         /// Parse this many files at the same time. The default follows the processor and the free memory
@@ -382,14 +391,17 @@ enum ConfigCommand {
 }
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
+    Selective,
+    Multilingual,
     Standard,
     Careful,
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum StructureScope {
     Routed,
     All,
+    Careful,
 }
 
 #[derive(Subcommand)]
@@ -399,7 +411,7 @@ enum EngineCommand {
         /// Also install the page structure models that `parse --structure` uses
         #[arg(long)]
         structure: bool,
-        /// Also install the vision model that `parse --ocr=careful` uses (1.8 GB)
+        /// Also install the vision model that `parse --ocr=careful` and `parse --structure=careful` use (1.0 GB)
         #[arg(long)]
         careful: bool,
     },
@@ -551,6 +563,7 @@ async fn run(cli: Cli) -> Result<u8> {
             furniture,
             page_markers,
             plain,
+            link_labels,
             words,
             ocr,
             ref llama_server,
@@ -571,6 +584,7 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             options.furniture |= furniture;
             options.page_markers = page_markers;
+            options.link_labels = link_labels;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
                 source,
@@ -580,12 +594,18 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: ocr.map(|_| language.as_str()),
-                careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
-                    server: llama_server.as_deref(),
-                }),
+                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
+                multilingual: ocr == Some(OcrEffort::Multilingual),
+                server: llama_server.as_deref(),
+                careful: parse_cmd::Careful {
+                    lines: ocr == Some(OcrEffort::Careful),
+                    tables: structure == Some(StructureScope::Careful),
+                },
                 structure: structure.map(|scope| match scope {
                     StructureScope::Routed => librarian_native::parse::Scope::Routed,
-                    StructureScope::All => librarian_native::parse::Scope::Every,
+                    StructureScope::All | StructureScope::Careful => {
+                        librarian_native::parse::Scope::Every
+                    }
                 }),
                 pdfium: pdfium.as_deref(),
                 json: cli.json,

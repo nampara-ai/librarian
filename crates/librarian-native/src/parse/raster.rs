@@ -48,6 +48,52 @@ fn outlined_text(page: &PageInput) -> bool {
     lines >= 4
 }
 
+// Keep scan coverage on sparse pages (including forms with a few typed
+// answers). On a text-rich page, leave small illustrations in the review
+// queue. A substantial pre-existing OCR layer can supply the words.
+pub(super) fn select(page: &PageInput, region: Rect) -> bool {
+    let substantial = region.area() >= 0.15 * page.width * page.height;
+    let sparse = || {
+        page.words
+            .iter()
+            .filter(|w| w.excluded.is_none() && w.text.contains(char::is_alphanumeric))
+            .take(24)
+            .count()
+            < 24
+    };
+    if !substantial && !sparse() || !page.needs_reading(region) {
+        return false;
+    }
+    // A full-page picture can sit behind selectable text. Count occupied
+    // areas as well as words so a few typed answers, a masthead or a
+    // single narrow column cannot suppress the reading of a form.
+    if !substantial || page.words.len() < 120 {
+        return true;
+    }
+    let mut mask = 0_u64;
+    let mut count = 0;
+    for word in &page.words {
+        if word.hidden
+            || word.excluded.is_some()
+            || word.rotated
+            || !word.bbox.finite()
+            || !region.contains_center(&word.bbox)
+            || word.text.contains('\u{fffd}')
+            || !word.text.contains(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let x = (8. * (word.bbox.cx() - region.x) / region.w) as u32;
+        let y = (8. * (word.bbox.cy() - region.y) / region.h) as u32;
+        mask |= 1 << (8 * y.min(7) + x.min(7));
+        count += 1;
+        if count >= 120 && mask.count_ones() >= 40 {
+            return false;
+        }
+    }
+    true
+}
+
 fn sizable(page: &PageInput, region: &Rect) -> bool {
     region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
 }
@@ -201,8 +247,14 @@ fn read(
             page.raster_regions.push(region);
             return Ok(());
         }
-        let crop = image.crop_imm(x, y, right - x, bottom - y);
-        region.asset = save(&crop)?;
+        let clipped;
+        let crop = if x == 0 && y == 0 && right == image.width() && bottom == image.height() {
+            image
+        } else {
+            clipped = image.crop_imm(x, y, right - x, bottom - y);
+            &clipped
+        };
+        region.asset = save(crop)?;
         if let Some(reader) = reader {
             // Translate from actual clipped pixel edges, allowing independent
             // PDFium rounding on each axis.
@@ -214,7 +266,7 @@ fn read(
                     r.h / sy,
                 )
             };
-            let (ocr_image, rules) = remove_grid(&crop);
+            let (ocr_image, rules) = remove_grid(crop);
             region.ruled = !rules.is_empty();
             if !matches!(policy, Policy::Corroborate(_)) {
                 let drawn = matches!(policy, Policy::Legacy { drawn: true });
@@ -702,6 +754,11 @@ fn native_phrase_matches(
 fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     let mut pixels = image.to_luma8();
     let horizontal = runs(&pixels, false);
+    // Every accepted grid needs two horizontal strokes even before
+    // crossing checks. On ordinary pages this avoids a column-major pass.
+    if horizontal.len() < 2 {
+        return (DynamicImage::ImageLuma8(pixels), Vec::new());
+    }
     let vertical = runs(&pixels, true);
     let crosses = |h: &Rect, v: &Rect| h.grow(1.).intersection_area(v) > 0.;
     let horizontal: Vec<_> = horizontal
@@ -734,6 +791,41 @@ fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     (DynamicImage::ImageLuma8(pixels), rules)
 }
 
+/// Each consecutive window of minimum length must end in dark ink to
+/// be part of an unbroken rule starting at its first pixel. A light probe
+/// excludes every start through that probe. For a dark probe recover the
+/// full containing run, keeping the exact boundaries and order.
+fn long_runs(
+    cols: u32,
+    minimum: u32,
+    dark: impl Fn(u32) -> bool,
+) -> impl Iterator<Item = (u32, u32)> {
+    debug_assert!(minimum > 0);
+    let mut first = 0;
+    std::iter::from_fn(move || {
+        while cols - first >= minimum {
+            let probe = first + minimum - 1;
+            if !dark(probe) {
+                first = probe + 1;
+                continue;
+            }
+            let mut start = probe;
+            while start > first && dark(start - 1) {
+                start -= 1;
+            }
+            let mut end = probe + 1;
+            while end < cols && dark(end) {
+                end += 1;
+            }
+            first = end.saturating_add(1).min(cols);
+            if end - start >= minimum {
+                return Some((start, end));
+            }
+        }
+        None
+    })
+}
+
 pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let (cols, rows) = if vertical {
         (image.height(), image.width())
@@ -744,44 +836,38 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let mut spans: Vec<Rect> = Vec::new();
     let mut prior: Vec<usize> = Vec::new();
     for row in 0..rows {
-        let mut start = 0;
         let mut current = Vec::new();
-        for col in 0..=cols {
-            let dark = col < cols
-                && if vertical {
-                    image.get_pixel(row, col)[0]
-                } else {
-                    image.get_pixel(col, row)[0]
-                } < 190;
-            if dark {
-                continue;
+        let dark = |col| {
+            let p = if vertical {
+                image.get_pixel(row, col)
+            } else {
+                image.get_pixel(col, row)
+            };
+            p[0] < 190
+        };
+        for (start, col) in long_runs(cols, minimum, dark) {
+            let index = prior
+                .iter()
+                .copied()
+                .find(|&i| {
+                    let span = spans[i];
+                    (span.x - start as f32).abs() <= 2. && (span.right() - col as f32).abs() <= 2.
+                })
+                .unwrap_or_else(|| {
+                    spans.push(Rect::new(
+                        start as f32,
+                        row as f32,
+                        (col - start) as f32,
+                        0.,
+                    ));
+                    spans.len() - 1
+                });
+            spans[index].h += 1.;
+            current.push(index);
+            // Bound crossing comparisons on photographs or patterned backgrounds.
+            if spans.len() > 512 {
+                return Vec::new();
             }
-            if col - start >= minimum {
-                let index = prior
-                    .iter()
-                    .copied()
-                    .find(|&i| {
-                        let span = spans[i];
-                        (span.x - start as f32).abs() <= 2.
-                            && (span.right() - col as f32).abs() <= 2.
-                    })
-                    .unwrap_or_else(|| {
-                        spans.push(Rect::new(
-                            start as f32,
-                            row as f32,
-                            (col - start) as f32,
-                            0.,
-                        ));
-                        spans.len() - 1
-                    });
-                spans[index].h += 1.;
-                current.push(index);
-                // Bound crossing comparisons on photographs or patterned backgrounds.
-                if spans.len() > 512 {
-                    return Vec::new();
-                }
-            }
-            start = col + 1;
         }
         prior = current;
     }
@@ -821,4 +907,75 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod selection {
+    use super::*;
+
+    #[test]
+    fn probing_preserves_all_eligible_runs() {
+        let check = |bits: &[bool], min: u32| {
+            let mut expect = Vec::new();
+            let n = bits.len() as u32;
+            let mut start = 0;
+            for i in 0..=n {
+                if i == n || !bits[i as usize] {
+                    if i - start >= min {
+                        expect.push((start, i));
+                    }
+                    start = i + 1;
+                }
+            }
+            let got = long_runs(n, min, |i| bits[i as usize]).collect::<Vec<_>>();
+            assert_eq!(got, expect);
+        };
+        for m in 0..4096 {
+            let bits: Vec<_> = (0..12).map(|n| m & (1 << n) != 0).collect();
+            for k in 1..=13 {
+                check(&bits, k);
+            }
+        }
+        for len in [0usize, 31, 32, 33, 100, 2401] {
+            for seed in 0..64 {
+                let bits: Vec<_> = (0..len).map(|x| ((x + seed) % 97) < 66).collect();
+                check(&bits, (len as u32 / 40).max(32));
+            }
+        }
+    }
+
+    #[test]
+    fn spare_answers_cannot_mask_an_unread_scan() {
+        let full = Rect::new(0., 0., 600., 800.);
+        let logo = Rect::new(530., 740., 60., 50.);
+        let mut page = PageInput {
+            width: 600.,
+            height: 800.,
+            images: vec![full],
+            ..Default::default()
+        };
+        let word = |i: usize| Word {
+            text: "sample".into(),
+            size: 11.,
+            bbox: Rect::new(
+                12. + (i % 8) as f32 * 70.,
+                16. + (i / 8) as f32 * 26.,
+                32.,
+                10.,
+            ),
+            ..Default::default()
+        };
+        assert!(select(&page, full));
+        page.words.extend((0..8).map(word));
+        assert!(select(&page, full));
+        page.words.extend((8..128).map(|_| word(0)));
+        assert!(select(&page, full));
+        assert!(!select(&page, logo));
+        page.words = (0..224).map(word).collect();
+        assert!(!select(&page, full));
+        for w in &mut page.words {
+            w.text = "\u{fffd}".into();
+        }
+        assert!(select(&page, full));
+    }
 }

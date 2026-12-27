@@ -5,12 +5,13 @@ use std::path::Path;
 mod detect;
 mod gather;
 mod paddle;
+pub(crate) mod recovery;
 mod spacing;
 mod strip;
 mod support;
 mod vision;
 pub use paddle::Paddle;
-pub use vision::{Service, Vision};
+pub use vision::{ROOM as VISION_ROOM, Service, Vision};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcrLine {
@@ -46,6 +47,10 @@ fn tesseract_command() -> std::process::Command {
 
 /// The languages for which Tesseract has data on this machine.
 pub fn tesseract_languages() -> Result<Vec<String>> {
+    Ok(inventory()?.0)
+}
+
+fn inventory() -> Result<(Vec<String>, bool)> {
     let output = tesseract_command()
         .arg("--list-langs")
         .stdin(std::process::Stdio::null())
@@ -65,7 +70,7 @@ pub fn tesseract_languages() -> Result<Vec<String>> {
     if languages.is_empty() {
         bail!("Tesseract reports no installed language data");
     }
-    Ok(languages)
+    Ok((languages, text.lines().any(|l| l.trim() == "osd")))
 }
 
 /// The value to pass to Tesseract for a configured language. A value whose
@@ -124,9 +129,14 @@ fn upright(turn: &u32) -> bool {
 /// the top and height of its line, so that words of a line share a baseline.
 pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     let language = resolved_tesseract_language(language)?;
+    let text = invoke(image, &["stdout", "-l", &language, "tsv"], 180)?;
+    parse_tsv(&text)
+}
+
+fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
     let mut child = tesseract_command()
         .arg(image)
-        .args(["stdout", "-l", &language, "tsv"])
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -138,13 +148,14 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
         let mut text = String::new();
         std::io::Read::read_to_string(&mut pipe, &mut text).map(|_| text)
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
         if std::time::Instant::now() > deadline {
             let _ = child.kill();
+            let _ = child.wait();
             bail!("Tesseract timed out");
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
@@ -155,6 +166,10 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
     if !status.success() {
         bail!("Tesseract failed; check installation and language data");
     }
+    Ok(text)
+}
+
+fn parse_tsv(text: &str) -> Result<Vec<OcrWord>> {
     let mut words: Vec<(OcrWord, [u32; 4])> = Vec::new();
     for row in text.lines().skip(1) {
         let c: Vec<_> = row.splitn(12, '\t').collect();
@@ -190,6 +205,9 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
         .map(|(mut word, key)| {
             let (line, top, bottom) = bounds[&key];
             word.line = line;
+            // Keep the original glyph extent for stroke and size measurements.
+            // The expanded line box remains available for matching native text.
+            word.ink = Some(word.rect);
             word.rect[1] = top;
             word.rect[3] = bottom - top;
             word
