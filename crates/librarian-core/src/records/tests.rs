@@ -427,3 +427,49 @@ fn stacked_heading_comparison_checks_the_word_sequence() {
     assert_eq!(check(&[1, 5, 4]), Relation::Different);
     assert_eq!(check(&[5, 4]), Relation::Different);
 }
+
+#[test]
+fn partial_section_coverage_cannot_make_a_repeated_label_unique() {
+    let t = read(&fixture(&[
+        ["Ledger", "2026", "2025"],
+        ["West", "", ""],
+        ["Office costs", "200", "300"],
+        ["North", "", ""],
+        ["Office costs", "20", "30"],
+        ["Rent", "22", "33"],
+        ["East", "", ""],
+        ["Office costs", "14", "21"],
+        ["Rent", "1", "6"],
+    ]));
+    assert!(t.review.contains("ambiguous_section"));
+    for i in [2, 4, 7] {
+        assert!(t.records[i].section_rows.is_empty());
+        assert_eq!(t.records[i].figures.len(), 2);
+    }
+    assert_eq!(t.records[5].section_rows, [3]);
+    assert_eq!(t.records[8].section_rows, [6]);
+}
+
+#[test]
+fn named_caption_requires_date_alignment_and_body_evidence() {
+    let mut v = fixture(&[
+        ["Statement of operations:", "", ""],
+        ["", "Year ended", ""],
+        ["USD in millions", "2024", "2023"],
+        ["Sales", "32", "19"],
+        ["Rent", "11", "21"],
+    ]);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells[4]["colspan"] = json!(2);
+    cells.remove(5);
+    for c in cells {
+        c["header"] = json!(false);
+    }
+    let t = read(&v);
+    assert_eq!(t.caption_rows, [0]);
+    assert_eq!(t.columns[2].path, ["Year ended", "2023"]);
+    v["document"]["elements"][0]["cells"][13]["text"] = json!("unknown");
+    assert!(read(&v).header_rows < 3);
+}

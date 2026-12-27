@@ -57,24 +57,44 @@ pub(super) fn attach(report: &mut Report, bytes: &[u8]) -> Result<(), &'static s
     if report.format != "pdf" {
         return Err(NEED);
     }
-    let pages = serde_json::from_slice::<Pages>(bytes).map_err(|_| NEED)?;
-    let by_id: BTreeMap<_, _> = pages.pages.iter().map(|p| (p.number, p)).collect();
-    if by_id.len() != pages.pages.len()
+    let mut pages = serde_json::from_slice::<Pages>(bytes).map_err(|_| NEED)?;
+    let count = pages.pages.len();
+    let mut by_id: BTreeMap<_, _> = pages
+        .pages
+        .iter_mut()
+        .map(|p| (p.number, (p, 0usize)))
+        .collect();
+    if by_id.len() != count
         || by_id.len() != report.pages.len()
         || report.pages.iter().any(|s| {
             by_id
                 .get(&s.number)
-                .is_none_or(|p| p.words.len() != s.words as usize)
+                .is_none_or(|(p, _)| p.words.len() != s.words as usize)
         })
     {
         return Err(NEED);
     }
     // Bound repeated page scans on documents with many tiny tables.
     let mut remaining = 8_000_000;
-    for table in &mut report.tables {
-        let page = by_id[&table.page];
+    for table in &report.tables {
+        let (page, visits) = by_id.get_mut(&table.page).ok_or(NEED)?;
         charge(&mut remaining, page.rules.len() + page.words.len())
             .map_err(|_| "Band checks exceed the page scan budget")?;
+        if table.origin == Origin::Native && table.rows > 1 {
+            *visits += 1;
+        }
+    }
+    // Preorder the private copy once on shared pages. Per-table filters
+    // then yield ordered horizontal and vertical runs for the local sorts.
+    let position = |r: &Rect| if r.h.abs() <= 1. { r.cy() } else { r.cx() };
+    for (page, visits) in by_id.values_mut() {
+        if *visits > 1 {
+            page.rules
+                .sort_unstable_by(|a, b| position(a).total_cmp(&position(b)));
+        }
+    }
+    for table in &mut report.tables {
+        let page = &*by_id[&table.page].0;
         table.band = observe(table, page).map(|reading| {
             if reading.extended {
                 table.review.insert("band_extended_rules".into());

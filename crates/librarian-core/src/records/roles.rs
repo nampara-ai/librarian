@@ -322,15 +322,88 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
             continue;
         }
         let first = cells[0];
-        let dates = &cells[usize::from(first.col == 0)..];
-        let dated = dates.len() >= 2
-            && dates.iter().all(|c| c.rowspan == 1 && period(&c.text))
-            && dates.iter().any(|c| c.text != dates[0].text);
+        let payload = &cells[usize::from(first.col == 0)..];
+        let dates = payload
+            .iter()
+            .copied()
+            .filter(|c| period(&c.text))
+            .collect::<Vec<_>>();
+        let dated = dates.len() >= 2 && dates.iter().any(|c| c.text != dates[0].text);
         if dated {
-            if first.col == 0
-                && (number(&first.text)
-                    || title(&first.text)
-                    || (!descriptor(&first.text) && i == 0))
+            if cells.iter().any(|c| c.rowspan != 1)
+                || (first.col == 0
+                    && (number(&first.text)
+                        || title(&first.text)
+                        || (!descriptor(&first.text) && i == 0)))
+            {
+                return None;
+            }
+            // A notes/measure column beside the periods has to be a
+            // separate text field. A dollar value on this line vetoes it.
+            let mixed = payload.len() != dates.len();
+            if mixed
+                && (i == 0
+                    || payload.iter().any(|c| {
+                        !period(&c.text)
+                            && (c.text.len() > 128
+                                || !c.text.chars().any(char::is_alphabetic)
+                                || c.text.chars().any(char::is_numeric))
+                    }))
+            {
+                return None;
+            }
+            let mut period_cue = false;
+            let mut scale_cue = first.col == 0 && scale(&first.text);
+            let mut span_cue = false;
+            let mut caution = mixed;
+            let mut unaligned_title = false;
+            for line in &rows[..i] {
+                let fields = written(line).collect::<Vec<_>>();
+                if fields.is_empty() {
+                    continue;
+                }
+                let stub = fields[0].col == 0;
+                if stub && fields.len() == 1 {
+                    captions.push(line.row);
+                    caution |= fields[0].text.trim_end().ends_with(':');
+                }
+                if stub && fields.len() > 1 && !descriptor(&fields[0].text) {
+                    // An unmarked title beside the column tree needs
+                    // complete coverage or a separate dated scale block.
+                    let mut parents = fields[1..].iter().peekable();
+                    for date in &dates {
+                        while parents
+                            .peek()
+                            .is_some_and(|p| p.col + p.colspan <= date.col)
+                        {
+                            parents.next();
+                        }
+                        if parents.peek().is_none_or(|p| {
+                            p.col > date.col || p.col + p.colspan < date.col + date.colspan
+                        }) {
+                            unaligned_title = true;
+                            break;
+                        }
+                    }
+                    caution = true;
+                }
+                for field in fields {
+                    scale_cue |= scale(&field.text);
+                    period_cue |= descriptor(&field.text) && !scale(&field.text);
+                    span_cue |= field.col > 0
+                        && field.col <= dates[0].col
+                        && field.col + field.colspan
+                            >= dates[dates.len() - 1].col + dates[dates.len() - 1].colspan;
+                }
+            }
+            if unaligned_title
+                && !(scale_cue
+                    && rows[..i].iter().any(|r| {
+                        let mut c = written(r);
+                        c.next()
+                            .is_some_and(|v| v.col == 0 && descriptor(&v.text) && !scale(&v.text))
+                            && c.next().is_none()
+                    }))
             {
                 return None;
             }
@@ -362,12 +435,14 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
                     }
                 }
             }
-            if !captions.is_empty()
-                && !financial
-                && !descriptor(&first.text)
-                && !captions
-                    .iter()
-                    .any(|&k| written(&rows[k as usize]).any(|c| scale(&c.text)))
+            if caution && !(scale_cue || (period_cue && span_cue)) {
+                return None;
+            }
+            if !(captions.is_empty()
+                || financial
+                || descriptor(&first.text)
+                || scale_cue
+                || (span_cue && period_cue))
             {
                 return None;
             }
@@ -385,43 +460,8 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
         {
             return None;
         }
-        if first.col == 0 {
-            if cells.len() == 1 {
-                // A title or unit line crossing the stub is table context.
-                // Keep its source row and exclude it from individual axes.
-                if first.text.len() > 256
-                    || title(&first.text)
-                    || first.text.trim_end().ends_with(':')
-                {
-                    return None;
-                }
-                captions.push(row.row);
-            } else if !descriptor(&first.text) {
-                // A short title can sit beside a spanning dateline.
-                // Require its right-hand cell to own the entire period
-                // group and a scale in the stub directly below it.
-                let [_, parent] = cells.as_slice() else {
-                    return None;
-                };
-                let next = written(rows.get(i + 1)?).collect::<Vec<_>>();
-                let [stub, children @ ..] = next.as_slice() else {
-                    return None;
-                };
-                if first.text.len() > 256
-                    || title(&first.text)
-                    || !descriptor(&parent.text)
-                    || stub.col != 0
-                    || !scale(&stub.text)
-                    || children.len() < 2
-                    || !children.iter().all(|c| {
-                        period(&c.text)
-                            && parent.col <= c.col
-                            && c.col + c.colspan <= parent.col + parent.colspan
-                    })
-                {
-                    return None;
-                }
-            }
+        if first.col == 0 && (first.text.len() > 256 || title(&first.text)) {
+            return None;
         }
     }
     None
@@ -516,7 +556,7 @@ fn classify(row: &Row, width: u32) -> Kind {
 
 // Repeated labels under distinct stand-alone names are evidence for
 // unstyled sections. A row missing its figures alone cannot start one.
-fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
+fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) -> BTreeSet<usize> {
     use std::collections::BTreeMap;
     let mut current = None;
     let mut names = BTreeMap::<&str, usize>::new();
@@ -565,9 +605,52 @@ fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
             }
         }
     }
-    for p in inferred {
+    for &p in &inferred {
         rows[p].role = Kind::Section;
         review.insert("inferred_section".into());
+    }
+    inferred
+}
+
+// A partial section assignment can make an ambiguous key look unique.
+// If the same printed data label also occurs without a parent, decline
+// that inference. Leave the original rows, columns and figures intact.
+fn guard_sections(
+    rows: &mut [Row],
+    offset: usize,
+    inferred: &BTreeSet<usize>,
+    review: &mut BTreeSet<String>,
+) {
+    if inferred.is_empty() {
+        return;
+    }
+    let key = |r: &Row| {
+        r.cells[0]
+            .text
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '\u{200b}')
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let loose = rows
+        .iter()
+        .filter(|r| r.role == Kind::Data && r.label_col == Some(0) && r.section_rows.is_empty())
+        .map(key)
+        .collect::<BTreeSet<_>>();
+    if loose.is_empty() {
+        return;
+    }
+    for r in rows {
+        if r.role == Kind::Data
+            && r.label_col == Some(0)
+            && r.section_rows
+                .last()
+                .is_some_and(|&p| inferred.contains(&(p as usize - offset)))
+            && loose.contains(&key(r))
+        {
+            r.section_rows.clear();
+            review.insert("ambiguous_section".into());
+        }
     }
 }
 
@@ -729,7 +812,7 @@ pub(super) fn interpret(
         r.role = Kind::Header;
     }
     let body = &mut rows[depth..];
-    recover_sections(body, review);
+    let inferred = recover_sections(body, review);
     let mut section = None;
     for r in body {
         match r.role {
@@ -755,6 +838,7 @@ pub(super) fn interpret(
         }
     }
     repeated_schedules(&mut rows[depth..], review);
+    guard_sections(&mut rows[depth..], depth, &inferred, review);
     (depth as u32, source)
 }
 
