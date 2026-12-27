@@ -63,8 +63,11 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
+        /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
+        #[arg(long, requires = "layout")]
+        check_bands: bool,
         /// Print the JSON Schema of the records report.
-        #[arg(long, conflicts_with_all = ["layout", "expect_layout"])]
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "check_bands"])]
         schema: bool,
     },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
@@ -497,6 +500,7 @@ async fn run(cli: Cli) -> Result<u8> {
         Some(Command::Records {
             layout,
             expect_layout,
+            check_bands,
             schema,
         }) => {
             use librarian_core::records;
@@ -512,8 +516,12 @@ async fn run(cli: Cli) -> Result<u8> {
                 let mut bytes = Vec::new();
                 file.take(records::MAX_BYTES as u64 + 1)
                     .read_to_end(&mut bytes)?;
-                let report = records::project(&bytes, expect_layout.as_deref())
-                    .map_err(anyhow::Error::msg)?;
+                let read = if *check_bands {
+                    records::check_bands
+                } else {
+                    records::project
+                };
+                let report = read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
                 report.serialize(&mut serde_json::Serializer::with_formatter(
                     &mut out,
                     parse_cmd::Coordinates,

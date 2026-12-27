@@ -118,6 +118,8 @@ enum Action {
     TableRecords {
         layout_json: String,
         expect_layout: Option<String>,
+        #[serde(default)]
+        check_bands: bool,
     },
     Convert {
         format: InputFormat,
@@ -203,9 +205,15 @@ pub fn execute_json(input: &str) -> String {
             ),
             Ok(request) => {
                 let result = match request.action {
-                    Action::TableRecords { layout_json, expect_layout } => librarian_core::records::project(
-                        layout_json.as_bytes(), expect_layout.as_deref()
-                    ).map(|v|serde_json::json!(v)).map_err(AppError::Records),
+                    Action::TableRecords { layout_json, expect_layout, check_bands } => {
+                        let read = if check_bands {
+                            librarian_core::records::check_bands
+                        } else {
+                            librarian_core::records::project
+                        };
+                        read(layout_json.as_bytes(), expect_layout.as_deref())
+                            .map(|v|serde_json::json!(v)).map_err(AppError::Records)
+                    }
                     Action::Convert { format, content } => convert(format, content).map(|v|serde_json::json!(v)),
                     Action::Assemble { document } => render(&document).map(|v|serde_json::json!(v)).map_err(AppError::from),
                     Action::RenderCorpus { segments } => librarian_core::corpus::render_segments(&segments).map(|markdown|serde_json::json!({"stats":librarian_core::inspect_markdown(&markdown),"markdown":markdown,"segments":segments})).map_err(AppError::Corpus),

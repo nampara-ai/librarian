@@ -44,7 +44,7 @@ fn decimal<S: serde::Serializer>(value: &i128, s: S) -> Result<S::Ok, S::Error> 
     s.collect_str(&format_args!("{sign}{}.{:02}", v / 100, v % 100))
 }
 
-fn amount(raw: &str) -> Option<(i128, Option<char>)> {
+pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
     let s = raw.trim();
     if s.len() > 40 {
         return None;

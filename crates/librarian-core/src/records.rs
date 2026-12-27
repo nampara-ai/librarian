@@ -1,6 +1,7 @@
 //! Lossless table projections over a completed parse. Interpretations never
 //! replace a cell. A cell address is scoped to the exact layout artifact.
 mod amounts;
+mod bands;
 mod roles;
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use amounts::{Check, Figure, Swap};
+pub use bands::{Band, Link};
 pub use roles::Kind;
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
@@ -45,6 +47,8 @@ pub struct Table {
     pub columns: Vec<Column>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<Band>,
     /// Reasons to inspect. An empty list gives no assurance of accuracy.
     pub review: BTreeSet<String>,
 }
@@ -149,6 +153,13 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
         cells,
         pages: doc.pages,
     })
+}
+
+/// Supplement the ordinary records with PDF word and rule evidence.
+pub fn check_bands(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static str> {
+    let mut report = project(bytes, expected)?;
+    bands::attach(&mut report, bytes)?;
+    Ok(report)
 }
 
 fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static str> {
@@ -259,6 +270,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         columns,
         records,
         checks,
+        band: None,
         review,
     })
 }

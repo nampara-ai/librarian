@@ -280,6 +280,12 @@ The output can contain sensitive text, amounts and positions. Restrict access as
 
 The reader rejects unsupported layout versions, inconsistent accounting counters, invalid table references, overlapping spans and exhausted budgets. Limits per report are 128 MiB of input, 500,000 combined row and column positions, 4,000,000 combined column spans and 8 MiB for expanded names including a 32-byte charge per association. Use a trusted digest for integrity. Structural checks alone cannot authenticate a layout.
 
+#### Independent ledger evidence
+
+Use `librarian records FILE.layout.json --check-bands [--expect-layout HASH]` on a PDF layout from `parse --words`. The portable action accepts `check_bands: true`. The additional pass uses the native words in an existing table, continuous vertical rules, a printed header, regularly spaced label baselines and single-word amounts. It requires at least four labels. Ambiguous slots and distant amounts stay unlinked. Missing tables, scans, broken rules, wrapped rows and compound values can leave a table without this evidence.
+
+The optional `band` object stores same-baseline observations. Each link has `label` and `header` arrays and a single `amount`. All entries are zero-based word indices in the source layout on the table's page. `unresolved` lists unlinked amount indices. `unpaired_labels` lists groups of label indices. `band_unpaired` and `band_disagrees` flag incomplete links and differences from the original associations. Inspect both readings. These observations establish spatial alignment, which can occur by coincidence. They leave `records` and `checks` intact. The extra check permits up to eight million combined visits to page words and rules, counted once per table.
+
 ## 4. Method
 
 The parser has two stages. The first, in `crates/librarian-native/src/parse.rs`, reads the file through PDFium. The second, in `crates/librarian-core/src/layout/`, reconstructs the layout. The second stage performs no file access. It is compiled into the WebAssembly package, but no function of that package calls it yet.
