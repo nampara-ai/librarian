@@ -55,6 +55,48 @@ fn looks_like_body(row: &Row) -> bool {
     !first.header && values.any(|c| number(c.text.trim()))
 }
 
+// Some year spanners have a final row of measures below them. Require
+// repeated, named leaves in the same relative positions. A first data
+// row containing prices, dashes or an empty group is never enough.
+fn repeated_measures(periods: &Row, lower: &Row) -> bool {
+    let mut groups = 0;
+    let mut reference = None;
+    let mut leaves = written(lower).peekable();
+    for p in written(periods).filter(|c| period(&c.text)) {
+        if p.colspan < 2 || p.rowspan != 1 {
+            return false;
+        }
+        while leaves.peek().is_some_and(|l| l.col < p.col) {
+            if groups != 0 {
+                return false;
+            }
+            leaves.next();
+        }
+        let end = p.col + p.colspan;
+        let mut shape = vec![];
+        while let Some(l) = leaves.next_if(|l| l.col < end) {
+            let t = l.text.trim();
+            if l.col + l.colspan > end
+                || l.rowspan != 1
+                || t.len() > 128
+                || t.chars().any(char::is_numeric)
+                || !t.chars().any(char::is_alphabetic)
+            {
+                return false;
+            }
+            shape.push((l.col - p.col, l.colspan, t));
+        }
+        if shape.len() < 2 || !shape.iter().any(|v| v.2 != shape[0].2) {
+            return false;
+        }
+        if *reference.get_or_insert_with(|| shape.clone()) != shape {
+            return false;
+        }
+        groups += 1;
+    }
+    groups >= 2 && leaves.next().is_none()
+}
+
 // The ordinary financial case has dates or measures above repeated numeric
 // rows. A lone label above a group of blank columns can also be a section.
 // Leave it in the body unless a lower header supplies the missing evidence.
@@ -123,6 +165,11 @@ fn header(rows: &[Row]) -> (usize, &'static str) {
         }
         candidate = i + 1;
         if more {
+            if let Some(next) = rows.get(candidate)
+                && repeated_measures(row, next)
+            {
+                candidate += 1;
+            }
             break;
         }
     }

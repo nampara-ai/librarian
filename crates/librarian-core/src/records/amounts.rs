@@ -310,3 +310,44 @@ pub(super) fn check(
     }
     out
 }
+
+/// A narrow spacer after a numeric column sometimes carries only the
+/// closing accounting parenthesis. Extend a leaf to this column solely
+/// when every occupied slot completes an adjacent signed decimal and
+/// all headings over the suffix also cover the number. Never move the punctuation.
+pub(super) fn suffixes(rows: &[Row], columns: &[Column]) -> Vec<usize> {
+    let mut eligible = vec![None; columns.len()];
+    for row in rows {
+        let mut previous: Option<&crate::layout::Cell> = None;
+        for c in &row.cells {
+            if c.text.trim().is_empty() {
+                continue;
+            }
+            let k = c.col as usize;
+            for v in &mut eligible[k + 1..k + c.colspan as usize] {
+                *v = Some(false);
+            }
+            let valid = c.text.trim() == ")"
+                && c.rowspan == 1
+                && c.colspan == 1
+                && matches!(row.role, Kind::Data | Kind::Total)
+                && previous.is_some_and(|a| {
+                    let left = a.text.trim();
+                    a.col + a.colspan == c.col
+                        && a.rowspan == 1
+                        && left.len() <= 39
+                        && left.contains('(')
+                        && amount(&format!("{left})")).is_some()
+                });
+            eligible[k] = Some(eligible[k].unwrap_or(true) && valid);
+            previous = Some(c);
+        }
+    }
+    (1..columns.len())
+        .filter(|&k| {
+            let left = &columns[k - 1].header_cells;
+            let right = &columns[k].header_cells;
+            eligible[k] == Some(true) && left.len() > right.len() && left.starts_with(right)
+        })
+        .collect()
+}

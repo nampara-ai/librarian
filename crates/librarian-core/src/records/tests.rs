@@ -95,3 +95,74 @@ fn structural_errors_and_stale_bytes_fail_closed() {
     }
     assert!(project(&serde_json::to_vec(&bad).unwrap(), None).is_err());
 }
+
+#[test]
+fn a_closing_parenthesis_must_belong_to_the_same_number() {
+    let mut v = fixture(&[
+        ["Item", "2024", ""],
+        ["Debit", "($2,017", ")"],
+        ["Credit", "23", ""],
+    ]);
+    let t = read(&v);
+    assert_eq!(t.columns[2].inferred_cells, [[0, 1]]);
+    assert_eq!(json!(t.records[1].figures[0])["decimal"], "-2017.00");
+    assert_eq!(t.records[1].figures[0].parts, [1, 2]);
+    v["document"]["elements"][0]["cells"][8]["text"] = json!("19");
+    let t = read(&v);
+    assert!(t.columns[2].inferred_cells.is_empty());
+    assert!(t.records[1].figures.is_empty());
+}
+
+#[test]
+fn an_off_baseline_amount_stays_unresolved() {
+    let entries = [
+        ["Item", "Debit", "Credit"],
+        ["A", "13", ""],
+        ["B", "", "16"],
+        ["C", "38", ""],
+        ["D", "", "19"],
+    ];
+    let mut v = fixture(&entries);
+    let mut words = vec![];
+    for (row, values) in entries.iter().enumerate() {
+        for (col, text) in values.iter().enumerate() {
+            if text.is_empty() {
+                continue;
+            }
+            let id = words.len();
+            let y = 20. + 20. * row as f32 + if *text == "38" { 6. } else { 0. };
+            words.push(layout::Word {
+                text: text.to_string(),
+                size: 10.,
+                baseline: y,
+                bbox: layout::Rect::new(5. + 40. * col as f32, y - 7., 20., 7.),
+                ..Default::default()
+            });
+            v["document"]["elements"][0]["cells"][3 * row + col]["words"] = json!([id]);
+        }
+    }
+    let rules: Vec<_> = (0..4)
+        .map(|i| layout::Rect::new(40. * i as f32, 0., 0., 125.))
+        .collect();
+    v["document"]["format"] = json!("pdf");
+    v["document"]["pages"][0]["words"] = json!(words.len());
+    v["document"]["stats"]["words"] = json!(words.len());
+    v["pages"] = json!([{"number":1,"words":words,"rules":rules}]);
+    let t = check_bands(&serde_json::to_vec(&v).unwrap(), None)
+        .unwrap()
+        .tables
+        .remove(0);
+    let b = t.band.unwrap();
+    assert_eq!(b.links.len(), 3);
+    assert_eq!(b.unresolved, [8]);
+    assert_eq!(b.unpaired_labels, [vec![7]]);
+    assert_eq!(t.records[3].cells[1].text, "38");
+    v["pages"][0]["rules"] = json!([]);
+    assert!(
+        check_bands(&serde_json::to_vec(&v).unwrap(), None)
+            .unwrap()
+            .tables[0]
+            .band
+            .is_none()
+    );
+}

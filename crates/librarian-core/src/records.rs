@@ -248,6 +248,24 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             }
         }
     }
+    for k in amounts::suffixes(&records[header_rows as usize..], &columns) {
+        let (before, after) = columns.split_at_mut(k);
+        let source = &before[k - 1];
+        let dest = &mut after[0];
+        for (name, &anchor) in source
+            .path
+            .iter()
+            .zip(&source.header_cells)
+            .skip(dest.path.len())
+        {
+            charge(&mut budget.headers, name.len() + 32)?;
+            dest.path.push(name.clone());
+            dest.header_cells.push(anchor);
+            dest.inferred_cells.push(anchor);
+            review.insert("inferred_suffix".into());
+            review.insert("inferred_group".into());
+        }
+    }
     let mut seen = BTreeMap::new();
     for col in &columns {
         if !col.path.is_empty()
