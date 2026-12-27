@@ -22,6 +22,8 @@ pub struct Field {
     pub captions: Vec<String>,
     /// Phrases the description warns about.
     pub avoid: Vec<String>,
+    /// Parts of the document the description places the field in.
+    pub sections: Vec<String>,
     /// Example values given by the caller.
     pub examples: Vec<String>,
     pub about: String,
@@ -136,6 +138,7 @@ fn plain(name: &str, kind: Kind) -> Field {
             vec![name.into()]
         },
         avoid: vec![],
+        sections: vec![],
         examples: vec![],
         about: String::new(),
         kind,
@@ -284,8 +287,27 @@ fn described(about: &str, field: &mut Field) {
                 let phrase: String = chars[i + 1..end].iter().collect();
                 let phrase = phrase.trim().to_owned();
                 if !phrase.is_empty() {
+                    let after: String = chars[end + 1..chars.len().min(end + 24)].iter().collect();
+                    let after = after.trim_start().to_lowercase();
+                    let place = [
+                        "section", "block", "area", "part", "panel", "group", "heading", "banner",
+                        "page",
+                    ]
+                    .iter()
+                    .any(|w| after.starts_with(w))
+                        || (after.starts_with("box")
+                            && ["in the ", "under the ", "inside the "]
+                                .iter()
+                                .any(|w| sentence.ends_with(w)));
+                    // The two answers of a question are no caption for it.
+                    if super::value::ticked(&phrase).is_some() {
+                        i = end + 1;
+                        continue;
+                    }
                     let list = if avoiding {
                         &mut field.avoid
+                    } else if place {
+                        &mut field.sections
                     } else if sampling {
                         &mut field.examples
                     } else {

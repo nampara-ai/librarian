@@ -25,13 +25,16 @@ pub enum Place {
     Before,
     /// A cell of a table, found by its row or column.
     Cell,
+    /// A title, heading or caption of the document itself.
+    Heading,
 }
 
-pub const FEATURES: usize = 18;
+pub const FEATURES: usize = 21;
 pub type Features = [f32; FEATURES];
 pub const NAMES: [&str; FEATURES] = [
     "bias", "likeness", "cover", "clean", "quoted", "starts", "colon", "ends", "inline", "right",
-    "below", "before", "distance", "fit", "crowded", "avoid", "sample", "late",
+    "below", "before", "distance", "fit", "crowded", "avoid", "sample", "late", "runs_on", "twin",
+    "section",
 ];
 
 /// A phrase that may be printed as the caption of a field.
@@ -39,6 +42,7 @@ struct Phrase {
     tokens: Vec<(usize, f32)>,
     /// Quoted by the schema or given as a title, not derived from the key.
     quoted: bool,
+    trust: f32,
 }
 
 pub struct Wanted<'a> {
@@ -46,6 +50,7 @@ pub struct Wanted<'a> {
     pub sort: Sort,
     phrases: Vec<Phrase>,
     avoid: Vec<Phrase>,
+    sections: Vec<Phrase>,
     samples: Vec<String>,
 }
 
@@ -67,6 +72,9 @@ pub struct Site {
     starts: bool,
     colon: bool,
     ends: bool,
+    /// The same run of words goes on after the caption without a separator.
+    runs_on: bool,
+    section: bool,
     avoid: f32,
 }
 
@@ -147,6 +155,7 @@ impl Lens<'_> {
                     Phrase {
                         tokens: all,
                         quoted,
+                        trust: if quoted { 1. } else { 0.97 },
                     }
                 };
                 let mut phrases: Vec<Phrase> = field
@@ -155,6 +164,17 @@ impl Lens<'_> {
                     .enumerate()
                     .map(|(i, c)| phrase(c, i > 0, &mut names))
                     .collect();
+                // A quotation that shares no word with the key may be an example or a
+                // remark. It counts, but less than the key itself.
+                let key: Vec<usize> = phrases
+                    .first()
+                    .map(|p| p.tokens.iter().filter(|t| t.1 > 0.2).map(|t| t.0).collect())
+                    .unwrap_or_default();
+                for p in phrases.iter_mut().skip(1) {
+                    if !p.tokens.iter().any(|t| key.contains(&t.0)) {
+                        p.trust = 0.8;
+                    }
+                }
                 phrases.retain(|p| p.tokens.iter().any(|t| t.1 > 0.2) && p.tokens.len() <= 12);
                 let avoid = field
                     .avoid
@@ -162,8 +182,14 @@ impl Lens<'_> {
                     .map(|c| phrase(c, true, &mut names))
                     .filter(|p| !p.tokens.is_empty() && p.tokens.len() <= 12)
                     .collect();
+                let sections = field
+                    .sections
+                    .iter()
+                    .map(|c| phrase(c, true, &mut names))
+                    .collect();
                 Wanted {
                     field,
+                    sections,
                     sort: value::expected(field),
                     phrases,
                     avoid,
@@ -245,7 +271,7 @@ impl Lens<'_> {
         let wanted = &self.wanted[field];
         let of = |p: &Phrase| {
             let (cover, clean) = self.compare(p, printed, context, vocabulary);
-            blend(cover, clean) * if p.quoted { 1. } else { 0.97 }
+            blend(cover, clean) * p.trust
         };
         let best = wanted.phrases.iter().map(of).fold(0., f32::max);
         let rival = wanted.avoid.iter().map(of).fold(0., f32::max);
@@ -280,9 +306,28 @@ impl Lens<'_> {
                     };
                     let hits: Vec<usize> = (0..unit.len()).filter(|&i| hit(unit[i])).collect();
                     for (n, &from) in hits.iter().enumerate() {
-                        for &to in &hits[n..] {
-                            if to - from > phrase.tokens.len() + 4 {
-                                break;
+                        // A caption may go on after its last known word: up to a colon,
+                        // or to the end of the run.
+                        let last_hit = *hits.last().unwrap_or(&from);
+                        let end = (from..unit.len())
+                            .find(|&i| sheet.words[unit[i]].colon)
+                            .unwrap_or(unit.len() - 1);
+                        let whole = (end >= last_hit && end - from <= 12).then_some(end);
+                        for &to in hits[n..].iter().chain(whole.iter()) {
+                            if to - from > phrase.tokens.len() + 4 && Some(to) != whole {
+                                continue;
+                            }
+                            let mut to = to;
+                            // Joining words that belong to the caption: Reason for.
+                            while to + 1 < unit.len() && !sheet.words[unit[to]].colon {
+                                let next = &sheet.words[unit[to + 1]].tokens;
+                                let known = |p: &u32| {
+                                    phrase.tokens.iter().any(|&(t, _)| self.like(t, *p) >= 1.)
+                                };
+                                if next.is_empty() || !next.iter().all(known) {
+                                    break;
+                                }
+                                to += 1;
                             }
                             // The stacked unit must use both of its lines.
                             if stacked == 1
@@ -292,7 +337,7 @@ impl Lens<'_> {
                             }
                             // A colon inside a window separates a caption from its value.
                             if unit[from..to].iter().any(|&w| sheet.words[w].colon) {
-                                break;
+                                continue;
                             }
                             let printed: Vec<u32> = unit[from..=to]
                                 .iter()
@@ -300,8 +345,7 @@ impl Lens<'_> {
                                 .collect();
                             let (cover, clean) =
                                 self.compare(phrase, &printed, &context, vocabulary);
-                            let likeness =
-                                blend(cover, clean) * if phrase.quoted { 1. } else { 0.97 };
+                            let likeness = blend(cover, clean) * phrase.trust;
                             if likeness < 0.5 {
                                 continue;
                             }
@@ -311,16 +355,21 @@ impl Lens<'_> {
                                     || !t.chars().any(char::is_alphanumeric)
                             };
                             let starts = unit[..from].iter().all(|&w| lead(w));
-                            let after = unit.get(to + 1);
+                            let after = unit.get(to + 1).map(|&w| &sheet.words[w]);
                             let last = &sheet.words[unit[to]];
                             let colon = last.colon
-                                || after.is_some_and(|&w| {
-                                    matches!(sheet.words[w].text.as_str(), ":" | "：" | "=")
-                                });
-                            let ends = after.is_none_or(|&w| {
-                                let next = &sheet.words[w];
+                                || after
+                                    .is_some_and(|w| matches!(w.text.as_str(), ":" | "：" | "="));
+                            let ends = after.is_none_or(|next| {
                                 next.bold != last.bold || (next.size - last.size).abs() > 0.8
                             });
+                            let runs_on = !colon
+                                && !ends
+                                && after.is_some_and(|w| {
+                                    w.text.starts_with(|c: char| {
+                                        c.is_alphabetic() || c == '(' || c == '/' || c == '&'
+                                    })
+                                });
                             let site = Site {
                                 sheet: at,
                                 words: unit[from..=to].to_vec(),
@@ -331,12 +380,14 @@ impl Lens<'_> {
                                 starts,
                                 colon,
                                 ends,
+                                runs_on,
+                                section: false,
                                 avoid: 0.,
                             };
+                            let flag = |b: bool| f32::from(u8::from(b));
                             let rank = |s: &Site| {
-                                s.likeness
-                                    + 0.04 * f32::from(s.colon as u8)
-                                    + 0.03 * f32::from(s.starts as u8)
+                                s.likeness + 0.04 * flag(s.colon) + 0.03 * flag(s.starts)
+                                    - 0.15 * flag(s.runs_on)
                             };
                             if best.as_ref().is_none_or(|b| rank(&site) > rank(b) + 1e-4) {
                                 best = Some(site);
@@ -359,11 +410,15 @@ impl Lens<'_> {
                         blend(cover, clean)
                     })
                     .fold(0., f32::max);
+                site.section = wanted
+                    .sections
+                    .iter()
+                    .any(|p| self.compare(p, &context, &[], vocabulary).0 >= 0.8);
                 out.push(site);
             }
         }
         out.sort_by(|a, b| b.likeness.total_cmp(&a.likeness));
-        out.truncate(24);
+        out.truncate(64);
         out
     }
 
@@ -436,7 +491,6 @@ pub fn candidates(
     sheets: &[Sheet],
     vocabulary: &Vocabulary,
     comma: bool,
-    within: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<Candidate> {
     let mut sites: Vec<(usize, Site)> = Vec::new();
     for (at, sheet) in sheets.iter().enumerate() {
@@ -445,9 +499,7 @@ pub fn candidates(
                 continue;
             }
             for site in lens.sites(f, at, sheet, vocabulary) {
-                if within(at, site.words[0]) {
-                    sites.push((f, site));
-                }
+                sites.push((f, site));
             }
         }
     }
@@ -470,6 +522,15 @@ pub fn candidates(
             }
         }
     }
+    for (sheet, taken) in sheets.iter().zip(&mut taken) {
+        let items = items(sheet);
+        // A form numbers many of its captions. Fewer than that may be quantities.
+        if items.len() >= 5 {
+            for w in items {
+                taken[w] = true;
+            }
+        }
+    }
     let mut out = Vec::new();
     for (f, site) in sites {
         let sheet = &sheets[site.sheet];
@@ -479,6 +540,47 @@ pub fn candidates(
             out.extend(candidate(
                 f, wanted, sheet, &site, place, region, distance, taken, comma,
             ));
+        }
+    }
+    out
+}
+
+/// Numbers in front of captions: 1, 12a, (3).
+fn items(sheet: &Sheet) -> Vec<usize> {
+    let label = |w: usize| {
+        let t = sheet.words[w]
+            .text
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '.'));
+        let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+        (1..=2).contains(&digits)
+            && t.len() <= digits + 1
+            && t[digits..].chars().all(|c| c.is_ascii_alphabetic())
+    };
+    let wordy = |w: usize| {
+        sheet.words[w]
+            .text
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .count()
+            >= 3
+    };
+    let mut out = Vec::new();
+    for (s, segment) in sheet.segments.iter().enumerate() {
+        let first = segment.words.start;
+        if !label(first) {
+            continue;
+        }
+        let next = if segment.words.len() > 1 {
+            wordy(first + 1)
+        } else {
+            sheet.segments.get(s + 1).is_some_and(|n| {
+                n.line == segment.line
+                    && wordy(n.words.start)
+                    && n.bbox.x - right(&segment.bbox) < segment.size * 2.5
+            })
+        };
+        if next {
+            out.push(first);
         }
     }
     out
@@ -609,6 +711,13 @@ fn candidate(
         let mine = outline(&printed);
         f32::from(u8::from(wanted.samples.contains(&mine)))
     };
+    let twin = !site.colon
+        && place != Place::Below
+        && !value.is_empty()
+        && value
+            .iter()
+            .chain(&site.words)
+            .all(|&w| sheet.words[w].bold);
     let crowded = value.iter().any(|&w| sheet.words[w].colon || taken[w]);
     let flag = |b: bool| f32::from(u8::from(b));
     let features = [
@@ -630,6 +739,9 @@ fn candidate(
         (site.avoid - site.likeness).max(0.) + 0.5 * site.avoid,
         sample,
         (sheet.number.saturating_sub(1) as f32).min(20.) / 20.,
+        flag(site.runs_on && place == Place::Inline),
+        flag(twin),
+        flag(site.section),
     ];
     Some(Candidate {
         field,

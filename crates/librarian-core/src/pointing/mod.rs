@@ -9,12 +9,12 @@ mod sheet;
 mod text;
 mod value;
 
-pub use choose::{Chooser, Weights};
+pub use choose::{CERTAIN, Chooser, Weights};
 pub use find::{Candidate, FEATURES, Features, Lens, NAMES, Place};
 pub use shape::{Field, Kind, read as read_shape};
 
 use crate::{
-    layout::{self, DocumentInput, Origin, PageInput, Rect, Role},
+    layout::{self, Cell, DocumentInput, Element, Origin, PageInput, Rect, Role},
     records,
 };
 use choose::Choice;
@@ -71,6 +71,31 @@ pub struct Found {
     pub confidence: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// What else the captions of this field point to, best first, with the
+    /// confidence of each. For a reviewer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<(String, f32)>,
+}
+
+/// How many other values a field lists for a reviewer.
+const OFFERS: usize = 24;
+
+impl Found {
+    fn empty(path: String, status: Status, confidence: f32) -> Self {
+        Self {
+            path,
+            status,
+            printed: None,
+            page: None,
+            bbox: None,
+            words: vec![],
+            caption: None,
+            place: None,
+            confidence,
+            origin: None,
+            offers: vec![],
+        }
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -88,6 +113,9 @@ struct Reader<'a> {
     habits: value::Habits,
     grids: Vec<rows::Grid>,
     chooser: &'a dyn Chooser,
+    titles: Vec<&'a Element>,
+    /// Confidence below which a value is withheld.
+    certain: f32,
     found: Vec<Found>,
 }
 
@@ -135,7 +163,12 @@ fn skeleton(field: &Field) -> Value {
 
 /// Fill `shape` from the exact bytes of a parse layout written with word
 /// positions.
-pub fn extract(layout: &[u8], shape: &Field, chooser: &dyn Chooser) -> Result<Report, String> {
+pub fn extract(
+    layout: &[u8],
+    shape: &Field,
+    chooser: &dyn Chooser,
+    certain: f32,
+) -> Result<Report, String> {
     let input: Input = serde_json::from_slice(layout)
         .map_err(|e| format!("Expected a parse layout with words: {e}"))?;
     if input.document.schema != layout::SCHEMA {
@@ -155,6 +188,7 @@ pub fn extract(layout: &[u8], shape: &Field, chooser: &dyn Chooser) -> Result<Re
         &input.source_blake3,
         shape,
         chooser,
+        certain,
     )
 }
 
@@ -164,6 +198,7 @@ pub fn fill(
     source: &str,
     shape: &Field,
     chooser: &dyn Chooser,
+    certain: f32,
 ) -> Result<Report, String> {
     let mut vocabulary = sheet::Vocabulary::default();
     let bold = |font: u32| input.fonts.get(font as usize).is_some_and(|f| f.bold);
@@ -185,7 +220,7 @@ pub fn fill(
             Role::Caption => near.push(e.text.clone()),
             Role::Table => {
                 if let Some(table) = records::of(e) {
-                    grids.push(rows::grid(table, &near, &mut vocabulary));
+                    grids.push(rows::grid(table, e.bbox, &near, &mut vocabulary));
                 }
             }
             _ => {}
@@ -198,15 +233,21 @@ pub fn fill(
         vocabulary,
         habits,
         grids,
+        titles: document
+            .elements
+            .iter()
+            .filter(|e| matches!(e.role, Role::Title | Role::Heading | Role::Caption))
+            .collect(),
         chooser,
+        certain,
         found: vec![],
     };
     let mut data = skeleton(shape);
     match &shape.kind {
-        Kind::Object(fields) => reader.object(fields, "", &mut data),
+        Kind::Object(fields) => reader.object(fields, "", &mut data, Region::ALL),
         Kind::List(_) => {
             data = Value::Array(vec![]);
-            reader.list(shape, &[], "", &mut data);
+            reader.list(shape, "", &mut data, Region::ALL);
         }
         _ => return Err("The schema must describe a record or a list of records".into()),
     }
@@ -219,42 +260,62 @@ pub fn fill(
 }
 
 impl Reader<'_> {
-    fn object(&mut self, fields: &[Field], path: &str, data: &mut Value) {
+    fn object(&mut self, fields: &[Field], path: &str, data: &mut Value, region: Region) {
         let (mut leaves, mut lists) = (vec![], vec![]);
         flatten(fields, "", &[], &mut leaves, &mut lists);
-        self.scalars(&leaves, path, data, &|_, _| true);
-        for (field, around, at) in lists {
+        let candidates = self.gather(&leaves);
+        self.settle(&leaves, &candidates, path, data, region);
+        self.titled(&leaves, path, data, region, false);
+        for (field, _, at) in lists {
             if let Some(slot) = data.pointer_mut(&at) {
-                self.list(field, &around, &format!("{path}{at}"), slot);
+                self.list(field, &format!("{path}{at}"), slot, region);
             }
         }
     }
 
-    /// Fill single values. Returns how many were found.
-    fn scalars(
+    fn gather(&self, leaves: &Leaves<'_>) -> Vec<Candidate> {
+        let lens = lens(leaves, &self.vocabulary);
+        find::candidates(&lens, &self.sheets, &self.vocabulary, self.habits.comma)
+    }
+
+    fn at(&self, page: u32) -> usize {
+        self.sheets
+            .iter()
+            .position(|s| s.number == page)
+            .unwrap_or(0)
+    }
+
+    /// Fill single values from the candidates of a region. Returns how many were
+    /// found.
+    fn settle(
         &mut self,
         leaves: &Leaves<'_>,
+        candidates: &[Candidate],
         path: &str,
         data: &mut Value,
-        within: &dyn Fn(usize, usize) -> bool,
+        region: Region,
     ) -> usize {
-        let wanted: Vec<_> = leaves
+        let lens = lens(leaves, &self.vocabulary);
+        let inside = |c: &Candidate, w: usize| {
+            region.holds(c.site.sheet, &self.sheets[c.site.sheet].words[w].bbox)
+        };
+        let candidates: Vec<Candidate> = candidates
             .iter()
-            .map(|(f, around, _)| (*f, around.clone()))
+            .filter(|c| {
+                region.whole()
+                    || inside(c, c.site.words[0]) && c.value.iter().all(|&w| inside(c, w))
+            })
+            .cloned()
             .collect();
-        let lens = Lens::new(&wanted, &self.vocabulary);
-        let candidates = find::candidates(
-            &lens,
-            &self.sheets,
-            &self.vocabulary,
-            self.habits.comma,
-            within,
-        );
+        let scores: Vec<f32> = candidates
+            .iter()
+            .map(|c| self.chooser.score(&lens, c))
+            .collect();
         let mut count = 0;
-        for ((field, _, at), choice) in
-            leaves
-                .iter()
-                .zip(choose::choose(&lens, &candidates, self.chooser))
+        for (f, ((field, _, at), choice)) in leaves
+            .iter()
+            .zip(choose::choose(&lens, &candidates, &scores, self.certain))
+            .enumerate()
         {
             let (mut status, index, confidence) = match choice {
                 Choice::Taken(i, p) => (Status::Found, Some(i), p),
@@ -262,32 +323,36 @@ impl Reader<'_> {
                 Choice::Unsure(i, p) => (Status::Unsure, Some(i), p),
                 Choice::Absent => (Status::Absent, None, 0.),
             };
-            let mut found = Found {
-                path: format!("{path}{at}"),
-                status,
-                printed: None,
-                page: None,
-                bbox: None,
-                words: vec![],
-                caption: None,
-                place: None,
-                confidence,
-                origin: None,
+            let mut found = Found::empty(format!("{path}{at}"), status, confidence);
+            let say = |sheet: usize, words: &[usize]| {
+                words
+                    .iter()
+                    .map(|&w| self.sheets[sheet].words[w].text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
             };
+            let mut offers: Vec<(String, f32)> = Vec::new();
+            let mut mine: Vec<usize> = (0..candidates.len())
+                .filter(|&i| candidates[i].field == f && !candidates[i].value.is_empty())
+                .collect();
+            mine.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+            for i in mine {
+                let c = &candidates[i];
+                let printed = trimmed(&say(c.site.sheet, &c.value)).to_owned();
+                if offers.len() < OFFERS
+                    && !printed.is_empty()
+                    && !offers.iter().any(|o| o.0 == printed)
+                {
+                    offers.push((printed, scores[i]));
+                }
+            }
             if let Some(c) = index.map(|i| &candidates[i]) {
                 let sheet = &self.sheets[c.site.sheet];
-                let say = |words: &[usize]| {
-                    words
-                        .iter()
-                        .map(|&w| sheet.words[w].text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                };
                 found.page = Some(sheet.number);
-                found.caption = Some(say(&c.site.words));
+                found.caption = Some(say(c.site.sheet, &c.site.words));
                 found.place = Some(c.place);
                 if status != Status::Blank && !c.value.is_empty() {
-                    let printed = trimmed(&say(&c.value)).to_owned();
+                    let printed = trimmed(&say(c.site.sheet, &c.value)).to_owned();
                     let meaning = value::meaning(field, &printed, &self.habits);
                     if status == Status::Found {
                         match meaning {
@@ -300,6 +365,7 @@ impl Reader<'_> {
                             None => status = Status::Unsure,
                         }
                     }
+                    offers.retain(|o| o.0 != printed);
                     found.status = status;
                     found.printed = Some(printed);
                     found.words = c.value.iter().map(|&w| sheet.words[w].index).collect();
@@ -310,99 +376,632 @@ impl Reader<'_> {
                         .map(|&w| self.pages[c.site.sheet].words[w as usize].origin);
                 }
             }
+            found.offers = offers;
             self.found.push(found);
         }
         count
     }
 
-    fn list(&mut self, list: &Field, around: &[&str], path: &str, data: &mut Value) {
-        let Kind::List(item) = &list.kind else { return };
-        let (mut leaves, mut inner) = (vec![], vec![]);
-        match &item.kind {
-            Kind::Object(fields) => flatten(fields, "", &[], &mut leaves, &mut inner),
-            // A list of single values: one column of a table.
-            Kind::List(_) => return,
-            _ => leaves.push((&**item, vec![list.name.as_str()], String::new())),
+    /// A field that asks for a title takes the title of the document, or the
+    /// nearest heading or caption of its region.
+    fn titled(
+        &mut self,
+        leaves: &Leaves<'_>,
+        path: &str,
+        data: &mut Value,
+        region: Region,
+        nearest: bool,
+    ) {
+        for (field, _, at) in leaves {
+            let asks = text::tokens(&field.name)
+                .iter()
+                .any(|t| matches!(t.as_str(), "title" | "heading"));
+            if !asks
+                || !matches!(field.kind, Kind::Text)
+                || !data.pointer(at).is_some_and(Value::is_null)
+            {
+                continue;
+            }
+            let inside = |e: &&&Element| region.holds(self.at(e.page), &e.bbox);
+            let title = if nearest {
+                self.titles.iter().filter(inside).next_back()
+            } else {
+                self.titles
+                    .iter()
+                    .filter(inside)
+                    .find(|e| e.role == Role::Title)
+            };
+            let Some(title) = title else { continue };
+            let pointer = format!("{path}{at}");
+            if let Some(slot) = data.pointer_mut(at) {
+                *slot = Value::String(title.text.clone());
+            }
+            self.found.retain(|f| f.path != pointer);
+            self.found.push(Found {
+                printed: Some(title.text.clone()),
+                page: Some(title.page),
+                bbox: Some(title.bbox),
+                words: title.words.clone(),
+                place: Some(Place::Heading),
+                origin: Some(title.origin),
+                ..Found::empty(pointer, Status::Found, 0.6)
+            });
         }
-        let wanted: Vec<_> = leaves.iter().map(|(f, a, _)| (*f, a.clone())).collect();
-        let lens = Lens::new(&wanted, &self.vocabulary);
-        let mut maps: Vec<rows::Mapping> = self
+    }
+
+    /// The tables of a region that hold records of these fields, in order.
+    fn tables(&self, leaves: &Leaves<'_>, spread: bool, region: Region) -> Vec<rows::Mapping> {
+        let lens = lens(leaves, &self.vocabulary);
+        let own: Vec<(usize, Option<rows::Mapping>)> = self
             .grids
             .iter()
             .enumerate()
-            .filter_map(|(i, g)| rows::map(&lens, g, i, &self.habits, &self.vocabulary))
+            .filter(|(_, g)| region.holds(self.at(g.table.page), &g.bbox))
+            .map(|(i, g)| {
+                (
+                    i,
+                    rows::map(&lens, g, i, &self.habits, &self.vocabulary, spread),
+                )
+            })
             .collect();
-        let best = maps.iter().map(|m| m.score).fold(0., f32::max);
-        maps.retain(|m| m.score >= best * 0.6);
+        let best = own
+            .iter()
+            .filter_map(|m| m.1.as_ref())
+            .map(|m| m.score)
+            .fold(0., f32::max);
+        let mut out: Vec<rows::Mapping> = Vec::new();
+        for (i, map) in own {
+            let map = map.filter(|m| m.score >= best * 0.6);
+            // A table without a header of its own goes on from the one before.
+            let next = out.last().filter(|m| !m.sideways).and_then(|m| {
+                rows::follow(
+                    &lens,
+                    m,
+                    &self.grids[m.grid],
+                    &self.grids[i],
+                    i,
+                    &self.habits,
+                )
+            });
+            match (map, next) {
+                (Some(own), Some(next)) if next.score > own.score => out.push(next),
+                (Some(own), _) => out.push(own),
+                (None, Some(next)) => out.push(next),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn list(&mut self, list: &Field, path: &str, data: &mut Value, region: Region) {
+        let Kind::List(item) = &list.kind else { return };
+        let Kind::Object(fields) = &item.kind else {
+            if !matches!(item.kind, Kind::List(_)) {
+                self.singles(list, item, path, data, region);
+            }
+            return;
+        };
+        let (mut leaves, mut inner) = (vec![], vec![]);
+        flatten(fields, "", &[], &mut leaves, &mut inner);
+        let holds_records = inner
+            .iter()
+            .any(|(f, _, _)| matches!(&f.kind, Kind::List(i) if matches!(i.kind, Kind::Object(_))));
         let Value::Array(out) = data else { return };
-        let (mut fresh, habits) = (Vec::new(), &self.habits);
+        if holds_records {
+            let regions = self.sections(&inner, region);
+            if !regions.is_empty() {
+                let candidates = self.gather(&leaves);
+                for region in regions {
+                    self.record(item, &leaves, &inner, &candidates, path, out, region, 0);
+                }
+                return;
+            }
+        } else {
+            self.rows(item, &leaves, &inner, path, out, region);
+            if !out.is_empty() {
+                return;
+            }
+        }
+        if leaves.len() < 2 {
+            return;
+        }
+        let candidates = self.gather(&leaves);
+        let least = 2.max(leaves.len().div_ceil(4));
+        for region in self.blocks(&leaves, &candidates, region) {
+            self.record(item, &leaves, &inner, &candidates, path, out, region, least);
+        }
+        // A single record printed as captions and values.
+        if out.is_empty() {
+            self.record(item, &leaves, &inner, &candidates, path, out, region, least);
+        }
+    }
+
+    /// One record of a region, kept when it holds enough values.
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        item: &Field,
+        leaves: &Leaves<'_>,
+        inner: &Leaves<'_>,
+        candidates: &[Candidate],
+        path: &str,
+        out: &mut Vec<Value>,
+        region: Region,
+        least: usize,
+    ) {
+        let mut record = skeleton(item);
+        let before = self.found.len();
+        let at = format!("{path}/{}", out.len());
+        let count = self.settle(leaves, candidates, &at, &mut record, region);
+        if count < least {
+            self.found.truncate(before);
+            return;
+        }
+        self.titled(leaves, &at, &mut record, region, true);
+        for (field, _, inside) in inner {
+            if let Some(slot) = record.pointer_mut(inside) {
+                self.list(field, &format!("{at}{inside}"), slot, region);
+            }
+        }
+        if !blank(&record) {
+            out.push(record);
+        } else {
+            self.found.truncate(before);
+        }
+    }
+
+    /// Regions that each hold one table of an inner list, from the end of the
+    /// table before.
+    fn sections(&self, inner: &Leaves<'_>, region: Region) -> Vec<Region> {
+        let mut starts: Vec<(usize, f32, f32)> = Vec::new();
+        for (field, _, _) in inner {
+            let Kind::List(item) = &field.kind else {
+                continue;
+            };
+            let Kind::Object(fields) = &item.kind else {
+                continue;
+            };
+            let (mut leaves, mut within) = (vec![], vec![]);
+            flatten(fields, "", &[], &mut leaves, &mut within);
+            for map in self.tables(&leaves, !within.is_empty(), region) {
+                let grid = &self.grids[map.grid];
+                if !map.follows {
+                    starts.push((
+                        self.at(grid.table.page),
+                        grid.bbox.y,
+                        sheet::bottom(&grid.bbox),
+                    ));
+                }
+            }
+        }
+        starts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        starts.dedup();
+        let ends: Vec<(usize, f32)> = starts.iter().map(|s| (s.0, s.2)).collect();
+        (0..ends.len())
+            .map(|i| Region {
+                from: if i == 0 { region.from } else { ends[i - 1] },
+                to: if i + 1 == ends.len() {
+                    region.to
+                } else {
+                    ends[i]
+                },
+                x: region.x,
+            })
+            .collect()
+    }
+
+    /// Regions of records that repeat their captions down or across the page.
+    fn blocks(&self, leaves: &Leaves<'_>, candidates: &[Candidate], region: Region) -> Vec<Region> {
+        let mut places: Vec<Vec<(usize, f32, f32)>> = vec![vec![]; leaves.len()];
+        for c in candidates.iter().filter(|c| c.site.likeness >= 0.75) {
+            let b = &self.sheets[c.site.sheet].words[c.site.words[0]].bbox;
+            let place = (c.site.sheet, b.y, b.x);
+            if region.holds(c.site.sheet, b) && !places[c.field].contains(&place) {
+                places[c.field].push(place);
+            }
+        }
+        for p in &mut places {
+            p.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then(a.1.total_cmp(&b.1))
+                    .then(a.2.total_cmp(&b.2))
+            });
+        }
+        // The number of records is the number of times most captions stand there.
+        let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
+        for p in places.iter().filter(|p| p.len() >= 2) {
+            *votes.entry(p.len()).or_default() += 1;
+        }
+        let Some((&count, _)) = votes
+            .iter()
+            .filter(|v| *v.1 >= 2)
+            .max_by_key(|v| (*v.1, *v.0))
+        else {
+            return vec![];
+        };
+        let first = |p: &&Vec<(usize, f32, f32)>| (p[0].0, p[0].1, p[0].2);
+        let Some(anchors) = places.iter().filter(|p| p.len() == count).min_by(|a, b| {
+            first(a)
+                .partial_cmp(&first(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }) else {
+            return vec![];
+        };
+        let slack = 3.;
+        let mut out = Vec::new();
+        let mut lines: Vec<Vec<(usize, f32, f32)>> = Vec::new();
+        for &a in anchors {
+            match lines.last_mut() {
+                Some(l) if l[0].0 == a.0 && (l[0].1 - a.1).abs() < slack => l.push(a),
+                _ => lines.push(vec![a]),
+            }
+        }
+        for (l, line) in lines.iter().enumerate() {
+            let to = lines
+                .get(l + 1)
+                .map_or(region.to, |n| (n[0].0, n[0].1 - slack));
+            for (i, a) in line.iter().enumerate() {
+                let x = if line.len() == 1 {
+                    region.x
+                } else {
+                    (
+                        if i == 0 { region.x.0 } else { a.2 - slack },
+                        line.get(i + 1).map_or(region.x.1, |n| n.2 - slack),
+                    )
+                };
+                out.push(Region {
+                    from: (a.0, a.1 - slack),
+                    to,
+                    x,
+                });
+            }
+        }
+        out
+    }
+
+    /// Records from the rows of tables.
+    fn rows(
+        &mut self,
+        item: &Field,
+        leaves: &Leaves<'_>,
+        inner: &Leaves<'_>,
+        path: &str,
+        out: &mut Vec<Value>,
+        region: Region,
+    ) {
+        // One inner list of single values takes the columns that nothing names.
+        let spread = inner.iter().find_map(|(f, _, at)| match &f.kind {
+            Kind::List(i) => Some((&**i, at.as_str())),
+            _ => None,
+        });
+        let maps = self.tables(leaves, spread.is_some(), region);
+        let mut fresh = Vec::new();
         for map in &maps {
             let grid = &self.grids[map.grid];
-            for row in rows::body(&grid.table) {
+            let table = &grid.table;
+            if map.sideways {
+                for col in map.from..table.cols {
+                    let mut record = skeleton(item);
+                    let mut any = 0;
+                    for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
+                        let Some((row, strength)) = *mapped else {
+                            continue;
+                        };
+                        let Some(cell) =
+                            rows::cell(&table.records[row as usize], col).filter(|c| c.col > 0)
+                        else {
+                            continue;
+                        };
+                        let caption = rows::cell(&table.records[row as usize], 0)
+                            .map(|c| c.text.clone())
+                            .unwrap_or_default();
+                        any += usize::from(self.put(
+                            field,
+                            at,
+                            cell,
+                            table,
+                            caption,
+                            strength,
+                            &format!("{path}/{}", out.len()),
+                            &mut record,
+                            &mut fresh,
+                        ));
+                    }
+                    if any > 0 {
+                        out.push(record);
+                    }
+                }
+                continue;
+            }
+            for row in rows::body(table, map.from) {
                 let mut record = skeleton(item);
                 let mut any = 0;
-                let mut said = Vec::new();
-                for ((field, _, at), column) in leaves.iter().zip(&map.columns) {
-                    let Some((col, strength)) = *column else {
+                let here = format!("{path}/{}", out.len());
+                let title = |col: u32| table.columns[col as usize].path.join(" / ");
+                let mut seen: Vec<u32> = Vec::new();
+                for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
+                    let Some((col, strength)) = *mapped else {
                         continue;
                     };
-                    let Some(cell) = row
-                        .cells
-                        .iter()
-                        .find(|c| c.col <= col && col < c.col + c.colspan)
-                    else {
+                    let Some(cell) = rows::cell(row, col) else {
                         continue;
                     };
-                    let printed = trimmed(&cell.text).to_owned();
-                    if printed.is_empty() {
-                        continue;
+                    // A merged cell gives its value once.
+                    if !seen.contains(&cell.col) {
+                        seen.push(cell.col);
+                        any += usize::from(self.put(
+                            field,
+                            at,
+                            cell,
+                            table,
+                            title(col),
+                            strength,
+                            &here,
+                            &mut record,
+                            &mut fresh,
+                        ));
                     }
-                    let meaning = value::meaning(field, &printed, habits);
-                    let status = if meaning.is_some() {
-                        Status::Found
-                    } else {
-                        Status::Unsure
-                    };
-                    if let Some(v) = meaning
-                        && let Some(slot) = record.pointer_mut(at)
-                    {
-                        *slot = v;
-                        any += 1;
-                    }
-                    said.push(Found {
-                        path: format!("{path}/{}{at}", out.len()),
-                        status,
-                        printed: Some(printed),
-                        page: Some(grid.table.page),
-                        bbox: Some(cell.bbox),
-                        words: cell.words.clone(),
-                        caption: Some(grid.table.columns[col as usize].path.join(" / ")),
-                        place: Some(Place::Cell),
-                        confidence: strength.min(1.),
-                        origin: Some(grid.table.origin),
-                    });
                 }
-                if any > 0 {
-                    out.push(record);
-                    fresh.append(&mut said);
+                if let Some((single, at)) = spread {
+                    let mut values = Vec::new();
+                    for col in 0..table.cols {
+                        if map.columns.iter().flatten().any(|c| c.0 == col) {
+                            continue;
+                        }
+                        let cell = row
+                            .cells
+                            .iter()
+                            .find(|c| c.col == col)
+                            .filter(|c| !c.text.trim().is_empty());
+                        let mut value = Value::Null;
+                        if let Some(cell) = cell {
+                            any += usize::from(self.put(
+                                single,
+                                "",
+                                cell,
+                                table,
+                                title(col),
+                                0.7,
+                                &format!("{here}{at}/{}", values.len()),
+                                &mut value,
+                                &mut fresh,
+                            ));
+                        }
+                        values.push(value);
+                    }
+                    if let Some(slot) = record.pointer_mut(at) {
+                        *slot = Value::Array(values);
+                    }
+                }
+                if any == 0 {
+                    continue;
+                }
+                // What the row does not say, the section above it may.
+                if let Some(above) = rows::section(table, row) {
+                    for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
+                        let asks = text::tokens(&field.name)
+                            .iter()
+                            .any(|t| matches!(t.as_str(), "section" | "category" | "group"));
+                        if mapped.is_none() && asks {
+                            self.put(
+                                field,
+                                at,
+                                &above,
+                                table,
+                                String::new(),
+                                0.6,
+                                &here,
+                                &mut record,
+                                &mut fresh,
+                            );
+                        }
+                    }
+                }
+                out.push(record);
+            }
+        }
+        self.found.append(&mut fresh);
+    }
+
+    /// Write one cell into a record. True when it held a value of the field.
+    #[allow(clippy::too_many_arguments)]
+    fn put(
+        &self,
+        field: &Field,
+        at: &str,
+        cell: &Cell,
+        table: &records::Table,
+        caption: String,
+        strength: f32,
+        path: &str,
+        record: &mut Value,
+        said: &mut Vec<Found>,
+    ) -> bool {
+        let printed = trimmed(&cell.text).to_owned();
+        if printed.is_empty() {
+            return false;
+        }
+        let confidence = strength.min(1.);
+        // A cell that swallowed its neighbours is no value.
+        let meaning = value::meaning(field, &printed, &self.habits)
+            .filter(|_| cell.words.len() <= 80 && confidence >= self.certain);
+        let status = if meaning.is_some() {
+            Status::Found
+        } else {
+            Status::Unsure
+        };
+        said.push(Found {
+            printed: Some(printed),
+            page: Some(table.page),
+            bbox: Some(cell.bbox),
+            words: cell.words.clone(),
+            caption: Some(caption).filter(|c| !c.is_empty()),
+            place: Some(Place::Cell),
+            origin: Some(table.origin),
+            ..Found::empty(format!("{path}{at}"), status, confidence)
+        });
+        if let Some(v) = meaning
+            && let Some(slot) = record.pointer_mut(at)
+        {
+            *slot = v;
+            return true;
+        }
+        false
+    }
+
+    /// A list of single values: the headers of a table when it asks for them, a
+    /// column that carries its name, or what follows its caption.
+    fn singles(
+        &mut self,
+        list: &Field,
+        item: &Field,
+        path: &str,
+        data: &mut Value,
+        region: Region,
+    ) {
+        let one = Field {
+            kind: item.kind.clone(),
+            ..list.clone()
+        };
+        let leaves: Leaves<'_> = vec![(&one, vec![], String::new())];
+        let Value::Array(out) = data else { return };
+        let mut fresh = Vec::new();
+        let words = text::tokens(&list.name);
+        if words.iter().any(|t| t == "column") || words.iter().any(|t| t == "header") {
+            let grid = self
+                .grids
+                .iter()
+                .find(|g| region.holds(self.at(g.table.page), &g.bbox));
+            for column in grid
+                .iter()
+                .flat_map(|g| &g.table.columns)
+                .filter(|c| !c.path.is_empty())
+            {
+                let table = &grid.expect("a column has a table").table;
+                let cells: Vec<&Cell> = column
+                    .header_cells
+                    .iter()
+                    .filter_map(|[r, c]| {
+                        table
+                            .records
+                            .get(*r as usize)?
+                            .cells
+                            .iter()
+                            .find(|x| x.col == *c)
+                    })
+                    .collect();
+                let printed = column.path.join(" / ");
+                fresh.push(Found {
+                    printed: Some(printed.clone()),
+                    page: Some(table.page),
+                    bbox: cells
+                        .iter()
+                        .map(|c| c.bbox)
+                        .reduce(|a, b| sheet::union(a, &b)),
+                    words: cells.iter().flat_map(|c| c.words.iter().copied()).collect(),
+                    place: Some(Place::Cell),
+                    origin: Some(table.origin),
+                    ..Found::empty(format!("{path}/{}", out.len()), Status::Found, 0.7)
+                });
+                out.push(Value::String(printed));
+            }
+            self.found.append(&mut fresh);
+            return;
+        }
+        for map in self.tables(&leaves, false, region) {
+            let Some((col, strength)) = map.columns[0].filter(|c| c.1 >= 0.7 && !map.sideways)
+            else {
+                continue;
+            };
+            let table = &self.grids[map.grid].table;
+            for cell in rows::body(table, map.from).filter_map(|r| rows::cell(r, col)) {
+                let mut value = Value::Null;
+                if self.put(
+                    &one,
+                    "",
+                    cell,
+                    table,
+                    table.columns[col as usize].path.join(" / "),
+                    strength,
+                    &format!("{path}/{}", out.len()),
+                    &mut value,
+                    &mut fresh,
+                ) {
+                    out.push(value);
                 }
             }
         }
         self.found.append(&mut fresh);
-        // No table: a single record printed as captions and values.
-        if out.is_empty() && leaves.len() >= 2 {
-            let mut record = skeleton(item);
-            let before = self.found.len();
-            let mut around: Vec<&str> = around.to_vec();
-            around.push(&list.name);
-            let at = format!("{path}/0");
-            let count = self.scalars(&leaves, &at, &mut record, &|_, _| true);
-            if count >= 2 && count * 4 >= leaves.len() {
-                out.push(record);
-            } else {
-                self.found.truncate(before);
+        if !out.is_empty() {
+            return;
+        }
+        // Caption: one, two, three
+        let whole = Field {
+            kind: Kind::Text,
+            ..one.clone()
+        };
+        let leaves: Leaves<'_> = vec![(&whole, vec![], String::new())];
+        let candidates = self.gather(&leaves);
+        let before = self.found.len();
+        let mut value = Value::Null;
+        self.settle(&leaves, &candidates, path, &mut value, region);
+        let said = self.found.split_off(before).pop();
+        if let (Value::String(text), Some(said)) = (value, said) {
+            let apart = if text.contains(';') { ';' } else { ',' };
+            for part in text.split(apart).map(str::trim).filter(|p| !p.is_empty()) {
+                if let Some(v) = value::meaning(&one, part, &self.habits) {
+                    self.found.push(Found {
+                        path: format!("{path}/{}", out.len()),
+                        printed: Some(part.into()),
+                        offers: vec![],
+                        ..said.clone()
+                    });
+                    out.push(v);
+                }
             }
         }
+    }
+}
+
+fn lens<'a>(leaves: &Leaves<'a>, vocabulary: &sheet::Vocabulary) -> Lens<'a> {
+    let wanted: Vec<_> = leaves
+        .iter()
+        .map(|(f, around, _)| (*f, around.clone()))
+        .collect();
+    Lens::new(&wanted, vocabulary)
+}
+
+fn blank(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(v) => v.iter().all(blank),
+        Value::Object(o) => o.values().all(blank),
+        _ => false,
+    }
+}
+
+/// A part of the document in reading direction, and a range across the page.
+#[derive(Clone, Copy)]
+struct Region {
+    from: (usize, f32),
+    to: (usize, f32),
+    x: (f32, f32),
+}
+
+impl Region {
+    const ALL: Region = Region {
+        from: (0, f32::MIN),
+        to: (usize::MAX, f32::MAX),
+        x: (f32::MIN, f32::MAX),
+    };
+
+    fn whole(&self) -> bool {
+        self.from == Self::ALL.from && self.to == Self::ALL.to && self.x == Self::ALL.x
+    }
+
+    fn holds(&self, sheet: usize, b: &Rect) -> bool {
+        let (y, x) = (b.y + b.h / 2., b.x + b.w / 2.);
+        self.from <= (sheet, y) && (sheet, y) < self.to && self.x.0 <= x && x < self.x.1
     }
 }
 

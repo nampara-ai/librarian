@@ -13,7 +13,7 @@ impl Default for Weights {
     fn default() -> Self {
         Self([
             -7.6, 6.0, 1.0, 0.8, 0.4, 0.9, 1.0, 0.5, 0.6, 0.5, 0.2, 0.6, -2.5, 1.5, -2.5, -2.0,
-            0.6, -0.5,
+            0.6, -1.5, -2.0, -1.2, 0.6,
         ])
     }
 }
@@ -44,8 +44,12 @@ pub const CERTAIN: f32 = 0.5;
 
 /// Give every field at most one value and every printed word to at most one
 /// field, taking the strongest claims first.
-pub fn choose(lens: &Lens<'_>, candidates: &[Candidate], chooser: &dyn Chooser) -> Vec<Choice> {
-    let scores: Vec<f32> = candidates.iter().map(|c| chooser.score(lens, c)).collect();
+pub fn choose(
+    lens: &Lens<'_>,
+    candidates: &[Candidate],
+    scores: &[f32],
+    certain: f32,
+) -> Vec<Choice> {
     let mut order: Vec<usize> = (0..candidates.len()).collect();
     order.sort_by(|&a, &b| {
         scores[b]
@@ -69,10 +73,10 @@ pub fn choose(lens: &Lens<'_>, candidates: &[Candidate], chooser: &dyn Chooser) 
             continue;
         }
         let key = |w: &usize| (c.site.sheet, *w);
-        if c.value
-            .iter()
-            .chain(&c.site.words)
-            .any(|w| used.contains(&key(w)))
+        // One caption may ask for two things, a name and an address, but then it
+        // must name both of them well.
+        if c.value.iter().any(|w| used.contains(&key(w)))
+            || (c.site.likeness < 0.8 && c.site.words.iter().any(|w| used.contains(&key(w))))
         {
             continue;
         }
@@ -84,7 +88,7 @@ pub fn choose(lens: &Lens<'_>, candidates: &[Candidate], chooser: &dyn Chooser) 
             out[c.field] = Choice::Blank(at, scores[at]);
             continue;
         }
-        if scores[i] < CERTAIN {
+        if scores[i] < certain {
             out[c.field] = Choice::Unsure(i, scores[i]);
             continue;
         }
