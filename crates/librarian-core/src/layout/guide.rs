@@ -88,13 +88,17 @@ pub(crate) fn divides(page: &PageInput, left: &Rect, right: &Rect) -> bool {
 }
 
 pub(crate) fn disputed(page: &PageInput, grid: &Rect, available: &[bool]) -> bool {
-    let rivals: Vec<&Rect> = page
-        .regions
-        .iter()
-        .flatten()
-        .filter(|r| r.table.is_some())
-        .map(|r| &r.bbox)
-        .filter(|r| r.intersection_area(grid) > 0.5 * grid.area().min(r.area()))
+    let tables = || {
+        let regions = page.regions.iter().flatten();
+        regions.filter(|r| r.table.is_some()).map(|r| &r.bbox)
+    };
+    let shared: f32 = tables().map(|r| r.intersection_area(grid)).sum();
+    let several = shared > 0.5 * grid.area();
+    let rivals: Vec<&Rect> = tables()
+        .filter(|r| {
+            let common = r.intersection_area(grid);
+            common > 0.5 * grid.area().min(r.area()) || several && common > 0.15 * grid.area()
+        })
         .collect();
     let (mut both, mut missed, mut foreign) = (0usize, 0usize, 0usize);
     for (word, _) in page.words.iter().zip(available).filter(|(_, a)| **a) {

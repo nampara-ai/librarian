@@ -1124,6 +1124,33 @@ impl Plan {
         for at in (0..head.saturating_sub(1)).rev() {
             let (upper, lower) = self.courses.split_at_mut(at + 1);
             let (upper, lower) = (&mut upper[at], &mut lower[0]);
+            let broken: Vec<Option<usize>> = lower
+                .parts
+                .iter()
+                .map(|part| {
+                    let mut over = (0..upper.parts.len())
+                        .filter(|&i| upper.parts[i].bbox.overlap_x(&part.bbox) > 0.0);
+                    let home = over.next().filter(|_| over.next().is_none())?;
+                    let above = &upper.parts[home];
+                    let last = &ctx.word(above.words[above.words.len() - 1]).text;
+                    (last.len() > 1
+                        && last.ends_with('-')
+                        && part.bbox.y - above.bbox.bottom() < 0.8 * size)
+                        .then_some(home)
+                })
+                .collect();
+            if !broken.is_empty() && broken.iter().all(Option::is_some) {
+                for (part, home) in lower.parts.drain(..).zip(broken.into_iter().flatten()) {
+                    let above = &mut upper.parts[home];
+                    above.words.extend(part.words);
+                    above.bbox = above.bbox.union(&part.bbox);
+                }
+                upper.bbox = upper.bbox.union(&lower.bbox);
+                self.courses.remove(at + 1);
+                seams.remove(at);
+                head -= 1;
+                continue;
+            }
             let opens = |part: &Part| ctx.word(part.words[0]).text.starts_with('(');
             let units = lower.parts.iter().filter(|part| opens(part)).count() >= 2;
             let homes: Vec<Option<usize>> = upper
@@ -1326,6 +1353,73 @@ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
     Plan::new(ctx, &sheet, &all, bbox)
         .map(|plan| plan.build(ctx, table.confidence))
         .unwrap_or_default()
+}
+
+pub(crate) fn parted(
+    ctx: &Ctx,
+    sheet: &Sheet,
+    fields: &[Field],
+    table: &TableNode,
+    available: &[bool],
+) -> Vec<TableNode> {
+    let mut held = vec![false; ctx.page.words.len()];
+    table.words().for_each(|id| held[id as usize] = true);
+    let within = |field: &&Field| {
+        let words = field.pieces.iter().flat_map(|&at| &sheet.pieces[at].words);
+        field.likely >= 0.8 && words.into_iter().all(|&id| held[id as usize])
+    };
+    let known = table.words().count();
+    let whole = fields.iter().find(|field| {
+        let words = || field.pieces.iter().flat_map(|&at| &sheet.pieces[at].words);
+        field.likely >= 0.8
+            && 10 * field.words > 11 * known
+            && words().filter(|id| held[**id as usize]).count() == known
+            && words().filter(|id| !held[**id as usize]).all(|id| {
+                let bbox = &ctx.word(*id).bbox;
+                available[*id as usize]
+                    && !ctx.page.regions.iter().flatten().any(|r| {
+                        (r.table.is_some() || r.score > 0.6) && r.bbox.contains_center(bbox)
+                    })
+            })
+    });
+    if let Some(field) = whole {
+        let wider = from_field(ctx, sheet, field);
+        if wider.iter().map(|t| t.flaws(ctx)).sum::<usize>() <= table.flaws(ctx) {
+            return wider;
+        }
+    }
+    let inside: Vec<&Field> = fields.iter().filter(within).collect();
+    let words: usize = inside.iter().map(|field| field.words).sum();
+    if inside.len() < 2 || words < table.words().count() {
+        return Vec::new();
+    }
+    let parts: Vec<Vec<TableNode>> = inside
+        .iter()
+        .map(|field| from_field(ctx, sheet, field))
+        .collect();
+    let flaws = |table: &TableNode| table.flaws(ctx);
+    if parts.iter().any(Vec::is_empty)
+        || parts.iter().flatten().map(flaws).sum::<usize>() > table.flaws(ctx)
+        || parts.iter().flatten().flat_map(|t| t.words()).count() < words
+    {
+        return Vec::new();
+    }
+    parts.into_iter().flatten().collect()
+}
+
+pub(crate) fn sounder(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
+    let flaws = table.flaws(ctx);
+    if flaws == 0 {
+        return Vec::new();
+    }
+    let other = rebuilt(ctx, table);
+    let held: usize = other.iter().map(|table| table.words().count()).sum();
+    if held < table.words().count()
+        || 2 * other.iter().map(|t| t.flaws(ctx)).sum::<usize>() >= flaws
+    {
+        return Vec::new();
+    }
+    other
 }
 
 fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {

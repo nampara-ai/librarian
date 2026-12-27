@@ -547,7 +547,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
-    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
+    let native = !ocr_layer && !ocr_read;
+    let learned = page.regions.is_none() && native;
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, mut fields) = sheet
         .as_ref()
@@ -765,6 +766,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             table_boxes.push(table.bbox);
             let better = if learned && (grid.rows_only || table.divided(ctx)) {
                 super::tables::open::rebuilt(ctx, &table)
+            } else if native {
+                super::tables::open::sounder(ctx, &table)
             } else {
                 Vec::new()
             };
@@ -775,6 +778,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    let second = (native && !learned).then(|| {
+        let sheet = Sheet::cut(ctx, &available);
+        let fields = sheet.judged(page, &grids, &captions).1;
+        (sheet, fields)
+    });
     for region in page.regions.iter().flatten().filter(|r| r.tabular()) {
         let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
         if table_boxes
@@ -784,17 +792,41 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
-            for id in table.words() {
-                available[id as usize] = false;
-                taken[id as usize] = true;
+            let mut better = Vec::new();
+            if let Some((sheet, fields)) = &second {
+                better = super::tables::open::parted(ctx, sheet, fields, &table, &available);
+                if better.is_empty() {
+                    better = super::tables::open::sounder(ctx, &table);
+                }
             }
-            table_boxes.push(table.bbox);
-            atoms.push(Node::Table(table));
+            if better.is_empty() {
+                better.push(table);
+            }
+            for table in better {
+                for id in table.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                table_boxes.push(table.bbox);
+                atoms.push(Node::Table(table));
+            }
         }
     }
 
-    if let Some(sheet) = &sheet {
-        for field in &fields {
+    let unclaimed = second.map(|(sheet, mut fields)| {
+        fields.retain(|field| {
+            let mut regions = page.regions.iter().flatten();
+            field.likely >= 0.7
+                && !regions.any(|r| {
+                    r.kind == RegionKind::DocumentIndex
+                        && r.bbox.intersection_area(&field.bbox) > 0.0
+                })
+        });
+        (sheet, fields)
+    });
+    let own = sheet.map(|sheet| (sheet, fields)).or(unclaimed);
+    if let Some((sheet, fields)) = &own {
+        for field in fields {
             let smaller = |t: &Rect| 0.5 * t.area().min(field.bbox.area());
             if table_boxes
                 .iter()

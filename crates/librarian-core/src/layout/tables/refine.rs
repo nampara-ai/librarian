@@ -36,6 +36,147 @@ impl TableNode {
             || self.divided(ctx)
     }
 
+    pub(crate) fn flaws(&self, ctx: &Ctx) -> usize {
+        let mut merged = self.astray(ctx);
+        let (mut first, mut last, mut neither) = (0, 0, 0);
+        for row in 0..self.rows {
+            let cells: Vec<Vec<_>> = self
+                .cells
+                .iter()
+                .filter(|cell| cell.row == row && cell.rowspan == 1 && !cell.words.is_empty())
+                .map(|cell| lines_from(ctx, &cell.words))
+                .collect();
+            merged += cells
+                .iter()
+                .filter(|lines| {
+                    let figures = lines
+                        .iter()
+                        .filter(|line| value(&content(ctx, &line.words)))
+                        .count();
+                    figures >= 2
+                        || lines.iter().any(|line| {
+                            let parts = pieces(ctx, &line.words);
+                            let figure = |piece: &Piece| value(&content(ctx, &piece.words));
+                            parts.len() > 1 && parts.iter().all(figure)
+                                || parts.windows(2).any(|pair| {
+                                    pair[1].anchor.x - pair[0].anchor.right() > 1.5 * line.size
+                                })
+                        })
+                })
+                .count();
+            let Some(tall) = cells
+                .iter()
+                .max_by_key(|lines| lines.len())
+                .filter(|l| l.len() > 1)
+            else {
+                continue;
+            };
+            let Some(single) = cells.iter().find(|lines| lines.len() == 1) else {
+                continue;
+            };
+            let at = single[0].bbox.cy();
+            let near = |y: f32| (y - at).abs() < 0.3 * single[0].size.max(1.0);
+            let middle = 0.5 * (tall[0].bbox.y + tall[tall.len() - 1].bbox.bottom());
+            if near(tall[0].bbox.cy()) {
+                first += 1;
+            } else if near(tall[tall.len() - 1].bbox.cy()) {
+                last += 1;
+            } else if !near(middle) {
+                neither += 1;
+            }
+        }
+        merged + neither + first.min(last) + self.cut(ctx)
+    }
+
+    fn cut(&self, ctx: &Ctx) -> usize {
+        let row = |at: u32| -> Vec<&TableCell> {
+            let cells = self.cells.iter().filter(|cell| cell.row == at);
+            cells.filter(|cell| !cell.words.is_empty()).collect()
+        };
+        let leading = self.cells.iter().filter(|c| c.col == 0 && c.colspan == 1);
+        let mut rights: Vec<f32> = leading
+            .flat_map(|cell| lines_from(ctx, &cell.words))
+            .map(|line| line.bbox.right())
+            .collect();
+        rights.sort_by(f32::total_cmp);
+        let Some(&edge) = rights.get(rights.len() * 9 / 10) else {
+            return 0;
+        };
+        (1..self.rows)
+            .filter(|&at| {
+                let (upper, lower) = (row(at - 1), row(at));
+                let ([above], [below, ..]) = (upper.as_slice(), lower.as_slice()) else {
+                    return false;
+                };
+                let (Some(last), Some(next)) = (above.words.last(), below.words.first()) else {
+                    return false;
+                };
+                let (last, next) = (ctx.word(*last), ctx.word(*next));
+                above.col == 0
+                    && above.colspan == 1
+                    && below.col == 0
+                    && above.words.len() >= 4
+                    && last.font == next.font
+                    && next.bbox.y - last.bbox.bottom() < 0.6 * last.size
+                    && last.bbox.right() + next.bbox.w > edge
+            })
+            .count()
+    }
+
+    fn astray(&self, ctx: &Ctx) -> usize {
+        let columns: Vec<Vec<Vec<Piece>>> = (0..self.cols)
+            .map(|col| {
+                self.cells
+                    .iter()
+                    .filter(|c| c.col == col && c.colspan == 1 && !c.words.is_empty())
+                    .map(|cell| pieces(ctx, &cell.words))
+                    .collect()
+            })
+            .collect();
+        let extents: Vec<Option<(f32, f32)>> = columns
+            .iter()
+            .map(|cells| {
+                let single = || cells.iter().filter(|c| c.len() == 1).map(|c| &c[0].anchor);
+                let mut lefts: Vec<f32> = single().map(|r| r.x).collect();
+                let mut rights: Vec<f32> = single().map(|r| r.right()).collect();
+                (lefts.len() >= 3).then(|| (median(&mut lefts), median(&mut rights)))
+            })
+            .collect();
+        let spans = |piece: &Piece, col: usize| {
+            extents[col].is_some_and(|(x, right)| {
+                let common = piece.anchor.right().min(right) - piece.anchor.x.max(x);
+                common > 0.5 * (right - x)
+            })
+        };
+        let over = |piece: &Piece, col: usize| {
+            extents[col].is_none_or(|(x, right)| piece.anchor.x < right && piece.anchor.right() > x)
+        };
+        let mut count = 0;
+        for (col, cells) in columns.iter().enumerate() {
+            count += cells
+                .iter()
+                .flatten()
+                .filter(|piece| {
+                    let own = over(piece, col);
+                    (0..columns.len())
+                        .filter(|other| *other != col)
+                        .any(|other| {
+                            extents[other].is_some() && !own && over(piece, other)
+                                || col > 0 && spans(piece, other)
+                        })
+                })
+                .count();
+            let marks = cells
+                .iter()
+                .filter(|parts| parts.iter().all(|part| marker(&content(ctx, &part.words))))
+                .count();
+            if marks >= 2 && 2 * marks >= cells.len() {
+                count += marks;
+            }
+        }
+        count
+    }
+
     pub(crate) fn divided(&self, ctx: &Ctx) -> bool {
         self.cells.iter().any(|cell| divided(ctx, &cell.words))
     }
@@ -81,6 +222,17 @@ fn currency(text: &str) -> bool {
 
 fn trailing(text: &str) -> bool {
     text.chars().all(|c| "%)*†‡".contains(c))
+}
+
+fn marker(text: &str) -> bool {
+    matches!(text, "•" | "·" | "▪" | "◦" | "–" | "-" | "■" | "●" | "○")
+        || text.len() <= 5
+            && text.ends_with(['.', ')'])
+            && text
+                .trim_end_matches(['.', ')'])
+                .trim_start_matches('(')
+                .chars()
+                .all(char::is_alphanumeric)
 }
 
 fn value(text: &str) -> bool {
