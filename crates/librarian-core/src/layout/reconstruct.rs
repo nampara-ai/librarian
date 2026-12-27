@@ -211,7 +211,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
     e.rows = table.rows;
     e.cols = table.cols;
     e.confidence = table.confidence;
-    e.evidence = if table.modelled {
+    e.evidence = if table.modelled && table.words().any(|id| super::tags::celled(ctx.page, id)) {
+        Evidence::Declared
+    } else if table.modelled {
         Evidence::Model
     } else if table.ruled {
         Evidence::Ruling
@@ -710,7 +712,25 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    for region in super::tags::tables(page) {
+        if let Some(table) = super::tables::shaped::declared(ctx, &region, &available) {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
+    let declared = table_boxes.len();
     for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
+        let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
+        if table_boxes
+            .iter()
+            .any(|t| t.intersection_area(&region.bbox) > smaller(t))
+        {
+            continue;
+        }
         if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
             for id in table.words() {
                 available[id as usize] = false;
@@ -725,6 +745,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         if table_boxes[..proposed]
             .iter()
             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+            // Rules that cut through a table the author declared frame the page.
+            || table_boxes[..declared].iter().any(|t| {
+                t.intersection_area(&grid.bbox) > 0.1 * t.area().min(grid.bbox.area())
+            })
         {
             continue;
         }
@@ -962,7 +986,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     super::tables::open::statements(ctx, sheet, field, &fields, &available)
                 });
             for table in tables {
-                if !table.words().all(|id| available[id as usize]) {
+                if !table.words().all(|id| available[id as usize])
+                    || super::tags::prose(page, table.words())
+                {
                     continue;
                 }
                 for id in table.words() {

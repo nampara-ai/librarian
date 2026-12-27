@@ -234,3 +234,13 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
     }
     Some(table)
 }
+
+/// A table from the author's tags. Few authors mark the header cells, so the
+/// header is read from the table when no leading row is marked.
+pub(crate) fn declared(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Option<TableNode> {
+    let mut table = from_shape(ctx, region, usable)?;
+    if !table.cells.iter().any(|cell| cell.header) {
+        settle_headers(ctx, &mut table);
+    }
+    Some(table)
+}

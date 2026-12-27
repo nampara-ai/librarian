@@ -9,7 +9,7 @@ The experimental branch documents its [CPU benchmarks and limits](https://github
 | Function | Description |
 | --- | --- |
 | Extract locally | Keep the original, publish Markdown and index the edition for search. This uses no provider |
-| PDF layout | Read a PDF, or with `parse` an office document, web page, book or mail message, locally and write Markdown and a JSON layout map. Local OCR is optional. This creates no library entry |
+| PDF layout | Read a PDF, or with `parse` an office document, web page, book or mail message, locally and write Markdown and a JSON layout map. Scans are read when a local OCR engine is installed. This creates no library entry |
 | Clean with AI | Use the saved provider and processing settings to edit, classify or read images. Provider requests can cost money. New configurations use the fast pipeline |
 | Settings | Choose the provider, key, models, image reading, processing, limits and local engines of a trusted profile, and send the billed connection check. Use Settings in the Mac app or Setup in the terminal |
 | Search | Find a published passage, read its accepted text, and check a quotation or table cell against its source in the retained original |
@@ -263,8 +263,10 @@ librarian parse contract.docx -o results
 librarian parse folder -o results --create-output --recursive
 librarian parse folder -o results --recursive --jobs 8 --timeout 120
 librarian parse folder -o results --recursive --replace
-librarian parse scan.pdf -o results --ocr
+librarian parse scan.pdf -o results
+librarian parse illustrated.pdf -o results --ocr
 librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
+librarian parse folder -o results --recursive --ocr=off
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian parse filing.pdf -o results --structure=careful
@@ -300,9 +302,11 @@ For pages with doubtful lines, `--ocr=careful` checks a reading by the local vis
 
 With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
 
+**Scans.** `librarian parse` reads scanned pages and large regions without text when the bundled OCR engine or Tesseract is installed. The engine starts at the first picture that needs it, so files with their own text take no longer. If the page structure models are installed, they also read the pages that come from OCR. Use `--ocr=off` to read no picture and `--ocr` to read small illustrations as well. Without an engine such pages are reported and not read.
+
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 
 For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
 
@@ -345,7 +349,7 @@ The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDAT
 
 ## Limits
 
-- The Parse form and `parse` read the formats listed in section 2 of the [parsing reference](docs/PARSING_FOUNDATION.md). **PDF layout** in the graphical interface accepts PDF files only. In a PDF the parser reads raster regions on scanned and mixed pages on request, with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
+- The Parse form and `parse` read the formats listed in section 2 of the [parsing reference](docs/PARSING_FOUNDATION.md). **PDF layout** in the graphical interface accepts PDF files only. In a PDF the parser reads scanned pages and large raster regions, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. Small pictures are read with `parse --ocr` and with the box "Read small pictures too, with local OCR" of the Parse form. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
 - The fast pipeline includes PDF illustrations as local images. Its copyeditor reads the reconstructed text. Use the editorial pipeline with image reading enabled when the words in scanned diagrams need to be described in the text. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
 - A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
 - The editorial and archival pipelines do not use the parser.

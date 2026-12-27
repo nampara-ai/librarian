@@ -226,9 +226,10 @@ a  Parse PDFs now
    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
    becomes a Markdown file and a JSON file of typed blocks: headings,
    paragraphs, lists, tables, pictures. Needs only the workspace; the
-   PDF engine is installed the first time if it is missing. Two boxes
-   in the form add local OCR for scanned pages and local models for
-   tables and headings; what they need is installed when first used.
+   PDF engine is installed the first time if it is missing. Scanned
+   pages are read when a local OCR engine is installed. Two boxes in
+   the form add OCR for small pictures and local models for tables and
+   headings; what they need is installed when first used.
    Another box saves and reads attached and embedded files.
    Parsing the same folder again continues where it stopped.
 
@@ -394,7 +395,7 @@ configuration file.
 
 COMMAND LINE
 
-parse FILE|FOLDER -o FOLDER [--ocr] · clean SOURCE -o FOLDER · status
+parse FILE|FOLDER -o FOLDER [--ocr=off] · clean SOURCE -o FOLDER · status
 search QUERY · passage JOB BLOCK [--find TEXT] [--open-original]
         [--source-image N | --cell-image N] [--open-image]
 show ID · pages ID · print ID · changes ID · doctor
