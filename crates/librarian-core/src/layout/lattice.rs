@@ -177,6 +177,35 @@ fn implied(breaks: &[(f32, f32)], own: &[Stroke], across: &[Stroke]) -> Vec<(f32
     out
 }
 
+/// Drop the implied edges that the author drew in part. Word breaks a border at
+/// every row, also beside a merged cell. Where the edge of a row is drawn for
+/// some cells, it is missing for the others because they are merged. Edges that
+/// are not drawn anywhere in the grid stay implied.
+fn left_out(
+    implied: Vec<(f32, f32, f32)>,
+    along: &[Stroke],
+    across: &[Stroke],
+) -> Vec<(f32, f32, f32)> {
+    let on_border = |x: f32| across.iter().any(|v| (v.at - x).abs() <= SNAP);
+    let drawn: Vec<bool> = implied
+        .iter()
+        .map(|&(at, from, to)| {
+            along.iter().any(|s| {
+                (s.at - at).abs() <= SNAP
+                    && s.from >= from - SNAP
+                    && s.to <= to + SNAP
+                    && s.to - s.from < to - from - SNAP
+                    && on_border(s.from)
+                    && on_border(s.to)
+            })
+        })
+        .collect();
+    let mut kept = implied.clone();
+    let mut keep = drawn.iter().map(|partly| !partly);
+    kept.retain(|_| keep.next().unwrap());
+    kept
+}
+
 fn find(parent: &mut [usize], mut node: usize) -> usize {
     while parent[node] != node {
         parent[node] = parent[parent[node]];
@@ -388,8 +417,16 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     // Vertical borders that break at the same heights imply row edges between
     // them, and likewise for horizontal borders and column edges.
     if h_breaks.len() + v_breaks.len() <= 2000 {
-        let rows = implied(&v_breaks, &vertical, &horizontal);
-        let columns = implied(&h_breaks, &horizontal, &vertical);
+        let rows = left_out(
+            implied(&v_breaks, &vertical, &horizontal),
+            &horizontal,
+            &vertical,
+        );
+        let columns = left_out(
+            implied(&h_breaks, &horizontal, &vertical),
+            &vertical,
+            &horizontal,
+        );
         let physical = horizontal.len();
         for (y, left, right) in rows {
             let cap = |direction: f32| {
