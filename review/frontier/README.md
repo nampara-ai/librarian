@@ -133,6 +133,7 @@ A tagged PDF says which words belong to which cell. In a sample of 602 PDFs from
 * **Clipping rectangles as cell borders.** Found on 0 to 3 % of pages. Not worth code.
 * **A router for text pages.** The gain of a perfect choice was too small to pay for it.
 * **A judge between our own two readings of a table.** The first one scored 0.8657, the page models alone 0.8671. A perfect choice reaches 0.893 between rules and page models and 0.900 with the learned reader added. It stays open only for regions, and only if that ceiling is clearly higher.
+* **Author tags as teacher for headings.** 322 tagged web files with three or more heading tags. On 53 of them the present heading trees find 78 % of the tagged headings (AUC 0.93), but 49 % of what they call a heading is tagged as something else. Reading 40 of those cases: most are real headings, such as "4.1 Mamdani" and "9.1 Scheduled Version Updates", which the authors left as plain paragraphs. Table tags are made by the program and are mostly right; heading tags depend on the author and are often missing. Training on them would teach the trees to miss headings.
 * **A table network trained on annual reports only.** Better on financial tables (0.581 to 0.646) and worse everywhere else (ParseBench 1 tables 0.7685 to 0.7442). It joins neighbouring tables. Mixed training replaces it.
 
 ## Where formatting is lost, 2026-12-27
