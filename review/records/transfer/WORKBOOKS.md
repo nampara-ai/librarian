@@ -47,6 +47,8 @@ The unique-position count is eight lower than the workbook-wide supported count.
 
 The additional 18 workbooks yielded 21,411 of 23,897 exact original positions, up from 6,452. All 18 improved and every previous physical match survived. Repeated occurrences rose from 4,239 to 13,655 of 15,701. Among unique keys the positional test credited 7,756 and the workbook-wide supported score credited 7,754. Two keys were ambiguous across the returned workbook. A physical address can remain useful under ambiguity.
 
+Pooling these two regression sets gives 44,047 to 125,828 of 136,426 eligible positions (32.29% to 92.23%). That is 81,781 gains and zero prior positional matches lost at this step. The label and date repeat subset covers 95,980 positions, increasing from 31,962 to 87,443. A total of 104 companies contributed positions. Treat these as regression counts on a selected SEC format. The separate figures above preserve the sequence in which the results became known.
+
 ## Limits and negative controls
 
 The [controls](data/calendar-controls.json) repeat one four-amount example in HTML, Word, PowerPoint and Excel with reversed columns, different calendar spellings and year-like amounts. Every format preserved the four explicit amounts and both heading levels for abbreviated, reversed and ISO date columns at F. One extra workbook stored actual date cells. Four signed figures retained the expected ISO date positions. The workbook selector would exclude both the ISO and native datetime examples. Word, PowerPoint and Excel in this constructed example already found the headings at E. The unmarked HTML example gained the support at F.
