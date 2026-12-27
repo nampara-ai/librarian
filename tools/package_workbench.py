@@ -83,9 +83,8 @@ def compile_app(target, debug, rank_only):
     ], check=True)
 
 
-def stage_app(app, args, *, structure_engines=None):
-    if structure_engines is not None:
-        app = studio.new_output(app, structure_engines)
+def stage_app(app, args):
+    app = studio.new_output(app, args.structure_engines, args.paddle_engines)
     contents = app / 'Contents'
     macos = contents / 'MacOS'
     resources = contents / 'Resources'
@@ -108,7 +107,8 @@ def stage_app(app, args, *, structure_engines=None):
     compile_app(built, args.debug, args.rank_only)
     executable = studio.copy(built, macos / NAME, executable=True)
     sealed = studio.stage_runtime(runtime, args.binary, args.pdfium, args.inference, args.identity,
-                                  rank_only=args.rank_only, structure_engines=structure_engines)
+                                  rank_only=args.rank_only, structure_engines=args.structure_engines,
+                                  paddle_engines=args.paddle_engines)
     studio.sign(executable, args.identity)
     subprocess.run(['codesign', '--force', '--timestamp=none', '--sign', args.identity, app],
                    check=True)
@@ -116,7 +116,7 @@ def stage_app(app, args, *, structure_engines=None):
     studio.distribution_modes(app)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', '--all-architectures', app],
                    check=True)
-    studio.check_identity(runtime, args.identity, app, structure=structure_engines is not None)
+    studio.check_identity(runtime, args.identity, app, onnx=args.structure_engines is not None or args.paddle_engines is not None)
     studio.verify_runtime(runtime, sealed)
     with studio.regular(contents / 'Info.plist').open('rb') as stream:
         version = plistlib.load(stream)['CFBundleShortVersionString']
@@ -133,19 +133,19 @@ def main():
     parser.add_argument('--identity', default='-', help='codesign identity (default: ad hoc)')
     parser.add_argument('--debug', action='store_true', help='compile Studio with -Onone')
     studio.add_rank_only(parser)
-    studio.add_structure_engines(parser)
+    studio.add_engine_options(parser)
     args = parser.parse_args()
     if args.rank_only and args.inference is None:
         parser.error('--rank-only requires --inference')
     if args.output.suffix != '.app':
         parser.error('--output must name a new .app bundle')
     try:
-        output = studio.new_output(args.output, args.structure_engines)
+        output = studio.new_output(args.output, args.structure_engines, args.paddle_engines)
         # Stage on the destination volume. Darwin RENAME_EXCL also protects
         # an empty directory created after the early existence check.
         with tempfile.TemporaryDirectory(prefix='.workbench-', dir=output.parent) as tmp:
             app = Path(tmp) / (NAME + '.app')
-            stage_app(app, args, structure_engines=args.structure_engines)
+            stage_app(app, args)
             studio.llama.publish(app, output)
         print(output)
     except (OSError, RuntimeError, ValueError, TypeError, KeyError, IndexError,
