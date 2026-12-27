@@ -33,7 +33,7 @@ Click a left rail button to open or collapse its panel. **Hide panel** frees spa
 | --- | --- |
 | Pages | Select a thumbnail. Labels distinguish native text, embedded or local OCR, image-only pages, findings and sensitive pages. Use the group arrows for long lists and **Current page** to return to its group. |
 | Page blocks | Filter the current page. Switch **Reading content** to **All layers and removed** to find running matter, hidden material or a removed block. Select a row to inspect it. |
-| Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. Use the group arrows for more matches. |
+| Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. If you save a draft on the way, choose the match again in the refreshed list. Saving can move the text. Use the group arrows for more matches. |
 | Source findings | Open an entry to inspect the PDF. Check redaction marks, covered words, incomplete surveys and signature fields. A field does not establish a valid signature. No findings does not establish safe disclosure. |
 | Review changes | Compare proposed readings with the PDF, record decisions or apply changes. |
 

@@ -159,7 +159,11 @@
   });
   const navigator=window.studioNavigator({
     go,thumb:async n=>studioUI.imageURI(await frame(n,122)),
-    search:async action=>(await at(action)).results
+    search:async action=>{
+      const target=pin();
+      const {results}=await at(action,target.revision);
+      return {...results,target};
+    }
   });
   const review=window.studioReview($('reviewPane'),{
     locate:async q=>{
@@ -374,11 +378,18 @@
   }
   async function openPage(n,options={}) {
     if (!Number.isInteger(n)||n<1||n>summary.pages.length) throw new Error('Choose a page from 1 to '+summary.pages.length+'.');
+    // Saving a draft in permit() can move a search hit within the same block.
+    // The refreshed Find pane owns the ranges for the new revision.
+    if (options.range && (!options.matchTarget || !sameTarget(options.matchTarget))) {
+      notice('The text changed. Choose the match again in Find.');
+      return false;
+    }
     if (!options.reviewing) review.leaveLocation();
     const token=++navTicket;
     const fresh=options.reload||page?.page.page!==n;
     const result=fresh ? await readPage(n) : page;
-    if (token!==navTicket || result.version.revision!==summary.version.revision) return false;
+    if (token!==navTicket || result.version.revision!==summary.version.revision ||
+        (options.range && !sameTarget(options.matchTarget))) return false;
     if (result.page.page!==n) throw new Error('The project returned a different page. Refresh the project.');
     if (appearance==='markdown') {
       ++textTicket; $('mdText').textContent=''; appearance='edit';
