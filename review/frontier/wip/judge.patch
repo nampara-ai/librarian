@@ -1,25 +1,38 @@
 diff --git a/crates/librarian-core/examples/table_choice.rs b/crates/librarian-core/examples/table_choice.rs
 new file mode 100644
-index 0000000..a6f36c2
+index 0000000..d905380
 --- /dev/null
 +++ b/crates/librarian-core/examples/table_choice.rs
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,97 @@
 +//! Lay out stored pages with a given choice between the readings of a table.
 +//!
-+//! usage: table_choice OUT WAY LAYOUT.json...
++//! usage: table_choice OUT WAY FURTHER LAYOUT.json...
 +//! The files are written by `parse --words`, with or without the regions of the models. WAY is
-+//! `judge`, or the number of the reader whose tables are always taken: 0 for the models, 1 for
-+//! the words and lines alone. Writes OUT/NAME.md, and OUT/disputes.jsonl with every dispute.
-+use librarian_core::layout::umpire::{Verdict, choose};
++//! `judge`, the number of the reader whose tables are always taken, or a JSON file that gives the
++//! numbers for the disputes of each NAME in their order (0 where it is silent). FURTHER is a folder
++//! with NAME.json files that hold the tables of one more reader for every page number, or `-`. It
++//! may start with `plain:`, and then the regions of the models are left out. The readers are the
++//! models, if there are regions, then the words and lines alone, then the further reader.
++//! Writes OUT/NAME.md, and OUT/disputes.jsonl with every dispute.
++use librarian_core::layout::umpire::{Grid, Verdict, choose};
 +use librarian_core::layout::{self, DocumentInput, RenderOptions};
++use std::collections::HashMap;
 +use std::io::Write;
 +use std::path::PathBuf;
 +
 +fn main() {
 +    let mut args = std::env::args_os().skip(1).map(PathBuf::from);
-+    let usage = "usage: table_choice OUT WAY LAYOUT_JSON...";
++    let usage = "usage: table_choice OUT WAY FURTHER LAYOUT_JSON...";
 +    let output = args.next().expect(usage);
 +    let way = args.next().expect(usage).to_string_lossy().into_owned();
++    let further = args.next().expect(usage).to_string_lossy().into_owned();
++    let (plain, further) = match further.strip_prefix("plain:") {
++        Some(rest) => (true, rest.to_owned()),
++        None => (false, further),
++    };
++    let plan: Option<HashMap<String, Vec<usize>>> = way.ends_with(".json").then(|| {
++        serde_json::from_slice(&std::fs::read(&way).expect("the plan can be read")).unwrap()
++    });
 +    std::fs::create_dir_all(&output).expect("the folder can be created");
 +    let log = std::fs::File::create(output.join("disputes.jsonl")).expect("the log can be created");
 +    let mut log = std::io::BufWriter::new(log);
@@ -29,7 +42,7 @@ index 0000000..a6f36c2
 +        let report: serde_json::Value =
 +            serde_json::from_slice(&std::fs::read(&path).expect("the file can be read"))
 +                .expect("the file is JSON");
-+        let input: DocumentInput = serde_json::from_value(serde_json::json!({
++        let mut input: DocumentInput = serde_json::from_value(serde_json::json!({
 +            "format": report["document"]["format"],
 +            "pages": report["pages"],
 +            "fonts": report["fonts"],
@@ -38,10 +51,28 @@ index 0000000..a6f36c2
 +        .expect("the file was written with --words");
 +        let name = path.file_name().unwrap().to_string_lossy();
 +        let stem = name.trim_end_matches(".layout.json").to_owned();
-+        let document = layout::decide(&input, |dispute| {
-+            let verdict = match way.parse() {
-+                Ok(reading) => Verdict { reading, sure: 1.0 },
-+                Err(_) => choose(dispute),
++        if plain {
++            input.pages.iter_mut().for_each(|page| page.regions = None);
++        }
++        let tables: HashMap<u32, Vec<Grid>> =
++            match std::fs::read(PathBuf::from(&further).join(format!("{stem}.json"))) {
++                Ok(bytes) => serde_json::from_slice(&bytes).expect("tables of a further reader"),
++                Err(_) => HashMap::new(),
++            };
++        let others = |page: u32| match further.as_str() {
++            "-" => Vec::new(),
++            _ => vec![tables.get(&page).cloned().unwrap_or_default()],
++        };
++        let mut count = 0;
++        let document = layout::decide(&input, others, |dispute| {
++            let fixed = match &plan {
++                Some(plan) => plan.get(&stem).map_or(Some(0), |p| Some(*p.get(count).unwrap_or(&0))),
++                None => way.parse().ok(),
++            };
++            count += 1;
++            let verdict = match fixed {
++                Some(reading) => Verdict { reading, sure: 1.0 },
++                None => choose(dispute),
 +            };
 +            let found: Vec<Vec<f32>> = (0..dispute.readings.len())
 +                .map(|at| dispute.measure(at).to_vec())
@@ -72,22 +103,28 @@ index 0000000..a6f36c2
 +}
 diff --git a/crates/librarian-core/examples/table_judge.rs b/crates/librarian-core/examples/table_judge.rs
 new file mode 100644
-index 0000000..01de603
+index 0000000..34395f2
 --- /dev/null
 +++ b/crates/librarian-core/examples/table_judge.rs
-@@ -0,0 +1,610 @@
+@@ -0,0 +1,624 @@
 +//! Training examples for the judge between table readings.
 +//!
 +//! Each input line is a document with the true tables of its pages:
 +//! {"name", "input", "pages": [{"tables": [[[r0, r1, c0, c1, header, [words]], ...], ...],
-+//! "unknown": [words]} or null, ...]}. For every table the program collects the readings of
-+//! the parser, with and without the regions of the models, and disturbed copies of the
-+//! truth and of the readings. It writes the measurements of each and how good it is.
++//! "unknown": [words]} or null, ...]}. A page can also hold the tables of one more reader as
++//! "further". For every table the program collects the readings of the parser, with and without
++//! the regions of the models, that of the further reader, and disturbed copies of the truth and
++//! of the first reading. It writes the measurements of each and how good it is.
 +//!
 +//! usage: table_judge OUT < pages.jsonl      writes OUT.bin and OUT.names
++//!
++//! OUT.bin has one record for each reading: the number of the dispute, a tag, the worth, the
++//! letters in the area (32 bits each) and the measurements. Tags: 0 the reading the parser takes
++//! today, 1 words and lines alone where models read the page, 2 the further reader, 99 the truth,
++//! 2xx and 3xx disturbed copies of the truth and of the first reading, 400 made from the readings.
 +use librarian_core::layout::mend::repairs;
-+use librarian_core::layout::umpire::{Dispute, Grid, Slot, TRAITS, offered, same, traits};
-+use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Role, reconstruct};
++use librarian_core::layout::umpire::{Dispute, Grid, Slot, TRAITS, Verdict, offered, traits};
++use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Role, decide};
 +use std::collections::{HashMap, HashSet};
 +use std::io::{BufRead, Write};
 +
@@ -101,6 +138,7 @@ index 0000000..01de603
 +    /// Every table of the page is known, so that any other is false.
 +    #[serde(default)]
 +    complete: bool,
++    further: Option<Vec<Vec<Entry>>>,
 +}
 +
 +#[derive(serde::Deserialize)]
@@ -564,17 +602,24 @@ index 0000000..01de603
 +        for page in &mut plain.pages {
 +            modelled |= page.regions.take().is_some();
 +        }
-+        let mut documents = vec![(0u32, reconstruct(&plain))];
++        // The first reading stands, whatever the judge of this build thinks.
++        let read = |input: &DocumentInput| {
++            decide(input, |_| Vec::new(), |_| Verdict { reading: 0, sure: 1.0 })
++        };
++        let mut documents = vec![(u32::from(modelled), read(&plain))];
 +        if modelled {
-+            documents.push((1, reconstruct(&line.input)));
++            documents.insert(0, (0, read(&line.input)));
 +        }
 +        for (at, (page, truth)) in line.input.pages.iter().zip(&line.pages).enumerate() {
 +            let Some(truth) = truth else { continue };
 +            let known: Vec<Grid> = truth.tables.iter().map(|t| grid(t)).collect();
 +            let unknown: HashSet<u32> = truth.unknown.iter().copied().collect();
++            let further = truth.further.iter();
++            let further = further.map(|f| (2, f.iter().map(|t| grid(t)).collect()));
 +            let readings: Vec<(u32, Vec<Grid>)> = documents
 +                .iter()
 +                .map(|(tag, d)| (*tag, tables(d, page.number)))
++                .chain(further)
 +                .collect();
 +            // Tables that share a word are one dispute.
 +            let mut disputes: Vec<HashSet<u32>> = Vec::new();
@@ -1077,7 +1122,7 @@ index 0000000..55d5f42
 +    (settle(rows, bounds.y), settle(cols, bounds.x))
 +}
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..d7b108f 100644
+index a849f05..37185ec 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
 @@ -44,6 +44,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
@@ -1208,7 +1253,7 @@ index a849f05..d7b108f 100644
                  flows.push(flow as u32);
              }
              Node::Figure(rect, words) => {
-@@ -1412,6 +1436,66 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1412,6 +1436,70 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
      }
  }
  
@@ -1217,27 +1262,31 @@ index a849f05..d7b108f 100644
 +fn judged(
 +    ctx: &Ctx,
 +    tally: &mut Tally,
-+    choose: &mut impl FnMut(&umpire::Dispute) -> umpire::Verdict,
++    further: &[Vec<umpire::Grid>],
++    choose: &mut impl FnMut(&mut umpire::Dispute) -> umpire::Verdict,
 +) -> PageResult {
 +    let mut first = Tally::default();
 +    let mut result = page_elements(ctx, &mut first, None);
 +    let read = |w: &Word| w.origin != Origin::Native || w.hidden;
-+    let rivals = ctx.page.regions.iter().flatten().any(|r| r.tabular())
-+        && !ctx.page.words.iter().any(read);
-+    if rivals {
-+        let plain = PageInput {
-+            regions: None,
-+            ..ctx.page.clone()
-+        };
-+        let plain = Ctx {
-+            page: &plain,
-+            fonts: ctx.fonts,
-+            stats: ctx.stats,
-+        };
-+        let other = page_elements(&plain, &mut Tally::default(), None);
++    let models = ctx.page.regions.iter().flatten().any(|r| r.tabular());
++    if (models || !further.is_empty()) && !ctx.page.words.iter().any(read) {
++        let other = models.then(|| {
++            let plain = PageInput {
++                regions: None,
++                ..ctx.page.clone()
++            };
++            let plain = Ctx {
++                page: &plain,
++                fonts: ctx.fonts,
++                stats: ctx.stats,
++            };
++            page_elements(&plain, &mut Tally::default(), None).elements
++        });
 +        let table = |e: &&Element| e.role == Role::Table;
-+        let readings = [&result, &other].map(|r| r.elements.iter().filter(table).collect());
-+        if let Some(chosen) = umpire::settle(ctx.page, ctx.fonts, &readings, choose) {
++        let known = std::iter::once(&result.elements).chain(&other);
++        let readings: Vec<Vec<&Element>> =
++            known.map(|r| r.iter().filter(table).collect()).collect();
++        if let Some(chosen) = umpire::settle(ctx.page, ctx.fonts, &readings, further, choose) {
 +            let mut disputes = chosen.disputes;
 +            first = Tally::default();
 +            result = page_elements(ctx, &mut first, Some(chosen.tables));
@@ -1275,42 +1324,45 @@ index a849f05..d7b108f 100644
  // A folio is evidence only in a sequence. In particular, a Roman-looking
  // word or a number on a single sheet is not sufficient.
  fn numeral(token: &str) -> Option<(bool, i64)> {
-@@ -2011,12 +2095,28 @@ fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
+@@ -2011,12 +2099,31 @@ fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
  }
  
  pub fn reconstruct(input: &DocumentInput) -> Document {
 -    observe(input, |_, _| {})
-+    layout(input, |_, _| {}, umpire::choose)
++    layout(input, |_, _| {}, |_| Vec::new(), umpire::choose)
  }
  
  pub fn observe(
 +    input: &DocumentInput,
 +    record: impl FnMut(&Element, &super::traits::Traits),
 +) -> Document {
-+    layout(input, record, umpire::choose)
++    layout(input, record, |_| Vec::new(), umpire::choose)
 +}
 +
-+/// Reconstruct with another choice between the readings of a table.
++/// Reconstruct with another choice between the readings of a table. `further` gives, for the
++/// number of a page, the tables of each further reader.
 +pub fn decide(
 +    input: &DocumentInput,
-+    choose: impl FnMut(&umpire::Dispute) -> umpire::Verdict,
++    further: impl Fn(u32) -> Vec<Vec<umpire::Grid>>,
++    choose: impl FnMut(&mut umpire::Dispute) -> umpire::Verdict,
 +) -> Document {
-+    layout(input, |_, _| {}, choose)
++    layout(input, |_, _| {}, further, choose)
 +}
 +
 +fn layout(
      input: &DocumentInput,
      mut record: impl FnMut(&Element, &super::traits::Traits),
-+    mut choose: impl FnMut(&umpire::Dispute) -> umpire::Verdict,
++    further: impl Fn(u32) -> Vec<Vec<umpire::Grid>>,
++    mut choose: impl FnMut(&mut umpire::Dispute) -> umpire::Verdict,
  ) -> Document {
      let directions: Vec<_> = input.pages.iter().map(turns::direction).collect();
      let reading: Vec<_> = input
-@@ -2049,7 +2149,7 @@ pub fn observe(
+@@ -2049,7 +2156,7 @@ pub fn observe(
              fonts: if typed { &proportional } else { &fonts },
              stats: &stats,
          };
 -        let result = page_elements(&ctx, &mut tally);
-+        let result = judged(&ctx, &mut tally, &mut choose);
++        let result = judged(&ctx, &mut tally, &further(page.number), &mut choose);
          let start = elements.len();
          for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
              e.id = format!("p{}-e{index}", page.number);
@@ -1361,11 +1413,11 @@ index 343121f..4c63ee8 100644
              cell.words
 diff --git a/crates/librarian-core/src/layout/trees/readings.bin b/crates/librarian-core/src/layout/trees/readings.bin
 new file mode 100644
-index 0000000000000000000000000000000000000000..866197512df39360a971c79301773b8fdcaffc78
+index 0000000000000000000000000000000000000000..8be9ee12121ca3f33e32d074734ee9b227c136c9
 GIT binary patch
 literal 30154
 zcmZsEby!th^Y*6u5K4)p7#M_Nz*(DfC^4}M6T7>yuu<$z>~2McvzFb8-C%c%ASJrL
-znK|e2^><z0e_qe)3w!p&ea}5J+vd`8$zBQ%+}nDFkz_0}{DY#HO4`gt9vXAWL<(!$
+znK|e2^><z0e_qe)3w!p&ea}5J+g8$Y$zBQ%+}nDFkz_0}{DY#HO4`gt9vXAWL<(!$
 z=3a!EWGNZfYBy8!TPaao#kEda3#nMq;$Qxw6e)G<Wq3qbONC0PY2!W`8_7zdzhf)?
 zR4N-KJ!hp#zG9wrZGy&5%2VpTAGcmEP<|+N;s0)?l5&;MIY(DV{8GLvQArg}ls(>7
 z-e0m$9v@*8k$F&-PX?_J+ee;bX|-<fhF?Cg-@Za#>Ej_@C5~jZFB}wq$}h{TIHISB
@@ -1801,17 +1853,17 @@ z7S-+GkO82>l?&Kbm>0=;Wxkq!>yg9b)>N>qeFH4zE^MRuIE_0d-D9I^5$ex!YMH0I
 zg@{nD5k>t|MRIuummOH7TAtblafAjRupSA;de#_JD+JjH=(PwS#iW<!pivNF0Ahux
 z%u-DQL7--z`s6r7Pq@CP1Bk%={zhO{0&$2^6pQ#??_l&=grTAP4Vln33qm{uL?m*f
 z`|WAna5ic4Q|?)7B0L);Y=X~YP0LXS@!gy={6d+ZD$DvNdmIubjt&}&|J4tu7JM~c
-RrB?fjUplST4KJ+O{{bEY{a641
+RrB?fjUplST4KJ+O{{eq+{aXM4
 
 literal 0
 HcmV?d00001
 
 diff --git a/crates/librarian-core/src/layout/umpire.rs b/crates/librarian-core/src/layout/umpire.rs
 new file mode 100644
-index 0000000..81ba63b
+index 0000000..6091577
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/umpire.rs
-@@ -0,0 +1,1292 @@
+@@ -0,0 +1,1291 @@
 +//! A judge between readings of the same tables. It measures how well a grid
 +//! fits the words, lines and fills on the page and the numbers in its cells.
 +//! Where the grid came from is not among the measurements, so that any number
@@ -1822,7 +1874,7 @@ index 0000000..81ba63b
 +use super::{Disputed, Element, Evidence, Font, PageInput, Rect, Word};
 +use std::collections::HashMap;
 +
-+#[derive(Debug, Clone, Default)]
++#[derive(Debug, Clone, Default, serde::Deserialize)]
 +pub struct Slot {
 +    pub row: u32,
 +    pub rows: u32,
@@ -1833,7 +1885,7 @@ index 0000000..81ba63b
 +}
 +
 +/// One table as a reader saw it. The words are indices into the page.
-+#[derive(Debug, Clone, Default)]
++#[derive(Debug, Clone, Default, serde::Deserialize)]
 +pub struct Grid {
 +    pub rows: u32,
 +    pub cols: u32,
@@ -1877,6 +1929,11 @@ index 0000000..81ba63b
 +}
 +
 +impl Dispute<'_> {
++    /// Add the readings that can be made from those of the readers.
++    pub fn offer(&mut self) {
++        offered(self.page, &mut self.readings);
++    }
++
 +    /// Everything that is measured on one reading: how it fits the page, and how the readers
 +    /// agree with it.
 +    pub fn measure(&self, at: usize) -> [f32; TRAITS] {
@@ -1925,8 +1982,8 @@ index 0000000..81ba63b
 +
 +/// Below this the page is marked for review.
 +pub(super) const SURE: f32 = 0.8;
-+/// A reading made from others must beat those of the readers by this much.
-+const RESERVE: f32 = 0.4;
++/// Another reading than the first is taken when the judge is surer of it than this.
++const SWITCH: f32 = 0.99;
 +
 +pub(super) struct Settled {
 +    pub tables: Vec<TableNode>,
@@ -1958,12 +2015,14 @@ index 0000000..81ba63b
 +    page: &PageInput,
 +    fonts: &[Font],
 +    readers: &[Vec<&Element>],
-+    choose: &mut impl FnMut(&Dispute) -> Verdict,
++    further: &[Vec<Grid>],
++    choose: &mut impl FnMut(&mut Dispute) -> Verdict,
 +) -> Option<Settled> {
 +    // Tables that share a word belong to one area.
 +    let mut areas: Vec<std::collections::BTreeSet<u32>> = Vec::new();
-+    for table in readers.iter().flatten() {
-+        let mut words = table.words.iter().copied().collect();
++    let known = readers.iter().flatten().map(|t| t.words.clone());
++    for table in known.chain(further.iter().flatten().map(|g| g.words().collect())) {
++        let mut words = table.into_iter().collect();
 +        areas.retain_mut(|area| {
 +            let apart = area.is_disjoint(&words);
 +            if !apart {
@@ -1990,6 +2049,10 @@ index 0000000..81ba63b
 +            .iter()
 +            .map(|tables| tables.iter().map(|t| Grid::of(t)).collect())
 +            .collect();
++        readings.extend(further.iter().map(|grids| {
++            let held = |g: &&Grid| g.words().any(|w| words.contains(&w));
++            grids.iter().filter(held).cloned().collect()
++        }));
 +        let different = (0..readings.len())
 +            .filter(|at| !readings[..*at].iter().any(|r| same(r, &readings[*at])))
 +            .count();
@@ -2003,15 +2066,14 @@ index 0000000..81ba63b
 +                w.excluded.is_none() && !w.hidden && w.bbox.finite() && bbox.contains_center(&w.bbox)
 +            })
 +            .collect();
-+        offered(page, &mut readings);
-+        let dispute = Dispute {
++        let mut dispute = Dispute {
 +            page,
 +            fonts,
 +            area,
++            readers: readings.len(),
 +            readings,
-+            readers: mine.len(),
 +        };
-+        let verdict = choose(&dispute);
++        let verdict = choose(&mut dispute);
 +        changed |= verdict.reading > 0;
 +        match mine.get(verdict.reading) {
 +            Some(tables) => settled
@@ -2022,7 +2084,7 @@ index 0000000..81ba63b
 +                settled.tables.extend(
 +                    dispute.readings[verdict.reading]
 +                        .iter()
-+                        .filter_map(|grid| node(page, grid, *like?)),
++                        .filter_map(|grid| node(page, grid, like.copied())),
 +                );
 +            }
 +        }
@@ -2054,40 +2116,29 @@ index 0000000..81ba63b
 +}
 +
 +/// The reading with the best score, and how likely it is better than the next.
-+pub fn choose(dispute: &Dispute) -> Verdict {
-+    best(dispute, super::judge::reading)
++pub fn choose(dispute: &mut Dispute) -> Verdict {
++    let scores: Vec<f32> = (0..dispute.readers)
++        .map(|at| super::judge::reading(&dispute.measure(at)))
++        .collect();
++    weigh(dispute, &scores, SWITCH)
 +}
 +
-+pub fn best(dispute: &Dispute, score: impl Fn(&[f32; TRAITS]) -> f32) -> Verdict {
-+    let scores: Vec<f32> = dispute
-+        .readings
-+        .iter()
-+        .enumerate()
-+        .map(|(at, _)| score(&dispute.measure(at)))
-+        .collect();
-+    let top = |range: std::ops::Range<usize>| {
-+        range
-+            .rev()
-+            .max_by(|a, b| scores[*a].total_cmp(&scores[*b]))
-+            .unwrap_or(0)
-+    };
-+    let mut reading = top(0..dispute.readers);
-+    let made = top(dispute.readers..scores.len());
-+    if made >= dispute.readers && scores[made] > scores[reading] + RESERVE {
-+        reading = made;
-+    }
-+    let rival = (0..dispute.readers)
++/// The first reading stands unless the judge is surer than `switch` that another is better.
++pub fn weigh(dispute: &Dispute, scores: &[f32], switch: f32) -> Verdict {
++    let surer = |a: usize, b: usize| 1.0 / (1.0 + (scores[b] - scores[a]).exp());
++    let top = (1..scores.len())
++        .max_by(|a, b| scores[*a].total_cmp(&scores[*b]))
++        .filter(|at| surer(*at, 0) > switch);
++    let reading = top.unwrap_or(0);
++    let sure = (0..scores.len())
 +        .filter(|at| !same(&dispute.readings[*at], &dispute.readings[reading]))
-+        .map(|at| scores[at])
-+        .max_by(f32::total_cmp);
-+    Verdict {
-+        reading,
-+        sure: rival.map_or(1.0, |r| 1.0 / (1.0 + (r - scores[reading]).exp())),
-+    }
++        .map(|at| surer(reading, at))
++        .fold(1.0, f32::min);
++    Verdict { reading, sure }
 +}
 +
 +/// A made reading as a table of the page. It takes its evidence from the reading it resembles.
-+fn node(page: &PageInput, grid: &Grid, like: &Element) -> Option<TableNode> {
++fn node(page: &PageInput, grid: &Grid, like: Option<&Element>) -> Option<TableNode> {
 +    let words: Vec<u32> = grid.words().collect();
 +    let bbox = hull(page, &words)?;
 +    let (rows, cols) = tracks(page, grid);
@@ -2128,9 +2179,9 @@ index 0000000..81ba63b
 +        rows: grid.rows,
 +        cols: grid.cols,
 +        cells,
-+        ruled: like.evidence == Evidence::Ruling,
-+        modelled: like.evidence == Evidence::Model,
-+        confidence: like.confidence,
++        ruled: like.is_some_and(|e| e.evidence == Evidence::Ruling),
++        modelled: like.is_none_or(|e| e.evidence == Evidence::Model),
++        confidence: like.map_or(0.95, |e| e.confidence),
 +    })
 +}
 +
@@ -3229,10 +3280,10 @@ index 0000000..32de711
 +        join(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), json.loads(Path(sys.argv[5]).read_text())["left_out"])
 diff --git a/tools/train/judge/train.py b/tools/train/judge/train.py
 new file mode 100644
-index 0000000..db2d8e2
+index 0000000..8db1cca
 --- /dev/null
 +++ b/tools/train/judge/train.py
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,189 @@
 +"""Fit the judge between table readings on the examples of `table_judge`.
 +
 +usage: train.py fit OUT.bin TRAIN... [--rounds N] [--leaves N] [--check VAL]...
@@ -3254,8 +3305,8 @@ index 0000000..db2d8e2
 +
 +SOURCE = Path(__file__).resolve().parents[3] / "crates/librarian-core/src/layout/umpire.rs"
 +ALIKE = 0.02
-+RESERVE = float(re.search(r"const RESERVE: f32 = ([0-9.]+);", SOURCE.read_text())[1])
-+PLAIN, MODEL, TRUTH, MADE = 0, 1, 99, 400
++READERS = 90
++MADE = 400
 +
 +
 +def traits():
@@ -3366,24 +3417,29 @@ index 0000000..db2d8e2
 +        part = (sure >= low) & (sure < high)
 +        if part.any():
 +            print(f"    sure {low:.2f} to {min(high, 1):.2f}: {part.sum():6} pairs, right {np.mean(gap[part] > 0):.3f}")
-+    rows = {"plain": [], "model": [], "best of the readers": [], "judge, readers only": [], "judge, all readings": [], "best of all": []}
-+    for number in np.unique(data["group"]):
-+        mine = data["group"] == number
-+        tag, worth, mark = data["tag"][mine], data["worth"][mine], score[mine]
-+        readers, made = tag < 90, tag >= MADE
-+        if not (tag == PLAIN).any():
++    switched(data, score)
++
++
++def switched(data, score):
++    """What it brings to leave the first reader only when the judge is sure of another."""
++    first = data["tag"] == data["tag"].min()
++    found = []
++    for number in np.unique(data["group"][first]):
++        mine = np.flatnonzero((data["group"] == number) & (data["tag"] < READERS))
++        base = mine[np.argmin(data["tag"][mine])]
++        others = mine[mine != base]
++        if len(others) == 0:
 +            continue
-+        rows["plain"].append(worth[tag == PLAIN][0])
-+        rows["model"].append(worth[tag == MODEL][0] if (tag == MODEL).any() else np.nan)
-+        rows["best of the readers"].append(worth[readers].max())
-+        pick = np.argmax(np.where(readers, mark, -np.inf))
-+        rows["judge, readers only"].append(worth[pick])
-+        if made.any():
-+            other = np.argmax(np.where(made, mark, -np.inf))
-+            pick = other if mark[other] > mark[pick] + RESERVE else pick
-+        rows["judge, all readings"].append(worth[pick])
-+        rows["best of all"].append(worth[readers | made].max())
-+    print("  " + "  ".join(f"{k} {np.nanmean(v):.4f}" for k, v in rows.items() if not np.all(np.isnan(v))))
++        top = others[np.argmax(score[others])]
++        gain = data["worth"][others].max() - data["worth"][base]
++        found.append((score[top] - score[base], data["worth"][top] - data["worth"][base], gain, data["worth"][base]))
++    if not found:
++        return
++    gap, gain, best, base = np.array(found).T
++    print(f"  first reader {base.mean():.4f}, perfect choice between {len(base)} pairs of readings {(base + np.maximum(best, 0)).mean():.4f}")
++    for level in (0.5, 0.8, 0.9, 0.95, 0.99, 0.995, 0.999):
++        go = gap > np.log(level / (1 - level))
++        print(f"    switch above {level:5}: {go.sum():5} switched, {(gain[go] < -ALIKE).sum():4} for the worse, {(gain[go] > ALIKE).sum():4} for the better, worth {(base + gain * go).mean():.4f}")
 +
 +
 +def main():

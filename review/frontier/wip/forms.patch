@@ -729,10 +729,10 @@ index 0000000..4e29fcf
 +mod tests;
 diff --git a/crates/librarian-core/src/layout/forms/places.rs b/crates/librarian-core/src/layout/forms/places.rs
 new file mode 100644
-index 0000000..dd7b212
+index 0000000..f1d22a2
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/places.rs
-@@ -0,0 +1,858 @@
+@@ -0,0 +1,910 @@
 +//! Places for answers. A form draws them as cells, boxes, one box for each
 +//! character, or lines to write on; an answer typed onto a form is recognised
 +//! by its own typeface at the end of the page's content.
@@ -776,6 +776,8 @@ index 0000000..dd7b212
 +    pub words: Vec<u32>,
 +    /// Preprinted signs and digits in the place.
 +    pub given: Vec<u32>,
++    /// The small number printed in a corner of the place.
++    pub index: Vec<u32>,
 +    /// Dots or underscores typeset as the line to write on.
 +    pub dots: Vec<u32>,
 +    /// Handwriting or a picture stands in the place.
@@ -967,7 +969,9 @@ index 0000000..dd7b212
 +    for &cut in cuts.iter().rev() {
 +        let part = &ids[cut..start];
 +        let fit = part.iter().filter(|&&i| place(&words[i].bbox)).count();
-+        if fit * 10 < part.len() * 7 || (ids.len() - cut) * 10 > ids.len() * 7 {
++        if (fit * 10 < part.len() * 7 && !strewn(ctx, &ids[..cut], part))
++            || (ids.len() - cut) * 10 > ids.len() * 7
++        {
 +            break;
 +        }
 +        start = cut;
@@ -976,6 +980,28 @@ index 0000000..dd7b212
 +        out[i] = true;
 +    }
 +    out
++}
++
++/// Entries of a form without drawn places: words in several rows that go back
++/// over the page and stand between its printed lines, each clear of the print.
++/// A header or the lettering of a figure, also drawn last, stands apart.
++fn strewn(ctx: &Ctx, print: &[usize], part: &[usize]) -> bool {
++    let words = &ctx.page.words;
++    let mut rows: Vec<f32> = part.iter().map(|&i| words[i].bbox.cy()).collect();
++    rows.sort_by(f32::total_cmp);
++    rows.dedup_by(|a, b| (*a - *b).abs() <= ctx.stats.body);
++    let area = union_all(part.iter().map(|&i| words[i].bbox));
++    let between = print
++        .iter()
++        .filter(|&&i| area.contains_center(&words[i].bbox))
++        .count();
++    let clear = part.iter().all(|&i| {
++        let b = words[i].bbox.grow(-0.15 * words[i].bbox.h);
++        !print
++            .iter()
++            .any(|&j| words[j].bbox.intersection_area(&b) > 0.1 * b.area())
++    });
++    rows.len() >= 4 && between >= 2 * part.len() && clear
 +}
 +
 +/// Typed words by the part their face plays, for a form whose answers were
@@ -1255,6 +1281,7 @@ index 0000000..dd7b212
 +            home,
 +            words,
 +            given,
++            index: Vec::new(),
 +            dots: Vec::new(),
 +            ink,
 +            unsure,
@@ -1285,11 +1312,29 @@ index 0000000..dd7b212
 +        used: vec![false; page.words.len()],
 +        out: Vec::new(),
 +    };
++    // A box may carry its number in small type in the upper left corner.
++    let index = |r: &Region| -> Option<u32> {
++        let mut signs = r.printed.iter().filter(|&&id| !unit(&ctx.word(id).text));
++        let id = *signs.next()?;
++        let word = ctx.word(id);
++        let b = word.bbox;
++        let short = word.text.chars().count() <= 3
++            && word.text.contains(|c: char| c.is_ascii_digit())
++            && word.text.chars().all(char::is_alphanumeric);
++        (signs.next().is_none()
++            && short
++            && word_size(word) <= 0.8 * ctx.stats.body
++            && r.bbox.w >= 2.5 * b.w
++            && b.cx() < r.bbox.x + 0.35 * r.bbox.w
++            && b.cy() < r.bbox.cy())
++        .then_some(id)
++    };
 +    let quiet = |r: &Region| {
-+        r.printed.iter().all(|&id| {
-+            let text = &ctx.word(id).text;
-+            unit(text) && boxed(text).is_none()
-+        })
++        index(r).is_some()
++            || r.printed.iter().all(|&id| {
++                let text = &ctx.word(id).text;
++                unit(text) && boxed(text).is_none()
++            })
 +    };
 +    // Controls of an interactive form are places by declaration.
 +    for widget in page
@@ -1369,6 +1414,13 @@ index 0000000..dd7b212
 +        let mut words = region.typed.clone();
 +        words.retain(|&id| available[id as usize] && !find.used[id as usize]);
 +        find.add(b, Kind::Box, region.parent, words);
++        if let Some(id) = index(region).filter(|&id| !find.used[id as usize]) {
++            find.used[id as usize] = true;
++            if let Some(place) = find.out.last_mut() {
++                place.index.push(id);
++                place.unsure = false;
++            }
++        }
 +    }
 +    let body = ctx.stats.body;
 +    for rack in racks(page) {
@@ -1593,10 +1645,10 @@ index 0000000..dd7b212
 +}
 diff --git a/crates/librarian-core/src/layout/forms/reader.rs b/crates/librarian-core/src/layout/forms/reader.rs
 new file mode 100644
-index 0000000..c572d01
+index 0000000..089a1fb
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/reader.rs
-@@ -0,0 +1,1478 @@
+@@ -0,0 +1,1635 @@
 +//! The reading of a form: printed text in blocks, each place for an answer
 +//! tied to its caption, and both in reading order.
 +use super::super::Rect;
@@ -1690,6 +1742,24 @@ index 0000000..c572d01
 +            || (letters == 1
 +                && (count == 1
 +                    || text.contains(|c: char| c.is_ascii_digit() || "().".contains(c)))))
++}
++
++/// An amount, a count or a percentage of at least two characters.
++fn numeric(text: &str) -> bool {
++    let core = text.trim_matches(|c: char| "()[]+-–—$€£¥%".contains(c));
++    text.chars().count() >= 2
++        && core.starts_with(|c: char| c.is_ascii_digit())
++        && core
++            .chars()
++            .all(|c| c.is_ascii_digit() || ".,:/'’".contains(c))
++}
++
++/// The number of a place goes before its caption.
++fn numbered(place: &Place, mut parts: Vec<Part>) -> Vec<Part> {
++    if !place.index.is_empty() {
++        parts.insert(0, Part::Text(place.index.clone()));
++    }
++    parts
 +}
 +
 +/// A sign for how to write an entry: "YYYY-MM-DD", "TT.MM.JJJJ", "##".
@@ -1995,14 +2065,33 @@ index 0000000..c572d01
 +
 +    /// Stack line pieces into blocks of text.
 +    fn stack(&mut self, pieces: Vec<Lettered>) {
++        let rows: Vec<(Option<usize>, Rect)> = pieces
++            .iter()
++            .map(|(home, _, p, _)| (*home, p.bbox))
++            .collect();
 +        for (home, cell, piece, tick) in pieces {
 +            let beside = |b: &Rect| {
-+                self.places.iter().any(|p| {
-+                    p.home == home
-+                        && same_row(&p.bbox, b)
-+                        && p.bbox.x >= b.right() - 1.0
-+                        && p.bbox.x - b.right() <= 12.0 * piece.size
-+                })
++                self.places
++                    .iter()
++                    .enumerate()
++                    .filter(|(_, p)| {
++                        p.home == home
++                            && same_row(&p.bbox, b)
++                            && p.bbox.x >= b.right() - 1.0
++                            && p.bbox.x - b.right() <= 60.0 * piece.size
++                    })
++                    .min_by(|a, b| a.1.bbox.x.total_cmp(&b.1.bbox.x))
++                    .map(|(i, p)| (i, p.bbox.x))
++                    .filter(|(_, x)| {
++                        !self.walled(b.right(), *x, b)
++                            && !rows.iter().any(|(other, r)| {
++                                *other == home
++                                    && r.x >= b.right() - 1.0
++                                    && r.cx() < *x
++                                    && same_row(r, b)
++                            })
++                    })
++                    .map(|(i, _)| i)
 +            };
 +            let em = piece.size.max(1.0);
 +            // Where the text after an item number begins.
@@ -2041,7 +2130,10 @@ index 0000000..c572d01
 +                    && left
 +                    && (0.5 * em..=1.5 * em).contains(&lead)
 +                    && (last.size - piece.size).abs() <= 0.12 * em
-+                    && !beside(&last.bbox)
++                    && match beside(&last.bbox) {
++                        Some(place) => beside(&piece.bbox) == Some(place),
++                        None => true,
++                    }
 +            };
 +            // Only the nearest text above can be continued.
 +            let above = self
@@ -2161,6 +2253,7 @@ index 0000000..c572d01
 +                place.bbox = place.bbox.union(&more.bbox);
 +                place.words.extend(more.words);
 +                place.given.extend(more.given);
++                place.index.extend(more.index);
 +                place.dots.extend(more.dots);
 +                place.unsure |= more.unsure;
 +            }
@@ -2198,6 +2291,7 @@ index 0000000..c572d01
 +                place.bbox.bottom(),
 +            );
 +            place.given.extend(sign.given);
++            place.index.extend(sign.index);
 +        }
 +    }
 +
@@ -2271,6 +2365,7 @@ index 0000000..c572d01
 +                    bbox: Rect::from_edges(from, p.y, to.min(p.right()), p.bottom()),
 +                    words: place.words.iter().copied().filter(inside).collect(),
 +                    given: place.given.iter().copied().filter(inside).collect(),
++                    index: place.index.iter().copied().filter(inside).collect(),
 +                    dots: place.dots.iter().copied().filter(inside).collect(),
 +                    ..place.clone()
 +                });
@@ -2365,6 +2460,11 @@ index 0000000..c572d01
 +                    if !(-0.55 * em..=1.9 * em).contains(&gap) {
 +                        continue;
 +                    }
++                    // The rule over a heading is no line to write on.
++                    let heading = block.size > 1.15 * self.ctx.stats.body;
++                    if side == Side::Below && heading && place.words.is_empty() {
++                        continue;
++                    }
 +                    let (top, bottom) = if side == Side::Above {
 +                        (b.bottom(), p.y)
 +                    } else {
@@ -2436,6 +2536,104 @@ index 0000000..c572d01
 +            let all = totals.get(&(kind as u8)).copied().unwrap_or(0.0);
 +            -0.35 * ((of + 1.0) / (all + 4.0)).ln()
 +        })
++    }
++
++    /// Whether the page is a form. Answers with captions, labelled boxes and
++    /// interactive controls speak for it. A blank place is weaker evidence,
++    /// since tables and charts also leave room between lines; there it stands
++    /// among numbers or beside printed cells that lead to no place.
++    fn evident(
++        &self,
++        units: &[(Option<usize>, Rect, Unit)],
++        available: &[bool],
++        typed: &[bool],
++    ) -> bool {
++        let ctx = self.ctx;
++        let body = ctx.stats.body;
++        let words = &ctx.page.words;
++        let printed: Vec<usize> = (0..words.len())
++            .filter(|&i| available[i] && !typed[i] && !filler(&words[i].text))
++            .filter(|&i| boxed(&words[i].text).is_none())
++            .collect();
++        let numbers: Vec<Rect> = printed
++            .iter()
++            .filter(|&&i| numeric(&words[i].text))
++            .map(|&i| words[i].bbox)
++            .collect();
++        let amid = |p: &Rect| {
++            numbers.iter().any(|b| {
++                let (above, below) = (p.y - b.bottom(), b.y - p.bottom());
++                let near = |gap: f32| (-0.3 * body..=1.2 * body).contains(&gap);
++                b.overlap_x(p) >= 0.5 * b.w && (near(above) || near(below))
++            })
++        };
++        let letters = |ids: &[u32]| -> usize {
++            let text = ids.iter().flat_map(|&id| ctx.word(id).text.chars());
++            text.filter(|c| c.is_alphabetic()).count()
++        };
++        let mut evidence = 0.0;
++        let mut led = vec![false; words.len()];
++        for (_, _, unit) in units {
++            let Unit::Line(parts) = unit else { continue };
++            let mut caption: Vec<u32> = Vec::new();
++            for part in parts {
++                match part {
++                    Part::Text(ids) => {
++                        if boxed(&ctx.word(ids[0]).text).is_some() {
++                            caption.clear();
++                            evidence += if letters(ids) > 0 { 0.7 } else { 0.0 };
++                        } else {
++                            caption.extend(ids);
++                        }
++                        ids.iter().for_each(|&id| led[id as usize] = true);
++                    }
++                    Part::Place(place) => {
++                        let dense = |id: &u32| ctx.word(*id).text.chars().any(|c| c > '\u{2E80}');
++                        let named = letters(&caption) >= 3 || caption.iter().any(dense);
++                        let asks = caption
++                            .iter()
++                            .rfind(|&&id| !filler(&ctx.word(id).text))
++                            .is_some_and(|&id| ctx.word(id).text.ends_with([':', '?', '：', '？']));
++                        evidence += match (place.words.is_empty() && !place.ink, named) {
++                            (false, true) => 1.0,
++                            (false, false) => 0.3,
++                            _ if place.name.is_some() => 1.0,
++                            _ if amid(&place.bbox) => -0.3,
++                            (true, true) => 0.4,
++                            (true, false) => -0.2,
++                        };
++                        if asks {
++                            evidence += 0.3;
++                        }
++                        caption.clear();
++                    }
++                }
++            }
++        }
++        // Printed cells that lead to no place, as in a table.
++        let idle = self
++            .regions
++            .iter()
++            .filter(|r| {
++                r.children.is_empty()
++                    && !r.printed.is_empty()
++                    && !r.printed.iter().any(|&id| led[id as usize])
++                    && r.printed
++                        .iter()
++                        .all(|&id| boxed(&ctx.word(id).text).is_none())
++            })
++            .count() as f32;
++        let share = numbers.len() as f32 / printed.len().max(1) as f32;
++        let sum = evidence - 30.0 * (share - 0.15).max(0.0);
++        // TRACE-BEGIN
++        if std::env::var_os("FORMS_TRACE").is_some() {
++            eprintln!(
++                "E {evidence:.2} idle {idle} share {share:.3} printed {} sum {sum:.2}",
++                printed.len()
++            );
++        }
++        // TRACE-END
++        sum >= 4.0 && sum * 120.0 >= printed.len() as f32
 +    }
 +
 +    fn units(&mut self, links: &[Link]) -> Vec<(Option<usize>, Rect, Unit)> {
@@ -2525,6 +2723,7 @@ index 0000000..c572d01
 +                }) {
 +                    placed[at] = true;
 +                    bbox = bbox.union(&self.places[at].bbox);
++                    parts.extend(numbered(&self.places[at], Vec::new()));
 +                    parts.push(Part::Place(self.places[at].clone()));
 +                }
 +            }
@@ -2619,15 +2818,23 @@ index 0000000..c572d01
 +                before.push(at);
 +                lead = at;
 +            }
++            let index = &self.places[link.place].index;
++            if !index.is_empty() {
++                parts.push(Part::Text(index.clone()));
++            }
 +            for &at in before.iter().rev() {
 +                parts.push(Part::Text(text(&self.blocks[at])));
 +            }
++            let start = link.place;
 +            while let Some(link) = next {
 +                chained[link.place] = true;
 +                placed[link.place] = true;
 +                taken[link.block] = true;
 +                let place = &self.places[link.place];
 +                bbox = bbox.union(&self.blocks[link.block].bbox).union(&place.bbox);
++                if link.place != start && !place.index.is_empty() {
++                    parts.push(Part::Text(place.index.clone()));
++                }
 +                parts.push(Part::Text(text(&self.blocks[link.block])));
 +                parts.push(Part::Place(place.clone()));
 +                // A sign or a unit leads to the next place of the same line.
@@ -2677,17 +2884,23 @@ index 0000000..c572d01
 +            out.push((
 +                place.home,
 +                bbox,
-+                Unit::Line(vec![Part::Text(text(block)), Part::Place(place.clone())]),
++                Unit::Line(numbered(
++                    place,
++                    vec![Part::Text(text(block)), Part::Place(place.clone())],
++                )),
 +            ));
 +        }
 +        for (i, place) in self.places.iter().enumerate() {
 +            if !placed[i]
-+                && !(place.words.is_empty() && place.dots.is_empty() && place.given.is_empty())
++                && !(place.words.is_empty()
++                    && place.dots.is_empty()
++                    && place.given.is_empty()
++                    && place.index.is_empty())
 +            {
 +                out.push((
 +                    place.home,
 +                    place.bbox,
-+                    Unit::Line(vec![Part::Place(place.clone())]),
++                    Unit::Line(numbered(place, vec![Part::Place(place.clone())])),
 +                ));
 +            }
 +        }
@@ -2925,15 +3138,11 @@ index 0000000..c572d01
 +        }
 +    }
 +    // TRACE-END
-+    let labelled = reader.blocks.iter().filter(|b| b.tick.is_some()).count();
-+    let printed = (0..page.words.len())
-+        .filter(|&i| available[i] && !typed[i] && !filler(&page.words[i].text))
-+        .count();
-+    let evidence = links.len() as f32 + 0.5 * labelled as f32;
-+    if evidence < 4.0 || evidence * 60.0 < printed as f32 {
++    let read = reader.units(&links);
++    if !reader.evident(&read, available, &typed) {
 +        return None;
 +    }
-+    units.extend(reader.units(&links));
++    units.extend(read);
 +    // The regions give the order its frame: what one region holds stays
 +    // together.
 +    let mut members: std::collections::BTreeMap<Option<usize>, Vec<usize>> = Default::default();
@@ -3209,10 +3418,10 @@ index 0000000..604a7a0
 +}
 diff --git a/crates/librarian-core/src/layout/forms/ticks.rs b/crates/librarian-core/src/layout/forms/ticks.rs
 new file mode 100644
-index 0000000..f1cca67
+index 0000000..774a852
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/forms/ticks.rs
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,485 @@
 +//! Check boxes. A drawn or typeset square or circle beside printed text is a
 +//! choice, and whatever stands inside it is its state. Each choice becomes one
 +//! word, `☒` or `☐`, at the place of the box.
@@ -3411,7 +3620,14 @@ index 0000000..f1cca67
 +        .collect();
 +    found.retain(|frame| {
 +        let near = frame.bbox.grow(1.2 * frame.bbox.w);
-+        frame.glyph.is_some() || art.iter().filter(|r| near.contains_center(r)).count() <= 8
++        let inner = frame.bbox.grow(1.0);
++        let picture = page.images.iter().any(|r| {
++            inner.contains_center(r)
++                && r.area() >= 0.5 * frame.bbox.area()
++                && r.area() <= 1.5 * inner.area()
++        });
++        frame.glyph.is_some()
++            || !picture && art.iter().filter(|r| near.contains_center(r)).count() <= 8
 +    });
 +    found.sort_by(|a, b| {
 +        a.glyph
@@ -3487,11 +3703,34 @@ index 0000000..f1cca67
 +    Entry,
 +}
 +
-+fn held(page: &PageInput, frame: &Frame) -> Held {
++/// Printed hints such as "Tick": the same word in several boxes.
++fn hints(page: &PageInput, frames: &[Frame]) -> Vec<usize> {
++    let mut inside: std::collections::HashMap<&str, Vec<usize>> = Default::default();
++    for (i, word) in page.words.iter().enumerate() {
++        if shown(word)
++            && word.text.chars().count() >= 3
++            && word.text.chars().all(char::is_alphabetic)
++            && frames
++                .iter()
++                .any(|f| f.glyph.is_none() && f.bbox.grow(1.0).contains_center(&word.bbox))
++        {
++            inside.entry(&word.text).or_default().push(i);
++        }
++    }
++    let mut out: Vec<usize> = inside
++        .into_values()
++        .filter(|ids| ids.len() >= 3)
++        .flatten()
++        .collect();
++    out.sort_unstable();
++    out
++}
++
++fn held(page: &PageInput, frame: &Frame, hints: &[usize]) -> Held {
 +    let side = frame.bbox.w.max(frame.bbox.h);
 +    let around = frame.bbox.grow(0.12 * side);
 +    let inside: Vec<usize> = (0..page.words.len())
-+        .filter(|&i| Some(i) != frame.glyph)
++        .filter(|&i| Some(i) != frame.glyph && hints.binary_search(&i).is_err())
 +        .filter(|&i| shown(&page.words[i]) && around.contains_center(&page.words[i].bbox))
 +        .collect();
 +    let ink = page.shapes.iter().any(|s| {
@@ -3600,7 +3839,14 @@ index 0000000..f1cca67
 +            comb[i] = true;
 +        }
 +    }
-+    let found: Vec<Held> = frames.iter().map(|frame| held(page, frame)).collect();
++    let hints = hints(page, &frames);
++    let found: Vec<Held> = frames
++        .iter()
++        .map(|frame| held(page, frame, &hints))
++        .collect();
++    for hint in hints {
++        page.words[hint].excluded = Some(Exclusion::Filled);
++    }
 +    let like = |a: &Rect, b: &Rect| (a.w - b.w).abs() <= 0.8 && (a.h - b.h).abs() <= 0.8;
 +    // A blank box of the size and column of boxes with typed characters is
 +    // another blank entry, not a choice that was not made.
@@ -3627,6 +3873,10 @@ index 0000000..f1cca67
 +        let Some(text) = label(page, &frame.bbox) else {
 +            continue;
 +        };
++        // The markers and bars of a chart stand beside numbers.
++        if frame.glyph.is_none() && !page.words[text].text.contains(char::is_alphabetic) {
++            continue;
++        }
 +        let state = if ticked { TICKED } else { CLEAR };
 +        // The mark and the box are one sign; its other glyphs are spent.
 +        for &mark in marks {

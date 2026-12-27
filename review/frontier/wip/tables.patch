@@ -32,6 +32,48 @@ index a61f8ba..5878877 100644
  sha2.workspace = true
 +ndarray.workspace = true
  regex = "1"
+diff --git a/crates/librarian-core/examples/relayout.rs b/crates/librarian-core/examples/relayout.rs
+index b8baa17..4b109ef 100644
+--- a/crates/librarian-core/examples/relayout.rs
++++ b/crates/librarian-core/examples/relayout.rs
+@@ -1,6 +1,16 @@
++//! Rebuild documents without their files: from layout files written with
++//! `--words`, or, with `-`, from the JSON lines of the example `table_pages`
++//! on standard input.
+ use librarian_core::layout::{self, DocumentInput, RenderOptions};
++use std::io::BufRead;
+ use std::path::PathBuf;
+ 
++#[derive(serde::Deserialize)]
++struct Page {
++    name: String,
++    input: DocumentInput,
++}
++
+ fn main() {
+     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
+     let output = args.next().expect("usage: relayout OUTPUT LAYOUT_JSON...");
+@@ -12,6 +22,20 @@ fn main() {
+         RenderOptions::default()
+     };
+     options.furniture = set("FURNITURE");
++    let mut args = args.peekable();
++    if args.next_if(|path| path.as_os_str() == "-").is_some() {
++        for line in std::io::stdin().lock().lines() {
++            let page: Page = serde_json::from_str(&line.expect("line can be read"))
++                .expect("line was written by table_pages");
++            let document = layout::reconstruct(&page.input);
++            assert!(document.stats.accounted(), "{}", page.name);
++            std::fs::write(
++                output.join(format!("{}.md", page.name)),
++                layout::markdown(&document, options),
++            )
++            .expect("Markdown can be written");
++        }
++    }
+     for path in args {
+         let report: serde_json::Value =
+             serde_json::from_slice(&std::fs::read(&path).expect("layout file can be read"))
 diff --git a/crates/librarian-core/examples/table_gate.rs b/crates/librarian-core/examples/table_gate.rs
 new file mode 100644
 index 0000000..d96af55
@@ -276,7 +318,7 @@ index bf013be..34f9632 100644
  pub(crate) mod render;
 diff --git a/crates/librarian-core/src/layout/reader.rs b/crates/librarian-core/src/layout/reader.rs
 new file mode 100644
-index 0000000..ca701fb
+index 0000000..334c5e9
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader.rs
 @@ -0,0 +1,144 @@
@@ -327,7 +369,7 @@ index 0000000..ca701fb
 +
 +/// How likely the finder must hold a word to be part of a table for the
 +/// reader to look there, and how many type sizes above and below it looks.
-+const LIKELY: f32 = 0.2;
++const LIKELY: f32 = 0.02;
 +const AROUND: f32 = 5.0;
 +
 +/// The heights of a page between which there may be tables.
@@ -426,15 +468,15 @@ index 0000000..ca701fb
 +}
 diff --git a/crates/librarian-core/src/layout/reader/grid.rs b/crates/librarian-core/src/layout/reader/grid.rs
 new file mode 100644
-index 0000000..22ab7cc
+index 0000000..a4a95af
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader/grid.rs
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,601 @@
 +//! From what the network says about pairs of words to whole tables. Rows and
 +//! columns are the division of the page that agrees best with all pairs
 +//! together, not a chain of local decisions.
 +use super::net::{ASKED, Said};
-+use super::tokens::Tokens;
++use super::tokens::{RIGHT, Tokens};
 +use crate::layout::geom::{Rect, union_all};
 +use std::collections::{BTreeMap, BinaryHeap, HashMap};
 +
@@ -641,9 +683,37 @@ index 0000000..22ab7cc
 +    tall: bool,
 +}
 +
++/// Which words are part of a table. The words of one phrase decide together.
++fn members(tokens: &Tokens, said: &Said) -> Vec<bool> {
++    let mut phrase: Vec<usize> = (0..tokens.len()).collect();
++    let mut order = phrase.clone();
++    order.sort_by(|a, b| tokens.boxes[*a].x.total_cmp(&tokens.boxes[*b].x));
++    for at in order {
++        let Some(next) = tokens.near(at, RIGHT) else {
++            continue;
++        };
++        let (from, to, size) = (&tokens.boxes[at], &tokens.boxes[next], tokens.sizes[at]);
++        let gap = to.x - from.right();
++        let level = (tokens.baselines[at] - tokens.baselines[next]).abs() < 0.2 * size;
++        if level && gap > -0.3 * size && gap < 0.6 * size {
++            phrase[next] = phrase[at];
++        }
++    }
++    let mut sums = vec![(0.0f32, 0.0f32); tokens.len()];
++    for (at, of) in phrase.iter().enumerate() {
++        sums[*of].0 += said.words[at][INSIDE];
++        sums[*of].1 += 1.0;
++    }
++    phrase
++        .iter()
++        .map(|of| sums[*of].0 / sums[*of].1.max(1.0) > 0.0)
++        .collect()
++}
++
 +pub fn tables(tokens: &Tokens, said: &Said) -> Vec<Table> {
 +    let mut pairs = Vec::new();
-+    let inside = |at: usize| said.words[at][INSIDE] > 0.0;
++    let inside = members(tokens, said);
++    let inside = |at: usize| inside[at];
 +    for at in (0..tokens.len()).filter(|at| inside(*at)) {
 +        for (k, slot) in ASKED.iter().enumerate() {
 +            if let Some(other) = tokens.near(at, *slot).filter(|o| inside(*o)) {
@@ -729,11 +799,17 @@ index 0000000..22ab7cc
 +        let i = place[&word];
 +        index[&(row_of[i], col_of[i])]
 +    };
++    // Nothing to the left of a bracket that opens a value is in its cell.
++    let opens = |a: usize, b: usize| {
++        tokens.boxes[a].x < tokens.boxes[b].x && tokens.opens.iter().any(|open| open.0 == b)
++    };
 +    let joined = gathered(
 +        slots.len(),
-+        pairs
-+            .iter()
-+            .map(|p| (slot_of(p.a), slot_of(p.b), p.said[CELL])),
++        pairs.iter().map(|p| {
++            let apart = opens(p.a, p.b) || opens(p.b, p.a);
++            let said = if apart { -SURE } else { p.said[CELL] };
++            (slot_of(p.a), slot_of(p.b), said)
++        }),
 +    );
 +    let mut parts: BTreeMap<usize, Vec<((usize, usize), &Vec<usize>)>> = BTreeMap::new();
 +    for (i, (key, inside)) in slots.iter().enumerate() {
@@ -4143,10 +4219,10 @@ index 0000000..ff26ba0
 +await browser.close();
 diff --git a/tools/train/tables/synth.py b/tools/train/tables/synth.py
 new file mode 100644
-index 0000000..db724fa
+index 0000000..a732a22
 --- /dev/null
 +++ b/tools/train/tables/synth.py
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,825 @@
 +"""Compose pages with tables of known structure as HTML.
 +
 +usage: synth.py ANNOTATIONS.zip OUT.html PAGES SEED
@@ -4406,6 +4482,27 @@ index 0000000..db724fa
 +    return cells
 +
 +
++def listing(rng, pool):
++    """Things that take several lines each: a name with its place below it,
++    single values beside it at any height, and a list of names in one cell."""
++    kinds = ["name"] + rng.choices(["value", "value", "value", "lines", "words"], k=rng.randint(1, 7))
++    if "lines" not in kinds and rng.random() < 0.7:
++        kinds.append("lines")
++    cells = [] if rng.random() < 0.1 else [
++        [0, 1, c, c + 1, "\n".join(phrase(rng, 1, 2) for _ in range(rng.choice([1, 1, 2, 3]))), 1, 0] for c in range(len(kinds))]
++    values = [rng.choice(KINDS) for _ in kinds]
++    short = lambda: rng.choice([lambda: phrase(rng, 1, 3), lambda: rng.choice(pool.labels)[:32]])()
++    first = 1 if cells else 0
++    for r in range(first, first + rng.randint(3, 18)):
++        for c, kind in enumerate(kinds):
++            text = {"name": lambda: "\n".join(short() for _ in range(rng.choice([1, 2, 2, 3]))),
++                    "value": lambda: number(rng, values[c]),
++                    "words": lambda: phrase(rng, 1, 4),
++                    "lines": lambda: "\n".join(short() for _ in range(rng.choice([1, 1, 2, 3, 4, 6])))}[kind]()
++            cells.append([r, r + 1, c, c + 1, "" if c and rng.random() < 0.06 else text, 0, 0])
++    return cells
++
++
 +def statement(rng, pool):
 +    """Sections with blank bands between them, columns that only some sections
 +    fill, and totals that add up. Returns the cells and the space above rows."""
@@ -4572,6 +4669,8 @@ index 0000000..db724fa
 +        "stubbold": rng.random() < 0.12,
 +        "totals": rng.random() < 0.3,
 +        "nowrap": rng.random() < 0.35,
++        "bracket": rng.random() < 0.08,
++        "uneven": rng.random() < 0.15,
 +        "vertical": rng.random() < 0.02,
 +        "gap": rng.choice([0, 0, 0, 0, 6, 12, 20]),
 +        "headitalic": rng.random() < 0.05,
@@ -4584,7 +4683,10 @@ index 0000000..db724fa
 +
 +def text_of(rng, s, cell, figure):
 +    text, header = cell[4], cell[5]
-+    out = html.escape(text)
++    out = html.escape(text).replace("\n", "<br>")
++    if s["bracket"] and figure and not header and text[:1] == "(" and text[1:2].isdigit():
++        # The bracket stands at the edge of the column, away from its number.
++        return f'<span style="float:left">(</span>{out[1:]}'
 +    if figure and not header and s["dollar"] and "%" not in text and text[:1].isdigit():
 +        if s["dollar"] == "every" or cell[7]:
 +            sign = '<span style="float:left">$</span>' if s["dollar"] != "near" else rng.choice(["$", "$ "])
@@ -4604,6 +4706,7 @@ index 0000000..db724fa
 +    aligns = [s["stub"] if c == 0 else (s["align"] if s["align"] != "match" else rng.choice(["left", "center", "right"]))
 +              if sum(figures.get(c, [0])) * 2 >= len(figures.get(c, [0])) else rng.choice(["left", "left", "center"])
 +              for c in range(cols)]
++    bases = [rng.choice(["top", "middle", "bottom"]) if s["uneven"] else s["base"] for _ in range(cols)]
 +    line = f"{s['thick']}px solid {s['ink']}"
 +    grid_of = {}
 +    for c in cells:
@@ -4637,7 +4740,7 @@ index 0000000..db724fa
 +            css = [f"padding:{s['py']}px {s['px']}px"]
 +            if breaks.get(r):
 +                css.append(f"padding-top:{s['py'] + breaks[r]:.0f}px")
-+            css.append(f"vertical-align:{s['headbase'] if header else s['base']}")
++            css.append(f"vertical-align:{s['headbase'] if header else bases[c0]}")
 +            align = s["headalign"] if header else aligns[c0]
 +            if header and c1 - c0 > 1 and rng.random() < 0.8:
 +                align = "center"
@@ -4737,15 +4840,94 @@ index 0000000..db724fa
 +    return "".join(out)
 +
 +
++def ticks(rng, count):
++    """Evenly spaced numbers beside an axis."""
++    step = rng.choice([1, 2, 5, 10, 20, 25, 50, 100, 250, 1000, 5000]) * rng.choice([1, 1, 1, 0.1, 0.01])
++    start = rng.choice([0, 0, 0, -2, 4]) * step
++    form = rng.choice(["{:,.0f}", "${:,.0f}", "{:.0f}%"] if step >= 1 else ["{:.1f}", "{:.2f}", "{:.1f}%"])
++    return [form.format(start + i * step) for i in range(count)]
++
++
++def chart(rng, pool, family):
++    """A drawing with figures along its axes, which is not a table."""
++    w, h, size = rng.randint(200, 620), rng.randint(110, 300), rng.choice([5, 6, 7, 8, 9, 10])
++    ink, colours = rng.choice(["#000", "#444", "#888"]), ["#1f77b4", "#ff7f0e", "#2ca02c", "#999", "#d62728", "#003366"]
++    out, kind = [], rng.choice(["line", "line", "bar", "bar", "across"])
++    say = lambda x, y, text, anchor="middle", more="": out.append(
++        f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" {more}>{html.escape(text)}</text>')
++    left, right, top, bottom = 60, w - 12, 14, h - 30
++    count = rng.randint(3, 12)
++    year = rng.randint(1995, 2024)
++    names = rng.choice([
++        lambda: [str(year + i) for i in range(count)],
++        lambda: [f"{rng.choice(['Q', 'FY'])}{i % 4 + 1}" for i in range(count)],
++        lambda: [f"{rng.randint(1, 12)}/{rng.randint(1, 28)}/{(year + i) % 100:02}" for i in range(count)],
++        lambda: ticks(rng, count),
++        lambda: [phrase(rng, 1, 1) for _ in range(count)]])()
++    levels = ticks(rng, rng.randint(3, 9))
++    along = lambda i, n, a, b: a + (b - a) * (i + 0.5) / n
++    if kind == "across":
++        names, levels = levels, [phrase(rng, 1, 2)[:14] for _ in levels]
++    lined = rng.random() < 0.6
++    for i, text in enumerate(levels):
++        y = bottom - (bottom - top) * i / max(1, len(levels) - 1)
++        say(left - 5, y + size / 3, text, "end")
++        if lined:
++            out.append(f'<line x1="{left}" x2="{right}" y1="{y:.1f}" y2="{y:.1f}" stroke="#ccc" stroke-width="0.5"/>')
++    for i, text in enumerate(names):
++        say(along(i, len(names), left, right), bottom + size + 4, text)
++    out.append(f'<path d="M{left} {top}V{bottom}H{right}" fill="none" stroke="{ink}" stroke-width="{rng.choice([0.5, 1])}"/>')
++    series = rng.randint(1, 4)
++    shown = rng.random() < 0.35
++    for k in range(series):
++        spots = [(along(i, len(names), left, right), rng.uniform(top + 8, bottom)) for i in range(len(names))]
++        if kind == "line":
++            out.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in spots)}" fill="none" stroke="{colours[k]}" stroke-width="1.5"/>')
++        elif kind == "bar":
++            wide = 0.7 * (right - left) / len(names) / series
++            spots = [(x + (k - series / 2 + 0.5) * wide, y) for x, y in spots]
++            for x, y in spots:
++                out.append(f'<rect x="{x - wide / 2:.1f}" y="{y:.1f}" width="{wide:.1f}" height="{bottom - y:.1f}" fill="{colours[k]}"/>')
++        else:
++            spots = []
++            for i in range(len(levels)):
++                y = bottom - (bottom - top) * i / max(1, len(levels) - 1)
++                out.append(f'<rect x="{left}" y="{y - 4 + 2 * k:.1f}" width="{rng.uniform(5, right - left):.1f}" height="2" fill="{colours[k]}"/>')
++        for x, y in spots if shown and kind != "across" else []:
++            say(x, y - 3, number(rng, "price" if rng.random() < 0.3 else "small"))
++    legend = [phrase(rng, 1, 3) for _ in range(series)]
++    below = rng.random() < 0.6
++    for k, text in enumerate(legend if series > 1 or rng.random() < 0.3 else []):
++        x, y = (left + k * (right - left) / series, h - 4) if below else (right - 70, top + 4 + k * (size + 3))
++        out.append(f'<rect x="{x:.1f}" y="{y - size + 2:.1f}" width="6" height="6" fill="{colours[k]}"/>')
++        say(x + 9, y, text, "start")
++    if rng.random() < 0.4:
++        middle = (top + bottom) / 2
++        say(10, middle, phrase(rng, 1, 3), "middle", f'transform="rotate(-90 10 {middle:.0f})"')
++    head = f'<div style="font:bold {size + 2}pt \'{family}\'">{html.escape(phrase(rng, 2, 6))}</div>' if rng.random() < 0.6 else ""
++    return f'<div>{head}<svg width="{w}" height="{h}" style="font:{size}px \'{family}\'">{"".join(out)}</svg></div>'
++
++
++def spread(rng, pool, family):
++    """Words at both ends of a line, as at the head and foot of a page."""
++    texts = [rng.choice([lambda: phrase(rng, 1, 5), lambda: f"Page {rng.randint(1, 300)}", lambda: str(rng.randint(1, 300)),
++                         lambda: number(rng, "date"), lambda: rng.choice(pool.labels)[:40]])() for _ in range(rng.choice([2, 2, 3]))]
++    line = rng.choice(["", "", "border-top:1px solid #000;", "border-bottom:1px solid #555;"])
++    return (f'<div style="display:flex;justify-content:space-between;{line}font:{rng.choice([7, 8, 9, 10])}pt \'{family}\'">'
++            + "".join(f"<span>{html.escape(t)}</span>" for t in texts) + "</div>")
++
++
 +def content(rng, pool):
 +    if rng.random() < 0.17:
 +        return statement(rng, pool)
 +    pick = rng.random()
-+    if pick < 0.42:
++    if pick < 0.40:
 +        cells = altered(rng, rng.choice(pool.tables))
-+    elif pick < 0.74:
++    elif pick < 0.68:
 +        cells = grid(rng, pool)
-+    elif pick < 0.87:
++    elif pick < 0.77:
++        cells = listing(rng, pool)
++    elif pick < 0.88:
 +        cells = prosaic(rng, pool)
 +    else:
 +        cells = register(rng, pool)
@@ -4763,6 +4945,9 @@ index 0000000..db724fa
 +def fitted(rng, cells, s):
 +    """Type and padding that let a wide table fit the page."""
 +    _, cols = shape(cells)
++    if any("\n" in c[4] and not c[5] for c in cells):
++        # Without space or rules nobody could tell where such a row ends.
++        s["py"] = max(s["py"], rng.choice([2, 3, 4, 6]))
 +    if cols > 8:
 +        s["size"] = min(s["size"], rng.choice([5, 6, 7, 7.5]) if cols > 14 else rng.choice([6, 7, 8]))
 +        s["px"] = min(s["px"], 3)
@@ -4783,6 +4968,8 @@ index 0000000..db724fa
 +    parts, count = [], 0
 +    if rng.random() < 0.4:
 +        parts.append(f'<div style="font:8pt \'{family}\';text-align:{rng.choice(["left", "right", "center"])};margin-bottom:12px">{html.escape(phrase(rng, 1, 6))}</div>')
++    elif rng.random() < 0.3:
++        parts.append(f'<div style="margin-bottom:{rng.choice([4, 12, 20])}px">{spread(rng, pool, family)}</div>')
 +    common = style(rng)
 +    crowd = rng.choices([1, 2, 3, 5], [52, 28, 12, 8])[0]
 +    for i in range(crowd):
@@ -4790,6 +4977,17 @@ index 0000000..db724fa
 +        if rng.random() < 0.55:
 +            parts.append(prose(rng, pool, family, size))
 +        gap = rng.choice([0, 2, 6, 12, 20])
++        if rng.random() < 0.09:
++            # A chart, alone or beside a small table.
++            drawn = [chart(rng, pool, family)]
++            if rng.random() < 0.4:
++                cells = grid(rng, pool, rng.randint(3, 12), rng.randint(2, 4))
++                t = fitted(rng, cells + [[0, 1, 0, 9, "", 0, 0]], dict(s))
++                t["width"], t["place"] = "auto", "0"
++                drawn.append(f"<div>{table_html(rng, cells, count, t)}</div>")
++                count += 1
++                rng.shuffle(drawn)
++            parts.append(f'<div style="display:flex;gap:{rng.choice([10, 20, 40])}px;margin:{gap + 4}px 0">{"".join(drawn)}</div>')
 +        if rng.random() < 0.09:
 +            # Two or three tables beside each other.
 +            inner = []
@@ -4803,6 +5001,18 @@ index 0000000..db724fa
 +                inner.append(f"<div>{titles(rng, pool, t) if rng.random() < 0.5 else ''}{table_html(rng, cells, count, t)}</div>")
 +                count += 1
 +            parts.append(f'<div style="display:flex;gap:{rng.choice([10, 20, 40, 70])}px;margin:{gap}px 0">{"".join(inner)}</div>')
++            continue
++        if rng.random() < 0.08:
++            # Small tables that have nothing to do with each other, one close below the other.
++            for _ in range(rng.choice([2, 2, 3])):
++                cells = rng.choice([lambda: grid(rng, pool, rng.randint(2, 9), rng.randint(2, 7)), lambda: register(rng, pool)])()
++                heads = max([c[1] for c in cells if c[5]] or [0])
++                if heads and rng.random() < 0.4 and shape(cells)[0] - heads > 1:
++                    cells = [[c[0] - heads, c[1] - heads, *c[2:]] for c in cells if c[0] >= heads]
++                t = fitted(rng, cells, dict(s))
++                t["width"] = rng.choice(["auto", t["width"]])
++                parts.append(f'<div style="margin:{t["size"] * rng.uniform(1.2, 3):.0f}px 0">{table_html(rng, cells, count, t)}</div>')
++                count += 1
 +            continue
 +        cells, breaks = content(rng, pool)
 +        s = fitted(rng, cells, s)
@@ -4820,7 +5030,9 @@ index 0000000..db724fa
 +    columns = rng.random() < 0.06
 +    inner = "".join(parts)
 +    body = f'<div style="columns:2;column-gap:24px">{inner}</div>' if columns else inner
-+    foot = f'<div style="position:absolute;bottom:18px;left:0;right:0;text-align:center;font:8pt \'{family}\'">{number_of_page + 1}</div>' if rng.random() < 0.6 else ""
++    foot = f'<div style="position:absolute;bottom:18px;left:0;right:0;text-align:center;font:8pt \'{family}\'">{number_of_page + 1}</div>' if rng.random() < 0.5 else ""
++    if not foot and rng.random() < 0.5:
++        foot = f'<div style="position:absolute;bottom:{rng.choice([14, 24, 36])}px;left:{margin}px;right:{margin}px">{spread(rng, pool, family)}</div>'
 +    return (f'<section style="position:relative;width:{W}px;height:{H}px;overflow:hidden;box-sizing:border-box;padding:{margin}px;'
 +            f'break-after:page">{body}{foot}</section>')
 +

@@ -229,10 +229,21 @@ index e61554f..3283c11 100644
          settings.push("multilingual".into());
      }
 diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
-index 2ff1ec5..5866c66 100644
+index 2ff1ec5..cd6da27 100644
 --- a/crates/librarian-cli/src/parse_cmd/crew.rs
 +++ b/crates/librarian-cli/src/parse_cmd/crew.rs
-@@ -229,7 +229,8 @@ impl<'a> Crew<'a> {
+@@ -167,7 +167,9 @@ pub struct Crew<'a> {
+ 
+ fn need(request: &Request<'_>, items: &[Item]) -> u64 {
+     let pdf = items.iter().any(|item| parse::drawn(&item.source));
+-    match (pdf, request.ocr.is_some(), request.structure.is_some()) {
++    // An automatic run may load the page models as well for a scan.
++    let models = request.structure.is_some() || request.automatic;
++    match (pdf, request.ocr.is_some(), models) {
+         (true, _, true) => 9 * GIB / 4,
+         (true, true, false) => 5 * GIB / 4,
+         _ => GIB / 2,
+@@ -229,7 +231,8 @@ impl<'a> Crew<'a> {
                  options: request.options,
                  words: request.words,
                  ocr: request.ocr.map(str::to_owned),
@@ -545,7 +556,7 @@ index bf013be..35c76b5 100644
      Model,
  }
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..28af7b0 100644
+index a849f05..b7ca345 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
 @@ -211,7 +211,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
@@ -596,6 +607,29 @@ index a849f05..28af7b0 100644
          {
              continue;
          }
+@@ -962,7 +986,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                     super::tables::open::statements(ctx, sheet, field, &fields, &available)
+                 });
+             for table in tables {
+-                if !table.words().all(|id| available[id as usize]) {
++                if !table.words().all(|id| available[id as usize])
++                    || super::tags::prose(page, table.words())
++                {
+                     continue;
+                 }
+                 for id in table.words() {
+diff --git a/crates/librarian-core/src/layout/regions.rs b/crates/librarian-core/src/layout/regions.rs
+index a0e6a90..26bf436 100644
+--- a/crates/librarian-core/src/layout/regions.rs
++++ b/crates/librarian-core/src/layout/regions.rs
+@@ -968,6 +968,7 @@ impl Segmenter<'_, '_> {
+                 if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
+                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
+                     && self.expects(&table)
++                    && !super::tags::prose(ctx.page, table.words())
+                 {
+                     return Kind::Table(table);
+                 }
 diff --git a/crates/librarian-core/src/layout/tables/shaped.rs b/crates/librarian-core/src/layout/tables/shaped.rs
 index 195efb5..393764d 100644
 --- a/crates/librarian-core/src/layout/tables/shaped.rs
@@ -616,16 +650,16 @@ index 195efb5..393764d 100644
 +}
 diff --git a/crates/librarian-core/src/layout/tags.rs b/crates/librarian-core/src/layout/tags.rs
 new file mode 100644
-index 0000000..ff92edd
+index 0000000..c7eb25c
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/tags.rs
-@@ -0,0 +1,1041 @@
+@@ -0,0 +1,1342 @@
 +//! Tables that the author declared in the structure tree of a tagged PDF.
 +//!
 +//! The tree is a claim, not a measurement. A table is taken from it only when
 +//! the words of its cells lie on the page as the rows and columns say.
 +use super::geom::{median, union_all};
-+use super::text::{word_baseline, word_size};
++use super::text::{list_marker, word_baseline, word_size};
 +use super::{ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Tag};
 +
 +const ROWS_MOST: usize = 2_000;
@@ -712,28 +746,37 @@ index 0000000..ff92edd
 +    {
 +        free[id as usize] = false;
 +    }
-+    let mut found: Vec<ModelRegion> = Vec::new();
++    let mut found: Vec<(ModelRegion, Vec<Cell>)> = Vec::new();
 +    for (next, cells) in tried {
 +        if partial(page, &next, &free) {
 +            pieces.push(cells);
 +            continue;
 +        }
 +        match found.last_mut() {
-+            Some(last) if continues(page, last, &next) => append(last, next),
-+            _ => found.push(next),
++            Some((last, held)) if continues(page, last, &next) => {
++                append(last, next);
++                held.extend(cells);
++            }
++            _ => found.push((next, cells)),
 +        }
 +    }
 +    free.fill(true);
-+    let whole = assembled(page, pieces);
-+    for id in whole.iter().filter_map(|r| r.table.as_ref()).flat_map(held) {
-+        free[id as usize] = false;
-+    }
-+    found.extend(
-+        whole
-+            .into_iter()
-+            .filter(|region| !partial(page, region, &free)),
-+    );
-+    free.fill(true);
++    let whole = assembled(page, pieces, &mut found);
++    let mut found: Vec<ModelRegion> = found.into_iter().map(|(region, _)| region).collect();
++    found.extend(whole);
++    // Many words between the cells that the tree does not place there: the
++    // table arranges the page around them.
++    found.retain(|region| {
++        let own: std::collections::HashSet<u32> = region.table.iter().flat_map(held).collect();
++        let foreign = (0..page.words.len() as u32).filter(|id| {
++            let word = &page.words[*id as usize];
++            !own.contains(id)
++                && page.readable(word, false)
++                && region.bbox.contains_center(&word.bbox)
++        });
++        let foreign = foreign.count();
++        foreign < 20 || 5 * foreign < own.len()
++    });
 +    for id in found.iter().filter_map(|r| r.table.as_ref()).flat_map(held) {
 +        free[id as usize] = false;
 +    }
@@ -796,6 +839,29 @@ index 0000000..ff92edd
 +struct Part {
 +    words: Vec<u32>,
 +    bbox: Rect,
++}
++
++/// The box of a cell without its dotted leaders. They run on under the next
++/// cells, which cover them on the page.
++fn hull(page: &PageInput, words: &[u32]) -> Option<Rect> {
++    let boxed = |id: &u32| {
++        let word = &page.words[*id as usize];
++        let letters = word
++            .text
++            .trim_end_matches(['.', '·', '…', '_'])
++            .chars()
++            .count();
++        let dots = word.text.chars().count() - letters;
++        // A dot is about half as wide as a letter.
++        let share = match dots {
++            0..=3 => 1.0,
++            _ => 2.0 * letters as f32 / (2 * letters + dots) as f32,
++        };
++        Rect::new(word.bbox.x, word.bbox.y, share * word.bbox.w, word.bbox.h)
++    };
++    let all = || words.iter().map(boxed);
++    let solid = all().filter(|b| b.w > 0.0).reduce(|a, b| a.union(&b));
++    solid.or_else(|| all().reduce(|a, b| a.union(&b)))
 +}
 +
 +/// Lines of text, each cut where a gap is wider than a word space.
@@ -1280,8 +1346,13 @@ index 0000000..ff92edd
 +            }
 +            let from = best[used][end].1?;
 +            (cell.col, cell.colspan) = (from, end - from);
-+            if alone && cell.colspan > 1 {
-+                (cell.col, cell.colspan) = (0, cols);
++            // A title is centred on the table, a heading of a group of columns
++            // on the group.
++            if let Some(b) = cell.bbox.filter(|_| alone && cell.colspan > 1) {
++                let off = |from: usize, to: usize| (b.cx() - (left(from) + right(to)) / 2.0).abs();
++                if from == 0 || off(0, cols - 1) <= off(from, end - 1) + size {
++                    (cell.col, cell.colspan) = (0, cols);
++                }
 +            }
 +            taken[row][cell.col..cell.col + cell.colspan].fill(true);
 +            cells.push(cell);
@@ -1368,8 +1439,7 @@ index 0000000..ff92edd
 +                rowspan: (tags[at].rowspan as usize).clamp(1, rows.len() - row),
 +                colspan: (tags[at].colspan as usize).max(1),
 +                header: tags[at].kind == "TH",
-+                bbox: (!words.is_empty())
-+                    .then(|| union_all(words.iter().map(|id| page.words[*id as usize].bbox))),
++                bbox: hull(page, &words),
 +                words,
 +            });
 +        }
@@ -1381,24 +1451,25 @@ index 0000000..ff92edd
 +/// Spreadsheets with hidden or narrow columns are written as many small
 +/// tables, down to one for each cell. The cells are right and their rows and
 +/// columns are lost. Pieces that touch or stand side by side are put together
-+/// by the heights of their lines.
-+fn assembled(page: &PageInput, mut pieces: Vec<Vec<Cell>>) -> Vec<ModelRegion> {
++/// by the heights of their lines. A small table directly above or below, as
++/// the header often is, joins when the columns stay the same.
++fn assembled(
++    page: &PageInput,
++    mut pieces: Vec<Vec<Cell>>,
++    found: &mut Vec<(ModelRegion, Vec<Cell>)>,
++) -> Vec<ModelRegion> {
 +    let boxed = |piece: &[Cell]| union_all(piece.iter().filter_map(|cell| cell.bbox));
-+    let first = |cell: &Cell| cell.words.first().map(|id| &page.words[*id as usize]);
-+    let mut found = Vec::new();
++    let apart = |a: &Rect, b: &Rect| (b.y - a.bottom()).max(a.y - b.bottom());
++    let mut whole = Vec::new();
 +    while let Some(piece) = pieces.pop() {
 +        let (mut count, mut area, mut cells) = (1, boxed(&piece), piece);
-+        let size = median(
-+            &mut cells
-+                .iter()
-+                .filter_map(first)
-+                .map(word_size)
-+                .collect::<Vec<_>>(),
-+        );
++        let words = cells.iter().filter_map(|cell| cell.words.first());
++        let size = words.map(|id| word_size(&page.words[*id as usize]));
++        let size = median(&mut size.collect::<Vec<_>>());
 +        while let Some(at) = pieces.iter().position(|piece| {
 +            let b = boxed(piece);
-+            let gap = (b.y - area.bottom()).max(area.y - b.bottom());
-+            gap < -0.5 * b.h.min(area.h) || gap <= 2.0 * size && b.overlap_x(&area) > 0.0
++            let gap = apart(&area, &b);
++            gap < -0.5 * b.h.min(area.h) || gap <= 3.0 * size && b.overlap_x(&area) > 0.0
 +        }) {
 +            let piece = pieces.swap_remove(at);
 +            area = area.union(&boxed(&piece));
@@ -1409,27 +1480,246 @@ index 0000000..ff92edd
 +        if count < 3 || 5 * cells.iter().filter(single).count() < 4 * cells.len() {
 +            continue;
 +        }
-+        let level = |cell: &Cell| first(cell).map_or(0.0, word_baseline);
-+        cells.sort_by(|a, b| level(a).total_cmp(&level(b)));
-+        let mut lists: Vec<Vec<Cell>> = Vec::new();
-+        for mut cell in cells {
-+            (cell.rowspan, cell.colspan) = (1, 1);
-+            match lists.last_mut() {
-+                Some(list) if level(&cell) - level(&list[0]) <= 0.4 * size => {
-+                    cell.row = list[0].row;
-+                    list.push(cell);
-+                }
-+                _ => {
-+                    cell.row = lists.len();
-+                    lists.push(vec![cell]);
++        for mut cells in divided(page, cells, size) {
++            let Some(mut region) = levelled(page, cells.clone(), size) else {
++                continue;
++            };
++            let shape = |region: &ModelRegion| {
++                let shape = region.table.as_ref();
++                shape.map_or((0, 0), |t| (t.rows, t.cols))
++            };
++            let (mut at, mut joined) = (0, Vec::new());
++            while let Some((near, own)) = found.get(at) {
++                let (rows, cols) = shape(&region);
++                let inside = near.bbox.x > region.bbox.x - size
++                    && near.bbox.right() < region.bbox.right() + size
++                    && apart(&region.bbox, &near.bbox) <= 3.0 * size
++                    && shape(near).0 < rows;
++                let all = inside.then(|| [&cells[..], &own[..]].concat());
++                match all.and_then(|all| Some((levelled(page, all.clone(), size)?, all))) {
++                    Some((next, all)) if shape(&next).1 == cols => {
++                        (region, cells) = (next, all);
++                        joined.push(found.remove(at));
++                        at = 0;
++                    }
++                    _ => at += 1,
 +                }
 +            }
-+        }
-+        if lists.len() >= 3 {
-+            found.extend(table(page, lists));
++            let mut free = vec![true; page.words.len()];
++            for id in region.table.iter().flat_map(held) {
++                free[id as usize] = false;
++            }
++            match partial(page, &region, &free) {
++                true => found.extend(joined),
++                false => whole.push(region),
++            }
 +        }
 +    }
-+    found
++    whole
++}
++
++/// A lone cell in larger type is the title of the table below it.
++fn divided(page: &PageInput, mut cells: Vec<Cell>, size: f32) -> Vec<Vec<Cell>> {
++    let level = |cell: &Cell| {
++        let first = cell.words.first();
++        first.map_or(0.0, |id| word_baseline(&page.words[*id as usize]))
++    };
++    cells.sort_by(|a, b| level(a).total_cmp(&level(b)));
++    let title = |at: usize| {
++        let near = |other: usize| (level(&cells[other]) - level(&cells[at])).abs() <= 0.4 * size;
++        let words = cells[at].words.iter();
++        let large = words.map(|id| word_size(&page.words[*id as usize]));
++        large.fold(f32::MAX, f32::min) >= 1.15 * size
++            && !(at > 0 && near(at - 1))
++            && !(at + 1 < cells.len() && near(at + 1))
++    };
++    let starts: Vec<usize> = (1..cells.len())
++        .filter(|at| title(*at) && !title(*at - 1))
++        .collect();
++    let mut parts = Vec::new();
++    for at in starts.into_iter().rev() {
++        parts.push(cells.split_off(at));
++    }
++    parts.push(cells);
++    parts
++}
++
++/// A table of cells whose rows follow from the heights of their first words.
++fn levelled(page: &PageInput, mut cells: Vec<Cell>, size: f32) -> Option<ModelRegion> {
++    let level = |cell: &Cell| {
++        let first = cell.words.first();
++        first.map_or(0.0, |id| word_baseline(&page.words[*id as usize]))
++    };
++    cells.sort_by(|a, b| level(a).total_cmp(&level(b)));
++    let mut lists: Vec<Vec<Cell>> = Vec::new();
++    for mut cell in cells {
++        (cell.rowspan, cell.colspan) = (1, 1);
++        match lists.last_mut() {
++            Some(list) if level(&cell) - level(&list[0]) <= 0.4 * size => {
++                cell.row = list[0].row;
++                list.push(cell);
++            }
++            _ => {
++                cell.row = lists.len();
++                lists.push(vec![cell]);
++            }
++        }
++    }
++    for list in &mut lists {
++        let left = |cell: &Cell| cell.bbox.map_or(0.0, |b| b.x);
++        list.sort_by(|a, b| left(a).total_cmp(&left(b)));
++    }
++    (lists.len() >= 3).then(|| table(page, lists))?
++}
++
++/// A title above the frame of a table and notes below it are cells of the
++/// sheet and not part of the table.
++fn bared(page: &PageInput, rows: usize, cols: usize, mut cells: Vec<Cell>) -> (usize, Vec<Cell>) {
++    let lone = |row: usize| {
++        let mut own = cells.iter().filter(|c| c.row == row && c.bbox.is_some());
++        let first = own.next().filter(|c| c.colspan == cols && c.rowspan == 1);
++        first.filter(|_| own.next().is_none()).and_then(|c| c.bbox)
++    };
++    // A row like it farther down heads a section, and so does this one.
++    let section = |row: usize, b: &Rect| {
++        let mut rest = (row + 1..rows)
++            .map(lone)
++            .skip_while(Option::is_some)
++            .flatten();
++        rest.any(|other| (other.x - b.x).abs() < 2.0 && (other.h - b.h).abs() < 0.2 * b.h)
++    };
++    let area = union_all(cells.iter().filter_map(|cell| cell.bbox));
++    let ruled = |from: f32, to: f32| {
++        let near = |r: &&Rect| r.h < 2.0 && (from..=to).contains(&r.cy());
++        let covered = page.rules.iter().filter(near).map(|r| r.overlap_x(&area));
++        covered.sum::<f32>() > 0.8 * area.w
++    };
++    let mut from = 0;
++    while let Some(b) = lone(from).filter(|b| !section(from, b) && !ruled(b.y - b.h, b.cy())) {
++        from += 1;
++        if ruled(b.cy(), b.bottom() + b.h) {
++            break;
++        }
++    }
++    let mut to = rows;
++    let last = |to: usize| lone(to.checked_sub(1)?).filter(|b| !ruled(b.cy(), b.bottom() + b.h));
++    while let Some(b) = last(to) {
++        to -= 1;
++        if ruled(b.y - b.h, b.cy()) {
++            break;
++        }
++    }
++    if to < from + 2 || cells.iter().any(|c| c.row < to && c.row + c.rowspan > to) {
++        return (rows, cells);
++    }
++    cells.retain(|cell| (from..to).contains(&cell.row));
++    cells.iter_mut().for_each(|cell| cell.row -= from);
++    (to - from, cells)
++}
++
++/// A list whose numbers or bullets stand in a column of their own.
++fn numbered(page: &PageInput, cols: usize, cells: &[Cell]) -> bool {
++    let marked = |cell: &Cell| {
++        let mut words = cell.words.iter().map(|id| &page.words[*id as usize].text);
++        let only = words.next().filter(|_| words.next().is_none());
++        only.is_some_and(|text| list_marker(&format!("{text} x")).is_some())
++    };
++    let mut first = cells.iter().filter(|c| c.col == 0 && c.bbox.is_some());
++    cols == 2 && first.all(marked)
++}
++
++/// Whether the author marked nearly all of these words as one paragraph of a
++/// page that has several.
++pub(crate) fn prose(page: &PageInput, words: impl Iterator<Item = u32>) -> bool {
++    let block = |id: usize| {
++        let mut found = None;
++        let mut at = page.words[id].tag.map(|tag| tag as usize);
++        while let Some((here, tag)) = at.and_then(|at| Some((at, page.tags.get(at)?))) {
++            match tag.kind.as_str() {
++                "P" | "LI" | "LBody" | "BlockQuote" | "Note" => found = found.or(Some(here)),
++                "TD" | "TH" | "Table" | "Figure" => return None,
++                _ => {}
++            }
++            at = tag.parent.map(|p| p as usize).filter(|p| *p < here);
++        }
++        found
++    };
++    if page.tags.is_empty() {
++        return false;
++    }
++    let mut own: Vec<Option<usize>> = words.map(|id| block(id as usize)).collect();
++    let count = own.len();
++    own.sort_unstable();
++    let Some(most) = own.chunk_by(|a, b| a == b).max_by_key(|run| run.len()) else {
++        return false;
++    };
++    if most[0].is_none() || 10 * most.len() < 9 * count {
++        return false;
++    }
++    let mut all: Vec<usize> = (0..page.words.len()).filter_map(block).collect();
++    all.sort_unstable();
++    all.dedup();
++    all.len() >= 5
++}
++
++/// Spreadsheets keep the opening bracket or the currency sign of an amount in
++/// a narrow column of its own, and the closing bracket or the percent sign in
++/// another. Join such a column to the one with the figures.
++fn glued(page: &PageInput, mut cols: usize, mut cells: Vec<Cell>) -> (usize, Vec<Cell>) {
++    let marks = |cell: &Cell, set: &str| {
++        let mut text = cell.words.iter().map(|id| &page.words[*id as usize].text);
++        text.all(|text| text.chars().all(|c| set.contains(c)))
++    };
++    let mut at = 0;
++    while at < cols && cols > 2 {
++        let of = |col: usize, set: &str| {
++            let own = |c: &&Cell| c.col == col && c.colspan == 1 && c.bbox.is_some();
++            let mut own = cells.iter().filter(own).peekable();
++            own.peek().is_some() && own.all(|cell| marks(cell, set))
++        };
++        let home = match () {
++            () if at + 1 < cols && of(at, "($€£¥₹") && !of(at + 1, "($€£¥₹)%") => {
++                at + 1
++            }
++            () if at > 0 && of(at, ")%*†") => at - 1,
++            () => {
++                at += 1;
++                continue;
++            }
++        };
++        let (own, mut kept): (Vec<Cell>, Vec<Cell>) = cells
++            .into_iter()
++            .partition(|cell| cell.col == at && cell.colspan == 1);
++        for cell in own.into_iter().filter(|cell| cell.bbox.is_some()) {
++            let same = |c: &&mut Cell| {
++                (c.row..c.row + c.rowspan).contains(&cell.row)
++                    && (c.col..c.col + c.colspan).contains(&home)
++            };
++            let Some(other) = kept.iter_mut().find(same) else {
++                kept.push(Cell { col: home, ..cell });
++                continue;
++            };
++            let words = std::mem::take(&mut other.words);
++            other.words = match home > at {
++                true => [cell.words, words].concat(),
++                false => [words, cell.words].concat(),
++            };
++            other.bbox = [other.bbox, cell.bbox]
++                .into_iter()
++                .flatten()
++                .reduce(|a, b| a.union(&b));
++        }
++        for cell in &mut kept {
++            if cell.col > at {
++                cell.col -= 1;
++            } else if cell.col + cell.colspan > at {
++                cell.colspan -= 1;
++            }
++        }
++        (cells, cols) = (kept, cols - 1);
++        at = at.saturating_sub(1);
++    }
++    (cols, cells)
 +}
 +
 +fn table(page: &PageInput, mut lists: Vec<Vec<Cell>>) -> Option<ModelRegion> {
@@ -1454,12 +1744,17 @@ index 0000000..ff92edd
 +        true => arranged(lists, size)?,
 +        false => placed(lists)?,
 +    };
++    let (cols, cells) = glued(page, cols, cells);
 +    // Text that runs across every column is arranged by the table, not
 +    // listed in it.
 +    let across = |cell: &&Cell| cell.colspan == cols;
 +    let count =
 +        |cells: &mut dyn Iterator<Item = &Cell>| cells.map(|c| c.words.len()).sum::<usize>();
 +    if 2 * count(&mut cells.iter().filter(across)) > count(&mut cells.iter()) {
++        return None;
++    }
++    let (rows, cells) = bared(page, rows, cols, cells);
++    if numbered(page, cols, &cells) {
 +        return None;
 +    }
 +    let columns = tracks(cols, &cells, |c| (c.col, c.colspan), |r| (r.x, r.right()))?;
@@ -1659,6 +1954,46 @@ index 0000000..ff92edd
 +            tables(&page(&rows)).len()
 +        };
 +        assert_eq!((rows(&good), rows(&bad)), (1, 0));
++    }
++    /// Spreadsheets with hidden columns are written as one table a cell.
++    #[test]
++    fn a_shredded_table_is_put_together() {
++        let whole = page(&[
++            &[
++                ("Sales", 50.0, 0.0),
++                ("30", 200.0, 0.0),
++                ("(", 290.0, 0.0),
++                ("59)", 300.0, 0.0),
++            ],
++            &[("Costs", 50.0, 0.0), ("23", 200.0, 0.0), ("46", 300.0, 0.0)],
++            &[("Other", 50.0, 0.0), ("64", 300.0, 0.0)],
++            &[("Profit", 50.0, 0.0), ("7", 205.0, 0.0), ("13", 300.0, 0.0)],
++        ]);
++        let mut shreds = page(&[]);
++        shreds.tags.clear();
++        for word in &whole.words {
++            let at = shreds.tags.len() as u32;
++            for (kind, parent) in [("Table", None), ("TR", Some(at)), ("TD", Some(at + 1))] {
++                shreds.tags.push(Tag {
++                    kind: kind.to_owned(),
++                    parent,
++                    rowspan: 1,
++                    colspan: 1,
++                });
++            }
++            shreds.words.push(Word {
++                tag: Some(at + 2),
++                ..word.clone()
++            });
++        }
++        let found = grid(&shreds);
++        let at = |row, col| {
++            let of = |cell: &&(u32, u32, u32, u32, String)| (cell.0, cell.1) == (row, col);
++            found.iter().find(of).map(|cell| cell.4.as_str())
++        };
++        assert_eq!((at(0, 0), at(0, 2)), (Some("Sales"), Some("( 59)")));
++        assert_eq!((at(2, 1), at(2, 2)), (None, Some("64")));
++        assert_eq!(found.len(), 11);
 +    }
 +}
 diff --git a/crates/librarian-native/Cargo.toml b/crates/librarian-native/Cargo.toml
@@ -2408,7 +2743,7 @@ index 0000000..7c9925e
 +    String::from_utf16_lossy(&units[..length])
 +}
 diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
-index 869a91c..48295c1 100644
+index 869a91c..ab7aebc 100644
 --- a/docs/PARSING_FOUNDATION.md
 +++ b/docs/PARSING_FOUNDATION.md
 @@ -130,7 +130,7 @@ The parser accepts files with these extensions, in any letter case.
@@ -2455,7 +2790,7 @@ index 869a91c..48295c1 100644
  
  For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
  
-@@ -428,6 +429,20 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
+@@ -428,6 +429,24 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
  12. **Heading levels and title.** The first estimate assigns the same level to headings with the same style. The styles are ranked by type size, then by a division word such as "Part" or "Item" in the order in which these words first appear, then by the kind of number in the order of first appearance, the depth of a decimal number, capitals, bold type, italic type and underlining. Sizes within 4 percent of each other count as one, or within 14 percent for text read by OCR. Each style takes the level below the style ranked above it, to a limit of 6. A style that holds bookmarked headings takes their level. In a document of four or more pages a style used once does not lower the styles ranked below it. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
  13. **Continuation.** A paragraph or list item of at least 40 characters that ends without closing punctuation at the foot of a column or page is marked as continuing in the next paragraph, when the two are of the same type size and either the second begins with a lower-case letter or the first ends with a comma or a hyphen. A table whose columns match the table that opens the next page is marked as continuing.
  
@@ -2466,17 +2801,21 @@ index 869a91c..48295c1 100644
 +1. **Rows and cells.** The rows are those of the tree. The column of a cell follows from the order of the cells and from the stated spans.
 +2. **Unstated spans.** Microsoft Office states no spans. A cell that another cell covers is missing from its row, and Excel also leaves out empty cells. If the rows of a table without stated spans have different numbers of cells, the rows with the most cells show the columns. The cells of every other row are laid over these columns in their order, so that they stick out of their columns, miss their alignment and leave columns out as little as possible. A cell whose words are centered on several rows that leave its column out covers these rows.
 +3. **Several records in one row.** If all cells of a row have the same number of lines, three or more, at the same heights, and one of the cells lists figures, each line becomes a row.
-+4. **Check against the page.** The columns must follow each other from left to right and the rows from top to bottom, and at most one cell side in 50 may reach into a neighboring row or column. Otherwise the table is not taken.
-+5. **Tables that arrange the page.** A table is not taken if it contains another table, if one of its cells holds several rows of the same three or more columns, or if more than half of its words run across all columns.
-+6. **Incomplete tables.** A table is not taken if other words stand beside at least half of its rows and at the same heights, or if a fragment of another tagged table touches it. The page is then read by its lines and gaps.
-+7. **Header rows and continuation.** A row of labels directly above a table without a header is taken in if each label stands over a column of its own. A second table directly below with the same columns and no header continues the first.
++4. **Signs in columns of their own.** A column that holds only opening brackets or currency signs is joined to the column on its right. A column that holds only closing brackets, percent signs or note marks is joined to the column on its left. Dotted leaders do not count toward the width of a cell.
++5. **Titles and notes.** Leading and trailing rows that consist of one cell across all columns are taken out of the table and read as text, unless a ruled line encloses them or a similar row farther down heads another section.
++6. **Check against the page.** The columns must follow each other from left to right and the rows from top to bottom, and at most one cell side in 50 may reach into a neighboring row or column. Otherwise the table is not taken.
++7. **Tables that arrange the page.** A table is not taken if it contains another table, if one of its cells holds several rows of the same three or more columns, if more than half of its words run across all columns, or if at least 20 words, and one for every five of its own, stand between its cells without being part of it. A table of two columns whose first column holds only list numbers or bullets is read as a list.
++8. **Tables in pieces.** Excel can write one table as many small ones, down to one for each cell. A table is a piece if it has a single row or column with text, if other words stand beside at least half of its rows and at the same heights, or if two other tagged tables touch it on one side. Three or more pieces that stand side by side, or at most three type sizes below each other, are put together: cells at the same height form a row, and the columns follow as in rule 2. A cell in larger type that stands alone in its row starts a new table. A small table above, below or among the rows joins if the columns stay the same. The result is taken only if it is complete by the same tests and passes rule 6. Otherwise the page is read by its lines and gaps.
++9. **Header rows and continuation.** A row of labels directly above a table without a header is taken in if each label stands over a column of its own. A second table directly below with the same columns and no header continues the first.
++
++A table found by white gaps on such a page is dropped if the author marked at least nine tenths of its words as one paragraph. Justified text can look like columns.
 +
 +Headings, lists, reading order and descriptions of pictures are not taken from the tags.
 +
  #### Checks against neighboring blocks
  
  The parser can retain a weak table label on the same line as a strong candidate. Weak numeric cells and rows without a strong candidate need matching left edges, centers or right edges on two nearby lines. Bands on the same baseline have zero intervening lines. For an uncaptioned grid of horizontal rules the parser checks for text crossing a narrow strip and for a competing table with aligned columns before assigning words to the grid.
-@@ -595,7 +610,7 @@ To score an existing pair without conversion, use `python3 tools/bench/score.py
+@@ -595,7 +614,7 @@ To score an existing pair without conversion, use `python3 tools/bench/score.py
  
  Nine tagged PDFs, 432 pages. Each file's own structure tags are read with Poppler and serve as the reference. On the Apple Style Guide (244 pages): list items, precision 0.99 and recall 1.00; headings, precision 0.82 and recall 1.00; text similarity 0.999. That file has 91 heading tags that carry text. An earlier note in this project gave 203; the other 112 are empty tags.
  
@@ -2485,7 +2824,7 @@ index 869a91c..48295c1 100644
  
  ```sh
  python3 tools/bench/tagged.py --librarian target/release/librarian \
-@@ -729,7 +744,7 @@ The parser now reads files in worker processes. On the same computer the 200 pag
+@@ -729,7 +748,7 @@ The parser now reads files in worker processes. On the same computer the 200 pag
  
  ### 7.12 Decision trees, 2026-12-26
  
@@ -2494,7 +2833,7 @@ index 869a91c..48295c1 100644
  
  | Holdout half (100) | Overall | NID | TEDS | MHS |
  | --- | --- | --- | --- | --- |
-@@ -866,7 +881,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
+@@ -866,7 +885,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
  - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
  - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
  - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.
@@ -2503,7 +2842,7 @@ index 869a91c..48295c1 100644
  - **List boxes.** A list box on a form is read with all the options it shows. The selected option is not marked.
  - **Ruled headers over numeric rows.** A grid with complete lower column dividers can govern the following aligned table. Printed boundaries and the spacing of labels distinguish group headings from pieces of the same line. When the PDF also paints a complete set of cell backgrounds, the parser can place the words in those cells before searching for free headings. A record must include its row label and a value or printed dash in every numeric column. Conflicting boundaries or missing values leave the ordinary segmentation in place.
  
-@@ -895,7 +910,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
+@@ -895,7 +914,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
  - **Binding shadows.** An unconfirmed opening bracket attached to a word near the left edge can request a small crop. Skip rows containing a closing bracket. Use spare positions after text, references and spelling checks. Other words in the crop supply optical context only. A person must decide whether the bracket belongs in the text.
  
  - **A printed table of contents.** The base parser identifies the list. During projection, Studio can check the levels of existing layout headings from an OCR layer. It requires an exact title, a unique printed page offset supported by at least three distinct folios and an indentation tied to a printed division. An unlabelled continuation also needs matching inner column starts on a page with that division type two PDF pages earlier. The transcript keeps the original leader dots. The reading edition can shorten them. A missing page number stays missing.

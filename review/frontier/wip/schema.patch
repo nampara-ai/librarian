@@ -13512,6 +13512,368 @@ index ad462b6..1cbfe98 100644
  pub mod studio;
  
  pub use document::*;
+diff --git a/crates/librarian-core/src/pointing/aligned.rs b/crates/librarian-core/src/pointing/aligned.rs
+new file mode 100644
+index 0000000..6f4d652
+--- /dev/null
++++ b/crates/librarian-core/src/pointing/aligned.rs
+@@ -0,0 +1,356 @@
++//! Tables that exist only in the alignment of their lines. The parser calls such
++//! print text, which is right for reading it. For the fields of a list it is a
++//! source of candidates: lines that repeat an alignment are records, the gaps
++//! that all of them share part the columns, and the words above a column name it.
++use super::sheet::{Sheet, bottom, right};
++use crate::layout::{Cell, Element, Evidence, Origin, Rect, Role};
++use std::ops::Range;
++
++/// One gap-separated piece of a line.
++struct Piece {
++    left: f32,
++    right: f32,
++    figures: bool,
++}
++
++struct Group {
++    lines: Vec<usize>,
++    pieces: Vec<Piece>,
++}
++
++/// Lines between two rows of the same table, at most.
++const APART: usize = 24;
++/// Lines of a header, at most.
++const HEADER: usize = 6;
++
++fn figures(text: &str) -> bool {
++    let digits = text.chars().filter(char::is_ascii_digit).count();
++    digits * 2 >= text.chars().filter(|c| c.is_alphanumeric()).count().max(1)
++}
++
++fn pieces(sheet: &Sheet, line: usize) -> Vec<Piece> {
++    sheet.lines[line]
++        .clone()
++        .map(|s| &sheet.segments[s])
++        .map(|s| {
++            let print: String = sheet.words[s.words.clone()]
++                .iter()
++                .map(|w| w.text.as_str())
++                .collect();
++            Piece {
++                left: s.bbox.x,
++                right: right(&s.bbox),
++                figures: figures(&print),
++            }
++        })
++        .collect()
++}
++
++/// Share of the pieces of two lines that start or end at the same place and hold
++/// the same kind of print.
++fn alike(a: &[Piece], b: &[Piece], size: f32) -> f32 {
++    let near = |x: f32, y: f32| (x - y).abs() < 0.6 * size;
++    let same = a
++        .iter()
++        .filter(|p| {
++            b.iter().any(|q| {
++                p.figures == q.figures && (near(p.left, q.left) || near(p.right, q.right))
++            })
++        })
++        .count();
++    if same < 2 {
++        return 0.;
++    }
++    let (few, many) = (a.len().min(b.len()), a.len().max(b.len()));
++    if same * 5 >= few * 4 && same * 2 >= many {
++        same as f32 / many as f32
++    } else {
++        0.
++    }
++}
++
++fn top(sheet: &Sheet, line: usize) -> f32 {
++    sheet.segments[sheet.lines[line].start].bbox.y
++}
++
++fn size(sheet: &Sheet, line: usize) -> f32 {
++    let s = &sheet.segments[sheet.lines[line].start];
++    s.size.max(s.bbox.h).max(4.)
++}
++
++fn words(sheet: &Sheet, line: usize) -> impl Iterator<Item = usize> {
++    sheet.lines[line]
++        .clone()
++        .flat_map(move |s| sheet.segments[s].words.clone())
++}
++
++/// Whether a line gives a total: Subtotal, Sub Total, Total.
++fn totals(sheet: &Sheet, line: usize) -> bool {
++    words(sheet, line).take(3).any(|w| {
++        let word = sheet.words[w].text.to_lowercase();
++        let word = word.trim_matches(|c: char| !c.is_alphabetic());
++        matches!(word, "total" | "totals" | "subtotal" | "sub-total")
++    })
++}
++
++/// Horizontal extent of every column: what the words of the rows cover together.
++/// A narrow gap parts two columns only when one of them holds figures alone.
++fn columns(sheet: &Sheet, rows: &[usize]) -> Vec<(f32, f32)> {
++    let mut spans: Vec<(f32, f32, bool, usize)> = rows
++        .iter()
++        .flat_map(|&l| words(sheet, l))
++        .map(|w| {
++            let w = &sheet.words[w];
++            (w.bbox.x, right(&w.bbox), figures(&w.text), 1)
++        })
++        .collect();
++    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
++    let size = rows.iter().map(|&l| size(sheet, l)).fold(4., f32::max);
++    let mut out: Vec<(f32, f32, bool, usize)> = Vec::new();
++    for s in spans {
++        match out.last_mut() {
++            Some(o) if s.0 < o.1 + 0.1 * size => {
++                o.1 = o.1.max(s.1);
++                o.2 &= s.2;
++                o.3 += 1;
++            }
++            _ => out.push(s),
++        }
++    }
++    let mut joined: Vec<(f32, f32, bool, usize)> = Vec::new();
++    for s in out {
++        match joined.last_mut() {
++            // Two words of a name, or a stray figure in a column of words.
++            Some(o)
++                if s.0 - o.1 < 0.95 * size && !(s.2 && s.3 >= 2) && !(o.2 && o.3 >= 2) =>
++            {
++                o.1 = s.1;
++                o.2 &= s.2;
++                o.3 += s.3;
++            }
++            _ => joined.push(s),
++        }
++    }
++    joined.into_iter().map(|s| (s.0, s.1)).collect()
++}
++
++/// The column over or under which a print stands: the one it covers most, or the
++/// nearest within two letters.
++fn over(columns: &[(f32, f32)], b: &Rect, reach: f32) -> Option<usize> {
++    let shared = |c: &(f32, f32)| right(b).min(c.1) - b.x.max(c.0);
++    let (at, most) = columns
++        .iter()
++        .enumerate()
++        .map(|(i, c)| (i, shared(c)))
++        .max_by(|a, b| a.1.total_cmp(&b.1))?;
++    (most > -reach).then_some(at)
++}
++
++fn cell(sheet: &Sheet, at: (u32, u32), span: u32, header: bool, words: &[usize]) -> Cell {
++    let boxes = words.iter().map(|&w| sheet.words[w].bbox);
++    let bbox = boxes
++        .reduce(|a, b| {
++            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
++            Rect {
++                x,
++                y,
++                w: right(&a).max(right(&b)) - x,
++                h: bottom(&a).max(bottom(&b)) - y,
++            }
++        })
++        .unwrap_or_default();
++    let print: Vec<&str> = words.iter().map(|&w| sheet.words[w].text.as_str()).collect();
++    Cell {
++        row: at.0,
++        col: at.1,
++        rowspan: 1,
++        colspan: span,
++        header,
++        text: print.join(" "),
++        bbox,
++        words: words.iter().map(|&w| sheet.words[w].index).collect(),
++        spans: vec![],
++    }
++}
++
++/// The lines above the first row that name its columns, from the top.
++fn header(sheet: &Sheet, columns: &[(f32, f32)], first: usize) -> Range<usize> {
++    let mut from = first;
++    let mut below = top(sheet, first);
++    let mut named = false;
++    for line in (0..first).rev().take(HEADER + 2) {
++        let own = pieces(sheet, line);
++        if below - top(sheet, line) > 2.4 * size(sheet, line) {
++            break;
++        }
++        below = top(sheet, line);
++        let numbers = own.iter().filter(|p| p.figures).count();
++        if numbers * 2 > own.len() {
++            break;
++        }
++        let mut hit: Vec<usize> = sheet.lines[line]
++            .clone()
++            .filter_map(|s| over(columns, &sheet.segments[s].bbox, 0.))
++            .collect();
++        hit.dedup();
++        if hit.len() >= 2 {
++            named = true;
++            from = line;
++        } else if named {
++            // One word over a column goes on with its header; a wide line is a title.
++            let wide = own.iter().map(|p| p.right - p.left).fold(0., f32::max);
++            let table = columns[columns.len() - 1].1 - columns[0].0;
++            if wide > 0.3 * table {
++                break;
++            }
++        }
++        if first - from >= HEADER {
++            break;
++        }
++    }
++    from..first
++}
++
++/// The tables of a page that only the alignment of its lines shows.
++pub fn tables(sheet: &Sheet, origin: Origin) -> Vec<Element> {
++    if sheet.lines.len() > 600 {
++        return vec![];
++    }
++    let mut groups: Vec<Group> = Vec::new();
++    for line in 0..sheet.lines.len() {
++        let own = pieces(sheet, line);
++        if own.len() < 2 || own.iter().all(|p| !p.figures) {
++            continue;
++        }
++        let size = size(sheet, line);
++        let best = groups
++            .iter_mut()
++            .filter(|g| line - g.lines[g.lines.len() - 1] <= APART)
++            .map(|g| (alike(&g.pieces, &own, size), g))
++            .filter(|g| g.0 > 0.)
++            .max_by(|a, b| a.0.total_cmp(&b.0));
++        match best {
++            Some((_, g)) => {
++                g.lines.push(line);
++                if own.len() > g.pieces.len() {
++                    g.pieces = own;
++                }
++            }
++            None => groups.push(Group {
++                lines: vec![line],
++                pieces: own,
++            }),
++        }
++    }
++    let mut out = Vec::new();
++    for mut g in groups {
++        // Below the total of a short list stand taxes, payments and change.
++        if g.pieces.len() <= 4
++            && let Some(end) = g.lines.iter().position(|&l| totals(sheet, l))
++        {
++            g.lines.truncate(end);
++        }
++        let least = if g.pieces.len() < 3 { 3 } else { 2 };
++        if g.lines.len() < least {
++            continue;
++        }
++        let columns = columns(sheet, &g.lines);
++        if !(2..=40).contains(&columns.len()) {
++            continue;
++        }
++        let first = g.lines[0];
++        let head = header(sheet, &columns, first);
++        let mut cells = Vec::new();
++        let mut names: Vec<Vec<usize>> = vec![vec![]; columns.len()];
++        let mut bands: Vec<usize> = Vec::new();
++        for line in head.clone() {
++            let own = pieces(sheet, line).len();
++            let reach = 2. * size(sheet, line);
++            // A single print right above the first row is the band of its records.
++            if own == 1 && line + 1 == first {
++                bands.push(line);
++                continue;
++            }
++            for w in words(sheet, line) {
++                if let Some(c) = over(&columns, &sheet.words[w].bbox, reach) {
++                    names[c].push(w);
++                }
++            }
++        }
++        let titled = names.iter().filter(|n| !n.is_empty()).count() >= 2;
++        let mut row = 0;
++        if titled {
++            for (c, own) in names.iter().enumerate() {
++                cells.push(cell(sheet, (0, c as u32), 1, true, own));
++            }
++            row = 1;
++        }
++        let wide = columns.len() as u32;
++        for (i, &line) in g.lines.iter().enumerate() {
++            let before = if i == 0 { bands.clone() } else {
++                // A single print between two rows, from the left edge: a band.
++                (g.lines[i - 1] + 1..line)
++                    .filter(|&l| {
++                        let own = pieces(sheet, l);
++                        own.len() == 1
++                            && !own[0].figures
++                            && (own[0].left - columns[0].0).abs() < size(sheet, l)
++                    })
++                    .collect()
++            };
++            // Only the last of them belongs to the row.
++            if let Some(&band) = before.last() {
++                let own: Vec<usize> = words(sheet, band).collect();
++                cells.push(cell(sheet, (row, 0), wide, false, &own));
++                row += 1;
++            }
++            let mut own: Vec<Vec<usize>> = vec![vec![]; columns.len()];
++            for w in words(sheet, line) {
++                if let Some(c) = over(&columns, &sheet.words[w].bbox, f32::MAX) {
++                    own[c].push(w);
++                }
++            }
++            for (c, w) in own.iter().enumerate() {
++                cells.push(cell(sheet, (row, c as u32), 1, false, w));
++            }
++            row += 1;
++        }
++        let last = *g.lines.last().unwrap_or(&first);
++        let upper = top(sheet, if titled { head.start } else { first });
++        let lower = sheet.lines[last]
++            .clone()
++            .map(|s| bottom(&sheet.segments[s].bbox))
++            .fold(upper, f32::max);
++        let (x, end) = (columns[0].0, columns[columns.len() - 1].1);
++        out.push(Element {
++            image_asset: None,
++            id: format!("p{}-aligned{}", sheet.number, out.len() + 1),
++            page: sheet.number,
++            role: Role::Table,
++            level: None,
++            text: String::new(),
++            bbox: Rect {
++                x,
++                y: upper,
++                w: end - x,
++                h: lower - upper,
++            },
++            order: 0,
++            display: false,
++            font_size: size(sheet, first),
++            bold: false,
++            spans: vec![],
++            cells,
++            rows: row,
++            cols: wide,
++            continues: false,
++            tight: false,
++            stacked: false,
++            origin,
++            evidence: Evidence::Layout,
++            confidence: 0.5,
++            words: vec![],
++        });
++    }
++    out
++}
 diff --git a/crates/librarian-core/src/pointing/choose.rs b/crates/librarian-core/src/pointing/choose.rs
 new file mode 100644
 index 0000000..f6676f8
@@ -13645,10 +14007,10 @@ index 0000000..f6676f8
 +}
 diff --git a/crates/librarian-core/src/pointing/find.rs b/crates/librarian-core/src/pointing/find.rs
 new file mode 100644
-index 0000000..5490905
+index 0000000..5932bda
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/find.rs
-@@ -0,0 +1,1111 @@
+@@ -0,0 +1,1162 @@
 +//! Candidates for one value: where a field's caption stands on the page and
 +//! which printed words the caption points to.
 +use super::{
@@ -13732,6 +14094,8 @@ index 0000000..5490905
 +    meaning: Option<Meaning>,
 +    /// The value may stand on several lines.
 +    block: bool,
++    /// The value must hold a digit.
++    pub measured: bool,
 +}
 +
 +pub struct Lens<'a> {
@@ -13750,7 +14114,7 @@ index 0000000..5490905
 +    clean: f32,
 +    quoted: bool,
 +    starts: bool,
-+    colon: bool,
++    pub colon: bool,
 +    ends: bool,
 +    /// The same run of words goes on after the caption without a separator.
 +    runs_on: bool,
@@ -13876,6 +14240,7 @@ index 0000000..5490905
 +                    avoid,
 +                    samples: field.examples.iter().map(|e| outline(e)).collect(),
 +                    meaning: near::meaning(&field.name),
++                    measured: value::measured(field),
 +                    block: field.leaf()
 +                        && matches!(field.kind, Kind::Text)
 +                        && text::tokens(&field.name)
@@ -14574,7 +14939,16 @@ index 0000000..5490905
 +                && value::ticked(&word.text).is_none()
 +                && !word.text.contains(['$', '€', '£', '('])
 +            {
-+                continue;
++                // A minus that opens the print of an amount: - $ 500.00.
++                let opens = sheet.segments[word.segment].words.start == w && w + 1 < to;
++                let signed = opens
++                    && matches!(word.text.as_str(), "-" | "−" | "–")
++                    && sheet.words[w + 1]
++                        .text
++                        .starts_with(|c: char| c.is_ascii_digit() || matches!(c, '$' | '€' | '£'));
++                if !signed {
++                    continue;
++                }
 +            }
 +            run.push(w);
 +        }
@@ -14656,6 +15030,29 @@ index 0000000..5490905
 +}
 +
 +#[allow(clippy::too_many_arguments)]
++/// The other answer of a printed pair, on the same line and close by.
++fn opposite(sheet: &Sheet, w: usize, said: bool) -> Option<usize> {
++    let line = sheet.segments[sheet.words[w].segment].line;
++    let words = |s: usize| sheet.segments[s].words.clone();
++    let near = 8. * sheet.words[w].size.max(4.);
++    sheet.lines[line].clone().flat_map(words).find(|&o| {
++        let gap = (sheet.words[o].bbox.x - right(&sheet.words[w].bbox))
++            .max(sheet.words[w].bbox.x - right(&sheet.words[o].bbox));
++        o != w && gap < near && value::answer(&sheet.words[o].text) == Some(!said)
++    })
++}
++
++/// Whether a mark stands right before an answer.
++fn marked(sheet: &Sheet, w: usize) -> bool {
++    w > 0 && {
++        let (mark, word) = (&sheet.words[w - 1], &sheet.words[w]);
++        sheet.segments[mark.segment].line == sheet.segments[word.segment].line
++            && word.bbox.x - right(&mark.bbox) < 3. * word.size.max(4.)
++            && value::answer(&mark.text).is_none()
++            && value::ticked(&mark.text) == Some(true)
++    }
++}
++
 +fn candidate(
 +    field: usize,
 +    wanted: &Wanted<'_>,
@@ -14690,12 +15087,28 @@ index 0000000..5490905
 +    } else {
 +        value::find(wanted.sort, &words, comma)?
 +    };
-+    let value: Vec<usize> = region[chosen].to_vec();
++    let mut value: Vec<usize> = region[chosen].to_vec();
++    // Yes and No printed side by side are the names of two boxes. The one with a
++    // mark is the answer; without a mark there is none.
++    if wanted.sort == Sort::Mark
++        && let [w] = value[..]
++        && let Some(said) = value::answer(&sheet.words[w].text)
++        && let Some(other) = opposite(sheet, w, said)
++    {
++        value = vec![match (marked(sheet, w), marked(sheet, other)) {
++            (true, false) => w,
++            (false, true) => other,
++            _ => return None,
++        }];
++    }
 +    let printed: String = value
 +        .iter()
 +        .map(|&w| sheet.words[w].text.as_str())
 +        .collect::<Vec<_>>()
 +        .join(" ");
++    if wanted.measured && !value.is_empty() && !value::measure(&printed) {
++        return None;
++    }
 +    let sample = if value.is_empty() || wanted.samples.is_empty() {
 +        0.
 +    } else {
@@ -14762,13 +15175,14 @@ index 0000000..5490905
 +}
 diff --git a/crates/librarian-core/src/pointing/mod.rs b/crates/librarian-core/src/pointing/mod.rs
 new file mode 100644
-index 0000000..64e7ed5
+index 0000000..d8f60af
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/mod.rs
-@@ -0,0 +1,1428 @@
+@@ -0,0 +1,1750 @@
 +//! Fill a schema from a parsed document by pointing. Every value is a run of
 +//! words that stand in the document; nothing is generated. A field without
 +//! sufficient evidence stays empty and says why.
++mod aligned;
 +mod choose;
 +mod find;
 +mod near;
@@ -14877,6 +15291,9 @@ index 0000000..64e7ed5
 +    /// confidence of each. For a reviewer.
 +    #[serde(skip_serializing_if = "Vec::is_empty")]
 +    pub offers: Vec<(String, f32)>,
++    /// What the confidence rests on, when a run records it for fitting.
++    #[serde(skip_serializing_if = "Vec::is_empty")]
++    pub signals: Vec<f32>,
 +}
 +
 +/// How many other values a field lists for a reviewer.
@@ -14896,6 +15313,7 @@ index 0000000..64e7ed5
 +            confidence,
 +            origin: None,
 +            offers: vec![],
++            signals: vec![],
 +        }
 +    }
 +}
@@ -15076,6 +15494,16 @@ index 0000000..64e7ed5
 +        }
 +        near.truncate(3);
 +    }
++    for (sheet, page) in sheets.iter().zip(&input.pages) {
++        let origin = page.words.first().map(|w| w.origin).unwrap_or_default();
++        for e in aligned::tables(sheet, origin) {
++            if let Some(table) = records::of(&e) {
++                let mut grid = rows::grid(table, e.bbox, &[], &mut vocabulary);
++                grid.aligned = true;
++                grids.push(grid);
++            }
++        }
++    }
 +    let mut reader = Reader {
 +        sheets,
 +        pages: &input.pages,
@@ -15104,6 +15532,9 @@ index 0000000..64e7ed5
 +        _ => return Err("The schema must describe a record or a list of records".into()),
 +    }
 +    emptied(shape, &mut data);
++    if !record {
++        reader.found.iter_mut().for_each(|f| f.signals.clear());
++    }
 +    Ok(Report {
 +        schema: SCHEMA.into(),
 +        source_blake3: source.into(),
@@ -15252,6 +15683,10 @@ index 0000000..64e7ed5
 +                if status != Status::Blank && !c.value.is_empty() {
 +                    let printed = trimmed(&say(c.site.sheet, &c.value)).to_owned();
 +                    let meaning = value::meaning(field, &printed, &self.habits);
++                    let meaning = meaning.map(|v| match address(field, sheet, &c.value) {
++                        Some(lines) => Value::String(lines),
++                        None => v,
++                    });
 +                    if status == Status::Found {
 +                        match meaning {
 +                            Some(v) => {
@@ -15273,6 +15708,11 @@ index 0000000..64e7ed5
 +                        .first()
 +                        .map(|&w| self.pages[c.site.sheet].words[w as usize].origin);
 +                }
++            }
++            if let Some((i, c)) = index.map(|i| (i, &candidates[i]))
++                && found.status == Status::Found
++            {
++                found.signals = self.trust(c, scores[i], &offers, &found, region);
 +            }
 +            found.offers = offers;
 +            if self.record {
@@ -15296,6 +15736,49 @@ index 0000000..64e7ed5
 +        count
 +    }
 +
++    /// How unsure the reading of some words is: that of the worst of them.
++    fn doubt(&self, page: usize, words: &[u32]) -> f32 {
++        let all = &self.pages[page].words;
++        let sure = words.iter().filter_map(|&w| all.get(w as usize)).map(|w| w.confidence);
++        1. - sure.fold(1., f32::min)
++    }
++
++    /// What speaks for and against a single value.
++    fn trust(
++        &self,
++        c: &Candidate,
++        score: f32,
++        offers: &[(String, f32)],
++        found: &Found,
++        region: Region,
++    ) -> Vec<f32> {
++        let odds = |p: f32| (p.clamp(1e-3, 0.999) / (1. - p.clamp(1e-3, 0.999))).ln();
++        let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
++        let own = plain(found.printed.as_deref().unwrap_or(""));
++        let rivals: Vec<f32> = offers.iter().filter(|o| plain(&o.0) != own).map(|o| o.1).collect();
++        let best = rivals.iter().copied().fold(1e-3, f32::max);
++        let close = rivals.iter().filter(|&&r| r > score * 0.5).count();
++        let flag = |b: bool| f32::from(u8::from(b));
++        let words = &self.pages[c.site.sheet].words;
++        vec![
++            1.,
++            odds(score),
++            (odds(score) - odds(best)).clamp(0., 8.),
++            (1. + close as f32).ln(),
++            flag(found.words.iter().any(|&w| words[w as usize].origin != Origin::Native)),
++            c.site.likeness,
++            flag(c.site.colon),
++            c.features[13],
++            flag(own.chars().any(|c| c.is_ascii_digit())),
++            flag(!region.whole()),
++            flag(c.place == Place::Right),
++            flag(c.place == Place::Below),
++            flag(found.words.len() > 6),
++            self.doubt(c.site.sheet, &found.words),
++            c.features[14],
++        ]
++    }
++
 +    /// A field that asks for a title takes the title of the document, or the
 +    /// nearest heading or caption of its region.
 +    fn titled(
@@ -15310,7 +15793,7 @@ index 0000000..64e7ed5
 +        let top = self
 +            .grids
 +            .iter()
-+            .filter(|g| nearest && region.holds(self.at(g.table.page), &g.bbox))
++            .filter(|g| !g.aligned && nearest && region.holds(self.at(g.table.page), &g.bbox))
 +            .map(|g| (self.at(g.table.page), g.bbox.y + 2.))
 +            .next_back();
 +        for (field, _, at) in leaves {
@@ -15365,13 +15848,59 @@ index 0000000..64e7ed5
 +
 +    /// The tables of a region that hold records of these fields, in order.
 +    fn tables(&self, leaves: &Leaves<'_>, spread: bool, region: Region) -> Vec<rows::Mapping> {
++        let drawn = self.mapped(leaves, spread, region, false);
++        let mut out = drawn;
++        for run in self.mapped(leaves, spread, region, true).chunk_by(|_, b| b.follows) {
++            let count = |m: &rows::Mapping| m.columns.iter().flatten().count();
++            let mine = count(&run[0]);
++            let whole = mine == leaves.len() || mine == self.grids[run[0].grid].table.cols as usize;
++            if run[0].sideways || (mine < 3 && !(whole && mine == 2)) {
++                continue;
++            }
++            // Of a table and of aligned lines in one place, what explains more.
++            let meets = |a: &rows::Mapping, b: &rows::Mapping| {
++                let (a, b) = (&self.grids[a.grid], &self.grids[b.grid]);
++                let shared = |p: f32, q: f32, r: f32, s: f32| q.min(s) - p.max(r);
++                a.table.page == b.table.page
++                    && shared(a.bbox.x, sheet::right(&a.bbox), b.bbox.x, sheet::right(&b.bbox)) > 0.
++                    && shared(a.bbox.y, sheet::bottom(&a.bbox), b.bbox.y, sheet::bottom(&b.bbox)) > 0.
++            };
++            let rival = |m: &rows::Mapping| run.iter().any(|r| meets(r, m));
++            // Lines that the parser ran together make fewer records.
++            let long = |m: &rows::Mapping| rows::body(&self.grids[m.grid].table, m.from).count();
++            let most = long(&run[0]);
++            if out.iter().any(|m| rival(m) && count(m) >= mine && long(m) * 4 >= most * 3) {
++                continue;
++            }
++            out.retain(|m| !rival(m));
++            for m in run {
++                let (page, y) = (self.grids[m.grid].table.page, self.grids[m.grid].bbox.y);
++                let after = |o: &rows::Mapping| {
++                    let g = &self.grids[o.grid];
++                    (g.table.page, g.bbox.y) > (page, y)
++                };
++                let at = out.iter().position(after).unwrap_or(out.len());
++                out.insert(at, m.clone());
++            }
++        }
++        out
++    }
++
++    /// The maps of the tables the parser found, or of those that only stand in line.
++    fn mapped(
++        &self,
++        leaves: &Leaves<'_>,
++        spread: bool,
++        region: Region,
++        aligned: bool,
++    ) -> Vec<rows::Mapping> {
 +        let lens = lens(leaves, &self.vocabulary);
 +        let own: Vec<(usize, Option<rows::Mapping>)> = self
 +            .grids
 +            .iter()
 +            .enumerate()
 +            .filter(|(i, g)| {
-+                !self.denied.contains(i) && region.holds(self.at(g.table.page), &g.bbox)
++                g.aligned == aligned && !self.denied.contains(i) && region.holds(self.at(g.table.page), &g.bbox)
 +            })
 +            .map(|(i, g)| {
 +                (
@@ -15644,6 +16173,8 @@ index 0000000..64e7ed5
 +        let maps = self.tables(leaves, spread.is_some(), region);
 +        let lens = lens(leaves, &self.vocabulary);
 +        let mut fresh = Vec::new();
++        // Record, table and first row.
++        let mut places: Vec<(usize, usize, u32)> = Vec::new();
 +        for map in &maps {
 +            let grid = &self.grids[map.grid];
 +            let table = &grid.table;
@@ -15681,7 +16212,15 @@ index 0000000..64e7ed5
 +                }
 +                continue;
 +            }
-+            let (starts, typed) = rows::starts(&lens, grid, map);
++            let rows::Starts {
++                rows: starts,
++                label,
++                typed,
++            } = rows::starts(&lens, grid, map);
++            let above = self.heading(table, &grid.bbox, region);
++            let first = fresh.len();
++            let mapped = map.columns.iter().flatten().count() as f32;
++            let share = mapped / leaves.len().max(1) as f32;
 +            // Columns that no field takes and that hold anything at all.
 +            let open_columns: Vec<u32> = (0..table.cols)
 +                .filter(|&col| !map.columns.iter().flatten().any(|c| c.0 == col))
@@ -15719,6 +16258,7 @@ index 0000000..64e7ed5
 +                    continue;
 +                }
 +                open = true;
++                places.push((out.len(), map.grid, row.row));
 +                let mut record = skeleton(item);
 +                let mut any = 0;
 +                let here = format!("{path}/{}", out.len());
@@ -15731,6 +16271,10 @@ index 0000000..64e7ed5
 +                    let Some(cell) = rows::cell(row, col) else {
 +                        continue;
 +                    };
++                    // A counted label, Comp 2, is the name of the record.
++                    if starts.is_some() && label == Some(cell.col) {
++                        continue;
++                    }
 +                    // A merged cell gives its value once.
 +                    if !seen.contains(&cell.col) {
 +                        seen.push(cell.col);
@@ -15775,12 +16319,26 @@ index 0000000..64e7ed5
 +                        *slot = Value::Array(values);
 +                    }
 +                }
++                if let Some(col) = label.filter(|_| starts.is_some())
++                    && let Some(cell) = row.cells.iter().find(|c| c.col == col)
++                {
++                    let said = text::tokens(&cell.text);
++                    let own = leaves.iter().zip(&map.columns).find(|((f, _, _), m)| {
++                        m.is_none() && text::tokens(&f.name).iter().any(|t| said.contains(t))
++                    });
++                    if let Some(((field, _, at), _)) = own {
++                        let none = String::new();
++                        self.put(field, at, cell, table, none, 0.7, &here, &mut record, &mut fresh);
++                    }
++                    any += 1;
++                }
 +                if any == 0 {
++                    places.pop();
 +                    continue;
 +                }
 +                self.units(leaves, map, &here, &mut record, &mut fresh);
 +                // What the row does not say, the section above it may.
-+                if let Some(above) = rows::section(table, row) {
++                if let Some(above) = rows::section(table, row).or_else(|| above.clone()) {
 +                    for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
 +                        let asks = text::tokens(&field.name)
 +                            .iter()
@@ -15802,8 +16360,122 @@ index 0000000..64e7ed5
 +                }
 +                out.push(record);
 +            }
++            for said in fresh[first..].iter_mut().filter(|f: &&mut Found| f.signals.len() == 11) {
++                said.signals[2] = share;
++                said.signals[9] = f32::from(u8::from(map.follows));
++            }
 +        }
 +        self.found.append(&mut fresh);
++        self.captioned(leaves, &maps, &places, path, out);
++    }
++
++    /// The band or the heading above a table, as the cell it would be.
++    fn heading(&self, table: &records::Table, bbox: &Rect, region: Region) -> Option<Cell> {
++        if let Some(band) = rows::band(table) {
++            return Some(band.clone());
++        }
++        let sheet = self.at(table.page);
++        let over = |e: &&&Element| {
++            e.page == table.page
++                && e.role != Role::Title
++                && region.holds(sheet, &e.bbox)
++                && e.bbox.y < bbox.y + 2.
++                && e.bbox.x < bbox.x + bbox.w
++                && e.bbox.x + e.bbox.w > bbox.x
++        };
++        let title = self
++            .titles
++            .iter()
++            .filter(over)
++            .max_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y))?;
++        // The first heading of the document is its title.
++        if self.titles.first().is_some_and(|t| std::ptr::eq(*t, *title)) {
++            return None;
++        }
++        // Another table between them has the heading for itself.
++        let taken = self.grids.iter().any(|g| {
++            !g.aligned
++                && g.table.page == table.page
++                && g.bbox.y > title.bbox.y
++                && g.bbox.y + g.bbox.h < bbox.y
++                && g.bbox.x < bbox.x + bbox.w
++                && g.bbox.x + g.bbox.w > bbox.x
++        });
++        (!taken).then(|| Cell {
++            text: title.text.clone(),
++            bbox: title.bbox,
++            words: title.words.clone(),
++            row: 0,
++            col: 0,
++            rowspan: 1,
++            colspan: 1,
++            header: true,
++            spans: vec![],
++        })
++    }
++
++    /// Fields that no column gives, by their captions inside the rows of each
++    /// record: VIN: and Stock #: in a cell of several lines.
++    fn captioned(
++        &mut self,
++        leaves: &Leaves<'_>,
++        maps: &[rows::Mapping],
++        places: &[(usize, usize, u32)],
++        path: &str,
++        out: &mut [Value],
++    ) {
++        let mapped = |grid: usize, f: usize| {
++            maps.iter().any(|m| m.grid == grid && m.columns[f].is_some())
++        };
++        let free: Vec<usize> = (0..leaves.len())
++            .filter(|&f| places.iter().any(|p| !mapped(p.1, f)))
++            .collect();
++        if free.is_empty() || places.is_empty() {
++            return;
++        }
++        let some: Leaves<'_> = free.iter().map(|&f| leaves[f].clone()).collect();
++        let candidates: Vec<Candidate> = self
++            .gather(&some)
++            .into_iter()
++            .filter(|c| !c.value.is_empty() && c.site.likeness >= 0.8 && c.site.colon)
++            .collect();
++        for (i, &(record, grid, row)) in places.iter().enumerate() {
++            let (g, sheet) = (&self.grids[grid], self.at(self.grids[grid].table.page));
++            let top = |row: u32| {
++                let cells = g.table.records.iter().find(|r| r.row == row)?;
++                let print = cells.cells.iter().filter(|c| !c.text.trim().is_empty());
++                print.map(|c| c.bbox.y).min_by(f32::total_cmp)
++            };
++            let next = places.get(i + 1).filter(|n| n.1 == grid).and_then(|n| top(n.2));
++            let region = Region {
++                from: (sheet, top(row).unwrap_or(g.bbox.y) - 1.),
++                to: (sheet, next.unwrap_or(g.bbox.y + g.bbox.h + 1.) - 1.),
++                x: (g.bbox.x - 1., g.bbox.x + g.bbox.w + 1.),
++            };
++            let inside = |c: &&Candidate| {
++                let sheet = &self.sheets[c.site.sheet];
++                region.holds(c.site.sheet, &sheet.words[c.site.words[0]].bbox)
++            };
++            let own: Vec<Candidate> = candidates.iter().filter(inside).cloned().collect();
++            if own.is_empty() {
++                continue;
++            }
++            let here = format!("{path}/{record}");
++            let mut filled = out[record].clone();
++            let before = self.found.len();
++            self.settle(&some, &own, &here, &mut filled, region);
++            for said in self.found.split_off(before) {
++                let at = &said.path[here.len()..];
++                let empty = out[record].pointer(at).is_some_and(Value::is_null);
++                if said.status == Status::Found && empty {
++                    if let (Some(slot), Some(v)) = (out[record].pointer_mut(at), filled.pointer(at)) {
++                        *slot = v.clone();
++                    }
++                    self.found.retain(|f| f.path != said.path);
++                    self.found.push(said);
++                }
++            }
++        }
 +    }
 +
 +    /// Write one cell into a record. True when it held a value of the field.
@@ -15820,7 +16492,25 @@ index 0000000..64e7ed5
 +        record: &mut Value,
 +        said: &mut Vec<Found>,
 +    ) -> bool {
-+        let printed = trimmed(&cell.text).to_owned();
++        let mut printed = trimmed(&cell.text);
++        let mut words = cell.words.clone();
++        // Source: Autotrader in the column Source.
++        if let Some((own, rest)) = printed.split_once(':')
++            && !rest.trim().is_empty()
++        {
++            let said = text::tokens(own);
++            let names = text::tokens(&field.name);
++            let title = text::tokens(&caption);
++            if (1..=4).contains(&said.len())
++                && said.iter().all(|t| names.contains(t) || title.contains(t))
++            {
++                if words.len() == cell.text.split_whitespace().count() {
++                    words.drain(..own.split_whitespace().count());
++                }
++                printed = rest.trim();
++            }
++        }
++        let printed = printed.to_owned();
 +        if printed.is_empty() {
 +            return false;
 +        }
@@ -15838,10 +16528,11 @@ index 0000000..64e7ed5
 +            printed: Some(printed),
 +            page: Some(table.page),
 +            bbox: Some(cell.bbox),
-+            words: cell.words.clone(),
++            words,
 +            caption: Some(caption).filter(|c| !c.is_empty()),
 +            place: Some(Place::Cell),
 +            origin: Some(table.origin),
++            signals: self.grasp(cell, table, strength),
 +            ..Found::empty(format!("{path}{at}"), status, confidence)
 +        });
 +        if let Some(v) = meaning
@@ -15930,6 +16621,25 @@ index 0000000..64e7ed5
 +        }
 +    }
 +
++    /// What speaks for and against the value of a cell. How much of the record the
++    /// table explains is added once all its rows are read.
++    fn grasp(&self, cell: &Cell, table: &records::Table, strength: f32) -> Vec<f32> {
++        let flag = |b: bool| f32::from(u8::from(b));
++        vec![
++            1.,
++            strength,
++            0.,
++            flag(table.origin != Origin::Native),
++            flag(table.header_rows > 0),
++            flag(cell.text.chars().any(|c| c.is_ascii_digit())),
++            flag(cell.words.len() > 12),
++            flag(cell.colspan > 1),
++            (table.rows as f32).ln(),
++            0.,
++            self.doubt(self.at(table.page), &cell.words),
++        ]
++    }
++
 +    /// A list of single values: the headers of a table when it asks for them, a
 +    /// column that carries its name, or what follows its caption.
 +    fn singles(
@@ -15953,7 +16663,7 @@ index 0000000..64e7ed5
 +            let grid = self
 +                .grids
 +                .iter()
-+                .find(|g| region.holds(self.at(g.table.page), &g.bbox));
++                .find(|g| !g.aligned && region.holds(self.at(g.table.page), &g.bbox));
 +            let named = beside || grid.is_some_and(|g| rows::names_rows(g));
 +            for column in grid
 +                .iter()
@@ -16110,6 +16820,31 @@ index 0000000..64e7ed5
 +    } else {
 +        (None, caption)
 +    }
++}
++
++/// The lines of an address in one line, with the commas that the breaks stood for.
++fn address(field: &Field, sheet: &sheet::Sheet, words: &[usize]) -> Option<String> {
++    let asks = text::tokens(&field.name).last().is_some_and(|t| t == "address");
++    if !asks || !matches!(field.kind, Kind::Text) {
++        return None;
++    }
++    let mut lines: Vec<(usize, String)> = Vec::new();
++    for &w in words {
++        let word = &sheet.words[w];
++        let line = sheet.segments[word.segment].line;
++        match lines.last_mut() {
++            Some(last) if last.0 == line => {
++                last.1.push(' ');
++                last.1.push_str(&word.text);
++            }
++            _ => lines.push((line, word.text.clone())),
++        }
++    }
++    let lines: Vec<&str> = lines
++        .iter()
++        .map(|l| l.1.trim().trim_end_matches(','))
++        .collect();
++    (lines.len() > 1).then(|| lines.join(", "))
 +}
 +
 +/// Whether one of these lists holds rows with a label and a list of values. The
@@ -16300,10 +17035,10 @@ index 0000000..c4a3250
 +}
 diff --git a/crates/librarian-core/src/pointing/rows.rs b/crates/librarian-core/src/pointing/rows.rs
 new file mode 100644
-index 0000000..04adcae
+index 0000000..2e4d935
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/rows.rs
-@@ -0,0 +1,610 @@
+@@ -0,0 +1,697 @@
 +//! Lists of records from tables: the keys of the schema are matched to the
 +//! columns once, by header, content and position, then every row is read through
 +//! that map. A table that names the keys in its first column is read sideways.
@@ -16332,6 +17067,8 @@ index 0000000..04adcae
 +    digits: Vec<Option<f32>>,
 +    /// The table is the header of the next one and holds no record.
 +    headed: bool,
++    /// Only the alignment of its lines makes it a table.
++    pub aligned: bool,
 +}
 +
 +#[derive(Clone)]
@@ -16350,15 +17087,17 @@ index 0000000..04adcae
 +/// A first row that holds the same kind of print as the rows under it is no
 +/// header, whatever its place or its type face says.
 +fn undress(table: &mut Table) {
-+    if table.header_rows != 1 || table.rows < 2 {
++    let Some(last) = table.header_rows.checked_sub(1) else {
++        return;
++    };
++    if table.header_rows >= table.rows {
 +        return;
 +    }
-+    let row = |r: &&records::Row| r.row == 0;
-+    let Some(first) = table.records.iter().find(row) else {
++    let Some(row) = table.records.iter().find(|r| r.row == last) else {
 +        return;
 +    };
 +    let (mut alike, mut other) = (0, 0);
-+    for c in first
++    for c in row
 +        .cells
 +        .iter()
 +        .filter(|c| c.col > 0 && !c.text.trim().is_empty())
@@ -16366,18 +17105,21 @@ index 0000000..04adcae
 +        let same = c.colspan == 1
 +            && !period(&c.text)
 +            && digits(std::iter::once(c.text.as_str()))
-+                .zip(digits(column(table, c.col, 1)))
++                .zip(digits(column(table, c.col, last + 1)))
 +                .is_some_and(|(a, b)| a >= 0.3 && b >= 0.3 && (a - b).abs() <= 0.45);
 +        if same { alike += 1 } else { other += 1 }
 +    }
-+    if alike == 0 || alike < other {
++    // Under another header row the names in a row may outnumber its figures.
++    if alike == 0 || alike < if last > 0 { 2 } else { other } {
 +        return;
 +    }
-+    table.header_rows = 0;
++    table.header_rows = last;
 +    for c in &mut table.columns {
-+        c.path.clear();
++        let own = c.header_cells.iter().filter(|h| h[0] == last).count();
++        c.path.truncate(c.path.len().saturating_sub(own));
++        c.header_cells.retain(|h| h[0] != last);
 +    }
-+    for r in table.records.iter_mut().filter(|r| r.row == 0) {
++    for r in table.records.iter_mut().filter(|r| r.row == last) {
 +        r.role = Row::Data;
 +    }
 +}
@@ -16393,32 +17135,48 @@ index 0000000..04adcae
 +    words.clone().any(year) || words.all(|w| w.len() <= 3)
 +}
 +
++/// Where the records of a table start.
++pub struct Starts {
++    /// The rows that start a record, when something counts the records.
++    pub rows: Option<std::collections::BTreeSet<u32>>,
++    /// The column whose cells in those rows are nothing but a counted label.
++    pub label: Option<u32>,
++    /// The columns that give amounts, dates and codes.
++    pub typed: Vec<u32>,
++}
++
 +/// The rows that start a record, when a column counts the records and rows
 +/// without a number stand between them; and the columns that give amounts, dates
 +/// and codes.
-+pub fn starts(
-+    lens: &Lens<'_>,
-+    grid: &Grid,
-+    map: &Mapping,
-+) -> (Option<std::collections::BTreeSet<u32>>, Vec<u32>) {
++pub fn starts(lens: &Lens<'_>, grid: &Grid, map: &Mapping) -> Starts {
 +    let table = &grid.table;
++    // The number at the start of a cell, or at the end of a short label: Comp 2.
 +    let number = |row: &records::Row, col: u32| {
 +        let text = row.cells.iter().find(|c| c.col == col)?.text.trim();
-+        let word = text.split_whitespace().next()?.trim_end_matches(['.', ')']);
++        let words: Vec<&str> = text.split_whitespace().collect();
++        let named = (2..=3).contains(&words.len())
++            && words[..words.len() - 1]
++                .iter()
++                .all(|w| w.chars().all(|c| c.is_alphabetic() || c == '#'));
++        let word = if named { words.last() } else { words.first() }?;
++        let word = word.trim_start_matches('#').trim_end_matches(['.', ')', ':']);
 +        let plain = word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit());
 +        // 1990, 1991 are years, 0004 is the fourth record.
-+        plain
-+            .then(|| word.parse::<u32>().ok())
-+            .flatten()
-+            .filter(|n| *n < 1000)
++        let number = plain.then(|| word.parse::<u32>().ok()).flatten()?;
++        (number < 1000).then_some((number, named))
 +    };
 +    let all = body(table, map.from).count();
 +    let mut columns: Vec<u32> = map.columns.iter().flatten().map(|c| c.0).collect();
 +    columns.push(0);
 +    columns.sort_unstable();
-+    let starts = columns.into_iter().find_map(|col| {
++    // Labels and plain numbers count apart: 58 Miles is not the record after Comp 1.
++    let kinds = columns.iter().flat_map(|&c| [(c, true), (c, false)]);
++    let counted = kinds.into_iter().find_map(|(col, named)| {
 +        let said: Vec<(u32, u32)> = body(table, map.from)
-+            .filter_map(|r| Some((r.row, number(r, col)?)))
++            .filter_map(|r| {
++                let (n, label) = number(r, col)?;
++                (label == named).then_some((r.row, n))
++            })
 +            .collect();
 +        // One more than the number before it, or the first of a new count.
 +        let steps = said.windows(2).filter(|w| w[1].1 == w[0].1 + 1).count();
@@ -16430,7 +17188,7 @@ index 0000000..04adcae
 +            && steps >= 2
 +            && (steps + anew) * 5 >= (said.len() - 1) * 4
 +            && said.len() < all)
-+            .then(|| said.iter().map(|s| s.0).collect())
++            .then(|| (said.iter().map(|s| s.0).collect(), named.then_some(col)))
 +    });
 +    let typed = map
 +        .columns
@@ -16438,9 +17196,10 @@ index 0000000..04adcae
 +        .enumerate()
 +        .filter(|(f, _)| matches!(lens.wanted[*f].sort, Sort::Amount | Sort::Date | Sort::Code))
 +        .filter_map(|(_, c)| Some((*c)?.0))
-+        .filter(|&c| column(table, c, map.from).any(|t| !t.trim().is_empty()))
++        .filter(|&c| holds(table, map.from, c))
 +        .collect();
-+    (starts, typed)
++    let (rows, label) = counted.map_or((None, None), |(rows, label)| (Some(rows), label));
++    Starts { rows, label, typed }
 +}
 +
 +pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
@@ -16511,6 +17270,7 @@ index 0000000..04adcae
 +        extent,
 +        digits,
 +        headed,
++        aligned: false,
 +    }
 +}
 +
@@ -16540,12 +17300,26 @@ index 0000000..04adcae
 +    let (mut good, mut all) = (0., 0);
 +    for text in cells.map(str::trim).filter(|t| !t.is_empty()) {
 +        all += 1;
++        if wanted.measured && !value::measure(text) {
++            continue;
++        }
 +        good += match &wanted.field.kind {
 +            Kind::Choice(options) => value::option(options, text).map_or(0., |o| o.1),
 +            _ => {
 +                let words: Vec<&str> = text.split_whitespace().collect();
 +                value::find(wanted.sort, &words, habits.comma).map_or(0., |(r, f)| {
-+                    if r.len() == words.len() { f } else { 0.4 * f }
++                    // 27 KG is a number with its unit.
++                    let unit = wanted.sort == Sort::Amount
++                        && r.start == 0
++                        && words.len() - r.len() <= 2
++                        && words[r.end..].iter().all(|w| !w.chars().any(|c| c.is_ascii_digit()));
++                    if r.len() == words.len() {
++                        f
++                    } else if unit {
++                        0.9 * f
++                    } else {
++                        0.4 * f
++                    }
 +                })
 +            }
 +        };
@@ -16648,7 +17422,8 @@ index 0000000..04adcae
 +        }
 +    });
 +    if upright.is_none()
-+        && let Some(columns) = labelled(lens, grid, habits)
++        && let Some(columns) =
++            labelled(lens, grid, habits).or_else(|| priced(lens, grid, habits))
 +    {
 +        // The first row of such a table is a record like the others.
 +        return Some(Mapping {
@@ -16745,6 +17520,37 @@ index 0000000..04adcae
 +    Some(columns)
 +}
 +
++/// A list without a header: words on the left, an amount on the right. They are
++/// what was bought and what it cost.
++fn priced(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<(u32, f32)>>> {
++    let table = &grid.table;
++    if table.header_rows > 0 || !(2..=4).contains(&table.cols) {
++        return None;
++    }
++    let named = |names: &[&str], sort: Sort| {
++        names.iter().find_map(|n| {
++            (0..lens.wanted.len()).find(|&f| {
++                lens.wanted[f].sort == sort
++                    && super::text::tokens(&lens.wanted[f].field.name)
++                        .iter()
++                        .any(|t| t == n)
++            })
++        })
++    };
++    let item = named(&["description", "item", "product", "service", "name"], Sort::Text)?;
++    let cost = named(&["total", "amount", "price", "charge", "cost"], Sort::Amount)?;
++    let left = (0..table.cols - 1).find(|&c| grid.digits[c as usize].is_some_and(|d| d < 0.4))?;
++    let last = table.cols - 1;
++    let (fit, cells) = fit(lens, cost, column(table, last, 0), habits);
++    if fit < 0.7 || cells < 2 {
++        return None;
++    }
++    let mut columns = vec![None; lens.wanted.len()];
++    columns[item] = Some((left, 0.5));
++    columns[cost] = Some((last, 0.5));
++    Some(columns)
++}
++
 +/// The first column often names the rows under a blank header. It goes to the
 +/// first text field that is left over.
 +fn name_column(lens: &Lens<'_>, grid: &Grid, columns: &mut [Option<(u32, f32)>], habits: &Habits) {
@@ -16784,11 +17590,17 @@ index 0000000..04adcae
 +    habits: &Habits,
 +) -> Option<Mapping> {
 +    let mut columns = vec![None; first.columns.len()];
-+    let (mut fits, mut count) = (0., 0);
-+    for (f, mapped) in first.columns.iter().enumerate() {
-+        let Some((c, strength)) = *mapped else {
-+            continue;
-+        };
++    let (mut fits, mut count, mut misfits) = (0., 0, 0);
++    // A column that was blank so far must not take the place of a filled one.
++    let blank = |c: u32| before.digits[c as usize].is_none();
++    let mut order: Vec<(usize, u32, f32)> = first
++        .columns
++        .iter()
++        .enumerate()
++        .filter_map(|(f, m)| m.map(|(c, strength)| (f, c, strength)))
++        .collect();
++    order.sort_by_key(|&(_, c, _)| blank(c));
++    for (f, c, strength) in order {
 +        let (a, b) = before.extent[c as usize];
 +        let shared = |e: &(f32, f32)| e.1.min(b) - e.0.max(a);
 +        let Some((col, e)) = grid
@@ -16801,22 +17613,25 @@ index 0000000..04adcae
 +            continue;
 +        };
 +        let col = col as u32;
-+        if shared(e) < 0.3 * (b - a).min(e.1 - e.0)
++        let least = if blank(c) { 0.6 } else { 0.3 };
++        if shared(e) < least * (b - a).min(e.1 - e.0)
 +            || columns.iter().flatten().any(|x: &(u32, f32)| x.0 == col)
 +        {
 +            continue;
 +        }
 +        if let (Some(a), Some(b)) = (before.digits[c as usize], grid.digits[col as usize]) {
 +            if !before.headed && (a - b).abs() > 0.4 {
-+                return None;
++                misfits += 1;
++                continue;
 +            }
 +            fits += fit(lens, f, column(&grid.table, col, 0), habits).0;
 +            count += 1;
 +        }
 +        columns[f] = Some((col, strength));
 +    }
-+    let matched = first.columns.iter().flatten().count();
-+    if count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
++    let filled = |c: &&(u32, f32)| !blank(c.0);
++    let matched = first.columns.iter().flatten().filter(filled).count();
++    if misfits * 4 > count || count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
 +        return None;
 +    }
 +    // Does a row hold the same kind of print as the columns, or is it a header?
@@ -16901,6 +17716,13 @@ index 0000000..04adcae
 +        .is_some_and(|d| d < 0.4)
 +        && !rest.is_empty()
 +        && rest.iter().sum::<f32>() / rest.len() as f32 > 0.6
++}
++
++/// The one name in a header row that is a band over the whole table.
++pub fn band(table: &Table) -> Option<&Cell> {
++    let row = table.records.iter().find(|r| r.row == 0 && table.header_rows > 0)?;
++    let mut said = row.cells.iter().filter(|c| !c.text.trim().is_empty());
++    said.next().filter(|c| c.col == 0 && said.next().is_none())
 +}
 +
 +/// The section row that stands above a row.
@@ -17349,10 +18171,10 @@ index 0000000..3f6fca8
 +}
 diff --git a/crates/librarian-core/src/pointing/sheet.rs b/crates/librarian-core/src/pointing/sheet.rs
 new file mode 100644
-index 0000000..9f928db
+index 0000000..3cf25b9
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/sheet.rs
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,313 @@
 +//! The words of a page as lines and segments. A segment is a run of words with
 +//! no wide gap and no drawn line between them.
 +use crate::layout::{Document, PageInput, Rect};
@@ -17486,6 +18308,17 @@ index 0000000..9f928db
 +        let mut last: Option<usize> = None;
 +        for i in line {
 +            let w = &page.words[i];
++            // A second text layer, or bold made by printing twice.
++            let twice = sheet.words.iter().rev().take(3).any(|b| {
++                let across = right(&b.bbox).min(right(&w.bbox)) - b.bbox.x.max(w.bbox.x);
++                let down = bottom(&b.bbox).min(bottom(&w.bbox)) - b.bbox.y.max(w.bbox.y);
++                b.text == w.text
++                    && across > 0.5 * b.bbox.w.min(w.bbox.w)
++                    && down > 0.5 * b.bbox.h.min(w.bbox.h)
++            });
++            if twice {
++                continue;
++            }
 +            let apart = last.is_none_or(|p| {
 +                let before = &page.words[p].bbox;
 +                let gap = w.bbox.x - right(before);
@@ -17980,10 +18813,10 @@ index 0000000..9738aa2
 +}
 diff --git a/crates/librarian-core/src/pointing/value.rs b/crates/librarian-core/src/pointing/value.rs
 new file mode 100644
-index 0000000..01c3787
+index 0000000..ba3a4a4
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/value.rs
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,593 @@
 +//! Printed values: which words of a region form a value of the wanted sort, and
 +//! what they mean. The printed words are always kept beside the meaning.
 +use super::{
@@ -18310,10 +19143,11 @@ index 0000000..01c3787
 +pub fn ticked(printed: &str) -> Option<bool> {
 +    let w = printed.trim();
 +    match w {
-+        "☒" | "☑" | "✓" | "✔" | "✗" | "✘" | "■" | "⊠" | "[x]" | "[X]" => {
++        // OCR reads a crossed or an empty box as a character of the same shape.
++        "☒" | "☑" | "✓" | "✔" | "✗" | "✘" | "■" | "⊠" | "[x]" | "[X]" | "区" | "図" => {
 +            return Some(true);
 +        }
-+        "☐" | "□" | "[ ]" | "[]" | "❏" | "○" => return Some(false),
++        "☐" | "□" | "[ ]" | "[]" | "❏" | "○" | "口" | "囗" => return Some(false),
 +        _ => {}
 +    }
 +    match w
@@ -18354,7 +19188,9 @@ index 0000000..01c3787
 +                    "$" | "€" | "£" | "(" | "-" | "USD" | "EUR" | "GBP" | "US$" | "R" | "($" | "−"
 +                );
 +                if sign && i + 1 < n {
-+                    let mut j = i + 2;
++                    // Or two of them: - $ 500.00.
++                    let money = matches!(bare(words[i + 1]), "$" | "€" | "£") && i + 2 < n;
++                    let mut j = i + 2 + usize::from(money);
 +                    if j < n && matches!(bare(words[j]), ")" | "CR" | "-") {
 +                        j += 1;
 +                    }
@@ -18442,6 +19278,35 @@ index 0000000..01c3787
 +            ))
 +        }
 +    }
++}
++
++/// Whether a printed word is one of the two answers, and which.
++pub fn answer(printed: &str) -> Option<bool> {
++    match bare(printed).trim_matches('.').to_lowercase().as_str() {
++        "yes" => Some(true),
++        "no" => Some(false),
++        _ => None,
++    }
++}
++
++/// Whether a field of plain text asks for a measure, which holds a digit:
++/// depth_set, hole_size.
++pub fn measured(field: &Field) -> bool {
++    const MEASURES: &[&str] = &[
++        "depth", "size", "weight", "length", "width", "height", "distance", "pressure", "volume",
++        "percent", "percentage", "temperature", "quantity", "count", "miles", "acres", "area",
++        "gravity", "mileage", "odometer", "year", "age", "diameter", "thickness", "zip", "phone",
++    ];
++    let words = text::tokens(&field.name);
++    matches!(field.kind, Kind::Text)
++        && (words.last().is_some_and(|w| MEASURES.contains(&w.as_str()))
++            || matches!(&words[..], [w, end] if end == "set" && MEASURES.contains(&w.as_str())))
++}
++
++/// Whether some print can be a measure: it holds a digit or says that there is none.
++pub fn measure(printed: &str) -> bool {
++    let words = ["n/a", "na", "none", "tbd", "unknown", "nil", "various", "surface"];
++    printed.chars().any(|c| c.is_ascii_digit()) || words.contains(&printed.trim().to_lowercase().as_str())
 +}
 +
 +/// The option of a closed list that the printed words name.
@@ -23793,6 +24658,135 @@ index 0000000..6cb69e5
 +print(f"{len(set(doc))} documents, {len(X)} claims, {100 * y.mean():.1f}% right; kept aside {test.sum()}")
 +for cut in (.3, .5, .7, .9): g = p >= cut; print(f"  given at {cut}: right {100 * y[test][g].mean() if g.any() else 0:.1f}%  of the right claims {100 * y[test][g].sum() / max(1, y[test].sum()):.1f}%")
 +json.dump([round(float(x), 4) for x in b], open(a.out, "w")); print(np.round(b, 2).tolist())
+diff --git a/tools/train/pointing/hard.py b/tools/train/pointing/hard.py
+new file mode 100644
+index 0000000..27a402a
+--- /dev/null
++++ b/tools/train/pointing/hard.py
+@@ -0,0 +1,123 @@
++#!/usr/bin/env python3
++"""Make harder synthetic documents than synth.py, with exact truth, for fitting how far a value can be trusted.
++usage: hard.py OUT COUNT [SEED] [--scans SHARE]     (needs pymupdf, numpy)
++Adds what real pages do to a reader: the same caption under two headings, captions that nearly say the key, keys that are
++not printed although their neighbours are, tables and lists nobody asked for, total, wrapped and section rows, printed
++Yes/No pairs, addresses of several lines. A share of the pages is turned into slanted, noisy images without text.
++No text, name or layout of an evaluation collection is used."""
++import argparse, json, random
++from pathlib import Path
++import numpy as np, pymupdf
++from synth import *
++
++HEADINGS = {"customer": ["Customer", "Bill To", "Buyer"], "supplier": ["Supplier", "Vendor", "Remit To"], "patient": ["Patient Information", "Patient"], "employee": ["Employee"], "owner": ["Owner of Record", "Owner"], "operator": ["Operator"], "tenant": ["Tenant", "Lessee"], "applicant": ["Applicant"]}
++NEAR = ["Previous", "Estimated", "Page", "Prior Year", "Adjusted", "Revised", "Other", "Net", "Annual"]
++ASKS = [("is_amended", "Amended return?"), ("tax_exempt", "Tax exempt"), ("is_final", "Final report?"), ("insured_elsewhere", "Other insurance?"), ("signature_on_file", "Signature on file"), ("hazardous", "Hazardous material?"), ("partial_shipment", "Partial shipment allowed")]
++OTHERS = [("payments", ["Date", "Reference", "Paid"], [date, code, money]), ("contacts", ["Contact", "Phone", "City"], [person, phone, lambda r: r.choice(PLACE)]), ("rates", ["Zone", "Rate", "Minimum"], [lambda r: "Zone " + r.choice("ABCDEF"), percent, money]), ("history", ["Year", "Total", "Tax"], [lambda r: str(r.randint(2009, 2024)), money, money]), ("deliveries", ["Date", "Description", "Quantity"], [date, COLUMNS[0][2], COLUMNS[2][2]])]
++
++def number(printed): return float(printed.replace("$", "").replace(",", "").replace("%", "").replace(" ", ""))
++
++def page(r):
++    doc = pymupdf.open(); p = doc.new_page(width=612, height=792); size = r.choice([8, 9, 9, 10, 10, 11]); regular, bold = r.choice([("helv", "hebo"), ("tiro", "tibo"), ("cour", "cobo")])
++    cap = r.choice([bold, regular, regular]); mark = r.choice([":", ":", "", ""]); y = 48; props, truth = {}, {}
++    width = lambda s, f=regular, z=None: pymupdf.get_text_length(s, f, z or size)
++    put = lambda x, y, s, f=regular, z=None: p.insert_text((x, y), s, fontname=f, fontsize=z or size)
++    put(60, y, r.choice(["STATEMENT", "INVOICE", "APPLICATION", "CERTIFICATE", "REPORT OF SERVICE", "NOTICE"]) + " " + firm(r), bold, size + 4); y += 30
++    def ask(key, printed, make=None, share=.85):
++        if key in props or r.random() > share: return
++        as_number = make in NUMERIC and r.random() < .6
++        props[key] = {"type": ["number" if as_number else "string", "null"]}; truth[key] = None if not printed else number(printed) if as_number else printed
++    def pair(x, y, w, caption, printed, how):
++        shown = caption + mark
++        if how == "below":
++            if r.random() < .5: p.draw_rect(pymupdf.Rect(x - 3, y - size * 1.1, x + w - 6, y + size * 1.7), width=.5)
++            put(x, y, shown, cap, size * r.choice([.8, 1])); printed and put(x + r.choice([0, 5]), y + size * 1.35, printed)
++        else:
++            at = x + (width(shown, cap) + r.uniform(4, 8) if how == "inline" else max(width(shown, cap) + 10, w * .42)); put(x, y, shown, cap); printed and put(at, y, printed)
++    how = r.choice(["inline", "column", "below"]); deep = size * (3.1 if how == "below" else 1.7)
++    # two parties side by side or one under the other, with the same plain captions
++    if r.random() < .75:
++        roles = r.sample(sorted(HEADINGS), 2); lines = r.sample([x for x in PARTY if x[0] != "address"], r.randint(2, 4)); block = r.random() < .5; top = y; side = r.random() < .6
++        for i, role in enumerate(roles):
++            x = 60 + (260 * i if side else 0); y = top if side else y; put(x, y, r.choice(HEADINGS[role]) + r.choice(["", ":"]), bold); y += size * 1.7
++            if block:
++                name, road, town = r.choice([person, firm])(r), street(r), f"{r.choice(PLACE)}, {r.choice(['TX', 'OH', 'NY', 'CA'])} {digits(r, 5)}"
++                for s in (name, road, town): put(x, y, s); y += size * 1.25
++                ask(f"{role}_name", name); ask(f"{role}_address", f"{road}, {town}"); y += size
++            else:
++                for end, prints, make in lines:
++                    printed = "" if r.random() < .12 else make(r); pair(x, y, 250, prints[0], printed, how); ask(f"{role}_{end}", printed, make); y += deep
++        y += 6
++    # single fields, some with a neighbour that nearly says the same
++    fields = pool(r)[: r.randint(4, 14)]; n = 0
++    while n < len(fields) and y < 430:
++        across = r.choice([1, 2, 2]); w = 500 / across
++        for c in range(across):
++            if n >= len(fields): break
++            key, caption, make = fields[n]; n += 1; printed = "" if r.random() < .15 else make(r); pair(60 + c * w, y, w, caption, printed, how); ask(key, printed, make)
++            if across == 1 and r.random() < .3 and how != "below": y += deep; pair(60, y, w, f"{r.choice(NEAR)} {caption}", make(r), how)
++        y += deep
++    # asked for and not printed, although something like it is
++    have = [f[0] for f in fields]
++    for head in {k.split("_")[0] for k in have}:
++        for end in r.sample(["number", "date", "amount", "status", "name", "phone", "type"], 2):
++            if f"{head}_{end}" not in have: ask(f"{head}_{end}", "", share=.25)
++    for key, caption in r.sample(ASKS, r.choice([0, 0, 1, 2])):
++        said = r.choice([True, False, None]); x = 60 + width(caption + " ") + 20; put(60, y, caption, cap); box = r.choice(["draw", "text"])
++        for word, on in (("Yes", said is True), ("No", said is False)):
++            if box == "draw":
++                p.draw_rect(pymupdf.Rect(x, y - size * .8, x + size * .8, y), width=.6); on and put(x + size * .1, y - size * .05, "X", bold)
++            else: put(x, y, "[X]" if on else "[ ]")
++            put(x + size * 1.7, y, word); x += size * 6
++        y += size * 1.8; props[key] = {"type": ["boolean", "null"]}; truth[key] = said
++    if r.random() < .5: p.insert_textbox(pymupdf.Rect(60, y, 552, y + 44), " ".join(m.format(r.choice(fields)[1].lower()) for m in r.sample(MENTIONS, 3)), fontname=regular, fontsize=size - 1); y += 50
++    def table(heads, rows, x=60, total=None):
++        nonlocal y
++        w = 492 / len(heads); lined = r.random() < .5
++        for i, h in enumerate(heads): put(x + i * w, y, h, bold, size - 1)
++        if r.random() < .7: p.draw_line((x - 2, y + 4), (556, y + 4), width=.6)
++        for row in rows:
++            y += size * 1.55
++            for i, s in enumerate(row): s and put(x + i * w, y, s, regular, size - 1)
++            if lined: p.draw_line((x - 2, y + 3), (556, y + 3), width=.3)
++        if total: y += size * 1.7; put(x, y, r.choice(["Total", "Totals", "Subtotal"]), bold, size - 1); put(x + (len(heads) - 1) * w, y, total, bold, size - 1)
++        y += size * 3
++    def asked():
++        columns = r.sample(COLUMNS, r.randint(3, 6)); columns.sort(key=COLUMNS.index); w = 492 / len(columns); keep = r.sample(columns, r.randint(2, len(columns))); rows, said = [], []; odd = r.choice(["", "", "wrap", "section", "count"])
++        for k in range(r.randint(2, 8)):
++            row = []
++            for key, _, make in columns:
++                s = "" if r.random() < .06 else make(r)
++                while width(s, regular, size - 1) > w - 6: s = make(r)
++                row.append(s)
++            if not any(row): continue
++            if odd == "section" and k % 3 == 0: rows.append([r.choice(["Materials", "Labor", "Other charges", "Region North"])] + [""] * (len(columns) - 1))
++            rows.append(row); said.append({c[0]: s or None for c, s in zip(columns, row)})
++            if odd == "wrap" and columns[0][0] == "description" and row[0] and r.random() < .6: rows.append([r.choice(["incl. fittings", "as agreed", "second visit"])] + [""] * (len(columns) - 1))
++        name = r.choice(["line_items", "items", "entries", "services", "charges"]); last = columns[-1][2] in NUMERIC
++        table([r.choice(c[1]) for c in columns], rows, total=money(r) if last and r.random() < .5 else None)
++        keys = [c[0] for c in keep] + ([r.choice(["remarks", "location", "warehouse"])] if r.random() < .25 else [])
++        props[name] = {"type": "array", "items": {"type": "object", "properties": {k: {"type": ["string", "null"]} for k in keys}}}; truth[name] = [{k: row.get(k) for k in keys} for row in said]
++    def other(ask_for_another=False):
++        name, heads, makes = r.choice(OTHERS); table(heads, [[m(r) for m in makes] for _ in range(r.randint(2, 6))])
++        if ask_for_another:
++            keys = r.sample([c[0] for c in COLUMNS], 3) + ["remarks"]; props["adjustments"] = {"type": "array", "items": {"type": "object", "properties": {k: {"type": ["string", "null"]} for k in keys}}}; truth["adjustments"] = []
++    parts = r.choice([[asked], [asked, other], [other, asked], [lambda: other(True)], [other], []]); [f() for f in parts if y < 600]
++    items = list(props.items()); r.shuffle(items)
++    return doc, {"type": "object", "properties": dict(items)}, truth
++
++def scan(doc, r):
++    """The page as a slanted, soft and speckled image."""
++    dpi = r.choice([110, 130, 150, 200]); pix = doc[0].get_pixmap(matrix=pymupdf.Matrix(dpi / 72, dpi / 72).prerotate(r.uniform(-.8, .8)), colorspace=pymupdf.csGRAY)
++    a = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width].astype(float); k = r.uniform(0, .3)
++    for axis in (0, 1): a = (1 - 2 * k) * a + k * np.roll(a, 1, axis) + k * np.roll(a, -1, axis)
++    g = np.random.default_rng(r.randint(0, 1 << 30)); a = 255 - (255 - a) * r.uniform(.55, 1) + g.normal(0, r.uniform(2, 16), a.shape); a[g.random(a.shape) < r.uniform(0, .002)] = 0
++    a = a.clip(0, 255).astype(np.uint8); image = pymupdf.Pixmap(pymupdf.csGRAY, a.shape[1], a.shape[0], a.tobytes(), False).tobytes("jpeg", jpg_quality=r.choice([35, 55, 80]))
++    new = pymupdf.open(); p = new.new_page(width=612, height=792); p.insert_image(p.rect, stream=image); return new
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("count", type=int); ap.add_argument("seed", type=int, nargs="?", default=23); ap.add_argument("--scans", type=float, default=0.); a = ap.parse_args()
++    out = Path(a.out); out.mkdir(parents=True, exist_ok=True); r = random.Random(a.seed)
++    for i in range(a.count):
++        doc, schema, truth = page(r); doc = scan(doc, r) if r.random() < a.scans else doc; doc.save(out / f"h{i:05}.pdf")
++        (out / f"h{i:05}.schema.json").write_text(json.dumps(schema)); (out / f"h{i:05}.truth.json").write_text(json.dumps(truth))
 diff --git a/tools/train/pointing/near_table.py b/tools/train/pointing/near_table.py
 new file mode 100644
 index 0000000..54122a8
@@ -23946,3 +24940,71 @@ index 0000000..f48171a
 +    for i in range(int(sys.argv[2])):
 +        doc, schema, truth = make(r); doc.save(out / f"s{i:05}.pdf")
 +        (out / f"s{i:05}.schema.json").write_text(json.dumps(schema)); (out / f"s{i:05}.truth.json").write_text(json.dumps(truth))
+diff --git a/tools/train/pointing/trust.py b/tools/train/pointing/trust.py
+new file mode 100644
+index 0000000..560cec7
+--- /dev/null
++++ b/tools/train/pointing/trust.py
+@@ -0,0 +1,62 @@
++#!/usr/bin/env python3
++"""Fit how far a given value can be believed, for single values and for table cells, on synthetic documents.
++usage: trust.py CLAIMS_DIR TRUTH_DIR OUT.json [--pull X] [--without NAME,...]
++The signals are those the `pointing` example records with `claims`. Logistic regression; the figures printed are for
++documents that a fit did not see (five folds). No evaluation document is read here."""
++import argparse, json, re
++from pathlib import Path
++import numpy as np
++NAMES = {"single": "one odds margin rivals scan likeness colon fit digits inside right below long doubt crowded".split(), "cell": "one strength share scan headed digits long spans rows follows doubt".split()}
++
++def plain(v): return re.sub(r"\W", "", str(v)).lower() if not isinstance(v, (int, float)) or isinstance(v, bool) else str(round(float(v), 4)).removesuffix(".0")
++def same(a, b): return a is not None and b is not None and plain(a) == plain(b)
++
++def aligned(ours, true):
++    """The true record for each record of ours, in order, with as many equal values as possible."""
++    n, m = len(ours), len(true); hit = lambda a, b: sum(same(v, b.get(k)) for k, v in a.items()) if isinstance(a, dict) else int(same(a, b))
++    s = np.zeros((n + 1, m + 1)); g = [[hit(a, b) for b in true] for a in ours]
++    for i in range(n - 1, -1, -1):
++        for j in range(m - 1, -1, -1): s[i][j] = max(s[i + 1][j], s[i][j + 1], s[i + 1][j + 1] + g[i][j] + 1e-3)
++    out, i, j = {}, 0, 0
++    while i < n and j < m:
++        if s[i][j] == s[i + 1][j + 1] + g[i][j] + 1e-3: out[i] = j; i += 1; j += 1
++        elif s[i][j] == s[i + 1][j]: i += 1
++        else: j += 1
++    return out
++
++def rows(claims, truth):
++    """kind, document, signals and whether the value is right, for every value given."""
++    out = []
++    for f in sorted(Path(claims).glob("*.json")):
++        t, d = json.load(open(Path(truth) / f"{f.stem}.truth.json")), json.load(open(f)); maps = {k: aligned(v, t.get(k) or []) for k, v in d["data"].items() if isinstance(v, list)}
++        for x in d["fields"]:
++            if x["status"] != "found" or not x.get("signals"): continue
++            path = x["path"].split("/")[1:]; ours, true = d["data"], t
++            if len(path) > 1:
++                k, i = path[0], int(path[1]); j = maps[k].get(i); ours = ours[k][i]; true = t[k][j] if j is not None else {}; path = path[2:]
++                if not path: ours, true, path = {"": ours}, {"": true or None}, [""]
++            out.append(("cell" if x["place"] == "cell" else "single", f.stem, x["signals"], same(ours.get(path[0]), true.get(path[0]) if isinstance(true, dict) else None), x["confidence"]))
++    return out
++
++def fit(X, y, w, pull):
++    b = np.zeros(X.shape[1])
++    for _ in range(80):
++        p = 1 / (1 + np.exp(-np.clip(X @ b, -30, 30))); g = X.T @ (w * (p - y)) + pull * b * (np.arange(len(b)) > 0)
++        step = np.linalg.solve((X * (w * p * (1 - p))[:, None]).T @ X + pull * np.eye(len(b)) * (np.arange(len(b)) > 0) + 1e-6 * np.eye(len(b)), g); b -= step
++        if np.abs(step).max() < 1e-7: break
++    return b
++
++def table(p, y, by=None):
++    for lo, hi in ((0, .5), (.5, .6), (.6, .7), (.7, .8), (.8, .9), (.9, 1.01)):
++        g = (p >= lo) & (p < hi)
++        if g.any(): print(f"   {lo:.1f}-{min(hi, 1):.1f}  n {g.sum():5}  right {100 * y[g].mean():5.1f}%" + (f"   mean over types {100 * np.mean([y[g & (by == t)].mean() for t in set(by[g])]):5.1f}% ({len(set(by[g]))} types)" if by is not None else ""))
++
++if __name__ == "__main__":
++    ap = argparse.ArgumentParser(); ap.add_argument("claims"); ap.add_argument("truth"); ap.add_argument("out"); ap.add_argument("--pull", type=float, default=1.); ap.add_argument("--without", default=""); a = ap.parse_args()
++    R, out = rows(a.claims, a.truth), {}
++    for kind in ("single", "cell"):
++        own = [r for r in R if r[0] == kind]; X = np.array([r[2] for r in own], float); y = np.array([r[3] for r in own], float); docs = np.array([r[1] for r in own]); X[:, [NAMES[kind].index(n) for n in a.without.split(",") if n in NAMES[kind]]] = 0
++        names, back, count = np.unique(docs, return_inverse=True, return_counts=True); w = 1 / np.sqrt(count[back]); fold = back % 5; p = np.zeros(len(y))
++        for k in range(5): p[fold == k] = 1 / (1 + np.exp(-X[fold == k] @ fit(X[fold != k], y[fold != k], w[fold != k], a.pull)))
++        b = fit(X, y, w, a.pull); print(kind, len(y), "values,", f"{100 * y.mean():.1f}% right"); print("  before"); table(np.array([r[4] for r in own]), y); print("  fitted"); table(p, y); out[kind] = [round(float(v), 3) for v in b]; print("  ", {n: round(float(v), 2) for n, v in zip(NAMES[kind], b)})
++    json.dump(out, open(a.out, "w"))

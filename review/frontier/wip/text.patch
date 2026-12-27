@@ -241,12 +241,28 @@ index e90b9ae..44184cd 100644
          },
      ];
      let stats = text::DocStats::measure(std::iter::once(&input));
+diff --git a/crates/librarian-core/src/layout/text.rs b/crates/librarian-core/src/layout/text.rs
+index 0aeeada..80480dd 100644
+--- a/crates/librarian-core/src/layout/text.rs
++++ b/crates/librarian-core/src/layout/text.rs
+@@ -866,7 +866,10 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+                     let gap = word.bbox.x - left.bbox.right();
+                     let stretched = gap < 0.6 * word_size(word)
+                         && left.text.ends_with(wide)
+-                        && word.text.starts_with(wide);
++                        && word.text.starts_with(wide)
++                        || gap < 0.1 * word_size(word)
++                            && left.text.ends_with(unspaced)
++                            && word.text.starts_with(unspaced);
+                     let gap = gap.max(left.bbox.x - word.bbox.right());
+                     let trailing = gap < 0.15 * word_size(word)
+                         && word.text.starts_with([',', ';', '.', ')'])
 diff --git a/crates/librarian-native/examples/tx_probe.rs b/crates/librarian-native/examples/tx_probe.rs
 new file mode 100644
-index 0000000..5c38fbd
+index 0000000..6e1e0de
 --- /dev/null
 +++ b/crates/librarian-native/examples/tx_probe.rs
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +//! Private test driver: the arguments and the files of `librarian parse`, in one process.
 +use anyhow::{Context, Result};
 +use librarian_core::layout::{self, RenderOptions};
@@ -335,8 +351,10 @@ index 0000000..5c38fbd
 +    reader: Option<&mut parse::Reader>,
 +    words: bool,
 +) -> Result<()> {
++    let mut drawing = |_| ();
 +    let engines = parse::Engines {
 +        reader,
++        drawing: Some(&mut drawing),
 +        ..parse::Engines::default()
 +    };
 +    let bind = || parse::pdfium(root, None);
@@ -430,18 +448,19 @@ index 1fa7b04..c635a54 100644
      pub fn load(engines: &Path) -> Result<Self> {
          Self::staffed(engines, crate::inference::threads())
 diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
-index e146c31..9e8baa4 100644
+index e146c31..f66ab69 100644
 --- a/crates/librarian-native/src/parse.rs
 +++ b/crates/librarian-native/src/parse.rs
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  //! Fast deterministic parsing: crack the file, extract positioned words with
  //! font evidence plus everything drawn on the page, and rebuild layout without
  //! model calls.
++mod accents;
 +mod cipher;
  mod clip;
  mod decoding;
  mod face;
-@@ -19,6 +20,7 @@ mod refinement;
+@@ -19,6 +21,7 @@ mod refinement;
  mod residue;
  mod rows;
  mod scans;
@@ -449,7 +468,7 @@ index e146c31..9e8baa4 100644
  mod shapes;
  mod sheets;
  mod spacing;
-@@ -73,9 +75,13 @@ pub fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
+@@ -73,9 +76,13 @@ pub fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
      )
  }
  
@@ -463,7 +482,7 @@ index e146c31..9e8baa4 100644
      let path: PathBuf = match explicit {
          Some(path) => path.to_owned(),
          None => pdfium_engine(library_root)?,
-@@ -969,6 +975,7 @@ fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
+@@ -969,6 +976,7 @@ fn font_flags(name: &str, character: &PdfPageTextChar<'_>) -> Font {
              || ["mono", "courier", "consol", "menlo"]
                  .iter()
                  .any(|w| lower.replace("monotype", "").contains(w)),
@@ -471,7 +490,19 @@ index e146c31..9e8baa4 100644
      }
  }
  
-@@ -1065,6 +1072,8 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
+@@ -1056,6 +1064,11 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
+     })
+ }
+ 
++/// Ideographs, kana and the signs set among them.
++fn unspaced(c: char) -> bool {
++    matches!(u32::from(c), 0x3000..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0xFF01..=0xFF60)
++}
++
+ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
+     matches!(
+         c.render_mode(),
+@@ -1065,6 +1078,8 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
  
  struct Pending {
      text: String,
@@ -480,7 +511,7 @@ index e146c31..9e8baa4 100644
      first_index: usize,
      small_digit_end: Option<usize>,
      bbox: Rect,
-@@ -2068,6 +2077,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2068,6 +2083,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
      let mut fonts: Vec<Font> = Vec::new();
      let mut font_index = HashMap::new();
      let mut faces: Vec<Option<face::Face>> = Vec::new();
@@ -490,7 +521,7 @@ index e146c31..9e8baa4 100644
      let mut pages = Vec::new();
      for index in 0..pdf.pages().len() {
          let Ok(mut page) = pdf.pages().get(index) else {
-@@ -2115,6 +2127,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2115,6 +2133,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
              continue;
          };
          let chars = text.chars();
@@ -504,7 +535,7 @@ index e146c31..9e8baa4 100644
          let mut current: Option<Pending> = None;
          let mut flush = |current: &mut Option<Pending>, words: &mut Vec<Word>, line: u32| {
              if let Some(mut p) = current.take() {
-@@ -2125,6 +2144,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2125,6 +2150,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                  if !studio && p.runs.len() > 1 && !p.rotated {
                      (p.size, p.baseline) = p.base();
                  }
@@ -514,7 +545,28 @@ index e146c31..9e8baa4 100644
                  words.push(Word {
                      ink_font: None,
                      superscript_start: raised_digits(&p, &chars, display),
-@@ -2156,6 +2178,14 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2149,6 +2177,20 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                 });
+             }
+         };
++        let mut signs = chars.iter().filter_map(|c| c.unicode_char());
++        let accents = match !studio && signs.any(accents::spacing) {
++            true => accents::joined(chars.iter().map(|c| {
++                let bounds = c.tight_bounds().ok().map(&to_rect);
++                let read = match cipher.at(c.index()) {
++                    Some(better) => better.text.chars().next(),
++                    None => c.unicode_char(),
++                };
++                let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
++                (c.index(), read.unwrap_or('\0'), bounds)
++            })),
++            false => HashMap::new(),
++        };
++        let mut after_accent = false;
+         let mut fraction_end = 0;
+         let mut shifted = None;
+         for character in chars.iter() {
+@@ -2156,6 +2198,35 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                  continue;
              }
              let mut c = character.unicode_char().unwrap_or('\0');
@@ -526,10 +578,48 @@ index e146c31..9e8baa4 100644
 +                tail = text.as_str();
 +                mend = better.into();
 +            }
++            // A generated blank behind such an accent only shows that it was
++            // drawn out of turn.
++            if std::mem::take(&mut after_accent)
++                && c == ' '
++                && matches!(character.is_generated(), Ok(true))
++            {
++                continue;
++            }
++            let mut accent = None;
++            match accents.get(&character.index()) {
++                Some(accents::Part::Accent) => {
++                    text_chars += 1;
++                    after_accent = true;
++                    continue;
++                }
++                Some(accents::Part::Letter(whole, bounds)) => {
++                    c = *whole;
++                    accent = Some(*bounds);
++                }
++                None => {}
++            }
              // Some subset fonts map a painted glyph to a control code. A
              // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
              // printed but undecodable glyph so a local reread can address it.
-@@ -2311,16 +2341,27 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2226,6 +2297,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+             if !bbox.finite() {
+                 continue;
+             }
++            let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
+             let hidden = unpainted(&character);
+             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
+                 flush(&mut current, &mut words, line);
+@@ -2298,7 +2370,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     let lean = m.c() / m.d();
+                     m.b().abs() <= 0.02 * m.a().abs() && (0.12..=0.45).contains(&lean)
+                 });
+-            let mut font_of = |character: &PdfPageTextChar<'_>| {
++            let mut font_of = |character: &PdfPageTextChar<'_>, fonts: &mut Vec<Font>| {
+                 let traced = !studio
+                     && matches!(
+                         character.render_mode(),
+@@ -2311,21 +2383,45 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                          weight.map(|w| std::mem::discriminant(&w)),
                      )
                  });
@@ -560,8 +650,30 @@ index e146c31..9e8baa4 100644
                          font_index.insert(key, id);
                          id
                      }
-@@ -2343,6 +2384,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
-                         p.font = font_of(&character);
+                 }
+             };
++            // Scripts without spaces have no word to keep whole.
++            if let Some(p) = current.as_ref()
++                && !studio
++                && !p.rotated
++                && unspaced(glyph)
++                && p.text.ends_with(unspaced)
++            {
++                let font = font_of(&character, &mut fonts) as usize;
++                let (new, old) = (&fonts[font], &fonts[p.font as usize]);
++                if (new.bold, new.italic) != (old.bold, old.italic) {
++                    flush(&mut current, &mut words, line);
++                }
++            }
+             match current.as_mut() {
+                 // A style change inside a word keeps the word whole; the first
+                 // glyph describes it.
+@@ -2340,9 +2436,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     }
+                     if !studio && glyph.is_alphanumeric() && !p.text.contains(char::is_alphanumeric)
+                     {
+-                        p.font = font_of(&character);
++                        p.font = font_of(&character, &mut fonts);
                      }
                      p.text.push(glyph);
 +                    p.text.push_str(tail);
@@ -569,7 +681,16 @@ index e146c31..9e8baa4 100644
                      p.cell_right = cell_right;
                      p.cell = p.cell.union(&cell.unwrap_or(bbox));
                      p.bbox = p.bbox.union(&bbox);
-@@ -2368,7 +2411,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2356,7 +2454,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     {
+                         pale.push(words.len());
+                     }
+-                    let font = font_of(&character);
++                    let font = font_of(&character, &mut fonts);
+                     let baseline = foot;
+                     let angle =
+                         (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
+@@ -2368,7 +2466,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                          0
                      };
                      current = Some(Pending {
@@ -579,7 +700,7 @@ index e146c31..9e8baa4 100644
                          first_index: character.index(),
                          small_digit_end: None,
                          bbox,
-@@ -2493,6 +2537,16 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2493,6 +2592,16 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
              recognize_sparse_layer(&page, &mut input)?;
              input.screen_invisible();
          } else {
@@ -596,7 +717,7 @@ index e146c31..9e8baa4 100644
              layout::mark_words(&mut input, &drawn.tints, &marked);
          }
          for word in &mut input.words {
-@@ -2518,6 +2572,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+@@ -2518,6 +2627,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
          }
      }
      face::judge(&mut fonts, &faces, &usage);
@@ -606,6 +727,140 @@ index e146c31..9e8baa4 100644
      let heights: Vec<f32> = pages.iter().map(|p| p.height).collect();
      let mut input = DocumentInput {
          format: "pdf".to_owned(),
+diff --git a/crates/librarian-native/src/parse/accents.rs b/crates/librarian-native/src/parse/accents.rs
+new file mode 100644
+index 0000000..e3209a8
+--- /dev/null
++++ b/crates/librarian-native/src/parse/accents.rs
+@@ -0,0 +1,128 @@
++//! Accents that a file draws as glyphs of their own, over or under a letter.
++use librarian_core::layout::Rect;
++use std::collections::HashMap;
++use unicode_normalization::UnicodeNormalization;
++
++#[derive(Clone, Copy, PartialEq, Debug)]
++pub enum Part {
++    /// The letter with its accent, and where the accent stands.
++    Letter(char, Rect),
++    /// The accent, which its letter has taken over.
++    Accent,
++}
++
++fn combining(c: char) -> Option<char> {
++    Some(match c {
++        '`' => '\u{300}',
++        '´' => '\u{301}',
++        'ˆ' => '\u{302}',
++        '˜' => '\u{303}',
++        '¯' | 'ˉ' => '\u{304}',
++        '˘' => '\u{306}',
++        '˙' => '\u{307}',
++        '¨' => '\u{308}',
++        '˚' => '\u{30a}',
++        '˝' => '\u{30b}',
++        'ˇ' => '\u{30c}',
++        '¸' => '\u{327}',
++        '˛' => '\u{328}',
++        _ => return None,
++    })
++}
++
++/// Whether a character is an accent that takes a place of its own.
++pub fn spacing(c: char) -> bool {
++    combining(c).is_some()
++}
++
++fn accented(letter: char, accent: char) -> Option<char> {
++    let letter = match letter {
++        'ı' => 'i',
++        'ȷ' => 'j',
++        other => other,
++    };
++    let mut whole = [letter, accent].into_iter().nfc();
++    whole.next().filter(|_| whole.next().is_none())
++}
++
++/// Whether an accent stands where one of this letter would.
++fn over(letter: Rect, accent: Rect, below: bool) -> bool {
++    let near = 0.6 * letter.h;
++    let inside = accent.cx() > letter.x && accent.cx() < letter.right();
++    // Some fonts keep a currency sign at the code of an accent.
++    let flat = accent.h < 0.6 * letter.h;
++    inside
++        && flat
++        && accent.w < 1.5 * letter.w
++        && if below {
++            accent.y > letter.cy() && accent.y < letter.bottom() + near
++        } else {
++            accent.bottom() < letter.cy() && accent.bottom() > letter.y - near
++        }
++}
++
++/// The letters and accents of a page that belong together, by the index of the
++/// glyph. A page on which most accents fit no letter uses them for something
++/// else, as formulas and old fonts for Indic scripts do, and joins none.
++pub fn joined(glyphs: impl Iterator<Item = (usize, char, Option<Rect>)>) -> HashMap<usize, Part> {
++    let mut accents = Vec::new();
++    let mut letters = Vec::new();
++    for (index, c, bounds) in glyphs {
++        let Some(bounds) = bounds else {
++            continue;
++        };
++        if let Some(accent) = combining(c) {
++            accents.push((index, accent, bounds));
++        } else if c.is_alphabetic() {
++            letters.push((index, c, bounds));
++        }
++    }
++    let mut parts = HashMap::new();
++    let all = accents.len();
++    for (at, accent, bounds) in accents {
++        let below = matches!(accent, '\u{327}' | '\u{328}');
++        let apart = |letter: &Rect| (letter.cy() - bounds.cy()).abs();
++        let nearest = letters
++            .iter()
++            .filter(|(_, _, letter)| over(*letter, bounds, below))
++            .min_by(|a, b| apart(&a.2).total_cmp(&apart(&b.2)));
++        if let Some((index, letter, _)) = nearest
++            && !parts.contains_key(index)
++            && let Some(whole) = accented(*letter, accent)
++        {
++            parts.insert(*index, Part::Letter(whole, bounds));
++            parts.insert(at, Part::Accent);
++        }
++    }
++    if parts.len() <= all {
++        parts.clear();
++    }
++    parts
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{Part, Rect, joined};
++
++    #[test]
++    fn an_accent_joins_only_the_letter_under_it() {
++        let rect = |x, y, w, h| Some(Rect { x, y, w, h });
++        let glyphs = [
++            (0, 'a', rect(10.0, 20.0, 4.0, 5.0)),
++            (1, 'o', rect(14.5, 20.0, 4.0, 5.0)),
++            (2, '¯', rect(11.0, 18.0, 2.0, 0.5)),
++            // Beside a letter, as in 20 ˚C, and over one that takes no such accent.
++            (3, '˚', rect(30.0, 17.0, 2.0, 2.0)),
++            (4, 'C', rect(32.5, 17.0, 5.0, 8.0)),
++            (5, 'i', rect(50.0, 20.0, 4.0, 5.0)),
++            (6, '¯', rect(51.0, 18.0, 2.0, 0.5)),
++            (7, 'q', rect(60.0, 20.0, 4.0, 5.0)),
++            (8, '¯', rect(61.0, 18.0, 2.0, 0.5)),
++        ];
++        let parts = joined(glyphs[..7].iter().copied());
++        assert_eq!(parts.len(), 4);
++        assert!(matches!(parts[&0], Part::Letter('ā', _)));
++        assert_eq!(parts[&2], Part::Accent);
++        assert!(joined(glyphs.into_iter()).is_empty());
++    }
++}
 diff --git a/crates/librarian-native/src/parse/cipher.rs b/crates/librarian-native/src/parse/cipher.rs
 new file mode 100644
 index 0000000..56fcaa7
