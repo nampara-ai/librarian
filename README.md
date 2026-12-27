@@ -271,6 +271,11 @@ librarian parse filing.pdf -o results --structure=careful
 librarian parse report.docx -o results --images --redlines
 librarian parse mail-folder -o results --recursive --attachments
 librarian parse article.pdf -o results --link-labels
+librarian records results/filing.layout.json
+librarian records results/filing.layout.json --expect-layout "$LAYOUT_BLAKE3"
+librarian records --schema
+librarian parse ledger.pdf -o results --words
+librarian records results/ledger.layout.json --check-bands
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -301,6 +306,8 @@ For pages with doubtful lines, `--ocr=careful` checks a reading by the local vis
 With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+
+**Table records.** `records` prints private JSON to standard output. Use the exact layout file from a completed parse. Set `LAYOUT_BLAKE3` to the trusted receipt's layout digest for the optional check. Each original table cell keeps its row and column even when two headings have the same name. The report proposes heading paths, sections, signed amounts and checks of printed totals. It can read footnoted years in stacked headings, associate repeated measures below periods and flag inferred closing parentheses in a separate column. Verify these suggestions against the source before using a figure. The command leaves the parse and source files alone. For a native PDF parsed with `--words`, add `--check-bands` to compare sparse ledger entries with the printed column lines and word positions. The portable API calls this operation `table_records`. See [the records format](docs/PARSING_FOUNDATION.md#34-table-records).
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 
