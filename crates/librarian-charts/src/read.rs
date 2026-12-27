@@ -2,8 +2,8 @@
 use crate::{
     band::Name,
     bars,
-    chart::{Axis, Category, Chart, Label, Series, Source, Value},
-    legend, marks, names, num,
+    chart::{Axis, Category, Chart, Kind, Label, Series, Source, Value},
+    legend, marks, names, num, pie,
     plot::{Context, Plot, decimals},
     region,
     scale::Scale,
@@ -23,42 +23,48 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
     let turned = View::new(scene, &marks, &phrases, &entries, true);
     let scales = [region::scales(&upright), region::scales(&turned)];
     let mut plots: Vec<Plot> = Vec::new();
+    let mut pies = pie::find(&upright, &vec![true; phrases.len()], &vec![true; upright.numbers.len()]);
     let mut taken_bars = vec![false; marks.bars.len()];
     let mut taken_numbers = [
         vec![true; upright.numbers.len()],
         vec![true; turned.numbers.len()],
     ];
     let sets = [bars::sets(&upright), bars::sets(&turned)];
-    // First the charts with axes, then bars that only numbers explain.
-    for labelled in [false, true] {
+    // Pies, charts with axes, then bars that only numbers explain.
+    for turn in 0..3 {
+        let labelled = turn == 2;
         let mut found: Vec<Plot> = Vec::new();
-        for (side, view) in [&upright, &turned].into_iter().enumerate() {
-            let context = Context {
-                view,
-                scales: &scales[side],
-                across: &scales[1 - side],
-                sets: &sets[side],
-                free: taken_numbers[side].clone(),
-                used: taken_bars.clone(),
-            };
-            if labelled {
-                found.extend(
-                    sets[side]
-                        .iter()
-                        .filter(|s| {
-                            s.columns
-                                .iter()
-                                .flat_map(|c| &c.bars)
-                                .all(|&b| !taken_bars[b])
-                        })
-                        .filter_map(|s| context.labelled(s).ok()),
-                );
-            } else {
-                found.extend(
-                    region::panels(view, &scales[side], region::find(view, &scales[side]))
-                        .iter()
-                        .filter_map(|r| context.region(r).ok()),
-                );
+        if turn == 0 {
+            found.append(&mut pies);
+        } else {
+            for (side, view) in [&upright, &turned].into_iter().enumerate() {
+                let context = Context {
+                    view,
+                    scales: &scales[side],
+                    across: &scales[1 - side],
+                    sets: &sets[side],
+                    free: taken_numbers[side].clone(),
+                    used: taken_bars.clone(),
+                };
+                if labelled {
+                    found.extend(
+                        sets[side]
+                            .iter()
+                            .filter(|s| {
+                                s.columns
+                                    .iter()
+                                    .flat_map(|c| &c.bars)
+                                    .all(|&b| !taken_bars[b])
+                            })
+                            .filter_map(|s| context.labelled(s).ok()),
+                    );
+                } else {
+                    found.extend(
+                        region::panels(view, &scales[side], region::find(view, &scales[side]))
+                            .iter()
+                            .filter_map(|r| context.region(r).ok()),
+                    );
+                }
             }
         }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -143,6 +149,33 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
         out.extend(write(view, plot, &dress[at]));
     }
     share(&mut out);
+    rings(&mut out);
+    let frames: Vec<Frame> = out.iter().map(|(c, _)| c.frame).collect();
+    for (at, (chart, _)) in out.iter_mut().enumerate() {
+        pivot(chart);
+        if chart.title.is_some() {
+            continue;
+        }
+        // The title above all the panels that became one table.
+        let others: Vec<Frame> = frames
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != at)
+            .map(|(_, f)| *f)
+            .collect();
+        let titles = title::above(&phrases, &taken, &chart.frame, &others);
+        for &p in &titles.phrases {
+            taken[p] = true;
+        }
+        if let Some(name) = whole(&titles) {
+            chart.title = Some(label(scene, &name));
+            chart.words.extend(name.words.iter().map(|&w| scene.words[w].id));
+            chart.words.sort_unstable();
+            for &w in &name.words {
+                chart.frame = chart.frame.union(&scene.words[w].frame);
+            }
+        }
+    }
     out.into_iter().map(|(chart, _)| chart).collect()
 }
 
@@ -167,9 +200,15 @@ fn share(charts: &mut Vec<(Chart, Place)>) {
                 .zip(&b.slots)
                 .all(|(x, y)| (x - y).abs() < 0.2 * a.pitch.max(b.pitch))
     };
+    // Bars on both sides of one column of names.
+    let twin = |a: &Chart, b: &Chart| {
+        let words = |c: &Chart| c.categories.iter().map(|k| k.label.words.clone()).collect::<Vec<_>>();
+        !bare(a) && words(a) == words(b)
+    };
     let mut at = 0;
     while at < charts.len() {
-        if !bare(&charts[at].0) {
+        let mirrored = (0..at).find(|&i| twin(&charts[i].0, &charts[at].0));
+        if !bare(&charts[at].0) && mirrored.is_none() {
             at += 1;
             continue;
         }
@@ -206,15 +245,61 @@ fn share(charts: &mut Vec<(Chart, Place)>) {
             at += 1;
             continue;
         }
-        let (mut extra, _) = charts.remove(at);
+        let (mut extra, place) = charts.remove(at);
         let donor = if donor > at { donor - 1 } else { donor };
+        let before = place.region.x1 < charts[donor].1.region.x0;
         let main = &mut charts[donor].0;
         head(main);
         head(&mut extra);
         main.frame = main.frame.union(&extra.frame);
+        if before {
+            std::mem::swap(&mut main.series, &mut extra.series);
+        }
         main.series.append(&mut extra.series);
         main.axes.append(&mut extra.axes);
         main.words.append(&mut extra.words);
+        main.confidence = main.confidence.min(extra.confidence);
+    }
+}
+
+/// Rings with the same parts that are named in their middle, such as one for
+/// each year, are the columns of one table.
+fn rings(charts: &mut Vec<(Chart, Place)>) {
+    let ring = |c: &Chart| {
+        c.series.len() == 1 && c.series[0].kind == Kind::Pie && c.series[0].name.is_some()
+    };
+    let mut at = 1;
+    while at < charts.len() {
+        let home = (0..at).find(|&i| {
+            let (a, b) = (&charts[i].0, &charts[at].0);
+            ring(b)
+                && a.series.iter().all(|s| s.kind == Kind::Pie && s.name.is_some())
+                && a.series.iter().all(|s| s.name.as_ref().map(|n| &n.text) != b.series[0].name.as_ref().map(|n| &n.text))
+                && a.categories.len() == b.categories.len()
+                && b.categories.iter().all(|k| a.categories.iter().any(|o| o.label.text == k.label.text))
+                && (a.title.is_none() || b.title.is_none())
+        });
+        let Some(home) = home else {
+            at += 1;
+            continue;
+        };
+        let (mut extra, _) = charts.remove(at);
+        let main = &mut charts[home].0;
+        let mut series = extra.series.remove(0);
+        series.values = main
+            .categories
+            .iter()
+            .map(|c| {
+                let at = extra.categories.iter().position(|o| o.label.text == c.label.text)?;
+                series.values[at].clone()
+            })
+            .collect();
+        main.series.push(series);
+        main.frame = main.frame.union(&extra.frame);
+        main.title = main.title.take().or(extra.title);
+        main.words.append(&mut extra.words);
+        main.words.sort_unstable();
+        main.words.dedup();
         main.confidence = main.confidence.min(extra.confidence);
     }
 }
@@ -264,7 +349,11 @@ fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
     for (i, p) in view.phrases.iter().enumerate() {
         taken[i] |= p.words.iter().any(|w| own.contains(w));
     }
-    let (names, _) = names::find(view, plot, taken);
+    let names = if plot.label.is_some() || plot.strands.iter().any(|s| s.kind == Kind::Pie) {
+        vec![plot.label.clone()]
+    } else {
+        names::find(view, plot, taken).0
+    };
     for name in names.iter().flatten() {
         own.extend(&name.words);
     }
@@ -282,6 +371,68 @@ fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
         axes: [None, None],
         words: own,
     }
+}
+
+fn whole(titles: &title::Titles) -> Option<Name> {
+    match (&titles.title, &titles.under) {
+        (Some(title), Some(under)) => {
+            let mut whole = title.clone();
+            whole.text = format!("{} \u{2013} {}", title.text, under.text);
+            whole.words.extend(&under.words);
+            Some(whole)
+        }
+        (title, _) => title.clone(),
+    }
+}
+
+/// Groups that all have the same categories and one value for each are the
+/// rows of a table with the categories as columns.
+fn pivot(chart: &mut Chart) {
+    let [only] = &chart.series[..] else { return };
+    let mut groups: Vec<(&Label, Vec<usize>)> = Vec::new();
+    for (i, c) in chart.categories.iter().enumerate() {
+        let Some(group) = &c.group else { return };
+        match groups.last_mut() {
+            Some((g, own)) if g.text == group.text => own.push(i),
+            _ => groups.push((group, vec![i])),
+        }
+    }
+    let name = |i: usize| chart.categories[i].label.text.as_str();
+    let Some((_, first)) = groups.first() else { return };
+    let same = groups.len() > 1
+        && first.len() > 1
+        && first.iter().enumerate().all(|(n, &i)| {
+            !name(i).is_empty() && first[..n].iter().all(|&j| name(j) != name(i))
+        })
+        && groups.iter().all(|(_, own)| {
+            own.len() == first.len() && own.iter().zip(first).all(|(&a, &b)| name(a) == name(b))
+        });
+    if !same {
+        return;
+    }
+    let series = (0..first.len())
+        .map(|n| {
+            // Every group prints the name anew.
+            let mut label = chart.categories[first[n]].label.clone();
+            for (_, own) in &groups[1..] {
+                label.words.extend(&chart.categories[own[n]].label.words);
+            }
+            Series {
+                name: Some(label),
+                values: groups.iter().map(|(_, own)| only.values[own[n]].clone()).collect(),
+                ..only.clone()
+            }
+        })
+        .collect();
+    let categories = groups
+        .iter()
+        .map(|(g, _)| Category {
+            label: (*g).clone(),
+            group: None,
+        })
+        .collect();
+    chart.series = series;
+    chart.categories = categories;
 }
 
 fn label(scene: &Scene, name: &Name) -> Label {
@@ -306,7 +457,11 @@ fn measured(value: f64, grain: f64, scale: Option<&Scale>, like: Option<&num::St
     let style = scale
         .map(|s| s.style.clone())
         .or_else(|| like.cloned())
-        .unwrap_or_default();
+        .unwrap_or_else(|| num::Style {
+            // Only the shares of a whole are known without an axis.
+            suffix: "%".to_owned(),
+            ..num::Style::default()
+        });
     // Positions are exact to about a tenth of a point.
     num::write(value, decimals(0.12 * grain), &style)
 }
@@ -318,15 +473,7 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
     if let [None] = names[..] {
         names[0] = dress.axes[0].clone();
     }
-    let title = match (&dress.titles.title, &dress.titles.under) {
-        (Some(title), Some(under)) => {
-            let mut whole = title.clone();
-            whole.text = format!("{} \u{2013} {}", title.text, under.text);
-            whole.words.extend(&under.words);
-            Some(whole)
-        }
-        (title, _) => title.clone(),
-    };
+    let title = whole(&dress.titles);
     for name in dress.axes.iter().chain([&title]).flatten() {
         own.extend(&name.words);
     }

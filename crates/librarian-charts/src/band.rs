@@ -468,8 +468,14 @@ pub fn beside(
     slots: &[f32],
     pitch: f32,
     limit: f32,
+    side: Side,
     taken: &[bool],
 ) -> Band {
+    // How far a text lies from the bars.
+    let gap = |f: &Frame| match side {
+        Side::Before => limit - f.y1,
+        Side::After => f.y0 - limit,
+    };
     let mut band = Band {
         names: vec![None; slots.len()],
         groups: vec![None; slots.len()],
@@ -485,8 +491,8 @@ pub fn beside(
                 && p.upright()
                 && p.mid > first - 0.75 * pitch.min(60.0)
                 && p.mid < last + 0.75 * pitch.min(60.0)
-                && p.frame.y1 <= limit + 1.5
-                && limit - p.frame.y1 < 0.6 * view.page().h()
+                && gap(&p.frame) >= -1.5
+                && gap(&p.frame) < 0.6 * view.page().h()
         })
         .collect();
     let plain = |i: &usize| {
@@ -524,7 +530,7 @@ pub fn beside(
                 {
                     hit[s] = true;
                 }
-                far = far.min(limit - phrase.frame.y1);
+                far = far.min(gap(&phrase.frame));
             }
             let cover = hit.iter().filter(|h| **h).count() as f32;
             // A nearer column wins over one that covers little more.
@@ -570,8 +576,10 @@ pub fn beside(
             _ => texts.push((phrase.mid, phrase.size, vec![p])),
         }
     }
+    let mut idle = vec![true; texts.len()];
     for (slot, group) in assign(&texts, slots, pitch) {
-        for &(_, _, ref line) in &texts[group] {
+        for (at, (_, _, line)) in texts[group.clone()].iter().enumerate() {
+            idle[group.start + at] = false;
             for &p in line {
                 let phrase = &view.phrases[p];
                 band.names[slot]
@@ -581,7 +589,207 @@ pub fn beside(
             }
         }
     }
+    let heads: Vec<(f32, Vec<usize>)> = texts
+        .iter()
+        .zip(&idle)
+        .filter(|(_, idle)| **idle)
+        .map(|((mid, _, line), _)| (*mid, line.clone()))
+        .collect();
+    if let Some(groups) = headed(view, &band, &heads, slots, pitch) {
+        band.groups = groups;
+    } else if let Some(groups) = outer(view, &band, slots, pitch, taken) {
+        band.groups = groups;
+    }
     band
+}
+
+fn title(view: &View<'_>, phrases: &[usize]) -> Name {
+    Name {
+        text: join(phrases.iter().map(|&p| view.phrases[p].text.clone())),
+        words: phrases
+            .iter()
+            .flat_map(|&p| view.phrases[p].words.clone())
+            .collect(),
+    }
+}
+
+/// Headings among the names, each above the categories it stands for.
+fn headed(
+    view: &View<'_>,
+    band: &Band,
+    heads: &[(f32, Vec<usize>)],
+    slots: &[f32],
+    pitch: f32,
+) -> Option<Vec<Option<Name>>> {
+    let mut lines: Vec<(f32, Vec<usize>)> = heads.to_vec();
+    // The heading of the first group stands above the first category.
+    let frame = band.frame?;
+    let first = *slots.first()?;
+    if let Some((i, p)) = view.phrases.iter().enumerate().find(|(_, p)| {
+        p.upright()
+            && first - p.mid > 0.6 * pitch
+            && first - p.mid < 1.7 * pitch
+            && p.frame.y0 < frame.y1
+            && p.frame.y1 > frame.y0
+    }) && !lines.iter().any(|(_, l)| l.contains(&i))
+    {
+        lines.insert(0, (p.mid, vec![i]));
+    }
+    // A heading needs a place of its own between two categories.
+    lines.retain(|(mid, _)| {
+        let next = slots.partition_point(|s| s < mid);
+        next < slots.len()
+            && (next == 0 || slots[next] - slots[next - 1] > 1.5 * pitch)
+            && slots[next] - mid < 1.7 * pitch
+    });
+    if lines.len() < 2 || lines[0].0 > first || lines.len() * 2 > slots.len() {
+        return None;
+    }
+    Some(
+        slots
+            .iter()
+            .map(|s| {
+                lines
+                    .iter()
+                    .rev()
+                    .find(|(mid, _)| mid < s)
+                    .map(|(_, line)| title(view, line))
+            })
+            .collect(),
+    )
+}
+
+/// A second column of names further out, each for several categories.
+fn outer(
+    view: &View<'_>,
+    band: &Band,
+    slots: &[f32],
+    pitch: f32,
+    taken: &[bool],
+) -> Option<Vec<Option<Name>>> {
+    let frame = band.frame?;
+    let (first, last) = (*slots.first()?, *slots.last()?);
+    let used: Vec<usize> = band.names.iter().flatten().flat_map(|n| n.words.clone()).collect();
+    let mut pool: Vec<usize> = (0..view.phrases.len())
+        .filter(|&i| {
+            let p = &view.phrases[i];
+            !taken[i]
+                && p.frame.cx() > first - pitch
+                && p.frame.cx() < last + pitch
+                && p.frame.y1 <= frame.y0 + 1.0
+                && frame.y0 - p.frame.y1 < 90.0
+                && !p.words.iter().any(|w| used.contains(w))
+        })
+        .collect();
+    pool.sort_by(|&a, &b| {
+        let (a, b) = (&view.phrases[a].frame, &view.phrases[b].frame);
+        b.y1.total_cmp(&a.y1)
+    });
+    // The column next to the names.
+    let next = view.phrases[*pool.first()?].frame;
+    pool.retain(|&i| {
+        let f = &view.phrases[i].frame;
+        f.y1 > next.y0 - 2.0
+    });
+    pool.sort_by(|&a, &b| {
+        view.phrases[a]
+            .frame
+            .cx()
+            .total_cmp(&view.phrases[b].frame.cx())
+    });
+    let mut notes: Vec<(Frame, Vec<usize>)> = Vec::new();
+    for i in pool {
+        let p = &view.phrases[i];
+        match notes.last_mut() {
+            Some((f, own))
+                if p.upright()
+                    && p.frame.x0 - f.x1 < 0.7 * p.size
+                    && ((p.frame.y0 - f.y0).abs() < 2.0
+                        || (p.frame.y1 - f.y1).abs() < 2.0
+                        || (p.frame.cy() - f.cy()).abs() < 2.0) =>
+            {
+                *f = f.union(&p.frame);
+                own.push(i);
+            }
+            // Lines of turned text stand beside each other.
+            Some((f, own))
+                if !p.upright()
+                    && p.frame.x0 < f.x1
+                    && f.x0 < p.frame.x1
+                    && f.gap(&p.frame).1 < 0.8 * p.size =>
+            {
+                *f = f.union(&p.frame);
+                own.push(i);
+                own.sort_by(|&a, &b| {
+                    view.phrases[a]
+                        .frame
+                        .y0
+                        .total_cmp(&view.phrases[b].frame.y0)
+                });
+            }
+            _ => notes.push((p.frame, vec![i])),
+        }
+    }
+    if notes.len() < 2 || notes.len() * 2 > slots.len() {
+        return None;
+    }
+    // Groups set apart by gaps.
+    let mut starts = vec![0usize];
+    starts.extend((1..slots.len()).filter(|&i| slots[i] - slots[i - 1] > 1.3 * pitch));
+    let of: Vec<usize> = if starts.len() == notes.len() {
+        (0..slots.len())
+            .map(|s| starts.partition_point(|b| *b <= s) - 1)
+            .collect()
+    } else {
+        let items: Vec<Item> = notes
+            .iter()
+            .map(|(f, own)| Item {
+                at: f.cx(),
+                text: String::new(),
+                words: Vec::new(),
+                frame: *f,
+                size: view.phrases[own[0]].size,
+                phrase: own[0],
+            })
+            .collect();
+        match grouping(&items, slots, pitch) {
+            Some(of) => of,
+            None => {
+                // Names that stand beside the first category of their group.
+                let heads: Vec<usize> = notes
+                    .iter()
+                    .map(|(_, own)| nearest(slots, view.phrases[own[0]].mid))
+                    .collect::<Option<_>>()?;
+                let lined = notes.iter().zip(&heads).all(|((_, own), &s)| {
+                    (view.phrases[own[0]].mid - slots[s]).abs() < 0.35 * pitch
+                });
+                if !lined || heads[0] != 0 || heads.windows(2).any(|w| w[0] >= w[1]) {
+                    return None;
+                }
+                (0..slots.len())
+                    .map(|s| heads.partition_point(|b| *b <= s) - 1)
+                    .collect()
+            }
+        }
+    };
+    // Each name lies beside the group it is given to.
+    let beside = notes.iter().enumerate().all(|(g, (f, _))| {
+        let own: Vec<f32> = slots
+            .iter()
+            .zip(&of)
+            .filter(|(_, o)| **o == g)
+            .map(|(s, _)| *s)
+            .collect();
+        match (own.first(), own.last()) {
+            (Some(a), Some(b)) => f.x1 > a - pitch && f.x0 < b + pitch,
+            _ => false,
+        }
+    });
+    beside.then(|| {
+        of.iter()
+            .map(|&g| Some(title(view, &notes[g].1)))
+            .collect()
+    })
 }
 
 /// Divides lines of text among slots so that the middle of the lines of each

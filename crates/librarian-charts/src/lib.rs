@@ -14,6 +14,7 @@ mod legend;
 mod marks;
 mod names;
 mod num;
+mod pie;
 mod plot;
 mod printed;
 mod read;

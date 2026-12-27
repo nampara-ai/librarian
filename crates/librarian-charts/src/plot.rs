@@ -64,6 +64,8 @@ pub struct Plot {
     pub sampled: bool,
     /// Vertices of lines that do not fit the categories.
     pub missed: usize,
+    /// Name of the only series, where the drawing carries it.
+    pub label: Option<band::Name>,
 }
 
 impl Plot {
@@ -403,6 +405,71 @@ impl Context<'_> {
         self.view.entries.iter().any(|e| e.inks.contains(&ink))
     }
 
+    /// Takes out the grey tracks behind the bars: in each place one that reaches as
+    /// far as all others, or that fills up what the bar leaves. Returns their end.
+    fn untrack(&self, set: &Set) -> (Set, Option<f32>) {
+        let view = self.view;
+        let all = &view.marks.bars;
+        let far = |b: usize| {
+            let f = &all[b].frame;
+            if (f.y1 - set.base).abs() < (f.y0 - set.base).abs() { f.y0 } else { f.y1 }
+        };
+        let grey = |ink: Ink| {
+            let (a, b) = (ink.iter().max().unwrap_or(&0), ink.iter().min().unwrap_or(&0));
+            a - b < 20 && *b > 120
+        };
+        let mut ends: Vec<(f32, Ink)> = Vec::new();
+        for column in &set.columns {
+            let last = column
+                .bars
+                .iter()
+                .copied()
+                .filter(|&b| grey(all[b].ink))
+                .max_by(|&a, &b| (far(a) - set.base).abs().total_cmp(&(far(b) - set.base).abs()));
+            if let Some(b) = last {
+                ends.push((far(b), all[b].ink));
+            }
+        }
+        let Some(&(end, ink)) = ends.first() else {
+            return (set.clone(), None);
+        };
+        let colours = set.columns.iter().flat_map(|c| &c.bars).any(|&b| !grey(all[b].ink));
+        let common = ends.iter().all(|(e, i)| (e - end).abs() < 0.8 && *i == ink);
+        if set.columns.len() < 2 || !common || !colours || ends.len() * 10 < set.columns.len() * 8 {
+            return (set.clone(), None);
+        }
+        // A part with a number of its own is a value.
+        let own = set
+            .columns
+            .iter()
+            .filter(|c| {
+                let texts = (0..view.numbers.len())
+                    .filter(|&n| {
+                        let f = &view.numbers[n].frame;
+                        self.free[n]
+                            && f.cx() > c.x0
+                            && f.cx() < c.x1
+                            && f.cy() > set.base.min(end) - 2.0
+                            && f.cy() < set.base.max(end) + 2.0
+                    })
+                    .count();
+                texts > c.bars.iter().filter(|&&b| !grey(all[b].ink)).count()
+            })
+            .count();
+        if self.named(ink) || own * 2 > set.columns.len() {
+            return (set.clone(), None);
+        }
+        let mut out = set.clone();
+        for column in &mut out.columns {
+            column.bars.retain(|&b| all[b].ink != ink || (far(b) - end).abs() > 0.8);
+        }
+        out.columns.retain(|c| !c.bars.is_empty());
+        if out.columns.is_empty() {
+            return (set.clone(), None);
+        }
+        (out, Some(end))
+    }
+
     /// Phrases that serve an axis.
     fn ticks(&self, scales: &[&Scale]) -> Vec<bool> {
         let mut taken = vec![false; self.view.phrases.len()];
@@ -494,6 +561,7 @@ impl Context<'_> {
                 return Err("no axis");
             };
             pin(scale, set.base);
+            let (set, _) = self.untrack(&set);
             let mut found = blocks(
                 view,
                 &set.columns,
@@ -584,6 +652,7 @@ impl Context<'_> {
             confidence: if main.exact { 0.95 } else { 0.75 },
             sampled: false,
             missed: 0,
+            label: None,
         };
         if let Some(block) = block {
             plot.slots = block.slots;
@@ -621,12 +690,78 @@ impl Context<'_> {
         for strand in &mut plot.strands {
             confirm(view, strand, &mut free, &pool);
         }
+        self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
         if plot.points() == 0 {
             return Err("no values");
         }
         Ok(plot)
+    }
+
+    /// Values of zero have no bar, only their number on the line where the bar
+    /// would begin.
+    fn zeros(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
+        let Some(base) = plot.base else { return };
+        let view = self.view;
+        let hits = plot.hits();
+        if hits < 3 || hits * 10 < plot.points() * 6 {
+            return;
+        }
+        let slots = plot.slots.clone();
+        for strand in &mut plot.strands {
+            if strand.kind != Kind::Bar || strand.points.iter().all(Option::is_some) {
+                continue;
+            }
+            // Where the bars of this series stand beside the middle of a slot.
+            let mut offs: Vec<f32> = strand
+                .points
+                .iter()
+                .zip(&slots)
+                .filter_map(|(p, s)| p.as_ref().map(|p| p.rod.frame.cx() - s))
+                .collect();
+            offs.sort_by(f32::total_cmp);
+            let Some(&off) = offs.get(offs.len() / 2) else { continue };
+            let Some(half) = strand.points.iter().flatten().map(|p| p.rod.half).next() else {
+                continue;
+            };
+            for (i, slot) in slots.iter().enumerate() {
+                if strand.points[i].is_some() {
+                    continue;
+                }
+                let at = slot + off;
+                let found = pool.iter().copied().find(|&n| {
+                    let number = &view.numbers[n];
+                    let f = &number.frame;
+                    let gap = (f.y0 - base).max(base - f.y1).max(0.0);
+                    free[n]
+                        && gap < 1.2 * number.size
+                        && (f.cx() - at).abs() < 0.5 * half.max(0.4 * number.size)
+                        && number.nums.iter().any(|v| v.value.abs() <= v.slack())
+                });
+                let Some(n) = found else { continue };
+                let Some(num) = view.numbers[n].nums.iter().find(|v| v.value.abs() <= v.slack()) else {
+                    continue;
+                };
+                free[n] = false;
+                strand.points[i] = Some(Point {
+                    value: num.value,
+                    grain: 0.0,
+                    rod: Rod {
+                        frame: Frame::new(at, base, at, base),
+                        end: base,
+                        start: base,
+                        half,
+                        value: Some((num.value, 0.0)),
+                    },
+                    hit: Some(Hit {
+                        number: n,
+                        value: num.value,
+                        decimals: num.decimals,
+                    }),
+                });
+            }
+        }
     }
 
     /// Takes out what only fills up the length of the others to a common whole:
@@ -734,12 +869,11 @@ impl Context<'_> {
     fn lay(&self, plot: &mut Plot, curves: &[Curve], taken: &[bool]) -> Option<()> {
         let view = self.view;
         let frame = plot.region;
-        let marked = curves.iter().any(|c| c.knots.len() > 1);
         let mut xs: Vec<f32> = curves
             .iter()
             .filter(|c| c.shape != Shape::Level)
             .flat_map(|c| {
-                if marked {
+                if c.knots.len() > 1 {
                     c.knots.clone()
                 } else {
                     c.dots.iter().map(|d| d.0).collect()
@@ -791,9 +925,13 @@ impl Context<'_> {
                 plot.pitch = (last - first) / (count - 1) as f32;
                 plot.slots = (0..count).map(|i| first + i as f32 * plot.pitch).collect();
                 self.name(plot, taken);
-                if plot.band.named() > 0 || plot.names.iter().flatten().count() > 0 {
+                let named = plot.names.iter().flatten().count();
+                if named * 5 >= count * 2 {
                     return Some(());
                 }
+                plot.slots.clear();
+                plot.names.clear();
+                plot.band = Band::default();
             }
         }
         // Too many or uneven vertices: read the line at regular places.
@@ -953,12 +1091,24 @@ impl Context<'_> {
                 .iter()
                 .map(|&b| view.marks.bars[b].frame.y0)
                 .fold(base, f32::min);
-            band = band::beside(view, &plot.slots, plot.pitch, limit, taken);
+            band = band::beside(view, &plot.slots, plot.pitch, limit, Side::Before, taken);
             if band.named() * 2 < plot.slots.len() && limit < base - 1.0 {
                 // Names inside the chart, along the zero line.
-                let inner = band::beside(view, &plot.slots, plot.pitch, base, taken);
+                let inner = band::beside(view, &plot.slots, plot.pitch, base, Side::Before, taken);
                 if inner.named() > band.named() {
                     band = inner;
+                }
+            }
+            if band.named() * 2 < plot.slots.len() {
+                // Bars that grow towards the left have their names behind them.
+                let other = band::beside(view, &plot.slots, plot.pitch, base, Side::After, taken);
+                let far = |b: &Band| {
+                    b.frame.map_or(f32::MAX, |f| (base - f.y1).max(f.y0 - base).max(0.0))
+                };
+                let left = plot.bars.iter().all(|&b| view.marks.bars[b].frame.y1 < base + 1.0);
+                if left && other.named() > band.named() && far(&other) < 40.0 {
+                    band = other;
+                    plot.side = Side::After;
                 }
             }
         } else {
@@ -1112,6 +1262,7 @@ impl Context<'_> {
     /// Bars without an axis whose lengths agree with the numbers beside them.
     pub fn labelled(&self, set: &Set) -> Result<Plot, &'static str> {
         let view = self.view;
+        let (set, _) = &self.untrack(set);
         if !varied(view, set) || set.columns.len() < 2 && set.columns[0].bars.len() < 3 {
             return Err("bars do not vary");
         }
@@ -1153,7 +1304,9 @@ impl Context<'_> {
             confidence: 0.85,
             sampled: false,
             missed: 0,
+            label: None,
         };
+        self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         let mut taken = self.ticks(&[]);
         for strand in &plot.strands {
