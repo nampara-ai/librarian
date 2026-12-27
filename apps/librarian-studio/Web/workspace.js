@@ -167,7 +167,7 @@
   });
   const review=window.studioReview($('reviewPane'),{
     locate:async q=>{
-      if (!await go({page:q.page,id:q.block,markers:q,reviewing:true})) return false;
+      if (!plan || !await go({page:q.page,id:q.block,markers:q,reviewing:plan})) return false;
       return paper.located(q);
     },
     heldReaders:setup.heldReaders,
@@ -393,12 +393,18 @@
       notice('The text changed. Choose the match again in Find.');
       return false;
     }
+    // Saving the draft in permit() may have refreshed or retired this sheet.
+    if (options.reviewing && options.reviewing!==plan) {
+      notice('The review changed. Choose the reading again.');
+      return false;
+    }
     if (!options.reviewing) review.leaveLocation();
     const token=++navTicket;
     const fresh=options.reload||page?.page.page!==n;
     const result=fresh ? await readPage(n) : page;
     if (token!==navTicket || result.version.revision!==summary.version.revision ||
         (options.range && !sameTarget(options.matchTarget))) return false;
+    if (options.reviewing && options.reviewing!==plan) return false;
     if (result.page.page!==n) throw new Error('The project returned a different page. Refresh the project.');
     if (appearance==='markdown') {
       ++textTicket; $('mdText').textContent=''; appearance='edit';
@@ -452,7 +458,7 @@
     try {
       const data=await sheet();
       if (!current()) return false;
-      review.show(data,project.attached);
+      review.show(data,project.attached,findings);
       plan=data; paint();
       return true;
     } catch (e) {
@@ -743,7 +749,7 @@
           for (const n of action.questions) marks[n-1]=action.status==='clear'?null:action.status;
           ++paneTicket;
           plan={...plan,marks,mark_revision:result.mark_revision};
-          review.show(plan,false);
+          review.show(plan,false,findings);
         } else if (!await pullPlan({saved:message,focus:true})) {
           // The write was acknowledged even though no replacement sheet was installed.
           return true;

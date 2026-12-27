@@ -170,7 +170,7 @@
         'Some inspection records could not be matched. Total progress unknown.';
     }
 
-    function groupSheet() {
+    function groupSheet(findings) {
       groups = new Map();
       for (const key of filters.keys()) groups.set(key, []);
       plan.questions.forEach((q, i) => {
@@ -189,7 +189,20 @@
       // participate in question numbering, marks or the checked set.
       const indices = plan.alignment?.unresolved_indices || [];
       const affected = new Set(indices);
-      manualRows = plan.unresolved.map((q, i) => ({...q, unaligned: affected.has(i)}));
+      // Core measures the mark against both neighbors. A finding identifies
+      // the source position only, never the reading or a question number.
+      const raised = new Map();
+      for (const f of findings) {
+        if (f.reason !== 'raised_mark' || !f.block) continue;
+        for (const slot of f.words || []) raised.set(`${f.page}/${slot}`, f.block);
+      }
+      manualRows = plan.unresolved.map((q, i) => ({
+        ...q, unaligned: affected.has(i),
+        raisedMark: q.reason === 'uncertain text geometry' && q.words.length === 1 &&
+          q.other_words.length === 1 && q.words[0] !== q.other_words[0] &&
+          /^[0-9]{1,3}$/.test(q.alternative) && !!q.block &&
+          raised.get(`${q.page}/${q.words[0]}`) === q.block
+      }));
       indexInspections();
       for (const q of plan.alignment?.non_ocr || []) manualRows.push({...q, unaligned: true});
       manualRows.sort((a, b) => a.page - b.page);
@@ -229,7 +242,7 @@
       focus();
     }
 
-    function show(sheet, withEdition) {
+    function show(sheet, withEdition, findings = []) {
       const same = plan && plan.source_blake3 === sheet.source_blake3;
       const old = same && rows()[selected];
       const oldPairId = inspections.get(old)?.pair_id;
@@ -246,7 +259,7 @@
       for (const i of saved) checked.add(i);
       plan = sheet;
       attached = withEdition;
-      groupSheet();
+      groupSheet(findings);
       if (filter === 'matches') {
         if (matches && withinMatches(matches, matches) && withinMatches(saved, matches)) {
           groups.set(filter, matches);
@@ -501,7 +514,9 @@
       } catch (error) {
         if (token === generation) api.error(error);
       } finally {
-        if (token === generation && epoch === locationEpoch && verified < 0) api.release(q);
+        // release() tests object identity. A sheet replaced during navigation
+        // must not leave its old question highlighted on a new revision.
+        if (token !== generation || (epoch === locationEpoch && verified < 0)) api.release(q);
         if (token === generation) {
           pending = false;
           render();
@@ -607,7 +622,8 @@
       const active = selected === i;
       const card = node('div', active ? 'rv-card rv-current' : 'rv-card');
       const open = settled ? node('div', 'rv-open') : button('', () => inspect(i), 'rv-open');
-      const meta = node('span', 'rv-meta', `Page ${q.page} · ${sources.get(q.source) || 'Other OCR'}`);
+      const source = q.raisedMark ? 'Possible raised mark' : sources.get(q.source) || 'Other OCR';
+      const meta = node('span', 'rv-meta', `Page ${q.page} · ${source}`);
       if (!settled) {
         const label = question && checked.has(i) ? 'Checked' : active && verified === i ? (question ? 'Located' : 'Page shown') : 'Inspect';
         meta.append(node('span', 'rv-link', label));
@@ -615,11 +631,14 @@
       }
       const current = settled ? 'Original' : question ? 'Current' : 'Source';
       const other = settled ? 'In text' : question ? 'Proposed' : q.source ? 'Suggestion' : 'Other OCR';
-      open.append(meta, reading(current, q.current), reading(other, q.alternative, !settled));
+      const proposed = !settled && !q.raisedMark;
+      open.append(meta, reading(current, q.current), reading(other, q.alternative, proposed));
       if (question) {
         const context = node('span', 'rv-context', excerpt(q.left, 220, true));
         context.append(node('strong', '', excerpt(q.current, previewLimit)), document.createTextNode(excerpt(q.right, 220)));
         open.append(context);
+      } else if (q.raisedMark && active && verified === i) {
+        open.append(node('span', 'rv-context', 'Position alone cannot confirm a footnote number. Check both readings against the PDF.'));
       }
       const entry = inspections.get(q);
       if (q.unaligned || entry) {
@@ -643,7 +662,7 @@
           text.tabIndex = 0;
           text.setAttribute('role', 'region');
           text.setAttribute('aria-label', `Full readings on page ${q.page}: ${current} and ${other}`);
-          text.append(reading(current, q.current, false, true), reading(other, q.alternative, !settled, true));
+          text.append(reading(current, q.current, false, true), reading(other, q.alternative, proposed, true));
           details.append(text);
         }, {signal: listeners.signal});
         card.append(details);

@@ -158,6 +158,8 @@ Without an attached edition, Studio can update just the marks after a confirmed 
 
 ### Compare a held word with fresh OCR
 
+A **Possible raised mark** in **Unresolved** pairs a small raised symbol in the hidden text with an OCR reading of one to three digits. Inspect the surrounding words in the PDF before editing. Studio keeps both readings outside automatic decisions. If the original cannot highlight every source word, Studio leaves review actions unavailable. After saving a draft, reselect the reading on the refreshed sheet.
+
 Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf.
 
 Select **System check** to see which files are present. A missing Paddle reader leaves Vision available. Studio shows the number of pages each reader checked. You can stop the check. If no pages qualify, Studio skips OCR. The check creates no new project or edition.
