@@ -35,6 +35,8 @@ pub struct Proof {
     pub pie: bool,
     /// The bars lie on tracks of one length.
     pub track: bool,
+    /// Bars of one length with different numbers.
+    pub clash: usize,
 }
 
 /// What a chart must reach. A chart that is missed costs less than a table
@@ -64,6 +66,24 @@ impl Proof {
         if self.track {
             sum += 2.0;
         }
+        if self.ticks == 2 {
+            sum -= 2.0;
+        }
+        if self.bars > 0 && self.ticks == 0 {
+            // Without an axis only the numbers speak for the bars.
+            sum -= 4.0 * self.bars.saturating_sub(self.hits) as f32 / self.bars as f32;
+            sum -= 8.0 * self.clash as f32 / self.hits.max(1) as f32;
+        }
+        if self.bars > 0 && self.ticks == 0 && self.slots < 2 {
+            sum -= 1.5;
+        }
+        // Shaded cells come in the few widths of their columns.
+        if self.lengths * 8 < self.bars {
+            sum -= 6.0;
+        }
+        if self.foreign > 2 * self.points {
+            sum -= 6.0;
+        }
         let strange = self.foreign as f32 / (self.foreign + self.points).max(1) as f32;
         sum - 5.0 * strange - 0.7 * over(self.lane, 0, 4)
     }
@@ -78,6 +98,7 @@ impl Proof {
         self.vertices += other.vertices;
         self.dots += other.dots;
         self.foreign += other.foreign;
+        self.clash += other.clash;
         self.track |= other.track;
     }
 }
@@ -113,6 +134,7 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
     }
     let mut lengths: Vec<i32> = Vec::new();
     let mut values: Vec<i64> = Vec::new();
+    let mut pairs: Vec<(f32, f64, f64)> = Vec::new();
     for strand in &plot.strands {
         let ends: Vec<f32> = strand.points.iter().flatten().map(|p| p.rod.end).collect();
         let flat = ends.iter().all(|e| (e - ends[0]).abs() < 1.0);
@@ -127,10 +149,20 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
                 Kind::Pie => out.pie = true,
             }
             if let Some(hit) = &p.hit {
+                pairs.push((
+                    (p.rod.end - p.rod.start).abs(),
+                    hit.value.abs(),
+                    0.55 * 10f64.powi(-i32::from(hit.decimals)),
+                ));
                 values.push((hit.value * 1000.0).round() as i64);
             }
         }
     }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.clash = pairs
+        .windows(2)
+        .filter(|w| w[1].0 - w[0].0 < 0.2 && (w[1].1 - w[0].1).abs() > 2.0 * w[0].2.max(w[1].2) + 0.004 * w[1].1)
+        .count();
     lengths.sort_unstable();
     lengths.dedup();
     out.lengths = lengths.len();
