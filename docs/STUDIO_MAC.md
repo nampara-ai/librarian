@@ -5,7 +5,7 @@ Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 
 ## From PDF to finished copy
 
 1. Choose **Open PDF** or drop one PDF on the window. To resume work, open the `.librarian` project instead. Opening the PDF again starts a new project.
-2. Check **Pages** and **Source findings**. For scans or missing text, run **OCR** before editing. Choose **Open project** in the result to work on the new reading.
+2. Check **Pages** and **Source findings**. For scans or missing text, use **Reread** before editing. Choose **Open project** in the result to work on the new reading.
 3. Use **Compare** to check saved page text against the PDF. Switch to **Edit** to correct blocks in the inspector and save each one. Use **Review changes** for alternative readings. **Clean with AI** creates an optional proposal. Accepting a choice saves the correction.
 4. Check **Markdown**, then **Export**. Verify the edition and inspect its text and images before sharing.
 
@@ -23,7 +23,7 @@ Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 
 
 Import reads the PDF text layer without running OCR. The project opens on success. The footer result link reopens the latest report while available. Check page, word, block and finding counts. For a destination dialog, choose an unused name in a writable location. Studio does not replace an existing item.
 
-**Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, OCR, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
+**Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, Reread, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
 
 ## Navigate and compare
 
@@ -33,7 +33,7 @@ Click a left rail button to open or collapse its panel. **Hide panel** frees spa
 | --- | --- |
 | Pages | Select a thumbnail. Labels distinguish native text, embedded or local OCR, image-only pages, findings and sensitive pages. Use the group arrows for long lists and **Current page** to return to its group. |
 | Page blocks | Filter the current page. Switch **Reading content** to **All layers and removed** to find running matter, hidden material or a removed block. Select a row to inspect it. |
-| Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. Use the group arrows for more matches. |
+| Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. If you save a draft on the way, choose the match again in the refreshed list. Saving can move the text. Use the group arrows for more matches. |
 | Source findings | Open an entry to inspect the PDF. Check redaction marks, covered words, incomplete surveys and signature fields. A field does not establish a valid signature. No findings does not establish safe disclosure. |
 | Review changes | Compare proposed readings with the PDF, record decisions or apply changes. |
 
@@ -67,25 +67,30 @@ Both tools accept **X**, **Y**, **Width** and **Height** in PDF points from the 
 
 **Direct page changes save separately.** Drag a selected block or its handles to move or resize it. Release to submit. For **Add text** or **Add image from file**, draw a box or choose **Center on page**. Enter a paragraph and choose **Insert**, or select a PNG or JPEG. Canceling entered text asks whether to discard it. Use project undo for saved placements, insertions, crops and removals.
 
-## Read scans with OCR
+## Reread a PDF
 
-Choose **OCR** to open **Read again with OCR**. Apple Vision runs on the Mac. Select **All pages**, **Current page** or **Selected pages**. Enter PDF page numbers, counting from 1, separated by commas. For example, `3, 5–8, 7` selects five pages. The list accepts up to 4,096 characters and 2,000 distinct pages. Avoid printed folios if they differ from the PDF page numbers.
+Choose **Reread** or **File → OCR or Structure…**. Choose **All pages**, **Current page** or **Selected pages**. Use the PDF page numbers starting at 1. They can differ from the printed numbers. Enter pages and ranges separated by commas. For example, `3, 5–8, 7` selects five pages. The list accepts up to 4,096 characters and 2,000 distinct pages.
 
-| Choice | Use it for |
+| Mode | Effect in the new project |
 | --- | --- |
-| Focused | Gaps and suspect existing text. This is the usual starting point. |
-| Missing | Gaps only. |
-| All unread image regions | A wider, slower pass limited to unread images. |
-| Scan | OCR only. Replace the text, links and bookmarks on specific pages of a new project with readings from visible print. |
-| Off | Cleaning only. Use existing readings. Studio starts here when local words are present or a Focused plan finds no eligible pages. |
+| Focused | Check gaps, list markers and suspect text. Start here for mixed pages. |
+| Missing | Read gaps only. |
+| All unread image regions | Make a wider pass through unread images. |
+| Selective | Run Apple Vision on likely text in unread images. Some images may remain unread. |
+| Structure | Infer layout and tables from existing words and page images. This does no OCR. Check reading order and cell boundaries. The option requires the installed local layout and table models. |
+| Scan | Replace text, links and bookmarks on the selected pages with a new reading from visible print. Choose specific pages. Scanning cannot certify redaction. |
 
-Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast**. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save**. The same cache choices apply to cleaning. Turning reuse off does not delete earlier results.
+Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast** for OCR. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save** when supported. Disabling reuse keeps earlier results. Selective and Structure run without the cache. Structure has no reader setting.
 
-Select **Review OCR plan…**. Check the PDF page numbers, regions, list markers, protected pages, reader and cache policy. The plan runs without recognizing text or writing a project. **Change settings…** returns to the selection. When there is work, choose **Create OCR copy…** or **Save scanned copy…** and give the project a new name. Studio suggests `Name — OCR.librarian`.
+Choose **Review plan…**. Check the PDF pages, regions or layout work, list markers and protected pages. A plan reads the project without running inference or writing a new project. **Change settings…** returns to the selection. Short lists have a button for each page. Choose one to see the original scan. For any listed page, enter its number and choose **Show page in original**. Reopen **Reread** on the same revision to return to the selection. Review the plan again. Changing the page in the viewer does not change the submitted selection.
 
-An ordinary reread skips pages with edit history, even after Undo. A scan needs a specific selection. If any selected page is protected, change the selection before continuing. Scan protection can also result from covered text, redactions or incomplete annotation checks. The new copy retains the PDF. Check all scanned pages, especially any with no recognized text. Scanning cannot certify redaction.
+A reread skips pages with edit history, even after Undo. Selective, Structure and Scan also protect pages with covered text, redactions or incomplete annotation checks. A scan stops if any selected page is protected. Reselect eligible pages. A link to the next page can affect a page outside the selection. If a protected link would have to change, keep the original and resolve the conflict before trying again.
 
-In the result, check new calls, cache hits, words added or replaced and conflicts. Compare disagreements against Source. Cached readings can eliminate new calls.
+Choose **Save new project…** for Structure, **Save scanned copy…** for Scan or **Create OCR copy…** for the other modes. Use a new destination. The copy retains the full PDF and can include sensitive material from before edits. The saving step includes verification. If Studio can only locate the output folder after an interrupted job, use Finder to inspect it. A folder alone does not establish success.
+
+In the result, check the processed and skipped pages, removed joins and scans without text. Select **Open project**, choose a page button or enter a listed page and select **Open page in copy**. Studio checks the saved source, revision and page count when it first opens the result. Check new words, replacements and conflicts against Source. Cached results can eliminate new OCR calls.
+
+In **Clean with AI**, **Additional OCR** also offers **Off** to use existing readings. Studio starts there when local words are present or Focused has no eligible pages. Selective and Structure are separate passes. Open the new project before cleaning it.
 
 ## Check this installation
 
@@ -134,13 +139,16 @@ Check suggested changes, unchanged readings, unresolved spans, invalid answers a
 
 Open **Review changes** with or without a proposal. To reopen a proposal, open its matching project and choose **Document actions → Attach review edition…**. Select the edition folder. A mismatch can leave only the current review sheet available.
 
-1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
+The header separates open questions, kept readings and deferred decisions. Studio opens the first available group in this order — **Open**, **To inspect**, **Later**, then the full list of questions or evidence. The bar counts inspections of eligible OCR pairs. **Unresolved** keeps the full evidence list, including reviewed and view-only readings. A zero in **Open** says only that every current question has a mark.
+
+1. Filter by **All questions**, **Open**, **Recommendations**, **Held for review**, **Human assessment**, **Kept**, **Later**, **To inspect**, **Unresolved**, **Unaligned** when available or **Already present**. Categories can overlap. **Prev** and **Next** page through up to 24 cards at a time.
 2. Choose **Inspect**. Check the PDF words, context, reason and **Full readings** if shown. Compare **Current** with **Proposed**. Check the current mark and the assessment at cleanup. When the proposal records it, the assessment shows whether the comparison was new or reused at cleanup. Held for review shows model preferences with no current human mark. Find marked questions under Kept or Later. These remain separate from recommendations. Changing filters, switching question pages or saving a mark clears the previous word magnification. Inspect the next question to see its source.
 3. Check unresolved and unaligned readings against the PDF. Some unaligned items may have no card. Correct the block in **Edit** if needed. Already present readings need no acceptance.
 4. **Matches** groups questions with the same source, review category and pair of readings. Clear unrelated checks first. Inspect each occurrence before checking it. **Back to all questions** leaves the group.
 
 | Action | Effect |
 | --- | --- |
+| Reviewed or Reopen | After inspecting both readings against the source, save or clear the inspection. Neither action changes the text or accepts an alternative. Editing the block can require another inspection. |
 | Keep or Later | Immediately saves a mark and leaves the text intact. Both block acceptance and further model comparison for that question. Neither prevents manual edits. Use **Clear mark** to reconsider. |
 | Accept | Saves one located, unmarked alternative as a project revision. If other choices are checked, accepting just this one clears them after confirmation. |
 | Include in checked set or Check & next | Selects without saving text. **Check & next** advances across pages in the current filter, skipping marked and checked questions. Press Return once per reading when the button has focus. **Reset** clears the temporary set. |
@@ -155,6 +163,8 @@ With a clean edition attached, select **Held for review** and then **Check held 
 Each card keeps the model preference separate from the new comparison. A third reading appears when it fits the detail limit. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
 
 The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
+
+While Studio checks the source, the counter shows the PDF page under inspection. Pages without relevant text can be skipped. Verifying a local model can take a moment even when all answers are cached. During export the count tracks candidate regions, including ones that turn out to be blank. Wait for the saved edition report before opening the result.
 
 ## Memory during export and cleaning
 
@@ -203,6 +213,8 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 ## Packaging and transferring Studio
 
 Use a trusted local build. Both Studio packagers run the staged CLI during packaging. Finish the Cargo build before packaging and keep the inputs unchanged. `--binary target/release/librarian-studio` can share a hard link with a file in `release/deps`. The packager copies the bytes to a new file before changing permissions or signing. This exception applies only to the CLI input. Do not use symbolic links in the input path.
+
+Both packagers omit structure models by default. Add `--structure-engines PATH` to bundle ONNX Runtime and the layout and table models from the unmodified `engines` directory prepared by `librarian engines install --structure`.
 
 Both packagers default to ad hoc signing (`--identity -`). This does not identify a publisher. To sign with a certificate, pass `--identity` with a signing identity available to `codesign` on the build Mac. The packagers verify signatures and check that the signed runtime components and, for the app build, the app use the same leaf certificate. Neither packager requests a signing timestamp or notarizes the result.
 

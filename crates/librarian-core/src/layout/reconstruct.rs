@@ -24,6 +24,7 @@ const COVERED: f32 = 0.9;
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
         image_asset: None,
+        display: false,
         id: String::new(),
         page,
         role,
@@ -64,6 +65,145 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e.stacked = draft.stacked;
     e.words = draft.words;
     e
+}
+
+/// Keep currency rows in the body. Column names may extend onto one or
+/// two lines above a stable run of numeric rows, even in an unruled table.
+fn settle_body_boundary(table: &mut Element) {
+    #[derive(Clone, Copy, Default)]
+    struct Band {
+        filled: usize,
+        words: usize,
+        stub: bool,
+        values: usize,
+        amounts: usize,
+        dashes: usize,
+        numbers: usize,
+        unsuitable: bool,
+    }
+    let head = table
+        .cells
+        .iter()
+        .filter(|c| c.header)
+        .map(|c| c.row as usize + 1)
+        .max()
+        .unwrap_or(0);
+    const MAX_HEADER: usize = 6;
+    if !(1..=MAX_HEADER).contains(&head) || table.cols < 3 || table.rows < 3 {
+        return;
+    }
+    // Two possible continuation rows followed by two confirming records.
+    let mut bands = [Band::default(); MAX_HEADER + 4];
+    for cell in &table.cells {
+        let Some(band) = bands.get_mut(cell.row as usize) else {
+            continue;
+        };
+        if cell.header != ((cell.row as usize) < head) {
+            return; // Preserve explicit row headers.
+        }
+        let s = cell.text.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let letters = s.contains(char::is_alphabetic);
+        let number = !letters && s.contains(|c: char| c.is_ascii_digit());
+        band.filled += 1;
+        band.words += usize::from(letters);
+        band.unsuitable |= number
+            || s.chars().count() > 60
+            || ["NA", "N/A", "N.A."]
+                .iter()
+                .any(|missing| s.eq_ignore_ascii_case(missing));
+        if cell.col == 0 {
+            band.stub = letters;
+        } else {
+            band.values += 1;
+            band.dashes += usize::from(matches!(s, "-" | "–" | "—" | "−"));
+            band.numbers += usize::from(number);
+            band.amounts += usize::from(number && s.contains(|c: char| "$€£¥₹%,.".contains(c)));
+        }
+    }
+    let mut end = (1..head)
+        .find(|&i| {
+            let b = bands[i];
+            let next = bands[i + 1];
+            // A run of measurements interspersed with printed dashes
+            // can be a record whose left label spans several rows.
+            (b.stub && b.values >= 2 && 2 * b.amounts > b.values)
+                || (b.amounts >= 2
+                    && b.dashes > 0
+                    && b.amounts + b.dashes + 1 >= b.values
+                    && next.amounts >= 2
+                    && next.values == b.values)
+        })
+        .unwrap_or(head);
+    if end == head {
+        // A complete header followed by a text record and two amounts
+        // also occurs in status reports. Require a sign of a broken label
+        // or a group heading before absorbing any extra lines.
+        if bands[head - 1].filled == table.cols as usize
+            && !table
+                .cells
+                .iter()
+                .any(|c| c.header && (c.colspan > 1 || c.text.trim_end().ends_with('-')))
+        {
+            return;
+        }
+        while end < head + 2 {
+            let b = bands[end];
+            if b.filled == 0 || b.unsuitable || 4 * b.words < 3 * b.filled {
+                break;
+            }
+            end += 1;
+        }
+        if bands[end - 1].filled < 2
+            || !bands[end..end + 2]
+                .iter()
+                .all(|b| b.numbers >= 2 && 2 * b.numbers >= b.values)
+        {
+            return;
+        }
+    }
+    if end == head
+        || table
+            .cells
+            .iter()
+            .any(|c| c.row < end as u32 && c.rowspan > end as u32 - c.row)
+    {
+        return;
+    }
+    for c in &mut table.cells {
+        c.header = c.row < end as u32;
+    }
+}
+
+// Check the same exclusions when comparing a proposed table with a grid
+// and when claiming its words in the final layout.
+fn eligible_field(field: &super::finder::Field, tables: &[Rect], figures: &[Rect]) -> bool {
+    field.likely >= 0.5
+        && !tables
+            .iter()
+            .any(|t| t.intersection_area(&field.bbox) > 0.5 * t.area().min(field.bbox.area()))
+        && !figures
+            .iter()
+            .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
+}
+
+// Some fields extend beyond a drawn header. Compare against the entire
+// measured body, and require a unique claim for every word within its bounds.
+fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
+    if !table.numeric(ctx) {
+        return false;
+    }
+    let mut free = available.to_vec();
+    for id in table.words() {
+        if !std::mem::take(&mut free[id as usize]) {
+            return false;
+        }
+    }
+    !free.iter().zip(&ctx.page.words).any(|(&free, w)| {
+        (free || (w.rotated && ctx.page.readable(w, false))) && table.bbox.contains_center(&w.bbox)
+    })
 }
 
 fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
@@ -114,6 +254,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
             words: cell.words,
             spans: composed.spans,
         });
+    }
+    if !table.modelled {
+        settle_body_boundary(&mut e);
     }
     e.text = rows
         .values()
@@ -524,7 +667,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
 
     let captions = captions(page, &available);
-    let captioned_as_figure = |bbox: &Rect| -> bool {
+    let figure_caption = |bbox: &Rect| -> Option<bool> {
         captions
             .iter()
             .filter(|(anchor, _)| {
@@ -539,7 +682,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .then_some((distance, *figure))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .is_some_and(|(_, figure)| figure)
+            .map(|(_, figure)| figure)
     };
 
     // 2. Tables whose grid was drawn.
@@ -577,20 +720,72 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
         }
     }
+    let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
-        if table_boxes
+        if table_boxes[..proposed]
             .iter()
             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
         {
             continue;
         }
-        if learned {
+        let mut check_occupancy = false;
+        let caption = figure_caption(&grid.bbox);
+        if learned
+            && caption != Some(true)
+            && let Some(table) = std::iter::once(grid)
+                .chain(grid.with_implied_edges.as_deref())
+                .filter_map(|grid| super::tables::measured(ctx, grid, &available))
+                .find(|table| {
+                    // A single enclosing frame has no competing partition.
+                    let rival = grids.iter().enumerate().any(|(j, g)| {
+                        let b = table.bbox;
+                        if j == index || g.bbox.intersection_area(&b) <= 0. {
+                            return false;
+                        }
+                        let frame = g.bbox.grow(2.5);
+                        !(g.rows == 1
+                            && g.cols == 1
+                            && frame.contains_point(b.x, b.y)
+                            && frame.contains_point(b.right(), b.bottom()))
+                    });
+                    !rival
+                        && !figures
+                            .iter()
+                            .chain(&table_boxes)
+                            .any(|r| r.intersection_area(&table.bbox) > 0.)
+                        && complete_records(ctx, table, &available)
+                })
+        {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+            continue;
+        }
+        if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
                 .collect();
             let mean = held.iter().map(|&i| expected[i]).sum::<f32>() / held.len().max(1) as f32;
-            if mean < if grid.rows_only { UNRULED } else { RULED } {
-                continue;
+            // A form can have an entire column left blank for the reader.
+            // For one band between rules with a numbered table caption, let
+            // framed() verify the header gaps and repeated row alignment.
+            let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
+            if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
+                // Multiline text in a drawn matrix can score as prose. Require
+                // two physical axes and enough occupied rows before trusting it.
+                if grid.rows_only
+                    || grid.ambiguous
+                    || grid.cols < 3
+                    || grid.rows < 3
+                    || grid.cells.len() < 12
+                    || held.len() * 3 < 2 * grid.cells.len()
+                {
+                    continue;
+                }
+                check_occupancy = true;
             }
             let mut inside = vec![0usize; fields.len()];
             for field in held.iter().filter_map(|&i| owner[i]) {
@@ -609,6 +804,35 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
+            // Short horizontal rules can frame a strip through several
+            // unrelated blocks. Check the aligned text before those rules
+            // claim its words. A numbered caption supports the drawn grid.
+            if grid.rows_only && caption.is_none() {
+                let narrow = grid.bbox.h > 3.0 * grid.bbox.w
+                    && grid.bbox.w < page.width / 3.0
+                    && sheet.pieces.iter().any(|p| {
+                        p.bbox.cy() >= grid.bbox.y
+                            && p.bbox.cy() <= grid.bbox.bottom()
+                            && p.bbox.overlap_x(&grid.bbox) > 0.0
+                            && p.bbox.w > grid.bbox.w
+                    });
+                if narrow
+                    || fields.iter().any(|f| {
+                        f.words >= 6
+                            && f.bbox.overlap_x(&grid.bbox) >= grid.bbox.w * 0.65
+                            && f.bbox.w <= grid.bbox.w * 1.1
+                            && f.bbox.intersection_area(&grid.bbox) > 0.5 * f.bbox.area()
+                            && eligible_field(f, &table_boxes, &figures)
+                            && f.pieces
+                                .iter()
+                                .flat_map(|&i| &sheet.pieces[i].words)
+                                .all(|&id| available[id as usize])
+                            && !super::tables::open::from_field(ctx, sheet, f).is_empty()
+                    })
+                {
+                    continue;
+                }
+            }
         }
         if super::guide::disputed(page, &grid.bbox, &available) {
             continue;
@@ -622,7 +846,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
         });
         // A grid the author captioned as a figure is a drawing of a table.
-        if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
+        if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
             match figures
                 .iter()
                 .position(|f| f.intersection_area(&grid.bbox) > 0.0)
@@ -659,6 +883,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .collect();
         if let Some(mut table) = from_grid(ctx, grid, &usable)
             .filter(|table| (!pictured || table.filled()) && !(rivalled && table.crowded(ctx)))
+            .filter(|table| {
+                !check_occupancy
+                    || (table.filled()
+                        && table
+                            .cells
+                            .iter()
+                            .filter(|cell| !cell.words.is_empty())
+                            .count()
+                            * 3
+                            >= table.cells.len() * 2)
+            })
             .filter(|table| {
                 !(learned
                     && table.crowded(ctx)
@@ -719,18 +954,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     if let Some(sheet) = &sheet {
         for field in &fields {
-            let smaller = |t: &Rect| 0.5 * t.area().min(field.bbox.area());
-            if field.likely < 0.5
-                || table_boxes
-                    .iter()
-                    .any(|t| t.intersection_area(&field.bbox) > smaller(t))
-                || figures
-                    .iter()
-                    .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
-            {
+            if !eligible_field(field, &table_boxes, &figures) {
                 continue;
             }
-            for table in super::tables::open::from_field(ctx, sheet, field) {
+            let tables = super::tables::open::parallel(ctx, sheet, field, &grids, &available)
+                .unwrap_or_else(|| {
+                    super::tables::open::statements(ctx, sheet, field, &fields, &available)
+                });
+            for table in tables {
                 if !table.words().all(|id| available[id as usize]) {
                     continue;
                 }
@@ -744,6 +975,22 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
 
+    // A page made entirely of labels may yield no text field.
+    if learned
+        && table_boxes.is_empty()
+        && let Some(table) = super::tables::paint::standalone(ctx, &available)
+            .or_else(|| super::tables::framed::schedule(ctx, &available))
+        && !figures
+            .iter()
+            .any(|r| r.intersection_area(&table.bbox) > 0.)
+    {
+        for id in table.words() {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        table_boxes.push(table.bbox);
+        atoms.push(Node::Table(table));
+    }
     // Vector figures, with the words drawn inside them. A single shape that
     // holds running text is a panel or frame around content, not a figure:
     // left in, it would glue everything it surrounds into one picture.
@@ -917,7 +1164,16 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     flows.push(flow as u32);
                 }
             }
-            Node::Table(table) => {
+            Node::Table(mut table) => {
+                if !table.modelled {
+                    if let Some(label) = elements.last()
+                        && super::tables::columns::attach(ctx, &mut table, label)
+                    {
+                        elements.pop();
+                        flows.pop();
+                    }
+                    super::tables::columns::regroup(ctx, &mut table);
+                }
                 if table.confidence < 0.6 {
                     uncertain_tables.push(table.bbox);
                 }
@@ -930,6 +1186,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 tally.hyphens_kept += composed.hyphens_kept;
                 tally.hyphens_removed += composed.hyphens_removed;
                 e.text = composed.text;
+                e.spans = composed.spans;
                 let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
                 e.font_size = super::geom::median(&mut sizes);
                 e.words = words;
@@ -1291,6 +1548,33 @@ impl MarginRow {
         })
     }
 
+    /// A scanned running title can lose all or part of its outside folio.
+    /// Ignore separated trailing digits for comparison only. Identifiers
+    /// and form answers are ineligible even when the label repeats.
+    pub(crate) fn footer_title(&self) -> Option<&str> {
+        if self.y < 0.925 || self.height > 0.025 {
+            return None;
+        }
+        let title = self
+            .full
+            .trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
+        if self.full[title.len()..]
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .count()
+            > 5
+            || (!self.full[title.len()..].is_empty() && !self.full[title.len()..].starts_with(' '))
+            || !title.contains(char::is_alphabetic)
+            || !title
+                .chars()
+                .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-' | '’' | '\''))
+            || field_label(&title.to_lowercase())
+        {
+            return None;
+        }
+        Some(title)
+    }
+
     pub(crate) fn role(&self, text: &str) -> Role {
         if self.number.is_some()
             && printed_number(&text.trim().to_lowercase()).is_some_and(|n| n.bare)
@@ -1303,7 +1587,7 @@ impl MarginRow {
         }
     }
 
-    fn compatible(&self, other: &Self) -> bool {
+    pub(crate) fn compatible(&self, other: &Self) -> bool {
         (self.y - other.y).abs() <= 0.012
             && self.height.min(other.height) >= 0.5 * self.height.max(other.height)
             && ((self.left - other.left).abs() < 0.045
@@ -1464,6 +1748,16 @@ fn margin_rows(
     rows
 }
 pub(super) fn supported_header(table: &Element) -> bool {
+    // A repeated prefix may be elided at a page join. Internal panel
+    // headings can repeat too, with genuine records between them.
+    let Some(last) = table.cells.iter().filter(|c| c.header).map(|c| c.row).max() else {
+        return false;
+    };
+    if last.saturating_add(1) >= table.rows
+        || table.cells.iter().any(|c| !c.header && c.row <= last)
+    {
+        return false;
+    }
     let mut labels = 0;
     let mut labelled_columns = HashSet::new();
     for cell in table
@@ -1565,6 +1859,155 @@ fn normalized(text: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+// OCR estimates type size from ink boxes. A tall line in an equation or
+// table can look like a heading on size alone. Use the same block judge
+// as searchable scans, keeping independent section and display cues.
+fn retain_ocr_role(line: &Element, body: f32) -> bool {
+    let text = line.text.trim();
+    // The heading judge uses capitalisation. Preserve the rules for
+    // scripts where those features are unavailable.
+    if text
+        .chars()
+        .any(|c| c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase())
+    {
+        return true;
+    }
+    if line.role != Role::Heading || text::leader(text) || text::caption_like(text) {
+        return false;
+    }
+    let numbered = text::section_number(text)
+        && text
+            .split_once(char::is_whitespace)
+            .is_some_and(|(_, title)| title.trim_start().starts_with(char::is_uppercase));
+    let display = line.font_size >= 1.5 * body.max(1.0)
+        && text.starts_with(char::is_uppercase)
+        && !text::sentence_end(text)
+        && text
+            .split_whitespace()
+            .filter(|w| w.chars().all(char::is_alphabetic))
+            .take(3)
+            .count()
+            == 3;
+    numbered || display
+}
+
+#[test]
+fn scan_headings_need_support_beyond_ink_height() {
+    let mut line = element(1, Role::Heading, Rect::new(10.0, 20.0, 250.0, 21.0));
+    line.origin = Origin::Ocr;
+    line.font_size = 18.0;
+    line.text = "US$ 1445 332 10".into();
+    assert!(!retain_ocr_role(&line, 10.0));
+    line.text = "County election results".into();
+    assert!(retain_ocr_role(&line, 10.0));
+    line.font_size = 10.0;
+    line.text = "2.6 Results".into();
+    assert!(retain_ocr_role(&line, 10.0));
+    line.role = Role::Paragraph;
+    assert!(!retain_ocr_role(&line, 10.0));
+    line.text = "فصل جديد".into();
+    assert!(retain_ocr_role(&line, 10.0));
+}
+
+// Scans can use the same symbol to introduce a succession of
+// sections. Check its repeated position before changing any roles. Line
+// height alone is weak evidence near lists, figures and table cells.
+fn scan_series(elements: &[Element], index: usize) -> bool {
+    let line = &elements[index];
+    let size = line.font_size;
+    let marker = |e: &Element| {
+        let (first, rest) = e.text.trim().split_once(char::is_whitespace)?;
+        let mut chars = first.chars();
+        let c = chars.next()?;
+        (chars.next().is_none()
+            && !c.is_alphanumeric()
+            && !matches!(c, '-' | '+' | '*' | '•' | '(' | ')' | '|' | '=')
+            && rest.trim().starts_with(char::is_uppercase)
+            && rest
+                .split_whitespace()
+                .filter(|s| s.chars().any(char::is_alphabetic))
+                .take(3)
+                .count()
+                == 3)
+            .then_some(c)
+    };
+    let Some(c) = marker(line) else { return false };
+    if size <= 0.0 {
+        return false;
+    }
+    let mut above = 0;
+    let mut below = 0;
+    let mut top = line.bbox.y;
+    let mut bottom = line.bbox.bottom();
+    let near = |e: &Element| {
+        e.page == line.page
+            && e.origin == Origin::Ocr
+            && e.role == Role::Heading
+            && (e.bbox.x - line.bbox.x).abs() <= 0.5 * size
+            && (e.font_size - size).abs() <= 0.15 * size
+            && marker(e) == Some(c)
+    };
+    for e in elements[..index].iter().rev().take(32).filter(|e| near(e)) {
+        if e.bbox.bottom() + size <= top {
+            top = e.bbox.y;
+            above += 1;
+        }
+    }
+    for e in elements[index + 1..].iter().take(32).filter(|e| near(e)) {
+        if e.bbox.y >= bottom + size {
+            bottom = e.bbox.bottom();
+            below += 1;
+        }
+    }
+    above + below >= 2
+}
+
+// A printed title can be the only prominent text on a cover. A running
+// label in a dense body column must also have corroboration below it.
+fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
+    let line = &elements[i];
+    let s = line.font_size;
+    let text = line.text.trim();
+    if !text.starts_with(char::is_uppercase)
+        || text::caption_like(text)
+        || text::leader(text)
+        || text::sentence_end(text)
+        || text.split_whitespace().nth(1).is_none()
+        || text.chars().filter(|c| c.is_alphabetic()).nth(3).is_none()
+    {
+        return false;
+    }
+    let Some(after) = elements.get(i + 1).filter(|x| x.page == line.page) else {
+        return false;
+    };
+    let gap = after.bbox.y - line.bbox.bottom();
+    if !(0.0..=3.0 * s).contains(&gap)
+        || s <= 0.0
+        || after.font_size <= 0.0
+        || !matches!(after.role, Role::Paragraph | Role::ListItem | Role::Heading)
+    {
+        return false;
+    }
+    let aligned = (line.bbox.x - after.bbox.x).abs() <= s;
+    let centered =
+        (line.bbox.cx() - width * 0.5).abs() < s && (after.bbox.cx() - line.bbox.cx()).abs() < s;
+    let display = s >= 1.15 * body && s >= 1.2 * after.font_size;
+    let separated = elements[..i].last().is_none_or(|prev| {
+        prev.page != line.page
+            || prev.role == Role::Picture
+            || line.bbox.y >= prev.bbox.bottom() + s
+    });
+    (display && centered && separated)
+        || (line.bold
+            && aligned
+            && separated
+            && after.role == Role::Paragraph
+            && !after.bold
+            && after.text.chars().count() > 2 * text.chars().count()
+            && line.bbox.w < after.bbox.w
+            && display)
 }
 
 pub fn reconstruct(input: &DocumentInput) -> Document {
@@ -1674,10 +2117,25 @@ pub fn observe(
         .filter(|page| page.regions.is_some())
         .map(|page| page.number)
         .collect();
+    let supported: HashSet<usize> = elements
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            (e.origin == Origin::Ocr
+                && e.role == Role::Heading
+                && !guided.contains(&e.page)
+                && (scan_series(&elements, i)
+                    || scan_opener(&elements, i, body, sheets[&e.page].0)))
+            .then_some(i)
+        })
+        .collect();
     for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
         let element = &mut elements[index];
         record(element, &traits);
-        if guided.contains(&element.page) || element.origin == Origin::Ocr {
+        if guided.contains(&element.page)
+            || (element.origin == Origin::Ocr
+                && (supported.contains(&index) || retain_ocr_role(element, body)))
+        {
             continue;
         }
         let likely = super::judge::heading(&traits);
@@ -1685,12 +2143,29 @@ pub fn observe(
             element.role = Role::Heading;
             element.level = None;
         } else if likely <= HEADING && element.role == Role::Heading {
+            // Markdown has no font size. A display line can retain emphasis
+            // when the heading judge leaves it out of the section tree.
+            element.display =
+                element.origin == Origin::Ocr && element.font_size >= 1.15 * body.max(1.0);
             element.role = if text::list_marker(&element.text).is_some() {
                 Role::ListItem
             } else {
                 Role::Paragraph
             };
         }
+    }
+
+    let mut start = 0;
+    for page in &reading {
+        let end = start
+            + elements[start..]
+                .iter()
+                .take_while(|e| e.page == page.number)
+                .count();
+        if page.regions.is_none() {
+            super::outline::reconcile(&mut elements[start..end], &faces[start..end], &page.rules);
+        }
+        start = end;
     }
 
     // Headings the author declared in the bookmarks outrank typography.
@@ -1943,5 +2418,102 @@ pub fn observe(
         pages,
         elements,
         routing,
+    }
+}
+
+#[test]
+fn infer_the_boundary_between_wrapped_labels_and_amounts() {
+    fn read(header: u32, span: u32, first: &str) -> Vec<bool> {
+        let mut t = element(1, Role::Table, Rect::default());
+        t.cols = 3;
+        t.rows = 4;
+        for (i, text) in [
+            first, "East", "West", "Period", "Net", "Tax", "Parts", "$30.00", "$5.00", "Labor",
+            "$20.00", "$3.00",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let row = i as u32 / 3;
+            if span > 1 && (2..1 + span).contains(&row) && i % 3 == 0 {
+                continue;
+            }
+            t.cells.push(Cell {
+                row,
+                col: i as u32 % 3,
+                rowspan: if i == 3 { span } else { 1 },
+                colspan: 1,
+                header: row < header,
+                text: text.to_string(),
+                bbox: Rect::default(),
+                words: vec![],
+                spans: vec![],
+            });
+        }
+        settle_body_boundary(&mut t);
+        t.cells
+            .iter()
+            .filter(|c| c.col == 1)
+            .map(|c| c.header)
+            .collect()
+    }
+    assert_eq!(read(1, 1, ""), [true, true, false, false]);
+    assert_eq!(read(3, 1, "Item"), [true, true, false, false]);
+    assert_eq!(read(1, 2, ""), [true, false, false, false]);
+    assert_eq!(read(1, 1, "Item"), [true, false, false, false]);
+}
+
+#[cfg(test)]
+mod scan_role_tests {
+    use super::*;
+
+    fn line(text: &str, y: f32) -> Element {
+        let mut e = element(1, Role::Heading, Rect::new(36., y, 180., 14.));
+        e.origin = Origin::Ocr;
+        e.text = text.into();
+        e.font_size = 14.;
+        e
+    }
+
+    #[test]
+    fn separated_symbol_openers_require_same_page_and_alignment() {
+        let mut page = [
+            line("◆ Terms of delivery", 20.),
+            line("◆ Time of payment", 90.),
+            line("◆ Method of collection", 160.),
+        ];
+        for i in 0..page.len() {
+            assert!(scan_series(&page, i));
+        }
+        page[2].page = 2;
+        assert!(!scan_series(&page, 0));
+        page[2].page = 1;
+        page[2].bbox.x += 20.;
+        assert!(!scan_series(&page, 1));
+        for (i, entry) in page.iter_mut().enumerate() {
+            entry.bbox.x = 40.;
+            entry.bbox.y = i as f32 * 15.;
+        }
+        assert!(!scan_series(&page, 1));
+    }
+
+    #[test]
+    fn larger_opener_needs_space_and_a_compatible_column() {
+        let mut head = line("Monthly summary", 40.);
+        head.bold = true;
+        let mut body = line(
+            "This paragraph gives the exact amount received for every order.",
+            60.,
+        );
+        body.role = Role::Paragraph;
+        body.font_size = 10.;
+        body.bbox.w = 410.;
+        let mut page = [head, body];
+        assert!(scan_opener(&page, 0, 10., 610.));
+        page[1].bbox.x = 265.;
+        assert!(!scan_opener(&page, 0, 10., 610.));
+        page[1].bbox.x = 36.;
+        page[1].bbox.y = 25.;
+        assert!(!scan_opener(&page, 0, 10., 610.));
     }
 }

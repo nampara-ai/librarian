@@ -4,7 +4,7 @@ pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
 pub(crate) mod diagnostics;
 pub mod host;
-pub(crate) use diagnostics::{bundled_asset, engines_path};
+pub(crate) use diagnostics::{bundled_asset, engines_path, structure_assets};
 pub use diagnostics::{
     bundled_ranker, readiness, restrict_discovery, restricted, standalone_binary,
 };
@@ -12,7 +12,7 @@ mod engine;
 mod verify;
 pub use verify::{PATCH_LIMIT, Verification, verify};
 mod render;
-pub use render::{Preview, PreviewCache, PreviewInfo};
+pub use render::{ExportOptions, Preview, PreviewCache, PreviewInfo, PublicationStep};
 
 /// Trusted boundaries for one-shot jobs. Preserve the cause for the terminal,
 /// while the Mac host can map the type to a fixed recovery instruction.
@@ -36,6 +36,14 @@ pub enum JobIssue {
     Replies,
     #[error("{0}")]
     Destination(String),
+    #[error(
+        "Rereading would change a continuation on protected page {0}. The original project is unchanged."
+    )]
+    ProtectedContinuation(u32),
+    #[error(
+        "Cannot rule out covered text on page {0}. Inspect source.pdf and reimport it into a new project before refining."
+    )]
+    RefinementCheck(u32),
 }
 
 /// The UI must distinguish an unsuccessful edit from a committed edit whose
@@ -71,6 +79,8 @@ mod vision;
 pub use engine::{Engine, ImportBatch};
 mod corroboration;
 pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
+mod forms;
+pub use forms::FormReport;
 mod inspections;
 mod layers;
 mod support;
@@ -99,7 +109,9 @@ pub(crate) mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;
-pub use proof::{Backend, CleanCoverage, CleanOptions, CleanReport, Profile, Progress};
+pub use proof::{
+    Backend, CleanCoverage, CleanOptions, CleanReport, JobProgress, Profile, Progress,
+};
 mod reread;
 mod squares;
 mod storage;

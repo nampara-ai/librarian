@@ -366,6 +366,7 @@ impl Builder {
         let order = self.elements.len() as u32;
         self.elements.push(Element {
             image_asset: None,
+            display: false,
             id: format!("e{order}"),
             page: self.page,
             role,
@@ -498,6 +499,7 @@ impl Builder {
         } else {
             self.elements.push(Element {
                 image_asset: part,
+                display: false,
                 id: format!("e{order}"),
                 page: self.page,
                 role: Role::Picture,

@@ -1,11 +1,13 @@
-use super::ledger::Ledger;
-use anyhow::{Context, Result};
+use super::ledger::{self, Ledger};
+use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 const LONGEST: usize = 200;
+const MARKDOWN: &str = ".md";
+const LAYOUT: &str = ".layout.json";
 const IMAGES: &str = ".images";
 const ATTACHMENTS: &str = ".attachments";
 const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
@@ -19,11 +21,11 @@ pub struct Item {
 
 impl Item {
     pub fn markdown(&self, folder: &Path) -> PathBuf {
-        folder.join(extended(&self.name, ".md"))
+        folder.join(extended(&self.name, MARKDOWN))
     }
 
     pub fn layout(&self, folder: &Path) -> PathBuf {
-        folder.join(extended(&self.name, ".layout.json"))
+        folder.join(extended(&self.name, LAYOUT))
     }
 
     pub fn images(&self, folder: &Path) -> PathBuf {
@@ -48,8 +50,10 @@ pub fn filed(name: &str, data: &[u8], taken: &HashSet<String>) -> String {
         _ if data.starts_with(b"%PDF") => (safe, "pdf"),
         _ => (safe, ""),
     };
-    let device = stem.to_lowercase();
-    let device = device.trim_end_matches(|c: char| c.is_ascii_digit());
+    // Windows resolves a device name up to the first dot, whatever follows it.
+    let device = stem.split('.').next().unwrap_or_default().trim_end();
+    let device = device.to_lowercase();
+    let device = device.trim_end_matches(|c: char| c.is_ascii_digit() || "¹²³".contains(c));
     let stem = match stem {
         "" => "attachment".to_owned(),
         _ if RESERVED.contains(&device) || device == "com" || device == "lpt" => format!("_{stem}"),
@@ -74,6 +78,78 @@ fn extended(name: &Path, ending: &str) -> PathBuf {
     name.into()
 }
 
+#[cfg(windows)]
+fn ordinary_component(part: &str) -> bool {
+    // Windows resolves device names even with an extension. It also accepts
+    // alternate streams and aliases with trailing dots or spaces.
+    let base = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    !part.ends_with([' ', '.'])
+        && !part.contains(':')
+        && !matches!(
+            base.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        && !base
+            .strip_prefix("COM")
+            .or_else(|| base.strip_prefix("LPT"))
+            .is_some_and(|n| {
+                matches!(
+                    n,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+}
+
+pub(super) fn check_output(folder: &Path, name: &Path) -> Result<()> {
+    // Path::components drops a final slash or "/.". Appending the output
+    // suffix to that spelling would put the file in a different directory.
+    let text = name.to_string_lossy();
+    ensure!(
+        name.components()
+            .all(|part| matches!(part, Component::Normal(_)))
+            && !text.contains('\0')
+            && text
+                .split(['/', '\\'])
+                .all(|part| !matches!(part, "" | "." | ".."))
+            && text.as_bytes().get(1) != Some(&b':'),
+        "Unsafe relative output name in {}: {text:?}",
+        ledger::NAME
+    );
+    #[cfg(windows)]
+    ensure!(
+        text.split(['/', '\\']).all(ordinary_component),
+        "Unsafe Windows output name in {}: {text:?}",
+        ledger::NAME
+    );
+    let mut parent = folder.to_owned();
+    if let Some(relative) = name.parent() {
+        for part in relative.components() {
+            parent.push(part);
+            if !ledger::directory(&parent)? {
+                // The remaining components will be created at publication.
+                return Ok(());
+            }
+        }
+    }
+    for suffix in [MARKDOWN, LAYOUT] {
+        ledger::regular(&folder.join(extended(name, suffix)))?;
+    }
+    for suffix in [IMAGES, ATTACHMENTS] {
+        let beside = folder.join(extended(name, suffix));
+        ensure!(
+            !beside.is_symlink(),
+            "Refusing a linked folder at {}",
+            beside.display()
+        );
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub struct Found {
     pub files: Vec<PathBuf>,
@@ -94,7 +170,10 @@ pub fn collect(
 ) -> Result<Found> {
     let mut found = Found::default();
     let mut seen = HashSet::new();
-    let output = output.and_then(|path| path.canonicalize().ok());
+    let output = output
+        .map(Path::canonicalize)
+        .transpose()
+        .context("Cannot resolve the parse output folder")?;
     let mut waiting = vec![folder.to_owned()];
     while let Some(folder) = waiting.pop() {
         let real = folder
@@ -113,6 +192,10 @@ pub fn collect(
         for path in entries {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if name.starts_with('.') || name.starts_with("~$") {
+                continue;
+            }
+            if output.as_deref() == Some(real.as_path()) && name.eq_ignore_ascii_case(ledger::NAME)
+            {
                 continue;
             }
             if path.is_dir() {
@@ -148,6 +231,15 @@ fn shortened(name: &str) -> String {
     format!("{}-{}", &name[..end], &digest[..8])
 }
 
+pub(super) fn folded(name: &Path) -> String {
+    let key = name.to_string_lossy().to_lowercase();
+    if cfg!(windows) {
+        key.replace('/', "\\")
+    } else {
+        key
+    }
+}
+
 pub fn named(
     sources: Vec<PathBuf>,
     base: Option<&Path>,
@@ -165,7 +257,6 @@ pub fn named(
         };
         folder.join(shortened(&name.unwrap_or_default().to_string_lossy()))
     };
-    let folded = |name: &Path| name.to_string_lossy().to_lowercase();
     let mut taken: HashMap<String, usize> = HashMap::new();
     for source in &sources {
         *taken.entry(folded(&place(source, false))).or_default() += 1;
@@ -184,9 +275,13 @@ pub fn named(
             item.name = PathBuf::new();
         }
     }
+    // A partial rerun must not claim a previous source's destination just
+    // because that source was omitted from this selection.
+    used.extend(ledger.names().map(folded));
     for item in items.iter_mut().filter(|i| i.name.as_os_str().is_empty()) {
         let short = place(&item.source, false);
-        let shared = taken.get(&folded(&short)).is_some_and(|count| *count > 1);
+        let key = folded(&short);
+        let shared = used.contains(&key) || taken.get(&key).is_some_and(|count| *count > 1);
         let mut name = if shared || whole {
             place(&item.source, true)
         } else {

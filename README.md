@@ -2,6 +2,8 @@
 
 Librarian turns documents into searchable Markdown editions on your computer. Open a library in the Mac app, a local browser, a private Cursive Portal or the terminal. All four use the same Rust program, workspace, queue and source records. Version 0.1.0 is a development build.
 
+The experimental branch documents its [CPU benchmarks and limits](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/cpu-recheck/README.md) and [supervised review protocol](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/teacher-trial/PILOT.md). Those measurements cover the standalone parser on the hardware named in that report. Studio and packaged builds need their own checks.
+
 ## Functions
 
 | Function | Description |
@@ -15,15 +17,55 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 
 ## PDF Studio
 
-Open the PDF for a fast first pass. Studio reports pages that still need OCR. In Export, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
+Open the PDF for a fast first pass. Studio reports pages that still need OCR. When exporting in the Mac app, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
+
+The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation.
 
 On statistical tables, Studio can pair a ruled header with aligned records below it. Check the column groups and totals against the page, especially where the source splits a wide table across pages.
 
 If a contents line ends in dots or a damaged page number, try a focused OCR reread. A number found beside the entry stays a manual choice. Check the scan before accepting it.
 
+On tables with horizontal rules, Studio can use repeated right-aligned values to locate columns. A caption or a source note outside the data stays editable separately. Check the units and any printed footnote numbers before quoting a value.
+
+Studio preserves a raised footnote number inside a table when the PDF measured the digits above the baseline and the cell still matches the source words. Your own edits stay literal.
+
+Studio can read a series of figures even when its column dividers stop before the first or last record. The printed headings and repeated numbers must agree on where the columns go.
+
+On a page with stacked tables, Studio can separate columns even where one group lacks internal dividers. Every panel must confirm the same positions. A short row keeps its empty cells.
+
+Studio keeps dates together in the row label when a clear gap separates them from the figures. A printed `x` among aligned measurements stays visible as `x`.
+
+On scanned English prose, Studio can use repeated phrases to find damaged words. It asks the optical reader for a fresh look and keeps the source reading available.
+
+Studio checks for native text hidden behind a later page fill. If an older project exposes such text, inspect the original PDF and import it into a separate project before exporting or using a model. Existing copies can still contain hidden text.
+
+See the [Studio benchmark](docs/STUDIO_BENCHMARK.md) for separate counts of ordinary exports and internal working copies, scores by document split and instructions to repeat both runs.
+
+Use `studio export PROJECT -o FOLDER --progress` to follow source checks, image preparation and saving. Read the final JSON on stdout and drain progress on stderr while the job runs.
+
+Review separates open questions from saved marks and source inspections. If you edit a block by hand, you can still record a check of its original OCR readings when Studio can identify the pair. In the terminal review, press `u` for Evidence and `i` for inspection status. The [private inspection guide](docs/STUDIO_SESSION.md#private-ocr-inspection) covers `studio plan --include-alignment`, `studio inspection` and the project’s `inspections.json`.
+
+Studio can recheck a possible scan artifact at the left edge of a page. A dark binding can look like an opening bracket. Check the printed word before accepting any change to punctuation.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
-For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
+In the terminal, **Reread locally → Selective** runs local OCR on unread image regions likely to contain text. Some images may remain unread. **Reread locally → Structure** uses installed models to infer layout and tables from existing words without OCR.
+
+Preview the work with `librarian studio reread book.librarian --mode selective --plan-only` or substitute `--mode structure`. Replace `--plan-only` with `--output copy.librarian` for a new project outside the original. Both modes run without a cache and reject `--fresh`. They skip protected and sensitive pages and retain them in the copy.
+
+Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
+
+On native pages without layout proposals, the parser checks numeric rows against the drawn columns before using whitespace to infer a table. For a ruled heading above unruled rows, each record must fit the leaf columns. The reader stops at a full-width separator and declines ambiguous leaf headings. An enclosing frame may surround the whole table. A competing grid, an overlapping figure or an unassigned readable word can prevent the join. A repeated heading can be removed across a page break only when the heading rows form a prefix. Data between section headings stay in the reading copy.
+
+For managed engines, `engines install` stops on an unrecognized or missing archive checksum in an existing manifest. Keep that engine folder and move it aside before reinstalling the pinned version. The installer can still update recognized versions listed for upgrade.
+
+Every reread copies the full PDF. Its raw transcript can include text from before manual edits. Keep the copy private. Selective and Structure check eligible pages for original text covered by a later fill, including words outside current blocks. If the check fails, inspect `source.pdf` and import a new project. Saved inspection IDs in `inspections.json` carry over. Only matching pairs appear as inspected. `studio clean --reread` includes `detached_pages` in the result when a continuation was removed.
+
+During `studio reread --progress`, the `saving` step has no page number. Wait for a successful exit before using the new project. With `--json --job-errors`, `refinement_check` and `protected_continuation` include the one-based PDF `page` that blocked the copy.
+
+After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child.
+
+For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [page replacement](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
 
 On macOS, [Librarian Studio](docs/STUDIO_MAC.md) opens the same projects as the terminal. Compare the original PDF with saved text, draw picture regions, edit blocks and review suggested changes. Export the saved revision and check the edition separately.
 
@@ -31,7 +73,9 @@ Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Mark
 
 In `studio review`, press `m` to group occurrences with the same current and proposed text. Check each occurrence separately. On Mac, select a table cell directly or enter a row and column. An illustrated cell shows the printed symbol until you replace it with edited text.
 
-In [Librarian Studio for Mac](docs/STUDIO_MAC.md), review the OCR plan by PDF page before choosing a new project. Use **System check** to check PDFium and see the installed helpers.
+Use `studio forms PROJECT [--page N] [--revision REV]` for the original PDF widget inventory. `studio forms-schema` prints the report schema. Only `studio forms PROJECT --page N --include-values` requests stored data. Keep this private output separate from exports. Compare each value with the page image. Studio does not edit PDF form fields or verify signatures.
+
+In [Librarian Studio for Mac](docs/STUDIO_MAC.md), choose **Reread** and **Review plan…**. Inspect listed pages in the original before saving a new copy. Selective reads likely text in unread images. Structure requires local layout models and runs without OCR. Choose **Open page in copy** to inspect a listed result. **System check** reports the installed helpers.
 
 The review records whether each completed model comparison was new or reused at cleanup. In the Mac review panel, **Held for review** groups model preferences with no current human mark. Older editions can omit the cache detail.
 
@@ -41,9 +85,11 @@ The standalone scorer accepts candidates of up to 256 model tokens, including co
 
 In the Mac app, attach a proposed edition and choose **Held for review → Check held words in PDF**. Studio reads only eligible pages with local Vision. A disagreement stays a human decision.
 
+Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
-Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. Use `studio doctor` to check which local readers this installation can use. The restricted Mac package uses its Apple Vision helper for automatic recognition.
+Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. `studio doctor` lists OCR and structure assets without running the readers. The restricted Mac package uses its Apple Vision helper for automatic recognition.
 
 Replace the quoted paths and choose output folders that do not yet exist. Use `studio desk` to edit blocks and undo changes. Exit the editor, review competing readings, then export the current revision as Markdown with local images and a receipt.
 
@@ -65,9 +111,9 @@ Optional local AI compares alternative readings. It cannot recover text absent f
 
 Run `librarian studio schema` for the running worker’s block and patch schemas. A project keeps the schemas from creation. Use the live patch schema for new operations. `insert_crop` takes a new `id`, `page`, `bbox` and `alt`. The initial rectangle selects part of the original PDF and places the picture. Use `crop` to change the source and `place` to move the result. The session `schema` action and page-scoped `markdown` require a revision. In Compare, Read and Transcript show saved text for the current PDF page. A preview stops at the page boundary.
 
-In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. Verify the source before choosing.
+In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. For candidates from OCR, the document or the English lexicon, Studio holds either model choice if the readings differ only by one inserted or deleted letter. Verify the source before choosing.
 
-The `rank-only` feature builds a Studio executable limited to local likelihood scoring. Stage this executable using `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
 
 In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
 
@@ -218,9 +264,13 @@ librarian parse folder -o results --create-output --recursive
 librarian parse folder -o results --recursive --jobs 8 --timeout 120
 librarian parse folder -o results --recursive --replace
 librarian parse scan.pdf -o results --ocr
+librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian parse filing.pdf -o results --structure=careful
+librarian parse report.docx -o results --images --redlines
+librarian parse mail-folder -o results --recursive --attachments
+librarian parse article.pdf -o results --link-labels
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -244,6 +294,38 @@ librarian doctor --load-engines
 librarian --help
 ```
 
+For scanned tables, combine `--ocr=selective` with `--structure=all` to use local layout and table models. The slower `--structure=careful` additionally asks LightOnOCR 3 to propose cell positions on eligible table strips. It requires the structure and careful assets and a local llama-server on macOS or Linux. The words of a table are always those of the page. A reading that the page supports replaces the earlier table layout, and a number stands where it is printed. Pages with a table get a whole-page review reason that records whether the reading matched the earlier layout, replaced it or was not used. In every mode, verify consequential figures and their row and column labels against the original page. A deterministic page can still contain a misplaced amount. When both careful modes share the vision server, the default is one worker. Use fresh output folders after changing engines.
+
+For pages with doubtful lines, `--ocr=careful` checks a reading by the local vision model against the image. A word that the model leaves out stays if it holds a digit or more than one letter. Review critical values against the original.
+
+With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
+
+**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+
+Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+
+For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
+
+The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
+
+On a native PDF, the layout pass keeps large words on a shared baseline together across ordinary spaces. It checks for short side-by-side panels and looks for matching titles over plotted values. A vertical column of amounts on its own gives insufficient evidence for a chart. Narrow spaces can still leave two panels in row order.
+
+On scanned pages, a repeated symbol and aligned titles or a larger opener above a related text block can support a heading. A prominent line left out of the outline can keep its emphasis in styled Markdown. Plain output omits that emphasis. Review headings, dates and amounts against the page before relying on them.
+
+On ledgers with vertical rules and a header, the parser can use compact row labels to align alternating amounts across sparse columns. This needs at least four distinct label lines, multiple numeric columns with repeated entries and an aligned value for every label. Check the row, column and amount against the original, especially on wrapped entries and partial grids.
+
+The bundled Paddle reader can check a previously confirmed script on later batches of a scan. It allows up to two unsuccessful script searches per raster during recognition. Mixed scripts, short lines and faint print still need review. When the reader has already recognized a continuous currency amount with two decimal places, the spacing pass can keep a narrow gap at its decimal or grouping separator together. Explicit spaces and wide gaps retain the usual handling. This rule does not correct digits or verify the amount.
+
+Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
+
+On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. When adjacent OCR fragments on one line exactly reproduce a numeric source token inside its original box, the source stays intact and the fragments point back to it. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
+
+The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+
+Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+
+The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
+
 **Export this edition** in the document menu writes the same three formats as `export`. Markdown uses the current presentation settings. Plain text reads the accepted body, labels table values, and includes linked notes at first reference. An Open Knowledge Format (OKF) v0.1 directory contains a linked index, a concept with edition metadata and the images it references. Repeating the same export reuses the matching result. Export uses the existing job and makes no model requests.
 
 Search reports the job and zero-based block for each hit. An entry includes its title and passage. All terms must occur in the entry. Enclose the whole query in straight double quotes for a token phrase. The reader checks a consecutive string. A search candidate for `17` can contain `17.50`, but the reader only marks a separate `17`. `search` returns 20 hits unless `--limit` sets another number. In the terminal, press Enter on a hit to read the passage, **s** for its source, **f** to locate another quotation or value in the passage and **o** to open the retained original. On the source screen, **i** opens a recorded page, region or matching table cell. On the command line, `passage JOB BLOCK --source-image N` produces the image of source N. `--find TEXT` looks for literal text in the source excerpts and table cells. `--cell LINE,ROW,COLUMN` selects one table cell by the first table line within the block, the display row and the cell in that row, each counted from one. `--cell-image N` produces an image of matching cell N and needs `--find` or `--cell`. Add `--open-image` to view the image, or use `--open-original` to open the complete original. A passage with no recorded source coordinates gives the retained file path. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
@@ -255,7 +337,7 @@ The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDAT
 ## Properties
 
 - A source file is never modified. When a job first runs, a copy of its source is stored in the workspace.
-- A published file is never replaced, except by `parse --replace` and when `parse` completes a result it recorded as limited. Repeated parses complete a missing companion file when the existing result matches. Originals retained on external drives are checked by digest before reuse.
+- Use one writer in each parse folder. In the CLI, Ctrl+C lets active files finish and returns status 1. Restart the same command to reuse verified results or complete a missing companion file. Changes to the parser, engines or settings can require a fresh pass. Readings that depend on system Tesseract run again. `parse` can upgrade a limited pair when a complete retry matches its source and settings. Each member must still match the recorded output or the new reading. Other conflicts require a new destination or an explicit `parse --replace`. Originals retained on external drives are checked by digest before reuse.
 - Terminal Setup and Settings in the Mac app can save a key in the system credential store or keep it in the current process. A session key can be passed to a worker started by that session. A separate launch does not inherit the session. In the Mac app it lasts until the app quits, and queued jobs need it entered again after a restart. Keys stay out of ordinary configuration, job records, logs and command-line arguments. The browser page and the window's interface code never receive a key.
 - Work is recorded in a local database as it is done. An interrupted job resumes from its last checkpoint.
 - A job keeps the configuration it was queued with. Saving Setup or Settings does not alter queued jobs.

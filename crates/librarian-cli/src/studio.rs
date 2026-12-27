@@ -12,7 +12,10 @@ mod wire;
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use librarian_core::studio::{Edition, Patch};
-use librarian_native::studio::{Engine, PATCH_LIMIT, Project, Recognize, Revision};
+use librarian_native::studio::{
+    Engine, ExportOptions, JobIssue, JobProgress, PATCH_LIMIT, Progress, Project, PublicationStep,
+    Recognize, Revision,
+};
 use serde::Serialize;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,35 +113,88 @@ fn emit(value: &impl Serialize) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn write_progress(record: &serde_json::Value, stop: &AtomicBool) -> Result<()> {
+fn wait_for_stderr(
+    err: &io::Stderr,
+    stop: Option<&AtomicBool>,
+    mut signal: std::pin::Pin<&mut impl Future<Output = Result<()>>>,
+) -> Result<bool> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-    let err = io::stderr();
-    let line = format!("{record}\n");
-    if !err.is_terminal() {
-        // Wait without locking stderr or changing the inherited file status flags.
-        // This assumes a single pipe writer: readiness does not reserve capacity.
-        let mut fds = [PollFd::new(&err, PollFlags::OUT)];
-        let timeout = Timespec {
-            tv_sec: 0,
-            tv_nsec: 50_000_000,
-        };
-        loop {
+    if err.is_terminal() {
+        return Ok(true);
+    }
+    // One writer. Poll without locking stderr or changing inherited file flags.
+    let mut fds = [PollFd::new(err, PollFlags::OUT)];
+    let timeout = Timespec {
+        tv_sec: 0,
+        tv_nsec: 50_000_000,
+    };
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(stop) = stop {
+            // Import checks stop immediately after its callback. An error here
+            // would misclassify cancellation as a progress failure.
             if stop.load(Ordering::Acquire) {
-                // Import checks stop immediately after the callback. Returning an
-                // error here would classify cancellation as a progress failure.
-                return Ok(());
+                return Ok(false);
             }
-            match poll(&mut fds, Some(&timeout)) {
-                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
-                Err(error) => return Err(error.into()),
-                Ok(_) => break, // Let write report a closed pipe or invalid fd.
+        } else {
+            librarian_native::studio::host::check()?;
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            if let std::task::Poll::Ready(status) = signal.as_mut().poll(&mut cx) {
+                status?;
+                anyhow::bail!(JobIssue::Cancelled("Stopped while reporting progress"));
+            }
+            if started.elapsed() >= std::time::Duration::from_secs(10) {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Progress reader stalled",
+                ))
+                .context(JobIssue::Progress);
             }
         }
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+            Err(error) => return Err(error).context(JobIssue::Progress),
+            Ok(_) => return Ok(true), // Let write report a closed pipe or invalid fd.
+        }
     }
-    // The fixed fields and four integers fit below even the POSIX PIPE_BUF minimum.
-    err.lock().write_all(line.as_bytes())?;
-    Ok(())
+}
+
+// Capture the interrupt listener once per writer. A synchronous progress
+// callback can outlive a poll of the outer async task on a full pipe.
+pub(crate) fn progress_writer<T: Serialize>(
+    stop: Option<&AtomicBool>,
+) -> impl FnMut(&T) -> Result<()> + '_ {
+    #[cfg(unix)]
+    let mut signal = Box::pin(crate::proof::shutdown_signal());
+    move |record| {
+        if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
+            return Ok(());
+        }
+        // Only fixed labels and counters, under even the POSIX PIPE_BUF minimum.
+        let err = io::stderr();
+        let mut line = serde_json::to_string(record).context(JobIssue::Progress)?;
+        line.push('\n');
+        #[cfg(unix)]
+        if !wait_for_stderr(&err, stop, signal.as_mut())? {
+            return Ok(());
+        }
+        err.lock()
+            .write_all(line.as_bytes())
+            .context(JobIssue::Progress)
+    }
+}
+
+pub(crate) fn progress_step(phase: &'static str, step: PublicationStep) -> JobProgress {
+    JobProgress {
+        choices: Progress {
+            phase,
+            done: 0,
+            total: 0,
+            cached: 0,
+        },
+        step: Some(step),
+    }
 }
 
 async fn import_worker<T: Send + 'static>(
@@ -233,16 +289,14 @@ impl Rip {
             librarian_native::studio::JobIssue::SinglePdf
         );
         let live = !json && !self.progress && io::stderr().is_terminal();
+        let mut send = progress_writer(Some(stop));
         let progress = |i: usize, n: usize, path: &Path, p: usize, total: usize| -> Result<()> {
             if self.progress {
                 let record = json!({
                     "phase": "read", "file": i, "files": n,
                     "page": (p + 1).min(total), "pages": total
                 });
-                #[cfg(unix)]
-                write_progress(&record, stop)?;
-                #[cfg(not(unix))]
-                writeln!(io::stderr().lock(), "{record}")?;
+                send(&record)?;
             } else if live && (p == 0 || ocr != Recognize::Off) {
                 let mut err = io::stderr().lock();
                 if folder {
@@ -382,6 +436,21 @@ pub enum Action {
         #[arg(long)]
         sensitive_copy: bool,
     },
+    /// Inventory original form widgets as JSON without changing the project.
+    Forms {
+        project: PathBuf,
+        /// One PDF page number, starting at 1. Omit for the document inventory.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        page: Option<u32>,
+        /// Require this project revision. A mismatch aborts the report.
+        #[arg(long)]
+        revision: Option<String>,
+        /// Private evidence only. Include eligible stored values on one page, unverified against print.
+        #[arg(long, requires = "page")]
+        include_values: bool,
+    },
+    /// JSON Schema for the form inventory and private value evidence.
+    FormsSchema,
     /// JSON Schema for reports from studio compare.
     CompareSchema,
     /// Write a new, text-only Markdown file from one PDF. No persistent project.
@@ -592,6 +661,9 @@ pub enum Action {
         /// Allow an internal working copy despite redaction marks, covered text or missing annotation checks.
         #[arg(long)]
         sensitive_copy: bool,
+        /// Emit current source pages, image regions and saving status as JSON on stderr.
+        #[arg(long)]
+        progress: bool,
         /// Drop the in-memory source page after each crop. Export never trusts a disk cache.
         #[arg(long)]
         no_cache: bool,
@@ -691,6 +763,24 @@ impl Action {
                     right_revision.as_deref(),
                     sensitive_copy,
                 )?)?;
+                return Ok(0);
+            }
+            Self::Forms {
+                project,
+                page,
+                revision,
+                include_values,
+            } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    revision.as_deref().is_none_or(|r| r == p.version.revision),
+                    librarian_native::studio::ProjectError::Stale
+                );
+                emit(&p.inspect_forms(root, page, include_values)?)?;
+                return Ok(0);
+            }
+            Self::FormsSchema => {
+                emit(&schemars::schema_for!(librarian_native::studio::FormReport))?;
                 return Ok(0);
             }
             Self::CompareSchema => {
@@ -973,6 +1063,7 @@ impl Action {
                 transcript,
                 text_only,
                 fail_on_pending_ocr,
+                progress,
                 no_cache,
                 sensitive_copy,
             } => {
@@ -994,15 +1085,22 @@ impl Action {
                     "{}. Text may be incomplete. Run studio reread and export the resulting project.",
                     pending_ocr_notice(&pending)
                 );
-                if text_only {
-                    p.check_publication_at(Some(root), sensitive_copy, |_| Ok(()))?;
-                }
-                let images = p.publish(
-                    (!text_only).then_some(root),
+                let mut send = progress_writer(None);
+                let images = p.publish_with_progress(
+                    root,
                     &output,
-                    mode,
-                    !no_cache,
-                    sensitive_copy,
+                    ExportOptions {
+                        edition: mode,
+                        text_only,
+                        reuse_page: !no_cache,
+                        sensitive_copy,
+                    },
+                    |step| {
+                        if progress {
+                            send(&progress_step("publish", step))?;
+                        }
+                        Ok(())
+                    },
                 )?;
                 let file = if text_only { "text.md" } else { "edition.md" };
                 emit(

@@ -379,6 +379,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             options,
                             words,
                             ocr: language.as_deref(),
+                            selective: false,
+                            multilingual: false,
                             server: None,
                             careful: Default::default(),
                             structure,

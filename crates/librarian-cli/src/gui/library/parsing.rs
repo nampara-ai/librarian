@@ -215,6 +215,8 @@ fn execute(
             .options
             .ocr
             .then_some(&plan.config.processing.ocr_language),
+        selective: false,
+        multilingual: false,
         server: None,
         careful: Default::default(),
         structure: None,

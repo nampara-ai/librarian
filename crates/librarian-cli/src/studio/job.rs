@@ -10,6 +10,51 @@ pub(crate) fn emit(code: &'static str) {
     }));
 }
 
+pub(crate) fn emit_error(error: &anyhow::Error) {
+    let code = code(error);
+    if let Some(JobIssue::ProtectedContinuation(page) | JobIssue::RefinementCheck(page)) =
+        error.downcast_ref::<JobIssue>()
+        && *page > 0
+    {
+        let _ = super::emit(&serde_json::json!({
+            "schema": "librarian.failure.v1", "ok": false, "error_code": code, "page": page
+        }));
+    } else {
+        emit(code);
+    }
+}
+
+/// A disconnected host may have stopped draining stderr. A timeout or
+/// signal on a full progress pipe must not block again on the diagnostic.
+/// The separate --job-errors channel remains available on stdout.
+pub(crate) fn stderr_unavailable(error: &anyhow::Error) -> bool {
+    if librarian_native::studio::host::disconnected() {
+        return true;
+    }
+    if !matches!(
+        error.downcast_ref::<JobIssue>(),
+        Some(JobIssue::Progress | JobIssue::Cancelled(_))
+    ) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        use std::io::IsTerminal;
+        let err = std::io::stderr();
+        if !err.is_terminal() {
+            let mut fds = [PollFd::new(&err, PollFlags::OUT)];
+            let now = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            return !matches!(poll(&mut fds, Some(&now)), Ok(1))
+                || fds[0].revents() != PollFlags::OUT;
+        }
+    }
+    false
+}
+
 pub(crate) fn code(error: &anyhow::Error) -> &'static str {
     if let Some(project) = error.downcast_ref::<ProjectError>() {
         return match project {
@@ -40,6 +85,8 @@ pub(crate) fn code(error: &anyhow::Error) -> &'static str {
         Some(JobIssue::Replies) => "invalid_replies",
         Some(JobIssue::SinglePdf) => "unsupported_job",
         Some(JobIssue::Destination(_)) => "destination",
+        Some(JobIssue::ProtectedContinuation(_)) => "protected_continuation",
+        Some(JobIssue::RefinementCheck(_)) => "refinement_check",
         None => match io {
             Some(ErrorKind::PermissionDenied) => "permission",
             Some(ErrorKind::NotFound) => "missing_file",

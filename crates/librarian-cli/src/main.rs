@@ -299,7 +299,8 @@ enum Command {
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,
-        /// Folder for <name>.md and <name>.layout.json; omit to print Markdown.
+        /// Folder for <name>.md and <name>.layout.json. Use one writer per
+        /// folder. Repeat the command to resume. Omit to print Markdown.
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Create the output folder if it does not exist.
@@ -317,6 +318,10 @@ enum Command {
         /// Text only: no bold/italic/link markup or picture markers.
         #[arg(long)]
         plain: bool,
+        /// Keep visible hyperlink text in Markdown for speech and indexing.
+        /// Destinations stay in the layout JSON when writing files.
+        #[arg(long)]
+        link_labels: bool,
         /// Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to <name>.images and link them in the Markdown.
         #[arg(long, requires = "output")]
         images: bool,
@@ -331,14 +336,20 @@ enum Command {
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// `careful` also reads pages with doubtful lines with a local vision model, which is much slower
+        /// The bundled reader can recheck the script on later lines of a mixed scan.
+        /// Verify amounts and language changes against the original.
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
+        /// doubtful lines with a local vision model, which is much slower.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
         /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
-        /// `careful` reads every page and also reads the tables with a local vision model, which is much slower
+        /// `careful` also shows the tables to a local vision model, which decides their arrangement and never their words. Pages with a table are then routed for review.
+        /// Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
         /// Parse this many files at the same time. The default follows the processor and the free memory
@@ -347,7 +358,7 @@ enum Command {
         /// Stop reading a file after this many seconds without progress
         #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
         timeout: u64,
-        /// Replace results in the output folder that differ from the new ones
+        /// Allow replacing conflicting outputs. Verified results can still be reused.
         #[arg(long)]
         replace: bool,
         /// Use this PDFium library instead of the installed engine.
@@ -392,6 +403,8 @@ enum ConfigCommand {
 }
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
+    Selective,
+    Multilingual,
     Standard,
     Careful,
 }
@@ -419,6 +432,12 @@ enum EngineCommand {
 }
 
 fn main() -> ExitCode {
+    let code = dispatch();
+    librarian_native::inference::shutdown();
+    code
+}
+
+fn dispatch() -> ExitCode {
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
         return code;
     }
@@ -459,10 +478,12 @@ async fn cli_main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             if job_errors {
-                studio::job::emit(studio::job::code(&error));
+                studio::job::emit_error(&error);
                 return ExitCode::FAILURE;
             }
-            eprintln!("error: {error:#}");
+            if !studio::job::stderr_unavailable(&error) {
+                eprintln!("error: {error:#}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -560,6 +581,7 @@ async fn run(cli: Cli) -> Result<u8> {
             furniture,
             page_markers,
             plain,
+            link_labels,
             images,
             attachments,
             redlines,
@@ -583,6 +605,7 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             options.furniture |= furniture;
             options.page_markers = page_markers;
+            options.link_labels = link_labels;
             options.linked = images;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
@@ -593,6 +616,8 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: ocr.map(|_| language.as_str()),
+                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
+                multilingual: ocr == Some(OcrEffort::Multilingual),
                 server: llama_server.as_deref(),
                 careful: parse_cmd::Careful {
                     lines: ocr == Some(OcrEffort::Careful),

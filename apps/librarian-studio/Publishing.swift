@@ -5,7 +5,7 @@ extension Workspace {
     func runJob(_ data: Object, _ reply: @escaping Reply) {
         guard let kind = data["kind"] as? String else { return reply(nil, "Choose an operation.") }
         guard kind == "reread" || (data["pages"] == nil && data["planOnly"] == nil) else {
-            return reply(nil, "Page selection is available only for an OCR project.")
+            return reply(nil, "Page selection is available only for standalone OCR or Structure.")
         }
         let target = resolve(data["ticket"])
         let route: [String] = ["studio",kind]
@@ -78,16 +78,14 @@ extension Workspace {
         #else
         var access: String?
         #endif
-        let mode = data["mode"] as? String ?? "focused"
-        let request = kind == "reread" ? OCRRequest(data, revision: pin, pageCount: pageCount) : nil
-        if kind == "clean" || kind == "reread" {
+        var request: OCRRequest?
+        switch kind {
+        case "clean":
+            let mode = data["mode"] as? String ?? "focused"
             let modes = ["focused","missing","all"]
             let reader = data["reader"] as? String ?? "vision"
             guard ["vision", "vision-fast"].contains(reader) else { return reply(nil,"Choose a bundled reader.") }
-            if kind == "reread" {
-                guard let request else { return reply(nil,"Choose a valid OCR mode and PDF pages.") }
-                args += request.arguments + ["--reader",reader]
-            } else if modes.contains(mode) {
+            if modes.contains(mode) {
                 args += ["--reread",mode,"--reader",reader]
                 child = true
             } else if mode != "off" {
@@ -99,9 +97,6 @@ extension Workspace {
             default: break
             }
             args += ["--progress"]
-        }
-        switch kind {
-        case "clean":
             title = "Save proposed edition"
             suffix = " — Proposal"
             guard let marks = data["marks"] as? String, isDigest(marks) else {
@@ -137,14 +132,36 @@ extension Workspace {
             }
             #endif
         case "reread":
-            title = mode == "scan" ? "Save a new project with scanned pages" : "Create a project with additional OCR"
-            suffix = " — OCR.librarian"
+            guard isDigest(pin), isDigest(sourceDigest) else {
+                return reply(nil, "Refresh the project before rereading it.")
+            }
+            guard let pass = OCRRequest(data, revision: pin, sourceDigest: sourceDigest,
+                                        pageCount: pageCount, sensitive: sensitive) else {
+                return reply(nil, "Check the reread mode, reader, cache setting and PDF pages.")
+            }
+            request = pass
+            args += pass.arguments + ["--progress"]
+            switch pass.mode {
+            case .structure:
+                guard structureInstalled == true else {
+                    return reply(nil, "Structure requires the bundled layout and table models and ONNX Runtime.")
+                }
+                title = "Create a project with inferred structure"
+                suffix = " — Structure.librarian"
+            case .selective:
+                title = "Create a project with selective OCR"
+                suffix = " — Selective OCR.librarian"
+            default:
+                title = pass.mode == .scan ? "Save a new project with scanned pages" : "Create a project with additional OCR"
+                suffix = " — OCR.librarian"
+            }
             if let planOnly = data["planOnly"] {
                 guard let flag = planOnly as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID(),
-                      flag.boolValue else { return reply(nil,"Choose whether to review the OCR plan again.") }
-                return launch(kind,args + ["--plan-only"],ocr:request,reply:reply)
+                      flag.boolValue else { return reply(nil,"Choose whether to review the reread plan again.") }
+                return launch(kind,args + ["--plan-only"],ocr:pass,reply:reply)
             }
         case "export":
+            args += ["--progress"]
             title = "Export Markdown"
             suffix = " — Markdown"
             if data["transcript"] as? Bool == true { args.append("--transcript") }
@@ -152,11 +169,15 @@ extension Workspace {
         default: return reply(nil, "Unknown operation.")
         }
 
-        if kind != "reread", !sensitive.isEmpty {
+        if !sensitive.isEmpty {
             let pages = sensitive.prefix(14).map(String.init).joined(separator: ", ") + (sensitive.count > 14 ? "…" : "")
             let AI = kind == "clean" ? " Model requests can include this material." : ""
             confirm.append("Check pages \(pages). Redactions, covered text or incomplete checks mean this internal copy may expose protected material.\(AI) Studio does not remove confidential information.")
-            args += ["--sensitive-copy"]
+            if kind == "reread" {
+                confirm.append("The copy includes all \(pageCount) PDF pages, including skipped pages. Its raw Markdown can contain the original text before your edits.")
+            } else {
+                args += ["--sensitive-copy"]
+            }
         }
         let proceed = { [self] in
             savePanel(project.url, suffix, title, reply) { [self] output in
@@ -188,8 +209,7 @@ extension Workspace {
         }
     }
 
-    // Reduce bare CLI reports to scalar facts. Page jobs include geometry and
-    // observations; the result dialog needs counts, not the underlying evidence.
+    // Keep page geometry, observations and paths out of the result dialog.
     private func publicReport(_ kind: String, _ raw: Object, planOnly: Bool, ocr: OCRRequest?, imageRevision: String?) -> Object? {
         var result: Object = [:]
         func counts(_ source: Object, _ keys: [String]) -> Bool {
@@ -211,12 +231,9 @@ extension Workspace {
             result["version"] = ["revision":pin]
             result["asset"] = asset
         case "reread":
-            guard let summary = ocr?.summary(raw, planOnly: planOnly) else { return nil }
-            result = summary
-            if !planOnly {
-                guard counts(raw, ["cached","recognized","words_added","new_conflicts","pages_rendered",
-                                   "list_markers_found","marker_pages_cached"]) else { return nil }
-            }
+            guard let ocr, revision == ocr.revision, sourceDigest == ocr.sourceDigest,
+                  pageCount == ocr.pageCount else { return nil }
+            return ocr.summary(raw, planOnly: planOnly)
         case "clean", "export":
             guard let sensitiveCopy = raw["sensitive_copy"] as? Bool, counts(raw, ["images"]) else { return nil }
             result["sensitive_copy"] = sensitiveCopy
@@ -226,6 +243,12 @@ extension Workspace {
                 result["pages_needing_ocr"] = pending.count
                 result["sensitive_page_count"] = affected.count
             } else {
+                if let value = raw["detached_pages"] {
+                    guard raw["parent_revision"] as? String == revision,
+                          let indices = value as? [Any],
+                          let pages = OCRRequest.indices(indices, through: pageCount) else { return nil }
+                    result["detached_pages"] = pages
+                }
                 guard counts(raw, ["sensitive_page_count","recommended","kept","review","unresolved",
                                    "questions","requests","cached","invalid_answers","abstentions"]) else { return nil }
                 if let coverage = raw["coverage"] as? Object {
@@ -286,10 +309,30 @@ extension Workspace {
             // Doctor also returns a useful inventory with status 1 when PDFium cannot load.
             let completed = outcome["ok"] as? Bool == true
             let inventory = kind == "doctor" && outcome["exit"] as? Int == 1 && raw?["rip_ready"] as? Bool == false
+            var rereadChild: OCRRequest.Child?
             let report: Object? = completed || inventory ? raw.flatMap {
                 if let held { return cancelled ? nil : held.summary($0) }
-                return publicReport(kind, $0, planOnly: output == nil, ocr: ocr, imageRevision: imageRevision)
+                guard let report = publicReport(kind, $0, planOnly: output == nil,
+                                                ocr: ocr, imageRevision: imageRevision) else { return nil }
+                if kind == "reread", output != nil {
+                    // OCRRequest.summary already matched the child's source to this request.
+                    guard let ocr, let childRevision = ($0["version"] as? Object)?["revision"] as? String,
+                          isDigest(childRevision) else { return nil }
+                    rereadChild = OCRRequest.Child(sourceDigest: ocr.sourceDigest, revision: childRevision,
+                                                   pageCount: ocr.pageCount)
+                } else if kind == "clean", read != nil {
+                    guard let origin, current?.ticket == origin.ticket,
+                          $0["parent_revision"] as? String == revision,
+                          let childRevision = $0["revision"] as? String, isDigest(childRevision),
+                          isDigest(sourceDigest), pageCount > 0 else { return nil }
+                    rereadChild = OCRRequest.Child(sourceDigest: sourceDigest, revision: childRevision,
+                                                   pageCount: pageCount)
+                }
+                return report
             } : nil
+            if kind == "doctor" {
+                structureInstalled = cancelled ? nil : report?["structure_installed"] as? Bool
+            }
             let success = completed && report != nil
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
                                   "elapsed": Int((ProcessInfo.processInfo.systemUptime - start)*1000),
@@ -298,7 +341,7 @@ extension Workspace {
                 // Neither stderr nor arbitrary command output is a public diagnostic.
                 // A failed OCR preview may still allow a separate, revision-checked
                 // clean using existing words. Never offer it after a stop or stale pin.
-                if kind == "reread", output == nil, !cancelled,
+                if kind == "reread", ocr?.mode.isRefinement == false, output == nil, !cancelled,
                    (completed || (raw?["schema"] as? String == "librarian.failure.v1" &&
                                   raw?["error_code"] as? String == "failed")) {
                     response["existing_only"] = true
@@ -316,15 +359,24 @@ extension Workspace {
             // A stop or a late publication failure can still leave a durable OCR child.
             // Never infer successful publication only from the presence of that directory.
             if let output, FileManager.default.fileExists(atPath: output.path) {
-                if kind == "import" || kind == "reread" {
-                    response["project"] = remember(output,as:.project).brief
+                if kind == "reread" || kind == "import" {
+                    // Existence after failure cannot establish who created the folder.
+                    if success && (kind == "import" || rereadChild != nil) {
+                        response["project"] = remember(output, as: .project, reread: rereadChild).brief
+                    } else {
+                        response["recovery"] = remember(output, as: .project, revealOnly: true).brief
+                    }
                 } else {
                     response["edition"] = remember(output,as:.edition).brief
                 }
             }
             if let read {
                 if FileManager.default.fileExists(atPath: read.appendingPathComponent("blocks.json").path) {
-                    response["project"] = remember(read,as:.project,edition:success ? output : nil).brief
+                    if success, let rereadChild {
+                        response["project"] = remember(read, as: .project, edition: output, reread: rereadChild).brief
+                    } else {
+                        response["recovery"] = remember(read, as: .project, revealOnly: true).brief
+                    }
                 }
             } else if let origin, success && kind == "clean" {
                 response["project"] = remember(origin.url, as:.project, edition:output).brief

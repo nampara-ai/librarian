@@ -5,7 +5,7 @@ the Python of an environment that has parse-bench installed.
 
 usage: parsebench.py --librarian BIN --data DATASET --out DIR
                      [--half dev|hold|all] [--group table|text_content|text_formatting]...
-                     [--pdfium LIB] [--library WORKSPACE] [--ocr[=careful]]
+                     [--pdfium LIB] [--library WORKSPACE] [--ocr[=selective|multilingual|careful]] [--link-labels]
                      [--structure routed|all|careful] [--llama-server PROGRAM]
 """
 import argparse
@@ -67,7 +67,8 @@ def main():
     ap.add_argument("--group", choices=sorted(GROUPS), action="append")
     ap.add_argument("--pdfium", type=Path)
     ap.add_argument("--library", type=Path)
-    ap.add_argument("--ocr", nargs="?", const="standard", choices=["standard", "careful"])
+    ap.add_argument("--ocr", nargs="?", const="standard", choices=["standard", "selective", "multilingual", "careful"])
+    ap.add_argument("--link-labels", action="store_true")
     ap.add_argument("--structure", choices=["routed", "all", "careful"])
     ap.add_argument("--llama-server", type=Path, help="program that careful reading starts")
     args = ap.parse_args()
@@ -75,6 +76,8 @@ def main():
     out = run_guard.claim(args.out, data).resolve()
     base = [str(args.librarian), "--library", str(args.library or out / "workspace"), "parse"]
     options = ["--furniture"]
+    if args.link_labels:
+        options.append("--link-labels")
     if args.pdfium:
         options += ["--pdfium", str(args.pdfium)]
     if args.ocr:

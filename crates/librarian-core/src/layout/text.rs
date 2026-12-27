@@ -18,6 +18,7 @@ pub(crate) struct DocStats {
     /// The typesetter breaks words at line ends (justified, hyphenated text).
     pub hyphenating: bool,
     pub english: bool,
+    ocr_english: bool,
 }
 
 pub(crate) struct Ctx<'a> {
@@ -34,7 +35,8 @@ impl Ctx<'_> {
         let word = self.word(id);
         // OCR overlay fonts position searchable text over a scan. Their style
         // (commonly Courier) says nothing about the type on the printed page.
-        let font = self.fonts.get(word.font as usize)?;
+        let face = word.ink_font.filter(|_| word.hidden).unwrap_or(word.font);
+        let font = self.fonts.get(face as usize)?;
         (!word.ocr_typography() || font.name.starts_with("ocr-")).then_some(font)
     }
 }
@@ -77,6 +79,32 @@ fn unspaced(c: char) -> bool {
         | 0x20000..=0x3FFFF)
 }
 
+// A switch to a Latin font can put a CJK ordinal into three PDF
+// words. Rejoin only if both physical gaps support a single label.
+fn cjk_ordinal(ctx: &Ctx, line: &Line, at: usize) -> bool {
+    let start = if ctx.word(line.words[at - 1]).text.ends_with('第') {
+        at - 1
+    } else if at >= 2 && ctx.word(line.words[at]).text.starts_with(wide) {
+        at - 2
+    } else {
+        return false;
+    };
+    let Some([a, number, c]) = line.words.get(start..start + 3) else {
+        return false;
+    };
+    let (prefix, digits, suffix) = (ctx.word(*a), ctx.word(*number), ctx.word(*c));
+    let near = |a: &Word, b: &Word| {
+        let gap = (b.bbox.x - a.bbox.right()).max(a.bbox.x - b.bbox.right());
+        gap < 0.45 * word_size(b)
+    };
+    prefix.text.ends_with('第')
+        && suffix.text.starts_with(wide)
+        && !digits.text.is_empty()
+        && digits.text.bytes().all(|b| b.is_ascii_digit())
+        && near(prefix, digits)
+        && near(digits, suffix)
+}
+
 fn one_address(uri: Option<&str>, left: &str, right: &str) -> bool {
     let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '/' | '-' | '_' | '.' | '%' | '#');
     let left = left.trim_start_matches(edge);
@@ -104,6 +132,7 @@ pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
 impl DocStats {
     pub fn measure<'a>(pages: impl Iterator<Item = &'a PageInput>) -> Self {
         // Character-weighted mode of half-point sizes.
+        let mut ocr = false;
         let mut histogram: HashMap<i32, usize> = HashMap::new();
         let mut vocab = HashSet::new();
         let mut ratios = Vec::new();
@@ -118,6 +147,7 @@ impl DocStats {
                 .iter()
                 .filter(|w| !w.rotated && page.readable(w, hidden_layer))
             {
+                ocr |= word.origin == super::Origin::Ocr;
                 *histogram
                     .entry((word_size(word) * 2.0).round() as i32)
                     .or_default() += word.text.chars().count();
@@ -168,12 +198,18 @@ impl DocStats {
         } else {
             quantile(&mut ratios, 0.25)
         };
-        let english = hyphen_ends > 0 && mostly_english(&vocab);
+        let evidence = if hyphen_ends > 0 || ocr {
+            english_evidence(&vocab)
+        } else {
+            0
+        };
+        let english = hyphen_ends > 0 && evidence > 0;
         DocStats {
             body,
             pitch,
             vocab,
             english,
+            ocr_english: ocr && evidence >= 16,
             // Hyphenated typesetting breaks a few percent of all lines; a ragged
             // document only ends a line on a hyphen when a compound lands there.
             hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
@@ -194,9 +230,11 @@ pub(crate) struct Line {
     pub ocr_typography: bool,
     pub chars: usize,
     pub tokens: usize,
+    /// The opening letter and its continuation share a token.
+    pub drop_cap: bool,
 }
 
-fn wide(c: char) -> bool {
+pub(super) fn wide(c: char) -> bool {
     matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
 }
 
@@ -268,14 +306,15 @@ impl Line {
             ocr_typography,
             chars: chars + wide,
             tokens: words.len() + wide / 2,
+            drop_cap: false,
             words,
         }
     }
 
     pub fn text(&self, ctx: &Ctx) -> String {
         let mut text = String::new();
-        for &id in &self.words {
-            if !text.is_empty() {
+        for (i, &id) in self.words.iter().enumerate() {
+            if !text.is_empty() && (i != 1 || !self.drop_cap) {
                 text.push(' ');
             }
             text.push_str(&ctx.word(id).text);
@@ -518,6 +557,8 @@ pub(crate) struct Composed {
 pub(crate) enum Join {
     /// Flowing prose: lines join with a space, broken words are repaired.
     Flow,
+    /// Flowing cell value with source typography and explicit marks.
+    Cell,
     /// Lines stay on separate lines (code, stacked cell items).
     Lines,
 }
@@ -544,13 +585,6 @@ impl Style {
     fn plain(&self) -> bool {
         *self == Self::default()
     }
-}
-
-fn ordinal(before: &str, suffix: &str) -> bool {
-    before.ends_with(|c: char| c.is_ascii_digit())
-        && ["st", "nd", "rd", "th"]
-            .iter()
-            .any(|s| suffix.eq_ignore_ascii_case(s))
 }
 
 fn mark_like(text: &str, lowered: bool) -> bool {
@@ -610,9 +644,9 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         if from > at {
             parts.push((at..from, Script::Level));
         }
-        let script = if ordinal(&word.text[..from], &word.text[from..to])
-            || !mark_like(&word.text[from..to], run.lowered)
-        {
+        // Preserve the measured script, including raised ordinal suffixes.
+        // A plain ordinal has no script run and stays on the baseline.
+        let script = if !mark_like(&word.text[from..to], run.lowered) {
             Script::Level
         } else if run.lowered {
             Script::Lowered
@@ -626,6 +660,21 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         parts.push((at..end, Script::Level));
     }
     parts
+}
+
+#[test]
+fn ordinal_spelling_does_not_override_the_printed_baseline() {
+    let mut word = super::Word {
+        text: "21st".into(),
+        ..Default::default()
+    };
+    assert!(segments(&word, Script::Level) == vec![(0..4, Script::Level)]);
+    word.scripts.push(super::ScriptRun {
+        start: 2,
+        end: 4,
+        lowered: false,
+    });
+    assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }
 
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
@@ -665,7 +714,7 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
     !stats.hyphenating
 }
 
-fn mostly_english(vocab: &HashSet<String>) -> bool {
+fn english_evidence(vocab: &HashSet<String>) -> usize {
     let (mut known, mut words) = (0usize, 0usize);
     for word in vocab {
         if word.chars().nth(1).is_some() && word.chars().all(char::is_alphabetic) {
@@ -673,7 +722,59 @@ fn mostly_english(vocab: &HashSet<String>) -> bool {
             known += usize::from(recognized(word));
         }
     }
-    words > 0 && known * 2 >= words
+    if known * 2 >= words { words } else { 0 }
+}
+
+// The recognizer can emit a false blank inside a single word. Leave the
+// source boxes intact. Compose only adjacent fragments of ordinary prose.
+fn split_ocr_word(left: &Word, right: &Word) -> bool {
+    if left.origin != super::Origin::Ocr
+        || right.origin != super::Origin::Ocr
+        || left.line != right.line
+        || left.font != right.font
+        || left.ink_font != right.ink_font
+        || [left, right].iter().any(|w| {
+            w.excluded.is_some()
+                || w.rotated
+                || w.hidden
+                || w.leftward
+                || w.quarter_turns != 0
+                || !w.scripts.is_empty()
+                || w.superscript_start.is_some()
+                || !w.marks.is_empty()
+        })
+    {
+        return false;
+    }
+    let a = left.text.as_str();
+    let b = right.text.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    if a.is_empty()
+        || b.is_empty()
+        || !(4..=18).contains(&(a.len() + b.len()))
+        || !a.as_bytes()[0].is_ascii_alphabetic()
+        || !a.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
+        || !b.bytes().all(|c| c.is_ascii_lowercase())
+        || matches!(a, "a" | "A" | "I" | "i")
+        || matches!(b, "a" | "i")
+    {
+        return false;
+    }
+    let size = word_size(left).min(word_size(right));
+    let gap = (right.bbox.x - left.bbox.right()) / size;
+    let stray = a.len() == 1 || b.len() == 1;
+    if !(-0.10..=if stray { 0.42 } else { 0.25 }).contains(&gap)
+        || (word_size(left) - word_size(right)).abs() > 0.15 * size
+        || (word_baseline(left) - word_baseline(right)).abs() > 0.25 * size
+    {
+        return false;
+    }
+    let mut joined = a.to_ascii_lowercase();
+    if !stray && (a.len() < 3 || recognized(&joined)) && (b.len() < 3 || recognized(b)) {
+        return false;
+    }
+    joined.push_str(b);
+    // A whole dictionary entry is stronger evidence than a generated stem.
+    crate::lexicon::listed(&joined)
 }
 
 /// Join lines into text with inline style spans and repaired line breaks.
@@ -686,7 +787,13 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
     let mut run: Option<(Style, u32)> = None;
     let style_of = |id: u32| -> Style {
         let word = ctx.word(id);
-        let font = ctx.font(id);
+        // A table often uses a different weight from the surrounding prose.
+        // Page-wide OCR estimates can mark entire numeric columns as bold.
+        // Keep that estimate on the word. Cell values retain native styling,
+        // links and visible marks such as a strike through a deleted amount.
+        let font = ctx
+            .font(id)
+            .filter(|_| join != Join::Cell || !word.ocr_typography());
         let link = ctx
             .page
             .links
@@ -766,7 +873,29 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         && !word.text.contains(char::is_alphanumeric)
                         && !word.text.starts_with("..")
                         && left.text.ends_with(char::is_alphanumeric);
-                    separator = if stretched || trailing { "" } else { " " };
+                    // A label and its colon are often separate PDF spans.
+                    let label = word.text == ":"
+                        && left.text.ends_with(char::is_alphabetic)
+                        && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
+                        && gap < 0.4 * word_size(word);
+                    separator = if (word_index == 1 && line.drop_cap)
+                        || stretched
+                        || trailing
+                        || label
+                        || cjk_ordinal(ctx, line, word_index)
+                        || (ctx.stats.ocr_english
+                            && join == Join::Flow
+                            && !line.mono
+                            && !style.code
+                            && style.link.is_none()
+                            && style.script == Script::Level
+                            && run.as_ref().is_some_and(|(active, _)| *active == style)
+                            && split_ocr_word(left, word))
+                    {
+                        ""
+                    } else {
+                        " "
+                    };
                 } else if join == Join::Lines {
                     separator = "\n";
                 } else {
@@ -820,7 +949,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 && word.excluded.is_none()
                 && !word.rotated
                 && word.quarter_turns == 0
-                && join == Join::Flow
+                && join != Join::Lines
                 && !line.mono
                 && let Some((style, _)) = &run
                 && !style.code
@@ -869,4 +998,72 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
 
 pub(crate) fn non_space_chars(text: &str) -> u64 {
     text.chars().filter(|c| !c.is_whitespace()).count() as u64
+}
+
+#[test]
+fn false_ocr_blanks_preserve_provenance_and_style_boundaries() {
+    use super::{Origin, Rect};
+    let sample = |a: &str, b: &str, join: Join, edit: fn(&mut Word)| {
+        let mut left = Word {
+            text: a.to_string(),
+            size: 10.0,
+            bbox: Rect::new(10., 10., 15., 10.),
+            origin: Origin::Ocr,
+            ..Word::default()
+        };
+        let right = Word {
+            text: b.to_string(),
+            bbox: Rect::new(27., 10., 18., 10.),
+            ..left.clone()
+        };
+        edit(&mut left);
+        let page = PageInput {
+            words: vec![left, right],
+            ..PageInput::default()
+        };
+        let mut stats = DocStats::measure(std::iter::once(&page));
+        stats.ocr_english = true;
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let line = Line::build(&ctx, vec![0, 1]);
+        let result = compose(&ctx, &[&line], join);
+        assert_eq!(page.words[0].text, a);
+        assert_eq!(page.words[1].text, b);
+        result.text
+    };
+    let unchanged: fn(&mut Word) = |_| {};
+    assert_eq!(
+        sample("distri", "bution,", Join::Flow, unchanged),
+        "distribution,"
+    );
+    assert_eq!(sample("F", "ollowing", Join::Flow, unchanged), "Following");
+    for (a, b) in [
+        ("a", "new"),
+        ("no", "es"),
+        ("in", "to"),
+        ("T", "Smith"),
+        ("12", "345"),
+        ("x", "200"),
+        ("I", "sland"),
+    ] {
+        assert_eq!(sample(a, b, Join::Flow, unchanged), format!("{a} {b}"));
+    }
+    for edit in [
+        (|w: &mut Word| w.font = 1) as fn(&mut Word),
+        |w| w.line = 1,
+        |w| w.origin = Origin::Native,
+        |w| w.marks.underline = true,
+        |w| w.bbox.x = 1.,
+    ] {
+        assert_eq!(
+            sample("distri", "bution", Join::Flow, edit),
+            "distri bution"
+        );
+    }
+    for mode in [Join::Cell, Join::Lines] {
+        assert_eq!(sample("distri", "bution", mode, unchanged), "distri bution");
+    }
 }

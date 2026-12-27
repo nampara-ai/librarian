@@ -367,7 +367,6 @@ impl Inspections {
             let i = pair.unresolved_index;
             ensure!(
                 i < sheet.unresolved.len()
-                    && sheet.alignment.unresolved_indices.binary_search(&i).is_ok()
                     && ids.insert(pair.pair_id.clone())
                     && !pairs.contains_key(&i),
                 "Ambiguous inspection list"
@@ -552,7 +551,7 @@ fn select(
     edition: Option<&Path>,
     selected: &mut Selection,
 ) -> Result<()> {
-    let has_pairs = !sheet.alignment.unresolved_indices.is_empty();
+    let has_pairs = !sheet.unresolved.is_empty();
     let mut inspections = if has_pairs {
         Inspections::load(project, sheet).ok()
     } else {
@@ -753,7 +752,7 @@ fn select(
                 );
             }
             let heading = format!(
-                "{name} {}/{}  Questions {total}  Unresolved OCR {}  Settled {}",
+                "{name} {}/{}  Total questions {total}  OCR evidence {}  Settled {}",
                 cursor + usize::from(index.is_some()),
                 count,
                 sheet.unresolved.len(),
@@ -763,7 +762,7 @@ fn select(
             let summary_line = if unresolved && has_pairs {
                 match &inspections {
                     Some(state) => Line::raw(format!(
-                        "OCR inspections · {} remaining · {} reviewed · Text unchanged",
+                        "Eligible OCR pairs · {} to inspect · {} reviewed · Text unchanged",
                         state.pairs.len() - state.reviewed,
                         state.reviewed
                     )),

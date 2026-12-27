@@ -74,6 +74,9 @@ pub struct Settings {
     pub options: RenderOptions,
     pub words: bool,
     pub ocr: Option<String>,
+    pub selective: bool,
+    #[serde(default)]
+    pub multilingual: bool,
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub careful: Careful,
@@ -97,13 +100,22 @@ impl Spread {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Known {
     pub source: String,
+    pub reader: Option<String>,
     pub files: Vec<(Spot, String)>,
 }
 
+/// Files that a document brings with it. The staging folder has no inner
+/// folders, so each file is staged under `stem` and its number.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Side {
-    pub folder: Spot,
+    pub stem: Spot,
     pub link: String,
+}
+
+pub fn staged(stem: &Path, at: usize) -> PathBuf {
+    let mut name = stem.as_os_str().to_owned();
+    name.push(format!(".{at}"));
+    name.into()
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -190,6 +202,9 @@ struct Bench {
 }
 
 fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
+    // Select the same managed or bundled engines fingerprinted by the parent.
+    #[cfg(target_os = "macos")]
+    librarian_native::config::read_distribution()?;
     let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
     settings.spread.apply();
     reply(&Reply::Ready);
@@ -215,6 +230,12 @@ impl Bench {
             && self.reader.is_none()
         {
             let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            if self.settings.multilingual {
+                reader
+                    .as_mut()
+                    .context("Multilingual OCR requires Paddle and Tesseract")?
+                    .enable_multilingual()?;
+            }
             if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision)
                 && self.settings.careful.lines
             {
@@ -244,6 +265,17 @@ impl Bench {
         Ok(())
     }
 
+    fn reader_for(&self, source: &Path) -> Option<&'static str> {
+        if !parse::drawn(source) {
+            return None;
+        }
+        Some(match self.reader.as_ref()?.as_ref()? {
+            parse::Reader::Paddle(_) if self.settings.multilingual => "paddle+tesseract",
+            parse::Reader::Paddle(_) => "paddle",
+            parse::Reader::Tesseract(_) => "tesseract",
+        })
+    }
+
     fn take(&mut self, job: Job) -> Result<()> {
         let source = PathBuf::from(job.source.clone());
         if parse::drawn(&source) {
@@ -251,7 +283,11 @@ impl Bench {
         }
         let done = parse::settled(&source, |digest| {
             let kept = job.known.as_ref().is_some_and(|known| {
+                // System dictionaries and binaries can change independently.
+                let reader = self.reader_for(&source);
                 known.source == digest
+                    && known.reader.as_deref() == reader
+                    && matches!(reader, None | Some("paddle"))
                     && known.files.iter().all(|(path, digest)| {
                         export::file_digest(&PathBuf::from(path.clone()))
                             .is_ok_and(|found| found == *digest)
@@ -300,15 +336,11 @@ impl Bench {
             .images
             .as_ref()
             .filter(|_| !job.reduced)
-            .map(|images| (PathBuf::from(images.folder.clone()), &images.link));
-        if let Some((folder, _)) = &place {
-            let _ = std::fs::remove_dir_all(folder);
-            std::fs::create_dir(folder)?;
-        }
+            .map(|images| (PathBuf::from(images.stem.clone()), &images.link));
         let mut keep = |page: u32, ending: &str, data: &[u8]| {
-            let (folder, link) = place.as_mut().context("No place to write pictures")?;
+            let (stem, link) = place.as_mut().context("No place to write pictures")?;
             let name = format!("page-{page}-{}.{ending}", saved.len() + 1);
-            write(&folder.join(&name), data)?;
+            write(&staged(stem, saved.len()), data)?;
             let place = format!("{link}/{name}");
             saved.push((name, blake3::hash(data).to_hex().to_string()));
             Ok(place)
@@ -316,16 +348,12 @@ impl Bench {
         let mut attached = Vec::new();
         let mut taken = HashSet::new();
         let beside = job.attachments.as_ref();
-        let beside = beside.map(|side| (PathBuf::from(side.folder.clone()), &side.link));
-        if let Some((folder, _)) = &beside {
-            let _ = std::fs::remove_dir_all(folder);
-            std::fs::create_dir(folder)?;
-        }
+        let beside = beside.map(|side| (PathBuf::from(side.stem.clone()), &side.link));
         let mut attach = |name: &str, data: &[u8]| {
-            let (folder, link) = beside.as_ref().context("No place to write attachments")?;
+            let (stem, link) = beside.as_ref().context("No place to write attachments")?;
             let name = plan::filed(name, data, &taken);
             taken.insert(name.to_lowercase());
-            write(&folder.join(&name), data)?;
+            write(&staged(stem, attached.len()), data)?;
             let place = librarian_core::layout::address(&format!("{link}/{name}"));
             attached.push((name, blake3::hash(data).to_hex().to_string()));
             Ok(place)
@@ -335,10 +363,11 @@ impl Bench {
             attach: beside.is_some().then_some(&mut attach),
             ..engines
         };
-        let parsed = parse::parse_file(
+        let parsed = parse::parse_file_with_routing(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
             engines,
+            self.settings.selective,
             |at, of| {
                 if told.elapsed().as_millis() >= 200 {
                     told = Instant::now();
@@ -364,6 +393,11 @@ impl Bench {
             open_ms: parsed.timing.open_ms,
             extract_ms: parsed.timing.extract_ms,
             layout_ms: parsed.timing.layout_ms,
+            reader: if job.reduced {
+                None
+            } else {
+                self.reader_for(source).map(str::to_owned)
+            },
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
@@ -398,7 +432,6 @@ impl Bench {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let _ = std::fs::remove_file(path);
     let mut file = parse_outputs::create(path)?;
     file.write_all(bytes)?;
     parse_outputs::sync(&file)?;

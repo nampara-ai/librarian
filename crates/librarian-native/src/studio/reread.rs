@@ -1,11 +1,11 @@
 //! Reuse the immutable words and displayed placements in a Studio project.
 //! Rereading publishes a new project. The starting point and edit journal
 //! remain usable even if recognition, projection or publication fails.
-use super::{CacheMode, Engine, Project, Revision, engine, storage};
+use super::{CacheMode, Engine, JobIssue, Project, Revision, engine, host, storage};
 use crate::parse;
 use anyhow::{Context, Result, ensure};
 use librarian_core::{
-    layout::{Exclusion, ListMarker, RasterStatus, Rect},
+    layout::{Exclusion, ListMarker, Origin, RasterStatus, Rect, Word},
     studio::{self, Edition},
 };
 use serde::Serialize;
@@ -24,6 +24,16 @@ pub enum RereadMode {
     All,
     /// Replace just the specified pages in a child using their rendered ink.
     Scan,
+    /// Read only unread placements routed by the parser.
+    Selective,
+    /// Refine page structure using the existing words, without OCR.
+    Structure,
+}
+
+impl RereadMode {
+    fn is_refinement(self) -> bool {
+        matches!(self, Self::Selective | Self::Structure)
+    }
 }
 
 pub struct RereadOptions<'a> {
@@ -39,6 +49,8 @@ pub struct ReadRegion {
     /// Indices refer to original placements. None means a line check, or
     /// the whole sheet for a plan whose mode is Scan.
     pub placement: Option<usize>,
+    #[serde(skip)]
+    probe: Option<studio::targets::PhraseProbe>,
 }
 
 #[derive(Serialize)]
@@ -54,6 +66,12 @@ pub struct RereadPlan {
     pub parent: Revision,
     pub mode: RereadMode,
     pub pages: Vec<PageRead>,
+    /// Requested pages that cannot use the structure reader, by reason.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub structure_skipped: std::collections::BTreeMap<u32, &'static str>,
+    /// Eligible pages after protection and geometry checks.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub structure_pages: Vec<u32>,
     pub regions: usize,
     pub marker_probes: usize,
     pub protected: Vec<u32>,
@@ -72,6 +90,12 @@ pub struct RereadReport {
     pub list_markers_found: usize,
     pub marker_pages_cached: usize,
     pub pages_rendered: usize,
+    /// Pages processed by the structure reader.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub structure_pages: Vec<u32>,
+    /// Pages whose cross-page paragraph or table link no longer matched.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detached_pages: Vec<u32>,
     /// New active optical words, before subtracting any retired words.
     pub words_added: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -82,7 +106,15 @@ pub struct RereadReport {
     pub elapsed_ms: u128,
 }
 
-fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<RereadPlan> {
+fn capture_plan(
+    project: &Project,
+    mode: RereadMode,
+    pages: &[u32],
+    check: &mut impl FnMut() -> Result<()>,
+) -> Result<(storage::Branch, RereadPlan)> {
+    check()?;
+    let branch = storage::Branch::capture(project)?;
+    check()?;
     let map = &branch.base.map;
     let wanted: BTreeSet<_> = pages.iter().copied().collect();
     ensure!(
@@ -94,17 +126,20 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
     let mut protected = branch.protected.clone();
     if mode == RereadMode::Scan {
         ensure!(!wanted.is_empty(), "Select PDF pages to rescan");
-        // Dropping covered slots would remove a publication warning.
+    }
+    if mode == RereadMode::Scan || mode.is_refinement() {
+        // Preserve covered slots and keep sensitive pages out of refinement.
         protected.extend(branch.base.sensitive_pages());
     }
     let mut focus = if mode == RereadMode::Focused {
-        studio::targets::targets_for(map, |n| {
+        studio::targets::checks_for(map, |n| {
             (wanted.is_empty() || wanted.contains(&n)) && !protected.contains(&n)
         })
     } else {
         Default::default()
     };
     let mut probes = if matches!(mode, RereadMode::Focused | RereadMode::All) {
+        check()?;
         studio::lists::candidates(map)
     } else {
         Default::default()
@@ -113,17 +148,28 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
         parent: branch.base.version.clone(),
         mode,
         pages: vec![],
+        structure_pages: vec![],
+        structure_skipped: Default::default(),
         regions: 0,
         marker_probes: 0,
         protected: vec![],
     };
     for page in &map.input.pages {
+        check()?;
         let n = page.number;
         if !wanted.is_empty() && !wanted.contains(&n) {
             continue;
         }
         if protected.contains(&n) {
             work.protected.push(n);
+            continue;
+        }
+        if mode == RereadMode::Structure {
+            if let Some(reason) = parse::structure_skip(page) {
+                work.structure_skipped.insert(n, reason);
+            } else {
+                work.structure_pages.push(n);
+            }
             continue;
         }
         if mode == RereadMode::Scan {
@@ -133,28 +179,39 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
                 regions: vec![ReadRegion {
                     bbox: Rect::new(0., 0., page.width, page.height),
                     placement: None,
+                    probe: None,
                 }],
                 marker_probes: Vec::new(),
             });
             continue;
         }
-        let mut regions = Vec::new();
-        for (i, placement) in page.raster_regions.iter().enumerate() {
-            let bbox = placement.bbox;
-            if placement.status == RasterStatus::Unread
-                && (mode == RereadMode::All || page.needs_reading(bbox))
-            {
-                regions.push(ReadRegion {
-                    bbox,
-                    placement: Some(i),
-                });
-            }
-        }
-        for bbox in focus.remove(&n).unwrap_or_default() {
+        let unread = page
+            .raster_regions
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.status == RasterStatus::Unread)
+            .map(|(i, r)| (i, r.bbox));
+        let placement = |(i, bbox)| ReadRegion {
+            bbox,
+            placement: Some(i),
+            probe: None,
+        };
+        let mut regions: Vec<_> = if mode == RereadMode::Selective {
+            parse::raster::select_for_studio(page, unread)
+                .map(placement)
+                .collect()
+        } else {
+            unread
+                .filter(|&(_, bbox)| mode == RereadMode::All || page.needs_reading(bbox))
+                .map(placement)
+                .collect()
+        };
+        for studio::targets::Check { bbox, probe } in focus.remove(&n).unwrap_or_default() {
             if !regions.iter().any(|r| r.bbox.contains_center(&bbox)) {
                 regions.push(ReadRegion {
                     bbox,
                     placement: None,
+                    probe,
                 });
             }
         }
@@ -182,65 +239,161 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
             });
         }
     }
-    Ok(work)
+    check()?;
+    Ok((branch, work))
 }
 
 impl Project {
     pub fn plan_reread(&self, mode: RereadMode, pages: &[u32]) -> Result<RereadPlan> {
-        plan(&storage::Branch::capture(self)?, mode, pages)
+        self.plan_reread_with_stop(mode, pages, host::check)
     }
 
+    /// Poll for cancellation while planning, without staging a child or opening a reader.
+    pub fn plan_reread_with_stop(
+        &self,
+        mode: RereadMode,
+        pages: &[u32],
+        mut check: impl FnMut() -> Result<()>,
+    ) -> Result<RereadPlan> {
+        let (_, work) = capture_plan(self, mode, pages, &mut check)?;
+        Ok(work)
+    }
+
+    /// Progress reports completed units, total units and the current page.
+    /// Structure counts eligible pages. Page zero marks a saving checkpoint,
+    /// including just before publication. An empty plan reports (0, 0, 0).
     pub fn reread(
         &self,
         root: &Path,
         output: &Path,
         options: RereadOptions<'_>,
+        progress: impl FnMut(usize, usize, u32) -> Result<()>,
+    ) -> Result<RereadReport> {
+        self.reread_with_stop(root, output, options, host::check, progress)
+    }
+
+    /// Poll independently of progress, including before the first page and under
+    /// the final project lock. The stop check must not block.
+    pub fn reread_with_stop(
+        &self,
+        root: &Path,
+        output: &Path,
+        options: RereadOptions<'_>,
+        mut check: impl FnMut() -> Result<()>,
         mut progress: impl FnMut(usize, usize, u32) -> Result<()>,
     ) -> Result<RereadReport> {
         let RereadOptions {
             mode,
             engine,
             pages,
-            cache,
+            mut cache,
         } = options;
         let start = Instant::now();
+        if mode.is_refinement() {
+            // Both Reuse and Fresh can write observations into the parent.
+            cache = CacheMode::Off;
+            // Staging creates missing directories. Check the existing ancestor
+            // before it can create anything inside the original project.
+            let mut target = storage::parent(output);
+            while target.file_name().is_some() && !target.try_exists()? {
+                target = storage::parent(target);
+            }
+            ensure!(
+                !target.canonicalize()?.starts_with(self.dir.canonicalize()?),
+                super::JobIssue::Destination(
+                    "Choose a refinement destination outside the original project".into()
+                )
+            );
+        }
+        check()?;
         let dir = storage::stage(output)?;
-        let mut branch = storage::Branch::capture(self)?;
-        let work = plan(&branch, mode, pages)?;
+        let (mut branch, work) = capture_plan(self, mode, pages, &mut check)?;
         ensure!(
             mode != RereadMode::Scan || work.protected.is_empty(),
             "Cannot replace pages with edit history, covered text, redactions or incomplete annotation checks. Inspect the protected pages in the plan and select other pages"
         );
-        let original = &mut branch.base.map;
+        let mut fixed = branch.protected.clone();
+        fixed.extend(branch.base.sensitive_pages());
+        let mut detached_pages = Vec::new();
+        let map = &mut branch.base.map;
+        check()?;
         let (bytes, hash) = storage::copy_source(&self.dir.join("source.pdf"), &dir)?;
         ensure!(
-            hash == original.source.blake3 && bytes == original.source.bytes,
+            hash == map.source.blake3 && bytes == map.source.bytes,
             "Source changed during reread"
         );
+        check()?;
         let (mut replaced, mut scan_no_text) = (0, Vec::new());
         let (mut words_added, mut new_conflicts) = (0, 0);
         let (mut used, mut cached, mut recognized, mut reader_id) = (None, 0, 0, None);
         let mut list_markers_found = 0;
         let mut marker_pages_cached = 0;
         let mut pages_rendered = 0;
+        let mut structure_pages = Vec::new();
+        let mut rebuild = BTreeSet::new();
         let total = work.regions
+            + work.structure_pages.len()
             + work
                 .pages
                 .iter()
                 .filter(|job| !job.marker_probes.is_empty())
                 .count();
-        let map = if work.pages.is_empty() {
-            // Publish a consistent derivative even for a native-only batch.
-            // No engine, model or PDFium required.
-            original
-        } else {
-            let mut input = mem::take(&mut original.input);
-            let mut rebuild = BTreeSet::new();
-            let font = parse::ocr_font(&mut input.fonts);
-            let mut done = 0;
-            {
-                let path = parse::pdfium_engine(root)?;
-                let pdfium = parse::pdfium(root, Some(&path))?;
+        // An unchanged child requires neither PDFium nor a reader.
+        if total > 0 {
+            let input = &mut map.input;
+            let path = parse::pdfium_engine(root)?;
+            let pdfium = parse::pdfium(root, Some(&path))?;
+            let pdf = pdfium
+                .load_pdf_from_reader(storage::regular(&dir.path().join("source.pdf"))?, None)?;
+            ensure!(
+                pdf.pages().len() as usize == input.pages.len(),
+                "The page count changed"
+            );
+            check()?;
+            if mode.is_refinement() {
+                // A project from an earlier importer may not have marked
+                // obscured words. Reconstruction can promote excluded words
+                // and hidden alternatives. Check them before any reader starts.
+                let embedded =
+                    |word: &Word| matches!(word.origin, Origin::Native | Origin::OcrLayer);
+                for n in work
+                    .pages
+                    .iter()
+                    .map(|job| job.page)
+                    .chain(work.structure_pages.iter().copied())
+                {
+                    check()?;
+                    let page = &input.pages[n as usize - 1];
+                    if page.words.iter().any(embedded) {
+                        let source = pdf
+                            .pages()
+                            .get((n - 1).try_into()?)
+                            .map_err(|_| JobIssue::RefinementCheck(n))?;
+                        parse::check_overpaint(&source, page, |_, w| embedded(w))
+                            .map_err(|_| JobIssue::RefinementCheck(n))?;
+                    }
+                }
+            }
+            let candidates = &work.structure_pages;
+            if let Some(&last) = candidates.last() {
+                check()?;
+                progress(0, total, candidates[0])?;
+                structure_pages =
+                    parse::structure_for_studio(root, &pdf, input, candidates, &mut |n| {
+                        check()?;
+                        let done = candidates.partition_point(|&p| p < n);
+                        if done > 0 {
+                            progress(done, total, n)?;
+                        }
+                        Ok(())
+                    })?;
+                check()?;
+                progress(total, total, last)?;
+                pages_rendered = structure_pages.len();
+                rebuild.extend(structure_pages.iter().copied());
+            } else {
+                let font = parse::ocr_font(&mut input.fonts);
+                let mut done = 0;
                 // Cache small grayscale windows on marker-only pages. A page
                 // with text regions already needs its full raster for OCR.
                 let samples = if cache != CacheMode::Off
@@ -256,19 +409,12 @@ impl Project {
                 } else {
                     None
                 };
-                let pdf = pdfium.load_pdf_from_reader(
-                    storage::regular(&dir.path().join("source.pdf"))?,
-                    None,
-                )?;
-                ensure!(
-                    pdf.pages().len() as usize == input.pages.len(),
-                    "The page count changed"
-                );
                 let mut reader = engine::CachedReader::new(root, engine, &self.dir, &hash, cache);
                 for job in &work.pages {
                     let n = job.page;
                     let i = n as usize - 1;
                     let page = &mut input.pages[i];
+                    check()?;
                     progress(done, total, n)?;
                     if mode == RereadMode::Scan {
                         let sheet = parse::read_page_from_ink(&pdf, i, &mut reader, font)?;
@@ -287,6 +433,7 @@ impl Project {
                         rebuild.insert(n);
                         pages_rendered += 1;
                         done += 1;
+                        check()?;
                         progress(done, total, n)?;
                         continue;
                     }
@@ -303,10 +450,12 @@ impl Project {
                         page.markers_checked = true;
                         rebuild.insert(n);
                         done += 1;
+                        check()?;
                         progress(done, total, n)?;
                         continue;
                     }
                     let image = parse::render_page(&pdf.pages().get(i as i32)?, page.width)?;
+                    check()?;
                     pages_rendered += 1;
                     if !probes.is_empty() {
                         let raw = super::squares::Samples::capture(&image, page, probes);
@@ -321,6 +470,7 @@ impl Project {
                         page.markers_checked = true;
                         rebuild.insert(n);
                         done += 1;
+                        check()?;
                         progress(done, total, n)?;
                     }
                     let from = page.words.len();
@@ -344,10 +494,18 @@ impl Project {
                             page.raster_regions[slot] = region;
                             rebuild.insert(n);
                         } else {
-                            parse::raster::read_slice(page, target.bbox, &image, &mut reader, font)
-                                .with_context(|| format!("Checking a line on page {n}"))?;
+                            parse::raster::read_slice(
+                                page,
+                                target.bbox,
+                                &image,
+                                &mut reader,
+                                font,
+                                target.probe,
+                            )
+                            .with_context(|| format!("Checking a line on page {n}"))?;
                         }
                         done += 1;
+                        check()?;
                         progress(done, total, n)?;
                     }
                     for w in &page.words[from..] {
@@ -363,18 +521,30 @@ impl Project {
                 recognized = reader.recognized;
                 reader_id = reader.identity;
             }
+        }
+        check()?;
+        progress(total, total, 0)?;
+        if !work.pages.is_empty() || !structure_pages.is_empty() {
+            let mut input = mem::take(&mut map.input);
             if mode == RereadMode::Scan {
                 input.outline.retain(|item| !rebuild.contains(&item.page));
             }
+            check()?;
             let doc = parse::reconstruct(&input)?;
-            let mut updated = studio::project(original.source.clone(), input, doc);
-            updated.keep_layout(original, &rebuild);
-            *original = updated;
-            original
-        };
+            check()?;
+            let mut updated = studio::project(map.source.clone(), input, doc);
+            let detached = updated.keep_layout(map, &rebuild);
+            if let Some(page) = detached.intersection(&fixed).next() {
+                anyhow::bail!(JobIssue::ProtectedContinuation(*page));
+            }
+            detached_pages.extend(detached);
+            *map = updated;
+        }
+        check()?;
         storage::validate(map)?;
         if mode == RereadMode::Scan {
             for job in &work.pages {
+                check()?;
                 let i = job.page as usize - 1;
                 storage::validate_pixel_page(
                     &map.input.pages[i],
@@ -384,9 +554,12 @@ impl Project {
             }
         }
         storage::check_readings(map)?;
+        check()?;
         let raw = studio::markdown(map, Edition::Transcript, |_| None);
         storage::member(&dir, &dir.path().join("raw.md"), raw.as_bytes())?;
+        check()?;
         let version = branch.initialize(self, &dir)?;
+        check()?;
         let report = RereadReport {
             project: output.to_owned(),
             version,
@@ -399,6 +572,8 @@ impl Project {
             list_markers_found,
             marker_pages_cached,
             pages_rendered,
+            structure_pages,
+            detached_pages,
             words_added,
             words_replaced: (mode == RereadMode::Scan).then_some(replaced),
             scan_no_text,
@@ -411,8 +586,14 @@ impl Project {
             &serde_json::to_vec_pretty(&report)?,
             true,
         )?;
+        check()?;
         self.with_current(false, || {
+            check()?;
             self.copy_marks(dir.path())?;
+            self.copy_inspections(dir.path())?;
+            check()?;
+            progress(total, total, 0)?;
+            check()?;
             storage::finish(dir, output)
         })?;
         Ok(report)

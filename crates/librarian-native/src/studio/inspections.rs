@@ -54,11 +54,8 @@ fn stamp(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
-fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
-    let Some(bytes) = read(dir)? else {
-        return Ok((stamp(&[]), BTreeSet::new()));
-    };
-    let saved: Saved = serde_json::from_slice(&bytes).context("Invalid inspections.json")?;
+fn decode(bytes: &[u8], source: &str) -> Result<Saved> {
+    let saved: Saved = serde_json::from_slice(bytes).context("Invalid inspections.json")?;
     ensure!(
         saved.source_blake3 == source && digest(&saved.previous_blake3),
         "Invalid inspection source or predecessor"
@@ -69,6 +66,14 @@ fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
             && saved.reviewed.windows(2).all(|w| w[0] < w[1]),
         "Invalid or duplicate inspection identities"
     );
+    Ok(saved)
+}
+
+fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
+    let Some(bytes) = read(dir)? else {
+        return Ok((stamp(&[]), BTreeSet::new()));
+    };
+    let saved = decode(&bytes, source)?;
     Ok((stamp(&bytes), saved.reviewed.into_iter().collect()))
 }
 
@@ -171,20 +176,19 @@ fn pair_key(map: &SourceMap, row: &Unresolved, owner: &blake3::Hash) -> Result<O
 }
 
 fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>> {
-    let indices = &sheet.alignment.unresolved_indices;
-    ensure!(indices.len() <= MAX_PAIRS, "Too many inspection candidates");
-    if indices.is_empty() {
+    // A manual edit can prevent automatic alignment even when the original
+    // source pair and its owner are still uniquely identifiable.
+    let rows = &sheet.unresolved;
+    ensure!(rows.len() <= MAX_PAIRS, "Too many inspection candidates");
+    if rows.is_empty() {
         return Ok(Vec::new());
     }
     // Disagreement groups partition page slots. Reject both occurrences of
-    // any duplicate, including duplicate indices and overlaps outside the subset.
+    // any overlap, including overlaps with otherwise ineligible rows.
     let mut slots = HashMap::new();
     let mut owners = HashMap::new();
-    let mut candidates = std::collections::BTreeMap::new();
-    for &i in indices {
-        let Some(row) = sheet.unresolved.get(i) else {
-            continue;
-        };
+    let mut candidates = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
         let Some(id) = row.block.as_deref().filter(|id| !id.is_empty()) else {
             continue;
         };
@@ -192,16 +196,13 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
         if row.words.len().saturating_add(row.other_words.len()) > 32 {
             continue;
         }
-        candidates
-            .entry(i)
-            .and_modify(|v| *v = None)
-            .or_insert(Some((row, id)));
+        candidates.push((i, row, id));
         owners.insert(id, None);
         for &slot in row.words.iter().chain(&row.other_words) {
             slots.insert((row.page, slot), (0u8, None));
         }
     }
-    for row in &sheet.unresolved {
+    for row in rows {
         for &slot in row.words.iter().chain(&row.other_words) {
             if let Some((count, _)) = slots.get_mut(&(row.page, slot)) {
                 *count = count.saturating_add(1);
@@ -233,10 +234,7 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
         }
     }
     let mut pairs = Vec::new();
-    for (i, candidate) in candidates {
-        let Some((row, id)) = candidate else {
-            continue;
-        };
+    for (i, row, id) in candidates {
         let Some(Some((page, key))) = owners.get(id) else {
             continue;
         };
@@ -263,6 +261,36 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
 }
 
 impl Project {
+    /// Call beside copy_marks under the parent's publication lock. Keep dormant
+    /// identities for undo and redo. The child's fresh sheet determines which
+    /// pairs still qualify and match a saved identity.
+    pub(super) fn copy_inspections(&self, target: &Path) -> Result<()> {
+        // Reread needs no link count when the sidecar is absent. Keep read()
+        // strict for interactive use, including creation of the first file.
+        #[cfg(not(unix))]
+        {
+            storage::check_dir(&self.dir)?;
+            match self.dir.join(FILE).symlink_metadata() {
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(e.into()),
+                Ok(_) => {}
+            }
+        }
+        let snapshot = read(&self.dir)?;
+        if let Some(bytes) = snapshot.as_deref() {
+            decode(bytes, &self.version.source_blake3)
+                .map_err(|_| anyhow::anyhow!("Cannot copy invalid inspections.json"))?;
+            storage::check_dir(target)?;
+            storage::write(&target.join(FILE), bytes)?;
+        }
+        // Compare presence as well as bytes. An empty file is invalid.
+        ensure!(
+            read(&self.dir)? == snapshot,
+            ProjectError::InspectionsChanged
+        );
+        Ok(())
+    }
+
     fn inspection_pairs(&self, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>> {
         ensure!(
             sheet.source_blake3 == self.version.source_blake3

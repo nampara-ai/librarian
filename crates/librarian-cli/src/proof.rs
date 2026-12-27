@@ -1,9 +1,9 @@
 //! Local proofreader. Everything selecting a model comes from the operator.
-use crate::studio::{LocalReader, reread};
+use crate::studio::{LocalReader, progress_step, progress_writer, reread};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use librarian_native::studio::{
-    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, Profile, Project,
+    Backend, CacheMode, CleanOptions, CleanReport, Engine, JobIssue, JobProgress, Profile, Project,
     RereadOptions,
 };
 use std::{
@@ -59,6 +59,7 @@ pub struct Clean {
     #[arg(short, long)]
     output: PathBuf,
     /// Read selected ink into a new <output>.read.librarian project before AI.
+    /// Check detached_pages for paragraph or table joins removed in this copy.
     #[arg(long, value_enum)]
     reread: Option<reread::Scope>,
     /// Offline OCR engine used only with --reread.
@@ -190,8 +191,18 @@ pub(crate) fn likelihood(
     ))
 }
 
+/// Only the combined CLI operation owns the preceding reread. Keep its
+/// changed page boundaries visible alongside the clean edition counts.
+#[derive(serde::Serialize)]
+pub struct CleanOutput {
+    #[serde(flatten)]
+    report: CleanReport,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    detached_pages: Vec<u32>,
+}
+
 impl Clean {
-    pub async fn run(self, root: &Path) -> Result<CleanReport> {
+    pub async fn run(self, root: &Path) -> Result<CleanOutput> {
         // The direct local path audits in Project::clean alongside hashing.
         // Gate rereads and service configuration here as before.
         let check_parent = self.reread.is_some() || self.model_file.is_none();
@@ -209,8 +220,21 @@ impl Clean {
                 .is_none_or(|rev| rev == project.version.revision),
             librarian_native::studio::ProjectError::Stale
         );
+        let mut send = progress_writer(None);
+        let mut report = |event: JobProgress| -> Result<()> {
+            if self.progress {
+                send(&event)?;
+            } else if std::io::stderr().is_terminal() {
+                let mut err = std::io::stderr().lock();
+                write!(err, "\r{:<76}    ", event.to_string())?;
+                err.flush()?;
+            }
+            Ok(())
+        };
         if check_parent {
-            project.check_publication_at(Some(root), self.sensitive_copy, |_| Ok(()))?;
+            project.check_publication_with_progress(Some(root), self.sensitive_copy, |step| {
+                report(progress_step("prepare", step))
+            })?;
         }
         let mark_revision = project.marks_for(&[])?.1;
         ensure!(
@@ -291,7 +315,7 @@ impl Clean {
         };
         let cache = self.cache.mode();
         let mut shutdown = std::pin::pin!(shutdown_signal());
-        let (project, parent) = if let Some(mode) = self.reread {
+        let (project, parent, detached_pages) = if let Some(mode) = self.reread {
             ensure!(
                 matches!(self.output.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound),
                 JobIssue::Destination("Choose a new output directory".into())
@@ -329,12 +353,12 @@ impl Clean {
                     && fresh.version.source_blake3 == report.version.source_blake3,
                 librarian_native::studio::ProjectError::Stale
             );
-            (fresh, Some(parent))
+            (fresh, Some(parent), report.detached_pages)
         } else {
-            (project, None)
+            (project, None, Vec::new())
         };
         let derived = self.reread.map(|_| project.path().to_owned());
-        let job = project.clean(
+        let job = project.clean_with_progress(
             root,
             CleanOptions {
                 sensitive_copy: self.sensitive_copy,
@@ -346,19 +370,7 @@ impl Clean {
                 cache,
                 page: self.page,
             },
-            |p| {
-                if self.progress {
-                    writeln!(std::io::stderr().lock(), "{}", serde_json::to_string(&p)?)
-                        .context(JobIssue::Progress)?;
-                } else if std::io::stderr().is_terminal() {
-                    eprint!(
-                        "\r{} · {}/{} · {} cached    ",
-                        p.phase, p.done, p.total, p.cached
-                    );
-                    std::io::stderr().flush()?;
-                }
-                Ok(())
-            },
+            report,
         );
         let result = tokio::select! {
             biased;
@@ -371,7 +383,7 @@ impl Clean {
         if !self.progress && std::io::stderr().is_terminal() {
             eprintln!();
         }
-        if let Some(child) = derived {
+        let report = if let Some(child) = derived {
             result.with_context(|| {
                 format!(
                     "Reread saved in {}. Check edits and bookmarks in both projects. To resume independently on the reread, omit --reread and --reader",
@@ -380,7 +392,11 @@ impl Clean {
             })
         } else {
             result
-        }
+        }?;
+        Ok(CleanOutput {
+            report,
+            detached_pages,
+        })
     }
 }
 

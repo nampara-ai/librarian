@@ -2,7 +2,8 @@
 """Stage the restricted Studio CLI offline on native arm64 macOS (Python 3.11+).
 
 Use trusted, stable local inputs, a populated Cargo cache and a private output
-parent. Probe the staged CLI with --help and studio doctor. No models are collected.
+parent. Probe the staged CLI with --help and studio doctor. Structure models
+are included only with --structure-engines.
 """
 
 import argparse
@@ -10,7 +11,7 @@ import hashlib
 import json
 import os
 import platform
-import shutil
+import re
 import stat
 import subprocess
 import sys
@@ -31,6 +32,14 @@ ROOT = package.ROOT
 TARGET = "aarch64-apple-darwin"
 DYLIB = "lib/libpdfium.dylib"
 DYLIB_ROOT = 'engines/pdfium/' + DYLIB
+RUNTIME_LIMIT = 512 * 1024 * 1024
+# assets::STRUCTURE. These are the only folders selected from an engines install.
+STRUCTURE_MODELS = ('layout', 'table-encoder', 'table-decoder', 'table-boxes')
+ORT_DYLIB = 'lib/libonnxruntime.1.22.0.dylib'
+ORT_ROOT = 'engines/onnxruntime/' + ORT_DYLIB
+# Microsoft.ML.OnnxRuntime 1.22.0 and its original osx-arm64 member, before signing.
+ORT_ARCHIVE_SHA256 = 'd571e63a2329baacb713f441e65ad75284de354db6e1ac435fe4bebbb417986a'
+ORT_INPUT_SHA256 = '6c2f8af5def6e533f17383a4f07dc4eabbd4807d242a478b69f62fcfbe3c1dd3'
 NOTICES = ("llama.cpp-LICENSE.txt", "jsonhpp-LICENSE.txt", "cpp-httplib-LICENSE.txt",
            "miniaudio-LICENSE.txt", "stb_image-LICENSE.txt", "subprocess-LICENSE.txt")
 
@@ -43,6 +52,25 @@ def directory(path):
     return path
 
 
+def structure_source(path, staging_parent):
+    if path is None:
+        return None
+    source = directory(Path(path))
+    parent = directory(staging_parent).resolve(strict=True)
+    if any(source.samefile(p) for p in (parent, *parent.parents)):
+        raise ValueError('stage and publish outside the --structure-engines directory')
+    return source
+
+
+def new_output(path, structure_engines):
+    output = directory(path.parent) / path.name
+    if os.path.lexists(output):
+        raise FileExistsError(f'output already exists: {output}')
+    # Check before creating even the temporary staging directory.
+    structure_source(structure_engines, output.parent)
+    return output
+
+
 def regular(path):
     directory(path.parent)
     info = path.lstat()
@@ -51,13 +79,34 @@ def regular(path):
     return path
 
 
-def copy(source, dest, *, executable=False, text=False):
-    regular(source)
+def file_chunks(path, info):
+    """Read exactly the inspected regular file for staging or inventory."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), 'rb', buffering=0) as stream:
+        opened = os.fstat(stream.fileno())
+        if (not os.path.samestat(info, opened) or opened.st_nlink != 1
+                or opened.st_size != info.st_size or not stat.S_ISREG(opened.st_mode)):
+            raise ValueError(f'file changed while opening: {path}')
+        left = info.st_size
+        while chunk := stream.read(min(128 * 1024, left + 1)):
+            left -= len(chunk)
+            if left < 0:
+                break
+            yield chunk
+        if left != 0:
+            raise ValueError(f'file size changed while reading: {path}')
+
+
+def copy(source, dest, *, executable=False, text=False, expected_bytes=None):
+    info = regular(source).lstat()
     directory(dest.parent)
     if executable and not os.access(source, os.X_OK):
         raise ValueError(f"not executable: {source}")
-    with open(source, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as src, dest.open('xb') as out:
-        shutil.copyfileobj(src, out)
+    if expected_bytes is not None and info.st_size != expected_bytes:
+        raise ValueError(f'file size differs from the installed manifest: {source}')
+    with dest.open('xb') as out:
+        for chunk in file_chunks(source, info):
+            out.write(chunk)
     regular(dest).chmod(0o755 if executable else 0o644)
     if text:
         # FreeType ships a Latin-1 copyright notice. Keep original bytes for
@@ -114,8 +163,8 @@ def files(root):
 
 def distribution_modes(root):
     """Make the staged program usable by a different account after installation."""
-    # The outer TemporaryDirectory remains 0700 through publication. No input,
-    # model or project directory belongs in this tree.
+    # The outer TemporaryDirectory remains 0700 through publication. No source
+    # or project directory belongs in this tree.
     directory(root)
     for path in root.iterdir():
         mode = path.lstat().st_mode
@@ -139,18 +188,20 @@ def write_json(path, data):
         out.write('\n')
 
 
-def sign(path, signer):
+def sign(path, signer, *, library=False):
     if llama.run('lipo', '-archs', regular(path)).split() != ['arm64']:
         raise ValueError(f"expected arm64 only: {path}")
     llama.run('codesign', '--force', '--timestamp=none', '--sign', signer, path)
     llama.run('codesign', '--verify', '--strict', '--all-architectures', regular(path))
-    if path.name != 'libpdfium.dylib' and not os.access(path, os.X_OK):
+    if not library and not os.access(path, os.X_OK):
         raise ValueError(f"not executable after signing: {path}")
 
 
-def check_identity(runtime, signer, app=None):
+def check_identity(runtime, signer, app=None, *, structure=False):
     # Strict verification alone accepts a mixture of individually valid signatures.
     paths = [runtime / name for name in ('librarian', 'librarian-vision', DYLIB_ROOT)]
+    if structure:
+        paths.append(regular(runtime / ORT_ROOT))
     for name in (inference_build.RANKER, llama.SERVER):
         path = runtime / name
         try:
@@ -195,7 +246,7 @@ def workspace_version():
     return version
 
 
-def check_mode(binary, rank_only):
+def check_mode(binary, rank_only, *, structure=False):
     expected = {'rank_only': rank_only, 'cli_rank_only': rank_only,
                 'studio_protocol': 1, 'studio_version': workspace_version(),
                 'scorer_protocol': 'librarian.rank.v1'}
@@ -213,6 +264,11 @@ def check_mode(binary, rank_only):
             or report.get('engines_path') != str(runtime / 'engines')
             or pdfium.get('path') != str(regular(runtime / DYLIB_ROOT))):
         raise ValueError('studio doctor did not bind the staged PDFium library')
+    if structure:
+        # Doctor verifies installed assets without executing the models.
+        assets = report.get('structure')
+        if not isinstance(assets, dict) or assets.get('installed') is not True:
+            raise ValueError('--structure-engines requires studio doctor to report structure.installed=true')
     for key, name in (('ranker', inference_build.RANKER), ('llama_server', llama.SERVER)):
         path = runtime / name
         disabled = rank_only and key == 'llama_server'
@@ -275,13 +331,134 @@ def stage_pdfium(runtime, source, signer):
         if expected.get(name) != sha:
             raise ValueError(f"missing or mismatched PDFium digest: {name}")
         if name == DYLIB:
-            sign(target, signer)
+            sign(target, signer, library=True)
             sha = llama.digest(target)
         records.append({'path': name, 'sha256': sha, 'bytes': target.stat().st_size})
     write_json(dest / 'manifest.json', {'asset': pin, 'files': records})
     names = {'engines/pdfium/' + record['path'] for record in records}
     names.add('engines/pdfium/manifest.json')
     return {'archive_sha256': pin['sha256'], 'input_sha256': expected[DYLIB], 'sha256': sha}, names
+
+
+def structure_plan():
+    """Select by folder, never by a path supplied by an installed manifest."""
+    pins = read_json(ROOT / 'crates/librarian-native/src/engine-assets.json')
+
+    def select(specs, folder):
+        matches = [spec for spec in specs if spec['folder'] == folder]
+        if len(matches) != 1:
+            raise ValueError(f'expected one repository pin for {folder}')
+        pin = matches[0]
+        if (pin.get('parts') or not isinstance(pin.get('sha256'), str)
+                or not re.fullmatch('[0-9a-f]{64}', pin['sha256'])):
+            raise ValueError(f'expected a single pinned asset for {folder}')
+        return pin
+
+    ort = select(pins['platforms'][package.PLATFORMS[TARGET]], 'onnxruntime')
+    members = {'runtimes/osx-arm64/native/libonnxruntime.dylib': ORT_DYLIB,
+               'LICENSE': 'LICENSE', 'ThirdPartyNotices.txt': 'ThirdPartyNotices.txt'}
+    if ort['archive'] != 'zip' or ort['sha256'] != ORT_ARCHIVE_SHA256 or ort['members'] != members:
+        raise ValueError('expected the Microsoft ONNX Runtime 1.22.0 macos-aarch64 archive and members')
+    # Hashes of members from the pinned Microsoft archive, before signing.
+    yield ort, {
+        ORT_DYLIB: ORT_INPUT_SHA256,
+        'LICENSE': 'c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674',
+        'ThirdPartyNotices.txt': 'e00f828e0a33de591a355ae6606d2625f5758da7d2c844db7821c9dd3e3647b6',
+    }
+    for folder in STRUCTURE_MODELS:
+        pin = select(pins['structure'], folder)
+        original = pin['url'].rsplit('/', 1)[-1]
+        if pin['archive'] != 'file' or pin['members'] != {original: 'model.onnx'}:
+            raise ValueError(f'expected a single pinned model.onnx for {folder}')
+        yield pin, {'model.onnx': pin['sha256']}
+
+
+def structure_manifest(source, pin, required):
+    # Check names as stored, including case on case-insensitive volumes.
+    names = {'manifest.json'} | {name.split('/')[0] for name in required}
+    if {p.name for p in directory(source).iterdir()} != names:
+        raise ValueError(f'expected only {sorted(names)} in {source}')
+    if 'lib' in names and {p.name for p in directory(source / 'lib').iterdir()} != {Path(ORT_DYLIB).name}:
+        raise ValueError(f'expected only {ORT_DYLIB} under {source}/lib')
+    path = regular(source / 'manifest.json')
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError(f'duplicate JSON key in {path}')
+        return obj
+
+    info = path.lstat()
+    if not 0 < info.st_size <= 64 * 1024:
+        raise ValueError(f'expected a nonempty engine manifest up to 64 KiB: {path}')
+    data = b''.join(file_chunks(path, info))
+    try:
+        manifest = json.loads(data.decode('utf-8'), object_pairs_hook=unique)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f'invalid engine manifest: {path}: {exc}') from exc
+    if (not isinstance(manifest, dict) or set(manifest) != {'asset', 'files'}
+            or manifest['asset'] != pin):
+        raise ValueError(f'expected the current repository pin for {pin["name"]} in {path}')
+    files = manifest['files']
+    if not isinstance(files, list) or len(files) != len(required):
+        raise ValueError(f'expected exactly {sorted(required)} in {path}')
+    records = {}
+    for record in files:
+        if not isinstance(record, dict) or set(record) != {'path', 'sha256', 'bytes'}:
+            raise ValueError(f'expected path, sha256 and bytes for each file in {path}')
+        name = record['path']
+        if not isinstance(name, str) or name not in required or name in records:
+            raise ValueError(f'unexpected or duplicate file in {path}, expected {sorted(required)}')
+        if type(record['bytes']) is not int or record['bytes'] <= 0:
+            raise ValueError(f'invalid byte count for {name} in {path}')
+        if not isinstance(record['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', record['sha256']):
+            raise ValueError(f'invalid SHA-256 for {name} in {path}')
+        if record['sha256'] != required[name]:
+            raise ValueError(f'expected the pinned original {name} digest in {path}')
+        records[name] = record
+    return records
+
+
+def stage_structure(runtime, source, signer):
+    engines = directory(runtime / 'engines')
+    plan = list(structure_plan())
+    wanted = {pin['folder'] for pin, _ in plan}
+    missing = wanted.difference(p.name for p in directory(source).iterdir())
+    if missing:
+        raise ValueError(f'--structure-engines requires {sorted(missing)} in {source} from librarian engines install --structure')
+    build = {}
+    hashes = {}
+    remaining = RUNTIME_LIMIT
+    for pin, required in plan:
+        folder = pin['folder']
+        installed = source / folder
+        records = structure_manifest(installed, pin, required)
+        dest = engines / folder
+        dest.mkdir()
+        staged = []
+        for name, original in required.items():
+            record = records[name]
+            remaining -= record['bytes']
+            if remaining < 0:
+                raise ValueError(f'Runtime size limit exceeded at {folder}/{name}')
+            target = dest / name
+            target.parent.mkdir(exist_ok=True)
+            copy(installed / name, target, text=name in ('LICENSE', 'ThirdPartyNotices.txt'), expected_bytes=record['bytes'])
+            sha = llama.digest(target)
+            if sha != record['sha256']:
+                raise ValueError(f'installed engine digest mismatch: {folder}/{name}')
+            if name == ORT_DYLIB:
+                sign(target, signer, library=True)
+                sha = llama.digest(target)
+                build[folder] = {'archive_sha256': pin['sha256'], 'input_sha256': original, 'sha256': sha}
+            elif name == 'model.onnx':
+                build[folder] = {'sha256': sha, 'bytes': record['bytes']}
+            staged.append({'path': name, 'sha256': sha, 'bytes': regular(target).stat().st_size})
+            hashes[target.relative_to(runtime).as_posix()] = sha
+        manifest = dest / 'manifest.json'
+        write_json(manifest, {'asset': pin, 'files': staged})
+        hashes[manifest.relative_to(runtime).as_posix()] = llama.digest(manifest)
+    return build, hashes
 
 
 def stage_executable(runtime, source, name, record, signer):
@@ -379,7 +556,7 @@ def runtime_digests(runtime, expected):
     """Walk only the planned tree, with RuntimeInventory.swift's startup budgets."""
     folders = {str(parent) for name in expected for parent in Path(name).parents}
     commands = {'librarian', 'librarian-vision', inference_build.RANKER, llama.SERVER}
-    remaining = 512 * 1024 * 1024
+    remaining = RUNTIME_LIMIT
     entries = 4096
     hashes = {}
 
@@ -410,24 +587,12 @@ def runtime_digests(runtime, expected):
                 raise ValueError(f'Runtime size limit exceeded at {name}')
             if name in commands and (not size or not os.access(path, os.X_OK)):
                 raise ValueError(f'empty or non-executable Runtime command: {name}')
-            if name == DYLIB_ROOT and not size:
-                raise ValueError('empty PDFium library')
-            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-            with os.fdopen(os.open(path, flags), 'rb', buffering=0) as stream:
-                opened = os.fstat(stream.fileno())
-                if (not os.path.samestat(info, opened) or opened.st_nlink != 1
-                        or opened.st_size != size or not stat.S_ISREG(opened.st_mode)):
-                    raise ValueError(f'Runtime file changed while opening: {name}')
-                digest = hashlib.sha256()
-                left = size
-                while chunk := stream.read(min(128 * 1024, left + 1)):
-                    left -= len(chunk)
-                    if left < 0:
-                        break
-                    digest.update(chunk)
-                if left != 0:
-                    raise ValueError(f'Runtime size changed while reading: {name}')
-                hashes[name] = digest.hexdigest()
+            if name in (DYLIB_ROOT, ORT_ROOT) and not size:
+                raise ValueError(f'empty Runtime library: {name}')
+            digest = hashlib.sha256()
+            for chunk in file_chunks(path, info):
+                digest.update(chunk)
+            hashes[name] = digest.hexdigest()
 
     visit(runtime, 0)
     missing = expected - hashes.keys()
@@ -444,7 +609,8 @@ def verify_runtime(runtime, sealed):
 
 
 def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | None,
-                  signer: str = '-', *, rank_only: bool = False) -> dict[str, str]:
+                  signer: str = '-', *, rank_only: bool = False,
+                  structure_engines: Path | None = None) -> dict[str, str]:
     """Populate a private directory. Retain the returned digests across outer signing."""
     if sys.platform != 'darwin' or platform.machine() != 'arm64':
         raise ValueError('use native arm64 Python on macOS')
@@ -455,6 +621,7 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
         raise ValueError("supply an identity or '-' for ad hoc signing")
     if rank_only and inference is None:
         raise ValueError('--rank-only requires --inference')
+    structure_engines = structure_source(structure_engines, runtime)
     cli = copy_cli(binary, runtime / 'librarian')
     sign(cli, signer)
     check_help(cli)
@@ -463,31 +630,34 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
     sign(worker, signer)
     names = documentation(runtime)
     names.update({'librarian', 'librarian-vision', 'build.json'})
-    signed = {'librarian': llama.digest(cli), 'librarian-vision': llama.digest(worker)}
+    digests = {'librarian': llama.digest(cli), 'librarian-vision': llama.digest(worker)}
     library, assets = stage_pdfium(runtime, directory(pdfium), signer)
     names.update(assets)
-    signed[DYLIB_ROOT] = library['sha256']
-    build = {'target': TARGET, 'binary_sha256': signed['librarian'],
-             'vision': {'minimum_system': package.MINIMUM_SYSTEM, 'sha256': signed['librarian-vision']},
+    digests[DYLIB_ROOT] = library['sha256']
+    build = {'target': TARGET, 'binary_sha256': digests['librarian'],
+             'vision': {'minimum_system': package.MINIMUM_SYSTEM, 'sha256': digests['librarian-vision']},
              'pdfium': library}
+    if structure_engines is not None:
+        build['structure'], structure_hashes = stage_structure(runtime, structure_engines, signer)
+        digests.update(structure_hashes)
     if inference is not None:
         tools = stage_inference(runtime, directory(inference), signer, rank_only=rank_only)
         build['inference'] = tools
         names.update('licenses/' + name for name in NOTICES)
         if 'ranker' in tools:
-            signed[inference_build.RANKER] = tools['ranker']['sha256']
+            digests[inference_build.RANKER] = tools['ranker']['sha256']
         if not rank_only:
-            signed[llama.SERVER] = tools['sha256']
-        names.update(signed)
-    build.update(check_mode(cli, rank_only))
-    check_identity(runtime, signer)
+            digests[llama.SERVER] = tools['sha256']
+    names.update(digests)
+    build.update(check_mode(cli, rank_only, structure=structure_engines is not None))
+    check_identity(runtime, signer, structure=structure_engines is not None)
     if rank_only:
         build['fallback'] = 'STUDIO_OFFLINE.md'
     write_json(runtime / 'build.json', build)
     sealed = runtime_digests(runtime, names)
-    for name, digest in signed.items():
+    for name, digest in digests.items():
         if sealed[name] != digest:
-            raise ValueError(f'signed file differs from build.json: {name}')
+            raise ValueError(f'Runtime file changed before inventory: {name}')
     # Pin the generated bytes independently of the on-disk manifest. A later
     # signature must not silently bless a rewritten file and matching sums.
     sums = ''.join(f'{sealed[name]}  {name}\n' for name in sorted(sealed, key=Path)).encode('utf-8')
@@ -505,6 +675,12 @@ def add_rank_only(parser):
                         help='require the rank-only Studio CLI and --inference; ship only the GGUF ranker for inference')
 
 
+def add_structure_engines(parser):
+    parser.add_argument('--structure-engines', type=Path, metavar='PATH',
+                        help='include ONNX Runtime and the layout and table models from the unmodified '
+                             'offline engines directory created by librarian engines install --structure')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, metavar='NEWDIR')
@@ -513,16 +689,15 @@ def main():
     parser.add_argument('--inference', type=Path, help='static build_mac_inference.py bundle with notices and build.json')
     parser.add_argument('--identity', default='-', help='codesign identity (default: ad hoc)')
     add_rank_only(parser)
+    add_structure_engines(parser)
     args = parser.parse_args()
     try:
-        output = directory(args.output.parent) / args.output.name
-        if os.path.lexists(output):
-            raise FileExistsError(f'output already exists: {output}')
+        output = new_output(args.output, args.structure_engines)
         with tempfile.TemporaryDirectory(prefix='.studio-', dir=output.parent) as tmp:
             runtime = Path(tmp) / 'runtime'
             runtime.mkdir(mode=0o700)
             stage_runtime(runtime, args.binary, args.pdfium, args.inference, args.identity,
-                          rank_only=args.rank_only)
+                          rank_only=args.rank_only, structure_engines=args.structure_engines)
             distribution_modes(runtime)
             llama.publish(runtime, output)
         print(output)

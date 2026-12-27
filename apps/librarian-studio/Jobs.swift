@@ -200,8 +200,15 @@ final class StudioJob {
     }
 
     // Forward only CLI progress fields, never arbitrary diagnostics.
+    private enum Step: String, Codable {
+        case checkPaint = "check_paint", checkInk = "check_ink", images, saving
+        case checkingModel = "checking_model"
+    }
+
     private struct Record: Codable {
         let phase: String
+        let step: Step?
+        let region, regions: UInt?
         let page, cached: UInt?
         let file, files, pages, done, total: UInt?
     }
@@ -210,10 +217,23 @@ final class StudioJob {
         guard let r = try? JSONDecoder().decode(Record.self, from: line) else { return }
         switch r.phase {
         case "read": guard r.page != nil, r.file != nil, r.files != nil, r.pages != nil else { return }
-        case "reread", "check_held": guard r.page != nil, r.done != nil, r.total != nil else { return }
+        case "reread", "check_held":
+            guard r.done != nil, r.total != nil, r.page != nil || r.step == .saving else { return }
         case "prepare", "connect", "compare", "publish":
             guard r.done != nil, r.total != nil, r.cached != nil else { return }
         default: return
+        }
+        switch r.step {
+        case .checkPaint, .checkInk:
+            guard r.phase == "prepare" || r.phase == "publish",
+                  let page = r.page, let pages = r.pages, page > 0, page <= pages else { return }
+        case .checkingModel:
+            guard r.phase == "prepare" else { return }
+        case .images:
+            guard r.phase == "publish", let i = r.region, let n = r.regions, i > 0, i <= n else { return }
+        case .saving:
+            guard r.phase == "publish" || (r.phase == "reread" && r.page == nil && r.done == r.total) else { return }
+        case nil: break
         }
         guard let data = try? JSONEncoder().encode(r) else { return }
         latest = String(decoding: data, as: UTF8.self)

@@ -426,6 +426,7 @@ pub struct Side {
     pub traits: [f32; SIDE],
 }
 const HOT: f32 = 0.45;
+const WARM: f32 = 0.15;
 
 pub struct Band {
     pub bbox: Rect,
@@ -455,7 +456,48 @@ impl Sheet {
     fn bands(&self, likely: &[f32], mut beside: impl FnMut(Side) -> bool) -> Vec<Band> {
         let mut bands = Vec::new();
         for (line, own) in self.lines.iter().enumerate() {
-            let hot: Vec<usize> = own.pieces.clone().filter(|&at| likely[at] > HOT).collect();
+            // Keep uncertain labels beside a strong cell. Numeric fragments
+            // and entirely weak rows also need a repeated column anchor.
+            let strong = own.pieces.clone().any(|i| likely[i] > HOT);
+            let supported = own.pieces.clone().filter(|&i| likely[i] >= WARM).count();
+            let hot: Vec<usize> = own
+                .pieces
+                .clone()
+                .filter(|&at| {
+                    if likely[at] > HOT {
+                        return true;
+                    }
+                    if likely[at] < WARM || supported < 2 {
+                        return false;
+                    }
+                    let p = &self.pieces[at];
+                    if strong && p.tally.letters > 0 {
+                        return true;
+                    }
+                    let aligned = |i: usize| {
+                        let q = &self.pieces[i];
+                        let eps = p.size.max(q.size) * 0.6;
+                        (p.bbox.x - q.bbox.x).abs() < eps
+                            || (p.bbox.right() - q.bbox.right()).abs() < eps
+                            || (p.bbox.cx() - q.bbox.cx()).abs() < eps
+                    };
+                    (line.saturating_sub(REACH)..(line + REACH + 1).min(self.lines.len()))
+                        .filter(|&r| {
+                            r != line
+                                && (self.lines[r].baseline - own.baseline).abs() < 6.0 * own.size
+                                && self.lines[r]
+                                    .pieces
+                                    .clone()
+                                    .any(|i| likely[i] >= WARM && aligned(i))
+                        })
+                        .count()
+                        >= 2
+                })
+                .collect();
+            if !strong && hot.len() < 2 {
+                continue;
+            }
+
             let mut pieces: Vec<usize> = Vec::new();
             for (k, &at) in hot.iter().enumerate() {
                 if k > 0
@@ -747,7 +789,8 @@ impl Sheet {
             } else {
                 0.0
             },
-            ((band.line - last.line - 1) as f32).min(20.0),
+            // Two separate bands can occupy the same baseline. Their gap is zero.
+            (band.line.saturating_sub(last.line + 1) as f32).min(20.0),
             between.iter().map(|&at| likely[at]).fold(-1.0, f32::max),
             between
                 .iter()

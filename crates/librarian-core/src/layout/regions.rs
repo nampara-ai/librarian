@@ -106,7 +106,7 @@ impl Segmenter<'_, '_> {
     /// Rows are text lines (words sharing a baseline) and atoms. Lines of
     /// neighbouring columns keep their own rows even when they overlap
     /// vertically, so one long line cannot hide a gutter beside the others.
-    fn rows(&self, entries: &[Entry]) -> Vec<Row> {
+    fn rows(&self, entries: &[Entry], display: Option<f32>) -> Vec<Row> {
         let mut words: Vec<(f32, f32, usize)> = Vec::new(); // baseline, size, entry
         let mut rows: Vec<Row> = Vec::new();
         let mut atoms: Vec<usize> = Vec::new();
@@ -146,6 +146,36 @@ impl Segmenter<'_, '_> {
                 .iter()
                 .map(|i| (entries[*i].bbox.x, entries[*i].bbox.right()))
                 .collect();
+            // A gutter below a spanning headline can run straight through
+            // its word spaces. Bridge them only when the whole row is one
+            // continuous display run, including its source line and face.
+            if let Some(size) = display
+                && row.members.len() >= 3
+                && let (Some(first), Some(last)) = (ink.first(), ink.last())
+                && last.1 - first.0 > 0.5 * self.ctx.page.width
+                && row.members.windows(2).all(|pair| {
+                    let (Item::Word(a), Item::Word(b)) =
+                        (entries[pair[0]].item, entries[pair[1]].item)
+                    else {
+                        return false;
+                    };
+                    let (a, b) = (self.ctx.word(a), self.ctx.word(b));
+                    let em = a.size.min(b.size);
+                    em >= 1.5 * size
+                        && b.bbox.x - a.bbox.right() <= 0.5 * em
+                        && a.font == b.font
+                        && a.line == b.line
+                        && !a.ocr_typography()
+                        && !b.ocr_typography()
+                        && a.text.chars().any(char::is_alphabetic)
+                        && b.text.chars().any(char::is_alphabetic)
+                })
+            {
+                // Preserve overlaps and the original word boxes.
+                for i in 1..ink.len() {
+                    ink[i - 1].1 = ink[i - 1].1.max(ink[i].0);
+                }
+            }
             // An atom blocks every line it stands beside.
             let middle = (row.top + row.bottom) / 2.0;
             for &atom in &atoms {
@@ -344,7 +374,13 @@ impl Segmenter<'_, '_> {
         } else {
             median(&mut sizes)
         };
-        let rows = self.rows(&entries);
+        // Median sorted the sizes. A gap shorter than half an em can
+        // only reach the candidate minimum (three quarters of the median)
+        // on a page with sufficiently large display type.
+        let display = (self.ctx.page.regions.is_none()
+            && sizes.last().is_some_and(|&largest| largest >= 1.5 * size))
+        .then_some(size);
+        let rows = self.rows(&entries, display);
         for candidate in self.candidates(&entries, &rows, size) {
             let run = &rows[candidate.first..=candidate.last];
             // Every gutter shared by the run, not only the one that ranked first.
@@ -697,7 +733,7 @@ impl Segmenter<'_, '_> {
 
     /// One column: text and atoms in top-to-bottom order.
     fn leaf(&mut self, entries: Vec<Entry>) {
-        let rows = self.rows(&entries);
+        let rows = self.rows(&entries, None);
         let mut pending: Vec<u32> = Vec::new();
         for row in rows {
             let mut atoms: Vec<(f32, usize)> = Vec::new();
@@ -860,6 +896,11 @@ impl Segmenter<'_, '_> {
         let tabular = regions
             .iter()
             .any(|r| r.tabular() && r.bbox.intersection_area(&bbox) > 0.3 * bbox.area());
+        // Repeated inset panels can be as short as a label above a
+        // single line of display text. Keep each pair in its own flow.
+        if !ruled && ctx.page.regions.is_none() && narrowest >= 2.0 * size && panels(ctx, &lines) {
+            return Kind::Columns;
+        }
         if wide
             && !ruled
             && !tabular
@@ -1072,6 +1113,35 @@ fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Opt
         })
         .collect();
     Some(Kind::Labels { side, tops })
+}
+
+fn panels(ctx: &Ctx, lines: &[Vec<Line>]) -> bool {
+    let Some([label, body, ..]) = lines.first().map(Vec::as_slice) else {
+        return false;
+    };
+    let aligned = |line: &Line, other: &Line| {
+        (line.baseline - other.baseline).abs() < 0.25 * line.size
+            && (line.size - other.size).abs() < 0.1 * line.size
+    };
+    lines.len() >= 2
+        && body.size > 1.2 * label.size
+        && lines.iter().all(|strip| {
+            let [head, text, ..] = strip.as_slice() else {
+                return false;
+            };
+            strip.len() <= 3
+                && aligned(head, label)
+                && aligned(text, body)
+                && !head.ocr_typography
+                && !text.ocr_typography
+                && (text.bbox.x - head.bbox.x).abs() < head.size
+                && (0.0..=3.0 * head.size).contains(&(text.bbox.y - head.bbox.bottom()))
+                && [head, text].iter().all(|line| {
+                    line.words
+                        .first()
+                        .is_some_and(|id| ctx.word(*id).text.starts_with(char::is_alphabetic))
+                })
+        })
 }
 
 fn independent(ctx: &Ctx, lines: &[Vec<Line>], size: f32) -> bool {

@@ -130,6 +130,8 @@ Each item has `{index,kind,bbox,hidden}`. `index` is the zero-based PDF annotati
 
 Overlap alone does not exclude a word. A signature field does not establish that anyone signed the PDF or that a signature is valid. Neither the survey nor the pixel check establishes that sensitive text was removed. `words:true` can expose the original text.
 
+The separate `studio forms` command reads the original PDF. It does not add form values to session responses. Use `--revision` to pin the open revision and `--page` to select a single PDF page before requesting private value evidence. See [form inspection](PDF_STUDIO.md#inspect-original-form-fields).
+
 Overlay items carry no field values, note bodies, signature payloads or attachment contents. Studio can represent non-hidden fields with usable boxes in one `picture` block with nearby context. A larger picture can already cover the fields. An incomplete survey calls for a full-page picture. These pictures assign no words to widgets. Previews and exported images can disclose field values and surrounding text.
 
 ### Preview geometry
@@ -221,6 +223,8 @@ An inspection records that the operator examined a pair. Both readings remain vi
 
 `alignment.unresolved_indices` gives zero-based positions in the full `unresolved` array. `alignment.non_ocr` contains other failed matches with the same evidence fields plus `source`. The two lengths sum to `unaligned`.
 
+Eligible pairs can occur anywhere in `unresolved`, including rows with reason `edited block`. The alignment subset describes failed matches. It does not determine inspection eligibility. An operator can examine a pair after editing the block. The inspection confirms only that they checked the source. The saved wording may differ from either OCR reading.
+
 `inspections` returns `{stamp,entries}`. Each entry has `{unresolved_index,pair_id,reviewed}`. Join it to `unresolved[unresolved_index]` before sorting. Count entries with `reviewed:false` for remaining work. Only listed OCR pairs qualify. The worker checks ownership, unique slots, word boxes, conflict links and both source readings. Other rows remain view-only. If `inspections` contains `{error}`, show the evidence and disable status changes. Progress is unknown.
 
 Use `R`, `P`, `M` and `S` from the same private plan and `I` from the selected entry. Set `reviewed:false` to reopen the pair. For an attached review send `attach:true` on both actions. The worker rebuilds the sheet, revalidates any requested edition and checks eligibility and the current stamps. Success returns `{version,stamp}`. Adopt the new stamp even when the status was already set.
@@ -236,7 +240,9 @@ librarian studio inspection draft.librarian --revision R --plan-id P --mark-revi
 
 ### Inspection storage and progress
 
-The project sidecar `inspections.json` contains `source_blake3`, `previous_blake3` and a sorted, unique `reviewed` array of pair IDs. The stamp is the BLAKE3 digest of the exact file bytes. An absent file starts with an empty set and the digest of zero bytes. Each write records the preceding stamp and rechecks it under the project lock before publication. The file must be a regular file with one link. Status is unavailable on platforms without the Unix link check. The limits are 8 MiB and 65,536 saved IDs. The worker also limits the candidate list to 65,536 indices.
+The project sidecar `inspections.json` contains `source_blake3`, `previous_blake3` and a sorted, unique `reviewed` array of pair IDs. The stamp is the BLAKE3 digest of the exact file bytes. An absent file starts with an empty set and the digest of zero bytes. Each write records the preceding stamp and rechecks it under the project lock before publication. The file must be a regular file with one link. Status is unavailable on platforms without the Unix link check. The limits are 8 MiB and 65,536 saved IDs. The worker limits the candidate list to 65,536 unresolved OCR rows.
+
+A reread copies a validated `inspections.json` under the parent read lock. Only eligible pairs with matching identities show the saved status. The copy has its own inspection history. A damaged, mismatched or linked file blocks publication. If the platform cannot check link counts, a reread requires this sidecar to be absent.
 
 Reload the private plan after edits, undo or redo. The versioned pair identity binds the source, page dimensions, both slot lists, word records and readings to the owning block's page, ID, slots, text, visibility, layer and removal state. Unrelated edits preserve matching progress. Changing the owner's text changes the identity even if the two source readings stay the same. Saved IDs remain in the sidecar and can match again if undo restores the pair.
 

@@ -2,7 +2,7 @@ use scraper::{Html, Node, Selector};
 use std::{collections::HashSet, sync::LazyLock};
 
 const WIDEST_SPAN: u32 = 200;
-const MOST_SLOTS: usize = 40_000;
+pub(super) const MOST_SLOTS: usize = 40_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Field {

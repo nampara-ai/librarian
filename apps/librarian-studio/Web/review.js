@@ -27,7 +27,7 @@
   const filters = new Map([
     ['questions', 'All questions'], ['open', 'Open'], ['recommend', 'Recommendations'],
     ['held', 'Held for review'], ['human', 'Human assessment'], ['keep', 'Kept'], ['later', 'Later'],
-    ['unresolved', 'Unresolved'], ['unaligned', 'Unaligned'], ['settled', 'Already present']
+    ['uninspected', 'To inspect'], ['unresolved', 'Unresolved'], ['unaligned', 'Unaligned'], ['settled', 'Already present']
   ]);
 
   function node(tag, cls, text) {
@@ -70,7 +70,7 @@
     let plan, attached, groups, filter, start, selected, target, listeners;
     let manualRows = [], heldEvidence = null;
     const inspections = new Map(); // Keyed by row object, independent of display order.
-    let inspectionSummary = '';
+    let inspectionWarning = '';
     let blocked = false, pending = false, spent = false, generation = 0;
     const checked = new Set();
     let verified = -1, locationEpoch = 0, locatedRow = null;
@@ -125,7 +125,7 @@
       plan = groups = target = listeners = null;
       manualRows = [];
       inspections.clear();
-      inspectionSummary = '';
+      inspectionWarning = '';
       attached = false;
       filter = 'questions';
       start = 0;
@@ -135,40 +135,37 @@
     }
 
     function rows() {
-      if (filter === 'unresolved' || filter === 'unaligned') return manualRows;
+      if (filter === 'unresolved' || filter === 'unaligned' || filter === 'uninspected') return manualRows;
       return filter === 'settled' ? plan.settled : plan.questions;
     }
 
     // Bind only explicit, unique references into the original OCR array.
-    function indexInspections(indices) {
+    function indexInspections() {
       inspections.clear();
       const data = plan.inspections;
-      inspectionSummary = 'Inspection status unavailable.';
+      inspectionWarning = 'Inspection status unavailable.';
       if (typeof data?.error === 'string') {
-        inspectionSummary += ` ${excerpt(data.error, 200)}`;
+        inspectionWarning += ` ${excerpt(data.error, 200)}`;
         return;
       }
       if (!Array.isArray(data?.entries) || typeof data.stamp !== 'string' || !data.stamp.trim()) return;
 
-      const alignmentCounts = new Map(), rowCounts = new Map(), pairCounts = new Map();
+      const rowCounts = new Map(), pairCounts = new Map();
       const count = (map, key) => map.set(key, (map.get(key) || 0) + 1);
-      for (const i of indices) count(alignmentCounts, i);
       for (const entry of data.entries) {
         count(rowCounts, entry?.unresolved_index);
         count(pairCounts, entry?.pair_id);
       }
-      let remaining = 0;
       for (const entry of data.entries) {
         const i = entry?.unresolved_index;
         if (!Number.isSafeInteger(i) || i < 0 || !plan.unresolved[i] ||
-            alignmentCounts.get(i) !== 1 || rowCounts.get(i) !== 1 ||
+            rowCounts.get(i) !== 1 ||
             typeof entry.pair_id !== 'string' || !entry.pair_id.trim() ||
             pairCounts.get(entry.pair_id) !== 1 || typeof entry.reviewed !== 'boolean') continue;
         inspections.set(manualRows[i], entry);
-        if (!entry.reviewed) remaining++;
       }
-      inspectionSummary = `${remaining} of ${inspections.size} eligible OCR pairs left to inspect.`;
-      if (inspections.size !== data.entries.length) inspectionSummary += ' Some entries could not be matched.';
+      inspectionWarning = inspections.size === data.entries.length ? '' :
+        'Some inspection records could not be matched. Total progress unknown.';
     }
 
     function groupSheet() {
@@ -191,11 +188,12 @@
       const indices = plan.alignment?.unresolved_indices || [];
       const affected = new Set(indices);
       manualRows = plan.unresolved.map((q, i) => ({...q, unaligned: affected.has(i)}));
-      indexInspections(indices);
+      indexInspections();
       for (const q of plan.alignment?.non_ocr || []) manualRows.push({...q, unaligned: true});
       manualRows.sort((a, b) => a.page - b.page);
       manualRows.forEach((q, i) => {
         groups.get('unresolved').push(i);
+        if (inspections.get(q)?.reviewed === false) groups.get('uninspected').push(i);
         if (q.unaligned) groups.get('unaligned').push(i);
       });
     }
@@ -256,7 +254,10 @@
         }
       }
       if (!same || (!attached && (filter === 'recommend' || filter === 'held'))) {
-        filter = plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
+        filter = groups.get('open').length ? 'open' :
+          groups.get('uninspected').length ? 'uninspected' :
+          groups.get('later').length ? 'later' :
+          plan.questions.length ? 'questions' : manualRows.length ? 'unresolved' : 'settled';
         start = list.scrollTop = 0;
       }
       const indices = groups.get(filter);
@@ -351,6 +352,7 @@
       select.disabled = locked();
       for (const [key, name] of filters) {
         if (key === 'unaligned' && !groups.get(key).length && filter !== key) continue;
+        if (key === 'uninspected' && !inspections.size && filter !== key) continue;
         const option = node('option', '', `${name} (${groups.get(key).length})`);
         option.value = key;
         option.selected = key === filter;
@@ -360,13 +362,40 @@
         filter = select.value;
         changePage(0);
       }, {signal: listeners.signal});
-      const summary = `${plan.questions.length} ${plan.questions.length === 1 ? 'question' : 'questions'} · ${manualRows.length} unresolved`;
+      const summary = node('div', 'rv-meta rv-counts');
+      for (const key of ['open', 'keep', 'later']) {
+        const counter = node('span');
+        counter.append(node('strong', '', groups.get(key).length), ' ' + filters.get(key));
+        summary.append(counter);
+      }
       const hasHolds = filter === 'held' && groups.get('held').length > 0;
       const hint = hasHolds ? 'Inspect the scan before accepting. OCR can repeat an error.' :
         filter === 'settled' ? 'These readings are already in the text.' :
-        rows() === manualRows ? 'Inspect the source before editing the block by hand.' :
-        `${impact()} Use Check & next, then Accept checked to apply changes together.`;
-      head.replaceChildren(node('div', 'rv-meta', summary), select, node('div', 'rv-note', hint));
+        rows() === manualRows ? '' :
+        groups.get(filter).length === 0 ? '' :
+        hasOpenChoice() ? `${impact()} Use Check & next, then Accept checked to apply changes together.` :
+        'Clear a mark to reconsider a reading.';
+      head.replaceChildren(summary);
+      if (manualRows.length && inspectionWarning) {
+        head.append(node('div', 'rv-note', inspectionWarning));
+      } else if (manualRows.length) {
+        const left = groups.get('uninspected').length;
+        if (inspections.size) {
+          const done = inspections.size - left;
+          const label = node('div', 'rv-meta');
+          label.append(node('span', '', `${done} of ${inspections.size} inspected`),
+            node('span', left ? '' : 'rv-complete', `${left} left`));
+          const meter = node('progress', 'rv-progress');
+          meter.setAttribute('aria-label', 'OCR pairs inspected');
+          meter.max = inspections.size;
+          meter.value = done;
+          head.append(label, meter);
+        }
+        const other = manualRows.length - inspections.size;
+        if (other) head.append(node('div', 'rv-note', `${other} view-only · See Unresolved`));
+      }
+      head.append(select);
+      if (hint) head.append(node('div', 'rv-note', hint));
       if (hasHolds) {
         const read = button(heldEvidence ? 'Check held words again' : 'Check held words in PDF', checkHeld, 'rv-filter rv-read');
         head.append(read);
@@ -379,17 +408,18 @@
           read.setAttribute('aria-describedby', result.id);
           head.append(result);
         }
-      } else if (plan.unaligned > 0) {
-        const count = groups.get('unaligned').length;
-        const detail = count === plan.unaligned ?
-          `Unaligned readings included in unresolved · ${count} of ${manualRows.length}` :
-          `${plan.unaligned} unaligned. Some may have no review row.`;
-        head.append(node('div', 'rv-note', detail));
       }
-      if (rows() === manualRows && (groups.get('unaligned').length || plan.unaligned || plan.inspections?.error)) {
-        head.append(node('div', 'rv-note', inspectionSummary));
+      const unaligned = groups.get('unaligned').length;
+      if (plan.unaligned > unaligned) {
+        head.append(node('div', 'rv-note', `${plan.unaligned} unaligned. Some may have no review row.`));
+      } else if (unaligned && (filter === 'unresolved' || filter === 'unaligned')) {
+        head.append(node('div', 'rv-note', `${unaligned} of ${manualRows.length} unresolved readings could not be located in the text.`));
       }
       target = select;
+    }
+
+    function hasOpenChoice() {
+      return rows() === plan.questions && groups.get(filter).some(i => plan.marks[i] === null);
     }
 
     function impact() {
@@ -553,9 +583,9 @@
         open.append(context);
       }
       const entry = inspections.get(q);
-      if (q.unaligned) {
+      if (q.unaligned || entry) {
         const status = !entry ? 'No inspection status' : entry.reviewed ? 'Reviewed' : 'Not reviewed';
-        open.append(node('span', 'rv-warn', `Unaligned · ${status}`));
+        open.append(node('span', entry?.reviewed ? 'rv-complete' : 'rv-warn', `${q.unaligned ? 'Unaligned' : 'Source pair'} · ${status}`));
         if (entry || !q.source) open.append(node('span', 'rv-note', 'Raw evidence. The saved reading may differ.'));
       }
       if (q.reason && !(q.source === 'alternative_ocr' && q.reason === 'second reading')) open.append(node('span', 'rv-note', excerpt(q.reason)));
@@ -584,7 +614,7 @@
         const tags = node('div', 'rv-tags');
         const origin = attached ? plan.origins?.[i] : null;
         const hint = attached && prior(origin, plan.decisions[i]);
-        if (mark || origin?.mark_then) tags.append(node('strong', '', `Mark now: ${marks.get(mark)}`));
+        if (mark || origin?.mark_then) tags.append(node('strong', '', mark ? `Marked ${marks.get(mark)}` : 'Mark cleared'));
         if (origin?.held === 'recommend' || origin?.held === 'keep') {
           const favored = origin.held === 'recommend' ? 'proposal' : 'current text';
           const method = origin.kind === 'votes' ? 'votes' : 'score';
@@ -609,7 +639,7 @@
       } else if (entry && active && verified === i && api.showing(q, plan)) {
         const actions = node('div', 'rv-actions');
         actions.append(button(entry.reviewed ? 'Reopen' : 'Reviewed', () => setInspection(i, entry)));
-        card.append(node('div', 'rv-note', 'Inspection only. Neither reading is accepted or changed.'), actions);
+        card.append(node('div', 'rv-note', 'Saves inspection status only. Text stays unchanged.'), actions);
       }
       return card;
     }
@@ -633,7 +663,7 @@
           }));
         foot.append(bar);
       }
-      if (rows() === plan.questions && count && filter !== 'keep' && filter !== 'later') {
+      if (hasOpenChoice()) {
         const next = button('Check & next', checkNext, 'rv-next', !canCheck());
         next.addEventListener('keydown', event => {
           if (event.repeat && event.key === 'Enter') event.preventDefault();
@@ -665,7 +695,12 @@
         header();
         const indices = groups.get(filter);
         list.replaceChildren(...indices.slice(start, start + size).map(item));
-        if (!indices.length) list.append(node('p', 'rv-empty', 'No items in this view.'));
+        if (!indices.length) {
+          const message = filter === 'uninspected' && !inspectionWarning ? 'No eligible OCR pairs left to inspect. Unresolved readings remain available.' :
+            filter === 'open' ? 'No open questions. Choose another filter to see marks or evidence.' :
+            'No items in this view.';
+          list.append(node('p', 'rv-empty', message));
+        }
         footer(indices.length);
         list.scrollTop = scroll;
       }
@@ -684,6 +719,9 @@
 
     clear();
     return {show, busy, focus, clear, leaveLocation, suspend, suspended: () => !!recovery,
+      // The tab signals outstanding actions. View-only evidence stays in the sheet.
+      needsReview: () => Boolean(groups && (groups.get('open').length || groups.get('later').length ||
+        groups.get('uninspected').length || (manualRows.length && inspectionWarning))),
       checkedCount: () => recovery || spent ? 0 : checked.size};
   };
 })();

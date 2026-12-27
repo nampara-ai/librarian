@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use crate::{assets, parse};
@@ -59,6 +59,42 @@ pub(crate) fn bundled_asset(engines: &Path, folder: &str, file: &str) -> Result<
     checked_asset(engines, folder, || assets::locate(engines, folder, file))
 }
 
+fn structure_files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    assets::STRUCTURE.iter().map(|&folder| {
+        let file = match folder {
+            "onnxruntime" => assets::runtime_name(),
+            _ => "model.onnx",
+        };
+        (folder, file)
+    })
+}
+
+/// Resolve the library root to the engines directory for `Structure::load`.
+/// Check the whole set before allowing the runtime to open any session.
+pub(crate) fn structure_assets(root: &Path) -> Result<PathBuf> {
+    let engines = engines_path(root)?;
+    for (folder, file) in structure_files() {
+        bundled_asset(&engines, folder, file)
+            .with_context(|| format!("Cannot locate the {folder} structure asset {file}"))?;
+    }
+    Ok(engines)
+}
+
+/// Paddle and structure share ONNX Runtime. Keep even a failed checksum
+/// lookup for this report only, so a damaged library is read just once.
+struct Inventory<'a> {
+    engines: &'a Path,
+    files: std::collections::BTreeMap<(&'static str, &'static str), Result<PathBuf>>,
+}
+
+impl Inventory<'_> {
+    fn locate(&mut self, folder: &'static str, file: &'static str) -> &Result<PathBuf> {
+        self.files
+            .entry((folder, file))
+            .or_insert_with(|| bundled_asset(self.engines, folder, file))
+    }
+}
+
 /// `root` is the service data root, not its engines subdirectory. A missing
 /// component is a report item, not a reason to discard the other checks.
 pub fn readiness(root: &Path) -> Result<Value> {
@@ -93,22 +129,67 @@ pub fn readiness(root: &Path) -> Result<Value> {
             )
         }
     };
+    let mut inventory = Inventory {
+        engines: &engines,
+        files: Default::default(),
+    };
     Ok(json!({
         "rank_only": cfg!(feature = "rank-only"),
         "scorer_protocol": super::proof::RANK_PROTOCOL,
         "rip_ready": rip_ready,
         "engines_path": engines.to_string_lossy(),
         "pdfium": pdfium,
+        "structure": structure(&mut inventory),
         "ocr": {
             "default": "off",
             "auto_order": auto_order,
-            "paddle": paddle(&engines),
+            "paddle": paddle(&mut inventory),
             "tesseract": tesseract(),
             "apple": apple(exe.as_deref()),
         },
         "llama_server": llama_server(exe.as_deref()),
         "ranker": ranker(exe.as_deref()),
     }))
+}
+
+fn structure(inventory: &mut Inventory<'_>) -> Value {
+    let mut files = serde_json::Map::new();
+    let mut missing = false;
+    let mut invalid = false;
+    for (folder, file) in structure_files() {
+        let result = match inventory.locate(folder, file) {
+            Ok(path) => json!({"status": "located", "path": path.to_string_lossy()}),
+            Err(error) => {
+                let status = if error
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    missing = true;
+                    "missing"
+                } else {
+                    invalid = true;
+                    "invalid"
+                };
+                // The locator's generic install hint omits the optional models.
+                json!({
+                    "status": status, "path": null, "file": file,
+                    "detail": error.root_cause().to_string(),
+                })
+            }
+        };
+        files.insert(folder.into(), result);
+    }
+    let status = if invalid {
+        "invalid"
+    } else if missing {
+        "missing"
+    } else {
+        "present_not_run"
+    };
+    json!({
+        "installed": !missing && !invalid, "status": status,
+        "files": files, "loadable": null,
+    })
 }
 
 pub(super) fn paddle_files() -> [(&'static str, &'static str, &'static str); 4] {
@@ -120,11 +201,11 @@ pub(super) fn paddle_files() -> [(&'static str, &'static str, &'static str); 4] 
     ]
 }
 
-fn paddle(engines: &Path) -> Value {
+fn paddle(inventory: &mut Inventory<'_>) -> Value {
     let mut files = serde_json::Map::new();
     let mut complete = true;
     for (key, folder, file) in paddle_files() {
-        let result = match bundled_asset(engines, folder, file) {
+        let result = match inventory.locate(folder, file) {
             Ok(path) => json!({"status": "located", "path": path.to_string_lossy()}),
             Err(error) => {
                 complete = false;

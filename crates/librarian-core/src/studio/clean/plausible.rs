@@ -81,6 +81,19 @@ fn token(s: &str) -> Option<(&str, &str, &str)> {
     Some((start, body, rest))
 }
 
+// A merged glyph can also change the length by one. Skip one letter at
+// the first difference and require the rest of both readings to match.
+fn one_extra_letter(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    let mut rest = long.chars();
+    for (at, c) in short.char_indices() {
+        if rest.next() != Some(c) {
+            return rest.as_str() == &short[at..];
+        }
+    }
+    rest.count() == 1
+}
+
 fn near_identifier(q: &Question) -> bool {
     let left = q.left.split_whitespace().next_back().unwrap_or_default();
     let right = q.right.split_whitespace().next().unwrap_or_default();
@@ -147,9 +160,15 @@ impl Usage {
         if l != ll || r != rr {
             return true;
         }
+        // Neither a second reading nor a dictionary or another occurrence
+        // proves the extra letter was printed at this position.
+        if one_extra_letter(a, b) {
+            return true;
+        }
         // Document and English suggestions already account for repeated
         // use of the original spelling. Independent OCR readings do not.
-        let x = self.plausible(a, b, q.source == SourceKind::AlternativeOcr);
+        let optical = q.source == SourceKind::AlternativeOcr;
+        let x = self.plausible(a, b, optical);
         let y = self.plausible(b, a, true);
         if x == y || y != prefers_alternative {
             return true;

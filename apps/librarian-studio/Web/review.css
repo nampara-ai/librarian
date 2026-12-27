@@ -69,6 +69,12 @@
 .rv-meta, .rv-tags, .rv-label, .rv-note, .rv-batch { font-size: 12px; }
 .rv-note, .rv-empty, .rv-label, .rv-meta, .rv-batch { color: var(--muted); }
 .rv-empty { padding: 8px; }
+.rv-counts strong { color: var(--text); }
+.rv-progress { width: 100%; height: 4px; border: none; appearance: none; }
+.rv-progress::-webkit-progress-bar { background: var(--strong); border-radius: 2px; }
+.rv-progress::-webkit-progress-value { background: var(--blue); border-radius: 2px; }
+.rv-complete { color: var(--green); }
+.rv-card > .rv-note { padding: 8px 11px; }
 .rv-link, .rv-alt .rv-text { color: var(--blue); }
 .rv-warn { color: var(--amber); }
 .rv-reading {

@@ -62,6 +62,7 @@ pub struct Paddle {
     recent: Option<usize>,
     workers: usize,
     vision: Option<Vision>,
+    pub(crate) multilingual: bool,
 }
 
 struct Script {
@@ -176,9 +177,17 @@ impl Line {
                 merged.push(blank(merged.last().map_or(0, |(run, _)| run.end)));
             }
         };
+        // The vision model can leave out a printed word, which then never reaches
+        // the check against the image. Only a doubtful scrap goes with it.
+        let solid = |word: &Range<usize>| {
+            let text = &ours[word.clone()];
+            let letters = text.iter().filter(|c| c.is_alphabetic());
+            text.iter().any(|c| c.is_numeric())
+                || letters.filter(|c| !matching::unspaced(**c)).count() > 1
+        };
         let mut unread = spans(&ours)
             .filter(|word| links[word.clone()].iter().all(|l| l.1 == Link::Absent))
-            .filter(|word| least(word.clone()) >= DOUBTED)
+            .filter(|word| solid(word) || least(word.clone()) >= DOUBTED)
             .peekable();
         for word in spans(&read) {
             while let Some(own) = unread.next_if(|own| links[own.start].0 <= word.start) {
@@ -282,12 +291,16 @@ fn settings(engines: &Path, folder: &str) -> Result<serde_yaml::Value> {
 }
 
 fn normalized(image: &RgbImage, mean: [f32; 3], spread: [f32; 3], width: usize) -> Vec<f32> {
+    // Pixels have 256 possible values per channel. Use the same f32
+    // expression once for each value, leaving row padding exactly zero.
+    let channels: [[f32; 256]; 3] =
+        std::array::from_fn(|c| std::array::from_fn(|v| (v as f32 / 255.0 - mean[c]) / spread[c]));
     let plane = width * image.height() as usize;
     let mut values = vec![0.0; 3 * plane];
     for (x, y, pixel) in image.enumerate_pixels() {
         let at = y as usize * width + x as usize;
         for c in 0..3 {
-            values[c * plane + at] = (f32::from(pixel[2 - c]) / 255.0 - mean[c]) / spread[c];
+            values[c * plane + at] = channels[c][usize::from(pixel[2 - c])];
         }
     }
     values
@@ -388,6 +401,22 @@ impl Recognizer {
         strips: &[&Strip],
         work: impl Fn(&mut Session, usize, &Strip) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
+        if strips.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The CLI budgets one thread per worker on a fully occupied CPU.
+        // A helper per batch would repeatedly migrate the same ONNX session
+        // to a fresh stack and allocator. The work is independent per strip.
+        if self.sessions.len() == 1 || strips.len() == 1 {
+            let session = self.sessions.first_mut().context("No OCR session")?;
+            return inline(|| {
+                strips
+                    .iter()
+                    .enumerate()
+                    .map(|(index, strip)| work(session, index, strip))
+                    .collect()
+            });
+        }
         let mut order: Vec<usize> = (0..strips.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(strips[i].image.width()));
         let next = AtomicUsize::new(0);
@@ -530,6 +559,7 @@ impl Paddle {
             workers,
             environment,
             vision: None,
+            multilingual: false,
         })
     }
 
@@ -563,6 +593,9 @@ impl Paddle {
         mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<(OcrResult, Vec<OcrWord>)> {
         checkpoint()?;
+        // A worker can receive unrelated documents in any order. Reuse the
+        // script choice only among batches from the current raster.
+        self.recent = None;
         let page = image.to_rgb8();
         let mut quads = self.locate(&page)?;
         quads.sort_by(|a, b| {
@@ -574,15 +607,18 @@ impl Paddle {
         let mut lines = Vec::new();
         let mut words = Vec::new();
         let mut findings = Vec::new();
-        let mut barren = false;
+        // A failed script survey describes its batch. A bilingual document
+        // can change scripts farther down the sheet. Limit unsuccessful
+        // surveys to two per raster, even on thousands of noisy fragments.
+        let mut misses = 0u8;
         let mut groups = quads.chunks(BATCH);
         let mut held = Vec::new();
         loop {
             checkpoint()?;
             let found = match (groups.next(), self.vision.take()) {
-                (Some(group), None) => self.read(&page, group, headings, &mut barren)?,
+                (Some(group), None) => self.read(&page, group, headings, &mut misses)?,
                 (Some(group), Some(vision)) => {
-                    let read = self.read(&page, group, headings, &mut barren);
+                    let read = self.read(&page, group, headings, &mut misses);
                     self.vision = Some(vision);
                     held.append(&mut read?);
                     continue;
@@ -705,7 +741,7 @@ impl Paddle {
         page: &RgbImage,
         quads: &[Quad],
         headings: Headings,
-        barren: &mut bool,
+        misses: &mut u8,
     ) -> Result<Vec<Line>> {
         let mut views = Vec::new();
         for (line, quad) in quads.iter().enumerate() {
@@ -741,7 +777,7 @@ impl Paddle {
             None => vec![(Reading::default(), Vec::new()); strips.len()],
         };
         let mut tried = Vec::new();
-        while let Some(script) = self.foreign(&strips, &readings, &tried, barren)? {
+        while let Some(script) = self.foreign(&strips, &readings, &tried, misses)? {
             self.improve(&strips, &mut readings, DOUBTED.max(SURE), Some(script))?;
             tried.push(script);
         }
@@ -873,6 +909,13 @@ impl Paddle {
             .collect();
         let mut scores = Vec::with_capacity(chosen.len());
         for group in chosen.chunks_mut(self.workers) {
+            if let [script] = group {
+                scores.push(inline(|| {
+                    let reader = script.reader(environment, engines, 1)?;
+                    views.iter().map(|strips| reader.trust(strips)).collect()
+                })?);
+                continue;
+            }
             let found = std::thread::scope(|scope| {
                 let asked: Vec<_> = group
                     .iter_mut()
@@ -901,9 +944,9 @@ impl Paddle {
         strips: &[Strip],
         readings: &[(Reading, Vec<String>)],
         tried: &[usize],
-        barren: &mut bool,
+        misses: &mut u8,
     ) -> Result<Option<usize>> {
-        if *barren || tried.len() == self.scripts.len() {
+        if tried.len() == self.scripts.len() {
             return Ok(None);
         }
         let width = |i: &usize| strips[*i].image.width();
@@ -925,6 +968,11 @@ impl Paddle {
                 return Ok(Some(recent));
             }
         }
+        // A confirmed script remains worth checking even when no
+        // other script won the previous surveys.
+        if *misses >= 2 {
+            return Ok(None);
+        }
         let base = self.careful.trust(&probes)?;
         let left: Vec<usize> = (0..self.scripts.len())
             .filter(|index| !tried.contains(index))
@@ -942,7 +990,7 @@ impl Paddle {
             }
         }
         self.recent = best.1.or(self.recent);
-        *barren = best.1.is_none();
+        *misses += u8::from(best.1.is_none());
         Ok(best.1)
     }
 
@@ -1005,8 +1053,17 @@ impl Paddle {
     }
 }
 
+// Match the error boundary of the threaded path when a job runs locally.
+fn inline<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| anyhow::anyhow!("OCR worker panicked"))?
+}
+
 fn shared<A: Sync, B: Send>(items: &[A], work: impl Fn(&A) -> B + Sync) -> Result<Vec<B>> {
     let workers = crate::inference::share();
+    if workers == 1 || items.len() <= 1 {
+        return inline(|| Ok(items.iter().map(work).collect()));
+    }
     let share = items.len().div_ceil(workers.min(WORKERS)).max(1);
     std::thread::scope(|scope| {
         let parts: Vec<_> = items
@@ -1110,6 +1167,45 @@ mod tests {
 
     const STEPS: usize = 40;
 
+    #[test]
+    fn channel_conversion_matches_every_byte_and_preserves_zero_padding() {
+        let img = RgbImage::from_fn(256, 2, |x, y| {
+            image::Rgb([x as u8, (255 - x) as u8, (x ^ y) as u8])
+        });
+        for (mean, spread) in [
+            ([0.5; 3], [0.5; 3]),
+            ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ] {
+            let got = normalized(&img, mean, spread, 288);
+            let mut expected = vec![0.0; 3 * 288 * 2];
+            for (x, y, pixel) in img.enumerate_pixels() {
+                for c in 0..3 {
+                    expected[c * 576 + y as usize * 288 + x as usize] =
+                        (f32::from(pixel[2 - c]) / 255.0 - mean[c]) / spread[c];
+                }
+            }
+            assert!(
+                got.iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
+            assert_eq!(got.len(), expected.len());
+        }
+    }
+
+    #[test]
+    fn local_jobs_keep_the_worker_error_boundary() {
+        assert_eq!(shared(&[42], |x| *x + 1).unwrap(), [43]);
+        assert!(shared::<u8, u8>(&[], |x| *x).unwrap().is_empty());
+        assert!(shared(&[42], |_| -> i32 { panic!("bad strip") }).is_err());
+        assert_eq!(
+            inline::<u8>(|| anyhow::bail!("read failed"))
+                .unwrap_err()
+                .to_string(),
+            "read failed"
+        );
+    }
+
     fn letters(text: &str) -> Vec<String> {
         text.chars().map(String::from).collect()
     }
@@ -1181,5 +1277,25 @@ mod tests {
         let mut certain = line("the cat sat", 0.99);
         certain.adopt(&proposed("the dog sit", "dog"), &letters("the dog sit"));
         assert_eq!(certain.letters.concat(), "the cat sat");
+        // An answer that leaves out a printed word cannot remove it.
+        for (before, text, after) in [
+            ("ab 7 dcf", "ab def", "ab 7 def"),
+            ("ab qrs dcf", "ab def", "ab qrs def"),
+            ("ab ' dcf", "ab def", "ab def"),
+        ] {
+            let mut line = line(before, 0.6);
+            let places = (0..text.len()).map(|at| Place {
+                start: 2 * at,
+                end: 2 * at + 1,
+                score: 0.9,
+            });
+            let support = Support {
+                evidence: -1.0,
+                steps: STEPS,
+                places: places.collect(),
+            };
+            line.adopt(&support, &letters(text));
+            assert_eq!(line.letters.concat(), after);
+        }
     }
 }

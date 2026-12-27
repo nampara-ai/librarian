@@ -9,7 +9,7 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use image::GrayImage;
-use librarian_core::layout::{Origin, Word};
+use librarian_core::layout::{Exclusion, Origin, Word};
 use pdfium_render::prelude::{PdfDocument, PdfRenderConfig};
 use serde::Serialize;
 use std::{
@@ -235,6 +235,86 @@ impl Project {
         Ok(slots)
     }
 
+    fn reading_key(&self, slots: &BTreeMap<u32, BTreeSet<u32>>) -> blake3::Hash {
+        let mut hash = blake3::Hasher::new_derive_key("Librarian Studio in-memory layer audit v2");
+        hash.update(self.version.source_blake3.as_bytes());
+        hash.update(self.base_digest().as_bytes());
+        for (&page, indices) in slots {
+            let input = &self.map.input.pages[page as usize - 1];
+            hash.update(&page.to_le_bytes());
+            hash.update(&input.width.to_le_bytes());
+            hash.update(&input.height.to_le_bytes());
+            hash.update(&indices.len().to_le_bytes());
+            for &slot in indices {
+                let word = &input.words[slot as usize];
+                hash.update(&[word.hidden as u8]);
+                let b = word.bbox;
+                hash.update(&slot.to_le_bytes());
+                for field in [b.x, b.y, b.w, b.h] {
+                    hash.update(&field.to_le_bytes());
+                }
+            }
+        }
+        hash.finalize()
+    }
+
+    /// A pass is local to these exact reading coordinates. Older projects
+    /// do not record full-sheet backgrounds, so inspect the original paint
+    /// order before any model request or export, even in text-only mode.
+    fn check_native_paint(
+        &self,
+        library: &Path,
+        tick: &mut impl FnMut(u32) -> Result<()>,
+    ) -> Result<()> {
+        let mut slots = BTreeMap::<u32, BTreeSet<u32>>::new();
+        // A displaced PDF word can supply an alternate reading without
+        // owning a block. Check it only while its target is in use.
+        let mut alternatives = BTreeMap::<(u32, u32), Vec<u32>>::new();
+        for page in &self.map.input.pages {
+            for (i, w) in page.words.iter().enumerate() {
+                if let Some(Exclusion::OcrConflict(target)) = w.excluded
+                    && w.origin == Origin::Native
+                {
+                    alternatives
+                        .entry((page.number, target))
+                        .or_default()
+                        .push(i.try_into()?);
+                }
+            }
+        }
+        storage::visit_readings(&self.map, |page, slot, w| {
+            if w.origin == Origin::Native && !w.hidden {
+                slots.entry(page).or_default().insert(slot);
+            }
+            if let Some(extra) = alternatives.remove(&(page, slot)) {
+                slots.entry(page).or_default().extend(extra);
+            }
+        })?;
+        if slots.is_empty() {
+            return Ok(());
+        }
+        let key = self.reading_key(&slots);
+        if self.native_ink.get() == Some(&key) {
+            self.verified_source()?;
+            return Ok(());
+        }
+        host::check()?;
+        let engine = crate::parse::pdfium(library, None)
+            .context("Install the local PDFium engine to check for covered text")?;
+        let pdf = self.pdf(&engine)?;
+        for (n, indices) in slots {
+            host::check()?;
+            tick(n)?;
+            let page = pdf.pages().get((n - 1).try_into()?)?;
+            crate::parse::check_overpaint(&page, &self.map.input.pages[n as usize - 1], |i, _| {
+                indices.contains(&(i as u32))
+            })?;
+        }
+        self.verified_source()?;
+        let _ = self.native_ink.set(key);
+        Ok(())
+    }
+
     /// Reuse measurements only in this process and project, for exactly the
     /// same source and live references. Never accept a persisted pass flag.
     pub fn audit_layers(
@@ -248,31 +328,14 @@ impl Project {
             return Ok(report);
         };
         host::check()?;
-        tick(first)?;
-        let mut hash = blake3::Hasher::new_derive_key("Librarian Studio in-memory layer audit v2");
-        hash.update(self.version.source_blake3.as_bytes());
-        hash.update(self.base_digest().as_bytes());
-        for (&page, indices) in &slots {
-            let input = &self.map.input.pages[page as usize - 1];
-            hash.update(&page.to_le_bytes());
-            hash.update(&input.width.to_le_bytes());
-            hash.update(&input.height.to_le_bytes());
-            hash.update(&indices.len().to_le_bytes());
-            for &slot in indices {
-                let b = input.words[slot as usize].bbox;
-                hash.update(&slot.to_le_bytes());
-                for field in [b.x, b.y, b.w, b.h] {
-                    hash.update(&field.to_le_bytes());
-                }
-            }
-        }
-        let key = hash.finalize();
+        let key = self.reading_key(&slots);
         if let Some((seen, cached)) = self.layer_audit.get()
             && key == *seen
         {
             self.verified_source()?;
             return Ok(cached.clone());
         }
+        tick(first)?;
         let snapshot = if self.parallel_audit && slots.len() > 1 {
             self.ink_snapshot()?
         } else {
@@ -357,6 +420,8 @@ impl Project {
         let Some(bytes) = self.ink_snapshot()? else {
             return separate(&mut tick);
         };
+        self.check_native_paint(library, &mut tick)?;
+        other.check_native_paint(library, &mut tick)?;
         other.verified_source()?;
         let engine = crate::parse::pdfium(library, None)?;
         let pdf = engine.load_pdf_from_byte_slice(&bytes, None)?;
@@ -393,22 +458,53 @@ impl Project {
     pub(super) fn check_layers(
         &self,
         library: Option<&Path>,
-        tick: impl FnMut(u32) -> Result<()>,
+        mut tick: impl FnMut(u32) -> Result<()>,
+    ) -> Result<()> {
+        self.walk_layers(library, |page, _| tick(page))
+    }
+
+    pub(super) fn publication_checks(
+        &self,
+        library: Option<&Path>,
+        mut report: impl FnMut(super::PublicationStep) -> Result<()>,
+    ) -> Result<()> {
+        use super::PublicationStep;
+        let pages = self.map.input.pages.len();
+        let mut previous = None;
+        self.walk_layers(library, |page, embedded| {
+            let step = if embedded {
+                PublicationStep::CheckInk { page, pages }
+            } else {
+                PublicationStep::CheckPaint { page, pages }
+            };
+            // Detail passes and worker polls can revisit the current page.
+            // Keep host cancellation live without filling the progress pipe.
+            host::check()?;
+            if previous != Some(step) {
+                report(step)?;
+                previous = Some(step);
+            }
+            Ok(())
+        })
+    }
+
+    fn walk_layers(
+        &self,
+        library: Option<&Path>,
+        mut tick: impl FnMut(u32, bool) -> Result<()>,
     ) -> Result<()> {
         let fallback;
         let root = match library {
             Some(root) => root,
             None => {
-                if self.embedded_pages()?.is_empty() {
-                    return Ok(());
-                }
                 fallback = std::env::current_exe()?;
                 fallback
                     .parent()
                     .context("Cannot locate the local PDF engine")?
             }
         };
-        let audit = self.audit_layers(root, tick)?;
+        self.check_native_paint(root, &mut |n| tick(n, false))?;
+        let audit = self.audit_layers(root, |n| tick(n, true))?;
         audit.require_support()
     }
 }

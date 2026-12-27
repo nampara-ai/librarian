@@ -3,7 +3,7 @@
 use super::geom::{cluster, median, merge_intervals};
 use super::{PageInput, Rect};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GridCell {
     pub row: u32,
     pub col: u32,
@@ -22,6 +22,9 @@ pub(crate) struct Grid {
     pub rows_only: bool,
     pub ambiguous: bool,
     pub row_edges: Vec<f32>,
+    /// Implied borders that may cross the blank stub beside a group heading.
+    /// Only a verified record reader may rely on those extra edges.
+    pub with_implied_edges: Option<Box<Grid>>,
 }
 
 /// One merged straight line: fixed coordinate plus an extent on the other axis.
@@ -589,58 +592,110 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         if right - left < 20.0 || bottom - top < 6.0 {
             continue;
         }
-        // Implied row edges run between the outermost vertical borders that
-        // support them; outer columns without a border still share the row.
-        let hs: Vec<Stroke> = hs
-            .into_iter()
-            .map(|mut s| {
-                if s.from - left <= 0.5 * (right - left) && s.from > left {
-                    let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
-                    if lone {
-                        s.from = left;
-                    }
-                }
-                if right - s.to <= 0.5 * (right - left) && s.to < right {
-                    let lone = !vs.iter().any(|v| v.at > s.to + SNAP);
-                    if lone {
-                        s.to = right;
-                    }
-                }
-                s
+        // A short rule where new columns start marks the bottom of a
+        // group heading. Keep its drawn width. Vertical lines in the
+        // neighbouring cells can break here even when the cells span
+        // both rows, and the outer border may be absent.
+        let dividers: Vec<_> = hs
+            .iter()
+            .filter(|s| {
+                s.drawn
+                    && (s.from > left + SNAP || s.to < right - SNAP)
+                    && vs.iter().any(|v| {
+                        v.drawn
+                            && (v.from - s.at).abs() <= SNAP
+                            && v.at > s.from + SNAP
+                            && v.at < s.to - SNAP
+                    })
             })
+            .copied()
             .collect();
-        let mut xs: Vec<f32> = vs.iter().map(|s| s.at).collect();
-        xs.push(left);
-        xs.push(right);
-        let xs = edges(xs);
-        let mut ys: Vec<f32> = hs.iter().map(|s| s.at).collect();
-        for v in &vs {
-            ys.push(v.from);
-            ys.push(v.to);
-        }
-        let ys: Vec<f32> = edges(ys)
-            .into_iter()
-            .filter(|y| *y >= top - SNAP && *y <= bottom + SNAP)
-            .collect();
-        if xs.len() < 2 || ys.len() < 2 || xs.len() > 60 || ys.len() > 400 {
-            continue;
-        }
-        let (rows, cols) = (ys.len() - 1, xs.len() - 1);
-        let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
-        let rows_only = cols > 1
-            && cells
+        let project = |include_implied: bool| {
+            // Implied row edges run between the outermost vertical borders that
+            // support them; outer columns without a border still share the row.
+            let hs: Vec<Stroke> = hs
                 .iter()
-                .all(|c| c.col == 0 && c.colspan as usize == cols)
-            || cols == 1;
-        out.push(Grid {
-            bbox: Rect::from_edges(left, top, right, bottom),
-            rows: rows as u32,
-            cols: cols as u32,
-            cells,
-            rows_only,
-            ambiguous,
-            row_edges: ys,
-        });
+                .filter(|s| {
+                    s.drawn
+                        || !dividers.iter().any(|d| {
+                            (d.at - s.at).abs() <= SNAP
+                                && d.from < s.to - SNAP
+                                && d.to > s.from + SNAP
+                        })
+                        // Retry only the implied edges that cross blank space.
+                        // Drawn dividers keep their endpoints on both passes.
+                        || (include_implied && !page.words.iter().any(|word| {
+                            let b = word.bbox;
+                            b.cx() >= s.from && b.cx() <= s.to && b.y < s.at && b.bottom() > s.at
+                        }))
+                })
+                .copied()
+                .map(|mut s| {
+                    if dividers.iter().any(|d| (d.at - s.at).abs() <= SNAP) {
+                        return s;
+                    }
+                    if s.from - left <= 0.5 * (right - left) && s.from > left {
+                        let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
+                        if lone {
+                            s.from = left;
+                        }
+                    }
+                    if right - s.to <= 0.5 * (right - left) && s.to < right {
+                        let lone = !vs.iter().any(|v| v.at > s.to + SNAP);
+                        if lone {
+                            s.to = right;
+                        }
+                    }
+                    s
+                })
+                .collect();
+            let mut xs: Vec<f32> = vs.iter().map(|s| s.at).collect();
+            xs.push(left);
+            xs.push(right);
+            let xs = edges(xs);
+            let mut ys: Vec<f32> = hs.iter().map(|s| s.at).collect();
+            for v in &vs {
+                ys.push(v.from);
+                ys.push(v.to);
+            }
+            let ys: Vec<f32> = edges(ys)
+                .into_iter()
+                .filter(|y| *y >= top - SNAP && *y <= bottom + SNAP)
+                .collect();
+            if xs.len() < 2 || ys.len() < 2 || xs.len() > 60 || ys.len() > 400 {
+                return None;
+            }
+            let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+            let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
+            let rows_only = cols > 1
+                && cells
+                    .iter()
+                    .all(|c| c.col == 0 && c.colspan as usize == cols)
+                || cols == 1;
+            Some(Grid {
+                bbox: Rect::from_edges(left, top, right, bottom),
+                rows: rows as u32,
+                cols: cols as u32,
+                cells,
+                rows_only,
+                ambiguous,
+                row_edges: ys,
+                with_implied_edges: None,
+            })
+        };
+        if let Some(mut grid) = project(false) {
+            if !dividers.is_empty()
+                && !grid.rows_only
+                && grid.cols >= 3
+                && page.regions.is_none()
+                && let Some(other) = project(true)
+                && !other.ambiguous
+                && other.cells != grid.cells
+            {
+                grid.with_implied_edges = Some(Box::new(other));
+            }
+            out.push(grid);
+        }
     }
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out

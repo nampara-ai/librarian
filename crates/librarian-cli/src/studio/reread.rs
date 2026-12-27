@@ -36,6 +36,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// Keep studio clean --reread limited to its original, cacheable OCR modes.
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum Scope {
     /// Check suspected OCR defects and missing text.
@@ -56,9 +57,39 @@ impl From<Scope> for RereadMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Mode {
+    /// Check suspected OCR defects and missing text.
+    Focused,
+    /// Only read the placements that lack a usable text layer.
+    Missing,
+    /// Read all still-unexamined raster placements.
+    All,
+    /// Use local OCR on unread image regions likely to need it. Some may remain unread.
+    Selective,
+    /// Infer layout with installed structure models. No OCR.
+    Structure,
+}
+
+impl From<Mode> for RereadMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Focused => Self::Focused,
+            Mode::Missing => Self::Missing,
+            Mode::All => Self::All,
+            Mode::Selective => Self::Selective,
+            Mode::Structure => Self::Structure,
+        }
+    }
+}
+
+pub(super) fn supports_cache(mode: RereadMode) -> bool {
+    !matches!(mode, RereadMode::Selective | RereadMode::Structure)
+}
+
 #[derive(Args)]
 pub struct Reread {
-    /// Existing project. A reusable local OCR cache may be written here.
+    /// Existing project. Focused, missing, all and scan can write an OCR cache here.
     project: PathBuf,
     /// Require the displayed project revision before planning or doing any work.
     #[arg(long)]
@@ -73,8 +104,11 @@ pub struct Reread {
         conflicts_with = "plan_only"
     )]
     output: Option<PathBuf>,
+    /// Choose what to refine. Selective and structure skip sensitive and
+    /// protected pages and run without a cache. Omit --fresh for both.
     #[arg(long, value_enum, default_value = "focused")]
-    mode: Scope,
+    mode: Mode,
+    /// Local OCR engine. Omit --reader for structure.
     #[arg(long, value_enum)]
     reader: Option<LocalReader>,
     /// Comma-separated one-based PDF page numbers. The child retains all pages.
@@ -85,16 +119,37 @@ pub struct Reread {
     /// entries for those pages. Check scan_no_text for missing readings.
     #[arg(long, value_delimiter = ',', conflicts_with_all = ["pages", "mode"])]
     scan_pages: Vec<u32>,
-    /// Show the selected regions without loading a reader or writing any files.
+    /// Show OCR regions, layout candidates (structure_pages) and protected pages
+    /// without loading engines or writing any files.
     #[arg(long)]
     plan_only: bool,
-    /// Emit JSON progress records on stderr.
+    /// Report work on stderr as JSON lines. The saving step omits page.
     #[arg(long)]
     progress: bool,
 }
 
 impl Reread {
     pub fn run(self, root: &Path) -> Result<()> {
+        let (mode, pages) = if self.scan_pages.is_empty() {
+            (self.mode.into(), self.pages)
+        } else {
+            (RereadMode::Scan, self.scan_pages)
+        };
+        anyhow::ensure!(
+            mode != RereadMode::Structure || self.reader.is_none(),
+            "--mode structure does not use OCR. Omit --reader"
+        );
+        let cache = if supports_cache(mode) {
+            self.cache.mode()
+        } else {
+            anyhow::ensure!(
+                !self.cache.fresh,
+                "--fresh cannot be used with --mode selective or --mode structure. Both run without a cache"
+            );
+            CacheMode::Off
+        };
+        let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
+        check_stop(shutdown.as_mut())?;
         let project = Project::open(&self.project)?;
         anyhow::ensure!(
             self.revision
@@ -102,22 +157,20 @@ impl Reread {
                 .is_none_or(|rev| rev == project.version.revision),
             librarian_native::studio::ProjectError::Stale
         );
-        let (mode, pages) = if self.scan_pages.is_empty() {
-            (self.mode.into(), self.pages)
-        } else {
-            (RereadMode::Scan, self.scan_pages)
-        };
         if self.plan_only {
-            return emit(&project.plan_reread(mode, &pages)?);
+            let plan = tokio::task::block_in_place(|| {
+                project.plan_reread_with_stop(mode, &pages, || check_stop(shutdown.as_mut()))
+            })?;
+            check_stop(shutdown.as_mut())?;
+            return emit(&plan);
         }
         let output = self.output.context("Choose a new project with --output")?;
         let options = RereadOptions {
             mode,
             engine: self.reader.map_or(Engine::Auto, LocalReader::engine),
             pages: &pages,
-            cache: self.cache.mode(),
+            cache,
         };
-        let shutdown = std::pin::pin!(crate::proof::shutdown_signal());
         emit(&run(
             &project,
             root,
@@ -136,7 +189,7 @@ fn check_stop(mut shutdown: Pin<&mut impl Future<Output = Result<()>>>) -> Resul
     let mut cx = std::task::Context::from_waker(Waker::noop());
     if let Poll::Ready(status) = shutdown.as_mut().poll(&mut cx) {
         status?;
-        anyhow::bail!(JobIssue::Cancelled("Local OCR job stopped"));
+        anyhow::bail!(JobIssue::Cancelled("Local job stopped"));
     }
     Ok(())
 }
@@ -173,16 +226,12 @@ impl CheckHeld {
         let expected = self.plan_id.as_deref().zip(self.mark_revision.as_deref());
         let reader =
             (!self.plan_only).then(|| self.reader.map_or(Engine::Auto, LocalReader::engine));
+        let mut send = super::progress_writer(None);
         let report = tokio::task::block_in_place(|| {
             project.check_held(root, &self.edition, reader, expected, self.include_reading, |done, total, page| {
                 check_stop(shutdown.as_mut())?;
                 if self.progress {
-                    writeln!(
-                        io::stderr().lock(),
-                        "{}",
-                        serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page})
-                    )
-                    .context(JobIssue::Progress)?;
+                    send(&serde_json::json!({"phase":"check_held","done":done,"total":total,"page":page}))?;
                 }
                 Ok(())
             })
@@ -202,17 +251,24 @@ pub(crate) fn run(
 ) -> Result<RereadReport> {
     let mut check = || check_stop(shutdown.as_mut());
     check()?;
+    let mut send = super::progress_writer(None);
     let tty = !progress && io::stderr().is_terminal();
     let result = tokio::task::block_in_place(|| {
-        project.reread(root, output, options, |done, total, page| {
-            check()?;
-            if progress {
-                writeln!(
-                    io::stderr().lock(),
-                    "{}",
-                    serde_json::json!({"phase":"reread","done":done,"total":total,"page":page})
-                )
-                .context(JobIssue::Progress)?;
+        let mut saving = false;
+        project.reread_with_stop(root, output, options, check, |done, total, page| {
+            if page == 0 {
+                // The native reread checks for cancellation again under a
+                // read lock. Only the first saving event may write to a pipe.
+                if !std::mem::replace(&mut saving, true) {
+                    if progress {
+                        send(&serde_json::json!({"phase":"reread","step":"saving","done":done,"total":total}))?;
+                    } else if tty {
+                        eprint!("\rSaving and verifying the new project…                    ");
+                        io::stderr().flush()?;
+                    }
+                }
+            } else if progress {
+                send(&serde_json::json!({"phase":"reread","done":done,"total":total,"page":page}))?;
             } else if tty {
                 eprint!("\rLocal reread · page {page} · {done}/{total} complete    ");
                 io::stderr().flush()?;

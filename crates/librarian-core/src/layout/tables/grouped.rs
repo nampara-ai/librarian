@@ -259,3 +259,59 @@ pub(crate) fn join(ctx: &Ctx, head: &mut TableNode, body: &mut TableNode, painte
     head.ruled = false;
     true
 }
+
+// Some spreadsheets draw only the tiers of the header. Require the
+// unruled body to stand on its own, with every value within the physically
+// drawn leaf columns. Never extend a partial grid through an intervening line.
+pub(super) fn attach_aligned(ctx: &Ctx, head: &mut TableNode, available: &[bool]) -> bool {
+    use crate::layout::regions::{Node, segment};
+    let Some((xs, ys)) = tracks(head) else {
+        return false;
+    };
+    if !lattice::drawn_headers(&ctx.page.rules, &xs, &ys, &[])
+        .is_some_and(|cells| cells.iter().any(|c| c.colspan > 1))
+    {
+        return false;
+    }
+    let bounds = head.bbox;
+    let rules: Vec<_> = ctx
+        .page
+        .rules
+        .iter()
+        .copied()
+        .filter(|r| {
+            r.cy() > bounds.bottom() + 2.5 && r.h <= 1.5 && r.w >= 6.0 && r.overlap_x(&bounds) > 0.
+        })
+        .collect();
+    // Do not read through a separator into another table on the same page.
+    let stop = rules
+        .iter()
+        .filter(|r| r.overlap_x(&bounds) >= 0.8 * bounds.w)
+        .map(|r| r.cy())
+        .fold(f32::INFINITY, f32::min);
+    let below: Vec<u32> = ctx
+        .page
+        .words
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| {
+            let x = w.bbox.cx();
+            (available[i]
+                && w.bbox.y >= bounds.bottom()
+                && w.bbox.cy() < stop
+                && x >= bounds.x
+                && x <= bounds.right())
+            .then_some(i as u32)
+        })
+        .collect();
+    if below.len() < head.cols as usize * 2 {
+        return false;
+    }
+    let Some(Node::Table(mut body)) = segment(ctx, &below, Vec::new(), &rules, None)
+        .into_iter()
+        .next()
+    else {
+        return false;
+    };
+    join(ctx, head, &mut body, false)
+}

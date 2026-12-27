@@ -462,7 +462,7 @@
         const label = cell ? `R${h.row + 1} C${h.col + 1}` : human(h.role);
         const state = h.removed ? 'Removed · ' : !visible(h) ? 'Hidden · ' : '';
         item(`Page ${h.page} · ${label}`, state + h.snippet, { page: h.page, id: h.block_id, cell,
-          range: { start: h.start, end: h.end }, focus: true });
+          range: { start: h.start, end: h.end }, matchTarget: find.result.target, focus: true });
       }
       if (!matches.length) tip(total ? 'No more matches.' : 'No matches in this scope.');
       paging(offset, matches.length, total, start => {

@@ -124,6 +124,12 @@ impl Cli {
 }
 
 fn main() -> ExitCode {
+    let code = dispatch();
+    librarian_native::inference::shutdown();
+    code
+}
+
+fn dispatch() -> ExitCode {
     librarian_native::studio::restrict_discovery();
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
         return code;
@@ -152,11 +158,13 @@ async fn cli_main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             if job_errors {
-                studio::job::emit(studio::job::code(&error));
+                studio::job::emit_error(&error);
                 return ExitCode::FAILURE;
             }
-            use std::io::Write;
-            let _ = writeln!(io::stderr().lock(), "error: {error:#}");
+            if !studio::job::stderr_unavailable(&error) {
+                use std::io::Write;
+                let _ = writeln!(io::stderr().lock(), "error: {error:#}");
+            }
             ExitCode::FAILURE
         }
     }

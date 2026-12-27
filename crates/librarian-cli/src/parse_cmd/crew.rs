@@ -1,21 +1,24 @@
-use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, same_result, worker};
+use super::{Outcome, Parsed, Request, ledger::Ledger, memory, plan::Item, worker};
 use anyhow::{Context, Result, bail};
 use librarian_native::{
     parse,
-    parse_outputs::{Outputs, Staged},
+    parse_outputs::{Artifact, Outputs, Staged},
 };
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::{atomic::Ordering, mpsc},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 use worker::{Job, Known, Order, Reply, Settings, Side, Spread};
 
 const GIB: u64 = 1 << 30;
 const DRAWING: u64 = 30;
+const BATCH_ITEMS: usize = 16;
+const BATCH_BYTES: u64 = 64 << 20;
+const BATCH_AGE: Duration = Duration::from_millis(200);
 const PASSED: &[&str] = &[
     "PATH",
     "HOME",
@@ -94,14 +97,62 @@ struct Finished {
     since: Instant,
 }
 
+#[derive(Default)]
+struct Pending {
+    batch: Vec<Finished>,
+    bytes: u64,
+    deadline: Option<Instant>,
+}
+
+impl Pending {
+    fn wait(&self) -> Duration {
+        match self.deadline {
+            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
+            None => Duration::from_millis(250),
+        }
+    }
+
+    fn due(&self) -> bool {
+        self.batch.len() >= BATCH_ITEMS || self.bytes >= BATCH_BYTES || self.wait().is_zero()
+    }
+
+    fn take(&mut self) -> Vec<Finished> {
+        std::mem::take(self).batch
+    }
+
+    // Split before a pair that won't fit. An oversized or unmeasurable
+    // pair is due immediately, on its own.
+    fn push(&mut self, finished: Finished, arrived: Instant) -> Option<Vec<Finished>> {
+        let Some(staged) = &finished.staged else {
+            return Some(vec![finished]);
+        };
+        let bytes = [&staged.layout.path, &staged.markdown.path]
+            .into_iter()
+            .chain(staged.beside.iter().map(|artifact| &artifact.path))
+            .fold(0_u64, |total, path| {
+                total.saturating_add(path.symlink_metadata().map_or(u64::MAX, |m| m.len()))
+            });
+        let split = !self.batch.is_empty()
+            && (self.due() || self.bytes.saturating_add(bytes) > BATCH_BYTES);
+        let ready = split.then(|| self.take());
+        // Measure from the first Done, independent of how long parsing took.
+        self.deadline.get_or_insert(arrived + BATCH_AGE);
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.batch.push(finished);
+        ready
+    }
+}
+
 pub struct Crew<'a> {
     request: &'a Request<'a>,
     items: &'a [Item],
-    ledger: Ledger,
-    outputs: Option<Outputs>,
     staging: PathBuf,
     settings: Settings,
+    // On any exit, shut down workers before releasing staging, then
+    // release the destination lock last. Fields drop in declaration order.
     workers: Vec<Worker>,
+    outputs: Option<Outputs>,
+    ledger: Ledger,
     send: mpsc::Sender<Event>,
     events: mpsc::Receiver<Event>,
     next: usize,
@@ -131,7 +182,11 @@ fn cores() -> usize {
 
 pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
     let fits = (room / need(request, items)).max(1) as usize;
-    let fits = if request.careful.tables {
+    // The shared vision server has one slot. Keep line reads from timing
+    // out behind a different worker's long-running table transcription.
+    let fits = if request.careful.tables && request.careful.lines {
+        1
+    } else if request.careful.tables {
         fits.min(READERS)
     } else {
         fits
@@ -174,6 +229,8 @@ impl<'a> Crew<'a> {
                 options: request.options,
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
+                selective: request.selective,
+                multilingual: request.multilingual,
                 vision: None,
                 structure: request.structure,
                 careful: request.careful,
@@ -289,7 +346,9 @@ impl<'a> Crew<'a> {
 
     fn assign(&mut self, at: usize, item: usize) -> Result<()> {
         let source = &self.items[item];
-        let file = |ending: &str| self.staging.join(format!("{item}.{ending}"));
+        let trouble = self.trouble.get(&item);
+        let attempt = trouble.map_or(1, |t| t.losses.len() + 1);
+        let file = |ending: &str| self.staging.join(format!("{item}.{attempt}.{ending}"));
         let markdown = file("md");
         let layout = self.outputs.is_some().then(|| file("json"));
         let known = self
@@ -317,6 +376,7 @@ impl<'a> Crew<'a> {
                 }
                 Some(Known {
                     source: record.source_blake3.clone()?,
+                    reader: record.reader.clone(),
                     files,
                 })
             });
@@ -324,9 +384,9 @@ impl<'a> Crew<'a> {
             (self.request.options.linked && self.outputs.is_some()).then(|| file("images"));
         let attachments =
             (self.request.attachments && self.outputs.is_some()).then(|| file("attachments"));
-        let side = |folder: &Option<PathBuf>, target: PathBuf| {
-            folder.as_deref().map(|folder| Side {
-                folder: folder.into(),
+        let side = |stem: &Option<PathBuf>, target: PathBuf| {
+            stem.as_deref().map(|stem| Side {
+                stem: stem.into(),
                 link: target
                     .file_name()
                     .unwrap_or_default()
@@ -341,8 +401,8 @@ impl<'a> Crew<'a> {
             images: side(&images, source.images(Path::new(""))),
             attachments: side(&attachments, source.attachments(Path::new(""))),
             known,
-            reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
-            look: !self.trouble.contains_key(&item),
+            reduced: trouble.is_some_and(|t| t.reduced),
+            look: trouble.is_none(),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;
         line.push(b'\n');
@@ -436,45 +496,65 @@ impl<'a> Crew<'a> {
                 ));
             }
         }
-        let staged = self
-            .request
-            .output
-            .zip(held.layout)
-            .map(|(folder, layout)| {
-                let (markdown, json) = (item.markdown(folder), item.layout(folder));
-                let earlier = self.ledger.earlier(&item.source);
-                let intact = earlier.filter(|e| e.note.is_some()).is_some_and(|earlier| {
-                    let whole = |path: &Path, digest: &Option<String>| {
-                        librarian_native::export::file_digest(path).ok() == *digest
-                    };
-                    whole(&markdown, &earlier.markdown_blake3)
-                        && whole(&json, &earlier.layout_blake3)
+        let staged =
+            self.request
+                .output
+                .zip(held.layout)
+                .map(|(folder, layout)| {
+                    let (markdown, json) = (item.markdown(folder), item.layout(folder));
+                    let earlier = self.ledger.earlier(&item.source).filter(|old| {
+                        record.note.is_none()
+                            && old.note.is_some()
+                            && old.source_blake3 == record.source_blake3
+                    });
+                    record.markdown = Some(markdown.clone());
+                    record.json = Some(json.clone());
+                    let sides = [
+                        (
+                            &held.images,
+                            item.images(folder),
+                            &record.images,
+                            earlier.map(|old| &old.images),
+                        ),
+                        (
+                            &held.attachments,
+                            item.attachments(folder),
+                            &record.attachments,
+                            earlier.map(|old| &old.attachments),
+                        ),
+                    ];
+                    let mut beside = Vec::new();
+                    for (stem, target, saved, earlier) in sides {
+                        let Some(stem) = stem else { continue };
+                        let prior: HashMap<_, _> = earlier.into_iter().flatten().cloned().collect();
+                        beside.extend(saved.iter().enumerate().map(|(at, (name, digest))| {
+                            Artifact {
+                                path: worker::staged(stem, at),
+                                target: target.join(name),
+                                digest: digest.clone(),
+                                prior: prior.get(name).cloned(),
+                            }
+                        }));
+                    }
+                    Staged {
+                        source: item.source.clone(),
+                        source_digest: record.source_blake3.clone().unwrap_or_default(),
+                        beside,
+                        layout: Artifact {
+                            path: layout,
+                            target: json,
+                            digest: record.layout_blake3.clone().unwrap_or_default(),
+                            prior: earlier.and_then(|old| old.layout_blake3.clone()),
+                        },
+                        markdown: Artifact {
+                            path: held.markdown,
+                            target: markdown,
+                            digest: record.markdown_blake3.clone().unwrap_or_default(),
+                            prior: earlier.and_then(|old| old.markdown_blake3.clone()),
+                        },
+                        replace: self.request.replace,
+                    }
                 });
-                record.markdown = Some(markdown.clone());
-                record.json = Some(json.clone());
-                let sides = [
-                    (&held.images, item.images(folder), &record.images),
-                    (
-                        &held.attachments,
-                        item.attachments(folder),
-                        &record.attachments,
-                    ),
-                ];
-                let mut files = Vec::new();
-                for (held, target, saved) in &sides {
-                    let Some(held) = held else { continue };
-                    files.extend(
-                        saved
-                            .iter()
-                            .map(|(name, _)| (held.join(name), target.join(name))),
-                    );
-                }
-                files.extend([(layout, json), (held.markdown, markdown)]);
-                Staged {
-                    files,
-                    replace: self.request.replace || intact,
-                }
-            });
         Finished {
             item: held.item,
             record,
@@ -495,21 +575,20 @@ impl<'a> Crew<'a> {
             staged.extend(finished.staged.take());
             results.push(finished);
         }
+        self.ledger.verify()?;
         let published = match &self.outputs {
-            Some(outputs) => outputs.publish(staged, same_result)?,
-            None => results.iter().map(|_| Ok(Vec::new())).collect(),
+            Some(outputs) => outputs.publish(staged)?,
+            None => results.iter().map(|_| Ok(String::new())).collect(),
         };
+        anyhow::ensure!(results.len() == published.len(), "Missing parse result");
         let mut done = Vec::new();
         for (mut finished, status) in results.into_iter().zip(published) {
             done.push((
                 finished.item,
                 match status {
-                    Ok(kept) => {
-                        if let Some(json) = &finished.record.json
-                            && kept.contains(json)
-                        {
-                            finished.record.layout_blake3 =
-                                librarian_native::export::file_digest(json).ok();
+                    Ok(digest) => {
+                        if finished.record.json.is_some() {
+                            finished.record.layout_blake3 = Some(digest);
                         }
                         finished.record.total_ms = finished.since.elapsed().as_secs_f64() * 1e3;
                         Ok(finished.record)
@@ -547,6 +626,25 @@ impl<'a> Crew<'a> {
         Ok(())
     }
 
+    fn flush(
+        &mut self,
+        heard: &mut Heard,
+        force: bool,
+        outcome: &mut Vec<(usize, Result<Parsed, String>)>,
+        each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
+    ) -> Result<()> {
+        if !heard.done.is_empty() {
+            self.settle(std::mem::take(&mut heard.done), outcome, each)?;
+        }
+        if let Some(batch) = heard.ready.take() {
+            self.publish(batch, outcome, each)?;
+        }
+        if !heard.pending.batch.is_empty() && (force || heard.pending.due()) {
+            self.publish(heard.pending.take(), outcome, each)?;
+        }
+        Ok(())
+    }
+
     pub fn run(
         mut self,
         progress: &mut impl FnMut(&str),
@@ -558,23 +656,29 @@ impl<'a> Crew<'a> {
         let limit = (self.room / workers as u64).max(2 * GIB);
         let pause = Duration::from_millis(if cfg!(target_os = "linux") { 250 } else { 1500 });
         let mut looked = Instant::now();
-        loop {
-            let stop = self.request.stop;
-            if !stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
-                self.give(&mut queue, workers, limit, progress)?;
+        let mut heard = Heard::default();
+        let status = 'run: loop {
+            if let Err(error) = self.give(&mut queue, workers, limit, progress) {
+                break Err(error);
             }
             if self.workers.iter().all(|worker| worker.held.is_none()) {
-                break;
+                break Ok(());
             }
             self.widen(&mut queue);
-            let mut heard = Heard::default();
-            let mut event = self.events.recv_timeout(Duration::from_millis(250)).ok();
+            let until_watch = pause.saturating_sub(looked.elapsed());
+            let wait = heard.pending.wait().min(until_watch);
+            let mut event = self.events.recv_timeout(wait).ok();
             while let Some(now) = event {
-                match now {
-                    Event::Reply(id, reply) => {
-                        self.hear(id, reply, &queue, &mut heard, progress)?
-                    }
-                    Event::Gone(id) => self.bury(id, &mut queue, &mut heard)?,
+                let received = match now {
+                    Event::Reply(id, reply) => self.hear(id, reply, &queue, &mut heard, progress),
+                    Event::Gone(id) => self.bury(id, &mut queue, &mut heard),
+                };
+                if let Err(error) = received {
+                    break 'run Err(error);
+                }
+                // A busy reply channel must not starve publication or the watchdog.
+                if heard.ready.is_some() || heard.pending.due() || looked.elapsed() >= pause {
+                    break;
                 }
                 event = self.events.try_recv().ok();
             }
@@ -582,15 +686,24 @@ impl<'a> Crew<'a> {
                 looked = Instant::now();
                 self.watch();
             }
-            self.settle(heard.done, &mut outcome, each)?;
-            if !heard.batch.is_empty() {
-                self.publish(heard.batch, &mut outcome, each)?;
-            }
+            self.flush(&mut heard, self.request.stopping(), &mut outcome, each)?;
             queue.lane = queue.lane.filter(|item| {
                 let mut held = self.workers.iter().filter_map(|w| w.held.as_ref());
                 held.any(|held| held.item == *item)
             });
+        };
+        // Drain accepted replies on normal exit, graceful stop and worker errors.
+        // Publication and ledger errors propagate immediately and are never retried here.
+        let flushed = self.flush(&mut heard, true, &mut outcome, each);
+        for mut worker in std::mem::take(&mut self.workers) {
+            let held = worker.held.take();
+            drop(worker);
+            if let Some(held) = held {
+                self.discard(&held);
+            }
         }
+        flushed?;
+        status?;
         outcome.sort_by_key(|(item, _)| *item);
         let mut whole = Outcome {
             skipped: self.items.len() - outcome.len(),
@@ -615,6 +728,9 @@ impl<'a> Crew<'a> {
         progress: &mut impl FnMut(&str),
     ) -> Result<()> {
         loop {
+            if self.request.stopping() {
+                return Ok(());
+            }
             let busy = self.workers.iter().filter(|w| w.held.is_some()).count();
             let single = queue.last();
             if busy >= if single { 1 } else { workers } {
@@ -639,6 +755,9 @@ impl<'a> Crew<'a> {
                     self.workers.len() - 1
                 }
             };
+            if self.request.stopping() {
+                return Ok(());
+            }
             self.assign(at, item)?;
         }
     }
@@ -690,6 +809,7 @@ impl<'a> Crew<'a> {
             Reply::Broken(error) => self.workers[at].fault = Some(error),
             Reply::Failed(error) => {
                 if let Some(held) = self.workers[at].held.take() {
+                    self.discard(&held);
                     heard.done.push((held.item, Err(error)));
                 }
             }
@@ -700,7 +820,8 @@ impl<'a> Crew<'a> {
             }
             Reply::Done(record) => {
                 if let Some(held) = self.workers[at].held.take() {
-                    heard.batch.push(self.finish(held, *record));
+                    let arrived = self.workers[at].heard;
+                    heard.ready = heard.pending.push(self.finish(held, *record), arrived);
                 }
                 if self.workers[at].size > self.workers[at].limit / 2 {
                     self.workers.swap_remove(at);
@@ -708,6 +829,15 @@ impl<'a> Crew<'a> {
             }
         }
         Ok(())
+    }
+
+    // Pictures and attachments are staged while a document is read. Call this
+    // only when the worker of the attempt has answered or ended.
+    fn discard(&self, held: &Held) {
+        let stem = held.markdown.file_name().and_then(|name| name.to_str());
+        if let (Some(outputs), Some(stem)) = (&self.outputs, stem) {
+            outputs.discard(stem.strip_suffix("md").unwrap_or(stem));
+        }
     }
 
     fn kept(&self, item: usize) -> Result<Parsed, String> {
@@ -740,6 +870,7 @@ impl<'a> Crew<'a> {
             }
         }
         if let Some(held) = worker.held.take() {
+            self.discard(&held);
             match self.lost(held.item, fault, full) {
                 Ok(true) => queue.alone.push_back(held.item),
                 Ok(false) => queue.again.push_back(held.item),
@@ -752,7 +883,8 @@ impl<'a> Crew<'a> {
 
 #[derive(Default)]
 struct Heard {
-    batch: Vec<Finished>,
+    pending: Pending,
+    ready: Option<Vec<Finished>>,
     done: Vec<(usize, Result<Parsed, String>)>,
 }
 

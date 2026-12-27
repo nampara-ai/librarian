@@ -1,7 +1,7 @@
-//! Recover line-end evidence without changing the saved layout or its spans.
+//! Recover line-end evidence. Exports revise only copies of the saved layout.
 use super::super::{clean, spelling};
 use super::{Block, Edition, Element, Layer, Plan, Role, SourceMap};
-use crate::layout::Word;
+use crate::layout::{PageInput, Word};
 
 /// Original page slot and UTF-8 offset in the unprojected block. The left
 /// offset locates the mark (or insertion point), the right starts the tail.
@@ -25,6 +25,10 @@ pub struct HyphenChange<'a> {
 
 fn word<'a>(map: &'a SourceMap, e: &Element, id: u32) -> Option<&'a Word> {
     let page = map.input.pages.get(e.page.checked_sub(1)? as usize)?;
+    page_word(page, e, id)
+}
+
+fn page_word<'a>(page: &'a PageInput, e: &Element, id: u32) -> Option<&'a Word> {
     let w = page.words.get(id as usize)?;
     (page.number == e.page && !w.rotated && w.quarter_turns == 0 && w.excluded.is_none())
         .then_some(w)
@@ -232,22 +236,54 @@ fn internal<'a>(map: &'a SourceMap, b: &'a Block, changes: &mut Vec<HyphenChange
     }
 }
 
-// Apply from right to left. Insertions inherit the preceding character's
-// face; a span starting on the next word stays on that word.
+impl Block {
+    // Once a reread severs a tight link the transcript can no longer
+    // restore a missing mark from the pair. Require the exact printed stem.
+    pub(in crate::studio) fn detach_continuation(&mut self, page: &PageInput) {
+        let e = &self.element;
+        if e.tight
+            && matches!(e.role, Role::Paragraph | Role::ListItem)
+            && eligible(self)
+            && let Some(&id) = e.words.last()
+            && let Some(w) = page_word(page, e, id)
+            && !w.lacks_visible_support()
+            && let Some(mark @ ('-' | '‐' | '\u{ad}' | '‑')) = w.text.chars().next_back()
+            && let Some(stem) = w.text.strip_suffix(mark)
+            && stem.ends_with(char::is_alphabetic)
+            && let Some(prefix) = e.text.trim_end().strip_suffix(stem)
+            && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+        {
+            let at = e.text.trim_end().len();
+            insert_mark(&mut self.element, at, mark);
+        }
+        self.continuation = None;
+        self.element.continues = false;
+        self.element.tight = false;
+    }
+}
+
+// Inherit the preceding character's face. A span starting on the next
+// word stays on that word.
+fn insert_mark(e: &mut Element, at: usize, mark: char) {
+    let width = mark.len_utf8() as u32;
+    e.text.insert(at, mark);
+    for s in &mut e.spans {
+        if s.start as usize >= at {
+            s.start += width;
+            s.end += width;
+        } else if s.end as usize >= at {
+            s.end += width;
+        }
+    }
+}
+
+// Apply from right to left.
 fn revise(e: &mut Element, change: &HyphenChange<'_>) {
     let at = change.left.byte_offset;
-    let width = change.printed.len_utf8() as u32;
     if let Some(mark) = change.output {
-        e.text.insert(at, mark);
-        for s in &mut e.spans {
-            if s.start as usize >= at {
-                s.start += width;
-                s.end += width;
-            } else if s.end as usize >= at {
-                s.end += width;
-            }
-        }
+        insert_mark(e, at, mark);
     } else {
+        let width = change.printed.len_utf8() as u32;
         e.text.remove(at);
         for s in &mut e.spans {
             for pos in [&mut s.start, &mut s.end] {

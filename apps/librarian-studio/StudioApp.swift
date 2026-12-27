@@ -209,7 +209,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         file.addItem(.separator())
         command(file, "Save block", "save", "s")
         command(file, "Recover drafts…", "recover")
-        command(file, "Read with OCR…", "reread")
+        command(file, "OCR or Structure…", "reread")
         command(file, "Clean with AI…", "clean")
         command(file, "Export Markdown…", "export", "e")
         command(file, "Verify edition…", "verify")

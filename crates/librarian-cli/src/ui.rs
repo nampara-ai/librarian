@@ -409,6 +409,8 @@ pub fn input(
     initial: &str,
     secret: bool,
 ) -> Result<Option<Zeroizing<String>>> {
+    const MAX_BYTES: usize = 16_384;
+    let mut too_long = false;
     let mut text = Zeroizing::new(initial.to_owned());
     let mut cursor = text.len();
     let keys: &[(&str, &str)] = &[
@@ -459,10 +461,12 @@ pub fn input(
                 areas[1],
             );
             f.render_widget(
-                Paragraph::new(
-                    "Spaces are ordinary text here; shortcuts do not act while you type. Ctrl+S keeps answers already accepted and discards this one.",
-                )
-                .style(theme::muted())
+                Paragraph::new(if too_long {
+                    "Input exceeds 16,384 bytes. Edit the field or clear it with Ctrl+U before accepting."
+                } else {
+                    "Spaces are ordinary text here. Ctrl+S keeps answers already accepted and discards this one."
+                })
+                .style(if too_long { theme::error() } else { theme::muted() })
                 .wrap(Wrap { trim: false }),
                 areas[2],
             );
@@ -474,9 +478,13 @@ pub fn input(
             Event::Paste(value) => {
                 let value = Zeroizing::new(value);
                 let value = value.trim_end_matches(['\n', '\r']);
-                if text.len() + value.len() <= 16384 {
+                if text.len().saturating_add(value.len()) > MAX_BYTES {
+                    // Ignoring a failed paste can turn an empty field into a request for all pages.
+                    too_long = true;
+                } else if !value.is_empty() {
                     text.insert_str(cursor, value);
                     cursor += value.len();
+                    too_long = false;
                 }
             }
             Event::Key(k) if k.kind == KeyEventKind::Press => {
@@ -485,7 +493,7 @@ pub fn input(
                     return Ok(None);
                 }
                 match k.code {
-                    KeyCode::Enter => return Ok(Some(text)),
+                    KeyCode::Enter if !too_long => return Ok(Some(text)),
                     KeyCode::Left => {
                         cursor = text[..cursor]
                             .char_indices()
@@ -504,24 +512,29 @@ pub fn input(
                         let start = text[..cursor].char_indices().next_back().unwrap().0;
                         text.replace_range(start..cursor, "");
                         cursor = start;
+                        too_long = false;
                     }
                     KeyCode::Delete if cursor < text.len() => {
                         let end = cursor + text[cursor..].chars().next().unwrap().len_utf8();
                         text.replace_range(cursor..end, "");
+                        too_long = false;
                     }
                     KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                         text.clear();
                         cursor = 0;
+                        too_long = false;
                     }
                     KeyCode::Char(c)
                         if !k
                             .modifiers
                             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                            && text.len() < 16384
                             && !c.is_control() =>
                     {
-                        text.insert(cursor, c);
-                        cursor += c.len_utf8();
+                        too_long = text.len() + c.len_utf8() > MAX_BYTES;
+                        if !too_long {
+                            text.insert(cursor, c);
+                            cursor += c.len_utf8();
+                        }
                     }
                     _ => {}
                 }
@@ -914,7 +927,7 @@ impl std::error::Error for StudioStopped {}
 
 pub(crate) fn studio_publish(
     t: &mut ratatui::DefaultTerminal,
-    work: impl FnOnce() -> Result<String> + Send + 'static,
+    work: impl FnOnce(&StudioProgress) -> Result<String> + Send + 'static,
 ) -> Result<()> {
     let updates = StudioProgress::default();
     let messages = updates.clone();
@@ -923,7 +936,7 @@ pub(crate) fn studio_publish(
         "PDF Studio · Export",
         "Export cannot be interrupted. Wait for the destination and coverage report.",
         move |_| {
-            messages.send(work()?)?;
+            messages.send(work(&messages)?)?;
             Ok(())
         },
         || updates.take(),

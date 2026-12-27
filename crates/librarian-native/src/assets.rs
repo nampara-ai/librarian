@@ -146,12 +146,18 @@ pub async fn install_selected(
         }
         let destination = root.join(&spec.folder);
         let current = installed(&destination)?;
-        if current
-            .as_ref()
-            .is_some_and(|sha256| !spec.upgrades.contains(sha256))
-        {
-            progress(&format!("{} already installed", spec.name), 1, Some(1));
-            continue;
+        if let Some(sha256) = &current {
+            if !spec.accepts(sha256) {
+                bail!(
+                    "Cannot identify the installed {} engine. Keep its folder and move it aside before reinstalling: {}",
+                    spec.name,
+                    destination.display()
+                );
+            }
+            if !spec.upgrades.contains(sha256) {
+                progress(&format!("{} already installed", spec.name), 1, Some(1));
+                continue;
+            }
         }
         let archive = fetch(&http, &spec, &spec.url, &spec.sha256, root, &progress).await?;
         let staging = tempfile::tempdir_in(root)?;

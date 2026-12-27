@@ -3,6 +3,7 @@ use super::*;
 use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
+use librarian_core::studio::targets::PhraseProbe;
 use std::collections::BTreeSet;
 
 // Outlined lettering is drawn with paths. A PDF can have thousands of
@@ -45,6 +46,68 @@ fn outlined_text(page: &PageInput) -> bool {
         }
     }
     lines >= 4
+}
+
+// Keep scan coverage on sparse pages (including forms with a few typed
+// answers). On a text-rich page, leave small illustrations in the review
+// queue. A substantial pre-existing OCR layer can supply the words.
+pub(super) fn select(page: &PageInput, region: Rect) -> bool {
+    let substantial = region.area() >= 0.15 * page.width * page.height;
+    let sparse = || {
+        page.words
+            .iter()
+            .filter(|w| w.excluded.is_none() && w.text.contains(char::is_alphanumeric))
+            .take(24)
+            .count()
+            < 24
+    };
+    if !substantial && !sparse() || !page.needs_reading(region) {
+        return false;
+    }
+    // A full-page picture can sit behind selectable text. Count occupied
+    // areas as well as words so a few typed answers, a masthead or a
+    // single narrow column cannot suppress the reading of a form.
+    if !substantial || page.words.len() < 120 {
+        return true;
+    }
+    let mut mask = 0_u64;
+    let mut count = 0;
+    for word in &page.words {
+        if word.hidden
+            || word.excluded.is_some()
+            || word.rotated
+            || !word.bbox.finite()
+            || !region.contains_center(&word.bbox)
+            || word.text.contains('\u{fffd}')
+            || !word.text.contains(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let x = (8. * (word.bbox.cx() - region.x) / region.w) as u32;
+        let y = (8. * (word.bbox.cy() - region.y) / region.h) as u32;
+        mask |= 1 << (8 * y.min(7) + x.min(7));
+        count += 1;
+        if count >= 120 && mask.count_ones() >= 40 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Route the original unread placements together, before any OCR changes
+/// the page. A suspect transcript still uses Studio's alternate readings.
+pub(crate) fn select_for_studio(
+    page: &PageInput,
+    unread: impl Iterator<Item = (usize, Rect)>,
+) -> impl Iterator<Item = (usize, Rect)> {
+    let (slots, regions): (Vec<_>, Vec<_>) = unread
+        .map(|(slot, bbox)| (slot, (bbox, select(page, bbox))))
+        .unzip();
+    let suspect = super::transcript::suspect(page, &regions);
+    slots
+        .into_iter()
+        .zip(regions)
+        .filter_map(move |(slot, (bbox, selected))| (selected || suspect).then_some((slot, bbox)))
 }
 
 fn sizable(page: &PageInput, region: &Rect) -> bool {
@@ -152,6 +215,7 @@ pub(crate) fn read_slice(
     image: &DynamicImage,
     reader: &mut (impl ReadRaster + ?Sized),
     font: u32,
+    probe: Option<PhraseProbe>,
 ) -> Result<()> {
     read(
         page,
@@ -160,14 +224,14 @@ pub(crate) fn read_slice(
         Some(reader),
         font,
         |_| Ok(None),
-        Policy::Corroborate,
+        Policy::Corroborate(probe),
     )
 }
 
 enum Policy {
     Legacy { drawn: bool },
     Alternate,
-    Corroborate,
+    Corroborate(Option<PhraseProbe>),
 }
 
 fn read(
@@ -193,14 +257,20 @@ fn read(
         let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
         let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
         if x >= right || y >= bottom {
-            if matches!(policy, Policy::Corroborate) {
+            if matches!(policy, Policy::Corroborate(_)) {
                 anyhow::bail!("The requested line has no visible pixels");
             }
             page.raster_regions.push(region);
             return Ok(());
         }
-        let crop = image.crop_imm(x, y, right - x, bottom - y);
-        region.asset = save(&crop)?;
+        let clipped;
+        let crop = if x == 0 && y == 0 && right == image.width() && bottom == image.height() {
+            image
+        } else {
+            clipped = image.crop_imm(x, y, right - x, bottom - y);
+            &clipped
+        };
+        region.asset = save(crop)?;
         if let Some(reader) = reader {
             // Translate from actual clipped pixel edges, allowing independent
             // PDFium rounding on each axis.
@@ -212,9 +282,9 @@ fn read(
                     r.h / sy,
                 )
             };
-            let (ocr_image, rules) = remove_grid(&crop);
+            let (ocr_image, rules) = remove_grid(crop);
             region.ruled = !rules.is_empty();
-            if !matches!(policy, Policy::Corroborate) {
+            if !matches!(policy, Policy::Corroborate(_)) {
                 let drawn = matches!(policy, Policy::Legacy { drawn: true });
                 let pictured = |rule: &Rect| {
                     !drawn
@@ -284,10 +354,14 @@ fn read(
                 let pictured = |word: &OcrWord| within(&pictures, word);
                 repeated = words.iter().map(|w| printed(w) && !pictured(w)).collect();
             }
-            let phrase_matches: Vec<_> = words
-                .chunk_by(|a, b| a.line == b.line)
-                .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
-                .collect();
+            let phrase_matches: Vec<_> = if matches!(policy, Policy::Corroborate(Some(_))) {
+                Vec::new()
+            } else {
+                words
+                    .chunk_by(|a, b| a.line == b.line)
+                    .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
+                    .collect()
+            };
             if !matches!(policy, Policy::Legacy { .. }) {
                 let mut readings = Vec::new();
                 for (index, word) in words.iter().enumerate() {
@@ -312,11 +386,41 @@ fn read(
                         reread: word.reread,
                         ..Default::default()
                     };
+                    if let Policy::Corroborate(Some(probe)) = policy {
+                        // source_slot can mark several hidden words as covered.
+                        // The context of a phrase probe must be read-only.
+                        let slot = probe.slot();
+                        let Some(w) = page.words.get(slot).filter(|w| embedded(w)) else {
+                            continue;
+                        };
+                        if w.bbox.contains_center(&rect) || rect.contains_center(&w.bbox) {
+                            readings.push((token, Some(slot)));
+                        }
+                        continue;
+                    }
                     let source = source_slot(&mut page.words, &token, phrase_matches[index]);
                     readings.push((token, source));
                 }
-                region.status =
-                    merge_alternates(page, bbox, readings, matches!(policy, Policy::Corroborate));
+                region.status = if let Policy::Corroborate(Some(probe)) = policy {
+                    // An optional spelling check cannot reclassify a hidden
+                    // source word or affect the confidence of a neighbor.
+                    if single_reading(page, probe, &readings) {
+                        let (token, _) = readings.remove(0);
+                        record_conflict(page, probe.slot(), token);
+                    }
+                    if words.is_empty() {
+                        RasterStatus::NoText
+                    } else {
+                        RasterStatus::NativeCovered
+                    }
+                } else {
+                    merge_alternates(
+                        page,
+                        bbox,
+                        readings,
+                        matches!(policy, Policy::Corroborate(_)),
+                    )
+                };
                 page.raster_regions.push(region);
                 return Ok(());
             }
@@ -428,6 +532,26 @@ fn embedded(w: &Word) -> bool {
         && !w.text.trim().is_empty()
 }
 
+fn single_reading(
+    page: &PageInput,
+    probe: PhraseProbe,
+    readings: &[(Word, Option<usize>)],
+) -> bool {
+    let [(token, Some(slot))] = readings else {
+        return false;
+    };
+    let source = &page.words[*slot];
+    let r = token.bbox;
+    source.bbox.contains_center(&r)
+        && r.contains_center(&source.bbox)
+        && !page
+            .words
+            .iter()
+            .enumerate()
+            .any(|(i, w)| i != *slot && embedded(w) && r.contains_center(&w.bbox))
+        && probe.accepts(page, &token.text)
+}
+
 // A single edge is all Exclusion can encode. Keep the complete observed box
 // for the slice reader; never split a merged amount across invented tokens.
 fn source_slot(words: &mut [Word], token: &Word, phrase: Option<usize>) -> Option<usize> {
@@ -478,6 +602,19 @@ fn in_grid(rules: &[Rect], r: Rect) -> bool {
     left && right && top && bottom
 }
 
+// Literal comparison includes signs, decimal separators and dates.
+fn record_conflict(page: &mut PageInput, i: usize, mut token: Word) {
+    if page.words.iter().any(|prior| {
+        matches!(prior.excluded,Some(Exclusion::OcrConflict(idx)) if idx as usize==i)
+            && prior.text == token.text
+            && prior.bbox.contains_center(&token.bbox)
+    }) {
+        return;
+    }
+    token.excluded = Some(Exclusion::OcrConflict(i as u32));
+    page.words.push(token);
+}
+
 fn merge_alternates(
     page: &mut PageInput,
     region: Rect,
@@ -520,15 +657,8 @@ fn merge_alternates(
                 }
                 continue;
             }
-            // Literal comparison includes signs, decimal separators and dates.
-            if page.words.iter().any(|prior| {
-                matches!(prior.excluded,Some(Exclusion::OcrConflict(idx)) if idx as usize == i)
-                    && prior.text == token.text
-                    && prior.bbox.contains_center(&token.bbox)
-            }) {
-                continue;
-            }
-            token.excluded = Some(Exclusion::OcrConflict(i as u32));
+            record_conflict(page, i, token);
+            continue;
         } else if corroborate {
             token.excluded = Some(Exclusion::UnanchoredOcr);
         } else {
@@ -640,6 +770,11 @@ fn native_phrase_matches(
 fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     let mut pixels = image.to_luma8();
     let horizontal = runs(&pixels, false);
+    // Every accepted grid needs two horizontal strokes even before
+    // crossing checks. On ordinary pages this avoids a column-major pass.
+    if horizontal.len() < 2 {
+        return (DynamicImage::ImageLuma8(pixels), Vec::new());
+    }
     let vertical = runs(&pixels, true);
     let crosses = |h: &Rect, v: &Rect| h.grow(1.).intersection_area(v) > 0.;
     let horizontal: Vec<_> = horizontal
@@ -672,6 +807,41 @@ fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     (DynamicImage::ImageLuma8(pixels), rules)
 }
 
+/// Each consecutive window of minimum length must end in dark ink to
+/// be part of an unbroken rule starting at its first pixel. A light probe
+/// excludes every start through that probe. For a dark probe recover the
+/// full containing run, keeping the exact boundaries and order.
+fn long_runs(
+    cols: u32,
+    minimum: u32,
+    dark: impl Fn(u32) -> bool,
+) -> impl Iterator<Item = (u32, u32)> {
+    debug_assert!(minimum > 0);
+    let mut first = 0;
+    std::iter::from_fn(move || {
+        while cols - first >= minimum {
+            let probe = first + minimum - 1;
+            if !dark(probe) {
+                first = probe + 1;
+                continue;
+            }
+            let mut start = probe;
+            while start > first && dark(start - 1) {
+                start -= 1;
+            }
+            let mut end = probe + 1;
+            while end < cols && dark(end) {
+                end += 1;
+            }
+            first = end.saturating_add(1).min(cols);
+            if end - start >= minimum {
+                return Some((start, end));
+            }
+        }
+        None
+    })
+}
+
 pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let (cols, rows) = if vertical {
         (image.height(), image.width())
@@ -682,44 +852,38 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let mut spans: Vec<Rect> = Vec::new();
     let mut prior: Vec<usize> = Vec::new();
     for row in 0..rows {
-        let mut start = 0;
         let mut current = Vec::new();
-        for col in 0..=cols {
-            let dark = col < cols
-                && if vertical {
-                    image.get_pixel(row, col)[0]
-                } else {
-                    image.get_pixel(col, row)[0]
-                } < 190;
-            if dark {
-                continue;
+        let dark = |col| {
+            let p = if vertical {
+                image.get_pixel(row, col)
+            } else {
+                image.get_pixel(col, row)
+            };
+            p[0] < 190
+        };
+        for (start, col) in long_runs(cols, minimum, dark) {
+            let index = prior
+                .iter()
+                .copied()
+                .find(|&i| {
+                    let span = spans[i];
+                    (span.x - start as f32).abs() <= 2. && (span.right() - col as f32).abs() <= 2.
+                })
+                .unwrap_or_else(|| {
+                    spans.push(Rect::new(
+                        start as f32,
+                        row as f32,
+                        (col - start) as f32,
+                        0.,
+                    ));
+                    spans.len() - 1
+                });
+            spans[index].h += 1.;
+            current.push(index);
+            // Bound crossing comparisons on photographs or patterned backgrounds.
+            if spans.len() > 512 {
+                return Vec::new();
             }
-            if col - start >= minimum {
-                let index = prior
-                    .iter()
-                    .copied()
-                    .find(|&i| {
-                        let span = spans[i];
-                        (span.x - start as f32).abs() <= 2.
-                            && (span.right() - col as f32).abs() <= 2.
-                    })
-                    .unwrap_or_else(|| {
-                        spans.push(Rect::new(
-                            start as f32,
-                            row as f32,
-                            (col - start) as f32,
-                            0.,
-                        ));
-                        spans.len() - 1
-                    });
-                spans[index].h += 1.;
-                current.push(index);
-                // Bound crossing comparisons on photographs or patterned backgrounds.
-                if spans.len() > 512 {
-                    return Vec::new();
-                }
-            }
-            start = col + 1;
         }
         prior = current;
     }
@@ -759,4 +923,75 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod selection {
+    use super::*;
+
+    #[test]
+    fn probing_preserves_all_eligible_runs() {
+        let check = |bits: &[bool], min: u32| {
+            let mut expect = Vec::new();
+            let n = bits.len() as u32;
+            let mut start = 0;
+            for i in 0..=n {
+                if i == n || !bits[i as usize] {
+                    if i - start >= min {
+                        expect.push((start, i));
+                    }
+                    start = i + 1;
+                }
+            }
+            let got = long_runs(n, min, |i| bits[i as usize]).collect::<Vec<_>>();
+            assert_eq!(got, expect);
+        };
+        for m in 0..4096 {
+            let bits: Vec<_> = (0..12).map(|n| m & (1 << n) != 0).collect();
+            for k in 1..=13 {
+                check(&bits, k);
+            }
+        }
+        for len in [0usize, 31, 32, 33, 100, 2401] {
+            for seed in 0..64 {
+                let bits: Vec<_> = (0..len).map(|x| ((x + seed) % 97) < 66).collect();
+                check(&bits, (len as u32 / 40).max(32));
+            }
+        }
+    }
+
+    #[test]
+    fn spare_answers_cannot_mask_an_unread_scan() {
+        let full = Rect::new(0., 0., 600., 800.);
+        let logo = Rect::new(530., 740., 60., 50.);
+        let mut page = PageInput {
+            width: 600.,
+            height: 800.,
+            images: vec![full],
+            ..Default::default()
+        };
+        let word = |i: usize| Word {
+            text: "sample".into(),
+            size: 11.,
+            bbox: Rect::new(
+                12. + (i % 8) as f32 * 70.,
+                16. + (i / 8) as f32 * 26.,
+                32.,
+                10.,
+            ),
+            ..Default::default()
+        };
+        assert!(select(&page, full));
+        page.words.extend((0..8).map(word));
+        assert!(select(&page, full));
+        page.words.extend((8..128).map(|_| word(0)));
+        assert!(select(&page, full));
+        assert!(!select(&page, logo));
+        page.words = (0..224).map(word).collect();
+        assert!(!select(&page, full));
+        for w in &mut page.words {
+            w.text = "\u{fffd}".into();
+        }
+        assert!(select(&page, full));
+    }
 }

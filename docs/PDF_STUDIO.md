@@ -17,7 +17,7 @@ Run the examples from the chosen executable directory on macOS. Substitute `./li
 
 ### Check an offline installation
 
-For a staged Apple silicon Mac runtime, authenticate the inventory against a trusted copy before checking the files. Stop on a mismatch. `build.json` records the target, executable, Vision worker, PDFium and any bundled inference build. `SHA256SUMS` covers the staged files. The default signing identity is ad hoc.
+For a staged Apple silicon Mac runtime, authenticate the inventory against a trusted copy before checking the files. Stop on a mismatch. `build.json` records the target, executable, Vision worker, PDFium and any bundled structure or inference assets. `SHA256SUMS` covers the staged files. The default signing identity is ad hoc.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -25,9 +25,9 @@ shasum -a 256 -c SHA256SUMS
 ./librarian studio doctor
 ```
 
-`doctor` loads PDFium and reports `engines_path`, `pdfium`, `ocr`, `ranker` and `llama_server`. Exit status 0 means `rip_ready` is true. Status 1 can accompany a report with a PDFium failure. The helper inventory starts no OCR or inference job. Check the reported paths and run a representative local document through each stage you need.
+`doctor` loads PDFium and reports `engines_path`, `pdfium`, `ocr`, `structure`, `ranker` and `llama_server`. Exit status 0 means `rip_ready` is true. Status 1 can accompany a PDFium failure. `structure.installed` reports whether the required files passed inspection. `structure.loadable` stays `null`. Doctor runs no OCR or inference. Check the paths and try a representative document.
 
-For offline staging, `tools/package_studio.py --binary PATH --pdfium DIR --output NEWDIR` takes a compiled restricted binary and an installed PDFium directory with its manifest and notices. It requires native arm64 macOS, Python 3.11 or later, local build tools and a populated Cargo cache. It builds `librarian-vision`. Optional `--identity ID` selects a signer. Optional `--inference DIR` takes the static arm64 bundle from `tools/build_mac_inference.py --source CHECKOUT --build NEWDIR --output BUNDLE`. The builder pins the llama.cpp checkout and options. For a rank-only package, pass `--rank-only` with `--inference DIR` and a CLI built with the `rank-only` feature. Supply model weights separately.
+For offline staging, `tools/package_studio.py --binary PATH --pdfium DIR --output NEWDIR` takes a compiled restricted binary and an installed PDFium directory with its manifest and notices. It requires native arm64 macOS, Python 3.11 or later, local build tools and a populated Cargo cache. It builds `librarian-vision`. Optional `--identity ID` selects a signer. Optional `--inference DIR` takes the static arm64 bundle from `tools/build_mac_inference.py --source CHECKOUT --build NEWDIR --output BUNDLE`. The builder pins the llama.cpp checkout and options. For a rank-only package, pass `--rank-only` with `--inference DIR` and a CLI built with the `rank-only` feature. Supply GGUF weights separately. Both Studio packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models.
 
 ## Import without network access
 
@@ -61,7 +61,18 @@ Folder JSON adds ordered `outcomes`. Each item gives `source`, `target` and `sta
 
 The `stop_reason` is null on a normal return. Interrupts produce `discovery_interrupted` or `cancelled` and status 130. A progress write failure stops the batch with `progress_failed` and status 1. A single success retains its report. A stopped single import also uses the batch envelope. A validation error may exit before any report.
 
-For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread` and `studio clean` writes JSON lines to stderr. Allow other diagnostics there. Check the final result and output before continuing.
+For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread`, `studio check-held`, `studio clean` and `studio export` writes JSON lines to stderr. Allow other diagnostics there. Drain both pipes concurrently. Check the final result and output before continuing.
+
+For Clean and Export, `phase` identifies the operation. The `done`, `total` and `cached` fields count choices. They are zero for plain Export and for the initial source check before a service or reread. Ignore any unfamiliar progress fields. Some records include a `step`.
+
+| Step | Meaning |
+| --- | --- |
+| `check_paint`, `check_ink` | `page` is the current PDF page out of `pages`. Pages can be skipped. The checks look for covered native text and compare OCR to the printed page. |
+| `checking_model` | Preparing the local model identity for the decision cache. |
+| `images` | Preparing candidate `region` out of `regions`. Some regions yield no image. |
+| `saving` | Preparing the final commit. Wait for the result before using the edition. |
+
+On Unix, Studio can stop a `studio` job when its progress pipe stays full for ten seconds. With `--job-errors`, a stalled or broken progress pipe produces `progress_failed` on stdout. Closing the watched host pipe requests cancellation. Import keeps its own interrupt handling.
 
 The Mac client requests a revision-bound plan before a selected OCR job. It shows protected pages and requires an explicit selection for replacement scans. The Focused plan also tells Clean with AI when to offer existing readings by default. See [the Mac guide](STUDIO_MAC.md) for the selection limits, system check and stop behavior.
 
@@ -89,6 +100,8 @@ The `librarian.held.v1` report carries the revision, plan ID and mark revision. 
 
 In a plan, `pages` lists the selected pages. In a completed run, it lists the pages scanned. The reader is null if there was no OCR. Each page is read once, with no project cache or separate output. A difference carries zero-based original and temporary scan slots. The temporary slot cannot address the project. Add `--include-reading` to retain the private `reading.text` and `reading.bbox` on each difference, including a third reading. The box uses displayed PDF page coordinates. Treat the result as sensitive. No status guarantees that covered material was detected. The same OCR engine can repeat an earlier mistake. Inspect the word in the source before accepting anything. This command never marks, selects, edits or publishes. The separate `--against` workflow still requires a full optical project.
 
+In an index, check the number beside the entry and the punctuation around it. A second reading can suggest a digit in a range or a comma-separated list. Use the printed page to decide. A nearby page number alone is insufficient evidence. Keep and Later stay in effect when a previously uncertain match confirms the exact same index choice. A different number needs fresh review.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
 
 For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.
@@ -113,6 +126,24 @@ Show a local message keyed by the code. The failure object contains no path, sou
 
 For a client that already displays a project, pass `--revision REV` to `studio image`, `studio reread`, `studio clean` or `studio export`. Read the opaque revision from `studio inspect`. For `studio clean`, pass `--mark-revision ID` from the review plan as well to require the displayed marks. A mismatch at open fails before the job runs. This check does not lock the project for the duration of the job. Use the returned source and revision to label the result. Reload if the working copy has moved on.
 
+## Inspect original form fields
+
+~~~sh
+./librarian studio forms-schema > "$work/form-schema.json"
+./librarian studio forms "$p" > "$work/fields.json"
+./librarian studio forms "$p" --page 1 --revision "$revision" --include-values > "$work/private-fields.json"
+~~~
+
+For the last command set `revision` to the current `version.revision` from `studio inspect`. The revision check is optional. A mismatch aborts. Use the PDF page number starting at 1. Store the output in a private directory. It may contain sensitive text. The value report reads the original PDF even after edits to the reading copy.
+
+The JSON report `librarian.forms.v1` binds the inventory to the original source digest, base map and revision. A widget's address is its PDF page and zero-based annotation index. Link annotations count toward the index. Rectangles use top-left display coordinates in points. A missing rectangle has no trustworthy location. A widget is one occurrence. Several widgets can share a field.
+
+Check `status`, `source_coverage`, `stored_coverage`, `omitted_widgets` and each widget's `disposition`. A complete inventory can still have unavailable values. `reported_widgets` counts rows returned, including widgets with no value. The command limits a document request to 4,096 pages, 131,072 annotation slots and 16,384 widgets. A page survey stops at 16,384 annotation slots or 2,048 stored overlays. Request one page at a time when a document limit applies. Per-page limits still apply. Unreadable slots and incomplete surveys can conceal additional widgets.
+
+By default the command omits the `value` key. `--include-values` requires one `--page`. It allows eligible stored text and choice values and individual button appearance states. `off` and `non_off` refer to PDF state names. A missing appearance state remains unknown. Group values and export names stay private because multiple widgets may share them. The report does not include field names, scripts, notes, signature contents or attachments. It withholds password and no-export fields. It also withholds values on pages with redaction findings, incomplete surveys or uncertain text visibility. Overlaps, off-page positions, XFA and other unsupported cases may prevent inspection. The text budget is 4,096 UTF-8 bytes per field and 65,536 bytes per request.
+
+Treat `stored_unverified` as a value to check against the source image. The report cannot prove visibility, authenticity, signature validity or successful redaction. The command leaves the project and reading copy alone. It does not fill, submit or rewrite a PDF.
+
 ## Work at the desk
 
 ```sh
@@ -128,7 +159,7 @@ Omit the project to open a project folder, import one PDF or import a folder. Mo
 | Text editing | Enter inserts a line break. Ctrl+E or F2 submits the edit. Esc asks before dropping changed or recovered text. Ctrl+D or F3 saves a separate UTF-8 copy outside the project. Saving a recovery copy closes recovery. Pasting checks for NULs and the 1 MiB UTF-8 limit. Ctrl+S with changed text offers to save a draft copy and exit. Only a successful project edit enters history. Use `u` and `r` in the block list to undo and redo. |
 | Check a saved edition | Select the edition folder. Check its inventory and project revision and replay its proposed changes. Compare the displayed receipt digest with a separate record. |
 | Inspect findings | Read extraction reasons by page and block. A page can contain transcription errors with no structural findings. |
-| Reread locally | Choose a scope, inspect the planned work and select a reader and new destination. On the completed report, continue to open the child project. Back keeps the current project selected and leaves the saved child on disk. Check the displayed path. |
+| Reread locally | Choose a mode, a reader if needed and a new sibling folder. Review the plan before confirming. On completion, continue to open the child. Back leaves the saved child on disk and keeps the original project open. |
 | Review OCR choices | Compare alternatives and save marks or apply a selection. Use **Review a saved AI edition** to load decisions from its edition folder. |
 | Clean with AI | Choose a local GGUF file for bundled likelihood scoring. Builds with chat support also offer a selected ranker, `llama-server` or a local service. Select weights or service settings, an unused edition folder and a cache policy. Check the target before choosing **Run or resume**. |
 | Export current revision | Choose reading copy or transcript, with images or text only. Select a new folder. Check the parent path above the new folder name. The desk uses the revision shown when you chose Export. If the revision changes before publication, reopen the project and review the changes before exporting again. Close the project to leave it. |
@@ -146,7 +177,7 @@ When Studio finds image regions still awaiting OCR, the desk shows a page count.
 | `history.json` | Map identity and ordered apply, undo and redo events. Opening the project replays active changes. |
 | `assets/` | Imported PNGs stored by digest. Retain images required by earlier transactions. |
 | `marks.json` | Saved human bookmarks with an independent revision. |
-| `reread.json` | Evidence and work report from an optical reread, when present. |
+| `reread.json` | Plan and results of a local reread, when present. |
 | `observations/`, `.marker-cache/`, `decisions/` | Optional reusable OCR results, marker samples and model choices. Protect them as document material. |
 
 `inspect` returns `source` with `name`, `bytes` and `blake3`, plus `version`, `pages`, `stats`, block and finding counts and `damaged_images`. Coverage distinguishes native, embedded OCR, locally recognized and excluded words. Extraction statistics and findings describe the underlying reading. Use `inspect --page N` for current blocks including removed and evidence blocks. `--words` requires `--page` and adds the source word array. Page output includes `source_boxes` keyed by the original block IDs. Compare these rectangles with the current `bbox` after moving, cropping or removing an element. Inserted blocks have no entry. The [session guide](STUDIO_SESSION.md#page-and-evidence) describes the coordinates.
@@ -169,6 +200,26 @@ On contents and illustration lists, letters and numbers establish the row height
 
 A table may have lines around its headings and only white backgrounds behind the records. Studio uses those cell boundaries to keep a wrapped label with the values on its final line. A blank header cell can survive above a column label when the PDF paints the two cells separately. When only the headings have borders, Studio can still pair them with a complete aligned set of numeric rows. Check row labels and column groups in each page block. A printed dash stays a dash.
 
+Some statistical reports place the table title, the figures and a source note inside a single outer frame. When repeated values and the column headings line up, Studio keeps the title and note outside the editable table. Short rules identify shared units. Review printed footnote numbers against the page, especially where the text shows a raised digit inline.
+
+Studio can show a measured reference such as an elevated 2 in both a pipe table and a table with merged headings. The JSON and cell editor still contain ordinary digits. Saving a cell as written also records your choice to use literal text. Undo the edit to restore the source projection. Opening an earlier project leaves the original transcript intact. Export it again to use any saved superscript measurements.
+
+When a printed table omits part of a dividing line, Studio checks the figures against the column headings. An empty period stays empty. You can edit the resulting cells individually and compare them with the page.
+
+Check a sparse row against the headings immediately above its panel. Studio leaves gaps in place when the printed row omits the first period, the last period or an intermediate value.
+
+Check that the final page of a table carries the full set of headings. Studio can use the printed headings and values to recover a short continuation even if only two rows remain. A cell containing `x` keeps its source marker.
+
+In a repeated phrase, check both the word and its punctuation against the PDF. Studio can ask OCR to look again even when the last word of a paragraph sits by itself. A second occurrence guides the crop and has no vote on the suggested spelling. The normal review and alignment checks apply. On these extra crops the neighboring words supply visual context only. A split word, a reading over two source slots or an unfamiliar spelling cannot enter the review from that crop.
+
+If Studio reports a reading obscured by a later fill, inspect the source page and import the original PDF into a new project. The internal copy option cannot override that finding on the old reading. The local PDFium engine must be available even for text-only output containing native readings. Keep the old project if you need its edit history. Check any earlier Markdown, decision files and shared copies separately. The source PDF and evidence in a project retain original content, including hidden words. Studio cannot certify a redaction.
+
+The public comparison records publication refusals. See [Studio on DP-Bench](STUDIO_BENCHMARK.md) for the separate working-copy experiment and its limits. Keep private material out of the benchmark directories.
+
+During export, Studio checks source readings before writing the edition. Add `--progress` to follow the checks on stderr. Only the final successful response and receipt confirm publication.
+
+If the first word on a scanned line begins with an unmatched opening bracket near the binding, Studio may offer a reading without that bracket. Compare it to the scan. A citation or a quotation can continue on another line. Keep the original when the mark belongs there.
+
 A regular set of horizontal bars, an axis and aligned labels can look like a two-column table. Where the geometry agrees, Studio keeps a picture of the plot and separate editable labels. It retains the original grid in the evidence layer. It does not calculate values from bar lengths. Check both the picture and labels before relying on a figure. Ambiguous layouts can remain separate blocks or a table.
 
 A vertical column chart can look like a table full of empty cells. Studio checks the printed scale, numeric labels and the column shapes together. When they agree, select the picture to see the whole panel. The text edition lists scale ticks first, then the printed values in groups from left to right. Within a stack, read from top to bottom. Category and legend text follows. Studio joins wrapped categories only when their position and the original word order agree. Check the picture for which series belongs to each colour. Studio keeps the original table and other source blocks as evidence. It does not infer missing numbers from heights.
@@ -188,9 +239,60 @@ Studio can exclude a word as `covered` when a fill or visible markup or redactio
 ./librarian studio reread "$p" --mode focused --reader vision --output "$work/second.librarian"
 ```
 
-Inspect the plan first. `--plan-only` excludes `--output` and loads no reader. `--mode missing` selects unread placements needing text. The default `focused` adds suspect text crops to check existing word positions. `all` selects every unread placement. Both `focused` and `all` can probe list markers. `--pages 1,3` limits work and retains all pages in the child. Check `protected` for pages skipped because of edit history.
+`--plan-only` prints the plan without loading engines or writing files. It excludes `--output`. To execute, replace `--plan-only` with `--output` and an unused path. Studio plans again. Use the same `--revision REV` both times to pin the input. `--pages 1,3` limits work to those one-based PDF pages. Omit it to consider all pages.
 
-The child gets its own PDF copy, rebuilt extraction and raw transcript, retained history, assets and copied marks. A rebuild that would redirect saved edits fails. The parent can acquire cache entries. Inspect the child and use its path, revision and new plan for further work. The remaining examples use the original `$p` unless you change it.
+`--mode missing` selects unread placements needing text. The default `focused` adds suspect text crops to check existing word positions. `all` selects every unread placement. Both `focused` and `all` can probe list markers. Check `protected` for pages skipped because of edit history.
+
+The child retains all pages, a verified copy of the PDF, history, assets and marks. Studio writes a new `raw.md`. No AI edition carries over. A rebuild that would redirect saved edits fails. Use the child’s path and revision for further work.
+
+### Selective OCR and page structure
+
+In the terminal choose **Reread locally → Selective** or **Reread locally → Structure**. Enter comma-separated PDF page numbers or leave the field blank for all eligible pages. Name an unused sibling folder. Review the work and skipped pages, then choose **Reread and open new project**. Neither mode prompts for a cache policy.
+
+```sh
+./librarian studio reread "$p" --mode selective --pages 1,3 --plan-only
+./librarian studio reread "$p" --mode selective --pages 1,3 --reader vision --output "$work/ocr.librarian"
+./librarian studio reread "$work/ocr.librarian" --mode structure --plan-only
+./librarian studio reread "$work/ocr.librarian" --mode structure --output "$work/layout.librarian"
+```
+
+Either mode can run on its own. To use both, review the OCR copy before applying Structure to it. Execution with eligible work requires PDFium. `studio clean --reread` accepts only `focused`, `missing` and `all`.
+
+- **Selective** runs local OCR on unread image regions the parser selects. The desk asks for a reader. The CLI defaults to `auto`. Review added words and conflicts. Some images may remain unread. The desk reports pending OCR across the copy. Check `pending_ocr_pages` with `studio inspect`.
+- **Structure** uses installed models to infer layout and tables from rendered pages and existing words. It runs no OCR and rejects `--reader` even for plans. Missing models stop execution on eligible pages. Check reading order and tables against the PDF.
+
+On Mac, choose **Reread** and **Review plan…** before saving either pass. The CLI polls for interruption during planning and between operations, including the final reversible save step. An active engine call can take time to return. If a stop arrives after publication, check the saved copy.
+
+Both modes require a new destination outside the original project. They leave the input unchanged and run without a cache. `--no-cache` is optional. `--fresh` fails even with `--plan-only`. Both skip pages with edit history (including undone edits), covered text, redactions or missing or incomplete annotation checks. These pages appear in `protected` and remain in the copy.
+
+Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
+
+A copy includes every PDF page, including protected pages outside the selection. The raw transcript can include text from before manual edits. Treat the project as private. The desk asks for confirmation when the source has sensitive pages. It blocks submission of a page list that overflowed the input field. Review and edit the list before continuing.
+
+Selective and Structure check embedded words on eligible pages for covering fills, including alternatives outside visible blocks. This check runs before OCR or layout inference. It can stop a reread of an older project. Inspect the source PDF and import a fresh project. A reread carries over validated inspection IDs. A saved inspection applies only when the current pair identity matches. An invalid inspection file prevents publication.
+
+With `--json --job-errors`, a failed source check returns `refinement_check`. A change to a protected continuation returns `protected_continuation`. Both include a one-based `page` in `librarian.failure.v1`. The affected page can be outside the selection. `studio clean --reread` reports nonempty `detached_pages` alongside the cleanup result.
+
+After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child. Open the indicated page and the next page with visible text. Check the last word, including a possible printed hyphen, or the table boundary. A line-end mark can reappear when the word provides matching evidence.
+
+### Read the plan and report
+
+The plan gives the `parent` revision, `mode` and `protected` pages. Execution returns a report and saves it as `reread.json` in the child. It includes `project`, `version`, `plan`, `pages_rendered` and `elapsed_ms`.
+
+| Field | Meaning |
+| --- | --- |
+| Plan `pages`, `regions`, `marker_probes` | OCR and marker work by page, total regions and total probes. Each entry gives `page`, `regions` and any `marker_probes`. Each region gives `bbox` and a zero-based `placement` or `null` for a line check or full scan. Structure returns `pages` as `[]` with both totals zero. |
+| Plan `structure_pages`, `structure_skipped` | Layout candidates and a map from skipped page numbers to `unopened`, `no_readable_words` or `sideways`. Protected pages appear separately. Each field is omitted when empty. |
+| Report `detached_pages` | PDF pages where Studio removed a continuation after a change to its target. Omitted when empty. |
+| Report `structure_pages` | PDF pages processed by the layout models. Omitted when empty. |
+| Report `reader`, `reader_id`, `cache`, `cached`, `recognized` | OCR engine and identity, cache policy, hits and new OCR calls. For Structure the reader fields are `null` and both counts are zero. |
+| Report `words_added`, `new_conflicts`, `list_markers_found`, `marker_pages_cached` | New active OCR words, new conflicting readings, detected markers and pages read from the marker cache. |
+
+With `--progress`, `phase` is `reread` and `page` is the current PDF page. `done` and `total` count OCR regions for Selective and eligible pages for Structure.
+
+If either mode finds no work, the desk returns without saving. CLI execution saves a child with unchanged readings and loads no engines. The saving record gives zero for `done` and `total`.
+
+When reading finishes, the next progress record carries `step` set to `saving` and omits `page`. Reconstruction, history replay and publication can still fail. Studio checks cancellation again at the publication boundary. Wait for the final exit status before opening the result.
 
 ### Replace selected pages from visible print
 
@@ -222,11 +324,13 @@ A short cover caption can contain a raised digit or asterisk from the hidden tex
 
 When nearby lines disagree on their first letters at the same margin, inspect the binding. Studio reserves these choices for a person even when one spelling looks more likely. A bookmark still identifies the same reading. Refresh the plan before accepting changes.
 
+Use `studio plan PROJECT --include-alignment` to distinguish open questions from inspection work. Count questions with a null mark and count unreviewed entries in `inspections.entries` separately. An inspection records a source check and leaves the reading unchanged. See [Private OCR inspection](STUDIO_SESSION.md#private-ocr-inspection) for `studio inspection`, `inspections.json` and stale statuses.
+
 For private diagnostics use `studio plan PROJECT --include-alignment` or set `include_alignment` to `true` in the session plan request. `alignment.unresolved_indices` gives zero-based positions in `unresolved`. `alignment.non_ocr` supplies additional failed matches with their source. Keep this material local. Evidence rows have no question numbers and cannot be accepted.
 
 The current status line shows your mark or selection. The saved line gives the decision, how it arose and any bookmark in effect when cleanup ran. An unknown source is possible with earlier editions. Filters for saved decisions refer to the edition. A new mark changes your current review. Bulk selection excludes manual questions, existing marks and choices that came from saved marks.
 
-In review, move with Up/Down or Tab/Shift+Tab. Left/Right jumps ten in long lists. Page Up and Page Down scroll. Press `p` to save the original page as a PNG outside the project. `u` switches between questions and read-only Evidence when both are available. Evidence includes unresolved OCR and unaligned non-OCR proposals. Return to questions to make decisions. `f` cycles filters. Review opens on Pending when any question has neither a live mark nor a selection. Marking or selecting a row removes it from Pending. When Pending empties, press `f` for All. Use `k` to keep, `d` to defer and `c` to clear a mark on an unselected question. Marks save immediately. Enter or Space toggles an unmarked alternative. `s` offers to add eligible recommendations across filters. `z` reverses a selection step. `a` asks to apply all selected alternatives together. Confirm with `y`. Esc or Ctrl+S asks before discarding pending selections. Saved marks remain. Applying a selection advances the revision and closes this edition for review. Check unselected recommendations first. Undo the applied transaction in the block list.
+In review, move with Up/Down or Tab/Shift+Tab. Left/Right jumps ten in long lists. Page Up and Page Down scroll. Press `p` to save the original page as a PNG outside the project. `u` switches between questions and Evidence when both are available. Press `i` on an eligible pair and confirm to save or reopen an inspection. This changes status only. Evidence includes unresolved OCR and unaligned non-OCR proposals. Return to questions to make decisions. `f` cycles filters. Review opens on Pending when any question has neither a live mark nor a selection. Marking or selecting a row removes it from Pending. When Pending empties, press `f` for All. Use `k` to keep, `d` to defer and `c` to clear a mark on an unselected question. Marks save immediately. Enter or Space toggles an unmarked alternative. `s` offers to add eligible recommendations across filters. `z` reverses a selection step. `a` asks to apply all selected alternatives together. Confirm with `y`. Esc or Ctrl+S asks before discarding pending selections. Saved marks remain. Applying a selection advances the revision and closes this edition for review. Check unselected recommendations first. Undo the applied transaction in the block list.
 
 In a saved AI edition, press `h` to show just the readings held for human review. Press it again to return to the previous filter and position. A held preference can favor either reading. Check the original before making a choice. These rows always stay out of bulk suggestions, and the held view disables the bulk shortcut. If an exact pair is active, press `m` to leave it first.
 
@@ -395,7 +499,7 @@ In `likelihood`, scores are differences in log likelihood. A total difference of
 
 For chat, Studio checks both choice orders unless the first answer is invalid or abstains. `--profile scored` requests one token with log probabilities. Mean signed log odds of at least 0.8 recommend the alternative and at most −0.8 keep the current reading. Intermediate scores need review. `portable` defaults on services and requires consistent single-token choices across orders. `structured` requests strict JSON Schema with a 32-token limit and allows `?`. Invalid answers and abstentions need review. Publication fails if every newly attempted question returns an invalid answer.
 
-These thresholds give preliminary decisions. When both readings remain plausible, Studio can hold either `recommend` or `keep` for human review. `review.json` records `held.reason` as `plausible_readings` and preserves `held.model_decision`. The attached plan reports the preference in `origins[i].held` and the final disposition in `decisions[i]` as `review`.
+These thresholds give preliminary decisions. When both readings remain plausible, Studio can hold either `recommend` or `keep` for human review. For candidates from OCR, the document or the English lexicon, Studio holds either decision if removing one letter from the longer word gives the shorter word exactly. `review.json` records `held.reason` as `plausible_readings` and preserves `held.model_decision`. The attached plan reports the preference in `origins[i].held` and the final disposition in `decisions[i]` as `review`.
 
 The Rust selection API checks the full proposal against the current plan even on untouched blocks. Reusing a source location with a different replacement fails. For automated proposals use only final `recommend` decisions on unmarked questions with `review` false. Exclude saved human marks. A model `keep` leaves the text in place and supplies no human verification. Leave held and manual questions for individual review. Pending tracks current marks and selections independently of model decisions.
 
@@ -403,15 +507,15 @@ If no in-scope reading is eligible, cleanup skips the weight digest, vote cache 
 
 ## Stop and resume
 
-On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Once the host pipe closes, Studio suppresses error text on stderr. Add `--job-errors` to receive a failure code on stdout. Ordinary shell jobs and `studio session` keep their original stdin behavior.
 
 During desk import, reread or clean, press Esc to request a stop. Wait for the current operation to return. Completed projects remain available. Esc after completion keeps the result. During desk export, Esc does not request a stop. Wait for publication to finish. In the CLI, Ctrl+C requests a stop during `rip`, `studio reread`, `studio check-held` and `studio clean`. The desk waits for the Studio worker, then reports finished and remaining imports. A stop during publication may still leave a completed project. Unix also handles termination and hangup signals for these jobs. Reread checks at progress boundaries. Inspect the destination after interruption, including any completed batch projects.
 
-Reread and clean reuse cached work by default. `--fresh` skips reuse of OCR observations or model decisions and saves new ones. `--no-cache` disables caching for the run. Choose only one. Retry without `--fresh` to reuse completed work. If the combined reread finished, run `studio clean` on the saved child without `--reread` or `--reader`. Choose an unused edition destination.
+Clean and rereads with `focused`, `missing`, `all` or `--scan-pages` reuse matching work by default and can write caches in the original project. `--fresh` skips reuse of OCR observations or model decisions and saves new ones. `--no-cache` disables caching for the run. Choose only one. Retry with the default settings to reuse completed work. Selective and Structure always run without caches. If the combined reread finished, run `studio clean` on the saved child without `--reread` or `--reader`. Choose an unused edition destination.
 
 ## Sensitive working copies
 
-A **reading hold** means that an active block, table cell or marker refers to an unsupported word. Inspect its private source page and preserve the old project. Import its `source.pdf` as a new project and compare any edits before carrying them across. An OCR branch also needs a usable unedited transcript. A sensitive-copy override cannot release a hold. Existing exports and raw Markdown remain on disk. Older projects may already classify nonprinting material as embedded OCR. An accepted OCR layer can still differ from the page image. Check sensitive passages against the original.
+A **reading hold** means that an active block, table cell or marker refers to an unsupported word. Inspect its private source page and preserve the old project. Import its `source.pdf` as a new project and compare any edits before carrying them across. A reread also needs a usable unedited transcript. A sensitive-copy override cannot release a hold. Existing exports and raw Markdown remain on disk. Older projects may already classify nonprinting material as embedded OCR. An accepted OCR layer can still differ from the page image. Check sensitive passages against the original.
 
 An authorized service request rechecks the saved revision and bookmarks before each vote, including the source project when cleaning a derived reread. The checks release their locks before sending. They cannot retract text already in flight. A comparison report includes `sensitive_copy` and `sensitive_page_count` so clients can display the disclosure after publication.
 

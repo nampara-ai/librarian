@@ -50,7 +50,21 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
         .any(|&id| page.words[id as usize].text.contains('|'));
     let mut tables: Vec<ModelRegion> = Vec::new();
     let mut spoken: HashSet<String> = HashSet::new();
-    for block in markup::blocks(reading) {
+    // A tight crop can elicit a single plain HTML table. Its only possible
+    // search area is the supplied strip. Never complete a partial block.
+    let wrapped;
+    let mut blocks = markup::blocks(reading);
+    if blocks.is_empty()
+        && reading.matches("<table>").count() == 1
+        && reading.matches("</table>").count() == 1
+        && let Some((_, body)) = reading.split_once("<table>")
+        && let Some((body, _)) = body.split_once("</table>")
+    {
+        wrapped = format!("![table](0,0,1000,1000) <table>{body}</table>");
+        blocks = markup::blocks(&wrapped);
+    }
+    let mut claimed: HashSet<u32> = HashSet::new();
+    for block in blocks {
         if block.label != "table" {
             spoken.extend(tokens(block.body));
             continue;
@@ -73,7 +87,15 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
                     .max_by(|a, b| a.confirmed.total_cmp(&b.confirmed))
             }
         };
-        if let Some(table) = table.filter(Placed::sure) {
+        let Some(table) = table.filter(Placed::sure) else {
+            continue;
+        };
+        // A model can repeat a table. The printed words belong to the first.
+        let cells = table.region.table.iter().flat_map(|t| &t.cells);
+        let words: Vec<u32> = cells.flat_map(|c| c.words.iter().copied()).collect();
+        let again = words.iter().filter(|id| claimed.contains(id)).count();
+        if 2 * again <= words.len() {
+            claimed.extend(words);
             tables.push(table.region);
         }
     }
@@ -83,6 +105,7 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
         .partition(|old| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox)));
     let held = |tables: &[ModelRegion], old: &Rect| {
         let (mut read, mut all) = (0usize, 0usize);
+        let mut skipped: Vec<&Rect> = Vec::new();
         for word in readable.iter().map(|&id| &page.words[id as usize]) {
             if !old.contains_center(&word.bbox) || leader(&word.text) {
                 continue;
@@ -91,24 +114,41 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
             let inside = tables
                 .iter()
                 .any(|new| new.bbox.contains_center(&word.bbox));
-            read += usize::from(inside || tokens(&word.text).iter().all(|t| spoken.contains(t)));
+            if inside || tokens(&word.text).iter().all(|t| spoken.contains(t)) {
+                read += 1;
+            } else if numeric(&word.text) {
+                skipped.push(&word.bbox);
+            }
         }
-        read as f32 >= COVERED * all as f32
+        // Two unread numbers on one printed line are a record that the model
+        // left out, however small its share of a long table is.
+        skipped.sort_by(|a, b| a.cy().total_cmp(&b.cy()));
+        let record = |pair: &[&Rect]| {
+            same_line((pair[0].y, pair[0].bottom()), (pair[1].y, pair[1].bottom()))
+        };
+        read as f32 >= COVERED * all as f32 && !skipped.windows(2).any(record)
     };
-    for old in found {
-        if !held(&tables, old) {
-            tables.retain(|new| !rival(old, &new.bbox));
-        }
+    // Any earlier table can refuse a new one, so nothing is given up before
+    // every earlier table has been asked.
+    let mut earlier: Vec<Rect> = rivals.iter().map(|r| r.bbox).collect();
+    earlier.extend(found);
+    while let Some(old) = earlier
+        .iter()
+        .find(|old| tables.iter().any(|new| rival(old, &new.bbox)) && !held(&tables, old))
+    {
+        tables.retain(|new| !rival(old, &new.bbox));
     }
     for old in rivals {
-        if !held(&tables, &old.bbox) {
-            tables.retain(|new| !rival(&old.bbox, &new.bbox));
+        if !tables.iter().any(|new| rival(&old.bbox, &new.bbox)) {
             kept.push(old);
-        } else if let Some(shape) = &old.table {
-            for new in tables.iter_mut().filter(|n| rival(&old.bbox, &n.bbox)) {
-                if let Some(table) = &mut new.table {
-                    widen(page, &readable, shape, table);
-                }
+            continue;
+        }
+        let Some(shape) = &old.table else {
+            continue;
+        };
+        for new in tables.iter_mut().filter(|n| rival(&old.bbox, &n.bbox)) {
+            if let Some(table) = &mut new.table {
+                widen(page, &readable, shape, table);
             }
         }
     }
@@ -224,6 +264,10 @@ impl Placed {
     fn sure(&self) -> bool {
         self.covered >= COVERED && self.confirmed >= CONFIRMED && self.strayed <= STRAYED
     }
+}
+
+fn numeric(text: &str) -> bool {
+    text.contains(char::is_numeric)
 }
 
 fn leader(token: &str) -> bool {
@@ -490,6 +534,11 @@ impl Matching<'_> {
 fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Option<Placed> {
     let rows = fields.iter().map(|f| f.row + f.rowspan).max()?;
     let columns = fields.iter().map(|f| f.col + f.colspan).max()?;
+    // A sparse transcript with large spans can use little markup and still
+    // ask for a huge grid.
+    if rows.checked_mul(columns)? > markup::MOST_SLOTS as u32 {
+        return None;
+    }
     let reach = Rect::from_edges(
         area.x - ASIDE * page.width,
         area.y - OVER * page.height,
@@ -560,7 +609,7 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     exchange(page, &mut fields, &held, columns);
     matching.fields = &fields;
     let bands = matching.bands();
-    let cells: Vec<ShapeCell> = fields
+    let mut cells: Vec<ShapeCell> = fields
         .iter()
         .zip(held)
         .map(|(field, words)| ShapeCell {
@@ -578,8 +627,9 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             words,
         })
         .collect();
-    let (rows, cells) = level(page, &hull, cells, &bands.columns);
-    let strayed = strayed(&cells, &bands.columns);
+    let released = release(page, &mut cells);
+    let (rows, cells) = level(page, &hull, cells, &bands.columns)?;
+    let strayed = strayed(&cells, &bands.columns, released);
     Some(Placed {
         covered,
         confirmed,
@@ -587,7 +637,7 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
         region: ModelRegion {
             kind: RegionKind::Table,
             bbox: hull,
-            score: COVERED,
+            score: covered,
             table: Some(TableShape {
                 rows,
                 cols: columns,
@@ -595,6 +645,128 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             }),
         },
     })
+}
+
+// The printed position decides where a number stands. A claim that the page
+// contradicts is given up, and the number is then placed by its position:
+// two amounts of a row in the opposite order, an amount above one that belongs
+// to an earlier row, or an amount across a gutter in the next, empty column.
+// Returns how many cells gave up a number.
+fn release(page: &PageInput, cells: &mut [ShapeCell]) -> usize {
+    let numbers = |cell: &ShapeCell| -> Vec<u32> {
+        let ids = cell.words.iter().copied();
+        ids.filter(|&id| numeric(&page.words[id as usize].text))
+            .collect()
+    };
+    let single: Vec<usize> = (0..cells.len())
+        .filter(|&at| !cells[at].empty && cells[at].rowspan == 1 && cells[at].colspan == 1)
+        .collect();
+    let mut wrong: BTreeMap<usize, HashSet<u32>> = BTreeMap::new();
+    let mut rows: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    let mut tracks: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for &at in &single {
+        rows.entry(cells[at].row).or_default().push(at);
+        if !numbers(&cells[at]).is_empty() {
+            tracks.entry(cells[at].col).or_default().push(at);
+        }
+    }
+    let mut directions = [Vec::new(), Vec::new()];
+    for row in rows.values_mut() {
+        row.sort_by_key(|&at| cells[at].col);
+        for pair in row.windows(2) {
+            let (a, b) = (&cells[pair[0]], &cells[pair[1]]);
+            if same_line(depth(a), depth(b)) && a.bbox.overlap_x(&b.bbox) <= 0.0 {
+                directions[usize::from(b.bbox.x < a.bbox.x)].push((pair[0], pair[1]));
+            }
+        }
+    }
+    // A right-to-left table runs the other way in every row.
+    let [forward, backward] = &directions;
+    let fewer = if backward.len() > forward.len() {
+        forward
+    } else {
+        backward
+    };
+    for &(a, b) in fewer {
+        let (own, next) = (numbers(&cells[a]), numbers(&cells[b]));
+        if !own.is_empty() && !next.is_empty() {
+            wrong.entry(a).or_default().extend(own);
+            wrong.entry(b).or_default().extend(next);
+        }
+    }
+    for track in tracks.values_mut() {
+        track.sort_by_key(|&at| cells[at].row);
+        let mut above: Vec<usize> = Vec::new();
+        for &at in track.iter() {
+            let mut kept = true;
+            while let Some(&last) = above.last()
+                && cells[last].row < cells[at].row
+                && cells[at].bbox.bottom() <= cells[last].bbox.y
+            {
+                for cell in [last, at] {
+                    wrong.entry(cell).or_default().extend(numbers(&cells[cell]));
+                }
+                kept = false;
+                above.pop();
+            }
+            if kept {
+                above.push(at);
+            }
+        }
+    }
+    let filled: HashSet<(u32, u32)> = cells
+        .iter()
+        .filter(|c| !c.empty)
+        .flat_map(|c| {
+            let down = c.row..c.row + c.rowspan;
+            down.flat_map(|row| (c.col..c.col + c.colspan).map(move |col| (row, col)))
+        })
+        .collect();
+    for &at in &single {
+        let cell = &cells[at];
+        let mut found = numbers(cell);
+        found.sort_by(|&a, &b| {
+            let x = |id: u32| page.words[id as usize].bbox.x;
+            x(a).total_cmp(&x(b))
+        });
+        // The other amounts of a column show where the column stands.
+        let within = |id: u32, col: u32| {
+            let spot = &page.words[id as usize].bbox;
+            let track = tracks.get(&col).into_iter().flatten();
+            track
+                .filter(|&&other| other != at)
+                .any(|&other| cells[other].bbox.overlap_x(spot) > 0.0)
+        };
+        for pair in found.windows(2) {
+            let [a, b] = [pair[0], pair[1]].map(|id| &page.words[id as usize]);
+            let scale = a.size.max(b.size).max(a.bbox.h).max(b.bbox.h).max(1.0);
+            let line = |r: &Rect| (r.y, r.bottom());
+            if b.bbox.x - a.bbox.right() <= scale || !same_line(line(&a.bbox), line(&b.bbox)) {
+                continue;
+            }
+            for &id in pair {
+                let beside = [cell.col.checked_sub(1), cell.col.checked_add(1)];
+                if !within(id, cell.col)
+                    && beside
+                        .into_iter()
+                        .flatten()
+                        .any(|col| within(id, col) && !filled.contains(&(cell.row, col)))
+                {
+                    wrong.entry(at).or_default().insert(id);
+                }
+            }
+        }
+    }
+    for (&at, gone) in &wrong {
+        let cell = &mut cells[at];
+        cell.words.retain(|id| !gone.contains(id));
+        let left = cell.words.iter().map(|&id| page.words[id as usize].bbox);
+        match left.reduce(|a, b| a.union(&b)) {
+            Some(bbox) => cell.bbox = bbox,
+            None => cell.empty = true,
+        }
+    }
+    wrong.len()
 }
 
 type Extent = (f32, f32);
@@ -720,9 +892,9 @@ fn astray(cell: &ShapeCell, columns: &[Extent]) -> bool {
         || cell.bbox.cx() > columns[last].1 + slack
 }
 
-fn strayed(cells: &[ShapeCell], columns: &[Extent]) -> f32 {
+fn strayed(cells: &[ShapeCell], columns: &[Extent], released: usize) -> f32 {
     let filled = cells.iter().filter(|c| !c.empty);
-    let (mut lost, mut all) = (0, 0);
+    let (mut lost, mut all) = (released, released);
     for cell in filled {
         all += 1;
         let at = cell.col as usize;
@@ -850,7 +1022,7 @@ fn level(
     area: &Rect,
     mut cells: Vec<ShapeCell>,
     columns: &[Extent],
-) -> (u32, Vec<ShapeCell>) {
+) -> Option<(u32, Vec<ShapeCell>)> {
     let rows = cells.iter().map(|c| c.row + c.rowspan).max().unwrap_or(0);
     narrow(&mut cells, columns);
     let mut lines = printed_lines(page, area, &cells, rows);
@@ -996,12 +1168,32 @@ fn level(
         });
     }
     let rows = order.len() as u32;
-    let mut held = vec![false; order.len() * columns.len()];
-    for cell in &out {
-        for row in cell.row..cell.row + cell.rowspan {
-            for col in cell.col..cell.col + cell.colspan {
-                held[row as usize * columns.len() + col as usize] = true;
-            }
+    let slots = order.len().checked_mul(columns.len())?;
+    if slots > markup::MOST_SLOTS {
+        return None;
+    }
+    // One slot has one owner. A cell that reaches into another one keeps a
+    // free slot of its own span.
+    let mut held = vec![false; slots];
+    out.sort_by_key(|c| (c.rowspan * c.colspan, c.row, c.col));
+    for cell in &mut out {
+        let span = |cell: &ShapeCell| -> Vec<(u32, u32)> {
+            (cell.row..cell.row + cell.rowspan)
+                .flat_map(|row| (cell.col..cell.col + cell.colspan).map(move |col| (row, col)))
+                .collect()
+        };
+        let at = |(row, col): (u32, u32)| row as usize * columns.len() + col as usize;
+        let own = span(cell);
+        if own.iter().any(|&slot| at(slot) >= slots) {
+            return None;
+        }
+        if own.iter().any(|&slot| held[at(slot)]) {
+            let free = own.iter().find(|&&slot| !held[at(slot)])?;
+            (cell.row, cell.col) = *free;
+            (cell.rowspan, cell.colspan) = (1, 1);
+        }
+        for slot in span(cell) {
+            held[at(slot)] = true;
         }
     }
     for (at, _) in held.iter().enumerate().filter(|(_, held)| !**held) {
@@ -1022,7 +1214,7 @@ fn level(
         });
     }
     out.sort_by_key(|c| (c.row, c.col));
-    (rows, out)
+    Some((rows, out))
 }
 
 #[cfg(test)]
@@ -1085,5 +1277,315 @@ mod tests {
                 (2, 2, 1, &[]),
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod source_order_tests {
+    use super::{adopt, strips, widen};
+    use librarian_core::layout::{
+        DocumentInput, Font, ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Word,
+        markdown, reconstruct,
+    };
+
+    fn ledger(rows: usize) -> PageInput {
+        let mut page = PageInput {
+            number: 1,
+            width: 500.0,
+            height: 800.0,
+            ..Default::default()
+        };
+        let mut cells = Vec::new();
+        for r in 0..=rows {
+            let row = match r {
+                0 => ["Category".into(), "2024".into(), "2025".into()],
+                1 => ["Revenue".into(), "$1200".into(), "$9800".into()],
+                _ => [
+                    format!("Item{r}"),
+                    format!("${}", r * 100 + 1),
+                    format!("${}", r * 100 + 2),
+                ],
+            };
+            for (c, s) in row.iter().enumerate() {
+                let bbox = Rect::new(
+                    55.0 + c as f32 * 136.0,
+                    100.0 + r as f32 * 25.0,
+                    s.len() as f32 * 6.0,
+                    9.0,
+                );
+                page.words.push(Word {
+                    text: s.to_string(),
+                    bbox,
+                    size: 12.0,
+                    baseline: bbox.bottom(),
+                    line: r as u32,
+                    confidence: 1.0,
+                    ..Default::default()
+                });
+                cells.push(ShapeCell {
+                    row: r as u32,
+                    col: c as u32,
+                    rowspan: 1,
+                    colspan: 1,
+                    header: r == 0,
+                    empty: false,
+                    words: vec![],
+                    bbox,
+                });
+            }
+        }
+        page.regions = Some(vec![ModelRegion {
+            kind: RegionKind::Table,
+            bbox: Rect::new(45.0, 90.0, 360.0, 25.0 * (rows + 1) as f32),
+            score: 0.97,
+            table: Some(TableShape {
+                rows: (rows + 1) as u32,
+                cols: 3,
+                cells,
+            }),
+        }]);
+        page
+    }
+
+    fn reading(page: &PageInput, count: usize) -> String {
+        let mut text = String::from("![table](0,0,1000,1000) <table>");
+        for (r, row) in page.words.as_chunks::<3>().0.iter().take(count).enumerate() {
+            text.push_str("<tr>");
+            let tag = if r == 0 { "th" } else { "td" };
+            for w in row {
+                text.push_str(&format!("<{tag}>{}</{tag}>", w.text));
+            }
+            text.push_str("</tr>");
+        }
+        text.push_str("</table>");
+        text
+    }
+
+    fn output(page: PageInput) -> String {
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![Font::default()],
+            pages: vec![page],
+            ..Default::default()
+        });
+        assert!(doc.stats.accounted());
+        markdown(&doc, Default::default())
+    }
+
+    const SIZES: [usize; 8] = [1, 2, 3, 5, 8, 9, 12, 20];
+
+    #[test]
+    fn group_header_can_cover_an_empty_slot_only_above_supported_columns() {
+        let mut page = ledger(3);
+        let mut old = page.regions.take().unwrap().remove(0).table.unwrap();
+        let mut proposal = old.clone();
+        old.cells[1].colspan = 2;
+        old.cells.remove(2);
+        for (i, c) in proposal.cells.iter_mut().enumerate() {
+            c.words.push(i as u32);
+        }
+        let readable = |shape: &TableShape| -> Vec<u32> {
+            shape.cells.iter().flat_map(|c| c.words.clone()).collect()
+        };
+        let mut occupied = proposal.clone();
+        widen(&page, &readable(&occupied.clone()), &old, &mut occupied);
+        assert_eq!(occupied.cells[1].colspan, 1);
+        assert_eq!(occupied.cells[2].words, vec![2]);
+        proposal.cells[2].words.clear();
+        proposal.cells[2].empty = true;
+        let mut unsupported = proposal.clone();
+        for c in &mut unsupported.cells {
+            if c.col == 2 {
+                c.words.clear();
+            }
+        }
+        widen(
+            &page,
+            &readable(&unsupported.clone()),
+            &old,
+            &mut unsupported,
+        );
+        assert_eq!(unsupported.cells[1].colspan, 1);
+        widen(&page, &readable(&proposal.clone()), &old, &mut proposal);
+        assert_eq!(proposal.cells[1].colspan, 2);
+        assert_eq!(proposal.cells.len(), 11);
+        assert_eq!(proposal.cells[2].words, vec![3]);
+    }
+
+    #[test]
+    fn a_careful_reading_is_exported_and_sent_to_review() {
+        use librarian_core::layout::Tier;
+        for reason in ["matched", "replaced", "retained"] {
+            let page = ledger(4);
+            let strip = strips(&page, &[])[0];
+            let proposal = match reason {
+                "matched" => reading(&page, 5),
+                // The second reading finds no header row.
+                "replaced" => reading(&page, 5).replace("th>", "td>"),
+                // Nothing in this answer is printed on the page.
+                _ => "![table](0,0,1000,1000) <table><tr><td>x</td></tr></table>".into(),
+            };
+            let mut input = DocumentInput {
+                format: "pdf".into(),
+                fonts: vec![Font::default()],
+                pages: vec![page],
+                ..Default::default()
+            };
+            let doc = crate::structure::checked_readings(&mut input, |d, _| {
+                adopt(&mut d.pages[0], &[], strip, &proposal);
+                Ok(())
+            })
+            .unwrap();
+            assert!(doc.stats.accounted());
+            let text = markdown(&doc, Default::default());
+            assert!(text.contains("| Revenue | $1200 | $9800 |"), "{text}");
+            let headed = doc.elements.iter().flat_map(|e| &e.cells).any(|c| c.header);
+            assert_eq!(headed, reason != "replaced");
+            assert_eq!(doc.routing[0].tier, Tier::Review);
+            assert_eq!(doc.pages[0].tier, Tier::Review);
+            assert_eq!(doc.stats.tiers["review"], 1);
+            assert!(doc.routing[0].reasons.last().unwrap().contains(reason));
+        }
+    }
+
+    #[test]
+    fn accepts_matching_amounts_and_keeps_source_word_ids() {
+        for n in SIZES {
+            let mut page = ledger(n);
+            let strip = strips(&page, &[])[0];
+            let proposal = reading(&page, n + 1);
+            adopt(&mut page, &[], strip, &proposal);
+            assert!(page.regions.as_ref().unwrap()[0].spelled());
+            assert!(output(page).contains("| Revenue | $1200 | $9800 |"));
+        }
+    }
+
+    #[test]
+    fn preserves_year_assignment_when_a_proposal_swaps_the_amounts() {
+        let mut failures = Vec::new();
+        for n in SIZES {
+            let mut page = ledger(n);
+            let strip = strips(&page, &[])[0];
+            let proposal =
+                reading(&page, n + 1).replace("$1200</td><td>$9800", "$9800</td><td>$1200");
+            adopt(&mut page, &[], strip, &proposal);
+            let actual = output(page);
+            if !actual.contains("| Revenue | $1200 | $9800 |") {
+                failures.push(n);
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "wrong amount placement with row counts {failures:?}"
+        );
+    }
+
+    #[test]
+    fn protects_printed_rows_and_numeric_gutters() {
+        for n in SIZES.into_iter().filter(|&n| n >= 2) {
+            let original = ledger(n);
+            let strip = strips(&original, &[])[0];
+            let good = reading(&original, n + 1);
+            for proposal in [
+                good.replace("$1200", "TEMP")
+                    .replace("$201", "$1200")
+                    .replace("TEMP", "$201"),
+                good.replace("$1200</td><td>$9800", "$1200 $9800</td><td>"),
+            ] {
+                let mut page = original.clone();
+                adopt(&mut page, &[], strip, &proposal);
+                let actual = output(page);
+                assert!(
+                    actual.contains("| Revenue | $1200 | $9800 |"),
+                    "{n} rows\n{actual}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn never_exports_an_invented_amount() {
+        for n in SIZES {
+            let mut page = ledger(n);
+            let strip = strips(&page, &[])[0];
+            let proposal = reading(&page, n + 1).replace("$9800", "$7777");
+            adopt(&mut page, &[], strip, &proposal);
+            let actual = output(page);
+            assert!(!actual.contains("$7777"));
+            assert!(actual.contains("| Revenue | $1200 | $9800 |"));
+        }
+    }
+
+    #[test]
+    fn whole_crop_replay_needs_a_complete_table() {
+        let mut page = ledger(3);
+        let strip = strips(&page, &[])[0];
+        let tagged = reading(&page, 4);
+        let bare = &tagged[tagged.find("<table>").unwrap()..];
+        adopt(&mut page, &[], strip, bare.trim_end_matches("</table>"));
+        assert!(!page.regions.as_ref().unwrap()[0].spelled());
+        adopt(&mut page, &[], strip, bare);
+        assert!(page.regions.as_ref().unwrap()[0].spelled());
+    }
+
+    #[test]
+    fn printed_amounts_survive_repeated_blocks_and_missing_numbers_in_long_tables() {
+        let page = ledger(20);
+        let strip = strips(&page, &[])[0];
+        let good = reading(&page, 21);
+        for proposal in [
+            format!("{good}\n{good}"),
+            good.replace("$9800", ""),
+            good.replace("$9800", "$9777"),
+            good.replace("2024", "2025").replace("$1200", "$9800"),
+        ] {
+            let mut test = page.clone();
+            adopt(&mut test, &[], strip, &proposal);
+            assert_eq!(test.regions.as_ref().unwrap().len(), 1);
+            assert!(output(test).contains("| Revenue | $1200 | $9800 |"));
+        }
+    }
+
+    #[test]
+    fn a_veto_keeps_both_original_tables_in_either_order() {
+        for reverse in [false, true] {
+            let mut page = ledger(4);
+            let mut first = page.regions.take().unwrap().remove(0);
+            let mut second = first.clone();
+            first.bbox.h = 50.0;
+            second.bbox.y += 50.0;
+            second.bbox.h = 75.0;
+            let a = first.table.as_mut().unwrap();
+            a.cells.truncate(6);
+            a.rows = 2;
+            let b = second.table.as_mut().unwrap();
+            b.cells.drain(..6);
+            b.rows = 3;
+            for cell in &mut b.cells {
+                cell.row -= 2;
+            }
+            let mut tables = vec![first, second];
+            if reverse {
+                tables.reverse();
+            }
+            page.regions = Some(tables);
+            let strip = strips(&page, &[])[0];
+            // The proposal spans both tables and omits the final row of the second.
+            let proposal = reading(&page, 4);
+            adopt(&mut page, &[], strip, &proposal);
+            let kept = page.regions.as_ref().unwrap();
+            assert_eq!(kept.len(), 2, "reversed input order = {reverse}");
+            assert!(kept.iter().all(|region| !region.spelled()));
+        }
+    }
+
+    #[test]
+    fn a_long_table_keeps_a_record_that_the_reading_left_out() {
+        let mut page = ledger(20);
+        let strip = strips(&page, &[])[0];
+        let proposal = reading(&page, 20);
+        adopt(&mut page, &[], strip, &proposal);
+        assert!(!page.regions.as_ref().unwrap()[0].spelled());
+        assert!(output(page).contains("| Item20 | $2001 | $2002 |"));
     }
 }

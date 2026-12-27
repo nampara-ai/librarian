@@ -91,6 +91,10 @@ pub struct Word {
     pub bbox: Rect,
     /// Index into [`DocumentInput::fonts`].
     pub font: u32,
+    /// Face inferred from visible strokes behind a hidden transcript.
+    /// The source font index remains unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_font: Option<u32>,
     /// Effective font size in points.
     pub size: f32,
     /// Source line identifier from the miner; used only to break ties.
@@ -166,6 +170,15 @@ impl Marks {
 }
 
 impl Word {
+    /// Exclusion for lack of visible support is different from a competing
+    /// optical observation, which may still be useful for comparison.
+    pub fn lacks_visible_support(&self) -> bool {
+        matches!(
+            self.excluded,
+            Some(Exclusion::Invisible | Exclusion::NoContrast | Exclusion::Covered)
+        )
+    }
+
     fn ocr_typography(&self) -> bool {
         self.hidden || matches!(self.origin, Origin::OcrLayer | Origin::Ocr)
     }
@@ -317,7 +330,7 @@ impl OverlayKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageOverlay {
     /// Original zero-based PDF annotation position, including skipped links.
     pub index: u32,
@@ -327,7 +340,7 @@ pub struct PageOverlay {
     pub hidden: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Overlays {
     /// False when the inspection hit its limit or geometry could not be read.
     pub complete: bool,
@@ -584,7 +597,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Cell {
     pub row: u32,
     pub col: u32,
@@ -683,6 +696,10 @@ pub struct Element {
     pub bbox: Rect,
     /// Document-wide reading order.
     pub order: u32,
+    /// An OCR display line demoted by the heading classifier. The measured
+    /// font weight stays independent of emphasis in the Markdown projection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
     pub font_size: f32,
     #[serde(default)]
     pub bold: bool,

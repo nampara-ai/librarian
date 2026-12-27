@@ -316,14 +316,14 @@ fn source<'a>(map: &'a SourceMap, b: &super::Block) -> Option<&'a PageInput> {
 }
 
 // Alternative OCR slots need not belong to the block being aligned.
-fn touches_invisible(map: &SourceMap, page: u32, slots: &[u32], other: &[u32]) -> bool {
+fn unsupported_reading(map: &SourceMap, page: u32, slots: &[u32], other: &[u32]) -> bool {
     let Some(p) = map.input.pages.get(page.wrapping_sub(1) as usize) else {
         return false;
     };
     slots.iter().chain(other).any(|&id| {
         p.words
             .get(id as usize)
-            .is_some_and(|w| w.excluded == Some(crate::layout::Exclusion::Invisible))
+            .is_some_and(crate::layout::Word::lacks_visible_support)
     })
 }
 
@@ -372,7 +372,16 @@ fn step(
         let end = at + token.len();
         let next = if more && rest.starts_with([' ', '\n']) {
             end + 1
-        } else if !more || mark.is_some() {
+        // A joined drop capital consumes no separator. The full replay
+        // still has to match and offset rejects either fragment on its own.
+        } else if !more
+            || mark.is_some()
+            || (i == 0
+                && matches!(token.as_bytes(), [b'A'..=b'Z'])
+                && rest.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && page.words.get(e.words[0] as usize)?.bbox.h
+                    >= 1.5 * page.words.get(e.words[1] as usize)?.bbox.h)
+        {
             end
         } else {
             return None;
@@ -567,7 +576,7 @@ fn build_inner(
                      aligned: bool,
                      check: Check| {
         // Check both readings before reserving slots or recording diagnostics.
-        if touches_invisible(map, page, &slots, &other_words) {
+        if unsupported_reading(map, page, &slots, &other_words) {
             return;
         }
         let owner = index.owner(page, &slots);
@@ -674,19 +683,31 @@ fn build_inner(
             missing.push(line);
         }
     }
+    let references: BTreeMap<_, _> = super::contents::locators::index_lines(map)
+        .map(|(line, expected)| ((line.page.number, line.slot), (line, expected)))
+        .collect();
     for (page, readings) in disagreements::collect(&map.input) {
         for d in readings {
+            // A number occupying a single old slot can have a taller OCR box.
+            // Leave merged words and ambiguous matches in unresolved evidence.
             let locator = match (d.active.as_slice(), d.displaced.as_slice()) {
-                ([slot], [other]) if !d.aligned && !d.spacing => uncertain
-                    .get(&(page, *slot))
-                    .is_some_and(|line| line.number_over(*other)),
-                _ => false,
+                ([slot], [other]) if !d.aligned && !d.spacing => {
+                    let key = (page, *slot);
+                    if uncertain.get(&key).is_some_and(|l| l.number_over(*other)) {
+                        Some("Check the page number at the end of this contents entry")
+                    } else if references
+                        .get(&key)
+                        .is_some_and(|(l, expected)| l.index_number_over(*other, &expected.rival))
+                    {
+                        Some("Check this index reference against the printed page")
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
             };
-            let (reason, check) = if locator {
-                (
-                    "Check the page number at the end of this contents entry",
-                    Check::PageNumber,
-                )
+            let (reason, check) = if let Some(reason) = locator {
+                (reason, Check::PageNumber)
             } else if d.spacing {
                 ("OCR word spacing", Check::Spacing)
             } else {
@@ -701,7 +722,7 @@ fn build_inner(
                 reason,
                 0,
                 SourceKind::AlternativeOcr,
-                d.aligned || locator,
+                d.aligned || locator.is_some(),
                 check,
             );
         }
@@ -918,6 +939,26 @@ fn build_inner(
             // A model never gets to revise a block that a person has edited.
             question.review = true;
         }
+        // A second reader may substantiate exactly the manual choice a
+        // reviewer already marked. Keep the original question identity,
+        // including its source context, while publishing the new evidence.
+        if c.check == Check::PageNumber
+            && let [slot] = question.words.as_slice()
+            && let Some((_, earlier)) = references.get(&(question.page, *slot))
+            && question.current == earlier.current
+            && question.alternative == earlier.rival
+        {
+            let mut original = question
+                .base
+                .take()
+                .unwrap_or_else(|| Box::new(question.clone()));
+            original.other_words.clear();
+            original.source = SourceKind::Recovery;
+            original.reason = earlier.reason;
+            original.support = earlier.support;
+            original.review = true;
+            question.base = Some(original);
+        }
         if question.source == SourceKind::AlternativeOcr
             && question
                 .words
@@ -985,7 +1026,7 @@ pub fn changes<'a>(
             let position = index.owner(q.page, &q.words).ok_or_else(fail)?;
             if position.0 != block
                 || e.page != q.page
-                || touches_invisible(map, q.page, &q.words, &q.other_words)
+                || unsupported_reading(map, q.page, &q.words, &q.other_words)
                 || index.offset(map, position, q.words.len(), &q.current) != Some(q.offset)
             {
                 return Err(fail());

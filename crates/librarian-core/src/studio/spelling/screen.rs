@@ -753,7 +753,7 @@ fn survey<'a>(input: &'a DocumentInput, runs: &[Run]) -> Option<Survey<'a>> {
             }
             // Keep a boundary so words on opposite sides cannot form a phrase.
             // Neither punctuation nor a line-break mark is evidence here.
-            if w.excluded == Some(crate::layout::Exclusion::Invisible) {
+            if w.lacks_visible_support() {
                 tokens.push(Token {
                     text: "",
                     slot,
@@ -847,10 +847,16 @@ fn survey<'a>(input: &'a DocumentInput, runs: &[Run]) -> Option<Survey<'a>> {
     })
 }
 
+#[derive(Default)]
+pub(in crate::studio) struct Doubts {
+    pub ranks: HashMap<(u32, u32), u8>,
+    pub phrases: HashSet<(u32, u32)>,
+}
+
 /// Source slots worth reading again, keyed by one-based page and word slot,
 /// with a priority from 1 to 44. Empty unless the runs contain English prose.
-pub(in crate::studio) fn doubts(input: &DocumentInput, runs: &[Run]) -> HashMap<(u32, u32), u8> {
-    let mut out = HashMap::new();
+pub(in crate::studio) fn doubts(input: &DocumentInput, runs: &[Run]) -> Doubts {
+    let mut out = Doubts::default();
     let Some(Survey {
         corpus,
         text,
@@ -860,6 +866,7 @@ pub(in crate::studio) fn doubts(input: &DocumentInput, runs: &[Run]) -> HashMap<
     else {
         return out;
     };
+    let suspects = phrases::suspects(input, runs, &text, &corpus);
     let mut scores = HashMap::<&str, u8>::new();
     let mut rivals = HashMap::<&str, Vec<&str>>::new();
     let mut repeats = HashMap::<&str, u8>::new();
@@ -980,6 +987,15 @@ pub(in crate::studio) fn doubts(input: &DocumentInput, runs: &[Run]) -> HashMap<
             // Otherwise the sentence around the slot must read as English.
             let (share, function) = if score >= ATTESTED { (40, 1) } else { (65, 2) };
             let nearby = around(i, 10, 0);
+            // Keep the original spelling ranks intact. A repeated phrase
+            // can request a separate crop only in recognizable English.
+            if nearby >= 5
+                && suspects.contains(&(page.number, t.slot))
+                && around(i, 10, 1) * 100 >= nearby * 40
+                && around(i, 10, 2) >= 1
+            {
+                out.phrases.insert((page.number, t.slot));
+            }
             if score == 0
                 || nearby < 5
                 || around(i, 10, 1) * 100 < nearby * share
@@ -989,7 +1005,8 @@ pub(in crate::studio) fn doubts(input: &DocumentInput, runs: &[Run]) -> HashMap<
             }
             // Spread the budget over different forms before their repeats.
             let nth = repeats.entry(t.text).or_default();
-            out.insert((page.number, t.slot), score.saturating_sub(2 * *nth).max(1));
+            out.ranks
+                .insert((page.number, t.slot), score.saturating_sub(2 * *nth).max(1));
             *nth = (*nth + 1).min(6);
         }
     }
@@ -1291,7 +1308,7 @@ fn index_tail(page: u32, words: &[Word], slots: &[u32]) -> Option<IndexTail> {
     Some(tail)
 }
 
-fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
+pub(in crate::studio) fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
     let mut counts = HashMap::<u32, u32>::new();
     let mut pending = Vec::<(u32, Recovery, bool)>::new();
     let mut last = 0u32;
@@ -1342,7 +1359,7 @@ fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
         if e.words.iter().any(|&id| {
             page.words
                 .get(id as usize)
-                .is_some_and(|w| w.excluded == Some(crate::layout::Exclusion::Invisible))
+                .is_some_and(crate::layout::Word::lacks_visible_support)
         }) {
             continue;
         }
@@ -1546,7 +1563,7 @@ fn isbn_field(page: u32, words: &[Word], slots: &[u32]) -> Option<IsbnField> {
     let word = |id: u32| {
         words
             .get(id as usize)
-            .filter(|w| w.excluded != Some(crate::layout::Exclusion::Invisible))
+            .filter(|w| !w.lacks_visible_support())
     };
     let (&first, rest) = slots.split_first()?;
     let label = word(first)?;
@@ -1778,6 +1795,8 @@ fn speck_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
 }
 
 mod navigation;
+mod phrases;
+pub(in crate::studio) use phrases::plausible_reading;
 
 /// Manual questions in page and slot order. All passes share the limit and
 /// preference for distinct forms.
