@@ -54,8 +54,11 @@ fn title(s: &str) -> bool {
     ["total", "totals", "subtotal", "subtotals"]
         .iter()
         .any(|x| word.eq_ignore_ascii_case(x))
-        || s.get(..11)
-            .is_some_and(|p| p.eq_ignore_ascii_case("grand total"))
+        || (word.eq_ignore_ascii_case("grand")
+            && s.split_whitespace().nth(1).is_some_and(|v| {
+                v.trim_end_matches([':', '.', '*'])
+                    .eq_ignore_ascii_case("total")
+            }))
 }
 
 fn looks_like_body(row: &Row) -> bool {
@@ -277,7 +280,6 @@ fn descriptor(text: &str) -> bool {
                     "years",
                     "ended",
                     "ending",
-                    "as",
                     "fiscal",
                     "quarter",
                     "months",
@@ -312,7 +314,8 @@ fn annotation(c: &Cell) -> bool {
 
 // Locate a date row directly over the values. Intervening captions in the
 // label column may have prevented a top-down header scan from starting.
-fn period_block(rows: &[Row]) -> Option<usize> {
+fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
+    let mut captions = Vec::new();
     for (i, row) in rows.iter().take(8).enumerate() {
         let cells = written(row).collect::<Vec<_>>();
         if cells.is_empty() {
@@ -324,14 +327,19 @@ fn period_block(rows: &[Row]) -> Option<usize> {
             && dates.iter().all(|c| c.rowspan == 1 && period(&c.text))
             && dates.iter().any(|c| c.text != dates[0].text);
         if dated {
-            if first.col == 0 && !descriptor(&first.text) && i == 0 {
+            if first.col == 0
+                && (number(&first.text)
+                    || title(&first.text)
+                    || (!descriptor(&first.text) && i == 0))
+            {
                 return None;
             }
             let mut end = i + 1;
             if rows.get(end).is_some_and(|r| repeated_measures(row, r)) {
-                end += 1
+                end += 1;
             }
             let mut hits = 0;
+            let mut financial = false;
             for r in rows[end..].iter().take(16) {
                 let mut body = written(r);
                 let Some(label) = body.next() else { continue };
@@ -339,7 +347,11 @@ fn period_block(rows: &[Row]) -> Option<usize> {
                     continue;
                 }
                 let mut used = None;
-                for c in body.filter(|c| number(&c.text)) {
+                for c in body {
+                    financial |= c.text.contains(['$', '£', '€', '¥']);
+                    if !number(&c.text) {
+                        continue;
+                    }
                     let j = dates.partition_point(|d| d.col <= c.col);
                     if j > 0 && c.col + c.colspan <= dates[j - 1].col + dates[j - 1].colspan {
                         if used.is_some_and(|v| v != j) {
@@ -350,34 +362,57 @@ fn period_block(rows: &[Row]) -> Option<usize> {
                     }
                 }
             }
+            if !captions.is_empty()
+                && !financial
+                && !descriptor(&first.text)
+                && !captions
+                    .iter()
+                    .any(|&k| written(&rows[k as usize]).any(|c| scale(&c.text)))
+            {
+                return None;
+            }
             return (hits >= 2
                 || (hits == 1
                     && rows.len() == end + 1
                     && dates.len() >= 3
                     && dates.iter().all(|c| c.colspan > 1)
-                    && written(&rows[end]).any(|c| c.text.contains(['$', '£', '€', '¥']))))
-            .then_some(end);
+                    && financial))
+                .then_some((end, captions));
         }
         if cells
             .iter()
-            .any(|c| number(&c.text) || !c.text.chars().any(char::is_alphabetic))
-            || (first.col == 0
-                && (cells.len() != 1 || first.colspan != 1 || !descriptor(&first.text)))
+            .any(|c| number(&c.text) || !c.text.chars().any(char::is_alphabetic) || c.rowspan != 1)
         {
             return None;
+        }
+        if first.col == 0 {
+            if cells.len() == 1 {
+                // A title or unit line crossing the stub is table context.
+                // Keep its source row and exclude it from individual axes.
+                if first.text.len() > 256
+                    || title(&first.text)
+                    || first.text.trim_end().ends_with(':')
+                {
+                    return None;
+                }
+                captions.push(row.row);
+            } else if !descriptor(&first.text) {
+                return None;
+            }
         }
     }
     None
 }
 
-fn header(rows: &[Row]) -> (usize, &'static str) {
+fn header(rows: &[Row], captions: &mut Vec<u32>) -> (usize, &'static str) {
     let (mut depth, mut source) = initial_header(rows);
     if source != "layout"
-        && let Some(end) = period_block(rows)
+        && let Some((end, context)) = period_block(rows)
         && end > depth
     {
         depth = end;
         source = "inferred";
+        *captions = context;
     }
     // A table of year-valued facts can look like a temporal heading.
     // Repeated year-shaped rows with named stubs warrant abstention.
@@ -513,9 +548,13 @@ fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
 pub(super) fn interpret(
     rows: &mut [Row],
     width: u32,
+    captions: &mut Vec<u32>,
     review: &mut BTreeSet<String>,
 ) -> (u32, &'static str) {
-    let (depth, source) = header(rows);
+    let (depth, source) = header(rows, captions);
+    if !captions.is_empty() {
+        review.insert("inferred_caption".into());
+    }
     match source {
         "inferred" => {
             review.insert("inferred_headers".into());

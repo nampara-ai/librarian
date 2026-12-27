@@ -55,7 +55,7 @@ struct Cli {
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
     Rip(studio::Rip),
-    /// Print source-addressed table records, inferred headings and sign or total warnings.
+    /// Print source-addressed table records, inferred captions, headings and sign or total warnings.
     Records {
         /// Input .layout.json from parse. Keep the output private.
         #[arg(required_unless_present = "schema")]
@@ -63,7 +63,7 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
-        /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
+        /// Check sparse ledgers, including partial dividers, against native PDF words and rules. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
         /// Print the JSON Schema of the records report.

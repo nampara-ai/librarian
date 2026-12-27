@@ -113,8 +113,7 @@ fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
     ))
 }
 
-// A printed symbol and parentheses may occupy separate cells in an SEC
-// filing. Group fragments only within the very same physical leaf header.
+// Avoid converting reference numbers and dates to ordinary amounts.
 fn identifier(s: &str) -> bool {
     let mut parts = s
         .split(|c: char| !c.is_alphanumeric())
@@ -147,27 +146,57 @@ fn identifier(s: &str) -> bool {
         .iter()
         .any(|v| s.eq_ignore_ascii_case(v))
 }
-fn punctuation(s: &str) -> bool {
+
+fn marker(s: &str) -> bool {
+    let s = s.trim();
     !s.is_empty()
-        && s.chars().all(|c| {
-            c.is_whitespace()
-                || matches!(
-                    c,
-                    '(' | ')' | '-' | '−' | '$' | '£' | '€' | '¥' | '%' | '+' | '±' | '﹣' | '－'
-                )
+        && !s.chars().any(char::is_numeric)
+        && s.chars().any(|c| {
+            matches!(
+                c,
+                '(' | ')'
+                    | '-'
+                    | '−'
+                    | '–'
+                    | '—'
+                    | '$'
+                    | '£'
+                    | '€'
+                    | '¥'
+                    | '%'
+                    | '+'
+                    | '±'
+                    | '﹣'
+                    | '－'
+                    | '\u{20a0}'..='\u{20cf}'
+            )
+        })
+        && s.chars().filter(|c| c.is_alphabetic()).take(4).count() <= 3
+}
+
+// When a detached sign precedes a currency designator it can affect the
+// following number. A dash by itself may also be a trailing minus.
+fn forward_only(s: &str) -> bool {
+    let s = s.trim();
+    s.starts_with(['−', '-', '–', '—', '('])
+        && s.chars().skip(1).any(|c| {
+            c.is_alphabetic() || matches!(c, '$' | '£' | '€' | '¥' | '\u{20a0}'..='\u{20cf}')
         })
 }
 
+// Compare complete paths. A note spanning all values can give different
+// periods the same terminal anchor. Grouping by that anchor would join them.
 fn values(
     row: &Row,
     columns: &[Column],
     protected: &[bool],
+    number_columns: &[bool],
     tenths: bool,
     review: &mut BTreeSet<String>,
 ) -> (Vec<Figure>, bool) {
     let mut out = Vec::new();
     let mut complete = true;
-    let mut blocked = BTreeSet::new();
+    let mut blocked = std::collections::BTreeMap::new();
     let Some(label) = row
         .cells
         .first()
@@ -176,8 +205,6 @@ fn values(
         return (out, false);
     };
     let anchor = |col: u32| columns[col as usize].header_cells.as_slice();
-    // A sign with no supporting header of its own may refer across a
-    // boundary. In this case keep the entire row as source text.
     for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
         let mut buffer = String::new();
         let mut parts = Vec::new();
@@ -185,8 +212,7 @@ fn values(
         let mut valid = true;
         let header = anchor(group[0].col);
         if !header.is_empty() && header == anchor(label.col) {
-            complete = false;
-            continue;
+            valid = false;
         }
         let mut last = None;
         for c in group.iter().filter(|c| !c.text.trim().is_empty()) {
@@ -212,9 +238,37 @@ fn values(
         // An orphan marker can negate a neighboring figure or change
         // its unit. Quarantine both sides including gaps, retain only
         // independently headed numeric siblings, and skip the total.
-        if punctuation(&buffer) || (!valid && group.iter().any(|c| punctuation(c.text.trim()))) {
-            review.insert("unbound_marker".into());
-            blocked.insert(group[0].col);
+        let parsed = valid.then(|| parse(&buffer, tenths)).flatten();
+        if parsed.is_none() && group.iter().any(|c| marker(&c.text)) {
+            // A dash in a separately headed column which holds numbers
+            // in other rows can stand for a missing value. A free-standing
+            // sign in a gutter or underneath a stub lacks that evidence.
+            let currency_tail = buffer.strip_prefix(['$', '£', '€', '¥']).map(str::trim);
+            let placeholder = valid
+                && !header.is_empty()
+                && (matches!(buffer.as_str(), "–" | "—")
+                    || matches!(currency_tail, Some("–" | "—" | "-" | "−")))
+                && group.iter().any(|c| {
+                    c.text.trim_end().ends_with(['-', '−', '–', '—'])
+                        && (c.col..c.col + c.colspan).any(|k| number_columns[k as usize])
+                });
+            // A supported numeric rate and its percent glyph already
+            // share an address. It is not an amount and neither of its
+            // neighbours depends on the glyph.
+            let percentage = valid
+                && !header.is_empty()
+                && buffer
+                    .strip_suffix('%')
+                    .and_then(|v| parse(v, true))
+                    .is_some_and(|(_, symbol)| symbol.is_none());
+            if !(placeholder || percentage) {
+                review.insert("unbound_marker".into());
+                let prefix = valid
+                    && number.is_none()
+                    && (forward_only(&buffer)
+                        || matches!(currency_tail, Some("–" | "—" | "-" | "−")));
+                blocked.insert(group[0].col, !prefix);
+            }
             complete = false;
             continue;
         }
@@ -225,9 +279,7 @@ fn values(
         if buffer.is_empty() {
             continue;
         }
-        if let (Some(col), Some(&header), Some((cents, symbol))) =
-            (number, header.last(), parse(&buffer, tenths))
-        {
+        if let (Some(col), Some(&header), Some((cents, symbol))) = (number, header.last(), parsed) {
             if protected[col as usize]
                 || (buffer.len() > 1
                     && buffer.starts_with('0')
@@ -256,8 +308,8 @@ fn values(
         let mut pending = false;
         for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
             let col = group[0].col;
-            if blocked.contains(&col) {
-                if let Some(c) = last {
+            if let Some(&backward) = blocked.get(&col) {
+                if backward && let Some(c) = last {
                     unsafe_cols.insert(c);
                 }
                 pending = true;
@@ -385,6 +437,16 @@ pub(super) fn check(
         .iter()
         .map(|c| c.path.iter().any(|s| identifier(s)))
         .collect();
+    let mut number_columns = vec![false; columns.len()];
+    for c in rows
+        .iter()
+        .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
+        .flat_map(|r| &r.cells)
+    {
+        if c.colspan == 1 && c.rowspan == 1 && c.text.bytes().any(|v| v.is_ascii_digit()) {
+            number_columns[c.col as usize] = true;
+        }
+    }
     let tenths = rows
         .iter()
         .flat_map(|r| &r.cells)
@@ -393,7 +455,8 @@ pub(super) fn check(
         .iter_mut()
         .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
     {
-        (r.figures, r.complete_figures) = values(r, columns, &protected, tenths, review);
+        (r.figures, r.complete_figures) =
+            values(r, columns, &protected, &number_columns, tenths, review);
         if review.contains("ambiguous_total")
             && r.cells.first().is_some_and(|c| {
                 c.text

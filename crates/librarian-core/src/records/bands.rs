@@ -1,6 +1,8 @@
 //! An independent check for native ledgers. Ignore the parser's column
 //! assignments after collecting the table's word IDs. Require drawn
-//! boundaries for the columns and a shared baseline for each proposed link.
+//! boundaries for columns. Match amounts to a common baseline or to
+//! the center of a wrapped label inside a fully ruled row.
+mod frame;
 use super::{Report, Table, amounts::amount, charge};
 use crate::layout::{Origin, Rect, Word};
 use schemars::JsonSchema;
@@ -19,7 +21,7 @@ pub struct Band {
 
 #[derive(Serialize, JsonSchema)]
 pub struct Link {
-    /// Page-local word indices in horizontal order.
+    /// Page-local word indices in line order and then horizontal order.
     pub label: Vec<u32>,
     pub header: Vec<u32>,
     pub amount: u32,
@@ -60,7 +62,18 @@ pub(super) fn attach(report: &mut Report, bytes: &[u8]) -> Result<(), &'static s
         let page = by_id[&table.page];
         charge(&mut remaining, page.rules.len() + page.words.len())
             .map_err(|_| "Band checks exceed the page scan budget")?;
-        table.band = observe(table, page);
+        table.band = observe(table, page).map(|reading| {
+            if reading.extended {
+                table.review.insert("band_extended_rules".into());
+            }
+            if reading.open {
+                table.review.insert("band_open_frame".into());
+            }
+            if reading.wrapped {
+                table.review.insert("band_wrapped".into());
+            }
+            reading.band
+        });
         if let Some(band) = &table.band {
             if !band.unresolved.is_empty() || !band.unpaired_labels.is_empty() {
                 table.review.insert("band_unpaired".into());
@@ -95,7 +108,14 @@ fn corroborated(table: &Table, band: &Band) -> bool {
     })
 }
 
-fn observe(table: &Table, p: &Page) -> Option<Band> {
+struct Reading {
+    band: Band,
+    extended: bool,
+    wrapped: bool,
+    open: bool,
+}
+
+fn observe(table: &Table, p: &Page) -> Option<Reading> {
     if table.origin != Origin::Native || table.rows < 2 {
         return None;
     }
@@ -110,6 +130,7 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
     }
     let word = |i: u32| &p.words[i as usize];
     let mut bounds = word(*ids.first()?).bbox;
+    let mut em = word(*ids.first()?).size;
     for &i in &ids {
         let w = word(i);
         if w.origin != Origin::Native
@@ -132,40 +153,41 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         {
             return None;
         }
+        em = em.min(w.size);
         bounds = bounds.union(&w.bbox);
     }
-    let mut cuts: Vec<_> = p
-        .rules
-        .iter()
-        .filter(|r| {
-            r.finite() && r.w.abs() <= 1. && r.y <= bounds.y && r.bottom() >= bounds.bottom()
-        })
-        .map(Rect::cx)
-        .collect();
-    cuts.sort_unstable_by(f32::total_cmp);
-    cuts.dedup_by(|a, b| (*a - *b).abs() < 0.5);
-    let left = cuts.partition_point(|&x| x <= bounds.x).checked_sub(1)?;
-    let right = cuts.partition_point(|&x| x < bounds.right());
-    let edges = cuts.get(left..=right)?;
-    if !(3..=33).contains(&edges.len()) {
+    if !bounds.finite() || !bounds.right().is_finite() || !bounds.bottom().is_finite() {
         return None;
     }
-    let frame = Rect::from_edges(edges[0], bounds.y, *edges.last()?, bounds.bottom());
+    let frame = frame::Frame::find(p, bounds, em)?;
+    let edges = &frame.edges;
+    let rect = frame.checked_rect(bounds);
     // Reject a claimed table fragment if someone else's words or a missing
     // sign share its physical space.
     if p.words
         .iter()
         .enumerate()
-        .any(|(id, w)| frame.contains_center(&w.bbox) && !ids.contains(&(id as u32)))
+        .any(|(id, w)| rect.contains_center(&w.bbox) && !ids.contains(&(id as u32)))
     {
         return None;
     }
     let mut columns = vec![Vec::new(); edges.len() - 1];
+    let mut crossing = None;
     for id in ids {
         let w = word(id);
         let col = edges.partition_point(|&x| x <= w.bbox.x).checked_sub(1)?;
         if w.bbox.right() > *edges.get(col + 1)? {
-            return None;
+            // One isolated value may straddle two amount strips below a
+            // broken divider. Its side is unknown. Keep it unresolved.
+            if col == 0
+                || !frame.extended
+                || w.bbox.right() > *edges.get(col + 2)?
+                || crossing.replace(id).is_some()
+            {
+                return None;
+            }
+            amount(&w.text)?;
+            continue;
         }
         columns[col].push(id);
     }
@@ -179,10 +201,16 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         });
     }
     let top = word(*columns.first()?.first()?);
-    let same = |w: &Word, r: &Word| (w.baseline - r.baseline).abs() <= 0.15 * w.size.min(r.size);
     let mut headers = Vec::new();
     for column in &mut columns {
-        let n = column.iter().take_while(|&&id| same(word(id), top)).count();
+        let n = column
+            .iter()
+            .take_while(|&&id| {
+                frame
+                    .header_cut()
+                    .map_or_else(|| same(word(id), top), |cut| word(id).baseline < cut)
+            })
+            .count();
         if !(1..=12).contains(&n) {
             return None;
         }
@@ -198,6 +226,9 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         })
     }) {
         return None;
+    }
+    if frame.extended || frame.open {
+        frame.validate(p, &headers, &columns, crossing)?;
     }
     let mut labels: Vec<Vec<u32>> = Vec::new();
     for &id in &columns[0] {
@@ -217,7 +248,16 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
     {
         return None;
     }
-    let y = |v: &Vec<u32>| word(v[0]).baseline;
+    order_words(p, &mut headers, &mut labels, frame.open)?;
+    let wrapped = frame.combine(p, &mut labels)?;
+    let y = |v: &Vec<u32>| {
+        let first = word(v[0]).baseline;
+        if wrapped {
+            (first + word(v[v.len() - 1]).baseline) / 2.
+        } else {
+            first
+        }
+    };
     let mut min = f32::INFINITY;
     let mut max = 0f32;
     for pair in labels.windows(2) {
@@ -228,29 +268,29 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         min = min.min(gap);
         max = max.max(gap);
     }
-    if max > 1.2 * min {
+    if !wrapped && max > 1.2 * min {
         return None;
     }
-    for v in headers.iter_mut().chain(&mut labels) {
-        v.sort_unstable_by(|&a, &b| word(a).bbox.x.total_cmp(&word(b).bbox.x));
-        if v.windows(2)
-            .any(|pair| word(pair[0]).bbox.cx() >= word(pair[1]).bbox.cx())
-        {
-            return None;
-        }
-    }
-    let mut unresolved = vec![];
+    let footer = frame.footer(p, bounds, em);
+    let mut unresolved: Vec<_> = crossing.into_iter().collect();
     let mut slots = BTreeMap::<(usize, usize), Vec<u32>>::new();
     for (col, values) in columns.iter().enumerate().skip(1) {
         for &id in values {
             let w = word(id);
             // Refuse split signs, ditto marks, units and footnotes.
             amount(&w.text)?;
+            if footer.is_some_and(|cut| w.bbox.bottom() >= cut) {
+                unresolved.push(id);
+                continue;
+            }
             let k = labels.partition_point(|v| y(v) < w.baseline);
             let matches = k.saturating_sub(1)..(k + 1).min(labels.len());
-            let mut aligned = matches.filter(|&i| same(word(labels[i][0]), w));
+            let mut aligned = matches.filter(|&i| {
+                (y(&labels[i]) - w.baseline).abs() <= 0.15 * word(labels[i][0]).size.min(w.size)
+            });
             if let Some(i) = aligned.next()
                 && aligned.next().is_none()
+                && (!wrapped || frame.inside_row(i, w.bbox))
             {
                 slots.entry((i, col)).or_default().push(id);
             } else {
@@ -281,9 +321,64 @@ fn observe(table: &Table, p: &Page) -> Option<Band> {
         .filter_map(|(i, v)| (!paired.contains(&i)).then_some(v))
         .collect();
     unresolved.sort_unstable();
-    Some(Band {
-        links,
-        unresolved,
-        unpaired_labels,
+    Some(Reading {
+        band: Band {
+            links,
+            unresolved,
+            unpaired_labels,
+        },
+        extended: frame.extended,
+        open: frame.open,
+        wrapped,
     })
+}
+
+fn same(a: &Word, b: &Word) -> bool {
+    (a.baseline - b.baseline).abs() <= 0.15 * a.size.min(b.size)
+}
+
+// Preserve top-to-bottom order across stacked headings. Reject gaps
+// consistent with a missing divider between two separate names.
+fn order_words(
+    p: &Page,
+    headers: &mut [Vec<u32>],
+    labels: &mut [Vec<u32>],
+    open: bool,
+) -> Option<()> {
+    let word = |i: u32| &p.words[i as usize];
+    let order = |line: &mut [u32]| {
+        line.sort_unstable_by(|&a, &b| word(a).bbox.x.total_cmp(&word(b).bbox.x));
+        line.windows(2)
+            .all(|pair| word(pair[0]).bbox.cx() < word(pair[1]).bbox.cx())
+    };
+    let mut depth = None;
+    for (k, group) in headers.iter_mut().enumerate() {
+        let mut lines = 0;
+        for line in group.chunk_by_mut(|&a, &b| same(word(a), word(b))) {
+            lines += 1;
+            if !order(line)
+                || lines > 3
+                || line.windows(2).any(|ids| {
+                    let (a, b) = (word(ids[0]), word(ids[1]));
+                    b.bbox.x - a.bbox.right() > 1.5 * a.size.max(b.size)
+                })
+            {
+                return None;
+            }
+            if open
+                && line
+                    .iter()
+                    .all(|&id| !word(id).text.chars().any(char::is_alphabetic))
+            {
+                return None;
+            }
+        }
+        if open && k > 0 && depth.replace(lines).is_some_and(|n| n != lines) {
+            return None;
+        }
+    }
+    if !labels.iter_mut().all(|v| order(v)) {
+        return None;
+    }
+    Some(())
 }

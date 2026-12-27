@@ -44,6 +44,9 @@ pub struct Table {
     pub cols: u32,
     pub header_rows: u32,
     pub header_source: String,
+    /// Stand-alone title or unit rows above a supported period block.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub caption_rows: Vec<u32>,
     pub columns: Vec<Column>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
@@ -214,7 +217,9 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
 
-    let (header_rows, header_source) = roles::interpret(&mut records, e.cols, &mut review);
+    let mut caption_rows = Vec::new();
+    let (header_rows, header_source) =
+        roles::interpret(&mut records, e.cols, &mut caption_rows, &mut review);
     let mut columns: Vec<_> = (0..e.cols)
         .map(|col| Column {
             col,
@@ -225,6 +230,9 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         .collect();
     let headers = &records[..header_rows as usize];
     for (index, row) in headers.iter().enumerate() {
+        if caption_rows.contains(&row.row) {
+            continue;
+        }
         let mut groups = roles::repeated_groups(&headers[index..], e.cols)
             .unwrap_or_default()
             .into_iter();
@@ -285,6 +293,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         cols: e.cols,
         header_rows,
         header_source: header_source.into(),
+        caption_rows,
         columns,
         records,
         checks,

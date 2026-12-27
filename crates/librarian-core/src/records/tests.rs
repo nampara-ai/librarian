@@ -246,3 +246,45 @@ fn orphans_and_year_shaped_data_cannot_create_financial_evidence() {
     }
     assert_eq!(read(&v).header_rows, 0);
 }
+
+#[test]
+fn spanned_caption_survives_outside_the_period_path() {
+    let mut v = fixture(&[
+        ["Amounts in thousands", "", ""],
+        ["", "2025", "2024"],
+        ["Cash", "10", "(90)"],
+        ["Land", "22", "33"],
+    ]);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells.drain(1..3);
+    cells[0]["colspan"] = json!(3);
+    for c in cells {
+        c["header"] = json!(false);
+    }
+    let t = read(&v);
+    assert_eq!(t.header_rows, 2);
+    assert_eq!(t.caption_rows, [0]);
+    assert!(t.review.contains("inferred_caption"));
+    assert_eq!(t.columns[2].header_cells, [[1, 2]]);
+    assert_eq!(t.records[0].cells[0].colspan, 3);
+    assert_eq!(json!(t.records[2].figures[1])["decimal"], "-90.00");
+}
+
+#[test]
+fn sign_risk_depends_on_printed_columns() {
+    for sign in ["−CHF", "−₹", "−$", "$ -", "–", "－", "($"] {
+        let t = read(&fixture(&[["Item", "", "2023"], ["Rent", sign, "82"]]));
+        assert!(t.review.contains("unbound_marker"));
+        assert!(t.records[1].figures.is_empty());
+    }
+    let t = read(&fixture(&[
+        ["Item", "2025", "2024"],
+        ["Rent", "62", "—"],
+        ["Fees", "43", "22"],
+    ]));
+    assert_eq!(t.records[1].figures.len(), 1);
+    assert!(!t.records[1].complete_figures);
+    assert!(!t.review.contains("unbound_marker"));
+}
