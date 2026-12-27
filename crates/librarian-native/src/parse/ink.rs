@@ -276,7 +276,12 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
         word.marks.strikeout &= before || !word.text.chars().any(barred);
     }
     let sampled = std::mem::replace(&mut page.rules, drawn);
-    if page.rules.is_empty() && matches!(boxes, stroke::Boxes::Transcript) {
+    // A scan can supply the same evidence through a fresh reading or an
+    // embedded layer. Do not attach rules across mixed native/image areas.
+    if page.rules.is_empty()
+        && (matches!(boxes, stroke::Boxes::Transcript)
+            || page.words.iter().all(|w| w.origin == Origin::Ocr))
+    {
         page.rules = transcript_rules(&page.words, &sampled);
     }
 }
@@ -313,7 +318,10 @@ fn transcript_rules(words: &[Word], lines: &[Rect]) -> Vec<Rect> {
         let mut inside: Vec<_> = words
             .iter()
             .filter(|w| {
-                (first.x..first.right()).contains(&w.bbox.cx())
+                !w.rotated
+                    && w.excluded.is_none()
+                    && w.bbox.finite()
+                    && (first.x..first.right()).contains(&w.bbox.cx())
                     && (first.y..end).contains(&w.bbox.cy())
                     && w.text.contains(char::is_alphanumeric)
             })
@@ -491,6 +499,24 @@ mod tests {
         };
         layer(&mut page, &image, 2);
         assert_eq!(page.rules.len(), 3);
+        let mut recognized = page.clone();
+        recognized.rules.clear();
+        for w in &mut recognized.words {
+            w.origin = Origin::Ocr;
+            w.hidden = false;
+        }
+        style(&mut recognized, &image, 2);
+        assert_eq!(recognized.rules, page.rules);
+        recognized.rules.clear();
+        recognized.words[0].origin = Origin::Native;
+        style(&mut recognized, &image, 2);
+        assert!(recognized.rules.is_empty());
+        recognized.words[0].origin = Origin::Ocr;
+        for w in &mut recognized.words[2..] {
+            w.rotated = true;
+        }
+        style(&mut recognized, &image, 2);
+        assert!(recognized.rules.is_empty());
         let vector = Rect::new(12., 118., 80., 0.);
         page.rules = vec![vector];
         layer(&mut page, &image, 2);
