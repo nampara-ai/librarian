@@ -284,10 +284,45 @@ fn split_data_band(
         chars.clone().any(|c| c.is_numeric()) && !chars.clone().any(char::is_alphabetic)
     };
     let (labels, amounts) = columns.split_first()?;
+    let track = columns
+        .iter()
+        .filter(|col| {
+            col.len() >= 3 && col.iter().filter(|line| numeric(line)).count() * 5 >= col.len() * 4
+        })
+        .max_by_key(|col| col.len());
+    // A section header above complete tracks with dotted leaders is
+    // intentionally empty on the numeric side. Preserve that interpretation.
+    let leads = |line: &Line| {
+        line.words
+            .iter()
+            .any(|&i| ctx.word(i).text.contains("...") || ctx.word(i).text.contains("…"))
+    };
+    let sectional = track.is_some_and(|anchors| {
+        labels.len() > anchors.len()
+            && labels.iter().filter(|line| leads(line)).count() == anchors.len()
+            && labels.iter().filter(|line| !leads(line)).all(|l| {
+                l.words.len() <= 6
+                    && l.words
+                        .iter()
+                        .all(|&i| !ctx.word(i).text.chars().any(char::is_numeric))
+            })
+            && columns
+                .iter()
+                .skip(1)
+                .filter(|col| col.len() == anchors.len() && col.iter().all(numeric))
+                .count()
+                >= 2
+            && labels
+                .iter()
+                .filter(|line| leads(line))
+                .zip(anchors)
+                .all(|(l, a)| (a.baseline - l.baseline).abs() <= 0.4 * l.size.max(a.size).max(1.))
+    });
     // Debit and credit can alternate. Then even the longest numeric column
     // misses records. Keep the drawn columns and try compact row labels as
     // anchors. Every label must have an aligned amount, checked below.
-    let sparse = first_row > 0
+    let sparse = !sectional
+        && first_row > 0
         && labels.len() >= 4
         && cells.iter().all(|cell| cell.colspan == 1)
         && labels.iter().all(|line| {
@@ -303,17 +338,7 @@ fn split_data_band(
         && amounts
             .iter()
             .all(|col| col.len() < labels.len() && col.iter().all(numeric));
-    let anchors = if sparse {
-        labels
-    } else {
-        columns
-            .iter()
-            .filter(|col| {
-                col.len() >= 3
-                    && col.iter().filter(|line| numeric(line)).count() * 5 >= col.len() * 4
-            })
-            .max_by_key(|col| col.len())?
-    };
+    let anchors = if sparse { labels } else { track? };
     // Each anchored value must be on its own visual line. A heading with
     // stacked units, or a long wrapped description next to one value, does
     // not establish rows. A competing track of repeated entries merits review.
@@ -342,30 +367,6 @@ fn split_data_band(
         *confidence = confidence.min(0.55);
         return None;
     }
-    let leads = |line: &Line| {
-        line.words
-            .iter()
-            .any(|&i| ctx.word(i).text.contains("...") || ctx.word(i).text.contains("…"))
-    };
-    let sectional = labels.len() > anchors.len()
-        && labels.iter().filter(|line| leads(line)).count() == anchors.len()
-        && labels.iter().filter(|line| !leads(line)).all(|l| {
-            l.words.len() <= 6
-                && l.words
-                    .iter()
-                    .all(|&i| !ctx.word(i).text.chars().any(char::is_numeric))
-        })
-        && columns
-            .iter()
-            .skip(1)
-            .filter(|col| col.len() == anchors.len() && col.iter().all(numeric))
-            .count()
-            >= 2
-        && labels
-            .iter()
-            .filter(|line| leads(line))
-            .zip(anchors)
-            .all(|(l, a)| (a.baseline - l.baseline).abs() <= 0.4 * l.size.max(a.size).max(1.));
     let anchors = if sectional { labels } else { anchors };
     // Bound the materialized cells on unusually sparse or pathological input.
     let words: usize = cells.iter().map(|c| c.words.len()).sum();
@@ -982,6 +983,10 @@ mod sparse_band_tests {
     use crate::layout::{PageInput, Word, text::DocStats};
 
     fn ledger(amounts: &[(u32, f32)]) -> Option<Vec<TableCell>> {
+        band(["Elm", "Fir", "Pine", "Beech"], amounts)
+    }
+
+    fn band(labels: [&str; 4], amounts: &[(u32, f32)]) -> Option<Vec<TableCell>> {
         let mut page = PageInput::default();
         let mut cells: Vec<TableCell> = (0..3)
             .map(|col| TableCell {
@@ -1005,7 +1010,7 @@ mod sparse_band_tests {
                 ..Default::default()
             });
         };
-        for (i, text) in ["Elm", "Fir", "Pine", "Beech"].iter().enumerate() {
+        for (i, text) in labels.iter().enumerate() {
             add(0, 20. + i as f32 * 20., text);
         }
         for &(col, y) in amounts {
@@ -1019,6 +1024,25 @@ mod sparse_band_tests {
         };
         let mut confidence = 0.95;
         split_data_band(&ctx, &cells, 1, &mut confidence).map(|(_, cells)| cells)
+    }
+
+    #[test]
+    fn section_heading_can_leave_both_numeric_columns_blank() {
+        let cells = band(
+            ["Expenses", "Fuel...", "Rent...", "Power..."],
+            &[(1, 40.), (2, 40.), (1, 60.), (2, 60.), (1, 80.), (2, 80.)],
+        )
+        .unwrap();
+        assert_eq!(cells.len(), 12);
+        for c in cells {
+            if c.col == 0 {
+                assert_eq!(c.words, [c.row - 1]);
+            } else if c.row == 1 {
+                assert!(c.words.is_empty());
+            } else {
+                assert_eq!(c.words, [4 + (c.row - 2) * 2 + c.col - 1]);
+            }
+        }
     }
 
     #[test]

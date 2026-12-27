@@ -6,7 +6,7 @@ const WIDE_SET: f32 = 5.5;
 
 /// Recognize a single, already contiguous money token, including a decimal
 /// comma. A narrow digit next to a comma can leave a word-sized strip of
-/// white. Never join explicit word boundaries or bridge a column gutter.
+/// white. Preserve the usual digit-to-digit and wide-gap checks.
 fn printed_amount(text: &str) -> bool {
     let currency = |c: char| matches!(c, '$' | '€' | '£' | '¥' | '₹' | '₩' | '₽');
     let unsigned = text.strip_prefix(['-', '+', '−']).unwrap_or(text);
@@ -77,20 +77,18 @@ pub fn restore(reading: &mut Reading, blanks: &[(u32, u32)], letters: &[String])
         }
     }
     let inner = rank(&mut tight, 0.75).unwrap_or(0.0);
-    if spaced.is_empty()
+    let money = spaced.is_empty()
         && tight
             .iter()
             .all(|gap| *gap < 0.45 * super::strip::HEIGHT as f32)
-    {
-        let text: String = reading
-            .runs
-            .iter()
-            .map(|r| letters[r.letter].as_str())
-            .collect();
-        if printed_amount(&text) {
-            return;
-        }
-    }
+        && {
+            let text: String = reading
+                .runs
+                .iter()
+                .map(|r| letters[r.letter].as_str())
+                .collect();
+            printed_amount(&text)
+        };
     let outer = if spaced.len() >= 2 {
         rank(&mut spaced, 0.5).unwrap_or(USUAL_GAP)
     } else {
@@ -102,6 +100,11 @@ pub fn restore(reading: &mut Reading, blanks: &[(u32, u32)], letters: &[String])
     let breaks: Vec<usize> = open
         .into_iter()
         .filter(|(_, gap, left, right)| {
+            // A gap between digits could separate two fields even if
+            // their concatenation happens to look like money.
+            if money && (matches!(*left, "." | ",") || matches!(*right, "." | ",")) {
+                return false;
+            }
             let digits = [left, right]
                 .iter()
                 .all(|l| l.chars().all(|c| c.is_ascii_digit()));
@@ -162,6 +165,7 @@ mod tests {
         }
         assert_eq!(read("$1,417.63", 14), "$1,417.63");
         assert_eq!(read("€2.537,90", 14), "€2.537,90");
+        assert_eq!(read("$112.27", 14), "$1 12.27");
         assert_eq!(read("$112.27", 26), "$1 12.27");
         assert_eq!(read("$1 12.27", 14), "$1 12.27");
         assert_eq!(read("112.27", 14), "11 2.27");
