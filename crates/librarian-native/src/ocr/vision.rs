@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{RgbImage, codecs::png};
 use reqwest::{Response, StatusCode};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -80,23 +80,20 @@ impl Vision {
     }
 
     pub fn at(endpoint: &str, beat: Beat) -> Result<Self> {
-        let mut client = reqwest::Client::builder()
+        let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .pool_max_idle_per_host(0)
             .timeout(PATIENCE);
-        let base = match endpoint.strip_prefix("unix://") {
+        let (client, base) = match endpoint.strip_prefix("unix://") {
             #[cfg(unix)]
-            Some(socket) => {
-                client = client.unix_socket(PathBuf::from(socket));
-                "http://localhost"
-            }
+            Some(socket) => (
+                client.unix_socket(std::path::PathBuf::from(socket)),
+                "http://localhost",
+            ),
             #[cfg(not(unix))]
-            Some(socket) => {
-                let _ = PathBuf::from(socket);
-                anyhow::bail!("A Unix socket cannot be used on this platform")
-            }
-            None => endpoint.trim_end_matches('/'),
+            Some(_) => anyhow::bail!("A Unix socket cannot be used on this platform"),
+            None => (client, endpoint.trim_end_matches('/')),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
