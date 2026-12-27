@@ -31,6 +31,7 @@ mod typewriter;
 
 pub use geom::Rect;
 pub use guide::table_extent;
+pub use judge::{FACE, bold, italic};
 pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
