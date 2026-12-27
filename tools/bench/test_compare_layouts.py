@@ -1,12 +1,12 @@
 """Run python3 -m unittest test_compare_layouts from this directory."""
 
-from collections import Counter
-from copy import deepcopy
 import json
 import unittest
+from collections import Counter
+from copy import deepcopy
 
-from compare_layouts import compare
 from compare_exhibits import report, tally
+from compare_layouts import compare
 
 
 def fixture(values=("SecretLabel", "25", "25")):

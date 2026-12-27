@@ -11,19 +11,21 @@ real parsers with independent copies. This tests causality under forced overlap,
 not the incidence of collisions or the quality of the recognized text.
 """
 import argparse
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, __version__ as pillow_version
-from trial_parsebench import digest as sha, stage as stage_copy
+from PIL import Image, ImageDraw, ImageFont
+from PIL import __version__ as pillow_version
+from trial_parsebench import digest as sha
+from trial_parsebench import stage as stage_copy
 
 
 def fingerprint(files):
@@ -61,7 +63,7 @@ def run(args, root, sources, stage, compete=False):
     incoming.mkdir(parents=True)
     sibling.mkdir()
     staged = [incoming / src.name for src in sources]
-    for src, dst in zip(sources, staged):
+    for src, dst in zip(sources, staged, strict=True):
         ticket = stage(src, dst)
         if dst.samefile(src) != (stage is os.link) or sha(src) != sha(dst):
             raise RuntimeError("Invalid input stage")
@@ -92,9 +94,9 @@ def run(args, root, sources, stage, compete=False):
     final = [p.stat() for p in staged]
     result = dict(status=proc.returncode, stderr_bytes=len(proc.stderr), errors=dict(errors),
                   seconds=round(end - start, 3), sibling_cycles=cycles, rows=len(rows),
-                  ctime_changes=sum(a.st_ctime_ns != b.st_ctime_ns for a, b in zip(stamps, final)),
+                  ctime_changes=sum(a.st_ctime_ns != b.st_ctime_ns for a, b in zip(stamps, final, strict=True)),
                   stable_file_and_mtime=all(os.path.samestat(a, b) and a.st_mtime_ns == b.st_mtime_ns
-                                            for a, b in zip(stamps, final)),
+                                            for a, b in zip(stamps, final, strict=True)),
                   same_bytes=fingerprint(staged) == fingerprint(sources),
                   complete_accounting=complete,
                   ocr_successes=sum(r["ocr_pages"] == r["pages"] == 1 and r["words"] > 0

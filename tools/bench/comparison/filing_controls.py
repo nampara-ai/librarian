@@ -16,7 +16,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import fitz
-
 from trial_parsebench import PROFILES, checked_rows, digest
 
 
@@ -34,7 +33,7 @@ def exhibits(page, series, i):
                 page.draw_rect((40+n*9, 70+n*8, 538-n*9, 680-n*8), color=(.5,), width=.6)
             page.draw_circle((310, 375), 45+i*4, color=(0,), width=2)
         return "blank_graphics", []
-    rng = random.Random(3501 + series*73 + i)
+    rng = random.Random(3501 + series*73 + i)  # noqa: S311 - Reproducible benchmark sampling.
     ref = str(rng.randint(100000, 999999))
     date = f"20{rng.randint(12, 25)}"
     words = [f"Filed {date} request {ref}", "Clerk retains original"] if not series else [
@@ -48,7 +47,7 @@ def exhibits(page, series, i):
 
 
 def register(page, series, i):
-    rng = random.Random(82919 + series*71 + i)
+    rng = random.Random(82919 + series*71 + i)  # noqa: S311 - Reproducible benchmark sampling.
     title = "Service register" if not series else "Schedule of disbursements"
     normal, bold = ("helv", "hebo") if not series else ("tiro", "tibo")
     write(page, 48, 66, title, 17, bold)

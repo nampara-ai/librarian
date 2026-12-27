@@ -6,11 +6,11 @@ filenames or document-specific coordinates enter the tree. evaluate consumes
 a frozen tree and separate truth files. audit reports source IDs for inspection.
 """
 import argparse
+import json
+import unicodedata
 from collections import Counter, defaultdict
 from hashlib import sha256
-import json
 from pathlib import Path
-import unicodedata
 
 
 def norm(text):
@@ -66,7 +66,7 @@ def visual_lines(words):
 
 def pairs(words):
     for line in visual_lines(words):
-        for i, j in zip(line, line[1:]):
+        for i, j in zip(line, line[1:], strict=False):
             a, b = words[i], words[j]
             box = a["bbox"]
             scale = max(1., (a["size"] + b["size"]) * .5)
@@ -151,7 +151,7 @@ def synthetic_truth(words, ref):
     lines = list(visual_lines(words))
     if len(lines) != len(ref):
         return {}
-    for r, (line, row) in enumerate(zip(lines, ref)):
+    for r, (line, row) in enumerate(zip(lines, ref, strict=True)):
         ids = iter(line)
         for c, expected in enumerate(row):
             found = ""

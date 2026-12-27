@@ -2,6 +2,10 @@
 
 Use an empty private working directory on Linux and `umask 077`. All raw inputs, answers, logs and generated predictions stay outside Git. Set REPO to this checkout, B to `$REPO/tools/bench/comparison`, LIB to the isolated Librarian library, PDFIUM to `$LIB/engines/pdfium/lib/libpdfium.so`, CLI to the executable, and CPUS to up to four permitted logical CPUs. Use a separate output tree per build. The parser opens the files itself and emits its actual Markdown and layout. Avoid adding unrelated files to input or output folders.
 
+## Verifying the recorded scripts
+
+The measurements predate the Python lint cleanup. The original scripts are preserved at [5e01991](https://github.com/nampara-ai/librarian/tree/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/tools/bench). Run the verification script from a checkout with that commit available locally. For checkouts without history, set `LIBRARIAN_MEASUREMENT_TREE` to the root of a separate local export of that commit. The verifier checks the maintained tools against a separate manifest and computes historical source digests from the original bytes. All recorded scores and script hashes remain intact. Use the frozen checkout to repeat the exact measurements. The maintained ICDAR preparer also requires `defusedxml`.
+
 ## Build and pin
 
 Use Rust 1.96.0 and the committed lock file. Production code for this trial is at 7bd7995572cde60e1bf0f4c1037cf00cc99ed037. The first Standard trial used c64a876. The original control is 4e461c3. Use the current harness for all of them. See [the installation notes](../teacher-trial/REPRODUCE.md) for local assets. Install all of the pinned bundled script recognizers, layout, table detector, table encoder and decoder. Use PDFium 8066. No GPU, Tesseract or cloud service participates in the runs here.

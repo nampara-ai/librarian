@@ -7,8 +7,8 @@ import random
 from pathlib import Path
 
 import fitz
-from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.colors import HexColor
+from reportlab.pdfgen.canvas import Canvas
 
 TRAIN = [
     (
@@ -88,7 +88,7 @@ def money(cents, symbol):
 
 
 def matrix(i, held):
-    rng = random.Random(77831 + i + held * 100000)
+    rng = random.Random(77831 + i + held * 100000)  # noqa: S311 - Reproducible benchmark sampling.
     cols = 4 + (i % 2)
     count = 4 + ((i // 2) % 3)
     symbol = ["$", "", "£", "€"][(i + i // 4) % 4]
@@ -119,7 +119,7 @@ def matrix(i, held):
 
 
 def draw(path, rows, i, held):
-    rng = random.Random(93931 + i + held * 100000)
+    rng = random.Random(93931 + i + held * 100000)  # noqa: S311 - Reproducible benchmark sampling.
     n, m = len(rows), len(rows[0])
     pad = 12
     step = rng.randrange(20, 27)

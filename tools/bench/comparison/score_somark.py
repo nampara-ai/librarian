@@ -5,13 +5,13 @@ Attribution: SoMark, DocParsingBench (2026), ODC-BY,
 https://huggingface.co/datasets/SoMarkAI/DocParsingBench
 """
 import argparse
-from collections import Counter
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
 import unicodedata
+from collections import Counter
+from pathlib import Path
 
 from bs4 import BeautifulSoup
 from rapidfuzz.distance import Levenshtein
@@ -73,7 +73,7 @@ def compare(truth, pred):
 def summarize(pages):
     out = dict(pages=len(pages), text_similarity=sum(p["text_similarity"] for p in pages) / len(pages))
     for key in ("numbers", "headings", "table_cells", "table_rows", "table_pages"):
-        a, b, hit = map(sum, zip(*(p[key] for p in pages)))
+        a, b, hit = map(sum, zip(*(p[key] for p in pages), strict=True))
         out[key] = dict(reference=a, predicted=b, matched=hit,
                         f1=2 * hit / (a + b) if a + b else None)
     return out

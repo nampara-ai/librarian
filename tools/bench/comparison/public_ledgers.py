@@ -9,14 +9,14 @@ numeric agreement on both sides. Printed totals and untargeted tables are outsid
 this diagnostic. Report all three groups separately. See PUBLIC_LEDGERS.md.
 """
 import argparse
-from collections import Counter, defaultdict
-from hashlib import sha256
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import unicodedata
+from collections import Counter, defaultdict
+from hashlib import sha256
+from pathlib import Path
 
 SOURCES = {
     "nios": ("https://cdn.nios.ac.in/cms/documents/2020/Jun/29/320EL10.pdf",

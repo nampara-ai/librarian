@@ -12,9 +12,9 @@ is kept before perturbation. These controls measure change from the prior parse
 and carry no truth score. All cases share one synthetic generator.
 """
 import argparse
+import json
 from collections import Counter, defaultdict
 from hashlib import sha256
-import json
 from pathlib import Path
 from random import Random
 
@@ -22,7 +22,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 
 def generate(root):
-    rng = Random(20781102)
+    rng = Random(20781102)  # noqa: S311 - Reproducible benchmark sampling.
     pdfs = root / "pdfs"
     root.mkdir(parents=True, exist_ok=False)
     pdfs.mkdir()
@@ -58,7 +58,7 @@ def generate(root):
                 if option == "grid" or i in [0, 1, nrows + 1]:
                     canvas.line(edges[0], top - i * pitch, edges[-1], top - i * pitch)
             canvas.setFont("Helvetica-Bold", 10)
-            for x, text in zip(edges, headings):
+            for x, text in zip(edges, headings, strict=False):
                 canvas.drawString(x + 6, top - 13, text)
             canvas.setFont(font, 10)
             for r, row in enumerate(records):

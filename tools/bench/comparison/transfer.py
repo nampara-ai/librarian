@@ -23,14 +23,14 @@ substitution equally. Score archive Markdown and fixed-row OCR words separately.
 """
 import argparse
 import hashlib
-from html.parser import HTMLParser
-from io import BytesIO
 import json
 import os
-from pathlib import Path
 import ssl
 import tarfile
 import unicodedata
+from html.parser import HTMLParser
+from io import BytesIO
+from pathlib import Path
 from urllib.request import urlopen
 
 AALTO = "https://research.ics.aalto.fi/cog/data/udhr/"
@@ -68,9 +68,11 @@ def acquire(folder):
     folder.mkdir(exist_ok=True, parents=True)
     for url, checksum in SOURCES.items():
         path = folder / url.split("/")[-1]
+        if not url.startswith("https://"):
+            raise ValueError("Require an HTTPS source")
         if not path.exists():
             ctx = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE"))
-            with urlopen(url, timeout=60, context=ctx) as r:
+            with urlopen(url, timeout=60, context=ctx) as r:  # noqa: S310 - Fixed HTTPS inputs with pinned SHA-256.
                 data = r.read()
             if hashlib.sha256(data).hexdigest() != checksum:
                 raise ValueError(f"Download changed: {url}")
@@ -130,8 +132,9 @@ def wrap(paragraphs, font, width):
 
 
 def panels(lang, text, fontdir, fonts):
-    from PIL import Image, ImageDraw, ImageFont
     from itertools import islice
+
+    from PIL import Image, ImageDraw, ImageFont
     family, prefix, suffix, left, width = CASES[lang][4:]
     cjk = family == "CJK"
     result = []
@@ -264,7 +267,7 @@ def score(root, out):
             tally(totals, ["archive_markdown"],truth["ref"],md)
             continue
         rows = truth["prefix"] + truth["suffix"]
-        bounds = [(a[0]+b[0])/2 for a,b in zip(rows,rows[1:])]
+        bounds = [(a[0]+b[0])/2 for a,b in zip(rows,rows[1:], strict=False)]
         values = [[] for _ in rows]
         for word in page["words"]:
             if word.get("excluded") is not None:

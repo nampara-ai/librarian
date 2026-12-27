@@ -5,10 +5,10 @@ comparable by file count for each revision. Dedupe within each collection.
 """
 import argparse
 import hashlib
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+from pathlib import Path
 
 PINS = {
     "jsvine/pdfplumber": ("af4c1b149d736e876197c345a6b0378d17b3d189", 82),

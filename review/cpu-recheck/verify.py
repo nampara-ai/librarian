@@ -1,8 +1,11 @@
 """Verify the aggregate evidence, offline. Run with python3 -B verify.py."""
-import hashlib
 import json
 import math
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from frozen_tools import measurement_digest
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parents[1] / "tools/bench/comparison"
@@ -54,8 +57,7 @@ def main():
                 receipt = read(path + "receipt")
                 check(receipt["inputs"] == count and receipt["staging"] == "independent copies", path)
                 check(receipt["binary_sha256"] == builds[tag]["binary"], path)
-                check(receipt["runner_sha256"] == hashlib.sha256(
-                    (TOOLS / "trial_parsebench.py").read_bytes()).hexdigest(), path)
+                check(receipt["runner_sha256"] == measurement_digest(TOOLS / "trial_parsebench.py"), path)
                 check(receipt["input_sha256"] == ref["input_sha256"], path)
                 check(0 < len(receipt["logical_cpus"]) <= 4, path)
                 accounting(receipt["accounting"])
@@ -87,6 +89,7 @@ def main():
     for suffix, mode in (("fast", "fast"), ("standard", "all")):
         dp = read("dp-guard-" + suffix)
         check(dp["sha256"]["after"] == binary and len(dp["cpus"]) <= 4, suffix)
+        check(dp["sha256"]["runner"] == measurement_digest(TOOLS / "dp_pair.py"), suffix)
         check(dp["inputs"] == read("dp-baseline-fast")["inputs"], suffix)
         run = dp["timing"][mode]["trials"][0]["after"]
         check(run["documents"] == 200 and run["process_exit"] == 0, suffix)
@@ -119,6 +122,7 @@ def main():
     pair = read("external-pair-guard")
     for tag, side in (("baseline", "before"), ("guard", "after")):
         report = read("external-" + tag)
+        check(report["scorer_sha256"] == measurement_digest(TOOLS / "score_somark.py"), side)
         check(report["after"] == pair[side] and report["manifest_sha256"] == pair["manifest_sha256"], side)
         check(report["receipt"]["binary_sha256"] == builds[tag]["binary"] and pair[side]["pages"] == 80, tag)
     print(json.dumps(summary, indent=2))

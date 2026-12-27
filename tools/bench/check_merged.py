@@ -1,10 +1,10 @@
 """Check all frozen merged-header cases with both native and proposed layouts."""
 import argparse
+import json
+import subprocess
 from collections import Counter
 from hashlib import sha256
-import json
 from pathlib import Path
-import subprocess
 
 from table_student import norm
 

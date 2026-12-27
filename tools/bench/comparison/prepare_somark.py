@@ -9,10 +9,10 @@ import concurrent.futures
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import zlib
+from pathlib import Path
 
 from PIL import Image
 
@@ -125,7 +125,7 @@ def main():
     rows = choose(index)
     files = [f for _, image, label in rows for f in (image, label)]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        paths = dict(zip(files, pool.map(lambda f: fetch(args.cache, index, f), files)))
+        paths = dict(zip(files, pool.map(lambda f: fetch(args.cache, index, f), files), strict=True))
     args.out.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as temp:
         work = Path(temp) / "sample"

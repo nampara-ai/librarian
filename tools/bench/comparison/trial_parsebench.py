@@ -10,11 +10,11 @@ import hashlib
 import json
 import math
 import os
+import platform
 import shutil
 import subprocess
 import sys
 import tempfile
-import platform
 import time
 from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version
@@ -209,9 +209,9 @@ def measurement(job):
 
 
 def evaluate(args, groups, pages):
-    from parsebench import half
-    from parse_bench.test_cases.loader import load_test_cases
     import parse_bench
+    from parse_bench.test_cases.loader import load_test_cases
+    from parsebench import half
     package = Path(parse_bench.__file__).resolve().parent
     fingerprint = hashlib.sha256()
     for src in sorted(package.rglob("*.py")):
@@ -283,7 +283,7 @@ def evaluate(args, groups, pages):
                     cases = load_test_cases(folder)
                     if len(cases) != len(changed) or {tc.test_id.split("/")[-1] for tc in cases} != changed.keys():
                         raise ValueError("Rule and case counts differ")
-                    def jobs():
+                    def jobs(cases, changed, metric, reference):
                         for tc in cases:
                             key = tc.test_id.split("/")[-1]
                             md = key + ".md"
@@ -292,7 +292,7 @@ def evaluate(args, groups, pages):
                                    public[args.part + "/" + key] if args.agentic else None)
                     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
                         score = public_pairs.score if args.agentic else measurement
-                        for values in pool.map(score, jobs(), chunksize=1):
+                        for values in pool.map(score, jobs(cases, changed, metric, reference), chunksize=1):
                             if args.agentic:
                                 new, prev = paired.append(*values), None
                             else:

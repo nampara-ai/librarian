@@ -18,12 +18,12 @@ concerns positioned OCR words, independent of Markdown reconstruction.
 """
 import argparse
 import hashlib
-from io import BytesIO
 import itertools
 import json
-from pathlib import Path
 import random
 import unicodedata
+from io import BytesIO
+from pathlib import Path
 
 # 64 different sentences per language, printed in a fixed shuffled order.
 CLAUSES = {
@@ -61,7 +61,7 @@ def sha(path):
 def sentences(lang):
     clauses = (row.split("|") for row in CLAUSES[lang])
     rows = [" ".join(s) for s in itertools.product(*clauses)]
-    random.Random(823765).shuffle(rows)
+    random.Random(823765).shuffle(rows)  # noqa: S311 - Reproducible benchmark sampling.
     if len(set(rows)) != LINES:
         raise ValueError("Missing or repeated sentences")
     return rows

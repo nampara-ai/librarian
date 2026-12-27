@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Acquire only v1 cases used in the Librarian tests. Verify every file."""
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from urllib.parse import quote
 import argparse
 import hashlib
 import json
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import quote
 
 REVISION = "c09a5adbece6786e5c09eb7d9c012b22e83cadaa"
 ROOT = "https://huggingface.co/datasets/llamaindex/ParseBench"
@@ -17,7 +17,7 @@ GROUPS = {"table": 503, "text_content": 506, "text_formatting": 476}
 def retrieve(url):
     return subprocess.run(
         ["curl", "-qfsSL", "--max-time", "55", "--proto", "=https", url],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
+        capture_output=True, check=True
     ).stdout
 
 def tree(name=""):
@@ -30,7 +30,7 @@ def valid(buf, meta):
     if "lfs" in meta:
         return hashlib.sha256(buf).hexdigest() == meta["lfs"]["oid"]
     blob = f"blob {len(buf)}\0".encode() + buf
-    return hashlib.sha1(blob).hexdigest() == meta["oid"]
+    return hashlib.sha1(blob, usedforsecurity=False).hexdigest() == meta["oid"]
 
 def acquire(root, meta):
     rel = Path(meta["path"])

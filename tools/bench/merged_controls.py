@@ -6,9 +6,9 @@ or directly next to an empty cases destination. No model or external inputs.
 """
 
 import argparse
+import json
 from hashlib import sha256
 from html import escape
-import json
 from pathlib import Path
 from random import Random
 
@@ -16,7 +16,6 @@ import fitz
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
-
 
 # Each group names a single anchor and the leaves occupying its full width.
 SCHEMAS = [
@@ -366,10 +365,10 @@ def main():
         ap.error("Choose a fresh output root")
     destination.mkdir(parents=True)
     plan = [(kind, run) for kind in range(6) for run in range(4)]
-    Random(710059).shuffle(plan)
+    Random(710059).shuffle(plan)  # noqa: S311 - Reproducible benchmark sampling.
     records = []
     for i, (kind, run) in enumerate(plan):
-        rng = Random(990701 + run * 51 + kind)
+        rng = Random(990701 + run * 51 + kind)  # noqa: S311 - Reproducible benchmark sampling.
         truth = build(kind, run, rng)
         pdf = destination / f"{i:03d}.pdf"
         verify(pdf, truth, draw(pdf, truth, run, rng))

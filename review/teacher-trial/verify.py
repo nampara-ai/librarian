@@ -1,8 +1,11 @@
 """Verify aggregate receipts. No datasets or online dependencies required."""
-from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from frozen_tools import measurement_digest
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parents[1] / "tools" / "bench"
@@ -18,7 +21,7 @@ def read(stem):
 
 
 def digest(p):
-    return sha256(p.read_bytes()).hexdigest()
+    return measurement_digest(p)
 
 
 def verify_extra(dp):

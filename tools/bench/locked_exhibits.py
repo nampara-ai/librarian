@@ -15,7 +15,6 @@ from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
-
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 TASKS = (
     "Initial conference",
@@ -242,13 +241,13 @@ def main():
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(parents=True)
-    rng = Random(20913851)
+    rng = Random(20913851)  # noqa: S311 - Reproducible benchmark sampling.
     plans = []
     for kind in range(6):
         columns = [[i % count for i in range(8)] for count in (6, 4, 4, 6)]
         for col in columns:
             rng.shuffle(col)
-        plans.extend((kind, *p) for p in zip(*columns))
+        plans.extend((kind, *p) for p in zip(*columns, strict=True))
     rng.shuffle(plans)
     for i, (kind, money, dates, font, decor) in enumerate(plans):
         data, align = make_table(rng, kind, money, dates, rng.randrange(6, 13))

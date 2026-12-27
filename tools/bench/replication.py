@@ -9,7 +9,7 @@ previous examples, predictions, labels or files from other experiments.
 import argparse
 import json
 from datetime import date, timedelta
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 from random import Random
 
@@ -51,7 +51,7 @@ def price(cents, currency):
 
 
 def matrix(domain, series, rng):
-    headings, specs = zip(*(col.split(":") for col in FIELDS[domain]))
+    headings, specs = zip(*(col.split(":") for col in FIELDS[domain]), strict=True)
     n = rng.randint(8, 16)
     year = rng.randint(2019, 2025)
     first = date(year, rng.randint(1, 10), rng.randint(1, 14))
@@ -173,12 +173,12 @@ def register():
         pdfmetrics.registerFont(TTFont(name, str(folder / f"{name}.ttf")))
 
 
-@lru_cache(maxsize=None)
+@cache
 def font_info(face):
     return Typeface(str(Path(reportlab.__file__).parent / "fonts" / f"{face}.ttf"))
 
 
-@lru_cache(maxsize=None)
+@cache
 def extents(text, face):
     # Check each glyph at source using the actual embedded font. Reserve overhangs.
     font = font_info(face)
@@ -292,7 +292,7 @@ def main():
     target = parser.parse_args().output
     target.mkdir(parents=True)
     register()
-    sequence = Random(57299407)
+    sequence = Random(57299407)  # noqa: S311 - Reproducible benchmark sampling.
     jobs = []
     for domain in range(len(FIELDS)):
         themes = [(theme, order) for theme in range(6) for order in (False, True)]
@@ -303,7 +303,7 @@ def main():
         )
     sequence.shuffle(jobs)
     for k, (domain, series, theme, order) in enumerate(jobs):
-        rng = Random(165411 + domain * 103 + series)
+        rng = Random(165411 + domain * 103 + series)  # noqa: S311 - Reproducible benchmark sampling.
         values, specs = matrix(domain, series, rng)
         pdf = target / f"{k:03d}.pdf"
         display(pdf, values, specs, theme, order, rng)

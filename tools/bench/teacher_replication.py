@@ -8,12 +8,11 @@ localization or the long-lived server.
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import time
+from pathlib import Path
 
 import fitz
-
 from table_student import labels, matrix
 
 

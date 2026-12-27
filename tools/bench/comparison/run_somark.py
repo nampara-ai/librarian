@@ -2,11 +2,11 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 
@@ -24,8 +24,8 @@ def main():
     ap.add_argument("--timeout", type=int, default=1800)
     args = ap.parse_args()
     sys.path.insert(0, str(args.repo.resolve() / "tools/bench/comparison"))
-    import trial_parsebench as trial
     import score_somark
+    import trial_parsebench as trial
     if args.mode not in trial.PROFILES:
         ap.error("Unknown parser profile")
     os.umask(0o077)

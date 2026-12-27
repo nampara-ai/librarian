@@ -3,10 +3,10 @@
 The public Markdown is pinned by score_published.py. Every metric uses the same
 v1 rules, adapter and offline settings for both systems. Never export page data.
 """
-from collections import defaultdict
 import hashlib
 import json
 import math
+from collections import defaultdict
 
 DIAGNOSTICS = {
     "table": ("grits_con", "table_record_match"),

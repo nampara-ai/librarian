@@ -6,15 +6,14 @@ Selective OCR and Selective plus structure on the same cell coordinates.
 No example data, text, page scores or alignment corrections are reported.
 """
 import argparse
-from collections import Counter
 import json
-from pathlib import Path
 import subprocess
 import sys
 import time
+from collections import Counter
+from pathlib import Path
 
 import fitz
-
 from table_student import labels, matrix, norm
 
 

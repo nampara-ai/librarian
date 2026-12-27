@@ -2,6 +2,10 @@
 
 Use a fresh private scratch directory on Linux x86-64. Keep all PDFs, text responses, raw JSON and model files outside the repository. The generator requires Python 3.12, ReportLab 4.4.10 and PyMuPDF 1.26.6. Fitting uses scikit-learn 1.8.0. The trained audit consumes JSON using the Python standard library. Separate environments for DP-Bench and ParseBench avoid dependency conflicts.
 
+## Verifying the recorded scripts
+
+The measurements predate the Python lint cleanup. The original scripts are preserved at [5e01991](https://github.com/nampara-ai/librarian/tree/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/tools/bench). Run the verification script from a checkout with that commit available locally. For checkouts without history, set `LIBRARIAN_MEASUREMENT_TREE` to the root of a separate local export of that commit. The verifier checks the maintained tools against a separate manifest and computes historical source digests from the original bytes. All recorded scores and script hashes remain intact. Use the frozen checkout to repeat the exact measurements. The maintained ICDAR preparer also requires `defusedxml`.
+
 ## Build and engines
 
 Use separate checkouts and separate target directories to prevent Cargo from reusing one build's workspace artifacts in the other. The CPU trial used Rust 1.101.0 for both release binaries and the project pin for lint. Set REPO to the checkout, BASE_CLI and NEW_CLI to the binaries, LIBRARY to a dedicated Librarian workspace and PDFIUM to its verified libpdfium.so or the one staged below.

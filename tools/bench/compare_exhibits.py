@@ -2,8 +2,8 @@
 """One-pass grid and numeric-page review audit for exhibit_quality.py exports."""
 
 import argparse
-from collections import Counter
 import json
+from collections import Counter
 from pathlib import Path
 
 from compare_layouts import anchors, checked, compare, load, norm, numeric

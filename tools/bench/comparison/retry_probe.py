@@ -4,13 +4,13 @@ Instrument a fresh throwaway source tree only. Capture categorical fault
 information and compare complete export hashes. Leave production code alone.
 """
 import argparse
-from collections import Counter
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from collections import Counter
+from pathlib import Path
 
 import dp_pair
 

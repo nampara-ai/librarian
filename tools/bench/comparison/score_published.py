@@ -4,12 +4,12 @@ Run inside the frozen ParseBench Python environment. Only read normalized output
 The two models share the adapter, table conversion, flags and aggregation.
 """
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
-from pathlib import Path
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import acquire_parsebench as acquire
 from trial_parsebench import GROUPS, LABEL_SHA256, SUITE, inputs, measurement, selected
@@ -30,8 +30,8 @@ def main():
     args.cache.mkdir(exist_ok=True, parents=True)
     sys.path.insert(0, str(args.repo.resolve() / "tools/bench"))
     sys.path.insert(0, str(args.repo.resolve() / SUITE / "pbeval"))
-    from parsebench import half
     from parse_bench.test_cases.loader import load_test_cases
+    from parsebench import half
 
     data = args.data.resolve()
     acquire.TREE = acquire.TREE.replace(acquire.REVISION, DOCS)
@@ -74,12 +74,12 @@ def main():
                 if len(keys) != size or set(keys) != lookup.keys():
                     raise ValueError("mismatched cases")
                 tasks = ((c, lookup[k], metric, records[part + "/" + k], None)
-                         for c, k in zip(cases, keys))
+                         for c, k in zip(cases, keys, strict=True))
                 with ProcessPoolExecutor(max_workers=args.jobs) as pool:
                     scores = [x for x, _ in pool.map(measurement, tasks)]
                 answer[group] = dict(metric=metric)
                 for split in ("dev", "hold", "full"):
-                    vals = [v for k, v in zip(keys, scores) if v is not None and
+                    vals = [v for k, v in zip(keys, scores, strict=True) if v is not None and
                             (split == "full" or half(lookup[k]) == split)]
                     answer[group][split] = dict(n=len(vals), score=sum(vals)/len(vals))
                 if answer[group]["full"]["n"] != expected_n:

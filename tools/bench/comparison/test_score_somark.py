@@ -1,12 +1,12 @@
 """Synthetic checks for the private aggregate SoMark diagnostic."""
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from score_somark import compare, features, summarize
 from score import tables_to_html
+from score_somark import compare, features, summarize
 
 
 def pair(a, b):

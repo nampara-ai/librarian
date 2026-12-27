@@ -1,12 +1,12 @@
 """Replay counterfactual proposals on synthetic numeric tables with known source cells."""
 import argparse
-from collections import Counter
 import copy
 import html
 import json
-from pathlib import Path
 import subprocess
 import tempfile
+from collections import Counter
+from pathlib import Path
 
 from table_student import matrix, norm
 

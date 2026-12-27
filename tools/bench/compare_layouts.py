@@ -2,12 +2,12 @@
 """Find table discrepancies between two Librarian exports of the same PDF."""
 
 import argparse
-from collections import Counter
 import json
 import math
-from pathlib import Path
 import re
 import unicodedata
+from collections import Counter
+from pathlib import Path
 
 
 def norm(text):

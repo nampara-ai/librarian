@@ -1,0 +1,9 @@
+{
+  "tools/bench/comparison/dp_pair.py": "4d7bf1bc4f5424baeb239526a9b72f1e311eed03a57fe1d0032b3a9145a63f09",
+  "tools/bench/comparison/score_somark.py": "b2072440cf2352e0c297c81a263246e39b14d2631ae7da76df01b41e50af68b8",
+  "tools/bench/comparison/trial_parsebench.py": "9d7fb1515415fe861b64f6fa6b3bf9083b9a1e2ed86787835ab38a17be103050",
+  "tools/bench/locked_exhibits.py": "65a6a6b86bcb5f8c6c45eaea162fa6c71c4a9e214f19512479d1dd23e2013bb7",
+  "tools/bench/merged_controls.py": "cd5fa31fee933b93a5dd2de049f439c6b77915d0eedfbb8d1012273e2f218a2a",
+  "tools/bench/table_student.py": "a7bc48e85ab9de75fe22921f26c19652b74e8289b543d8ee5d1808e78bf1e458",
+  "tools/bench/teacher_ledgers.py": "f285a81dea61a3b7ef793c14eafc678a951c2d2d45c0355a43b329b622af2f1b"
+}

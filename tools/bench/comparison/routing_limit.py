@@ -5,13 +5,13 @@ choices, page scores, training data or combined predictions survive the run.
 The result is an upper bound for whole-document routing on this sample.
 """
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import hashlib
 import json
 import math
-from pathlib import Path
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import trial_parsebench as trial
 
