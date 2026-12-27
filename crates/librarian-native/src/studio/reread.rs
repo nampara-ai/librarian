@@ -1,11 +1,11 @@
 //! Reuse the immutable words and displayed placements in a Studio project.
 //! Rereading publishes a new project. The starting point and edit journal
 //! remain usable even if recognition, projection or publication fails.
-use super::{CacheMode, Engine, Project, Revision, engine, storage};
+use super::{CacheMode, Engine, JobIssue, Project, Revision, engine, host, storage};
 use crate::parse;
 use anyhow::{Context, Result, ensure};
 use librarian_core::{
-    layout::{Exclusion, ListMarker, RasterStatus, Rect},
+    layout::{Exclusion, ListMarker, Origin, RasterStatus, Rect, Word},
     studio::{self, Edition},
 };
 use serde::Serialize;
@@ -238,8 +238,8 @@ impl Project {
     }
 
     /// Progress reports completed units, total units and the current page.
-    /// Structure counts eligible pages. A refinement
-    /// with no candidates reports (0, 0, 0).
+    /// Structure counts eligible pages. Page zero marks a saving checkpoint,
+    /// including just before publication. An empty plan reports (0, 0, 0).
     pub fn reread(
         &self,
         root: &Path,
@@ -301,12 +301,8 @@ impl Project {
                 .iter()
                 .filter(|job| !job.marker_probes.is_empty())
                 .count();
-        if total == 0 {
-            // Publish an unchanged child without loading PDFium or a reader.
-            if mode.is_refinement() {
-                progress(0, 0, 0)?;
-            }
-        } else {
+        // An unchanged child requires neither PDFium nor a reader.
+        if total > 0 {
             let input = &mut map.input;
             let path = parse::pdfium_engine(root)?;
             let pdfium = parse::pdfium(root, Some(&path))?;
@@ -316,6 +312,30 @@ impl Project {
                 pdf.pages().len() as usize == input.pages.len(),
                 "The page count changed"
             );
+            if mode.is_refinement() {
+                // A project from an earlier importer may not have marked
+                // obscured words. Reconstruction can promote excluded words
+                // and hidden alternatives. Check them before any reader starts.
+                let embedded =
+                    |word: &Word| matches!(word.origin, Origin::Native | Origin::OcrLayer);
+                for n in work
+                    .pages
+                    .iter()
+                    .map(|job| job.page)
+                    .chain(work.structure_pages.iter().copied())
+                {
+                    host::check()?;
+                    let page = &input.pages[n as usize - 1];
+                    if page.words.iter().any(embedded) {
+                        let source = pdf
+                            .pages()
+                            .get((n - 1).try_into()?)
+                            .map_err(|_| JobIssue::RefinementCheck(n))?;
+                        parse::check_overpaint(&source, page, |_, w| embedded(w))
+                            .map_err(|_| JobIssue::RefinementCheck(n))?;
+                    }
+                }
+            }
             let candidates = &work.structure_pages;
             if let Some(&last) = candidates.last() {
                 progress(0, total, candidates[0])?;
@@ -455,6 +475,8 @@ impl Project {
                 reader_id = reader.identity;
             }
         }
+        host::check()?;
+        progress(total, total, 0)?;
         if !work.pages.is_empty() || !structure_pages.is_empty() {
             let mut input = mem::take(&mut map.input);
             if mode == RereadMode::Scan {
@@ -464,9 +486,7 @@ impl Project {
             let mut updated = studio::project(map.source.clone(), input, doc);
             let detached = updated.keep_layout(map, &rebuild);
             if let Some(page) = detached.intersection(&fixed).next() {
-                anyhow::bail!(
-                    "Rereading would change a continuation on protected page {page}. The original project is unchanged."
-                );
+                anyhow::bail!(JobIssue::ProtectedContinuation(*page));
             }
             detached_pages.extend(detached);
             *map = updated;
@@ -514,6 +534,9 @@ impl Project {
         )?;
         self.with_current(false, || {
             self.copy_marks(dir.path())?;
+            self.copy_inspections(dir.path())?;
+            progress(total, total, 0)?;
+            host::check()?;
             storage::finish(dir, output)
         })?;
         Ok(report)

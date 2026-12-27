@@ -814,6 +814,12 @@ In the terminal choose **Reread locally → Selective** or **Reread locally → 
 
 Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
 
+On native pages without layout proposals, the parser checks numeric rows against the drawn columns before using whitespace to infer a table. For a ruled heading above unruled rows, each record must fit the leaf columns. A competing grid, an overlapping figure or an unassigned readable word can prevent the join.
+
+Every reread copies the full PDF. Its raw transcript can include text from before manual edits. Keep the copy private. Selective and Structure check eligible pages for original text covered by a later fill, including words outside current blocks. If the check fails, inspect `source.pdf` and import a new project. Saved inspection IDs in `inspections.json` carry over. Only matching pairs appear as inspected. `studio clean --reread` includes `detached_pages` in the result when a continuation was removed.
+
+During `studio reread --progress`, the `saving` step has no page number. Wait for a successful exit before using the new project. With `--json --job-errors`, `refinement_check` and `protected_continuation` include the one-based PDF `page` that blocked the copy.
+
 After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child. Studio omits the field and the message when no link was removed.
 
 In the desk, choose **Reread locally → Scan pages**. Use one-based PDF page numbers. The CLI option `--scan-pages` excludes `--mode` and `--pages`. Check `protected` in the plan. Edit history including undone edits, covered text, redactions or incomplete annotation checks on a selected page stop the request. In the child, scans replace all text, links and outline entries on those pages. The original PDF remains intact. `--no-cache` avoids writing OCR results in the parent. Check `words_replaced`, `words_added` and any `scan_no_text` pages in the child’s `reread.json`. A scan without words requires visual inspection. A mixed project cannot serve as an independent scan with `--against`.

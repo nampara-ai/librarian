@@ -1042,6 +1042,9 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
     );
     let output = parent.join(name);
     require_unused(&output)?;
+    if internal_copy(t, &project, &output)?.is_none() {
+        return Ok(None);
+    }
     let action = if mode == RereadMode::Scan {
         format!("Scan PDF pages {pages:?} in the new copy")
     } else {
@@ -1057,7 +1060,7 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
         _ => "A reusable local OCR cache may be written in the original project.",
     };
     let summary = format!(
-        "{action} · {label}\n{counts}\n{disclosure}\nNo AI edition carried over. New project: {}",
+        "{action} · {label}\n{counts}\n{disclosure}\nThe copy keeps the original PDF and pre-edit text. No AI edition carries over.\nNew project  {}",
         display(&output)
     );
     let cache = if supports_cache(mode) {
@@ -1113,7 +1116,11 @@ fn reread(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result
             };
             let report = project.reread(&root, &output, options, |done, total, page| {
                 ensure!(!cancel.load(Ordering::Relaxed), ui::StudioStopped);
-                let _ = tx.send(format!("Page {page} · {done}/{total} complete"));
+                let _ = tx.send(if page == 0 {
+                    "Saving and verifying the new project…".into()
+                } else {
+                    format!("Page {page} · {done}/{total} complete")
+                });
                 Ok(())
             })?;
             let child = Project::open(&output)

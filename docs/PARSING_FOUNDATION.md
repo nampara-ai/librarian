@@ -62,6 +62,12 @@ Under **Reread locally**, **Selective** and **Structure** skip pages with edit h
 
 During execution Studio checks display geometry, renders each candidate and measures tables without prior model regions. It validates inferred regions and reconstructs layout from existing word slots. Reading order and table cells can change. A failed check stops publication. The top-level `structure_pages` in `reread.json` lists processed pages even if inference found no regions. Empty structure lists and maps are omitted.
 
+On native pages without layout proposals, the parser checks numeric rows against the drawn columns before using whitespace to infer a table. For a ruled heading above unruled rows, each record must fit the leaf columns. A competing grid, an overlapping figure or an unassigned readable word can prevent the join.
+
+Every reread copies the full PDF. Its raw transcript can include text from before manual edits. Keep the copy private. Selective and Structure check eligible pages for original text covered by a later fill, including words outside current blocks. If the check fails, inspect `source.pdf` and import a new project. Saved inspection IDs in `inspections.json` carry over. Only matching pairs appear as inspected. `studio clean --reread` includes `detached_pages` in the result when a continuation was removed.
+
+During `studio reread --progress`, the `saving` step has no page number. Wait for a successful exit before using the new project. With `--json --job-errors`, `refinement_check` and `protected_continuation` include the one-based PDF `page` that blocked the copy.
+
 For a short title in the bottom margin of a hidden OCR layer, Studio checks compatible running rows on both sides within four pages. It ignores a separate trailing page number for comparison. The title must match established footers on both sides or a nearby heading. Inferred matches cannot corroborate another recovery. The transcript retains running text.
 
 Rebuilding selected pages can replace the next visible block after a page break. Before replaying edits, Studio checks links across the splice by page, role, layer and rectangle. Paragraphs must still start with the same source word slot and token. Tables must retain their grid and cells. Studio clears incompatible links. For a tight join, it can restore an omitted line-end hyphen from the original word when the stem and visible evidence agree.

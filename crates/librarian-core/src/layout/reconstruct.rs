@@ -189,6 +189,23 @@ fn eligible_field(field: &super::finder::Field, tables: &[Rect], figures: &[Rect
             .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
 }
 
+// Some fields extend beyond a drawn header. Compare against the entire
+// measured body, and require a unique claim for every word within its bounds.
+fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
+    if !table.numeric(ctx) {
+        return false;
+    }
+    let mut free = available.to_vec();
+    for id in table.words() {
+        if !std::mem::take(&mut free[id as usize]) {
+            return false;
+        }
+    }
+    !free.iter().zip(&ctx.page.words).any(|(&free, w)| {
+        (free || (w.rotated && ctx.page.readable(w, false))) && table.bbox.contains_center(&w.bbox)
+    })
+}
+
 fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
@@ -713,6 +730,34 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
         let mut check_occupancy = false;
         let caption = figure_caption(&grid.bbox);
+        if learned
+            && caption != Some(true)
+            && let Some(table) = std::iter::once(grid)
+                .chain(grid.with_implied_edges.as_deref())
+                .filter_map(|grid| super::tables::measured(ctx, grid, &available))
+                .find(|table| {
+                    // A single enclosing frame has no competing partition.
+                    let rival = grids.iter().enumerate().any(|(j, g)| {
+                        j != index
+                            && (g.rows > 1 || g.cols > 1)
+                            && g.bbox.intersection_area(&table.bbox) > 0.
+                    });
+                    !rival
+                        && !figures
+                            .iter()
+                            .chain(&table_boxes)
+                            .any(|r| r.intersection_area(&table.bbox) > 0.)
+                        && complete_records(ctx, table, &available)
+                })
+        {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+            continue;
+        }
         if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))

@@ -123,7 +123,7 @@ pub struct Reread {
     /// without loading engines or writing any files.
     #[arg(long)]
     plan_only: bool,
-    /// Emit JSON progress records on stderr.
+    /// Report work on stderr as JSON lines. The saving step omits page.
     #[arg(long)]
     progress: bool,
 }
@@ -249,9 +249,21 @@ pub(crate) fn run(
     let mut send = super::progress_writer(None);
     let tty = !progress && io::stderr().is_terminal();
     let result = tokio::task::block_in_place(|| {
+        let mut saving = false;
         project.reread(root, output, options, |done, total, page| {
             check()?;
-            if progress {
+            if page == 0 {
+                // The last reversible checkpoint occurs under a read lock.
+                // Poll cancellation again there without writing to a pipe.
+                if !std::mem::replace(&mut saving, true) {
+                    if progress {
+                        send(&serde_json::json!({"phase":"reread","step":"saving","done":done,"total":total}))?;
+                    } else if tty {
+                        eprint!("\rSaving and verifying the new project…                    ");
+                        io::stderr().flush()?;
+                    }
+                }
+            } else if progress {
                 send(&serde_json::json!({"phase":"reread","done":done,"total":total,"page":page}))?;
             } else if tty {
                 eprint!("\rLocal reread · page {page} · {done}/{total} complete    ");

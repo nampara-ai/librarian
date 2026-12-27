@@ -36,6 +36,14 @@ pub enum JobIssue {
     Replies,
     #[error("{0}")]
     Destination(String),
+    #[error(
+        "Rereading would change a continuation on protected page {0}. The original project is unchanged."
+    )]
+    ProtectedContinuation(u32),
+    #[error(
+        "Cannot rule out covered text on page {0}. Inspect source.pdf and reimport it into a new project before refining."
+    )]
+    RefinementCheck(u32),
 }
 
 /// The UI must distinguish an unsuccessful edit from a committed edit whose

@@ -259,3 +259,40 @@ pub(crate) fn join(ctx: &Ctx, head: &mut TableNode, body: &mut TableNode, painte
     head.ruled = false;
     true
 }
+
+// Some spreadsheets draw only the tiers of the header. Require the
+// unruled body to stand on its own, with every value within the physically
+// drawn leaf columns. Never extend a partial grid through an intervening line.
+pub(super) fn attach_aligned(ctx: &Ctx, head: &mut TableNode, available: &[bool]) -> bool {
+    use crate::layout::regions::{Node, segment};
+    let Some((xs, ys)) = tracks(head) else {
+        return false;
+    };
+    if !lattice::drawn_headers(&ctx.page.rules, &xs, &ys, &[])
+        .is_some_and(|cells| cells.iter().any(|c| c.colspan > 1))
+    {
+        return false;
+    }
+    let bounds = head.bbox;
+    let below: Vec<u32> = ctx
+        .page
+        .words
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| {
+            let x = w.bbox.cx();
+            (available[i] && w.bbox.y >= bounds.bottom() && x >= bounds.x && x <= bounds.right())
+                .then_some(i as u32)
+        })
+        .collect();
+    if below.len() < head.cols as usize * 2 {
+        return false;
+    }
+    let Some(Node::Table(mut body)) = segment(ctx, &below, Vec::new(), &[], None)
+        .into_iter()
+        .next()
+    else {
+        return false;
+    };
+    join(ctx, head, &mut body, false)
+}

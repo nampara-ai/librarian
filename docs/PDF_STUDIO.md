@@ -247,6 +247,12 @@ Both modes require a new destination outside the original project. They leave th
 
 Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.
 
+A copy includes every PDF page, including protected pages outside the selection. The raw transcript can include text from before manual edits. Treat the project as private. The desk asks for confirmation when the source has sensitive pages. It blocks submission of a page list that overflowed the input field. Review and edit the list before continuing.
+
+Selective and Structure check embedded words on eligible pages for covering fills, including alternatives outside visible blocks. This check runs before OCR or layout inference. It can stop a reread of an older project. Inspect the source PDF and import a fresh project. A reread carries over validated inspection IDs. A saved inspection applies only when the current pair identity matches. An invalid inspection file prevents publication.
+
+With `--json --job-errors`, a failed source check returns `refinement_check`. A change to a protected continuation returns `protected_continuation`. Both include a one-based `page` in `librarian.failure.v1`. The affected page can be outside the selection. `studio clean --reread` reports nonempty `detached_pages` alongside the cleanup result.
+
 After any reread, check `detached_pages` in `reread.json` or **Check page breaks** in the desk. These list pages where a paragraph or table lost its continuation. The list can include an earlier page outside the selection. If detaching would change a protected page, the reread stops without publishing a child. Open the indicated page and the next page with visible text. Check the last word, including a possible printed hyphen, or the table boundary. A line-end mark can reappear when the word provides matching evidence.
 
 ### Read the plan and report
@@ -264,7 +270,9 @@ The plan gives the `parent` revision, `mode` and `protected` pages. Execution re
 
 With `--progress`, `phase` is `reread` and `page` is the current PDF page. `done` and `total` count OCR regions for Selective and eligible pages for Structure.
 
-If either mode finds no work, the desk returns without saving. CLI execution saves a child with unchanged readings and loads no engines. The progress record gives zero for `page`, `done` and `total`.
+If either mode finds no work, the desk returns without saving. CLI execution saves a child with unchanged readings and loads no engines. The saving record gives zero for `done` and `total`.
+
+When reading finishes, the next progress record carries `step` set to `saving` and omits `page`. Reconstruction, history replay and publication can still fail. Studio checks cancellation again at the publication boundary. Wait for the final exit status before opening the result.
 
 ### Replace selected pages from visible print
 

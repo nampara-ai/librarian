@@ -3,7 +3,7 @@
 use super::geom::{cluster, median, merge_intervals};
 use super::{PageInput, Rect};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GridCell {
     pub row: u32,
     pub col: u32,
@@ -22,6 +22,9 @@ pub(crate) struct Grid {
     pub rows_only: bool,
     pub ambiguous: bool,
     pub row_edges: Vec<f32>,
+    /// Implied borders that may cross the blank stub beside a group heading.
+    /// Only a verified record reader may rely on those extra edges.
+    pub with_implied_edges: Option<Box<Grid>>,
 }
 
 /// One merged straight line: fixed coordinate plus an extent on the other axis.
@@ -607,67 +610,86 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             })
             .copied()
             .collect();
-        // Implied row edges run between the outermost vertical borders that
-        // support them; outer columns without a border still share the row.
-        let hs: Vec<Stroke> = hs
-            .into_iter()
-            .filter(|s| {
-                s.drawn
-                    || !dividers.iter().any(|d| {
-                        (d.at - s.at).abs() <= SNAP && d.from < s.to - SNAP && d.to > s.from + SNAP
-                    })
-            })
-            .map(|mut s| {
-                if dividers.iter().any(|d| (d.at - s.at).abs() <= SNAP) {
-                    return s;
-                }
-                if s.from - left <= 0.5 * (right - left) && s.from > left {
-                    let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
-                    if lone {
-                        s.from = left;
-                    }
-                }
-                if right - s.to <= 0.5 * (right - left) && s.to < right {
-                    let lone = !vs.iter().any(|v| v.at > s.to + SNAP);
-                    if lone {
-                        s.to = right;
-                    }
-                }
-                s
-            })
-            .collect();
-        let mut xs: Vec<f32> = vs.iter().map(|s| s.at).collect();
-        xs.push(left);
-        xs.push(right);
-        let xs = edges(xs);
-        let mut ys: Vec<f32> = hs.iter().map(|s| s.at).collect();
-        for v in &vs {
-            ys.push(v.from);
-            ys.push(v.to);
-        }
-        let ys: Vec<f32> = edges(ys)
-            .into_iter()
-            .filter(|y| *y >= top - SNAP && *y <= bottom + SNAP)
-            .collect();
-        if xs.len() < 2 || ys.len() < 2 || xs.len() > 60 || ys.len() > 400 {
-            continue;
-        }
-        let (rows, cols) = (ys.len() - 1, xs.len() - 1);
-        let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
-        let rows_only = cols > 1
-            && cells
+        let project = |dividers: &[Stroke]| {
+            // Implied row edges run between the outermost vertical borders that
+            // support them; outer columns without a border still share the row.
+            let hs: Vec<Stroke> = hs
                 .iter()
-                .all(|c| c.col == 0 && c.colspan as usize == cols)
-            || cols == 1;
-        out.push(Grid {
-            bbox: Rect::from_edges(left, top, right, bottom),
-            rows: rows as u32,
-            cols: cols as u32,
-            cells,
-            rows_only,
-            ambiguous,
-            row_edges: ys,
-        });
+                .filter(|s| {
+                    s.drawn
+                        || !dividers.iter().any(|d| {
+                            (d.at - s.at).abs() <= SNAP
+                                && d.from < s.to - SNAP
+                                && d.to > s.from + SNAP
+                        })
+                })
+                .copied()
+                .map(|mut s| {
+                    if dividers.iter().any(|d| (d.at - s.at).abs() <= SNAP) {
+                        return s;
+                    }
+                    if s.from - left <= 0.5 * (right - left) && s.from > left {
+                        let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
+                        if lone {
+                            s.from = left;
+                        }
+                    }
+                    if right - s.to <= 0.5 * (right - left) && s.to < right {
+                        let lone = !vs.iter().any(|v| v.at > s.to + SNAP);
+                        if lone {
+                            s.to = right;
+                        }
+                    }
+                    s
+                })
+                .collect();
+            let mut xs: Vec<f32> = vs.iter().map(|s| s.at).collect();
+            xs.push(left);
+            xs.push(right);
+            let xs = edges(xs);
+            let mut ys: Vec<f32> = hs.iter().map(|s| s.at).collect();
+            for v in &vs {
+                ys.push(v.from);
+                ys.push(v.to);
+            }
+            let ys: Vec<f32> = edges(ys)
+                .into_iter()
+                .filter(|y| *y >= top - SNAP && *y <= bottom + SNAP)
+                .collect();
+            if xs.len() < 2 || ys.len() < 2 || xs.len() > 60 || ys.len() > 400 {
+                return None;
+            }
+            let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+            let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
+            let rows_only = cols > 1
+                && cells
+                    .iter()
+                    .all(|c| c.col == 0 && c.colspan as usize == cols)
+                || cols == 1;
+            Some(Grid {
+                bbox: Rect::from_edges(left, top, right, bottom),
+                rows: rows as u32,
+                cols: cols as u32,
+                cells,
+                rows_only,
+                ambiguous,
+                row_edges: ys,
+                with_implied_edges: None,
+            })
+        };
+        if let Some(mut grid) = project(&dividers) {
+            if !dividers.is_empty()
+                && !grid.rows_only
+                && grid.cols >= 3
+                && page.regions.is_none()
+                && let Some(other) = project(&[])
+                && !other.ambiguous
+                && other.cells != grid.cells
+            {
+                grid.with_implied_edges = Some(Box::new(other));
+            }
+            out.push(grid);
+        }
     }
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out

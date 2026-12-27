@@ -1717,7 +1717,7 @@ fn covered_slots(
 pub(crate) fn check_overpaint(
     page: &PdfPage<'_>,
     input: &PageInput,
-    slots: &std::collections::BTreeSet<u32>,
+    eligible: impl Fn(usize, &Word) -> bool,
 ) -> Result<()> {
     let (width, height, display) = page_geometry(page);
     let mut drawn = Drawn {
@@ -1751,7 +1751,7 @@ pub(crate) fn check_overpaint(
         height,
         &input.words,
         &drawn.overpaint,
-        |i, _| slots.contains(&(i as u32)),
+        eligible,
     )?;
     if !hidden.is_empty() {
         bail!(

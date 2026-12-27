@@ -93,8 +93,7 @@ impl Element {
     }
 }
 
-/// Fill a drawn grid with the words that lie inside its cells.
-pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+fn inside_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Vec<u32>> {
     let area = grid.bbox.grow(1.5);
     let inside: Vec<u32> = (0..ctx.page.words.len() as u32)
         .filter(|id| available[*id as usize] && area.contains_center(&ctx.word(*id).bbox))
@@ -102,9 +101,11 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     if inside.len() < 2 {
         return None;
     }
-    if grid.rows_only {
-        return from_row_bands(ctx, grid, &inside);
-    }
+    Some(inside)
+}
+
+fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option<TableNode> {
+    let area = grid.bbox.grow(1.5);
     let mut cells: Vec<TableCell> = grid
         .cells
         .iter()
@@ -212,7 +213,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     if cells.len() >= 12 && filled * 5 < cells.len() {
         return None;
     }
-    let mut table = TableNode {
+    Some(TableNode {
         bbox: match extra_left {
             Some(left) => {
                 Rect::from_edges(left, grid.bbox.y, grid.bbox.right(), grid.bbox.bottom())
@@ -225,7 +226,16 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         ruled: true,
         modelled: false,
         confidence: if grid.ambiguous { 0.55 } else { 0.95 },
-    };
+    })
+}
+
+/// Fill a drawn grid with the words that lie inside its cells.
+pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+    let inside = inside_grid(ctx, grid, available)?;
+    if grid.rows_only {
+        return from_row_bands(ctx, grid, &inside);
+    }
+    let mut table = ruled(ctx, grid, available, inside)?;
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
@@ -244,6 +254,41 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     }
     mark_header(ctx, &mut table);
     Some(table)
+}
+
+/// Prefer independent evidence for records over a field inferred from whitespace.
+/// The record readers need the original spans, before generic cell splitting.
+/// Never promote an ordinary grid just because it contains some numbers.
+pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+    if grid.ambiguous || grid.rows_only && grid.rows < 2 {
+        return None;
+    }
+    if !grid.rows_only && grid.cols < 3 {
+        return None;
+    }
+    let inside = inside_grid(ctx, grid, available)?;
+    if grid.rows_only {
+        let bands: Vec<_> = words_by_band(ctx, &grid.row_edges, &inside)
+            .iter()
+            .map(|words| lines_from(ctx, words))
+            .collect();
+        return series::read(ctx, grid, &bands);
+    }
+    let mut table = ruled(ctx, grid, available, inside)?;
+    drop_empty_tracks(&mut table);
+    if let Some(records) = tracks::read(ctx, &table) {
+        return Some(records);
+    }
+    expand_data_bands(ctx, &mut table);
+    if let Some(panels) = panels::read(ctx, &table) {
+        return Some(panels);
+    }
+    if let Some(mut body) = paint::records(ctx, &table, available)
+        && grouped::join(ctx, &mut table, &mut body, true)
+    {
+        return Some(table);
+    }
+    grouped::attach_aligned(ctx, &mut table, available).then_some(table)
 }
 
 /// Some statistical tables rule the header and the column borders, but leave
@@ -611,12 +656,8 @@ fn written_across<'a>(lines: impl Iterator<Item = &'a Line>, width: f32) -> bool
     all >= 5 && full * 5 >= all * 2
 }
 
-fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
-    let edges = &grid.row_edges;
+fn words_by_band(ctx: &Ctx, edges: &[f32], inside: &[u32]) -> Vec<Vec<u32>> {
     let bands = edges.len().saturating_sub(1);
-    if bands < 2 {
-        return framed::framed(ctx, grid, inside);
-    }
     let band_of = |y: f32| -> Option<usize> {
         (0..bands).find(|b| y >= edges[*b] - 0.5 && y <= edges[*b + 1] + 0.5)
     };
@@ -626,6 +667,16 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
             band_words[band].push(id);
         }
     }
+    band_words
+}
+
+fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
+    let edges = &grid.row_edges;
+    let bands = edges.len().saturating_sub(1);
+    if bands < 2 {
+        return framed::framed(ctx, grid, inside);
+    }
+    let band_words = words_by_band(ctx, edges, inside);
     let used: Vec<usize> = (0..bands).filter(|b| !band_words[*b].is_empty()).collect();
     if used.len() < 2 {
         return None;

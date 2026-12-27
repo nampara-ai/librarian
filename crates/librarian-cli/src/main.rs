@@ -467,7 +467,7 @@ async fn cli_main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             if job_errors {
-                studio::job::emit(studio::job::code(&error));
+                studio::job::emit_error(&error);
                 return ExitCode::FAILURE;
             }
             if !studio::job::stderr_unavailable(&error) {
