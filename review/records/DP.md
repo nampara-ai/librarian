@@ -145,3 +145,34 @@ do
   done
 done
 ```
+
+A separate exploratory one-worker sweep of the control completed the same 1,530 inputs in 1,492 seconds. It recorded 1,472 parsed documents, 3,099 pages, 58 refusals, zero timeouts and no worker or accounting failures. This corroborates the counts after isolated replays. The timing has no paired candidate.
+
+## Cumulative source revision
+
+Replaying `record_audit.py` against `8c83614` with the same completed layouts reproduced every count on both halves. The debug executable had SHA-256 `35d4e5522e7b76942558a503a2af3ba12d0b87869a185798312ed073288690aa`. This is the same executable used for the cumulative native and WebAssembly parity check described in [PORTABLE.md](PORTABLE.md).
+
+The two-pair rerun used the original control and this cumulative executable with four workers. The order was control, final, final, control. Wall times were 22.63, 14.46, 13.51 and 12.74 seconds. Every run handled the same 200 files. Both builds reproduced the same Markdown and normalized layouts and all scores. No routing decisions changed. This round overlapped other checks. The apparent advantage changed direction between pairs. Keep the timings as local observations.
+
+To reproduce, reuse the pinned evaluator setup above with `BASE` at `184bbfd` and `TIP` at `8c83614`. Use four available CPU IDs. The timed command measures the ordinary Fast path. It does not invoke `records`.
+
+```sh
+for n in 2 4
+do
+    mkdir "paired-lib-$n"
+    taskset -c 0,1,3,8 env/bin/python -B "$B/dp_pair.py" \
+        --repo "$REPO" --library "$PWD/paired-lib-$n" --before "$BASE" \
+        --after "$TIP" --modes fast --pairs "$n" --jobs 4 --out "paired-$n"
+done
+```
+
+A separate four-pair run followed the completion of the local build, lint, and parity checks. No other benchmark was scheduled in this workspace during these pairs. The host is shared. All eight runs reproduced identical Markdown, normalized layouts and routing, with unchanged scores.
+
+| Pair | First | Control seconds | Final seconds |
+| --- | --- | ---: | ---: |
+| 1 | Control | 12.1422 | 12.2966 |
+| 2 | Final | 11.9314 | 10.9143 |
+| 3 | Control | 11.4563 | 12.3260 |
+| 4 | Final | 11.3911 | 12.6379 |
+
+Median elapsed time for 200 pages rose from 11.694 to 12.311 seconds, a 5.28% increase in this debug run. Median process CPU time rose from 25.38 to 26.32 seconds. Resampling the four pairs 10,000 times gave a descriptive 95% range from -8.52% to +10.95% for the median elapsed-time change. The direction remains uncertain. The report generator sits on a separate command path. A release-build test on target hardware is still needed before claiming speed parity or improvement.
