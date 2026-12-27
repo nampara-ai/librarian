@@ -135,6 +135,28 @@ def studio_report(folder, corpus):
             or (ocr == "missing" and reader in ("vision", "vision-fast"))):
         guard.fail("invalid Studio OCR settings")
     result = {"ocr": ocr, "reader": reader, "standalone": run.get("standalone") is True}
+    internal = run.get("sensitive_copy")
+    if not isinstance(internal, bool):
+        guard.fail("expected a Studio receipt with an explicit internal copy policy")
+    result["sensitive_copy"] = internal
+    sums = {"sensitive_documents": 0, "sensitive_pages": 0}
+    for split, size in (("development", 100), ("holdout", 100), ("all", 200)):
+        row = run.get(split)
+        if (not isinstance(row, dict) or row.get("attempted") != size or row.get("saved") != size
+                or not isinstance(row.get("totals"), dict)):
+            guard.fail("incomplete Studio split")
+        totals = row["totals"]
+        docs, pages, total = (totals.get(k) for k in (*sums, "pages"))
+        if (any(type(v) is not int for v in (docs, pages, total))
+                or total < size or not 0 <= docs <= size or not docs <= pages <= total
+                or bool(docs) != bool(pages) or (docs and not internal)):
+            guard.fail("invalid Studio internal copy totals")
+        for k in sums:
+            if split != "all":
+                sums[k] += totals[k]
+            elif sums[k] != totals[k]:
+                guard.fail("inconsistent Studio internal copy totals")
+    result.update(sums)
     for key in ("markdown", "text", "librarian_sha256", "vision_helper_sha256", "pdfium_override_sha256"):
         value = run.get(key)
         if value is None and (key == "pdfium_override_sha256" or key == "vision_helper_sha256" and not reader):
@@ -246,6 +268,10 @@ def main():
     shutil.copyfile(root / "librarian" / "evaluation.json", out / "scores.json")
     with (out / "report.json").open("x", encoding="utf-8") as file:
         json.dump(report, file, indent=2, allow_nan=False)
+    studio = report.get("studio_run")
+    if studio and studio["sensitive_copy"]:
+        print(f"Studio internal working copies enabled for the public benchmark. "
+              f"{studio['sensitive_documents']} documents, {studio['sensitive_pages']} sensitive pages.")
     display(engines)
     print(f"\nRun receipt: {out / 'report.json'}")
 

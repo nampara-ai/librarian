@@ -49,6 +49,10 @@ def invoke(command, cwd, timeout, times, stage):
         times[stage] = time.perf_counter() - start
     if result.returncode != 0:
         # Coarse failure modes only. Never expose diagnostic text or IDs.
+        if stage == 'export' and b'panicked' not in result.stderr and any(message in result.stderr for message in (
+                b'for redaction marks, covered text or missing annotation checks. Affected pages include',
+                b'contains a reading obscured by a later fill. Inspect the PDF and import it into a new project')):
+            raise Failure('export publication refused')
         for pattern, reason in [(b"panicked", "panic"), (b"Check the source crop", "crop"),
                                 (b"Missing image source", "missing source rectangle"),
                                 (b"accounting", "accounting"), (b"cannot find pdfium", "PDFium missing"),
@@ -88,10 +92,17 @@ def evidence(project, rip, pdf, reader):
     read_pages = set(attempted)
     if reader:
         totals.update(local_ocr_pages=len(read_pages), supplied_ocr_pages=0)
+    covered = []
+    complete = True
     seen = {}
     for n, (page, row) in enumerate(zip(pages, coverage, strict=True), 1):
         require(count(page['number']) == n == count(row['page']) and isinstance(page['words'], list),
                 'invalid page evidence')
+        # Keep the internal exception narrower than the product switch.
+        # Never grant it for actual redaction marks or an incomplete survey.
+        overlays = row.get('overlays') or {}
+        if overlays.get('complete') is not True or count(overlays['redactions']):
+            complete = False
         size = len(page['words'])
         seen[n] = bytearray(size)
         parts = {key: count(row[key]) for key in ('native', 'embedded', 'excluded', 'local')}
@@ -101,6 +112,8 @@ def evidence(project, rip, pdf, reader):
             require(origin in ('native', 'ocr_layer', 'ocr'), 'unexpected word origin')
             if origin == 'ocr' or word.get('corroborated'):
                 require(n in read_pages, 'unreported OCR page')
+            if word.get('excluded') == 'covered' and (not covered or covered[-1] != n):
+                covered.append(n)
             if word.get('excluded') is not None:
                 observed['excluded'] += 1
             elif origin == 'ocr':
@@ -140,15 +153,20 @@ def evidence(project, rip, pdf, reader):
             'parser accounting failure')
     totals['words_exactly_once'] = totals['words']
     totals['verified_documents'] = 1
-    return totals
+    return totals, covered, complete
 
 
-def reading(folder, rip, exported):
+def reading(folder, rip, exported, covered):
     path = folder / 'edition.md'
     receipt = json.loads((folder / 'receipt.json').read_bytes())
     require(Path(exported['output']) == path and receipt['edition'] == 'reading', 'wrong export')
     for key in ('source_blake3', 'revision', 'sequence'):
         require(rip[key] == exported['version'][key] == receipt[key], 'revision mismatch')
+    internal = bool(covered)
+    require(exported['sensitive_copy'] is receipt['sensitive_copy'] is internal,
+            'internal copy status mismatch')
+    for pages in (exported['sensitive_pages'], receipt['coverage']['sensitive_pages']):
+        require(pages == covered and all(count(n) for n in pages), 'sensitive page mismatch')
     images = count(exported['images'])
     blank = receipt['likely_blank_images_retained_in_assets']
     crops = receipt['source_crops']
@@ -177,7 +195,8 @@ def reading(folder, rip, exported):
         require(not asset.is_symlink() and asset.is_file(), 'missing export image')
         with asset.open('rb') as stream:
             require(stream.read(8) == b'\x89PNG\r\n\x1a\n', 'invalid export image')
-    counts = Counter(images=images, image_references=len(refs), markdown_bytes=len(raw),
+    counts = Counter(sensitive_documents=int(internal), sensitive_pages=len(covered),
+                     images=images, image_references=len(refs), markdown_bytes=len(raw),
                      empty_editions=int(not text.strip()))
     return {'md': raw, 'text': index_raw}, counts
 
@@ -203,11 +222,16 @@ def measure(args, out, pdf):
         try:
             rip = invoke(command, root, args.timeout, times, 'rip')
             require(Path(rip['project']) == project, 'unexpected import')
-            totals.update(evidence(project, rip, pdf, args.reader))
+            imported, covered, complete = evidence(project, rip, pdf, args.reader)
+            totals.update(imported)
             stage = 'reading export'
-            exported = invoke(base + ['studio', 'export', project, '--output', folder],
-                              root, args.timeout, times, 'export')
-            copies, counts = reading(folder, rip, exported)
+            command = base + ['studio', 'export', project, '--output', folder]
+            if args.sensitive_copy and covered and complete:
+                command.append('--sensitive-copy')
+            exported = invoke(command, root, args.timeout, times, 'export')
+            # If a reader unexpectedly publishes, never score a disallowed copy.
+            require(complete and (not covered or args.sensitive_copy), 'unexpected publication')
+            copies, counts = reading(folder, rip, exported, covered)
             totals.update(counts)
         except Failure as exc:
             error = str(exc)
@@ -250,6 +274,8 @@ def main():
     ap.add_argument('--ocr', choices=('off', 'missing'), default='off')
     ap.add_argument('--reader', choices=('vision', 'vision-fast'),
                     help='required for missing OCR; needs macOS and the sibling librarian-vision executable')
+    ap.add_argument('--sensitive-copy', action='store_true',
+                    help='public benchmark only, permit internal copies for covered words on fully checked inputs without redaction marks')
     ap.add_argument('--timeout', type=int, default=300, help='seconds per CLI invocation')
     args = ap.parse_args()
     if args.timeout <= 0 or args.out.exists() or args.out.is_symlink() or '..' in args.out.parts:
@@ -286,6 +312,7 @@ def main():
     (out / 'md').mkdir()
     (out / 'text').mkdir()
     report = dict(ocr=args.ocr, timeout_seconds=args.timeout, pdfs=benchmark.fingerprint(sources),
+                  sensitive_copy=args.sensitive_copy,
                   librarian_sha256=benchmark.digest(args.librarian),
                   pdfium_override_sha256=benchmark.digest(args.pdfium) if args.pdfium else None)
     if args.standalone:

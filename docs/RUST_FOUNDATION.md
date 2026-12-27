@@ -766,6 +766,8 @@ After the normal scan budget, repeated three-word sequences can use unfilled pos
 
 The import checks word boxes against pixels under filled shapes, including late page backgrounds. Before publication or model use, Studio opens the original PDF to check active native readings and their displaced native alternatives. That requires local PDFium even for text-only output. A pass can be reused only within the same process and project with matching source, base, geometry, word positions and hidden flags. A failed check leaves the project intact.
 
+Studio benchmark reports carry the internal copy setting and document and page counts for each split. A scorer reading a report without the setting requires a fresh run.
+
 Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
 
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.
