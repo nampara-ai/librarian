@@ -79,6 +79,8 @@ pub struct Wanted<'a> {
     sections: Vec<Phrase>,
     samples: Vec<String>,
     meaning: Option<Meaning>,
+    /// The value may stand on several lines.
+    block: bool,
 }
 
 pub struct Lens<'a> {
@@ -223,6 +225,11 @@ impl Lens<'_> {
                     avoid,
                     samples: field.examples.iter().map(|e| outline(e)).collect(),
                     meaning: near::meaning(&field.name),
+                    block: field.leaf()
+                        && matches!(field.kind, Kind::Text)
+                        && text::tokens(&field.name)
+                            .last()
+                            .is_some_and(|t| t == "address"),
                 }
             })
             .collect();
@@ -675,7 +682,7 @@ pub fn candidates(
     for (f, site) in sites {
         let sheet = &sheets[site.sheet];
         let taken = &taken[site.sheet];
-        for (place, region, distance) in regions(sheet, &site, taken) {
+        for (place, region, distance) in regions(sheet, &site, taken, lens.wanted[f].block) {
             let wanted = &lens.wanted[f];
             out.extend(candidate(
                 f, wanted, sheet, &site, place, region, distance, taken, comma,
@@ -752,22 +759,74 @@ fn items(sheet: &Sheet) -> Vec<usize> {
             .count()
             >= 3
     };
+    let centre = |b: &Rect| b.x + b.w / 2.;
+    // What stands to the right at the same height, also where a slanted scan
+    // puts it on the next line.
+    let beside = |segment: &super::sheet::Segment| {
+        let b = &segment.bbox;
+        let lines = segment.line.saturating_sub(1)..(segment.line + 2).min(sheet.lines.len());
+        lines
+            .flat_map(|l| sheet.lines[l].clone())
+            .map(|s| &sheet.segments[s])
+            .filter(|n| {
+                n.bbox.x > b.x && (bottom(&n.bbox).min(bottom(b)) - n.bbox.y.max(b.y)) > 0.3 * b.h
+            })
+            .min_by(|x, y| x.bbox.x.total_cmp(&y.bbox.x))
+            .filter(|n| n.words.clone().any(wordy))
+            .map(|n| (n.bbox.x - right(b)) / segment.size.max(4.))
+    };
     let mut out = Vec::new();
-    for (s, segment) in sheet.segments.iter().enumerate() {
+    // Every label that stands alone, with its centre, its number and its gap.
+    let mut alone: Vec<(usize, f32, u32, f32)> = Vec::new();
+    for segment in &sheet.segments {
         let first = segment.words.start;
         if !label(first) {
             continue;
         }
-        let next = if segment.words.len() > 1 {
-            wordy(first + 1)
-        } else {
-            sheet.segments.get(s + 1).is_some_and(|n| {
-                n.line == segment.line
-                    && wordy(n.words.start)
-                    && n.bbox.x - right(&segment.bbox) < segment.size * 2.5
+        if segment.words.len() > 1 {
+            if wordy(first + 1) {
+                out.push(first);
+            }
+        } else if let Some(gap) = beside(segment).filter(|g| *g < 6.) {
+            let digits = sheet.words[first].text.chars().filter(char::is_ascii_digit);
+            let number = digits.collect::<String>().parse().unwrap_or(0);
+            alone.push((first, centre(&segment.bbox), number, gap));
+        }
+    }
+    // Numbers further from their captions count when they stand in one column
+    // and rise from one to the next.
+    let size = |w: usize| sheet.words[w].size.max(4.);
+    let mut columns: Vec<(f32, f32, f32)> = Vec::new();
+    for &(first, at, _, gap) in &alone {
+        let column: Vec<_> = alone
+            .iter()
+            .filter(|o| (o.1 - at).abs() <= size(first))
+            .collect();
+        let rising = column.windows(2).filter(|w| w[0].2 < w[1].2).count();
+        let whole = column.len() >= 3 && rising * 4 >= (column.len() - 1) * 3;
+        if whole {
+            let y = |c: &(usize, f32, u32, f32)| sheet.words[c.0].bbox.y;
+            columns.push((at, y(column[0]), y(column[column.len() - 1])));
+        }
+        if whole || gap < 2.5 {
+            out.push(first);
+        }
+    }
+    // A short word in such a column in front of a caption is a number read wrong.
+    for segment in sheet.segments.iter().filter(|s| s.words.len() == 1) {
+        let first = segment.words.start;
+        let word = &sheet.words[first];
+        let short = word.text.chars().count() <= 3
+            && word.text.chars().any(char::is_alphanumeric)
+            && value::ticked(&word.text).is_none();
+        if short
+            && !label(first)
+            && columns.iter().any(|c| {
+                (c.0 - centre(&word.bbox)).abs() <= size(first)
+                    && (c.1..=c.2).contains(&word.bbox.y)
             })
-        };
-        if next {
+            && beside(segment).is_some_and(|g| g < 6.)
+        {
             out.push(first);
         }
     }
@@ -788,8 +847,62 @@ fn numbers_an_item(sheet: &Sheet, w: usize) -> bool {
         && (followed || segment.words.len() == 1)
 }
 
+/// An address is printed over several lines, often under a caption that also
+/// asks for a name, which then stands in the first line.
+fn lines_below(sheet: &Sheet, site: &Site, first: Vec<usize>, taken: &[bool]) -> Vec<usize> {
+    let Some(&start) = first.first() else {
+        return first;
+    };
+    let own = &sheet.segments[sheet.words[start].segment];
+    let (left, mut above, mut line) = (sheet.words[start].bbox.x, bottom(&own.bbox), own.line);
+    let mut lines = vec![first];
+    while lines.len() < 5 {
+        line += 1;
+        let Some(next) = sheet.lines.get(line) else {
+            break;
+        };
+        let under = next
+            .clone()
+            .map(|s| &sheet.segments[s])
+            .find(|s| (s.bbox.x - left).abs() <= own.size);
+        let Some(under) = under else {
+            // A line of another column may stand between two lines of the block.
+            if next
+                .clone()
+                .any(|s| sheet.segments[s].bbox.y > above + own.size * 1.2)
+            {
+                break;
+            }
+            continue;
+        };
+        let words = under.words.clone();
+        if under.bbox.y - above > own.size * 0.9
+            || words.clone().any(|w| taken[w] || sheet.words[w].colon)
+        {
+            break;
+        }
+        above = bottom(&under.bbox);
+        lines.push(words.collect());
+    }
+    let named = site.words.iter().any(|&w| {
+        text::tokens(&sheet.words[w].text)
+            .iter()
+            .any(|t| t == "name")
+    });
+    lines
+        .into_iter()
+        .skip(usize::from(named))
+        .flatten()
+        .collect()
+}
+
 /// The runs of words a caption may point to.
-fn regions(sheet: &Sheet, site: &Site, taken: &[bool]) -> Vec<(Place, Vec<usize>, f32)> {
+fn regions(
+    sheet: &Sheet,
+    site: &Site,
+    taken: &[bool],
+    block: bool,
+) -> Vec<(Place, Vec<usize>, f32)> {
     let mut out = Vec::new();
     let last = *site.words.last().expect("a site holds words");
     let first = site.words[0];
@@ -822,12 +935,22 @@ fn regions(sheet: &Sheet, site: &Site, taken: &[bool]) -> Vec<(Place, Vec<usize>
     if !rest.is_empty() {
         out.push((Place::Inline, rest, 0.));
     }
-    if !blocked {
+    // A remark after the caption belongs to it: Name (Last, First).
+    if !blocked || site.runs_on {
         let line = &sheet.lines[s.line];
         if segment + 1 < line.end {
             let next = &sheet.segments[segment + 1];
             let gap = (next.bbox.x - right(&s.bbox)) / s.size.max(4.);
-            out.push((Place::Right, clear(next.words.start, next.words.end), gap));
+            let run = clear(next.words.start, next.words.end);
+            out.push((
+                Place::Right,
+                if block {
+                    lines_below(sheet, site, run, taken)
+                } else {
+                    run
+                },
+                gap,
+            ));
         }
         // Down to three lines below, the first run that shares the width.
         let mut l = s.line + 1;
@@ -845,7 +968,15 @@ fn regions(sheet: &Sheet, site: &Site, taken: &[bool]) -> Vec<(Place, Vec<usize>
                     if b.bbox.x < area.x - s.size * 3. {
                         run.retain(|&w| sheet.words[w].bbox.x >= area.x - s.size);
                     }
-                    out.push((Place::Below, run, drop.max(0.)));
+                    out.push((
+                        Place::Below,
+                        if block {
+                            lines_below(sheet, site, run, taken)
+                        } else {
+                            run
+                        },
+                        drop.max(0.),
+                    ));
                 }
                 break;
             }

@@ -211,6 +211,28 @@ fn skeleton(field: &Field) -> Value {
     }
 }
 
+/// An empty list that may be null says so, like every other field without a value.
+fn emptied(field: &Field, data: &mut Value) {
+    match (&field.kind, data) {
+        (Kind::Object(fields), Value::Object(map)) => {
+            for f in fields {
+                if let Some(value) = map.get_mut(&f.name) {
+                    emptied(f, value);
+                }
+            }
+        }
+        (Kind::List(_), data) if field.nullable && data.as_array().is_some_and(Vec::is_empty) => {
+            *data = Value::Null;
+        }
+        (Kind::List(item), Value::Array(all)) => {
+            for value in all {
+                emptied(item, value);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Fill `shape` from the exact bytes of a parse layout written with word
 /// positions.
 pub fn extract(
@@ -309,10 +331,11 @@ pub fn fill(
         Kind::Object(fields) => reader.object(fields, "", &mut data, Region::ALL),
         Kind::List(_) => {
             data = Value::Array(vec![]);
-            reader.list(shape, "", &mut data, Region::ALL);
+            reader.list(shape, "", &mut data, Region::ALL, false);
         }
         _ => return Err("The schema must describe a record or a list of records".into()),
     }
+    emptied(shape, &mut data);
     Ok(Report {
         schema: SCHEMA.into(),
         source_blake3: source.into(),
@@ -345,7 +368,13 @@ impl Reader<'_> {
             self.denied
                 .extend(owner.iter().filter(|o| o.1.1 != i).map(|o| *o.0));
             if let Some(slot) = data.pointer_mut(at) {
-                self.list(field, &format!("{path}{at}"), slot, region);
+                self.list(
+                    field,
+                    &format!("{path}{at}"),
+                    slot,
+                    region,
+                    with_labels(&lists),
+                );
             }
             self.denied = before.clone();
         }
@@ -592,16 +621,26 @@ impl Reader<'_> {
         for (i, map) in own {
             let map = map.filter(|m| m.score >= best * 0.6);
             // A table without a header of its own goes on from the one before.
-            let next = out.last().filter(|m| !m.sideways).and_then(|m| {
-                rows::follow(
-                    &lens,
-                    m,
-                    &self.grids[m.grid],
-                    &self.grids[i],
-                    i,
-                    &self.habits,
-                )
-            });
+            let root = out
+                .iter()
+                .rev()
+                .find(|m| !m.follows)
+                .map(|m| &self.grids[m.grid]);
+            let next = out
+                .last()
+                .filter(|m| !m.sideways)
+                .zip(root)
+                .and_then(|(m, root)| {
+                    rows::follow(
+                        &lens,
+                        m,
+                        root,
+                        &self.grids[m.grid],
+                        &self.grids[i],
+                        i,
+                        &self.habits,
+                    )
+                });
             match (map, next) {
                 (Some(own), Some(next)) if next.score > own.score => out.push(next),
                 (Some(own), _) => out.push(own),
@@ -612,11 +651,12 @@ impl Reader<'_> {
         out
     }
 
-    fn list(&mut self, list: &Field, path: &str, data: &mut Value, region: Region) {
+    /// `beside` says that a list of rows with a label of their own stands next to this one.
+    fn list(&mut self, list: &Field, path: &str, data: &mut Value, region: Region, beside: bool) {
         let Kind::List(item) = &list.kind else { return };
         let Kind::Object(fields) = &item.kind else {
             if !matches!(item.kind, Kind::List(_)) {
-                self.singles(list, item, path, data, region);
+                self.singles(list, item, path, data, region, beside);
             }
             return;
         };
@@ -679,7 +719,13 @@ impl Reader<'_> {
         self.titled(leaves, &at, &mut record, region, true);
         for (field, _, inside) in inner {
             if let Some(slot) = record.pointer_mut(inside) {
-                self.list(field, &format!("{at}{inside}"), slot, region);
+                self.list(
+                    field,
+                    &format!("{at}{inside}"),
+                    slot,
+                    region,
+                    with_labels(inner),
+                );
             }
         }
         if !blank(&record) {
@@ -828,6 +874,7 @@ impl Reader<'_> {
             _ => None,
         });
         let maps = self.tables(leaves, spread.is_some(), region);
+        let lens = lens(leaves, &self.vocabulary);
         let mut fresh = Vec::new();
         for map in &maps {
             let grid = &self.grids[map.grid];
@@ -866,7 +913,44 @@ impl Reader<'_> {
                 }
                 continue;
             }
+            let (starts, typed) = rows::starts(&lens, grid, map);
+            // Columns that no field takes and that hold anything at all.
+            let open_columns: Vec<u32> = (0..table.cols)
+                .filter(|&col| !map.columns.iter().flatten().any(|c| c.0 == col))
+                .filter(|&col| rows::holds(table, map.from, col))
+                .collect();
+            let mut open = map.follows && !out.is_empty();
             for row in rows::body(table, map.from) {
+                if starts.as_ref().is_some_and(|s| !s.contains(&row.row)) {
+                    // The row goes on with the record above it.
+                    let here = format!("{path}/{}", out.len().saturating_sub(1));
+                    if let Some(last) = out.last_mut().filter(|_| open) {
+                        for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
+                            let free = last.pointer(at).is_some_and(Value::is_null);
+                            if let Some((col, strength)) = mapped.filter(|_| free)
+                                && let Some(cell) = row.cells.iter().find(|c| c.col == col)
+                            {
+                                let title = table.columns[col as usize].path.join(" / ");
+                                self.put(
+                                    field, at, cell, table, title, strength, &here, last,
+                                    &mut fresh,
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
+                // A row without any of the values that the other rows give is a
+                // heading, a remark or the rest of a wrapped line.
+                let given = |col: &u32| {
+                    row.cells
+                        .iter()
+                        .any(|c| c.col == *col && !c.text.trim().is_empty())
+                };
+                if starts.is_none() && typed.len() >= 2 && !typed.iter().any(given) {
+                    continue;
+                }
+                open = true;
                 let mut record = skeleton(item);
                 let mut any = 0;
                 let here = format!("{path}/{}", out.len());
@@ -897,10 +981,7 @@ impl Reader<'_> {
                 }
                 if let Some((single, at)) = spread {
                     let mut values = Vec::new();
-                    for col in 0..table.cols {
-                        if map.columns.iter().flatten().any(|c| c.0 == col) {
-                            continue;
-                        }
+                    for &col in &open_columns {
                         let cell = row
                             .cells
                             .iter()
@@ -929,6 +1010,7 @@ impl Reader<'_> {
                 if any == 0 {
                     continue;
                 }
+                self.units(leaves, map, &here, &mut record, &mut fresh);
                 // What the row does not say, the section above it may.
                 if let Some(above) = rows::section(table, row) {
                     for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
@@ -1003,6 +1085,83 @@ impl Reader<'_> {
         false
     }
 
+    /// Units that stand behind their value in one cell, 70 kW, when the schema
+    /// asks for both.
+    fn units(
+        &self,
+        leaves: &Leaves<'_>,
+        map: &rows::Mapping,
+        here: &str,
+        record: &mut Value,
+        said: &mut Vec<Found>,
+    ) {
+        let rest = |name: &str, word: &str| {
+            let mut tokens = text::tokens(name);
+            let at = tokens.iter().position(|t| t == word)?;
+            tokens.remove(at);
+            Some(tokens)
+        };
+        for (u, (unit, _, unit_at)) in leaves.iter().enumerate() {
+            let Some(asked) = rest(&unit.name, "unit").filter(|_| map.columns[u].is_none()) else {
+                continue;
+            };
+            let value = leaves
+                .iter()
+                .find(|(f, _, _)| rest(&f.name, "value").is_some_and(|t| t == asked));
+            let Some((value, _, value_at)) = value else {
+                continue;
+            };
+            let path = format!("{here}{value_at}");
+            let Some(found) = said
+                .iter()
+                .rposition(|f| f.path == path && f.status == Status::Found)
+            else {
+                continue;
+            };
+            let printed = said[found].printed.clone().unwrap_or_default();
+            let words: Vec<&str> = printed.split_whitespace().collect();
+            let figure = |w: &&&str| {
+                w.chars().any(|c| c.is_ascii_digit()) && !w.chars().any(char::is_alphabetic)
+            };
+            let figures = words.iter().take_while(figure).count();
+            let named = words.len() - figures;
+            if figures == 0
+                || !(1..=3).contains(&named)
+                || words[figures..]
+                    .iter()
+                    .any(|w| w.chars().any(|c| c.is_ascii_digit()))
+            {
+                continue;
+            }
+            let (number, name) = (words[..figures].join(" "), words[figures..].join(" "));
+            let source = said[found].words.clone();
+            let apart = source.len() == words.len();
+            for (field, at, text, own) in [
+                (*value, value_at, number, 0..figures),
+                (*unit, unit_at, name, figures..words.len()),
+            ] {
+                let Some(v) = value::meaning(field, &text, &self.habits) else {
+                    continue;
+                };
+                let Some(slot) = record.pointer_mut(at) else {
+                    continue;
+                };
+                *slot = v;
+                let mut entry = said[found].clone();
+                entry.path = format!("{here}{at}");
+                entry.printed = Some(text);
+                if apart {
+                    entry.words = source[own].to_vec();
+                }
+                if entry.path == path {
+                    said[found] = entry
+                } else {
+                    said.push(entry)
+                }
+            }
+        }
+    }
+
     /// A list of single values: the headers of a table when it asks for them, a
     /// column that carries its name, or what follows its caption.
     fn singles(
@@ -1012,6 +1171,7 @@ impl Reader<'_> {
         path: &str,
         data: &mut Value,
         region: Region,
+        beside: bool,
     ) {
         let one = Field {
             kind: item.kind.clone(),
@@ -1026,11 +1186,12 @@ impl Reader<'_> {
                 .grids
                 .iter()
                 .find(|g| region.holds(self.at(g.table.page), &g.bbox));
-            let named = grid.is_some_and(|g| rows::names_rows(g));
+            let named = beside || grid.is_some_and(|g| rows::names_rows(g));
             for column in grid
                 .iter()
                 .flat_map(|g| &g.table.columns)
                 .filter(|c| !c.path.is_empty() && !(named && c.col == 0))
+                .filter(|c| grid.is_none_or(|g| rows::holds(&g.table, g.table.header_rows, c.col)))
             {
                 let table = &grid.expect("a column has a table").table;
                 let cells: Vec<&Cell> = column
@@ -1183,6 +1344,21 @@ fn numbered_title(caption: &str) -> (Option<(String, &str)>, &str) {
     }
 }
 
+/// Whether one of these lists holds rows with a label and a list of values. The
+/// headers beside such a list name the values and not the labels.
+fn with_labels(lists: &Leaves<'_>) -> bool {
+    lists.iter().any(|(list, _, _)| match &list.kind {
+        Kind::List(item) => {
+            let fields = item.children();
+            fields.iter().any(|f| matches!(f.kind, Kind::Text))
+                && fields
+                    .iter()
+                    .any(|f| matches!(&f.kind, Kind::List(one) if one.leaf()))
+        }
+        _ => false,
+    })
+}
+
 /// A printed text without the row of dots that leads the eye to the next column.
 fn led(printed: &str) -> &str {
     let short = printed.trim_end_matches(|c: char| c == '.' || c == '…' || c.is_whitespace());
@@ -1195,8 +1371,15 @@ fn led(printed: &str) -> &str {
 
 /// A value without the marks that only separate it from its neighbours.
 fn trimmed(printed: &str) -> &str {
-    led(printed)
-        .trim()
+    // A speck in front of a grouped number: .26-3839121.
+    let speck = |s: &&str| {
+        s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('-') && !s.contains('.')
+    };
+    let printed = led(printed).trim();
+    printed
+        .strip_prefix('.')
+        .filter(speck)
+        .unwrap_or(printed)
         .trim_end_matches([':', ';', '|'])
         .trim_start_matches([':', '|'])
         .trim()

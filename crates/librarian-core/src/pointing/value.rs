@@ -421,7 +421,12 @@ pub fn find(sort: Sort, words: &[&str], comma: bool) -> Option<(Range<usize>, f3
             (7..=15).contains(&count).then_some((start..end, 1.))
         }
         Sort::Code => {
-            let start = (0..n).find(|&i| coded(words[i]))?;
+            let Some(start) = (0..n).find(|&i| coded(words[i])) else {
+                // Now and then a code is a word: MULTI, TBD, EXEMPT.
+                let word = bare(words.first()?);
+                let capital = word.len() >= 2 && word.chars().all(|c| c.is_ascii_uppercase());
+                return (capital && n == 1).then_some((0..1, 0.45));
+            };
             // Codes may be printed in groups: DE12 3456 7890, 12-34 567.
             let mut end = start + 1;
             while end < n && coded(words[end]) && end - start < 6 {

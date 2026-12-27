@@ -27,6 +27,8 @@ pub struct Field {
     /// Example values given by the caller.
     pub examples: Vec<String>,
     pub about: String,
+    /// The schema allows null.
+    pub nullable: bool,
 }
 
 impl Field {
@@ -142,6 +144,7 @@ fn plain(name: &str, kind: Kind) -> Field {
         examples: vec![],
         about: String::new(),
         kind,
+        nullable: false,
     }
 }
 
@@ -186,10 +189,12 @@ fn declared_field(name: &str, schema: &Value, root: &Value, depth: usize) -> Fie
     let mut about = said(schema, "description");
     let mut title = said(schema, "title");
     let mut body = follow(schema, root);
+    let mut nullable = false;
     // A nullable or combined type: take the first branch that is not null.
     for _ in 0..DEEPEST {
         about = about.or_else(|| said(body, "description"));
         title = title.or_else(|| said(body, "title"));
+        nullable |= null(body);
         let branch = ["anyOf", "oneOf", "allOf"].iter().find_map(|k| {
             body.get(k)?
                 .as_array()?
@@ -250,7 +255,22 @@ fn declared_field(name: &str, schema: &Value, root: &Value, depth: usize) -> Fie
             .extend(examples.iter().filter_map(Value::as_str).map(str::to_owned));
     }
     field.about = about;
+    field.nullable = nullable || null(body);
     field
+}
+
+/// Whether a schema allows null, by its type or by one of its branches.
+fn null(schema: &Value) -> bool {
+    let named = |v: &Value| match v.get("type") {
+        Some(Value::String(s)) => s == "null",
+        Some(Value::Array(all)) => all.iter().any(|x| x == "null"),
+        _ => false,
+    };
+    let any = |k: &str| {
+        let all = schema.get(k).and_then(Value::as_array);
+        all.is_some_and(|all| all.iter().any(named))
+    };
+    named(schema) || any("anyOf") || any("oneOf")
 }
 
 fn fields(map: &Map<String, Value>, root: &Value, depth: usize) -> Vec<Field> {

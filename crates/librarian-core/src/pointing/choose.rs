@@ -9,11 +9,13 @@ pub trait Chooser {
 /// A weighted sum of the features through a logistic curve.
 pub struct Weights(pub [f32; FEATURES]);
 
+/// Fitted on made-up documents (`tools/train/pointing`), never on evaluation
+/// data. The two signals of form boxes do not occur in them and are set by hand.
 impl Default for Weights {
     fn default() -> Self {
         Self([
-            -7.6, 6.0, 1.0, 0.8, 0.4, 0.9, 1.0, 0.5, 0.6, 0.5, 0.2, 0.6, -2.5, 1.5, -2.5, -2.0,
-            0.6, -1.5, -2.0, -1.2, 0.6, -2.5, -3.0, 2.0, -4.0, 0.8,
+            -11.48, 3.1, 4.52, -2.29, 0., 2.21, 0.55, 1.34, 0.42, -0.02, -0.4, 0., -0.23, 4.45,
+            -0.32, 0., 0., 0., -0.81, -2.47, 0., -5.82, 0.03, 2., -4., 1.39,
         ])
     }
 }

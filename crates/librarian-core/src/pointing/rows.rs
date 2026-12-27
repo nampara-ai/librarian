@@ -41,7 +41,104 @@ pub struct Mapping {
     pub follows: bool,
 }
 
-pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
+/// A first row that holds the same kind of print as the rows under it is no
+/// header, whatever its place or its type face says.
+fn undress(table: &mut Table) {
+    if table.header_rows != 1 || table.rows < 2 {
+        return;
+    }
+    let row = |r: &&records::Row| r.row == 0;
+    let Some(first) = table.records.iter().find(row) else {
+        return;
+    };
+    let (mut alike, mut other) = (0, 0);
+    for c in first
+        .cells
+        .iter()
+        .filter(|c| c.col > 0 && !c.text.trim().is_empty())
+    {
+        let same = c.colspan == 1
+            && !period(&c.text)
+            && digits(std::iter::once(c.text.as_str()))
+                .zip(digits(column(table, c.col, 1)))
+                .is_some_and(|(a, b)| a >= 0.3 && b >= 0.3 && (a - b).abs() <= 0.45);
+        if same { alike += 1 } else { other += 1 }
+    }
+    if alike == 0 || alike < other {
+        return;
+    }
+    table.header_rows = 0;
+    for c in &mut table.columns {
+        c.path.clear();
+    }
+    for r in table.records.iter_mut().filter(|r| r.row == 0) {
+        r.role = Row::Data;
+    }
+}
+
+/// A year or a short label of a period heads a column of figures: 2021, Q3.
+fn period(text: &str) -> bool {
+    let year = |w: &str| {
+        w.len() == 4 && matches!(&w[..2], "19" | "20") && w.bytes().all(|b| b.is_ascii_digit())
+    };
+    let mut words = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty());
+    words.clone().any(year) || words.all(|w| w.len() <= 3)
+}
+
+/// The rows that start a record, when a column counts the records and rows
+/// without a number stand between them; and the columns that give amounts, dates
+/// and codes.
+pub fn starts(
+    lens: &Lens<'_>,
+    grid: &Grid,
+    map: &Mapping,
+) -> (Option<std::collections::BTreeSet<u32>>, Vec<u32>) {
+    let table = &grid.table;
+    let number = |row: &records::Row, col: u32| {
+        let text = row.cells.iter().find(|c| c.col == col)?.text.trim();
+        let word = text.split_whitespace().next()?.trim_end_matches(['.', ')']);
+        let plain = word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit());
+        // 1990, 1991 are years, 0004 is the fourth record.
+        plain
+            .then(|| word.parse::<u32>().ok())
+            .flatten()
+            .filter(|n| *n < 1000)
+    };
+    let all = body(table, map.from).count();
+    let mut columns: Vec<u32> = map.columns.iter().flatten().map(|c| c.0).collect();
+    columns.push(0);
+    columns.sort_unstable();
+    let starts = columns.into_iter().find_map(|col| {
+        let said: Vec<(u32, u32)> = body(table, map.from)
+            .filter_map(|r| Some((r.row, number(r, col)?)))
+            .collect();
+        // One more than the number before it, or the first of a new count.
+        let steps = said.windows(2).filter(|w| w[1].1 == w[0].1 + 1).count();
+        let anew = said
+            .windows(2)
+            .filter(|w| w[1].1 == 1 && w[0].1 > 1)
+            .count();
+        (said.len() >= 3
+            && steps >= 2
+            && (steps + anew) * 5 >= (said.len() - 1) * 4
+            && said.len() < all)
+            .then(|| said.iter().map(|s| s.0).collect())
+    });
+    let typed = map
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(f, _)| matches!(lens.wanted[*f].sort, Sort::Amount | Sort::Date | Sort::Code))
+        .filter_map(|(_, c)| Some((*c)?.0))
+        .filter(|&c| column(table, c, map.from).any(|t| !t.trim().is_empty()))
+        .collect();
+    (starts, typed)
+}
+
+pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
+    undress(&mut table);
     let mut ids = |s: &str| -> Vec<u32> {
         super::text::tokens(s)
             .into_iter()
@@ -97,12 +194,7 @@ pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabula
         *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
     }
     let digits = (0..table.cols)
-        .map(|c| {
-            let printed: String = column(&table, c, 0).collect();
-            let all = printed.chars().filter(|c| c.is_alphanumeric()).count();
-            (all > 0)
-                .then(|| printed.chars().filter(char::is_ascii_digit).count() as f32 / all as f32)
-        })
+        .map(|c| digits(column(&table, c, 0)))
         .collect();
     Grid {
         table,
@@ -192,7 +284,12 @@ pub fn map(
     for (f, wanted) in lens.wanted.iter().enumerate() {
         for (c, header) in grid.headers.iter().enumerate() {
             let c = c as u32;
-            let like = lens.header(f, header, &grid.context, vocabulary);
+            // A paragraph in the first row is no header.
+            let like = if header.len() > 16 {
+                0.
+            } else {
+                lens.header(f, header, &grid.context, vocabulary)
+            };
             let (fit, cells) = if grid.headed {
                 (0.7, 0)
             } else {
@@ -313,7 +410,19 @@ fn labelled(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<
         None,
     )
     .filter(|&f| lens.wanted[f].sort == Sort::Text)?;
-    let value = named(&["value", "result", "rate"], Some(label))?;
+    let tokens = |f: usize| super::text::tokens(&lens.wanted[f].field.name);
+    let all = 0..lens.wanted.len();
+    // Two fields that ask for a value need a header to tell them apart.
+    if all
+        .clone()
+        .filter(|&f| tokens(f).last().is_some_and(|t| t == "value"))
+        .count()
+        > 1
+    {
+        return None;
+    }
+    let plain = all.clone().find(|&f| tokens(f) == ["value"]);
+    let value = plain.or_else(|| named(&["value", "result", "rate"], Some(label)))?;
     let words = grid.digits[0].is_some_and(|d| d < 0.4);
     let (fit, cells) = fit(lens, value, column(table, 1, 0), habits);
     if !words || cells < 2 || fit < 0.3 {
@@ -322,6 +431,11 @@ fn labelled(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<
     let mut columns = vec![None; lens.wanted.len()];
     columns[label] = Some((0, 0.6));
     columns[value] = Some((1, 0.6));
+    // Further values, such as one in other units, stand in the next columns.
+    let more = all.filter(|&f| f != value && f != label && tokens(f).iter().any(|t| t == "value"));
+    for (f, col) in more.zip(2..table.cols) {
+        columns[f] = Some((col, 0.55));
+    }
     Some(columns)
 }
 
@@ -352,10 +466,12 @@ fn name_column(lens: &Lens<'_>, grid: &Grid, columns: &mut [Option<(u32, f32)>],
 }
 
 /// Read a table that has no header of its own through the map of an earlier
-/// one, when its columns stand in the same places and hold the same sorts.
+/// one, when its columns stand in the same places and hold the same kind of
+/// print. `root` is the table that carries the header.
 pub fn follow(
     lens: &Lens<'_>,
     first: &Mapping,
+    root: &Grid,
     before: &Grid,
     grid: &Grid,
     at: usize,
@@ -368,22 +484,22 @@ pub fn follow(
             continue;
         };
         let (a, b) = before.extent[c as usize];
-        let same = grid
+        let shared = |e: &(f32, f32)| e.1.min(b) - e.0.max(a);
+        let Some((col, e)) = grid
             .extent
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.0 <= e.1)
-            .map(|(i, e)| (e.1.min(b) - e.0.max(a), i as u32))
-            .max_by(|x, y| x.0.total_cmp(&y.0));
-        let Some((shared, col)) = same.filter(|s| s.0 > 0.) else {
+            .filter(|(_, e)| e.0 <= e.1 && shared(e) > 0.)
+            .max_by(|x, y| shared(x.1).total_cmp(&shared(y.1)))
+        else {
             continue;
         };
-        if shared < 0.3 * (b - a).min(grid.extent[col as usize].1 - grid.extent[col as usize].0)
+        let col = col as u32;
+        if shared(e) < 0.3 * (b - a).min(e.1 - e.0)
             || columns.iter().flatten().any(|x: &(u32, f32)| x.0 == col)
         {
             continue;
         }
-        // A continued column holds the same kind of print as before.
         if let (Some(a), Some(b)) = (before.digits[c as usize], grid.digits[col as usize]) {
             if !before.headed && (a - b).abs() > 0.4 {
                 return None;
@@ -397,24 +513,51 @@ pub fn follow(
     if count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
         return None;
     }
-    // Rows on top that do not read as records are a repeated header.
+    // Does a row hold the same kind of print as the columns, or is it a header?
     let reads = |row: &records::Row| {
-        let said: Vec<f32> = columns
+        let said: Vec<bool> = columns
             .iter()
             .enumerate()
             .filter_map(|(f, c)| {
-                cell(row, (*c)?.0)
-                    .filter(|c| !c.text.trim().is_empty())
-                    .map(|c| fit(lens, f, std::iter::once(c.text.as_str()), habits).0)
+                let col = (*c)?.0;
+                // A cell over several columns, such as a running head, names none of them.
+                let own = cell(row, col).filter(|c| c.colspan == 1)?;
+                let text = Some(own.text.trim()).filter(|t| !t.is_empty())?;
+                let kind = digits(std::iter::once(text))?;
+                let usual = grid.digits[col as usize].unwrap_or(kind);
+                Some(
+                    (kind - usual).abs() <= 0.5
+                        && fit(lens, f, std::iter::once(text), habits).0 >= 0.5,
+                )
             })
             .collect();
-        said.len() >= 2 && said.iter().sum::<f32>() / said.len() as f32 >= 0.75
+        (said.len() >= 2).then(|| said.iter().filter(|&&s| s).count() * 4 >= said.len() * 3)
     };
+    // A header that is not the one of the first table starts another table.
+    if grid
+        .table
+        .records
+        .iter()
+        .take(grid.table.header_rows as usize)
+        .any(|r| reads(r) == Some(false))
+    {
+        let words = |g: &Grid| {
+            g.headers
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<std::collections::BTreeSet<u32>>()
+        };
+        let (a, b) = (words(root), words(grid));
+        if a.intersection(&b).count() * 2 < a.union(&b).count() {
+            return None;
+        }
+    }
     let from = grid
         .table
         .records
         .iter()
-        .find(|r| reads(r))
+        .find(|r| reads(r) == Some(true))
         .map(|r| r.row)?;
     let score = columns.iter().flatten().map(|c| c.1).sum();
     Some(Mapping {
@@ -425,6 +568,21 @@ pub fn follow(
         score,
         follows: true,
     })
+}
+
+/// Share of digits among the letters and digits of some print.
+fn digits<'a>(print: impl Iterator<Item = &'a str>) -> Option<f32> {
+    let (mut figures, mut all) = (0, 0);
+    for c in print.flat_map(str::chars).filter(|c| c.is_alphanumeric()) {
+        all += 1;
+        figures += usize::from(c.is_ascii_digit());
+    }
+    (all > 0).then(|| figures as f32 / all as f32)
+}
+
+/// Whether any row prints something in a column of its own.
+pub fn holds(table: &Table, from: u32, col: u32) -> bool {
+    column(table, col, from).any(|t| !t.trim().is_empty())
 }
 
 /// The first column holds words and the others mostly figures.
