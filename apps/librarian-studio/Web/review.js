@@ -76,6 +76,7 @@
     let blocked = false, pending = false, spent = false, generation = 0;
     const checked = new Set();
     let verified = -1, locationEpoch = 0, locatedRow = null;
+    let locationHint = '';
 
     // The source strip belongs to one inspected row, even if a filter
     // refresh puts another question from the same page at the same index.
@@ -83,12 +84,13 @@
       if (locatedRow) api.release(locatedRow);
       locatedRow = null;
       verified = -1;
+      locationHint = '';
     }
 
     // Navigation revokes only the current inspection, not the checked set or sheet.
     function leaveLocation() {
       locationEpoch++;
-      if (verified < 0) return;
+      if (verified < 0 && !locationHint) return;
       releaseLocation();
       render();
     }
@@ -238,7 +240,7 @@
       start = matches || selected < 0 ? 0 : Math.floor(selected / size) * size;
       list.scrollTop = 0;
       render();
-      list.querySelector('.rv-current')?.scrollIntoView({block: 'start'});
+      list.querySelector('.rv-selected')?.scrollIntoView({block: 'start'});
       focus();
     }
 
@@ -465,7 +467,8 @@
       if (plan.unaligned > unaligned) {
         head.append(node('div', 'rv-note', `${plan.unaligned} unaligned. Some may have no review row.`));
       } else if (unaligned && (filter === 'unresolved' || filter === 'unaligned')) {
-        head.append(node('div', 'rv-note', `${unaligned} of ${manualRows.length} unresolved readings could not be located in the text.`));
+        const count = `${unaligned} of ${manualRows.length} unresolved ${manualRows.length === 1 ? 'reading' : 'readings'}`;
+        head.append(node('div', 'rv-note', `${count} could not be matched reliably to editable text. You can still inspect the PDF.`));
       }
       target = select;
     }
@@ -504,6 +507,7 @@
       releaseLocation();
       selected = i;
       const epoch = ++locationEpoch, q = rows()[i];
+      locationHint = 'Locating…';
       pending = true;
       render();
       try {
@@ -518,10 +522,11 @@
         // must not leave its old question highlighted on a new revision.
         if (token !== generation || (epoch === locationEpoch && verified < 0)) api.release(q);
         if (token === generation) {
+          if (epoch === locationEpoch) locationHint = verified < 0 ? 'Retry location' : '';
           pending = false;
           render();
           if (epoch === locationEpoch && !pane.hidden) {
-            list.querySelector('.rv-current')?.scrollIntoView({block: 'start'});
+            list.querySelector('.rv-selected')?.scrollIntoView({block: 'start'});
             focus();
           }
         }
@@ -620,32 +625,33 @@
     function item(i) {
       const q = rows()[i], question = rows() === plan.questions, settled = filter === 'settled';
       const active = selected === i;
-      const card = node('div', active ? 'rv-card rv-current' : 'rv-card');
+      const located = current(i);
+      const card = node('div', active ? 'rv-card rv-selected' : 'rv-card');
+      if (located) card.classList.add('rv-current');
       const open = settled ? node('div', 'rv-open') : button('', () => inspect(i), 'rv-open');
       const source = q.raisedMark ? 'Possible raised mark' : sources.get(q.source) || 'Other OCR';
       const meta = node('span', 'rv-meta', `Page ${q.page} · ${source}`);
       if (!settled) {
-        const label = question && checked.has(i) ? 'Checked' : active && verified === i ? (question ? 'Located' : 'Page shown') : 'Inspect';
-        meta.append(node('span', 'rv-link', label));
+        const label = located ? (question ? 'Located' : 'Page shown') : active && locationHint ? locationHint : 'Inspect';
+        meta.append(node('span', 'rv-link', question && checked.has(i) ? `Checked · ${label}` : label));
         if (active || target.classList.contains('rv-filter')) target = open;
       }
-      const current = settled ? 'Original' : question ? 'Current' : 'Source';
-      const other = settled ? 'In text' : question ? 'Proposed' : q.source ? 'Suggestion' : 'Other OCR';
-      const proposed = !settled && !q.raisedMark;
-      open.append(meta, reading(current, q.current), reading(other, q.alternative, proposed));
+      const currentLabel = settled ? 'Original' : question ? 'Current' : 'Extracted text';
+      const otherLabel = settled ? 'In text' : question ? 'Proposed' : q.source ? 'Alternative' : 'Other OCR';
+      open.append(meta, reading(currentLabel, q.current), reading(otherLabel, q.alternative, question));
       if (question) {
         const context = node('span', 'rv-context', excerpt(q.left, 220, true));
         context.append(node('strong', '', excerpt(q.current, previewLimit)), document.createTextNode(excerpt(q.right, 220)));
         open.append(context);
-      } else if (q.raisedMark && active && verified === i) {
+      } else if (q.raisedMark && located) {
         open.append(node('span', 'rv-context', 'Position alone cannot confirm a footnote number. Check both readings against the PDF.'));
       }
       const entry = inspections.get(q);
       if (q.unaligned || entry) {
-        const status = !entry ? 'No inspection status' : entry.reviewed ? 'Reviewed' : 'Not reviewed';
+        const status = !entry ? 'No inspection status' : entry.reviewed ? 'Inspected' : 'Not inspected';
         open.append(node('span', entry?.reviewed ? 'rv-complete' : 'rv-warn', `${q.unaligned ? 'Unaligned' : 'Source pair'} · ${status}`));
-        if (entry || !q.source) open.append(node('span', 'rv-note', 'Raw evidence. The saved reading may differ.'));
       }
+      if (!question && !settled) open.append(node('span', 'rv-note', 'Raw evidence only. The saved text may differ.'));
       if (q.reason && !(q.source === 'alternative_ocr' && q.reason === 'second reading')) open.append(node('span', 'rv-note', excerpt(q.reason)));
       if (!settled && (q.words.length !== 1 || q.other_words.length > 1)) {
         const count = (n, source) => `${n} ${source} ${n === 1 ? 'word' : 'words'}`;
@@ -661,8 +667,8 @@
           const text = node('div', 'rv-scroll');
           text.tabIndex = 0;
           text.setAttribute('role', 'region');
-          text.setAttribute('aria-label', `Full readings on page ${q.page}: ${current} and ${other}`);
-          text.append(reading(current, q.current, false, true), reading(other, q.alternative, proposed, true));
+          text.setAttribute('aria-label', `Full readings on page ${q.page}: ${currentLabel} and ${otherLabel}`);
+          text.append(reading(currentLabel, q.current, false, true), reading(otherLabel, q.alternative, question, true));
           details.append(text);
         }, {signal: listeners.signal});
         card.append(details);
@@ -699,11 +705,11 @@
         }
         if (q.review && origin?.kind !== 'manual') tags.append(node('span', 'rv-warn', 'Manual review only'));
         if (tags.childElementCount) card.append(tags);
-        if (verified === i) controls(card, i, mark);
-      } else if (entry && active && verified === i && api.showing(q, plan)) {
+        if (located) controls(card, i, mark);
+      } else if (entry && located) {
         const actions = node('div', 'rv-actions');
-        actions.append(button(entry.reviewed ? 'Reopen' : 'Reviewed', () => setInspection(i, entry)));
-        card.append(node('div', 'rv-note', 'Saves inspection status only. Text stays unchanged.'), actions);
+        actions.append(button(entry.reviewed ? 'Reopen' : 'Mark inspected', () => setInspection(i, entry)));
+        card.append(node('div', 'rv-note', 'Inspection leaves the text unchanged.'), actions);
       }
       return card;
     }
@@ -718,6 +724,9 @@
         foot.append(nav);
       }
       if (checked.size) {
+        if (rows() !== plan.questions) {
+          foot.append(node('div', 'rv-note', 'Accept checked edits the questions checked elsewhere.'));
+        }
         const bar = node('div', 'rv-actions');
         bar.append(button(`Accept checked (${checked.size})`, () => decide(null, true), 'primary'),
           button('Reset', () => {
@@ -776,8 +785,8 @@
       if (!pane.isConnected || pane.closest('[hidden], [inert], [aria-hidden="true"]') || !pane.getClientRects().length) return;
       if (recovery) return focus();
       const accept = destination === 'batch' ? foot.querySelector('button.primary') :
-        destination === 'single' ? list.querySelector('.rv-current button.primary') : null;
-      const entry = list.querySelector('.rv-current button.rv-open');
+        destination === 'single' ? list.querySelector('.rv-selected button.primary') : null;
+      const entry = list.querySelector('.rv-selected button.rv-open');
       (accept ?? entry ?? head.querySelector('.rv-filter')).focus();
     }
 
