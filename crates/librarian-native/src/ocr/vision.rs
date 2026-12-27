@@ -17,6 +17,7 @@ const REVIVAL: Duration = Duration::from_secs(90);
 const RETRY: Duration = Duration::from_secs(1);
 const LONGEST_REPLY: usize = 4 << 20;
 
+const CLOSED: &str = "</table>";
 const FOLDER: &str = "vision";
 pub const ROOM: u64 = 3 << 30;
 
@@ -174,7 +175,11 @@ impl Vision {
                     let choice = &event["choices"][0];
                     text.push_str(choice["delta"]["content"].as_str().unwrap_or(""));
                     if let Some(reason) = choice["finish_reason"].as_str() {
-                        return Ok((reason == "stop").then_some(text));
+                        if reason != "stop" {
+                            let whole = text.rfind(CLOSED).map(|at| at + CLOSED.len());
+                            text.truncate(whole.unwrap_or(0));
+                        }
+                        return Ok((!text.is_empty()).then_some(text));
                     }
                 }
                 (self.beat)();

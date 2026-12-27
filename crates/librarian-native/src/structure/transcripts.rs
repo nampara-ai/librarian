@@ -7,7 +7,7 @@ use librarian_core::layout::{PageInput, Rect};
 const LONG_EDGE: f32 = 2048.0;
 const FINEST: f32 = 400.0 / 72.0;
 const MOST_WORDS: usize = 700;
-const MOST_TOKENS: usize = 7000;
+const MOST_TOKENS: usize = 9000;
 
 pub(crate) struct Strip {
     area: Rect,
@@ -22,7 +22,7 @@ pub(crate) fn strips(page: &PageInput, found: &[Rect]) -> Vec<Strip> {
             let words = inside.count();
             (1..=MOST_WORDS).contains(&words).then(|| Strip {
                 area,
-                longest: (600 + 16 * words).min(MOST_TOKENS),
+                longest: (800 + 26 * words).min(MOST_TOKENS),
             })
         })
         .collect()
