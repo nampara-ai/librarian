@@ -7,8 +7,8 @@ use crate::{
     plot::{Context, Plot, decimals},
     region,
     scale::Scale,
-    scene::Scene,
-    text,
+    scene::{Frame, Scene},
+    text, title,
     view::View,
 };
 
@@ -51,13 +51,13 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
                                 .flat_map(|c| &c.bars)
                                 .all(|&b| !taken_bars[b])
                         })
-                        .filter_map(|s| context.labelled(s)),
+                        .filter_map(|s| context.labelled(s).ok()),
                 );
             } else {
                 found.extend(
-                    region::find(view, &scales[side])
+                    region::panels(view, &scales[side], region::find(view, &scales[side]))
                         .iter()
-                        .filter_map(|r| context.region(r)),
+                        .filter_map(|r| context.region(r).ok()),
                 );
             }
         }
@@ -106,35 +106,144 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
         let (a, b) = (page(a), page(b));
         a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0))
     });
-    plots
-        .iter()
-        .filter_map(|plot| {
-            let view = if plot.flip { &turned } else { &upright };
-            write(view, plot)
-        })
-        .collect()
+    let mut out: Vec<(Chart, Place)> = Vec::new();
+    let mut taken = vec![false; phrases.len()];
+    let mut dress: Vec<Dress> = Vec::new();
+    for plot in &plots {
+        let view = if plot.flip { &turned } else { &upright };
+        dress.push(clothe(view, plot, &mut taken));
+    }
+    let frames: Vec<Frame> = dress.iter().map(|d| d.frame).collect();
+    for (at, plot) in plots.iter().enumerate() {
+        let view = if plot.flip { &turned } else { &upright };
+        let others: Vec<Frame> = frames
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != at)
+            .map(|(_, f)| *f)
+            .collect();
+        let region = view.turn(&plot.region);
+        let lane = |s: &Scale| view.turn(&s.lane);
+        if !plot.flip {
+            for (n, scale) in [&plot.scale, &plot.second].into_iter().enumerate() {
+                let Some(scale) = scale else { continue };
+                if let Some((name, used)) = title::axis(&phrases, &taken, &lane(scale), &region) {
+                    for p in used {
+                        taken[p] = true;
+                    }
+                    dress[at].axes[n] = Some(name);
+                }
+            }
+        }
+        let titles = title::above(&phrases, &taken, &dress[at].frame, &others);
+        for &p in &titles.phrases {
+            taken[p] = true;
+        }
+        dress[at].titles = titles;
+        out.extend(write(view, plot, &dress[at]));
+    }
+    share(&mut out);
+    out.into_iter().map(|(chart, _)| chart).collect()
 }
 
-fn label(scene: &Scene, name: &Name) -> Label {
-    Label {
-        text: name.text.clone(),
-        words: name.words.iter().map(|&w| scene.words[w].id).collect(),
+/// Where the categories of a chart stand on the page.
+struct Place {
+    flip: bool,
+    region: Frame,
+    slots: Vec<f32>,
+    pitch: f32,
+}
+
+/// Charts in a row or column often name their categories once. A chart without
+/// names of its own takes them from the neighbour whose categories stand at the
+/// same places; charts with rows of bars beside each other become one table.
+fn share(charts: &mut Vec<(Chart, Place)>) {
+    let bare = |c: &Chart| c.categories.iter().all(|k| k.label.text.is_empty());
+    let fits = |a: &Place, b: &Place| {
+        a.flip == b.flip
+            && a.slots.len() == b.slots.len()
+            && a.slots
+                .iter()
+                .zip(&b.slots)
+                .all(|(x, y)| (x - y).abs() < 0.2 * a.pitch.max(b.pitch))
+    };
+    let mut at = 0;
+    while at < charts.len() {
+        if !bare(&charts[at].0) {
+            at += 1;
+            continue;
+        }
+        let donor = (0..charts.len())
+            .filter(|&i| i != at && !bare(&charts[i].0) && fits(&charts[i].1, &charts[at].1))
+            .min_by(|&a, &b| {
+                let far = |i: usize| {
+                    let (dx, dy) = charts[i].1.region.gap(&charts[at].1.region);
+                    dx.max(dy)
+                };
+                far(a).total_cmp(&far(b))
+            });
+        let Some(donor) = donor else {
+            at += 1;
+            continue;
+        };
+        if !charts[at].1.flip {
+            let names: Vec<Category> = charts[donor]
+                .0
+                .categories
+                .iter()
+                .map(|c| Category {
+                    label: Label {
+                        text: c.label.text.clone(),
+                        words: Vec::new(),
+                    },
+                    group: c.group.as_ref().map(|g| Label {
+                        text: g.text.clone(),
+                        words: Vec::new(),
+                    }),
+                })
+                .collect();
+            charts[at].0.categories = names;
+            at += 1;
+            continue;
+        }
+        let (mut extra, _) = charts.remove(at);
+        let donor = if donor > at { donor - 1 } else { donor };
+        let main = &mut charts[donor].0;
+        head(main);
+        head(&mut extra);
+        main.frame = main.frame.union(&extra.frame);
+        main.series.append(&mut extra.series);
+        main.axes.append(&mut extra.axes);
+        main.words.append(&mut extra.words);
+        main.confidence = main.confidence.min(extra.confidence);
     }
 }
 
-/// A measured value in the style of its axis.
-fn measured(value: f64, grain: f64, scale: Option<&Scale>, like: Option<&num::Style>) -> String {
-    let style = scale
-        .map(|s| s.style.clone())
-        .or_else(|| like.cloned())
-        .unwrap_or_default();
-    // Positions are exact to about a tenth of a point.
-    num::write(value, decimals(0.12 * grain), &style)
+/// Writes the title of a chart into the heads of its columns.
+fn head(chart: &mut Chart) {
+    let Some(title) = chart.title.take() else {
+        return;
+    };
+    if chart.series.len() == 1 && chart.series[0].name.is_none() {
+        chart.series[0].name = Some(title);
+    } else {
+        for series in &mut chart.series {
+            series.group = Some(title.clone());
+        }
+    }
 }
 
-fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
-    let scene = view.scene;
-    let mut taken = vec![false; view.phrases.len()];
+/// The texts of a chart apart from its rows and values.
+struct Dress {
+    names: Vec<Option<Name>>,
+    frame: Frame,
+    titles: title::Titles,
+    axes: [Option<Name>; 2],
+    words: Vec<usize>,
+}
+
+/// Finds the names of the series and marks all phrases the chart uses.
+fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
     let mut own: Vec<usize> = Vec::new();
     for scale in [&plot.scale, &plot.second].into_iter().flatten() {
         for tick in &scale.ticks {
@@ -153,10 +262,72 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
         own.extend(&view.numbers[hit.number].words);
     }
     for (i, p) in view.phrases.iter().enumerate() {
-        taken[i] = p.words.iter().any(|w| own.contains(w));
+        taken[i] |= p.words.iter().any(|w| own.contains(w));
     }
-    let (names, _) = names::find(view, plot, &taken);
+    let (names, _) = names::find(view, plot, taken);
     for name in names.iter().flatten() {
+        own.extend(&name.words);
+    }
+    for (i, p) in view.phrases.iter().enumerate() {
+        taken[i] |= p.words.iter().any(|w| own.contains(w));
+    }
+    let mut frame = view.turn(&plot.region);
+    for &w in &own {
+        frame = frame.union(&view.scene.words[w].frame);
+    }
+    Dress {
+        names,
+        frame,
+        titles: title::Titles::default(),
+        axes: [None, None],
+        words: own,
+    }
+}
+
+fn label(scene: &Scene, name: &Name) -> Label {
+    Label {
+        text: name.text.clone(),
+        words: name.words.iter().map(|&w| scene.words[w].id).collect(),
+    }
+}
+
+/// Brackets around a number mark a negative one, unless the drawing shows that
+/// it is not.
+fn bare(text: &str, value: f64) -> String {
+    let text = text.trim();
+    match text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        Some(inner) if value > 0.0 => inner.to_owned(),
+        _ => text.to_owned(),
+    }
+}
+
+/// A measured value in the style of its axis.
+fn measured(value: f64, grain: f64, scale: Option<&Scale>, like: Option<&num::Style>) -> String {
+    let style = scale
+        .map(|s| s.style.clone())
+        .or_else(|| like.cloned())
+        .unwrap_or_default();
+    // Positions are exact to about a tenth of a point.
+    num::write(value, decimals(0.12 * grain), &style)
+}
+
+fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> {
+    let scene = view.scene;
+    let mut own = dress.words.clone();
+    let mut names = dress.names.clone();
+    if let [None] = names[..] {
+        names[0] = dress.axes[0].clone();
+    }
+    let title = match (&dress.titles.title, &dress.titles.under) {
+        (Some(title), Some(under)) => {
+            let mut whole = title.clone();
+            whole.text = format!("{} \u{2013} {}", title.text, under.text);
+            whole.words.extend(&under.words);
+            Some(whole)
+        }
+        (title, _) => title.clone(),
+    };
+    for name in dress.axes.iter().chain([&title]).flatten() {
         own.extend(&name.words);
     }
     let like = plot
@@ -173,7 +344,10 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
     // Rows without a name and without a value are gaps in the drawing.
     let rows: Vec<usize> = (0..plot.slots.len())
         .filter(|&i| {
-            plot.names.get(i).is_some_and(Option::is_some)
+            plot.names
+                .get(i)
+                .and_then(Option::as_ref)
+                .is_some_and(|n| !n.words.is_empty())
                 || plot.strands.iter().any(|s| s.points[i].is_some())
         })
         .collect();
@@ -216,7 +390,7 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
                             Some(hit) => {
                                 let n = &view.numbers[hit.number];
                                 Value {
-                                    text: n.text.clone(),
+                                    text: bare(&n.text, hit.value),
                                     number: hit.value,
                                     source: Source::Printed,
                                     words: n.words.iter().map(|&w| scene.words[w].id).collect(),
@@ -234,13 +408,13 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
             }
         })
         .collect();
-    let mut frame = view.turn(&plot.region);
+    let mut frame = dress.frame;
     for &w in &own {
         frame = frame.union(&scene.words[w].frame);
     }
-    let axis = |side: &str, scale: &Scale| Axis {
+    let axis = |side: &str, scale: &Scale, name: &Option<Name>| Axis {
         side: side.to_owned(),
-        title: None,
+        title: name.as_ref().map(|n| label(scene, n)),
         style: scale.style.clone(),
         low: scale.min(),
         high: scale.max(),
@@ -248,16 +422,22 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
     };
     let mut axes = Vec::new();
     if let Some(scale) = &plot.scale {
-        axes.push(axis(if plot.flip { "x" } else { "y" }, scale));
+        axes.push(axis(if plot.flip { "x" } else { "y" }, scale, &dress.axes[0]));
     }
     if let Some(scale) = &plot.second {
-        axes.push(axis(if plot.flip { "x2" } else { "y2" }, scale));
+        axes.push(axis(if plot.flip { "x2" } else { "y2" }, scale, &dress.axes[1]));
     }
     own.sort_unstable();
     own.dedup();
-    Some(Chart {
+    let place = Place {
+        flip: plot.flip,
+        region: view.turn(&plot.region),
+        slots: rows.iter().map(|&i| plot.slots[i]).collect(),
+        pitch: plot.pitch,
+    };
+    let chart = Chart {
         frame,
-        title: None,
+        title: title.map(|t| label(scene, &t)),
         axes,
         corner: None,
         categories,
@@ -265,6 +445,91 @@ fn write(view: &View<'_>, plot: &Plot) -> Option<Chart> {
         confidence: plot.confidence,
         words: own.iter().map(|&w| scene.words[w].id).collect(),
         notes: Vec::new(),
-    })
+    };
+    Some((chart, place))
 }
 
+
+/// What was found on the way to the charts, for work on this crate.
+#[cfg(feature = "explain")]
+pub fn explain(scene: &Scene) -> String {
+    use std::fmt::Write as _;
+    let marks = marks::collect(scene);
+    let phrases = text::phrases(scene);
+    let entries = legend::find(&marks, &phrases);
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "bars {} segs {} traces {} spots {} blobs {} phrases {}",
+        marks.bars.len(),
+        marks.segs.len(),
+        marks.traces.len(),
+        marks.spots.len(),
+        marks.blobs.len(),
+        phrases.len()
+    );
+    for e in &entries {
+        let _ = writeln!(
+            out,
+            "legend {} {:?} {:?} {:?} {:.0?}",
+            e.block, e.text, e.inks, e.sample, e.mark
+        );
+    }
+    let views = [false, true].map(|flip| View::new(scene, &marks, &phrases, &entries, flip));
+    let scales = [region::scales(&views[0]), region::scales(&views[1])];
+    for (side, view) in views.iter().enumerate() {
+        let sets = bars::sets(view);
+        let context = Context {
+            view,
+            scales: &scales[side],
+            across: &scales[1 - side],
+            sets: &sets,
+            free: vec![true; view.numbers.len()],
+            used: vec![false; marks.bars.len()],
+        };
+        let _ = writeln!(out, "--- {}", if view.flip { "rows" } else { "columns" });
+        for (i, s) in scales[side].iter().enumerate() {
+            let labels: Vec<&str> = s
+                .ticks
+                .iter()
+                .map(|t| view.numbers[t.phrase].text.as_str())
+                .collect();
+            let _ = writeln!(
+                out,
+                "scale {i} log {} exact {} shift {:.1} grid {:?} lane {:.0?} {labels:?}",
+                s.log, s.exact, s.shift, s.grid, s.lane
+            );
+        }
+        for s in sets.iter().filter(|s| s.columns.len() > 1) {
+            let _ = writeln!(
+                out,
+                "set base {:.1} columns {} width {:.1} from {:.0} to {:.0} bars {} {}",
+                s.base,
+                s.columns.len(),
+                s.columns[0].w(),
+                s.columns[0].x0,
+                s.columns[s.columns.len() - 1].x1,
+                s.columns.iter().map(|c| c.bars.len()).sum::<usize>(),
+                context.labelled(s).map_or_else(str::to_owned, |p| format!("score {}", p.score))
+            );
+        }
+        for r in region::panels(view, &scales[side], region::find(view, &scales[side])) {
+            let _ = writeln!(
+                out,
+                "region {:.0?} scale {} {:?} drawn {}: {}",
+                r.frame,
+                r.main,
+                r.other,
+                r.drawn,
+                context.region(&r).map_or_else(str::to_owned, |p| format!(
+                    "score {} strands {} slots {} named {}",
+                    p.score,
+                    p.strands.len(),
+                    p.slots.len(),
+                    p.names.iter().flatten().count()
+                ))
+            );
+        }
+    }
+    out
+}

@@ -28,6 +28,9 @@ pub struct Curve {
     pub foot: Vec<(f32, f32)>,
     /// Position in painting order.
     pub order: usize,
+    /// Places of the markers on the line: the data between which it was
+    /// smoothed.
+    pub knots: Vec<f32>,
 }
 
 fn along(dots: &[(f32, f32)], x: f32) -> Option<f32> {
@@ -150,7 +153,24 @@ pub fn lines(view: &View<'_>, frame: &Frame) -> Vec<Curve> {
             None => joined.push(part),
         }
     }
-    joined
+    // A line painted twice, first with a wide pen or in another shade.
+    let mut single: Vec<Part> = Vec::new();
+    joined.sort_by_key(|p| p.order);
+    for part in joined {
+        let twin = single.iter().position(|o| {
+            o.dots.len() == part.dots.len()
+                && o.dots
+                    .iter()
+                    .zip(&part.dots)
+                    .all(|(a, b)| (a.0 - b.0).abs() < 0.3 && (a.1 - b.1).abs() < 0.3)
+        });
+        match twin {
+            // What was painted last is seen.
+            Some(at) => single[at] = part,
+            None => single.push(part),
+        }
+    }
+    single
         .into_iter()
         .filter(|p| {
             let w = p.dots[p.dots.len() - 1].0 - p.dots[0].0;
@@ -165,6 +185,7 @@ pub fn lines(view: &View<'_>, frame: &Frame) -> Vec<Curve> {
             dots: p.dots,
             foot: Vec::new(),
             order: p.order,
+            knots: Vec::new(),
         })
         .collect()
 }
@@ -210,6 +231,7 @@ pub fn levels(view: &View<'_>, frame: &Frame, ticks: &[f32], known: &dyn Fn(Ink)
             dots: vec![(seg.frame.x0, y), (seg.frame.x1, y)],
             foot: Vec::new(),
             order: seg.shape,
+            knots: Vec::new(),
         });
     }
     out
@@ -264,13 +286,14 @@ pub fn areas(view: &View<'_>, frame: &Frame) -> Vec<Curve> {
             dots,
             foot,
             order: blob.shape,
+            knots: Vec::new(),
         });
     }
     out
 }
 
 /// Rows of markers that do not lie on a line of their own.
-pub fn dots(view: &View<'_>, frame: &Frame, lines: &[Curve]) -> Vec<Curve> {
+pub fn dots(view: &View<'_>, frame: &Frame, lines: &mut [Curve]) -> Vec<Curve> {
     let window = frame.grow(4.0);
     struct Group {
         ink: Ink,
@@ -339,7 +362,7 @@ pub fn dots(view: &View<'_>, frame: &Frame, lines: &[Curve]) -> Vec<Curve> {
         if group.at.len() < 2 {
             continue;
         }
-        let on_line = lines.iter().any(|l| {
+        let on_line = lines.iter().position(|l| {
             let hits = group
                 .at
                 .iter()
@@ -347,7 +370,18 @@ pub fn dots(view: &View<'_>, frame: &Frame, lines: &[Curve]) -> Vec<Curve> {
                 .count();
             hits * 10 >= group.at.len() * 9 && (hits >= 3 || apart(l.ink, group.ink) < 30)
         });
-        if on_line || white(group.ink) {
+        if let Some(line) = on_line {
+            let line = &mut lines[line];
+            let (from, to) = (line.x0(), line.x1());
+            if line.knots.is_empty()
+                && (group.at[0].0 - from).abs() < 1.0
+                && (group.at[group.at.len() - 1].0 - to).abs() < 1.0
+            {
+                line.knots = group.at.iter().map(|d| d.0).collect();
+            }
+            continue;
+        }
+        if white(group.ink) {
             continue;
         }
         // The filling and the outline of one marker are two shapes.
@@ -370,6 +404,7 @@ pub fn dots(view: &View<'_>, frame: &Frame, lines: &[Curve]) -> Vec<Curve> {
             dots: group.at,
             foot: Vec::new(),
             order: group.order,
+            knots: Vec::new(),
         });
     }
     out

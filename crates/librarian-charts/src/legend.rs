@@ -207,6 +207,36 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
         .collect();
     let mut keep = keep.into_iter();
     out.retain(|_| keep.next().unwrap_or(false));
+    // A sample beside the middle of two lines has both as its name.
+    let mut single: Vec<Entry> = Vec::new();
+    for entry in out {
+        let twin = single.iter().position(|e| {
+            let (a, b) = (&phrases[e.phrases[0]], &phrases[entry.phrases[0]]);
+            e.mark == entry.mark
+                && (a.frame.x0 - b.frame.x0).abs() < 2.0
+                && (a.mid - b.mid).abs() < 1.6 * a.size
+        });
+        match twin {
+            Some(at) => {
+                let first = &mut single[at];
+                let above = phrases[first.phrases[0]].mid < phrases[entry.phrases[0]].mid;
+                if above {
+                    first.phrases.extend(entry.phrases);
+                } else {
+                    first.phrases.splice(0..0, entry.phrases);
+                }
+                first.words = first
+                    .phrases
+                    .iter()
+                    .flat_map(|&p| phrases[p].words.clone())
+                    .collect();
+                first.text = join(first.phrases.iter().map(|&p| phrases[p].text.clone()));
+                first.frame = first.frame.union(&entry.frame);
+            }
+            None => single.push(entry),
+        }
+    }
+    let mut out = single;
     wrap(&mut out, phrases);
     blocks(&mut out);
     out
@@ -223,6 +253,9 @@ fn wrap(entries: &mut [Entry], phrases: &[Phrase]) {
     for (at, entry) in entries.iter_mut().enumerate() {
         let first = &phrases[entry.phrases[0]];
         let mut last = first;
+        if entry.phrases.len() > 1 {
+            continue;
+        }
         loop {
             let next = phrases.iter().enumerate().find(|(i, p)| {
                 !taken.contains(i)

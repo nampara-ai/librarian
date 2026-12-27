@@ -21,9 +21,12 @@ mod region;
 mod scale;
 mod scene;
 mod text;
+mod title;
 mod view;
 
 pub use chart::{Axis, Category, Cell, Chart, Kind, Label, Series, Source, Value};
 pub use num::Style;
 pub use read::charts;
+#[cfg(feature = "explain")]
+pub use read::explain;
 pub use scene::{Dot, Frame, Ink, Run, Scene, Shape, Word};

@@ -196,7 +196,197 @@ pub fn collect(scene: &Scene) -> Marks {
             .map_or(page, |clip| clip.meet(&page));
         sort(&mut marks, scene, index, &run, &window);
     }
+    dotted(&mut marks);
+    markers(&mut marks);
     marks
+}
+
+/// Small squares that return in one size and colour are markers, not bars.
+fn markers(marks: &mut Marks) {
+    let square = |b: &Bar| {
+        let (w, h) = (b.frame.w(), b.frame.h());
+        (1.2..=9.0).contains(&w) && (w - h).abs() < 0.06 * w
+    };
+    let same = |a: &Bar, b: &Bar| {
+        a.ink == b.ink && a.hollow == b.hollow && (a.frame.w() - b.frame.w()).abs() < 0.03 * a.frame.w()
+    };
+    let mut kinds: Vec<(Bar, Vec<usize>)> = Vec::new();
+    for (i, bar) in marks.bars.iter().enumerate() {
+        if !square(bar) {
+            continue;
+        }
+        match kinds.iter().position(|(k, _)| same(k, bar)) {
+            Some(at) => kinds[at].1.push(i),
+            None if kinds.len() < 64 => kinds.push((bar.clone(), vec![i])),
+            None => return,
+        }
+    }
+    let mut gone = vec![false; marks.bars.len()];
+    for (_, all) in kinds.iter().filter(|(_, all)| all.len() >= 4) {
+        for &i in all {
+            let b = &marks.bars[i];
+            gone[i] = true;
+            marks.spots.push(Spot {
+                frame: b.frame,
+                ink: b.ink,
+                hollow: b.hollow,
+                form: 10,
+                shape: b.shape,
+            });
+        }
+    }
+    let mut at = 0;
+    marks.bars.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+    // Crosses and stars are painted as open strokes.
+    let tiny = |t: &Trace| t.frame.w().max(t.frame.h()) <= 9.0 && t.dots.len() <= 8;
+    let alike = |a: &Trace, b: &Trace| {
+        a.ink == b.ink
+            && a.dots.len() == b.dots.len()
+            && (a.frame.w() - b.frame.w()).abs() < 0.1
+            && (a.frame.h() - b.frame.h()).abs() < 0.1
+    };
+    let small: Vec<usize> = (0..marks.traces.len())
+        .filter(|&i| tiny(&marks.traces[i]))
+        .collect();
+    let mut gone = vec![false; marks.traces.len()];
+    if small.len() >= 4 && small.len() < 3000 {
+        for &i in &small {
+            let t = &marks.traces[i];
+            if small.iter().filter(|&&j| alike(t, &marks.traces[j])).count() < 4 {
+                continue;
+            }
+            gone[i] = true;
+            // The strokes of one cross share their middle.
+            let twin = marks.spots.iter().rev().take(4).any(|s| {
+                (s.frame.cx() - t.frame.cx()).abs() < 0.3 && (s.frame.cy() - t.frame.cy()).abs() < 0.3
+            });
+            if !twin {
+                marks.spots.push(Spot {
+                    frame: t.frame,
+                    ink: t.ink,
+                    hollow: true,
+                    form: 0,
+                    shape: t.shape,
+                });
+            }
+        }
+    }
+    let mut at = 0;
+    marks.traces.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+}
+
+/// Dotted lines painted dot by dot, or dash by dash.
+fn dotted(marks: &mut Marks) {
+    #[derive(Clone, Copy)]
+    struct Dash {
+        frame: Frame,
+        ink: Ink,
+        spot: Option<usize>,
+        bar: Option<usize>,
+        shape: usize,
+    }
+    let mut dashes: Vec<Dash> = Vec::new();
+    for (i, s) in marks.spots.iter().enumerate() {
+        if s.frame.w().max(s.frame.h()) <= 4.0 {
+            dashes.push(Dash {
+                frame: s.frame,
+                ink: s.ink,
+                spot: Some(i),
+                bar: None,
+                shape: s.shape,
+            });
+        }
+    }
+    for (i, b) in marks.bars.iter().enumerate() {
+        if b.frame.w().max(b.frame.h()) <= 4.0 && !b.hollow {
+            dashes.push(Dash {
+                frame: b.frame,
+                ink: b.ink,
+                spot: None,
+                bar: Some(i),
+                shape: b.shape,
+            });
+        }
+    }
+    if dashes.len() < 4 {
+        return;
+    }
+    let mut gone_spots = vec![false; marks.spots.len()];
+    let mut gone_bars = vec![false; marks.bars.len()];
+    for flat in [true, false] {
+        let place = |d: &Dash| if flat { (d.frame.cy(), d.frame.cx()) } else { (d.frame.cx(), d.frame.cy()) };
+        let mut order: Vec<Dash> = dashes
+            .iter()
+            .copied()
+            .filter(|d| {
+                d.spot.is_none_or(|i| !gone_spots[i]) && d.bar.is_none_or(|i| !gone_bars[i])
+            })
+            .collect();
+        order.sort_by(|a, b| {
+            let (a, b) = (place(a), place(b));
+            ((a.0 * 5.0).round() as i64)
+                .cmp(&((b.0 * 5.0).round() as i64))
+                .then(a.1.total_cmp(&b.1))
+        });
+        let mut start = 0;
+        for i in 1..=order.len() {
+            let goes_on = i < order.len() && {
+                let (a, b) = (&order[i - 1], &order[i]);
+                let (p, q) = (place(a), place(b));
+                let size = a.frame.w().max(a.frame.h());
+                a.ink == b.ink
+                    && (p.0 - q.0).abs() < 0.3
+                    && (size - b.frame.w().max(b.frame.h())).abs() < 0.3 * size.max(0.3)
+                    && q.1 - p.1 < 3.2 * size.max(0.6)
+                    && (i < 2 || start + 1 >= i || {
+                        let before = p.1 - place(&order[i - 2]).1;
+                        ((q.1 - p.1) - before).abs() < 0.35 * before.max(0.4)
+                    })
+            };
+            if goes_on {
+                continue;
+            }
+            let run = &order[start..i];
+            start = i;
+            if run.len() < 4 {
+                continue;
+            }
+            let Some(frame) = run.iter().map(|d| d.frame).reduce(|a, b| a.union(&b)) else {
+                continue;
+            };
+            for d in run {
+                if let Some(i) = d.spot {
+                    gone_spots[i] = true;
+                }
+                if let Some(i) = d.bar {
+                    gone_bars[i] = true;
+                }
+            }
+            marks.segs.push(Seg {
+                frame,
+                ink: run[0].ink,
+                width: frame.w().min(frame.h()),
+                dashed: true,
+                shape: run[0].shape,
+            });
+        }
+    }
+    let mut at = 0;
+    marks.spots.retain(|_| {
+        at += 1;
+        !gone_spots[at - 1]
+    });
+    at = 0;
+    marks.bars.retain(|_| {
+        at += 1;
+        !gone_bars[at - 1]
+    });
 }
 
 /// The outlines of the page in painting order. A line that was painted piece
@@ -278,7 +468,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
             });
         } else if full.w().max(full.h()) <= SPOT {
             marks.spots.push(spot(&dots, full, ink, hollow, index));
-        } else {
+        } else if !hollow {
             marks.blobs.push(Blob {
                 dots,
                 frame: seen,
@@ -335,7 +525,8 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
         marks.spots.push(spot(&dots, full, ink, true, index));
         return;
     }
-    if dots.len() >= 2 {
+    // A larger closed outline is a frame around something.
+    if dots.len() >= 2 && !closed {
         marks.traces.push(Trace {
             dots,
             frame: seen,

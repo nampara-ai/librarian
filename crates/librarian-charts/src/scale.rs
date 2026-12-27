@@ -144,6 +144,7 @@ fn fit(lane: &[&Token], log: bool) -> Option<Fit> {
             for a in &lane[i].nums {
                 for b in &lane[j].nums {
                     if a.value == b.value
+                        || (lane[i].size - lane[j].size).abs() > 0.07 * lane[i].size
                         || !usable(a.value)
                         || !usable(b.value)
                         || a.style.comma != b.style.comma
@@ -157,7 +158,9 @@ fn fit(lane: &[&Token], log: bool) -> Option<Fit> {
                     for (k, t) in lane.iter().enumerate() {
                         let expect = form(a.value) + slope * f64::from(t.at - lane[i].at);
                         let near = t.nums.iter().position(|num| {
-                            if !usable(num.value) {
+                            if !usable(num.value)
+                                || (t.size - lane[i].size).abs() > 0.07 * t.size
+                            {
                                 return false;
                             }
                             let slack = if log {
@@ -179,6 +182,9 @@ fn fit(lane: &[&Token], log: bool) -> Option<Fit> {
                         }
                     }
                     let hits = regular(lane, hits);
+                    if !plain(lane, &hits, log) {
+                        continue;
+                    }
                     if hits.len() >= 2 && best.as_ref().is_none_or(|b| hits.len() > b.hits.len()) {
                         best = Some(Fit { log, hits });
                     }
@@ -221,6 +227,47 @@ fn regular(lane: &[&Token], hits: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
         }
     }
     best.to_vec()
+}
+
+/// Whether a number is a multiple of 1, 2, 2.5 or 5 at some power of ten.
+fn round(value: f64) -> bool {
+    let value = value.abs();
+    if value < 1e-12 {
+        return true;
+    }
+    let lead = value / 10f64.powf(value.log10().floor());
+    let tenth = lead * 10.0;
+    (tenth - tenth.round()).abs() < 1e-6 && ((tenth.round() as i64) % 5 == 0 || lead.fract().abs() < 1e-9)
+}
+
+/// Whether the values are such as an axis has. Two numbers always lie on a
+/// line, so two labels need round values and one way of writing.
+fn plain(lane: &[&Token], hits: &[(usize, usize)], log: bool) -> bool {
+    let nums: Vec<&Num> = hits.iter().map(|&(k, r)| &lane[k].nums[r]).collect();
+    if log {
+        let ratios: Vec<f64> = nums
+            .windows(2)
+            .map(|w| (w[1].value / w[0].value).log10().abs())
+            .collect();
+        let even = ratios.iter().all(|r| (r - ratios[0]).abs() < 0.02 && *r > 0.1);
+        let steps = nums.iter().all(|n| {
+            let lead = n.value / 10f64.powf(n.value.log10().floor() + 1e-12);
+            [1.0, 2.0, 3.0, 5.0].iter().any(|x| (lead - x).abs() < 1e-6)
+        });
+        return nums.len() >= 3 && (even || steps);
+    }
+    if nums.len() > 2 {
+        return true;
+    }
+    let [a, b] = nums[..] else { return false };
+    let step = (a.value - b.value).abs();
+    let zero = a.value == 0.0 || b.value == 0.0;
+    let alike = a.style.suffix == b.style.suffix && a.style.prefix == b.style.prefix;
+    round(step)
+        && (zero || alike && a.decimals == b.decimals && {
+            let times = a.value / step;
+            (times - times.round()).abs() < 1e-6
+        })
 }
 
 fn build(lane: &[&Token], fit: &Fit) -> Option<Scale> {

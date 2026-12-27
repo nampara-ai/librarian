@@ -135,10 +135,76 @@ pub fn rows(view: &View<'_>, region: &Frame, side: Side, taken: &[bool], reach: 
         }
         let _ = gap;
     }
+    let marks = uprights(view, region, side);
     for (_, row) in &mut out {
         row.items.sort_by(|a, b| a.at.total_cmp(&b.at));
+        snap(row, &marks);
     }
     out.into_iter().map(|(_, row)| row).collect()
+}
+
+/// Places of the tick marks and grid lines that cross the edge with the labels.
+fn uprights(view: &View<'_>, region: &Frame, side: Side) -> Vec<f32> {
+    let edge = match side {
+        Side::After => region.y1,
+        Side::Before => region.y0,
+    };
+    let mut out: Vec<f32> = view
+        .marks
+        .segs
+        .iter()
+        .filter(|s| {
+            let f = &s.frame;
+            f.w() <= 0.6
+                && f.h() >= 1.5
+                && f.y0 < edge + 7.0
+                && f.y1 > edge - 7.0
+                && f.cx() > region.x0 - 3.0
+                && f.cx() < region.x1 + 3.0
+        })
+        .map(|s| s.frame.cx())
+        .collect();
+    out.sort_by(f32::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 0.3);
+    out
+}
+
+/// Moves the labels by one common distance to the marks they stand for.
+fn snap(row: &mut Row, marks: &[f32]) {
+    if row.items.len() < 2 || marks.len() < 2 {
+        return;
+    }
+    let reach = if row.angled { 0.65 } else { 0.2 } * row.size;
+    let mut best: Option<(usize, f32)> = None;
+    for item in &row.items {
+        for m in marks {
+            let shift = m - item.at;
+            if shift.abs() > reach {
+                continue;
+            }
+            let hits = row
+                .items
+                .iter()
+                .filter(|i| {
+                    nearest(marks, i.at + shift).is_some_and(|k| (marks[k] - i.at - shift).abs() < 0.6)
+                })
+                .count();
+            if best.is_none_or(|(n, d)| hits > n || hits == n && shift.abs() < d.abs()) {
+                best = Some((hits, shift));
+            }
+        }
+    }
+    if let Some((hits, shift)) = best
+        && hits * 5 >= row.items.len() * 4
+    {
+        for item in &mut row.items {
+            let at = item.at + shift;
+            item.at = match nearest(marks, at) {
+                Some(k) if (marks[k] - at).abs() < 0.6 => marks[k],
+                _ => at,
+            };
+        }
+    }
 }
 
 /// Cuts phrases that name several categories into words where the slots say so.
@@ -263,6 +329,35 @@ fn grouping(items: &[Item], slots: &[f32], pitch: f32) -> Option<Vec<usize>> {
     Some(of)
 }
 
+/// A row of names that each stand over the same number of categories.
+pub fn groups(
+    view: &View<'_>,
+    region: &Frame,
+    slots: &[f32],
+    pitch: f32,
+    side: Side,
+    taken: &[bool],
+) -> Option<Vec<Option<Name>>> {
+    let rows = rows(view, region, side, taken, 30.0);
+    let row = rows.first().filter(|r| !r.angled)?;
+    let of = grouping(&row.items, slots, pitch)?;
+    let mut sizes = vec![0usize; row.items.len()];
+    for g in &of {
+        sizes[*g] += 1;
+    }
+    let numbers = row.items.iter().all(|i| num::read(&i.text).is_some());
+    (sizes.iter().all(|s| *s == sizes[0]) && sizes[0] > 1 && !numbers).then(|| {
+        of.iter()
+            .map(|&g| {
+                Some(Name {
+                    text: row.items[g].text.clone(),
+                    words: row.items[g].words.clone(),
+                })
+            })
+            .collect()
+    })
+}
+
 /// Names below or above a chart with columns.
 pub fn below(
     view: &View<'_>,
@@ -281,6 +376,11 @@ pub fn below(
     let mut last: Option<Row> = None;
     for (n, row) in rows.iter().take(9).enumerate() {
         let items = explode(view, row, slots, pitch);
+        // The name of the axis stands below the names of the categories.
+        if last.is_some() && row.items.len() == 1 && items.len() > 1 && items.len() * 2 < slots.len()
+        {
+            break;
+        }
         let pairs = pair(&items, slots, pitch, row.angled);
         let fits = pairs.len() * 10 >= items.len() * 6 && !pairs.is_empty();
         match &last {

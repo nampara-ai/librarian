@@ -48,6 +48,11 @@ fn main() {
                 continue;
             }
         };
+        #[cfg(feature = "explain")]
+        if std::env::var_os("EXPLAIN").is_some() {
+            println!("{}", librarian_charts::explain(&scene));
+            continue;
+        }
         let start = Instant::now();
         let found = charts(&scene);
         let ms = start.elapsed().as_secs_f64() * 1000.0;

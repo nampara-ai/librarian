@@ -62,6 +62,8 @@ pub struct Plot {
     pub confidence: f32,
     /// Rows are samples of a continuous line, not printed categories.
     pub sampled: bool,
+    /// Vertices of lines that do not fit the categories.
+    pub missed: usize,
 }
 
 impl Plot {
@@ -417,7 +419,22 @@ impl Context<'_> {
         taken
     }
 
-    pub fn region(&self, region: &Region) -> Option<Plot> {
+    pub fn region(&self, region: &Region) -> Result<Plot, &'static str> {
+        let whole = self.attempt(region, true);
+        // Rectangles that belong to something else may hide the lines.
+        match &whole {
+            Ok(plot) if plot.missed <= plot.points() => whole,
+            Err("no marks") => whole,
+            _ => match (whole, self.attempt(region, false)) {
+                (Ok(a), Ok(b)) if a.points() >= b.points() => Ok(a),
+                (Err(e), Err(_)) => Err(e),
+                (_, Ok(b)) => Ok(b),
+                (a, Err(_)) => a,
+            },
+        }
+    }
+
+    fn attempt(&self, region: &Region, bars: bool) -> Result<Plot, &'static str> {
         let view = self.view;
         let mut main = self.scales[region.main].clone();
         let mut other = region.other.map(|o| self.scales[o].clone());
@@ -429,11 +446,21 @@ impl Context<'_> {
             region.frame.y1 + 1.1 * pitch,
         );
         // Bars on the line where one of the axes has its zero or its end.
-        let sets = gather(view, self.sets, &open, &self.used);
+        let sets = if bars {
+            gather(view, self.sets, &open, &self.used)
+        } else {
+            Vec::new()
+        };
         let mut best: Option<(usize, bool, Ground, Set)> = None;
         for set in sets {
             let mut count = set.columns.iter().map(|c| c.bars.len()).sum::<usize>();
             if set.columns.len() >= 3 && !varied(view, &set) {
+                continue;
+            }
+            // A single marker on the axis is no bar.
+            if let [only] = &set.columns[..]
+                && only.w() < 0.06 * region.frame.w()
+            {
                 continue;
             }
             for second in [false, true] {
@@ -463,7 +490,9 @@ impl Context<'_> {
         let mut block = None;
         let mut base = None;
         if let Some((_, second, ground, set)) = best {
-            let scale = if second { other.as_mut() } else { Some(&mut main) }?;
+            let Some(scale) = (if second { other.as_mut() } else { Some(&mut main) }) else {
+                return Err("no axis");
+            };
             pin(scale, set.base);
             let mut found = blocks(
                 view,
@@ -484,7 +513,8 @@ impl Context<'_> {
                 .bars
                 .iter()
                 .map(|&b| view.marks.bars[b].frame)
-                .reduce(|a, b| a.union(&b))?;
+                .reduce(|a, b| a.union(&b))
+                .unwrap_or(region.frame);
             if !region.drawn {
                 frame = extent;
                 frame.y0 = frame.y0.min(region.frame.y0);
@@ -501,31 +531,32 @@ impl Context<'_> {
             }
             curves = curves::lines(view, &wide);
             curves.extend(curves::areas(view, &wide));
-            let dots = curves::dots(view, &wide, &curves);
+            let dots = curves::dots(view, &wide, &mut curves);
             curves.extend(dots);
+        }
+        if !curves.is_empty() || block.is_some() {
             let ticks: Vec<f32> = main.ticks.iter().map(|t| main.at(t.value)).collect();
-            if !curves.is_empty() || block.is_some() {
-                curves.extend(curves::levels(view, &frame, &ticks, &|i| self.named(i)));
-            }
+            curves.extend(curves::levels(view, &frame, &ticks, &|i| self.named(i)));
         }
         if block.is_none() && curves.iter().all(|c| c.shape == Shape::Level) {
-            return None;
+            return Err("no marks");
         }
         if !region.drawn && block.is_none() {
             frame = curves
                 .iter()
                 .map(Curve::frame)
-                .reduce(|a, b| a.union(&b))?;
+                .reduce(|a, b| a.union(&b))
+                .unwrap_or(region.frame);
             frame.y0 = frame.y0.min(region.frame.y0);
             frame.y1 = frame.y1.max(region.frame.y1);
             // Without any line the marks must stand right beside the labels.
             if frame.gap(&main.lane).0 > 8.0 * main.size {
-                return None;
+                return Err("marks far from the axis");
             }
         }
         // An axis known from two labels needs the drawing to agree.
         if main.ticks.len() < 3 && !main.exact {
-            return None;
+            return Err("two labels and nothing to confirm them");
         }
         let across = self.across.iter().find(|a| {
             // Mirrored scales have their lane as (y, x).
@@ -552,6 +583,7 @@ impl Context<'_> {
             score: 0.0,
             confidence: if main.exact { 0.95 } else { 0.75 },
             sampled: false,
+            missed: 0,
         };
         if let Some(block) = block {
             plot.slots = block.slots;
@@ -566,7 +598,9 @@ impl Context<'_> {
                 .collect::<Vec<_>>(),
         );
         if plot.slots.is_empty() {
-            self.lay(&mut plot, &curves, &taken)?;
+            if self.lay(&mut plot, &curves, &taken).is_none() {
+                return Err("no categories");
+            }
         } else {
             self.name(&mut plot, &taken);
         }
@@ -574,8 +608,10 @@ impl Context<'_> {
         let pool = printed::pool(view, &plot.region, &free);
         for curve in &curves {
             let scale = &main;
-            if let Some(strand) = self.trace(&plot, curve, scale) {
-                plot.strands.push(strand);
+            match self.trace(&plot, curve, scale) {
+                Some(strand) => plot.strands.push(strand),
+                None if curve.knots.is_empty() => plot.missed += curve.dots.len(),
+                None => plot.missed += curve.knots.len(),
             }
         }
         plot.scale = Some(main);
@@ -585,8 +621,40 @@ impl Context<'_> {
         for strand in &mut plot.strands {
             confirm(view, strand, &mut free, &pool);
         }
+        self.tracks(&mut plot);
         plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
-        (plot.points() > 0).then_some(plot)
+        if plot.points() == 0 {
+            return Err("no values");
+        }
+        Ok(plot)
+    }
+
+    /// Takes out what only fills up the length of the others to a common whole:
+    /// the track behind a progress bar, or the rest of it.
+    fn tracks(&self, plot: &mut Plot) {
+        let hits = |s: &Strand| s.points.iter().flatten().filter(|p| p.hit.is_some()).count();
+        if plot.strands.len() < 2 || plot.strands.iter().map(hits).sum::<usize>() < 2 {
+            return;
+        }
+        let bars = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar);
+        let at = plot.strands.iter().position(|s| {
+            let ends: Vec<f32> = s.points.iter().flatten().map(|p| p.rod.end).collect();
+            let grey = s.ink.iter().max().zip(s.ink.iter().min()).is_some_and(|(a, b)| a - b < 20);
+            bars(s)
+                && grey
+                && hits(s) == 0
+                && !self.named(s.ink)
+                && ends.len() >= 2
+                && ends.iter().all(|e| (e - ends[0]).abs() < 0.8)
+        });
+        if let Some(at) = at {
+            plot.strands.remove(at);
+            if plot.strands.iter().filter(|s| bars(s)).count() == 1 {
+                for s in plot.strands.iter_mut().filter(|s| bars(s)) {
+                    s.kind = Kind::Bar;
+                }
+            }
+        }
     }
 
     /// Chooses the axis of each series of a chart with two.
@@ -666,10 +734,17 @@ impl Context<'_> {
     fn lay(&self, plot: &mut Plot, curves: &[Curve], taken: &[bool]) -> Option<()> {
         let view = self.view;
         let frame = plot.region;
+        let marked = curves.iter().any(|c| c.knots.len() > 1);
         let mut xs: Vec<f32> = curves
             .iter()
             .filter(|c| c.shape != Shape::Level)
-            .flat_map(|c| c.dots.iter().map(|d| d.0))
+            .flat_map(|c| {
+                if marked {
+                    c.knots.clone()
+                } else {
+                    c.dots.iter().map(|d| d.0).collect()
+                }
+            })
             .collect();
         xs.sort_by(f32::total_cmp);
         let mut nodes: Vec<(f32, u32)> = Vec::new();
@@ -701,7 +776,18 @@ impl Context<'_> {
                 (t - t.round()).abs() < 0.16
             });
             let count = ((last - first) / step).round() as usize + 1;
-            if even && count <= 90 {
+            // Smoothed lines have vertices in step, but not in step with time.
+            let timely = calendar.as_ref().is_none_or(|c| {
+                let years = c.slope().abs() * f64::from(last - first)
+                    / (count.max(2) - 1) as f64
+                    / f64::from(c.form.rate.max(1));
+                count <= 24
+                    || [1.0, 2.0, 4.0, 12.0].iter().any(|n| {
+                        let t = years * n;
+                        t > 0.9 && (t - t.round()).abs() < 0.03 * t
+                    })
+            });
+            if even && timely && count <= 90 {
                 plot.pitch = (last - first) / (count - 1) as f32;
                 plot.slots = (0..count).map(|i| first + i as f32 * plot.pitch).collect();
                 self.name(plot, taken);
@@ -719,23 +805,40 @@ impl Context<'_> {
             let (from, to) = (calendar.step(first), calendar.step(last));
             let span = (to - from).abs();
             let rate = f64::from(calendar.form.rate);
-            // Whole steps of the labels, or parts of a year.
+            // Whole steps of the labels, or parts of a year where the line has
+            // vertices as close as that.
+            let mut gaps: Vec<f32> = nodes.windows(2).map(|w| w[1] - w[0]).collect();
+            gaps.sort_by(f32::total_cmp);
+            let apart = gaps.get(gaps.len() / 2).map_or(1.0, |g| f64::from(*g) * step);
             let mut fine = 1.0;
             if rate > 0.0 {
-                for parts in [12.0, 4.0, 2.0] {
-                    if rate <= parts && span / rate * parts <= 130.0 {
+                for parts in [2.0, 4.0, 12.0] {
+                    if rate <= parts && apart * parts / rate < 1.4 && fine * apart < 0.7 && span / rate * parts <= 130.0 {
                         fine = parts / rate;
-                        break;
                     }
                 }
             }
-            let mut every = 1.0;
-            while span * fine / every > 200.0 {
-                every += 1.0;
+            // Coarser steps keep the places of the printed labels.
+            let mut printed: Vec<f64> = labels
+                .iter()
+                .map(|l| (calendar.step(l.0) * fine).round())
+                .collect();
+            printed.sort_by(f64::total_cmp);
+            printed.dedup();
+            let stride = printed
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .fold(f64::MAX, f64::min);
+            let origin = printed.first().map_or(0, |p| *p as i64);
+            let mut every = 1i64;
+            while span * fine / every as f64 > 130.0
+                || stride < 1e6 && (stride / every as f64).fract() != 0.0 && every < stride as i64
+            {
+                every += 1;
             }
             let lowest = (from.min(to) * fine - 0.15).ceil() as i64;
             let highest = (from.max(to) * fine + 0.15).floor() as i64;
-            let mut n = lowest;
+            let mut n = lowest + (origin - lowest).rem_euclid(every);
             while n <= highest {
                 let at = calendar.at(n as f64 / fine);
                 if let Some(name) = calendar.name(at, 1.0 / fine) {
@@ -745,7 +848,7 @@ impl Context<'_> {
                         words: Vec::new(),
                     }));
                 }
-                n += every as i64;
+                n += every;
             }
             // Printed labels keep their words.
             for row in rows.iter().take(1) {
@@ -878,6 +981,28 @@ impl Context<'_> {
                 }
             }
         }
+        if !view.flip
+            && band.groups.iter().all(Option::is_none)
+            && band.named() * 2 >= plot.slots.len()
+        {
+            // Groups of categories may be named on the opposite side.
+            let mut busy = taken.to_vec();
+            for name in band.names.iter().flatten() {
+                for (i, p) in view.phrases.iter().enumerate() {
+                    busy[i] |= p.words.iter().any(|w| name.words.contains(w));
+                }
+            }
+            let other = if plot.side == Side::After {
+                Side::Before
+            } else {
+                Side::After
+            };
+            if let Some(groups) =
+                band::groups(view, &plot.region, &plot.slots, plot.pitch, other, &busy)
+            {
+                band.groups = groups;
+            }
+        }
         plot.names = band.names.clone();
         // Only every second or fifth category has a label.
         let known: Vec<(f32, &str)> = band
@@ -921,6 +1046,12 @@ impl Context<'_> {
                 let y = match curve.shape {
                     Shape::Level => Some(curve.dots[0].1),
                     Shape::Dots => curve.node(x, slack),
+                    _ if !curve.knots.is_empty() && !plot.sampled => {
+                        let k = band::nearest(&curve.knots, x)?;
+                        ((curve.knots[k] - x).abs() <= slack)
+                            .then(|| curve.value(curve.knots[k]))
+                            .flatten()
+                    }
                     _ if !through => curve.node(x, slack),
                     _ => curve
                         .value(x)
@@ -948,15 +1079,19 @@ impl Context<'_> {
             })
             .collect();
         let count = points.iter().flatten().count();
-        let nodes = curve
-            .dots
+        let own: Vec<f32> = if curve.knots.is_empty() {
+            curve.dots.iter().map(|d| d.0).collect()
+        } else {
+            curve.knots.clone()
+        };
+        let nodes = own
             .iter()
-            .filter(|d| {
-                band::nearest(&plot.slots, d.0)
-                    .is_some_and(|s| (plot.slots[s] - d.0).abs() <= slack.max(1.0))
+            .filter(|x| {
+                band::nearest(&plot.slots, **x)
+                    .is_some_and(|s| (plot.slots[s] - **x).abs() <= slack.max(1.0))
             })
             .count();
-        let fits = level || plot.sampled || nodes * 10 >= curve.dots.len() * 6;
+        let fits = level || plot.sampled || nodes * 10 >= own.len() * 6;
         (count >= 2 && fits || count == 1 && plot.slots.len() == 1).then(|| Strand {
             kind: match curve.shape {
                 Shape::Line | Shape::Level => Kind::Line,
@@ -975,10 +1110,10 @@ impl Context<'_> {
     }
 
     /// Bars without an axis whose lengths agree with the numbers beside them.
-    pub fn labelled(&self, set: &Set) -> Option<Plot> {
+    pub fn labelled(&self, set: &Set) -> Result<Plot, &'static str> {
         let view = self.view;
         if !varied(view, set) || set.columns.len() < 2 && set.columns[0].bars.len() < 3 {
-            return None;
+            return Err("bars do not vary");
         }
         let first = blocks(view, &set.columns, set.base, &Measure::Slope(1.0), &|i| self.named(i));
         let rods: Vec<Rod> = first
@@ -986,10 +1121,11 @@ impl Context<'_> {
             .iter()
             .flat_map(|s| s.points.iter().flatten().map(|p| p.rod.clone()))
             .collect();
-        let frame = set.frame(&view.marks.bars)?;
+        let frame = set.frame(&view.marks.bars).ok_or("no bars")?;
         let mut free = self.free.clone();
         let pool = printed::pool(view, &frame, &free);
-        let (slope, count) = printed::calibrate(view, &rods, &free, &pool)?;
+        let (slope, count) =
+            printed::calibrate(view, &rods, &free, &pool).ok_or("numbers do not fit the bars")?;
         let mut block = blocks(view, &set.columns, set.base, &Measure::Slope(slope), &|i| {
             self.named(i)
         });
@@ -1016,7 +1152,9 @@ impl Context<'_> {
             score: 0.9 * count as f32,
             confidence: 0.85,
             sampled: false,
+            missed: 0,
         };
+        self.tracks(&mut plot);
         let mut taken = self.ticks(&[]);
         for strand in &plot.strands {
             for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
@@ -1024,7 +1162,7 @@ impl Context<'_> {
             }
         }
         self.name(&mut plot, &taken);
-        Some(plot)
+        Ok(plot)
     }
 }
 

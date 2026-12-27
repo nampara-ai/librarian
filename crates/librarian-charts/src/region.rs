@@ -1,5 +1,6 @@
 //! Finds the plotting areas that belong to the numeric axes of a page.
 use crate::{
+    band::{self, Side},
     marks::white,
     scale::{self, Scale},
     scene::Frame,
@@ -185,4 +186,93 @@ pub fn find(view: &View<'_>, scales: &[Scale]) -> Vec<Region> {
         out.push(region);
     }
     out
+}
+
+/// Cuts a plotting area where the labels of the categories begin anew: charts
+/// side by side that share one numeric axis.
+pub fn panels(view: &View<'_>, scales: &[Scale], regions: Vec<Region>) -> Vec<Region> {
+    if view.flip {
+        return regions;
+    }
+    let mut taken = vec![false; view.phrases.len()];
+    for scale in scales {
+        for tick in &scale.ticks {
+            taken[view.numbers[tick.phrase].phrase] = true;
+        }
+    }
+    let mut out = Vec::new();
+    for region in regions {
+        let rows = band::rows(view, &region.frame, Side::After, &taken, 40.0);
+        let cuts = rows.first().map(restarts).unwrap_or_default();
+        // A line that runs through shows that it is one chart.
+        let through = |x: f32| {
+            view.marks.segs.iter().any(|s| {
+                s.flat()
+                    && s.frame.x0 < x - 2.0
+                    && s.frame.x1 > x + 2.0
+                    && s.frame.cy() > region.frame.y0 - 2.0
+                    && s.frame.cy() < region.frame.y1 + 2.0
+            })
+        };
+        if cuts.is_empty() || cuts.iter().any(|x| through(*x)) {
+            out.push(region);
+            continue;
+        }
+        let mut from = region.frame.x0;
+        for to in cuts.into_iter().chain([region.frame.x1]) {
+            let mut part = region.clone();
+            part.frame.x0 = from;
+            part.frame.x1 = to;
+            out.push(part);
+            from = to;
+        }
+    }
+    out
+}
+
+fn restarts(row: &band::Row) -> Vec<f32> {
+    let steps: Vec<Option<i64>> = row
+        .items
+        .iter()
+        .map(|i| crate::calendar::read(&i.text).map(|(_, n)| n))
+        .collect();
+    let first = row.items.first().map(|i| i.text.as_str()).unwrap_or_default();
+    let mut starts = vec![0];
+    for i in 1..row.items.len() {
+        let anew = match (steps[i - 1], steps[i]) {
+            (Some(a), Some(b)) => b <= a,
+            _ => row.items[i].text == first,
+        };
+        if anew {
+            starts.push(i);
+        }
+    }
+    if starts.len() < 2 {
+        return Vec::new();
+    }
+    starts.push(row.items.len());
+    let gap = |i: usize| row.items[i].at - row.items[i - 1].at;
+    let mut inner: Vec<f32> = Vec::new();
+    for w in starts.windows(2) {
+        if w[1] - w[0] < 2 {
+            return Vec::new();
+        }
+        inner.extend((w[0] + 1..w[1]).map(gap));
+    }
+    inner.sort_by(f32::total_cmp);
+    let step = inner[inner.len() / 2];
+    // Quarters under years begin anew without a break.
+    let breaks = starts[1..starts.len() - 1]
+        .iter()
+        .all(|&i| (gap(i) - step).abs() > 0.25 * step);
+    if !breaks {
+        return Vec::new();
+    }
+    starts[1..starts.len() - 1]
+        .iter()
+        .map(|&i| {
+            let (a, b) = (&row.items[i - 1], &row.items[i]);
+            (a.frame.x1 + b.frame.x0) / 2.0
+        })
+        .collect()
 }

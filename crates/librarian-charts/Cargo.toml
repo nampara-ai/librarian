@@ -6,6 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# Lists the intermediate results of a page in the example `decompile`.
+explain = []
+
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
