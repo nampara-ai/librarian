@@ -530,6 +530,7 @@ Enter or Space on a document opens its menu. The entries shown depend on the sta
 | Read the result | Published |
 | Export this edition | Complete or needs review. Choose Clean Markdown, Listenable plain text or Open Knowledge Format bundle, then select or create the destination in the folder browser |
 | Watch live progress | Queued or running. Opens the live view (section 5.9) |
+| Review notes | Needs review. Shows specific findings and OCR coverage |
 | Read what the cleaning changed | Any state, when an editing record is kept for the job. The fast pipeline keeps one |
 | Open the result screen | Complete, needs review, prepared or failed (section 5.10) |
 | Read diagnostics and events | Any state |
@@ -717,6 +718,7 @@ The result screen opens from the live view when a document has finished, and fro
 | Entry | Shown when | Action |
 | --- | --- | --- |
 | Read the result | The document is published | As in the document menu |
+| Review notes | Needs review | As in the document menu |
 | Read what the cleaning changed | An editing record is kept | As in the document menu |
 | Where everything is, and what to do next | Always | The published file, the original and the workspace, with what each holds, the keys to use next on Home, and the commands `librarian print ID` and `librarian changes ID` |
 | Read diagnostics and events | Always | As in the document menu |
@@ -821,6 +823,8 @@ Studio can classify a scanned title at the bottom edge as a footer when establis
 On native pages without layout proposals, the parser checks numeric rows against the drawn columns before using whitespace to infer a table. For a ruled heading above unruled rows, each record must fit the leaf columns. The reader stops at a full-width separator and declines ambiguous leaf headings. An enclosing frame may surround the whole table. A competing grid, an overlapping figure or an unassigned readable word can prevent the join. A repeated heading can be removed across a page break only when the heading rows form a prefix. Data between section headings stay in the reading copy.
 
 For managed engines, `engines install` stops on an unrecognized or missing archive checksum in an existing manifest. Keep that engine folder and move it aside before reinstalling the pinned version. The installer can still update recognized versions listed for upgrade.
+
+For printable PDF widgets that the form survey skips, the parser records the count in the page’s routing reasons and raises the route to at least review. This identifies a possible omission. It does not reconstruct the missing appearance. The positioned page record includes `omitted_printable_widgets` when the count is positive. Library extraction also records a finding for that page, even if it has other OCR reminders. Reimport the original to use the revised survey. Studio inventories overlays separately. Pixel-only reading does not run the survey.
 
 Use `studio forms PROJECT [--page N] [--revision REV]` for the original PDF widget inventory. `studio forms-schema` prints the report schema. Only `studio forms PROJECT --page N --include-values` requests stored data. Keep this private output separate from exports. Compare each value with the page image. Studio does not edit PDF form fields or verify signatures.
 
@@ -1033,6 +1037,7 @@ Only one worker may process a workspace at a time. Jobs run one at a time in ord
 | `pages ID --page N` | The contents of page N: image path, native text, OCR, visual reading, copyedit |
 | `print ID` | The published Markdown |
 | `changes ID` | The editing record of a job of the fast pipeline, as text: the sections edited, the rounds, the commands applied and not applied, the sections not confirmed by a check, the source words, the words in the result, the count of source words in each class of section 9.3, and the words added. Each section follows with its number, the headings above it, its rounds and, when so, "not confirmed"; the notes of the model and the problems of its rounds; and its changes, as words that became others, words removed, and runs of two or more words added. With `--json` the record is printed as JSON. For a job without a record one line says "No editing record is kept for this job. Records are kept by the fast pipeline." |
+| `review JOB` | Read the list of findings and OCR coverage. Use `--json` for the full record |
 | `passage JOB BLOCK [--find TEXT] [--cell LINE,ROW,COLUMN] [--source-image N \| --cell-image N] [--open-image] [--open-original]` | Accepted Markdown and source evidence for a search hit. `--find` also looks for literal text in contributing excerpts and source cells. The image options use zero-based indexes and report a local image path. `--cell` uses one-based display coordinates. `--cell-image` requires `--find` or `--cell`. `--open-image` opens the selected image in the system viewer. `--open-original` opens the retained original |
 | `search QUERY [-l N]` | Passages containing every word of the query. `-l` or `--limit` defaults to 20 and allows up to 1,000 |
 | `catalog` | Complete and needs-review jobs with metadata, class and accession number, as JSON |
@@ -1471,6 +1476,14 @@ When a general worker acquires the workspace lock, it returns interrupted jobs m
 ### 9.7 Published files
 
 A published file has, in this order and each subject to its setting: a front matter block; the title; a synopsis; the body; a list of review notes. Images referred to by the body are copied to an `assets` folder in the destination. The writer stages bytes in the destination directory. On filesystems with exclusive publication it installs the complete file in one operation. On volumes such as exFAT it reserves a new file exclusively, copies and syncs it. A disconnected drive can leave an incomplete copy. The writer verifies retained originals by digest before reusing them. Conflicting user files keep their bytes.
+
+#### Review notes
+
+Use `librarian review JOB` for a finished library job. In the terminal, choose **Review notes** on the document menu or result screen for a job marked **Needs review**. The list puts specific findings first. General OCR reminders share one line per reading method. A block can contain both kinds of OCR or have additional findings. Only blocks without a specific finding count toward the general-only total. The list leaves the job status and saved findings intact. `clean --body-only` and `output.review_notes = false` omit the list from Markdown. Both keep the record in the library.
+
+`librarian --json review JOB` returns `librarian-review-v1` with block counts, a summary and ordered entries for flagged blocks. Each entry has a one-based `number` for the list, the zero-based `block` for `librarian passage JOB BLOCK`, source `pages` when known and every original message with its category. A finding has a page only when the stored layout confirms that specific notice. For other messages, consult the entry’s pages and the original wording. The CLI opens the database read-only. This command is separate from `studio review`.
+
+The library reads saved paragraphs in Word content controls in order. It uses stored field results and skips field instructions, deleted text and move sources within those controls. It does not update fields or reproduce the original layout. The review list groups matching consecutive content-control notices. Reimport the original to use the revised Word reader.
 
 ### 9.8 Search
 

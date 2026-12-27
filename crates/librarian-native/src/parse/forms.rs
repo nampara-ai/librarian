@@ -20,6 +20,7 @@ pub struct Form {
     entries: Vec<(Rect, Entry)>,
     readings: Vec<(Rect, bool)>,
     pub drawn: bool,
+    pub omitted_widgets: u32,
 }
 
 // Read the widget's appearance selector only. A missing selector is unknown.
@@ -132,11 +133,13 @@ pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Resu
         if note.is_hidden() {
             continue;
         }
+        let kind = note.annotation_type();
+        let entries = form.entries.len();
         let visible = note.is_printed()
             && !note.is_invisible_if_unsupported()
             && !note.is_printable_but_not_viewable();
         let printable = visible
-            && area(&note, display).is_some_and(|rect| match note.annotation_type() {
+            && area(&note, display).is_some_and(|rect| match kind {
                 A::Widget => note
                     .as_form_field()
                     .is_some_and(|f| control(&mut form, rect, f)),
@@ -147,6 +150,10 @@ pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Resu
             form.drawn = true;
         } else if note.is_printed() {
             note.set_is_hidden(true)?;
+            // A checkbox or radio with a usable mark is still represented by fill().
+            if matches!(kind, A::Widget | A::XfaWidget) && form.entries.len() == entries {
+                form.omitted_widgets += 1;
+            }
         }
     }
     Ok(form)

@@ -38,17 +38,47 @@ fn marker(node: Node<'_, '_>) -> String {
     note_label(node).map_or_else(|| "[unresolved Word note]".into(), |id| format!("[^{id}]"))
 }
 
+// Paragraph properties contain tab stops. Field results can span paragraphs
+// and contain nested fields, so exclude only explicit metadata and old text.
+fn visible_in_sdt(node: Node<'_, '_>) -> bool {
+    !node.ancestors().any(|n| {
+        let name = n.tag_name().name();
+        matches!(name, "pPr" | "rPr" | "tabs" | "sectPr")
+            || matches!(name, "sdtPr" | "sdtEndPr")
+            || matches!(name, "tblPr" | "tblPrEx" | "trPr" | "tcPr")
+            || matches!(name, "del" | "delText" | "moveFrom")
+            || matches!(name, "instrText" | "delInstrText" | "fldChar" | "fldData")
+    })
+}
+
 fn text(node: Node<'_, '_>) -> String {
     let mut s = String::new();
+    let sdt = node.tag_name().name() == "sdt";
+    let mut paragraph = None;
     for n in node.descendants().filter(|n| n.is_element()) {
-        match n.tag_name().name() {
-            "t" => s.push_str(n.text().unwrap_or("")),
-            "footnoteReference" | "endnoteReference" => s.push_str(&marker(n)),
-            "tab" => s.push('\t'),
-            "br" | "cr" => s.push('\n'),
-            "noBreakHyphen" => s.push('‑'),
-            _ => {}
+        let note;
+        let part = match n.tag_name().name() {
+            "t" => n.text().unwrap_or(""),
+            "footnoteReference" | "endnoteReference" => {
+                note = marker(n);
+                note.as_str()
+            }
+            "tab" => "\t",
+            "br" | "cr" => "\n",
+            "noBreakHyphen" => "‑",
+            _ => continue,
+        };
+        if sdt {
+            if part.is_empty() || !visible_in_sdt(n) {
+                continue;
+            }
+            let current = n.ancestors().find(|a| a.tag_name().name() == "p");
+            if current != paragraph && !s.is_empty() {
+                s.push_str("\n\n");
+            }
+            paragraph = current;
         }
+        s.push_str(part);
     }
     s
 }
@@ -309,7 +339,7 @@ pub(super) fn extract(
                 matches!(
                     n.tag_name().name(),
                     "footnoteReference" | "endnoteReference"
-                )
+                ) && (node.tag_name().name() != "sdt" || visible_in_sdt(*n))
             })
             .map(note_label)
             .collect();

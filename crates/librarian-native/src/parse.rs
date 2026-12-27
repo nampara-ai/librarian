@@ -501,11 +501,14 @@ pub fn parse_file_with_routing(
             parsed.input.format = crate::extract::format(path);
             parsed.document.format.clone_from(&parsed.input.format);
         }
-        for (page, reason) in lost {
-            if let Some(route) = parsed.document.routing.get_mut(page) {
-                route.tier = layout::Tier::Review;
-                route.reasons.insert(0, reason);
+        if !lost.is_empty() {
+            for (page, reason) in lost {
+                if let Some(route) = parsed.document.routing.get_mut(page) {
+                    route.tier = layout::Tier::Review;
+                    route.reasons.insert(0, reason);
+                }
             }
+            sync_tiers(&mut parsed.document);
         }
         Ok(parsed)
     } else {
@@ -817,6 +820,18 @@ pub(crate) fn parse_open<R: ReadRaster>(
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+// Keep route, summary and totals consistent when an input problem is
+// discovered during conversion of the source to PDF.
+fn sync_tiers(document: &mut Document) {
+    let totals = &mut document.stats.tiers;
+    totals.clear();
+    for (route, summary) in document.routing.iter().zip(&mut document.pages) {
+        debug_assert_eq!(route.page, summary.number);
+        summary.tier = route.tier;
+        *totals.entry(route.tier.name().to_owned()).or_default() += 1;
+    }
 }
 
 fn broken_fonts(
@@ -2013,8 +2028,9 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
+        let number = index as u32 + 1;
         if !studio {
-            form = forms::survey(&page, display, index as u32 + 1)?;
+            form = forms::survey(&page, display, number)?;
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2396,7 +2412,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         }
         let mut input = PageInput {
             regions: None,
-            number: index as u32 + 1,
+            number,
             pdf_to_view: Some(display.matrix()),
             width,
             height,
@@ -2406,6 +2422,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             list_markers: vec![],
             markers_checked: false,
             overlays,
+            omitted_printable_widgets: (form.omitted_widgets > 0).then_some(form.omitted_widgets),
             rules: drawn.rules,
             fills: drawn.fills,
             drawings: drawn.drawings,
