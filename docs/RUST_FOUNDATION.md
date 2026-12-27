@@ -754,6 +754,8 @@ A focused reread uses the document vocabulary even when the operator selects spe
 
 For a table with horizontal rules and right-aligned numbers, Studio can infer columns from repeated observations. The header must agree with those columns. A shared unit can span several of them. A separate title or note remains available to the page reader. The same word indices back each recovered value.
 
+For table exports, Studio preserves a measured raised digit suffix as `<sup>` only when it can replay the cell exactly. A journaled replacement takes precedence even if it repeats the original wording. The plain cell text in the project remains the editor’s input.
+
 Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
 
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.
