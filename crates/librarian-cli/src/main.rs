@@ -55,6 +55,18 @@ struct Cli {
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
     Rip(studio::Rip),
+    /// Print source-addressed table records and arithmetic review hints from an existing parse.
+    Records {
+        /// Input .layout.json from parse. Keep the output private.
+        #[arg(required_unless_present = "schema")]
+        layout: Option<PathBuf>,
+        /// Require this layout_blake3 from the successful parse receipt.
+        #[arg(long, requires = "layout")]
+        expect_layout: Option<String>,
+        /// Print the JSON Schema of the records report.
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout"])]
+        schema: bool,
+    },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
     Studio {
         #[command(subcommand)]
@@ -482,6 +494,35 @@ async fn run(cli: Cli) -> Result<u8> {
     #[cfg(target_os = "macos")]
     librarian_native::config::read_distribution()?;
     match &cli.command {
+        Some(Command::Records {
+            layout,
+            expect_layout,
+            schema,
+        }) => {
+            use librarian_core::records;
+            use serde::Serialize;
+            use std::io::Read;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            if *schema {
+                serde_json::to_writer(&mut out, &schemars::schema_for!(records::Report))?;
+            } else {
+                let path = layout.as_ref().context("Choose a parse layout")?;
+                let file = std::fs::File::open(path).context("Cannot open parse layout")?;
+                anyhow::ensure!(file.metadata()?.is_file(), "Expected a regular layout file");
+                let mut bytes = Vec::new();
+                file.take(records::MAX_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)?;
+                let report = records::project(&bytes, expect_layout.as_deref())
+                    .map_err(anyhow::Error::msg)?;
+                report.serialize(&mut serde_json::Serializer::with_formatter(
+                    &mut out,
+                    parse_cmd::Coordinates,
+                ))?;
+            }
+            writeln!(out)?;
+            out.flush()?;
+            return Ok(0);
+        }
         Some(Command::Gui { pipe }) => {
             gui::run(cli.library, cli.config, *pipe).await?;
             return Ok(0);

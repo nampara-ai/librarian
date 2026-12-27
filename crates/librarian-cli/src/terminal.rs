@@ -230,6 +230,8 @@ a  Parse PDFs now
    in the form add local OCR for scanned pages and local models for
    tables and headings; what they need is installed when first used.
    Parsing the same folder again continues where it stopped.
+   Use librarian records FILE.layout.json in a shell to inspect
+   table rows, grouped headings and totals. Keep this output private.
 
 HOME
 

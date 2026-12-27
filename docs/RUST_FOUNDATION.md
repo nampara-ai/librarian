@@ -903,6 +903,14 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
 | --- | --- |
 | `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |
 | `parse SOURCE -o FOLDER` | Parse a document, or every document in a folder, and write `NAME.md` and `NAME.layout.json` |
+| `records NAME.layout.json [--expect-layout HASH]` | Print private table records as JSON. The optional hash checks the exact layout bytes against the receipt's lowercase `layout_blake3` |
+| `records --schema` | Print the JSON Schema for the records report |
+
+The local records reader accepts a completed parse layout of up to 128 MiB. It retains original table cells and supplies tentative header paths, row roles, signed decimals and checks of some printed totals. Locate a cell by layout digest, page, element ID and zero-based row and column. Verify the printed source and units before using a figure. No automatic correction takes place. An empty review list conveys no guarantee. Treat the output as sensitive source material.
+
+The portable JSON API accepts schema version 1 and an action with `type` set to `table_records`. Supply the complete layout as the string `layout_json` and optionally the expected digest as `expect_layout`. Use the exact text including the final newline. The ordinary request size limit also applies. The result uses the same `librarian-records-v1` format. A failed projection returns `invalid_layout`.
+
+The following options apply to `parse`.
 
 | Option | Meaning |
 | --- | --- |
