@@ -223,6 +223,7 @@ librarian parse scan.pdf -o results --ocr
 librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
+librarian parse filing.pdf -o results --structure=careful
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -245,6 +246,9 @@ librarian doctor
 librarian doctor --load-engines
 librarian --help
 ```
+
+For scanned tables, combine `--ocr=selective` with `--structure=all` to use local layout and table models. The slower `--structure=careful` additionally asks LightOnOCR 3 to propose cell positions on eligible table strips. It requires the structure and careful assets and a local llama-server on macOS or Linux. The reader checks positions and numeric evidence before replacing tables. Verify consequential figures against the original page.
+
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 

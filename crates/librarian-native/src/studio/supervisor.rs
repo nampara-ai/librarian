@@ -1,9 +1,11 @@
 //! Internal Unix entry point. Only the host holds the write end of stdin.
 
+use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use tokio::process::Command;
@@ -12,6 +14,19 @@ use tokio::sync::oneshot;
 
 pub(super) const MODE: &str = "__serve-model";
 pub(super) const VERSION: &str = "librarian-supervisor/1 ";
+const STEADY: Duration = Duration::from_secs(20);
+const BRIEFEST: u32 = 3;
+const READING: &[&str] = &["--ctx-size", "4096"];
+const SEEING: &[&str] = &[
+    "--ctx-size",
+    "12288",
+    "--spec-type",
+    "ngram-map-k",
+    "--spec-ngram-map-k-size-n",
+    "4",
+    "--spec-ngram-map-k-size-m",
+    "12",
+];
 
 /// Dispatch before building the host runtime, parsing options or opening a profile.
 pub fn supervise_if_requested() -> Option<ExitCode> {
@@ -63,7 +78,7 @@ async fn serve(
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    let (tx, host_gone) = oneshot::channel::<()>();
+    let (tx, mut host_gone) = oneshot::channel::<()>();
     // Never join this reader: the server can exit while the host is still alive.
     std::thread::Builder::new().spawn(move || {
         // No payload is expected. EOF, an error or unexpected data all stop us.
@@ -80,46 +95,54 @@ async fn serve(
         .context("Cannot create the private standalone directory")?;
     let home = directory.path();
     let socket = home.join("server.sock");
-    let mut server = Command::new(executable)
-        .env_clear()
-        .env("HOME", home)
-        .env("TMPDIR", home)
-        .current_dir(home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .arg("--model")
-        .arg(model)
-        .args(
-            projector
-                .into_iter()
-                .flat_map(|path| ["--mmproj".into(), path]),
-        )
-        .args(["--alias", "librarian", "--host"])
-        .arg(&socket)
-        .args(["--offline", "--no-ui", "--no-slots", "--no-agent"])
-        .args(["--parallel", "1", "--threads"])
-        .arg(threads.to_string())
-        .args([
-            "--ctx-size",
-            "4096",
-            "--reasoning",
-            "off",
-            "--cache-ram",
-            "0",
-        ])
-        .kill_on_drop(true)
-        .spawn()
-        .context("Cannot launch the local llama-server")?;
-
+    let launch = || {
+        Command::new(&executable)
+            .env_clear()
+            .env("HOME", home)
+            .env("TMPDIR", home)
+            .current_dir(home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .arg("--model")
+            .arg(&model)
+            .args(
+                projector
+                    .iter()
+                    .flat_map(|path| [OsStr::new("--mmproj"), path.as_os_str()]),
+            )
+            .args(["--alias", "librarian", "--host"])
+            .arg(&socket)
+            .args(["--offline", "--no-ui", "--no-slots", "--no-agent"])
+            .args(["--reasoning", "off", "--cache-ram", "0"])
+            .args(["--threads".to_owned(), threads.to_string()])
+            .args(["--parallel", "1"])
+            .args(if projector.is_some() { SEEING } else { READING })
+            .kill_on_drop(true)
+            .spawn()
+            .context("Cannot launch the local llama-server")
+    };
+    let mut server = launch()?;
     let mut exited = None;
     if writeln!(io::stdout(), "{VERSION}{}", socket.display()).is_ok() {
-        tokio::select! {
-            _ = host_gone => {}
-            _ = term.recv() => {}
-            _ = interrupt.recv() => {}
-            _ = hangup.recv() => {}
-            status = server.wait() => exited = status.ok(),
+        let (mut begun, mut brief) = (Instant::now(), 0);
+        loop {
+            tokio::select! {
+                _ = &mut host_gone => break,
+                _ = term.recv() => break,
+                _ = interrupt.recv() => break,
+                _ = hangup.recv() => break,
+                status = server.wait() => {
+                    brief = if begun.elapsed() < STEADY { brief + 1 } else { 0 };
+                    if projector.is_none() || brief >= BRIEFEST {
+                        exited = status.ok();
+                        break;
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&socket);
+            server = launch()?;
+            begun = Instant::now();
         }
     }
     if exited.is_none() {

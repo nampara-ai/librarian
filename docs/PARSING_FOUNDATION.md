@@ -213,7 +213,7 @@ With the words option, `pages` holds for each page:
 | `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `leftward` is true for a word that was rebuilt in a line read from right to left. `reread` is true for a word taken from the careful reading of section 4.1. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"filled"` for the dots or line of a blank that a form field fills; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
 | `images` | Image positions |
 | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
-| `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `empty` |
+| `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header`, `empty` and `words`. `words` lists the words of the cell by their index in the page's word list. It is present for a table taken from the careful reading of section 4.3 |
 | `rules` | Straight line segments from the PDF and detected image grids |
 | `fills` | Filled rectangles |
 | `drawings` | Bounds of other drawings |
@@ -310,7 +310,7 @@ Selective OCR considers a raster placement if it occupies at least 15 percent of
 
 **Tables and headings.** Repeated column labels and a regular numeric axis help resolve parent spans. A compact bold block immediately above a table can supply its header when the words line up with occupied columns. A ruled matrix can qualify through dense cell occupancy. Shared row positions distinguish parallel tables. Painted cell boundaries and an underlined amount column can support table recovery when the first pass finds no table. Heading tests use vertical gaps, neighbouring paragraphs, centered lines and list boundaries. The renderer retains emphasis on figure text and run-in labels. A CJK ordinal split at font changes can rejoin across two close word gaps.
 
-**Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, PaddleOCR-VL 1.8, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
+**Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, LightOnOCR 3 with 0.8 billion parameters, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
 
 1. **Which lines.** A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4. Lines shorter than twice their height are left out. The doubtful lines of a page are read in order of their score, best first. Reading stops when fewer than one in six of at least 12 lines passed the check.
 2. **Reading.** Four lines at a time are cut from the page, set below each other on one image and read together. Formula marks in the answer are written as plain signs.
@@ -319,7 +319,7 @@ Selective OCR considers a raster placement if it occupies at least 15 percent of
 5. **Words.** The same measure is taken for each word of an accepted line. A word at -2 or below is refused, and the place shows what the recognizer read there. A word whose letters the recognizer all read with a score of at least 0.97 is not replaced, so that a spelling mistake in the document stays.
 6. **Confidence.** An accepted word has the confidence exp(evidence / 4). A word with digits has at most the probability of its weakest digit, because context does not help the model to read a number. With the words option the word carries `reread`.
 
-One server is started for a run and is shared by the workers. It listens on a private Unix socket, has no network function and ends with the run. A file for which it does not answer fails with that reason. The option is available on macOS and Linux.
+One server is started for a run and is shared by the workers and by the careful reading of tables in section 4.3. It listens on a private Unix socket, has no network function and ends with the run. A server that stops is started again at the same address, and the request in hand is sent once more. A server that stops three times in succession within 20 seconds of its start is given up. A file for which the server does not answer fails with that reason. The option is available on macOS and Linux.
 
 **Levelling.** The words the engine read as one line are placed on one baseline. The slope of the lines is measured across the page, and the remaining bend of a warped or unevenly fed sheet is taken out of the positions, so that parts of one row meet at the same height. When a scan carries invisible text from an earlier OCR, the words read from the image take their position from the image. An invisible word confirmed by the reading takes that position too.
 
@@ -392,6 +392,16 @@ The page is first reconstructed without the models (section 4.2). `routed` then 
 6. **Reading order.** When the regions show that the text of two columns was merged, or that one column was entered before another was finished, the text is regrouped by region. A region follows those above it in its own column and those of the columns to its left, unless a wide block between them divides the page. This applies only where the regions cover at least four fifths of the words.
 
 The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table with a slice for which the model reaches its limit of cells without an end is left to section 4.2.
+
+**Careful reading of tables.** `parse --structure=careful` does the same as `all` and then shows the tables to the vision model of section 4.1. The model writes out what it sees, with each table as rows and cells. Only the arrangement is taken from it. The words are those of the file, or of the local OCR on a scanned page.
+
+1. **What the model sees.** For each table region a strip of the full width of the page is cut, from 36 points above the region to 24 points below it. Strips that touch are joined. The page is drawn with 2048 pixels on its longer side. A strip with more than 700 words is not read, because the answer would exceed the limit of the model.
+2. **Matching.** The words of the answer are matched with the words on the page. Sequences that occur once on both sides are matched first. They give the position of the rows and columns, by which repeated words are then assigned. A word on the page that the answer lacks goes to the cell at its position.
+3. **Conditions.** At least 90 percent of normalized source token characters in the bounding box of matched words must belong to matched word IDs, excluding leader dots. At least 60 percent of proposed tokens must have a match. At most 3 percent of filled cells may stray from their fitted columns. The whole strip is also tried when the proposed area fails. A single complete HTML table without coordinates uses the strip. An unfinished stream is discarded. A proposed grid is limited to 40,000 slots.
+4. **Printed lines.** Cells whose words stand on one printed line are put in one row, and a header is put in the row on which it is printed, unless ruled lines enclose it over several rows. A header that the model put beside its columns is moved over them.
+5. **Replacement.** The reader rejects an unsupported numeric token, conflicting cell assignments for one source word, and contradictory left-to-right and right-to-left order across comparable cells in a numeric table. These checks allow consistent right-to-left ordering. Two proposals cannot claim the same word. Before replacing any overlapping regions in a strip, every displaced table must retain all its readable numeric word IDs. At least 90 percent of its readable words, excluding leaders, must fall inside the new boxes or have their tokens in the answer outside tables. A veto preserves every original in that strip. The region score for an accepted reading records character coverage. It gives no probability of correctness.
+
+A drawn grid gives way to a table from this reading that covers more than half of it. The accounting of section 6 applies as before.
 
 ### 4.4 Other formats
 
@@ -720,7 +730,9 @@ python tools/bench/typeset.py make --out /path/to/set --texts /path/to/opus --fo
 python tools/bench/typeset.py score --out /path/to/set --librarian target/release/librarian
 ```
 
-### 7.15 Careful reading of scans, 2026-12-26
+### 7.15 Historical careful reading of scans, 2026-12-26
+
+The following scores used the previous PaddleOCR-VL reader. The LightOnOCR 3 replacement requires its own measurement. The parse ledger settings for careful runs include the pinned vision digests and source-check version so old checkpoints cannot supply these scores.
 
 The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The score is its content faithfulness, the mean of text correctness and reading order. Both runs used `--structure=all` on four processor cores without a graphics processor.
 
@@ -742,7 +754,7 @@ The limits of the check were set on 272 doubtful lines from 40 pages that had be
 
 The check of words gives up part of the gain. A word that it refuses shows the reading of the recognizer, which is often recognizable as damaged, in place of a fluent word that the image does not support.
 
-`tools/bench/parsebench.py --group text_content --structure all --careful /path/to/llama-server` repeats the measurement.
+`tools/bench/parsebench.py --group text_content --structure all --ocr=careful --llama-server /path/to/llama-server` selects the current reader for a new measurement.
 
 ## 8. Rules for changing the parser
 

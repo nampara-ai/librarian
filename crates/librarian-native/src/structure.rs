@@ -12,7 +12,13 @@ use ort::{
 use std::path::Path;
 
 mod decoder;
+mod markup;
+mod placing;
+/// Replay a local model transcript against a known crop in page coordinates.
+/// This applies the same checks as careful reading. Call before reconstruction.
+pub use placing::adopt as consider_table_reading;
 mod slices;
+pub(crate) mod transcripts;
 mod weights;
 use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
 
@@ -516,6 +522,7 @@ fn table_shape(tags: &[Tag], boxes: &[Rect]) -> Option<TableShape> {
                 colspan: colspan as u32,
                 header: *tag == Tag::ColumnHeader,
                 empty: *tag == Tag::Empty,
+                words: Vec::new(),
                 bbox: *bbox,
             });
         }

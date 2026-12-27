@@ -294,18 +294,18 @@
             ]
         },
         {
-            "name": "Careful reader for scans (PaddleOCR-VL 1.8)",
-            "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/PaddleOCR-VL-1.8-GGUF.gguf",
-            "sha256": "01583c92c074f87c87b6b79f40097848fdc79c752eb312dd77dfed4af61414ac",
+            "name": "Careful reader (LightOnOCR 3 0.8B)",
+            "url": "https://huggingface.co/prithivMLmods/LightOnOCR-3-0.8B-GGUF/resolve/f611481b26ba00d786491c9681c33d14a21c4835/LightOnOCR-3-0.8B.Q8_0.gguf",
+            "sha256": "660a8931ba33c8a604076f69b8785b36eadcdb1cc90004e9f89bf67615a0456d",
             "archive": "file",
-            "folder": "rec-vision",
+            "folder": "vision",
             "members": {
-                "PaddleOCR-VL-1.8-GGUF.gguf": "model.gguf"
+                "LightOnOCR-3-0.8B.Q8_0.gguf": "model.gguf"
             },
             "parts": [
                 {
-                    "url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
-                    "sha256": "7562bdda11508e21e988791409a01b2e65a7e7dd97d8ecd5baec475ec76ab567",
+                    "url": "https://huggingface.co/prithivMLmods/LightOnOCR-3-0.8B-GGUF/resolve/f611481b26ba00d786491c9681c33d14a21c4835/LightOnOCR-3-0.8B.mmproj-bf16.gguf",
+                    "sha256": "23f0d5dba9b7ef73f760e6870826e72d265a8938fdb975ed3b751853f496ac06",
                     "path": "projector.gguf"
                 }
             ]

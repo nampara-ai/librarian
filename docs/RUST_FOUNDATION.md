@@ -573,7 +573,7 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 
 After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file started last. Esc stops the run after the files in hand; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, the number of files that had been parsed before, any note on a file, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
 
-The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--ocr=careful` and `--structure=routed` are also on the command line only.
+The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--ocr=careful`, `--structure=routed` and `--structure=careful` are also on the command line only.
 
 ### 5.5 Clean documents with AI
 
@@ -864,8 +864,8 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
 | `--ocr[=standard\|selective\|multilingual\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
-| `--llama-server PATH` | The `llama-server` program that `--ocr=careful` starts |
-| `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
+| `--llama-server PATH` | The `llama-server` program that careful reading starts |
+| `--structure[=routed\|all\|careful]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. `careful` reads every page and also reads the tables with a local vision model, which is much slower. See below |
 | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
 | `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
 | `--replace` | Replace results in the output folder that differ from the new ones. Without it a different result is reported as a conflict |
@@ -914,7 +914,13 @@ Selective OCR considers a raster placement if it occupies at least 15 percent of
 
 **Tables and headings.** Repeated column labels and a regular numeric axis help resolve parent spans. A compact bold block immediately above a table can supply its header when the words line up with occupied columns. A ruled matrix can qualify through dense cell occupancy. Shared row positions distinguish parallel tables. Painted cell boundaries and an underlined amount column can support table recovery when the first pass finds no table. Heading tests use vertical gaps, neighbouring paragraphs, centered lines and list boundaries. The renderer retains emphasis on figure text and run-in labels. A CJK ordinal split at font changes can rejoin across two close word gaps.
 
-`--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. The option needs macOS or Linux, the files that `librarian engines install --careful` installs, and the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp). That program is not supplied. It is looked for beside this program, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, unless `--llama-server` names it. It is an error to use the option without the files or the program. The value is written with an equals sign. The server takes about 2.5 GB of memory while the run lasts. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check. The Parse form, the graphical interface and the cleaning pipelines do not use it.
+`--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check.
+
+`--structure=careful` shows the tables of each page to the same vision model, which describes their rows, columns and merged cells. The cells are filled with the words of the file, so the model cannot add, change or remove a word. A description that does not fit the words on the page is not used, and the table keeps the reading of `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states the conditions.
+
+Table proposals reuse source word IDs. A conflicting numeric order, an unsupported numeric token or a lost numeric word in a displaced table can veto a replacement. A veto preserves the earlier tables in that strip. Checkpoints include the careful reader's pinned asset hashes and check version. See section 4.3 of the parsing foundation for the exact coverage rules.
+
+**Careful reading.** The two options can be used together or alone and share one model and one server. They need macOS or Linux, the files that `librarian engines install --careful` installs, and the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp). That program is not supplied. It is looked for beside this program, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, unless `--llama-server` names it. It is an error to use either option without the files or the program. The value is written with an equals sign. The server takes about 3 GB of memory while the run lasts. If it stops, it is started again, and the reading in hand is repeated. With `--structure=careful` at most four files are read at the same time unless `--jobs` states another number, because the files wait for one server. The Parse form, the graphical interface and the cleaning pipelines do not use careful reading.
 
 `--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form uses them when its box is set. The graphical interface and the cleaning pipelines do not use them.
 
@@ -1001,7 +1007,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
 | `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 282 MB |
-| `engines install --careful` | The same, with the vision model that `parse --ocr=careful` uses. It adds 1.8 GB |
+| `engines install --careful` | The same, with the vision model that `parse --ocr=careful` and `parse --structure=careful` use. It adds 1.0 GB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |
@@ -1200,7 +1206,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
 | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
 | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
-| PaddleOCR-VL | 1.8, GGUF | Second reading of doubtful lines for `parse --ocr=careful`. Installed by `engines install --careful` |
+| LightOnOCR | 3, 0.8B, GGUF | Reading of doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
 | Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
 | TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |

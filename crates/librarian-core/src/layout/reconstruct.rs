@@ -693,7 +693,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
+        if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
+    let proposed = table_boxes.len();
     for (index, grid) in grids.iter().enumerate() {
+        if table_boxes[..proposed]
+            .iter()
+            .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+        {
+            continue;
+        }
         let mut check_occupancy = false;
         let caption = figure_caption(&grid.bbox);
         if let Some(sheet) = &sheet {

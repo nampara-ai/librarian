@@ -331,10 +331,11 @@ enum Command {
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
-        /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
+        /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
-        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page
+        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
+        /// `careful` reads every page and also reads the tables with a local vision model, which is much slower
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
         /// Parse this many files at the same time. The default follows the processor and the free memory
@@ -394,10 +395,11 @@ enum OcrEffort {
     Careful,
 }
 
-#[derive(Clone, Copy, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum StructureScope {
     Routed,
     All,
+    Careful,
 }
 
 #[derive(Subcommand)]
@@ -407,7 +409,7 @@ enum EngineCommand {
         /// Also install the page structure models that `parse --structure` uses
         #[arg(long)]
         structure: bool,
-        /// Also install the vision model that `parse --ocr=careful` uses (1.8 GB)
+        /// Also install the vision model that `parse --ocr=careful` and `parse --structure=careful` use (1.0 GB)
         #[arg(long)]
         careful: bool,
     },
@@ -590,12 +592,16 @@ async fn run(cli: Cli) -> Result<u8> {
                 ocr: ocr.map(|_| language.as_str()),
                 selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
                 multilingual: ocr == Some(OcrEffort::Multilingual),
-                careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
-                    server: llama_server.as_deref(),
-                }),
+                server: llama_server.as_deref(),
+                careful: parse_cmd::Careful {
+                    lines: ocr == Some(OcrEffort::Careful),
+                    tables: structure == Some(StructureScope::Careful),
+                },
                 structure: structure.map(|scope| match scope {
                     StructureScope::Routed => librarian_native::parse::Scope::Routed,
-                    StructureScope::All => librarian_native::parse::Scope::Every,
+                    StructureScope::All | StructureScope::Careful => {
+                        librarian_native::parse::Scope::Every
+                    }
                 }),
                 pdfium: pdfium.as_deref(),
                 json: cli.json,
