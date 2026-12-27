@@ -129,7 +129,11 @@ fn cores() -> usize {
 
 pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
     let fits = (room / need(request, items)).max(1) as usize;
-    let fits = if request.careful.tables {
+    // The shared vision server has one slot. Keep line reads from timing
+    // out behind a different worker's long-running table transcription.
+    let fits = if request.careful.tables && request.careful.lines {
+        1
+    } else if request.careful.tables {
         fits.min(READERS)
     } else {
         fits

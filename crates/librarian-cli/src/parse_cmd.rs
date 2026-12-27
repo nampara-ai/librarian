@@ -328,6 +328,21 @@ pub(crate) fn execute_selected(
     Ok(outcome)
 }
 
+// A replacement at the same path can change careful output. Hash each
+// explicitly selected binary once per resumable batch, never per document.
+fn runtime_digest(path: &Path) -> Result<String> {
+    anyhow::ensure!(
+        path.is_file(),
+        "Expected a runtime file at {}",
+        path.display()
+    );
+    let file =
+        std::fs::File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(file)?;
+    Ok(hash.finalize().to_hex().to_string())
+}
+
 fn work(
     request: &Request<'_>,
     sources: Vec<PathBuf>,
@@ -354,9 +369,25 @@ fn work(
     if request.careful.tables {
         settings.push("careful tables".into());
     }
+    let mut selected_server = None;
     if request.careful.lines || request.careful.tables {
         use librarian_native::assets;
-        settings.push("vision source checks v4".into());
+        if request.output.is_some() && sources.iter().any(|path| parse::drawn(path)) {
+            selected_server = request
+                .server
+                .map(Path::to_path_buf)
+                .or_else(librarian_native::studio::standalone_binary);
+            if let Some(binary) = selected_server.as_deref() {
+                settings.push(serde_json::json!({"server":runtime_digest(binary)?}));
+            }
+            if let Some(binary) = request
+                .pdfium
+                .filter(|_| sources.iter().any(|p| parse::supported(p)))
+            {
+                settings.push(serde_json::json!({"pdfium":runtime_digest(binary)?}));
+            }
+        }
+        settings.push("vision source checks v6".into());
         for asset in assets::defaults()? {
             if assets::CAREFUL.contains(&asset.folder.as_str()) {
                 settings.push(asset.sha256.into());
@@ -391,7 +422,11 @@ fn work(
             progress("Starting the careful reader");
             room = room.saturating_sub(VISION_ROOM);
             let cores = std::thread::available_parallelism().map_or(2, usize::from);
-            Service::start(&request.root.join("engines"), request.server, cores)
+            Service::start(
+                &request.root.join("engines"),
+                selected_server.as_deref().or(request.server),
+                cores,
+            )
         })
         .transpose()?;
     let workers = crew::workers(request, &items, room);
@@ -578,5 +613,23 @@ fn tell(outcome: &Outcome) {
             "Not read, because this program does not parse these kinds: {}",
             kinds.join(", ")
         );
+    }
+}
+
+#[cfg(test)]
+mod careful_checkpoint_tests {
+    use super::*;
+
+    #[test]
+    fn changed_runtime_bytes_invalidate_the_checkpoint_input() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let runtime = directory.path().join("reader");
+        std::fs::write(&runtime, b"build-A")?;
+        let first = runtime_digest(&runtime)?;
+        assert_eq!(first, runtime_digest(&runtime)?);
+        std::fs::write(&runtime, b"build-B")?;
+        assert_ne!(first, runtime_digest(&runtime)?);
+        assert!(runtime_digest(directory.path()).is_err());
+        Ok(())
     }
 }

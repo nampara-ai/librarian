@@ -1253,7 +1253,7 @@ mod source_order_tests {
     }
 
     #[test]
-    fn careful_routes_adoptions_and_rollbacks_for_review() {
+    fn advisory_review_preserves_initial_export_even_on_a_conflict() {
         use librarian_core::layout::Tier;
         for corrupt in [false, true] {
             let page = ledger(4);
@@ -1265,6 +1265,7 @@ mod source_order_tests {
                 pages: vec![page],
                 ..Default::default()
             };
+            let initial = reconstruct(&input);
             let doc = crate::structure::checked_readings(&mut input, |d| {
                 let page = &mut d.pages[0];
                 adopt(page, strip, &proposal);
@@ -1278,6 +1279,14 @@ mod source_order_tests {
             })
             .unwrap();
             assert!(doc.stats.accounted());
+            assert_eq!(
+                markdown(&doc, Default::default()),
+                markdown(&initial, Default::default())
+            );
+            assert_eq!(
+                serde_json::to_value(&initial.elements).unwrap(),
+                serde_json::to_value(&doc.elements).unwrap()
+            );
             assert_eq!(doc.routing[0].tier, Tier::Review);
             assert_eq!(doc.pages[0].tier, Tier::Review);
             assert_eq!(doc.stats.tiers["review"], 1);
@@ -1285,10 +1294,7 @@ mod source_order_tests {
                 doc.routing[0].reasons.last().unwrap().contains("retained"),
                 corrupt
             );
-            assert_eq!(
-                input.pages[0].regions.as_ref().unwrap()[0].spelled(),
-                !corrupt
-            );
+            assert!(!input.pages[0].regions.as_ref().unwrap()[0].spelled());
             assert!(markdown(&doc, Default::default()).contains("| Revenue | $1200 | $9800 |"));
         }
     }
