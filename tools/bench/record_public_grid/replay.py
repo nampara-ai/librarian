@@ -64,12 +64,10 @@ def run(work, args):
             )
         if sha(target.read_bytes()) != digest:
             raise ValueError(f"Published file digest changed for {k}")
-    for name in ("prepare.py", "source_audit.py", "score.py"):
+    for name in ("prepare.py", "source_audit.py", "score.py", "wrap_audit.py"):
         shutil.copyfile(HERE / name, work / name)
     for script in ("prepare.py", "source_audit.py"):
-        subprocess.run(
-            [sys.executable, "-B", script], check=True, cwd=work, stdout=sys.stderr
-        )
+        subprocess.run([sys.executable, "-B", script], check=True, cwd=work, stdout=sys.stderr)
     (work / "bin").mkdir()
     binaries = []
     for name in ("rootplus", "candidate"):
@@ -95,11 +93,12 @@ def run(work, args):
             "--json",
         ]
         subprocess.run(cmd, cwd=work, check=True, stdout=subprocess.DEVNULL)
-    out = subprocess.check_output(
-        [sys.executable, "-B", "score.py", *binaries], cwd=work
-    )
+    out = subprocess.check_output([sys.executable, "-B", "score.py", *binaries], cwd=work)
     result = json.loads(out)
     result["pdfium_sha256"] = sha(args.pdfium.read_bytes())
+    result["posthoc_wrap"] = json.loads(
+        subprocess.check_output([sys.executable, "-B", "wrap_audit.py"], cwd=work)
+    )
     print(json.dumps(result, sort_keys=True, indent=2))
 
 

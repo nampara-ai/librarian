@@ -37,3 +37,40 @@ python -B "$BENCH/record_public_grid/replay.py" --rootplus "$BEFORE" --candidate
 ```
 
 Use PyMuPDF 1.26.6, Poppler pdftotext 25.03.0, curl and blake3 1.0.12. The public script pins the original bytes and verifies the answer key before scoring. The version under tools/bench has import sorting for repository lint. It checks the public scorer digest. The private frozen scorer had SHA-256 dc878c17c62c13ec850278cf408a67a1eaeefaca9aae8c39ae4308c5f7339c3e. The shared truth digest is c27e1daede6c9ffc97285c99468b49e69c34dfba7f0b36407557dc7661d5e90a. See [the 2021 filings protocol](external/PROTOCOL.md) and [reproduction steps](external/REPLAY.md) for the separate HTML and workbook evaluation.
+
+## Paired regression suites
+
+Use the [archived comparison setup](../../../tools/bench/comparison/README.md). Preserve the locked reference checkout at 5e01991435a0a44d0c903a0efd57cceac7e8bd2b. The evaluation adapters come from this branch. Set REPO, DP_PY, PB_PY and SO per that guide. Use absolute paths. From an empty private directory stage the pinned DP archive under bench, the three ParseBench v1 labels and 1,010 PDF inputs under data and the public results cache under agentic. The model-free Fast test uses an empty engine directory with explicit PDFium. The run scheduler can finish the text baseline during candidate table scoring. The scoring steps below run in dependency order.
+
+```bash
+set -eu
+umask 077
+export PYTHONDONTWRITEBYTECODE=1 LLAMACLOUD_BENCH_LLM_NORMALIZATION=off PYTHONPATH=""
+export OMP_NUM_THREADS=1 OMP_THREAD_LIMIT=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+SCRIPTS="$BENCH/comparison"
+mkdir empty
+taskset -c 0-3 "$DP_PY" -B "$SCRIPTS/dp_pair.py" --repo "$REPO" \
+  --library "$PWD/empty" --pdfium "$SO" --before "$BEFORE" --after "$AFTER" \
+  --modes fast --jobs 4 --pairs 4 --out "$PWD/dp-results"
+for part in table text; do
+  for side in rootplus candidate; do
+    bin="$BEFORE"
+    if test "$side" = candidate; then bin="$AFTER"; fi
+    trial=(taskset -c 0-3 "$PB_PY" -B "$SCRIPTS/trial_parsebench.py" --repo "$REPO"
+      --data data --part "$part" --mode fast --jobs 4 --out "$side-$part")
+    "${trial[@]}" --step parse --binary "$bin" --library "$PWD/empty" --pdfium "$SO" --batch-size 40
+    if test "$side" = rootplus; then
+      "${trial[@]}" --step score --agentic agentic
+      for file in "rootplus-$part"/*.agentic.json; do
+        ln "$file" "${file%.agentic.json}.json"
+      done
+    else
+      "${trial[@]}" --step score --reference "rootplus-$part"
+    fi
+  done
+done
+```
+
+The unmodified ParseBench harness checks input, evaluator, reference and Markdown digests. Rootplus and the published Nutrient DWS Agentic outputs are rescored together. For the incremental comparison the plain JSON filename is an additional hard link to that complete reference score. The harness compares every Markdown file byte for byte, rescoring both versions of every change and applying the paired differences to the unrounded reference totals. Identical outputs retain their verified scores. The interval stored inside the agentic receipt describes the baseline against the archive. It does not describe the candidate. The two text groups use overlapping inputs. Their counts must stay separate.
+
+The local stress run uses tools/bench/sweep.py with four pinned CPUs, four jobs, a 60-second per-file timeout, reviewed PDFium and the previous 1,530-file corpus. For the band comparison recreate the [fixed panels](../transfer/BAND_TRANSFER.md), prepare a new layout directory for every split and executable and parse with --plain --furniture --words --jobs 1. Verify the locked truth using record_band_relations.py on the parent of those splits and record_band_placement.py on its public subdirectory. Follow the earlier transfer documentation to prepare the two sets of workbooks, common HTML layouts and the Node bindings. Use the same reader pair for record_workbook_addresses.py and record_delivery.py.
