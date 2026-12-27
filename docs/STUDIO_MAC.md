@@ -160,7 +160,7 @@ Without an attached edition, Studio can update just the marks after a confirmed 
 
 With a clean edition attached, select **Held for review** and then **Check held words in PDF**. Studio asks Vision to reread the eligible PDF pages on this Mac. A status line shows the number of pages read. You can stop the check. No new project or edition is created.
 
-Each card keeps the model preference separate from the new comparison. A third reading appears when it fits the detail limit. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
+Each card shows whether OCR matched the proposed word or the current word, found a third reading, could not locate the word, or found ambiguous evidence. A third reading appears when it fits the detail limit. The model preference stays separate. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
 
 The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
 

@@ -532,6 +532,178 @@ fn embedded(w: &Word) -> bool {
         && !w.text.trim().is_empty()
 }
 
+// A superscript often gets a different OCR line number from both
+// neighbors. Require raised ink between the two printed words instead.
+// Reader boxes may extend below the baseline or into adjacent letters.
+fn raised_ink(
+    image: &DynamicImage,
+    window: Rect,
+    reading: Rect,
+    mark: Rect,
+    left: Rect,
+    right: Rect,
+) -> Option<Rect> {
+    let sx = window.w / image.width() as f32;
+    let sy = window.h / image.height() as f32;
+    let baseline = left.bottom().min(right.bottom());
+    let middle = left.cy().min(right.cy());
+    let body = left.h.min(right.h);
+    let lo = reading.x.max(left.right());
+    let hi = reading.right().min(right.x);
+    let top = reading.y.max(mark.y - 0.25 * body);
+    if lo >= hi || top >= middle || reading.y >= middle || reading.bottom() < mark.y {
+        return None;
+    }
+    let grey = image.to_luma8();
+    let x0 = ((lo - window.x) / sx).round() as u32;
+    let x1 = (((hi - window.x) / sx).round() as u32).min(grey.width());
+    let y0 = ((top - window.y) / sy).floor() as u32;
+    let y1 = (((baseline - window.y) / sy).ceil() as u32).min(grey.height());
+    let mut min_x = x1;
+    let mut min_y = y1;
+    let mut max_x = x0;
+    let mut max_y = y0;
+    let mut count = 0;
+    for x in x0..x1 {
+        let mut dark = (y0..y1).filter(|&y| grey.get_pixel(x, y).0[0] < 128);
+        let Some(first) = dark.next() else { continue };
+        // Omit isolated noise and the preceding word's trailing comma.
+        if window.y + first as f32 * sy >= middle {
+            continue;
+        }
+        let Some(last) = dark.next_back() else {
+            continue;
+        };
+        count += 1;
+        min_x = min_x.min(x);
+        max_x = max_x.max(x + 1);
+        min_y = min_y.min(first);
+        max_y = max_y.max(last + 1);
+    }
+    if count < 3 {
+        return None;
+    }
+    let ink = Rect::from_edges(
+        window.x + min_x as f32 * sx,
+        window.y + min_y as f32 * sy,
+        window.x + max_x as f32 * sx,
+        window.y + max_y as f32 * sy,
+    );
+    (ink.h >= 0.2 * body
+        && ink.h <= 0.85 * body
+        && ink.cy() < middle
+        && ink.bottom() <= baseline - 0.2 * body
+        && ink.y <= mark.bottom() + 0.35 * body
+        && ink.x <= mark.cx()
+        && ink.right() >= mark.cx()
+        && reading.contains_center(&ink))
+    .then_some(ink)
+}
+
+/// A single tiny mark needs surrounding text at a larger scale. Keep only
+/// evidence that is physically between the same two printed words. There is
+/// deliberately no number inference from a note elsewhere on the page.
+pub(crate) fn read_raised(
+    source: &PdfPage<'_>,
+    page: &mut PageInput,
+    bbox: Rect,
+    reader: &mut impl ReadRaster,
+    font: u32,
+    probe: PhraseProbe,
+) -> Result<()> {
+    let (image, window) = super::pictures::mark_crop(source, page.width, page.height, bbox)
+        .context("Cannot render the raised mark")?;
+    let sx = window.w / image.width() as f32;
+    let sy = window.h / image.height() as f32;
+    let slot = probe.slot();
+    let mark = page.words[slot].bbox;
+    let left = &page.words[slot - 1];
+    let right = &page.words[slot + 1];
+    // Keep both complete neighbors, without clipped letters from another
+    // word. Round to the same pixel grid as the source window.
+    let pad = (left.size.min(right.size) / (6. * sx)).round() as u32;
+    let first = (((left.bbox.x - window.x) / sx).round() as u32).saturating_sub(pad);
+    let last = (((right.bbox.right() - window.x) / sx).round() as u32)
+        .saturating_add(pad)
+        .min(image.width());
+    let (image, window) = if first < last {
+        (
+            image.crop_imm(first, 0, last - first, image.height()),
+            Rect::new(
+                window.x + first as f32 * sx,
+                window.y,
+                (last - first) as f32 * sx,
+                window.h,
+            ),
+        )
+    } else {
+        (image, window)
+    };
+    let words = reader.read(&image)?;
+    let located = |token: &OcrWord| {
+        let [x, y, w, h] = token.ink.unwrap_or(token.rect);
+        Rect::new(window.x + x * sx, window.y + y * sy, w * sx, h * sy)
+    };
+    let anchor = |source: &Word, read: &OcrWord| {
+        let r = located(read);
+        let punctuation = |c: char| !c.is_alphanumeric();
+        let label = source.text.trim_matches(punctuation);
+        !label.is_empty()
+            && read.text.trim_matches(punctuation) == label
+            && valid_box(r)
+            && r.contains_center(&source.bbox)
+            && source.bbox.overlap_x(&r) >= 0.5 * source.bbox.w
+    };
+    let mut contenders = words.iter().enumerate().filter(|(_, t)| {
+        let b = located(t);
+        valid_box(b)
+            && b.cx() >= left.bbox.right()
+            && b.cx() <= right.bbox.x
+            && b.y < left.bbox.cy().min(right.bbox.cy())
+            && b.bottom() >= mark.y
+    });
+    if let Some((i, word)) = contenders.next()
+        && contenders.next().is_none()
+        && let Some([before, _, after]) =
+            i.checked_sub(1).and_then(|start| words.get(start..=i + 1))
+        && [before, word, after].iter().all(|w| w.turn == 0)
+        && (1..=3).contains(&word.text.len())
+        && word.text.bytes().all(|b| b.is_ascii_digit())
+        && anchor(left, before)
+        && anchor(right, after)
+        && let Some(rect) = raised_ink(&image, window, located(word), mark, left.bbox, right.bbox)
+        && !page
+            .words
+            .iter()
+            .enumerate()
+            .any(|(k, w)| k != slot && w.excluded.is_none() && rect.contains_center(&w.bbox))
+    {
+        let token = Word {
+            text: word.text.clone(),
+            bbox: rect,
+            font,
+            size: rect.h * 0.8,
+            line: page.next_line().saturating_add(word.line),
+            origin: Origin::Ocr,
+            confidence: word.score,
+            reread: word.reread,
+            ..Default::default()
+        };
+        record_conflict(page, slot, token);
+    }
+    page.raster_regions.push(RasterRegion {
+        bbox,
+        ruled: false,
+        asset: None,
+        status: if words.is_empty() {
+            RasterStatus::NoText
+        } else {
+            RasterStatus::NativeCovered
+        },
+    });
+    Ok(())
+}
+
 fn single_reading(
     page: &PageInput,
     probe: PhraseProbe,

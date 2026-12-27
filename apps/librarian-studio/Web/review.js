@@ -308,7 +308,8 @@
           report.questions && Object.keys(report.questions).length === ids.length;
         if (!same || !ids.every(i => {
           const q = sheet.questions[i], row = report.questions[i + 1];
-          return row?.page === q.page && (row.status !== 'difference' ||
+          const paired = row?.status === 'difference' || row?.reason === 'matches_current';
+          return row?.page === q.page && (!paired ||
             (q.words?.length === 1 && row.original === q.words[0]));
         })) throw new Error('The print check no longer matches this review. Refresh the project.');
         heldEvidence = report;
@@ -335,7 +336,12 @@
         case 'protected': return 'No comparison. Page flagged or checks incomplete.';
         case 'not_comparable': return 'Needs a single embedded source word.';
         case 'no_text': return 'Fresh OCR found no usable text.';
-        default: return 'No distinct match. Compare the print.';
+        case 'no_distinct_match':
+          if (row.reason === 'matches_current') return 'Fresh OCR matched the current word. Check the print.';
+          if (row.reason === 'unlocated') return 'No OCR word at this position. Inspect the print.';
+          if (row.reason === 'ambiguous') return 'Conflicting or overlapping readings. Inspect the print.';
+          return 'No distinct match. Compare the print.';
+        default: return 'Compare the print.';
       }
     }
 

@@ -207,6 +207,9 @@ fn capture_plan(
                 .collect()
         };
         for studio::targets::Check { bbox, probe } in focus.remove(&n).unwrap_or_default() {
+            if probe.is_some_and(|p| p.raised()) && super::render::sensitive(page) {
+                continue;
+            }
             if !regions.iter().any(|r| r.bbox.contains_center(&bbox)) {
                 regions.push(ReadRegion {
                     bbox,
@@ -493,6 +496,16 @@ impl Project {
                             );
                             page.raster_regions[slot] = region;
                             rebuild.insert(n);
+                        } else if let Some(probe) = target.probe.filter(|p| p.raised()) {
+                            parse::raster::read_raised(
+                                &pdf.pages().get(i as i32)?,
+                                page,
+                                target.bbox,
+                                &mut reader,
+                                font,
+                                probe,
+                            )
+                            .with_context(|| format!("Reading raised print on page {n}"))?;
                         } else {
                             parse::raster::read_slice(
                                 page,

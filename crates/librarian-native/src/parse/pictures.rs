@@ -115,6 +115,30 @@ pub(crate) fn try_render_crop(
     height: f32,
     rect: Rect,
 ) -> Option<DynamicImage> {
+    window_at(page, width, height, rect, target_width(width), MAX_HEIGHT).map(|v| v.0)
+}
+
+// No full-page high resolution bitmap. Limit the frame dimensions and
+// allocate only the requested band at up to eight pixels per point.
+pub(super) fn mark_crop(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+) -> Option<(DynamicImage, Rect)> {
+    let scale = (1_200_000.0 / rect.area()).sqrt().min(8.0);
+    let target = (width * scale).round().clamp(1., 8192.) as i32;
+    window_at(page, width, height, rect, target, 8192)
+}
+
+fn window_at(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+    target: i32,
+    max_height: i32,
+) -> Option<(DynamicImage, Rect)> {
     let (pw, ph) = (page.width().value, page.height().value);
     if ![width, height, pw, ph]
         .iter()
@@ -126,29 +150,30 @@ pub(crate) fn try_render_crop(
         return None;
     }
     // Match pdfium-render 0.9.5's full display frame, including f32 rounding.
-    let target = target_width(width);
     let mut scale = target as f32 / pw;
-    if ph * scale > MAX_HEIGHT as f32 {
-        scale = MAX_HEIGHT as f32 / ph;
+    if ph * scale > max_height as f32 {
+        scale = max_height as f32 / ph;
     }
     let fw = (pw * scale).round() as u32;
     let fh = (ph * scale).round() as u32;
-    if !(1..=target as u32).contains(&fw) || !(1..=MAX_HEIGHT as u32).contains(&fh) {
+    if !(1..=target as u32).contains(&fw) || !(1..=max_height as u32).contains(&fh) {
         return None;
     }
     let (x, y, w, h) = crop_pixels(fw, fh, width, height, rect)?;
     // Keep antialiasing edges outside the crop. All sums and products below
-    // are bounded by the 2600 x 4200 frame and a four-pixel gutter.
+    // are bounded by the 8192 x 8192 frame and a four-pixel gutter.
     const PAD: u32 = 4;
     let left = x.saturating_sub(PAD);
     let top = y.saturating_sub(PAD);
     let bw = (x + w + PAD).min(fw) - left;
     let bh = (y + h + PAD).min(fh) - top;
-    if bw * bh * 4 >= fw * fh * 3 {
+    if bw * bh * 4 >= fw * fh * 3 || (max_height != MAX_HEIGHT && bw * bh > 1_500_000) {
         return None;
     }
     // Translate the normal page and form draws together. Clipping disables forms.
-    let config = page_config(target).set_origin(-(left as i32), -(top as i32));
+    let config = page_config(target)
+        .set_maximum_height(max_height)
+        .set_origin(-(left as i32), -(top as i32));
     let mut bitmap = PdfBitmap::empty(bw as i32, bh as i32, PdfBitmapFormat::default()).ok()?;
     page.render_into_bitmap_with_config(&mut bitmap, &config)
         .ok()?;
@@ -156,7 +181,12 @@ pub(crate) fn try_render_crop(
     if image.width() != bw || image.height() != bh {
         return None;
     }
-    Some(image.crop_imm(x - left, y - top, w, h))
+    let sx = width / fw as f32;
+    let sy = height / fh as f32;
+    Some((
+        image.crop_imm(x - left, y - top, w, h),
+        Rect::new(x as f32 * sx, y as f32 * sy, w as f32 * sx, h as f32 * sy),
+    ))
 }
 
 pub(crate) fn crop_region(
