@@ -134,7 +134,7 @@
     return edit(changes,id);
   }
 
-  const setup=window.studioRuns({open:openProject,info,pins:pin,plan:()=>sheet(false)});
+  const setup=window.studioRuns({open:openProject,openPage,info,pins:pin,plan:()=>sheet(false)});
   const inspector=window.studioInspector($('inspector'),{
     edit,stage,
     select:(id,cell)=>go({page:page.page.page,id,cell}),crop:()=>{mode('edit'); paper.crop();},
@@ -159,7 +159,11 @@
   });
   const navigator=window.studioNavigator({
     go,thumb:async n=>studioUI.imageURI(await frame(n,122)),
-    search:async action=>(await at(action)).results
+    search:async action=>{
+      const target=pin();
+      const {results}=await at(action,target.revision);
+      return {...results,target};
+    }
   });
   const review=window.studioReview($('reviewPane'),{
     locate:async q=>{
@@ -309,9 +313,14 @@
   async function permit() {
     if (!inspector.dirty()) return true;
     if (blocked) { notice('Refresh to keep or discard the draft first.',true); return false; }
-    const result=await dialog('Save the current block?',summary.version.can_redo ?
-      'Saving this block replaces the redo history. Discard skips these unsaved changes.' :
-      'Save your edits before leaving, or discard the changes.',
+    const pending=plan ? review.checkedCount() : 0;
+    const effects=['Saving adds this page to edit history. Reread will skip it, even after Undo.'];
+    if (pending) {
+      const choices=pending===1 ? 'one checked change' : pending+' checked changes';
+      effects.push('Saving clears '+choices+'. Cancel to stay here. Discard keeps the checked changes for Review.');
+    } else effects.push('Discard drops the changes to this block.');
+    if (summary.version.can_redo) effects.push('Saving also replaces the redo history.');
+    const result=await dialog('Save the current block?',effects.join(' '),
       [['Cancel','stay'],['Discard','discard','danger'],['Save block','save','primary']]);
     if (result==='discard') { inspector.discard(); return true; }
     if (result!=='save') return false;
@@ -321,6 +330,15 @@
     if (busy() || selecting) return false;
     selecting=true;
     try {
+      // Entering the busy state suspends input and can clear a PDF rectangle.
+      // Keep it until the user explicitly leaves the tool.
+      if (paper.editingCrop()) {
+        const leave=await dialog('Leave the PDF rectangle?',
+          'Finish drawing first to keep these coordinates.',
+          [['Keep drawing','stay','primary'],['Discard rectangle','discard','danger']]);
+        if (leave!=='discard') return false;
+        paper.cancel();
+      }
       if (!keep && !await permit()) return false;
       changing=true; paint();
       return await fn();
@@ -360,15 +378,23 @@
   }
   async function openPage(n,options={}) {
     if (!Number.isInteger(n)||n<1||n>summary.pages.length) throw new Error('Choose a page from 1 to '+summary.pages.length+'.');
+    // Saving a draft in permit() can move a search hit within the same block.
+    // The refreshed Find pane owns the ranges for the new revision.
+    if (options.range && (!options.matchTarget || !sameTarget(options.matchTarget))) {
+      notice('The text changed. Choose the match again in Find.');
+      return false;
+    }
     if (!options.reviewing) review.leaveLocation();
     const token=++navTicket;
     const fresh=options.reload||page?.page.page!==n;
     const result=fresh ? await readPage(n) : page;
-    if (token!==navTicket || result.version.revision!==summary.version.revision) return false;
+    if (token!==navTicket || result.version.revision!==summary.version.revision ||
+        (options.range && !sameTarget(options.matchTarget))) return false;
     if (result.page.page!==n) throw new Error('The project returned a different page. Refresh the project.');
     if (appearance==='markdown') {
       ++textTicket; $('mdText').textContent=''; appearance='edit';
     }
+    if (options.source) appearance='source';
     if (!comparing()) {
       if (options.reviewing || options.finding) appearance='source';
       if (options.focus) appearance='edit';
@@ -777,6 +803,7 @@
     row.hidden=history.length===0;
   }
   function reset() {
+    setup.forgetReread();
     invalidate(); frames.reset(); navigator.clear(); paper.hide();
     page=selected=cell=summary=project=null;
     blocked=approximate=folded=false;
@@ -786,6 +813,14 @@
     inspector.show({page:null});
   }
   async function openProject(item,reviewing=false,options={}) {
+    const count=plan ? review.checkedCount() : 0;
+    if (count && item.ticket!==project?.ticket) {
+      const what=count===1?'one checked change':count+' checked changes';
+      const decision=await dialog('Leave checked changes?',
+        'Opening another project clears '+what+'. Return to Review to accept them first.',
+        [['Stay here','stay','primary'],['Open anyway','open']]);
+      if (decision!=='open') return false;
+    }
     const result=await call('open',{ticket:item.ticket,...options});
     reset();
     project=result.project; summary=result.summary;
@@ -884,9 +919,9 @@
       ['Cancel a placement','Esc'],['Export Markdown','⌘E']
     ]));
     content.append(tag('p','','PDF imports create new projects in Application Support. Use Show project in Finder to inspect the raw extraction and schemas. Use Import PDF to… to select a destination.'));
-    content.append(tag('p','','Read with OCR shows the PDF pages and protected skips before you choose a destination. Use Scan on selected pages to replace a faulty text layer in the new project. System check lists the local tools.'));
+    content.append(tag('p','','Reread shows a plan before you save a new project. Selective uses OCR where unread images may contain text. Scan replaces the text layer on specific pages. Structure uses installed models for layout and tables without OCR. System check lists installed tools.'));
     content.append(tag('p','','Edit previews approximate placement. Source always shows the PDF. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
-    return dialog('Studio guide','Open a PDF, inspect its blocks and choose OCR or local model review if needed.',[['Done',true,'primary']],content);
+    return dialog('Studio guide','Open a PDF, inspect its blocks and choose Reread or Clean with AI if needed.',[['Done',true,'primary']],content);
   }
   function fileMenu(where,full=false) {
     const actions=[
@@ -909,6 +944,19 @@
     if (drafts.count()) actions.push(null,['Recover drafts…','history',()=>command('recover')]);
     menu(where,actions);
   }
+  async function runFromDesk(name,anchor) {
+    const origin=pin(), navigation=navTicket;
+    try { return await change(()=>setup.run(name)); }
+    finally {
+      // change() restores enabled states after closing the last dialog.
+      // Avoid pulling focus out of a new page, dialog or editor.
+      if (sameTarget(origin) && navigation===navTicket && !busy() && !selecting &&
+          anchor?.isConnected && !anchor.disabled && anchor.getClientRects().length &&
+          document.activeElement===document.body && !document.querySelector('dialog[open]')) {
+        anchor.focus({preventScroll:true});
+      }
+    }
+  }
   async function command(name,anchor=cmd(name)) {
     try {
       if (document.querySelector('dialog[open]')) return;
@@ -922,7 +970,7 @@
         if (name==='importTo'||name==='scanPdf') return await pick('pdf',{custom:true,scan:name==='scanPdf'});
         if (name==='project') return await pick('project');
         if (name==='verify') return await change(()=>setup.run(name));
-        if (name==='result') return await change(()=>setup.run(name));
+        if (name==='result') return await runFromDesk(name,anchor);
       }
       if (!summary) return;
       if (name==='inspector') {
@@ -962,7 +1010,7 @@
       }
       if (busy()) return;
       if (blocked) return notice('Refresh and inspect the project first.',true);
-      if (['reread','clean','export'].includes(name)) return await change(()=>setup.run(name));
+      if (['reread','clean','export'].includes(name)) return await runFromDesk(name,anchor);
       if (name==='save') return await inspector.save();
       if (name==='drawImage') return await drawImage(anchor);
       const historyAction=name==='undo'||name==='redo';

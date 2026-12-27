@@ -18,6 +18,8 @@ struct Location {
     let url: URL
     let kind: ItemKind
     var edition: URL?
+    let reread: OCRRequest.Child?
+    let revealOnly: Bool
     var ticket = UUID().uuidString
     var brief: Object {
         ["ticket": ticket, "kind": kind.rawValue, "name": url.lastPathComponent,

@@ -79,6 +79,8 @@ mod vision;
 pub use engine::{Engine, ImportBatch};
 mod corroboration;
 pub use corroboration::{HeldReport, OpticalAudit, ScanEvidence, ScanMatch};
+mod forms;
+pub use forms::FormReport;
 mod inspections;
 mod layers;
 mod support;

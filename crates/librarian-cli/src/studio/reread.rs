@@ -148,6 +148,8 @@ impl Reread {
             );
             CacheMode::Off
         };
+        let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
+        check_stop(shutdown.as_mut())?;
         let project = Project::open(&self.project)?;
         anyhow::ensure!(
             self.revision
@@ -156,7 +158,11 @@ impl Reread {
             librarian_native::studio::ProjectError::Stale
         );
         if self.plan_only {
-            return emit(&project.plan_reread(mode, &pages)?);
+            let plan = tokio::task::block_in_place(|| {
+                project.plan_reread_with_stop(mode, &pages, || check_stop(shutdown.as_mut()))
+            })?;
+            check_stop(shutdown.as_mut())?;
+            return emit(&plan);
         }
         let output = self.output.context("Choose a new project with --output")?;
         let options = RereadOptions {
@@ -165,7 +171,6 @@ impl Reread {
             pages: &pages,
             cache,
         };
-        let shutdown = std::pin::pin!(crate::proof::shutdown_signal());
         emit(&run(
             &project,
             root,
@@ -250,11 +255,10 @@ pub(crate) fn run(
     let tty = !progress && io::stderr().is_terminal();
     let result = tokio::task::block_in_place(|| {
         let mut saving = false;
-        project.reread(root, output, options, |done, total, page| {
-            check()?;
+        project.reread_with_stop(root, output, options, check, |done, total, page| {
             if page == 0 {
-                // The last reversible checkpoint occurs under a read lock.
-                // Poll cancellation again there without writing to a pipe.
+                // The native reread checks for cancellation again under a
+                // read lock. Only the first saving event may write to a pipe.
                 if !std::mem::replace(&mut saving, true) {
                     if progress {
                         send(&serde_json::json!({"phase":"reread","step":"saving","done":done,"total":total}))?;

@@ -321,7 +321,7 @@ impl OverlayKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageOverlay {
     /// Original zero-based PDF annotation position, including skipped links.
     pub index: u32,
@@ -331,7 +331,7 @@ pub struct PageOverlay {
     pub hidden: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Overlays {
     /// False when the inspection hit its limit or geometry could not be read.
     pub complete: bool,
