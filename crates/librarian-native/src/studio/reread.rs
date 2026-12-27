@@ -39,6 +39,8 @@ pub struct ReadRegion {
     /// Indices refer to original placements. None means a line check, or
     /// the whole sheet for a plan whose mode is Scan.
     pub placement: Option<usize>,
+    #[serde(skip)]
+    probe: Option<studio::targets::PhraseProbe>,
 }
 
 #[derive(Serialize)]
@@ -98,7 +100,7 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
         protected.extend(branch.base.sensitive_pages());
     }
     let mut focus = if mode == RereadMode::Focused {
-        studio::targets::targets_for(map, |n| {
+        studio::targets::checks_for(map, |n| {
             (wanted.is_empty() || wanted.contains(&n)) && !protected.contains(&n)
         })
     } else {
@@ -133,6 +135,7 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
                 regions: vec![ReadRegion {
                     bbox: Rect::new(0., 0., page.width, page.height),
                     placement: None,
+                    probe: None,
                 }],
                 marker_probes: Vec::new(),
             });
@@ -147,14 +150,16 @@ fn plan(branch: &storage::Branch, mode: RereadMode, pages: &[u32]) -> Result<Rer
                 regions.push(ReadRegion {
                     bbox,
                     placement: Some(i),
+                    probe: None,
                 });
             }
         }
-        for bbox in focus.remove(&n).unwrap_or_default() {
+        for studio::targets::Check { bbox, probe } in focus.remove(&n).unwrap_or_default() {
             if !regions.iter().any(|r| r.bbox.contains_center(&bbox)) {
                 regions.push(ReadRegion {
                     bbox,
                     placement: None,
+                    probe,
                 });
             }
         }
@@ -344,8 +349,15 @@ impl Project {
                             page.raster_regions[slot] = region;
                             rebuild.insert(n);
                         } else {
-                            parse::raster::read_slice(page, target.bbox, &image, &mut reader, font)
-                                .with_context(|| format!("Checking a line on page {n}"))?;
+                            parse::raster::read_slice(
+                                page,
+                                target.bbox,
+                                &image,
+                                &mut reader,
+                                font,
+                                target.probe,
+                            )
+                            .with_context(|| format!("Checking a line on page {n}"))?;
                         }
                         done += 1;
                         progress(done, total, n)?;

@@ -28,6 +28,37 @@ pub fn targets(map: &SourceMap) -> BTreeMap<u32, Vec<Rect>> {
 /// Only selected, editable pages spend the reread allowance. The entire
 /// document still supplies vocabulary and the length used by the budget.
 pub fn targets_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u32, Vec<Rect>> {
+    checks_for(map, selected)
+        .into_iter()
+        .map(|(n, checks)| (n, checks.into_iter().map(|c| c.bbox).collect()))
+        .collect()
+}
+
+/// A phrase crop has context for the optical reader but only one eligible
+/// source word. The public rectangle view remains useful for overlays.
+pub struct Check {
+    pub bbox: Rect,
+    pub probe: Option<PhraseProbe>,
+}
+
+#[derive(Clone, Copy)]
+pub struct PhraseProbe(u32);
+
+impl PhraseProbe {
+    pub fn slot(self) -> usize {
+        self.0 as usize
+    }
+
+    pub fn accepts(self, page: &PageInput, reading: &str) -> bool {
+        page.words
+            .get(self.slot())
+            .is_some_and(|w| spelling::plausible_reading(&w.text, reading))
+    }
+}
+
+/// Reader plan. Preserve the restriction even when some earlier proposals
+/// are covered by a full image and skipped.
+pub fn checks_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<u32, Vec<Check>> {
     let pages = &map.input.pages;
     // The planner addresses pages by ordinal as well as by number.
     if pages
@@ -40,8 +71,9 @@ pub fn targets_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<
     let scanned = pages
         .iter()
         .any(|p| !p.images.is_empty() && p.words.iter().any(embedded));
+    let mut phrases = Vec::new();
     let mut out = if scanned {
-        scanned_text(map, &selected)
+        scanned_text(map, &selected, &mut phrases)
     } else {
         BTreeMap::new()
     };
@@ -71,8 +103,50 @@ pub fn targets_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<
             crops.push(line.crop);
             spare -= 1;
         }
+        let mut out = as_checks(out);
+        // Share the remaining allowance. New phrase crops only fill spare
+        // places after every existing text, locator and index crop is known.
+        phrases.sort_by_key(|p| (p.ordinal, p.page.reverse_bits()));
+        for band in phrases {
+            if spare == 0 {
+                break;
+            }
+            let page = &pages[band.page as usize - 1];
+            let crops = out.get(&band.page).map(Vec::as_slice).unwrap_or_default();
+            if crops.len() >= MAX_GROUPS {
+                continue;
+            }
+            let rect = snug(page, band.rect, band.em);
+            if rect.area() > 0.
+                && rect.area() <= 0.1 * page.width * page.height
+                && !crops
+                    .iter()
+                    .any(|prior| prior.bbox.intersection_area(&rect) > 0.)
+            {
+                out.entry(band.page).or_default().push(Check {
+                    bbox: rect,
+                    probe: Some(PhraseProbe(band.slot)),
+                });
+                spare -= 1;
+            }
+        }
+        return out;
     }
-    out
+    as_checks(out)
+}
+fn as_checks(rects: BTreeMap<u32, Vec<Rect>>) -> BTreeMap<u32, Vec<Check>> {
+    rects
+        .into_iter()
+        .map(|(n, boxes)| {
+            (
+                n,
+                boxes
+                    .into_iter()
+                    .map(|bbox| Check { bbox, probe: None })
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 /// Current body text outside tables, code, pictures and running matter.
@@ -91,7 +165,19 @@ fn prose(block: &Block) -> bool {
         )
 }
 
-fn scanned_text(map: &SourceMap, selected: &impl Fn(u32) -> bool) -> BTreeMap<u32, Vec<Rect>> {
+struct PhraseBand {
+    page: u32,
+    slot: u32,
+    ordinal: usize,
+    rect: Rect,
+    em: f32,
+}
+
+fn scanned_text(
+    map: &SourceMap,
+    selected: &impl Fn(u32) -> bool,
+    phrases: &mut Vec<PhraseBand>,
+) -> BTreeMap<u32, Vec<Rect>> {
     let pages = &map.input.pages;
     let plan = clean::plan(map);
     let mut hints = HashMap::new();
@@ -275,13 +361,17 @@ fn scanned_text(map: &SourceMap, selected: &impl Fn(u32) -> bool) -> BTreeMap<u3
                 rank = FIRM + 2;
             }
             if rank == 0 {
-                rank = doubts.get(&(p.number, id)).copied().unwrap_or(0);
+                rank = doubts.ranks.get(&(p.number, id)).copied().unwrap_or(0);
             }
-            if rank > 0 && covered(rect) {
+            let mut phrase = doubts.phrases.contains(&(p.number, id));
+            if (rank > 0 || phrase) && covered(rect) {
                 rank = 0;
+                phrase = false;
             }
             ink.push(Ink {
+                slot: id,
                 rect,
+                phrase,
                 rank,
                 prose: w.text.chars().filter(|c| c.is_alphabetic()).take(2).count() == 2,
             });
@@ -290,8 +380,8 @@ fn scanned_text(map: &SourceMap, selected: &impl Fn(u32) -> bool) -> BTreeMap<u3
         if !selected(p.number) {
             continue;
         }
-        if !lines.is_empty() || ink.iter().any(|w| w.rank != 0) {
-            for (nth, (rank, crop)) in groups(p, ink, lines).into_iter().enumerate() {
+        if !lines.is_empty() || ink.iter().any(|w| w.rank != 0 || w.phrase) {
+            for (nth, (rank, crop)) in groups(p, ink, lines, phrases).into_iter().enumerate() {
                 found.push(Found {
                     page: p.number,
                     nth,
@@ -812,7 +902,9 @@ fn suspicious(w: &Word, names: &HashMap<&str, usize>) -> bool {
 }
 
 struct Ink {
+    slot: u32,
     rect: Rect,
+    phrase: bool,
     rank: u8,
     prose: bool,
 }
@@ -878,9 +970,15 @@ fn display_mark(words: &[&Word]) -> Option<Rect> {
 }
 
 /// Padded crops with their ranks, strongest first.
-fn groups(p: &PageInput, mut ink: Vec<Ink>, mut lines: Vec<Line>) -> Vec<(u8, Rect)> {
+fn groups(
+    p: &PageInput,
+    mut ink: Vec<Ink>,
+    mut lines: Vec<Line>,
+    phrases: &mut Vec<PhraseBand>,
+) -> Vec<(u8, Rect)> {
     // A PDF line id can name just one run. Rebuild rows from centers, then
     // split at gutters before expanding a hit to its entire line of prose.
+    let base = phrases.len();
     ink.sort_by(|a, b| a.rect.cy().total_cmp(&b.rect.cy()));
     let mut rest = ink.as_mut_slice();
     while let Some(first) = rest.first() {
@@ -893,6 +991,31 @@ fn groups(p: &PageInput, mut ink: Vec<Ink>, mut lines: Vec<Line>) -> Vec<(u8, Re
         rest = tail;
         row.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x));
         for run in row.chunk_by(|a, b| b.rect.x - a.rect.right() <= 1.6 * a.rect.h.max(b.rect.h)) {
+            // A neighbor on either side gives the reader context without
+            // opening the entire line. A sole word can sit at a paragraph
+            // end. In that case leave room for marks above and below it.
+            for (i, word) in run.iter().enumerate().filter(|(_, w)| w.phrase) {
+                let ordinal = phrases.len() - base;
+                if ordinal >= MAX_GROUPS {
+                    break;
+                }
+                let portion = &run[i.saturating_sub(1)..(i + 2).min(run.len())];
+                let rect = portion.iter().fold(word.rect, |r, w| r.union(&w.rect));
+                if rect.w >= 3. * rect.h && rect.h <= 2. * anchor.h {
+                    let em = if portion.len() == 1 {
+                        1.6 * rect.h
+                    } else {
+                        rect.h
+                    };
+                    phrases.push(PhraseBand {
+                        page: p.number,
+                        slot: word.slot,
+                        ordinal,
+                        rect,
+                        em,
+                    });
+                }
+            }
             let rank = run.iter().map(|w| w.rank).max().unwrap_or(0);
             if rank == 0 || run.len() < 2 || !run.iter().any(|w| w.prose) {
                 continue;
