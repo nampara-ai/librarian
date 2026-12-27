@@ -428,6 +428,7 @@
         function clear() {
           ++request;
           panel.hidden = true;
+          api.traceLinks?.(b, cell, null);
           content.replaceChildren();
           status.textContent = '';
           if (!modified) hint.textContent = '';
@@ -478,9 +479,11 @@
           note(fragment, [role, headers, origins.get(trace.origin), trace.table_edited ? 'Table edited' : ''].filter(Boolean).join(' · '));
           note(fragment, 'Check inferred links and saved edits against the printed page.');
           if (amount !== null) showAmount(fragment, amount);
+          const related = new Set();
           for (const link of links) {
             if (!relations.has(link.kind)) throw new Error();
             const destination = resolve(link);
+            related.add(destination);
             const jump = button(fragment, '', () => { if (active()) choose(destination); }, 'ins-trace-link');
             jump.setAttribute('aria-description', 'Select this cell in the table.');
             const line = add(jump, 'span', 'ins-trace-line');
@@ -495,6 +498,7 @@
             for (const caution of cautions) add(group, 'p', '', caution);
           }
           content.replaceChildren(fragment);
+          api.traceLinks?.(b, cell, related);
           const count = links.length === 1 ? '1 related cell' : `${links.length} related cells`;
           status.textContent = `${address(target)} · ${links.length ? count : 'No related cells suggested.'}`;
         }
@@ -522,7 +526,18 @@
               !anchor(...header)) throw new Error();
           const field = add(parent, 'div', 'ins-trace-amount');
           add(field, 'span', 'ins-muted', 'Suggested amount');
-          add(field, 'bdi', '', symbol ? `${symbol} ${decimal}` : decimal);
+          // Group the integer digits as text. Never round a saved amount through Number.
+          const grouped = decimal.replace(/^-?\d+/, whole => {
+            const groups = [];
+            let end = whole.length;
+            const start = whole.startsWith('-') ? 1 : 0;
+            for (; end - start > 3; end -= 3) groups.push(whole.slice(end - 3, end));
+            groups.push(whole.slice(0, end));
+            return groups.reverse().join(',');
+          });
+          const shown = add(field, 'bdi', '', symbol ? `${symbol} ${grouped}` : grouped);
+          shown.dir = 'ltr';
+          shown.title = decimal;
           const columns = parts.length > 1 ? `Parts in columns ${parts.map(x => x + 1).join(', ')} · ` : '';
           note(field, `${columns}Digits in column ${col + 1} · Heading in row ${header[0] + 1}, column ${header[1] + 1}`);
         }

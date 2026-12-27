@@ -156,6 +156,7 @@
       if (block) { review.leaveLocation(); mode('source'); paper.select(block,cell,{words:block.words}); }
     },
     error,confirm,newId:id,preview,traceCell,
+    traceLinks:(block,target,related)=>paper.traceLinks(block,target,related),
     changed:(dirty,draft)=>{
       if (!project) return;
       drafts.changed(dirty,draft).catch(error);

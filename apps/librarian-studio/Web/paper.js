@@ -65,13 +65,13 @@
     bed.append(paper);
     let page, selected, live=[], mode='edit', tool='cursor', zoom='fit', locked=false;
     let visible=false, crop=null, draw=null, outlined=true, hold=false, drag=null;
-    let selectedCell=null, markers=null, seq=0, frame=0, resolution=0, zoomFactor=1, delay, ink, firstFrame;
+    let selectedCell=null, linkedCells=null, markers=null, seq=0, frame=0, resolution=0, zoomFactor=1, delay, ink, firstFrame;
     hide();
 
     function hide() {
       seq++; frame++;
       clearTimeout(delay);
-      page=ink=null; selected=null; selectedCell=null; markers=null; live=[];
+      page=ink=null; selected=null; selectedCell=linkedCells=null; markers=null; live=[];
       crop=draw=drag=null;
       visible=false;
       firstFrame=null;
@@ -424,11 +424,36 @@
       if (!(i>=0) || (i>=projectedCellLimit && mode==='edit' && needsProjection(selected))) return null;
       return clipped(cellRect(selected,selected.cells[i]),page.width,page.height);
     }
+    // The inspector supplies anchors validated against this saved block.
+    // Keep object identities so a change of page or revision invalidates them.
+    function traceLinks(block,target,related) {
+      if (selected!==block || selectedCell?.row!==target.row || selectedCell?.col!==target.col ||
+          linkedCells===related) return;
+      linkedCells=related;
+      highlight();
+    }
+    function simpleCellMark() {
+      return selectedCell && markers && markers.words===selected?.words && Object.keys(markers).length===1;
+    }
     function highlight(rect=selectedRect()) {
       evidenceStrip();
       hints.replaceChildren();
-      if (rect && visible && !crop && !draw && !drag?.next) layer(hints,'cell-focus',rect);
-      if (!page || !markers || crop) return;
+      if (rect && visible && !crop && !draw && !drag?.next) {
+        if (linkedCells?.size) {
+          const projecting=mode==='edit' && needsProjection(selected);
+          const cells=selected.cells;
+          for (let i=0, n=0; i<cells.length && n<projectedCellLimit; i++) {
+            if (projecting && i>=projectedCellLimit) break;
+            if (!linkedCells.has(cells[i])) continue;
+            const r=clipped(cellRect(selected,cells[i]),page.width,page.height);
+            if (r) { layer(hints,'cell-link',r); n++; }
+          }
+        }
+        layer(hints,'cell-focus',rect);
+      }
+      // A plain source selection would otherwise paint the entire table
+      // yellow. Preserve review evidence and competing readings exactly.
+      if (!page || !markers || crop || (rect && simpleCellMark())) return;
       const add=(slots,cls)=>{
         for (const r of wordBoxes(slots).slice(0,markerLimit)) layer(hints,cls,r);
       };
@@ -450,10 +475,11 @@
     }
     function select(block,cell=null,marks=null,reveal=true) {
       if (crop||draw) endTool();
+      if (block!==selected || cell?.row!==selectedCell?.row || cell?.col!==selectedCell?.col) linkedCells=null;
       selected=block; selectedCell=cell; markers=marks;
       const rect=renderSelection();
       if (reveal && page) {
-        const focus=markers && (bounds(wordBoxes([...(markers.words||[]),...(markers.other_words||[])]))||markers.rect);
+        const focus=markers && !(rect && simpleCellMark()) && (bounds(wordBoxes([...(markers.words||[]),...(markers.other_words||[])]))||markers.rect);
         showRect(focus || rect || (mode==='source' && block ? original(block) : block?.bbox));
       }
     }
@@ -471,7 +497,7 @@
       seq++; frame++; clearTimeout(delay);
       page=next; mode=nextMode;
       live=page.blocks.filter(roleVisible).sort((a,b)=>area(a.bbox)-area(b.bbox) || b.order-a.order);
-      selected=selectedCell=markers=drag=crop=draw=null;
+      selected=selectedCell=linkedCells=markers=drag=crop=draw=null;
       lens.hidden=true; detail.removeAttribute('src');
       closeBar();
       hover.hidden=box.hidden=true;
@@ -716,7 +742,7 @@
       if (d.pointer!==e.pointerId) return;
       const dx=e.clientX-d.x, dy=e.clientY-d.y;
       if (!d.moved && Math.hypot(dx,dy)<3) return;
-      if (!d.moved && d.how!=='pan' && d.how!=='select') hints.querySelector('.cell-focus')?.remove();
+      if (!d.moved && d.how!=='pan' && d.how!=='select') hints.querySelectorAll('.cell-focus,.cell-link').forEach(el=>el.remove());
       d.moved=true;
       if (d.how==='pan') {
         root.scrollLeft=d.scrollX-dx; root.scrollTop=d.scrollY-dy;
@@ -793,7 +819,7 @@
       return visible && mode==='source' && page===model && markers===question && selected===block && locatedWords(question) &&
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
-    return {load,hide,select,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
+    return {load,hide,select,traceLinks,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
       draw:startDraw,editingCrop:()=>!!cropEditor,pan(value){ hold=value; updateTool(); },
       cancel(){ const on=!!(crop||draw||drag); if(on) endTool(); return on; }};
   };

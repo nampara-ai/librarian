@@ -129,7 +129,7 @@
   background: var(--bg);
   border-radius: 5px;
 }
-.ins-trace-amount bdi { font-family: var(--mono); }
+.ins-trace-amount bdi { font-family: var(--mono); overflow-wrap: anywhere; }
 .ins-trace-amount p { flex-basis: 100%; }
 .ins-trace .ins-warning { margin-top: 3px; display: grid; gap: 2px; }
 .ins-selected-cell > span {
@@ -145,6 +145,10 @@
   outline-offset: 2px;
 }
 .ins-cells .ins-editor { scroll-margin-block: 3em; }
+.ins-cells:has(.ins-trace:not([hidden])) .ins-editor {
+  height: clamp(76px, 11cqh, 132px);
+  min-height: 64px;
+}
 @container (height < 460px) {
   .ins-cells .ins-editor { height: 28cqh; min-height: 4.5em; }
 }
