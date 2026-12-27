@@ -751,6 +751,16 @@ python tools/bench/parsebench.py --librarian target/release/librarian \
 
 `--half` takes `dev`, `hold` or `all`. `--group` takes `table`, `text_content` or `text_formatting` and can be repeated; without it all three are scored. `--ocr`, `--structure`, `--library` and `--llama-server` are passed to the parser.
 
+`tools/bench/frontier.py` parses and scores any part of ParseBench and of its second collection, ParseBench 2, with the same division. It keeps the scores of each page by the content of its output, in `--cache` or in `scorecache` beside `--out`, and scores only the pages whose output changed. Options after `--` go to `parse`.
+
+```sh
+python tools/bench/frontier.py --librarian target/release/librarian \
+  --data /path/to/ParseBench --data2 /path/to/ParseBench-2 \
+  --half dev --part table --part forms --out /path/to/new-folder -- --ocr --structure=all
+```
+
+`--part` can be repeated; without it all parts are scored. The parts are `table`, `chart`, `text_content`, `text_formatting` and `layout` of the first collection, and `text`, `headings`, `strikeout`, `underline`, `tables`, `complex_table_headers`, `financial_tables`, `insurance_filing_tables`, `dense_tables`, `charts`, `layout2`, `forms` and `fillable_forms` of the second. `--library` names the workspace whose engines are used, `--workers` the number of scoring processes. `--parsed DIR` scores the output of an earlier run without parsing. `tools/bench/rivals.py` scores outputs that other engines have published for the development half, and `tools/bench/oracle.py` computes the score of a router that always picks the best engine for a page.
+
 | Tables | Development | Held out | All |
 | --- | --- | --- | --- |
 | Librarian before | 0.531 | 0.549 | 0.542 |
