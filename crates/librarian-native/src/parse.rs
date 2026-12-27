@@ -1995,7 +1995,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
         if !studio {
-            form = forms::survey(&page, display);
+            form = forms::survey(&page, display, index as u32 + 1)?;
             if form.drawn {
                 own = page.objects().len();
                 page.flatten()?;
@@ -2312,6 +2312,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 })
             });
         }
+        forms::readings(&mut form, &words);
         forms::fill(&form, &mut words, || {
             fonts.push(Font {
                 name: "field".into(),

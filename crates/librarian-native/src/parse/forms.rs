@@ -18,112 +18,138 @@ enum Entry {
 #[derive(Default)]
 pub struct Form {
     entries: Vec<(Rect, Entry)>,
-    areas: Vec<Rect>,
+    readings: Vec<(Rect, bool)>,
     pub drawn: bool,
 }
 
-fn state(name: Option<String>, checked: Option<bool>) -> bool {
-    match name.as_deref().map(|name| name.trim_start_matches('/')) {
-        Some("" | "Off") | None => checked.unwrap_or(false),
-        Some(_) => true,
+// Read the widget's appearance selector only. A missing selector is unknown.
+// Do not consult a group's /V or copy an export name into the transcript.
+fn mark(name: Option<String>) -> Option<Entry> {
+    let name = name?;
+    let name = name.strip_prefix('/').unwrap_or(&name);
+    if name.trim().is_empty()
+        || name.len() > 256
+        || name.contains(char::is_control)
+        || name.contains('\u{fffd}')
+    {
+        return None;
     }
+    Some(Entry::Button(name != "Off"))
 }
 
 fn typed(value: Option<String>, rows: bool) -> Option<Entry> {
     let value = value.filter(|text| text.len() <= LONGEST && !text.trim().is_empty())?;
-    let rows = rows || value.trim().contains(['\r', '\n']);
     Some(Entry::Typed { value, rows })
 }
 
-fn entry(field: &PdfFormField<'_>) -> Option<Entry> {
-    if let Some(text) = field.as_text_field() {
-        return typed(text.value(), text.is_multiline()).filter(|_| !text.is_password());
+fn area(note: &PdfPageAnnotation<'_>, display: Display) -> Option<Rect> {
+    let r = note.bounds().ok()?;
+    let (x0, y0, x1, y1) = (
+        r.left().value,
+        r.bottom().value,
+        r.right().value,
+        r.top().value,
+    );
+    if ![x0, y0, x1, y1].into_iter().all(f32::is_finite) {
+        return None;
     }
-    if let Some(choice) = field.as_combo_box_field() {
-        return typed(choice.value(), false);
-    }
-    if let Some(list) = field.as_list_box_field() {
-        return typed(list.value(), true);
-    }
-    if let Some(tick) = field.as_checkbox_field() {
-        return Some(Entry::Button(state(tick.appearance_stream(), None)));
-    }
-    let radio = field.as_radio_button_field()?;
-    let set = radio.appearance_stream();
-    let checked = set.is_none().then(|| radio.is_checked().ok()).flatten();
-    Some(Entry::Button(state(set, checked)))
+    let rect = display.rect([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+    // PDF rectangles may use either pair of opposite corners.
+    (rect.finite()
+        && rect.w > 0.
+        && rect.h > 0.
+        && x0.min(x1) >= display.left
+        && x0.max(x1) <= display.right
+        && y0.min(y1) >= display.bottom
+        && y0.max(y1) <= display.top)
+        .then_some(rect)
 }
 
-pub fn survey(page: &PdfPage<'_>, display: Display) -> Form {
+fn control(form: &mut Form, rect: Rect, field: &PdfFormField<'_>) -> bool {
+    if !field.is_exported_on_submit() {
+        return false;
+    }
+    if let Some(t) = field.as_text_field() {
+        if t.is_password() {
+            return false;
+        }
+        form.readings.push((rect, t.is_multiline()));
+        return true;
+    }
+    if field.as_combo_box_field().is_some() || field.as_list_box_field().is_some() {
+        form.readings
+            .push((rect, field.as_list_box_field().is_some()));
+        return true;
+    }
+    if let Some(entry) = field
+        .as_checkbox_field()
+        .and_then(|c| mark(c.appearance_stream()))
+        .or_else(|| {
+            field
+                .as_radio_button_field()
+                .and_then(|r| mark(r.appearance_stream()))
+        })
+    {
+        form.entries.push((rect, entry));
+    }
+    // Print the signature's appearance only. No signature or group payload.
+    field.field_type() == PdfFormFieldType::Signature
+}
+
+pub fn survey(page: &PdfPage<'_>, display: Display, number: u32) -> anyhow::Result<Form> {
     use PdfPageAnnotationType as A;
     let mut form = Form::default();
     let notes = page.annotations();
-    let count = notes.len().min(MAX_ANNOTATION_SLOTS);
-    let shown = |kind| matches!(kind, A::Widget | A::XfaWidget | A::FreeText | A::Stamp);
-    form.drawn = (0..count).any(|index| {
-        notes
-            .get(index)
-            .is_ok_and(|note| shown(note.annotation_type()) && !note.is_hidden())
-    });
-    if !form.drawn {
-        return form;
-    }
-    for index in 0..count {
-        let Ok(mut note) = notes.get(index) else {
-            continue;
-        };
-        let away = note.is_hidden() || note.is_printable_but_not_viewable();
+    anyhow::ensure!(
+        notes.len() <= MAX_ANNOTATION_SLOTS,
+        "Incomplete annotation check on page {number}. Inspect this PDF in Studio."
+    );
+    let mut has_appearance = false;
+    let mut candidates = Vec::new();
+    for index in 0..notes.len() {
+        let note = notes.get(index)?;
         let kind = note.annotation_type();
-        let found = match kind {
-            A::Widget | A::XfaWidget => note.as_form_field().and_then(entry),
-            A::FreeText => typed(note.contents(), true),
-            _ => None,
-        };
-        let button = note.as_form_field().is_some_and(|field| {
-            use PdfFormFieldType as F;
-            matches!(
-                field.field_type(),
-                F::Checkbox | F::RadioButton | F::PushButton
-            )
-        });
-        let silent = matches!(
-            kind,
-            A::Highlight
-                | A::Underline
-                | A::Strikeout
-                | A::Squiggly
-                | A::Text
-                | A::Popup
-                | A::FileAttachment
+        anyhow::ensure!(
+            kind != A::Redacted,
+            "Page {number} has a redaction annotation. Inspect a private project in Studio."
         );
-        if away || button || silent {
-            let _ = note.set_is_hidden(true);
-        } else {
-            let _ = note.set_is_printed(true);
-        }
-        let area = note.bounds().ok().map(|r| {
-            display.rect([
-                (r.left().value, r.bottom().value),
-                (r.right().value, r.bottom().value),
-                (r.right().value, r.top().value),
-                (r.left().value, r.top().value),
-            ])
-        });
-        let Some(area) = area.filter(|r| r.finite() && r.w > 0.0 && r.h > 0.0) else {
-            continue;
-        };
-        if matches!(kind, A::Widget | A::XfaWidget) && !button {
-            form.areas.push(area);
-        }
-        if let (false, Some(found)) = (away, found) {
-            form.entries.push((area, found));
+        if !matches!(kind, A::Link) {
+            has_appearance |= matches!(kind, A::Widget | A::XfaWidget | A::FreeText | A::Stamp);
+            candidates.push(index);
         }
     }
-    form
-}
-
-fn bare(text: &str) -> String {
-    text.chars().filter(|c| !c.is_whitespace()).collect()
+    if !has_appearance {
+        return Ok(form);
+    }
+    // Flattening applies to the whole page. Do not force a non-printing
+    // annotation into print, or proceed on an incomplete survey.
+    anyhow::ensure!(
+        candidates.len() <= librarian_core::layout::MAX_OVERLAY_ITEMS,
+        "Too many annotations on page {number} for flattening. Inspect this PDF in Studio."
+    );
+    for index in candidates {
+        let mut note = notes.get(index)?;
+        if note.is_hidden() {
+            continue;
+        }
+        let visible = note.is_printed()
+            && !note.is_invisible_if_unsupported()
+            && !note.is_printable_but_not_viewable();
+        let printable = visible
+            && area(&note, display).is_some_and(|rect| match note.annotation_type() {
+                A::Widget => note
+                    .as_form_field()
+                    .is_some_and(|f| control(&mut form, rect, f)),
+                A::FreeText | A::Stamp => true,
+                _ => false,
+            });
+        if printable {
+            form.drawn = true;
+        } else if note.is_printed() {
+            note.set_is_hidden(true)?;
+        }
+    }
+    Ok(form)
 }
 
 fn lettered(text: &str) -> bool {
@@ -143,35 +169,55 @@ fn blank(text: &str) -> bool {
             .all(|c| matches!(c, '.' | '_' | '…' | '·' | '-'))
 }
 
-fn drawn_from(shown: &str, value: &str) -> bool {
-    let mut rest: Vec<char> = value.chars().collect();
-    shown.chars().all(|c| {
-        let at = rest.iter().position(|other| *other == c);
-        at.map(|at| rest.swap_remove(at)).is_some()
-    })
+// Populate the layout helper from the appearance glyphs the parser
+// actually found. No field value or annotation body is an input here.
+// A clipped, blank or missing appearance cannot supply an extra answer.
+pub fn readings(form: &mut Form, words: &[Word]) {
+    if form.readings.len().saturating_mul(words.len()) > 4_000_000 {
+        return;
+    }
+    for (i, &(area, multiline)) in form.readings.iter().enumerate() {
+        if form
+            .readings
+            .iter()
+            .enumerate()
+            .any(|(j, (other, _))| i != j && area.intersection_area(other) > 0.)
+            || form
+                .entries
+                .iter()
+                .any(|(other, _)| area.intersection_area(other) > 0.)
+        {
+            continue;
+        }
+        let held = held(words, &area);
+        let Some(&first) = held.first() else {
+            continue;
+        };
+        if held.iter().any(|&i| {
+            words[i].rotated || words[i].excluded.is_some() || !area.contains_center(&words[i].bbox)
+        }) {
+            continue;
+        }
+        let rows = multiline || held.iter().any(|&i| words[i].line != words[first].line);
+        let value = held
+            .iter()
+            .map(|&i| words[i].text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(printed) = typed(Some(value), rows) {
+            form.entries.push((area, printed));
+        }
+    }
 }
 
-fn held(words: &[Word], area: &Rect, value: &str) -> Vec<usize> {
+fn held(words: &[Word], area: &Rect) -> Vec<usize> {
     let around = area.grow(1.0);
-    let within = |word: &Word| !word.hidden && around.contains_center(&word.bbox);
-    let mut held: Vec<usize> = (0..words.len())
-        .filter(|&at| within(&words[at]) && !blank(&words[at].text))
-        .collect();
-    let tokens: Vec<&str> = value.split_whitespace().collect();
-    let follows = |a: &Word, b: &Word| {
-        a.line == b.line
-            && !b.hidden
-            && (b.bbox.x - a.bbox.right()).abs() < b.size.max(1.0)
-            && tokens.contains(&b.text.as_str())
-    };
-    while let Some(&last) = held.last()
-        && words
-            .get(last + 1)
-            .is_some_and(|next| follows(&words[last], next))
-    {
-        held.push(last + 1);
-    }
-    held
+    (0..words.len())
+        .filter(|&i| {
+            let word = &words[i];
+            !word.hidden && around.contains_center(&word.bbox) && !blank(&word.text)
+        })
+        .collect()
 }
 
 struct Seat {
@@ -232,29 +278,6 @@ impl Sheet<'_> {
         self.line += 1;
     }
 
-    fn typeset(&mut self, value: &str, area: &Rect) {
-        let mut seat = self.seat(area);
-        let letter = 0.5 * seat.size;
-        let fit = ((area.w / letter) as usize).max(1);
-        seat.baseline = area.y + 1.1 * seat.size;
-        for line in value.split(['\r', '\n']) {
-            let mut row = String::new();
-            for token in line.split_whitespace().chain([""]) {
-                let full = row.chars().count() + token.chars().count() >= fit;
-                if !row.is_empty() && (token.is_empty() || full) {
-                    let wide = (row.chars().count() as f32 * letter).min(area.w);
-                    self.put(&row, area.x, wide, &seat);
-                    seat.baseline += 1.2 * seat.size;
-                    row.clear();
-                }
-                if !row.is_empty() {
-                    row.push(' ');
-                }
-                row.push_str(token);
-            }
-        }
-    }
-
     fn unite(&mut self, held: &[usize], text: &str, area: &Rect) {
         let seat = self.seat(area);
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -286,7 +309,7 @@ impl Sheet<'_> {
     }
 
     fn typed(&mut self, value: &str, rows: bool, area: &Rect) {
-        let held = held(self.words, area, value);
+        let held = held(self.words, area);
         for word in self.words.iter_mut().filter(|word| {
             blank(&word.text)
                 && word.bbox.overlap_y(&area.grow(1.0)) > 0.0
@@ -297,24 +320,8 @@ impl Sheet<'_> {
         for &at in &held {
             self.words[at].font = self.font;
         }
-        let texts: Vec<&str> = held
-            .iter()
-            .map(|&at| self.words[at].text.as_str())
-            .collect();
-        let shown = texts.join(" ");
-        let whole = !lettered(&shown) || drawn_from(&bare(&shown), &bare(value));
-        let spilled = held
-            .iter()
-            .any(|&at| self.words[at].bbox.cx() > area.right() + 1.0);
-        let sideways = held.iter().any(|&at| self.words[at].rotated);
-        if sideways || (leftward(value) && lettered(&shown)) {
-            return;
-        }
-        if !rows {
-            self.unite(&held, if whole { value } else { &shown }, area);
-        } else if whole && (spilled || bare(&shown).len() < bare(value).len()) {
-            self.remove(&held);
-            self.typeset(value, area);
+        if !rows && !leftward(value) && !held.iter().any(|&i| self.words[i].rotated) {
+            self.unite(&held, value, area);
         }
     }
 
@@ -339,7 +346,7 @@ impl Sheet<'_> {
 
 pub fn unframe(form: &Form, rules: &mut Vec<Rect>) -> Vec<Rect> {
     let mut frames = Vec::new();
-    for area in &form.areas {
+    for (area, _) in &form.readings {
         let around = area.grow(EDGE);
         let within = |rule: &Rect| {
             rule.x >= around.x
