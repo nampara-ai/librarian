@@ -38,6 +38,9 @@ The published figures cover the whole collections, ours one half.
 * Many tables have nearly perfect cells and no matching record, because a title is read as a header row or a header row as data.
 * On 12 of 154 native text pages the score is 0. Several have fonts whose character map is missing or false.
 * 32 of 165 development pages of ParseBench 2 financial tables score 0.03 because of the letters, not the tables. Digits with glyph names such as `two.tnum` come out as punctuation, and one filing producer writes subset fonts whose character map belongs to another numbering, so that "The Security" is read as "IWT HTRdaXch". Nothing looks missing, and the text is printed with confidence.
+* Correction, 27 December. The public leaderboard and the published result files hold Nutrient's run of 21 September. A newer run of 6 November lies in an open request for the result collection (number 4 there, revision 201e7101). It scores 0.880 on the development tables, not 0.772, and is above our 0.863 with models. The comparison on main (`docs/PARSER_COMPARISON.md`) uses it and is right. Compare with the November run from now on. The published figures of other engines can be out of date in the same way.
+* The scorer read our own tables wrongly until 27 December. The converter of ParseBench for Markdown tables leaves `~~5~~` and `\$` as they stand and takes `a_b_c` for emphasis. `tools/bench/frontier.py` now reads pipe tables by the rules of GitHub's Markdown. This changes the reading of about 55 development pages. With the same output, strikeout reads 0.876 instead of 0.736 (commit 3f0d4b6, development half), and no other part moves by more than 0.0005. The parser did not change, so this is not a gain.
+* Is there text in this picture? A small detector (1.8 MB) was tried as a cheap gate before OCR on 240 pictures of development pages. The detector that OCR uses anyway answers in 33 ms (median) and found no text in 45 of them. The small one at 320 pixels takes 7 ms and misses 6 of 100 pictures with text. The saving is too small for the loss, so no gate was built. What costs time is starting the engine, drawing the page and recognition.
 * A score cache wrote false zeros when only part of the pages was scored again. Fixed on 2026-12-27; a partly cached run now equals a fresh one.
 
 ## Scanned pages: is a router worth it? 2026-12-27
@@ -73,7 +76,8 @@ The published figures cover the whole collections, ours one half.
 | LightOnOCR-3-0.8B | 0.832 | 0.876 | 0.778 |
 | Ours merged, native text only | 0.827 | 0.883 | 0.753 |
 | MinerU2.5-Pro-1.2B | 0.778 | 0.923 | 0.598 |
-| Nutrient DWS Agentic | 0.772 | 0.820 | 0.709 |
+| Nutrient DWS Agentic, 6 November | 0.880 | 0.918 | 0.825 |
+| Nutrient DWS Agentic, 21 September | 0.772 | 0.820 | 0.709 |
 | Perfect choice, our two readings | 0.897 | | 0.841 |
 | Perfect choice, our model reading or LightOnOCR | 0.931 | | 0.895 |
 | Perfect choice, ours or any small open model | 0.952 | | 0.918 |
