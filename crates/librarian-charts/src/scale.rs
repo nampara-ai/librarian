@@ -234,6 +234,23 @@ impl Scale {
 }
 
 impl Scale {
+    /// A scale without labels, known from the numbers printed at the marks.
+    pub fn bare(base: f64, slope: f64, size: f32) -> Scale {
+        Scale {
+            ticks: Vec::new(),
+            log: false,
+            base,
+            slope,
+            lane: Frame::default(),
+            size,
+            style: Style::default(),
+            decimals: 0,
+            grid: None,
+            exact: true,
+            shift: 0.0,
+        }
+    }
+
     /// The scale with zero at a position and another value per point, where
     /// the bars say that the labels are not in their place.
     pub fn through(&self, zero: f32, slope: f64) -> Scale {

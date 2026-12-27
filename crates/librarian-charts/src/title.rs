@@ -220,12 +220,18 @@ pub fn axis(phrases: &[Phrase], taken: &[bool], lane: &Frame, region: &Frame) ->
             order,
         ));
     }
+    // A heading in bold type above plain labels is the title of the chart.
+    let bold = phrases
+        .iter()
+        .filter(|p| lane.touches(&p.frame) && num::read(&p.text).is_some())
+        .any(|p| p.bold);
     phrases
         .iter()
         .enumerate()
         .filter(|(i, p)| {
             !taken[*i]
                 && p.upright()
+                && (bold || !p.bold)
                 && num::read(&p.text).is_none()
                 && p.text.chars().count() < 45
                 && p.frame.y1 < lane.y0 + 1.0

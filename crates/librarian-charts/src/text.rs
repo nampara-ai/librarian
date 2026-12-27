@@ -140,7 +140,13 @@ pub fn phrases(scene: &Scene) -> Vec<Phrase> {
             let (_, long) = axis(&scene.words[w]);
             let start = keys[w].2 - long / 2.0;
             let gap = start - edge;
-            let space = 0.48 * scene.words[w].size;
+            // Numbers in a row stand closer than the words of justified text.
+            let wordy = |i: usize| {
+                let text = &scene.words[i].text;
+                text.chars().filter(|c| c.is_alphabetic()).count() > 1 && !text.chars().any(|c| c.is_ascii_digit())
+            };
+            let prose = wordy(w) && run.last().is_some_and(|&l| wordy(l));
+            let space = if prose { 0.6 } else { 0.48 } * scene.words[w].size;
             let style = run
                 .last()
                 .is_none_or(|&l| scene.words[l].ink == scene.words[w].ink || gap < 0.33 * size);

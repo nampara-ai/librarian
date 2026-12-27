@@ -66,6 +66,14 @@ impl Proof {
         if self.track {
             sum += 2.0;
         }
+        if self.bars == 0 && self.ticks == 0 && !self.pie {
+            // A line without an axis is known by the numbers at its points.
+            sum += over(self.kinds, 1, 6) - 0.5 * self.kinds.min(6) as f32;
+            sum -= 4.0 * self.points.saturating_sub(self.hits) as f32 / self.points.max(1) as f32;
+            if self.named * 10 >= self.slots * 8 {
+                sum += 1.5;
+            }
+        }
         if self.ticks == 2 {
             sum -= 2.0;
         }
@@ -148,12 +156,16 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
                 Kind::Scatter => out.dots += 1,
                 Kind::Pie => out.pie = true,
             }
-            if let Some(hit) = &p.hit {
+            if let Some(hit) = &p.hit
+                && matches!(strand.kind, Kind::Bar | Kind::StackedBar)
+            {
                 pairs.push((
                     (p.rod.end - p.rod.start).abs(),
                     hit.value.abs(),
                     0.55 * 10f64.powi(-i32::from(hit.decimals)),
                 ));
+            }
+            if let Some(hit) = &p.hit {
                 values.push((hit.value * 1000.0).round() as i64);
             }
         }

@@ -67,7 +67,15 @@ pub fn find(posts: &[Post]) -> Lattice {
             slack,
         );
         if own.len() >= 2 {
-            let step = gaps(&own).into_iter().fold(f32::MAX, f32::min);
+            // The least step, corrected over the length of the chart.
+            let mut step = gaps(&own).into_iter().fold(f32::MAX, f32::min);
+            for x in &own[1..] {
+                let run = x - own[0];
+                let n = (run / step).round();
+                if n >= 1.0 && (run - n * step).abs() < 0.2 * step {
+                    step = run / n;
+                }
+            }
             rounds.push((own.len(), step));
         }
     }

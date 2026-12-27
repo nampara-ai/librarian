@@ -3,7 +3,7 @@
 use crate::{
     band::Name,
     chart::Kind,
-    legend::Entry,
+    legend::{Entry, Sample},
     marks::apart,
     num,
     plot::{Plot, Strand, pale},
@@ -64,6 +64,7 @@ pub fn find(
             });
             used.push(entry);
         }
+        rest(view, block, plot, &mut names, &mut used);
     }
     if plot.strands.len() == 1 && names[0].is_some() {
         return (names, used);
@@ -131,6 +132,53 @@ pub fn find(
         }
     }
     (names, used)
+}
+
+/// Series that the best legend does not know: one of its samples may be left
+/// over, or a second legend stands next to the first.
+fn rest(view: &View<'_>, block: usize, plot: &Plot, names: &mut [Option<Name>], used: &mut Vec<usize>) {
+    let name = |e: usize| {
+        Some(Name {
+            text: view.entries[e].text.clone(),
+            words: view.entries[e].words.clone(),
+        })
+    };
+    let own: Vec<usize> = (0..view.entries.len()).filter(|&e| view.entries[e].block == block).collect();
+    let Some(frame) = own.iter().map(|&e| view.entries[e].frame).reduce(|a, b| a.union(&b)) else {
+        return;
+    };
+    for s in 0..names.len() {
+        let strand = &plot.strands[s];
+        if names[s].is_some() {
+            continue;
+        }
+        let near = (0..view.entries.len()).find(|&e| {
+            let entry = &view.entries[e];
+            !used.contains(&e)
+                && entry.block != block
+                && gap(&frame, &entry.frame) < 24.0
+                && !inside_marks(view, &plot.bars, entry)
+                && strand
+                    .inks
+                    .iter()
+                    .any(|ink| entry.distance(*ink, strand.sample, strand.dashed, strand.width).is_some_and(|d| d < 8))
+        });
+        if let Some(e) = near {
+            names[s] = name(e);
+            used.push(e);
+        }
+    }
+    let open: Vec<usize> = (0..names.len()).filter(|&s| names[s].is_none()).collect();
+    let free: Vec<usize> = own.iter().copied().filter(|e| !used.contains(e)).collect();
+    let line = |s: Sample| s == Sample::Line;
+    if let ([s], [e]) = (&open[..], &free[..])
+        && names.len() > 1
+        && own.len() == names.len()
+        && line(view.entries[*e].sample) == line(plot.strands[*s].sample)
+    {
+        names[*s] = name(*e);
+        used.push(*e);
+    }
 }
 
 fn gap(a: &Frame, b: &Frame) -> f32 {
@@ -291,6 +339,7 @@ fn matching(
                 })
                 .min();
             if let Some(far) = far {
+                let far = far + u32::from(entries[e].sample == Sample::Box && entries[e].hollow != strand.hollow);
                 // Of two legends side by side the nearer one counts. Among
                 // equals the order of the legend is that of the chart.
                 let twin = own.iter().any(|&o| {

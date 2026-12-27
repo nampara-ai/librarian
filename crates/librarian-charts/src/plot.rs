@@ -32,9 +32,13 @@ pub struct Strand {
     pub kind: Kind,
     pub ink: Ink,
     pub sample: Sample,
+    /// Only the outline is drawn.
+    pub hollow: bool,
     pub dashed: bool,
     pub width: f32,
     pub second: bool,
+    /// The numbers printed at the marks follow a scale of their own.
+    pub own: Option<Scale>,
     /// Values are per cent of the stack, not on the axis.
     pub share: bool,
     pub points: Vec<Option<Point>>,
@@ -156,12 +160,20 @@ fn blocks(
 ) -> Block {
     let all = &view.marks.bars;
     // Columns of different width in one place belong together.
+    // Outlines of different weight are different series.
+    let heavy = |b: &usize| (all[*b].line * 8.0).round().min(250.0) as u8;
+    let mut looks: Vec<(Ink, u8, bool)> = columns
+        .iter()
+        .flat_map(|c| &c.bars)
+        .map(|b| (all[*b].ink, heavy(b), all[*b].hollow))
+        .collect();
+    looks.sort_unstable();
+    looks.dedup();
+    let weighed = looks.len() > 1 && looks.iter().all(|l| l.2 && l.0 == looks[0].0);
     let posts: Vec<Post> = columns
         .iter()
         .map(|c| {
-            let mut inks: Vec<Ink> = c.bars.iter().map(|&b| all[b].ink).collect();
-            // Outlines of different weight are different series.
-            let heavy = |b: &usize| (all[*b].line * 8.0).round().min(250.0) as u8;
+            let mut inks: Vec<Ink> = c.bars.iter().map(|&b| all[b].ink).filter(|_| !weighed).collect();
             inks.extend(c.bars.iter().filter(|b| all[**b].hollow).map(|b| [255, 255, heavy(b)]));
             inks.sort_unstable();
             inks.dedup();
@@ -310,9 +322,11 @@ fn blocks(
             },
             ink: bar.ink,
             sample: Sample::Box,
+            hollow: bar.hollow,
             dashed: false,
             width: 0.0,
             second: false,
+            own: None,
             share: false,
             points: vec![None; lattice.slots.len()],
             order: bar.shape,
@@ -796,6 +810,7 @@ impl Context<'_> {
             confirm(view, strand, &mut free, &pool);
         }
         self.prefer(&mut plot, &mut free, &pool);
+        self.loose(&mut plot, &curves, &mut free, &pool);
         self.constants(&mut plot, &mut free);
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
@@ -822,7 +837,7 @@ impl Context<'_> {
         for second in [false, true] {
             let slot = if second { &plot.second } else { &plot.scale };
             let Some(scale) = slot else { continue };
-            let on = |s: &&Strand| s.second == second;
+            let on = |s: &&Strand| s.second == second && s.own.is_none();
             let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar);
             let base = plot
                 .base
@@ -841,7 +856,7 @@ impl Context<'_> {
                 }
             }
             let Some(new) = scale.gauge(&readings, base) else { continue };
-            for strand in plot.strands.iter_mut().filter(|s| s.second == second) {
+            for strand in plot.strands.iter_mut().filter(|s| s.second == second && s.own.is_none()) {
                 rescale(strand, &new);
             }
             if second {
@@ -850,6 +865,129 @@ impl Context<'_> {
                 plot.scale = Some(new);
             }
         }
+    }
+
+    /// Lines whose printed numbers follow a scale of their own, drawn over the
+    /// bars without an axis.
+    fn loose(&self, plot: &mut Plot, curves: &[Curve], free: &mut [bool], pool: &[usize]) {
+        for curve in curves.iter().filter(|c| c.shape == Shape::Line) {
+            let at = plot
+                .strands
+                .iter()
+                .position(|s| s.kind == Kind::Line && s.order == curve.order);
+            if let Some(at) = at
+                && plot.strands[at].points.iter().flatten().any(|p| p.hit.is_some())
+            {
+                continue;
+            }
+            let nodes: Vec<(f32, f32)> = if curve.knots.is_empty() {
+                curve.dots.clone()
+            } else {
+                curve.knots.iter().filter_map(|x| Some((*x, curve.value(*x)?))).collect()
+            };
+            let half = 0.4 * plot.pitch;
+            let Some((base, slope, _)) = printed::fit(self.view, &nodes, half, free, pool) else {
+                continue;
+            };
+            let own = Scale::bare(base, slope, 0.0);
+            let Some(mut strand) = self.trace(plot, curve, &own) else {
+                continue;
+            };
+            confirm(self.view, &mut strand, free, pool);
+            strand.own = Some(own);
+            match at {
+                Some(at) => plot.strands[at] = strand,
+                None => plot.strands.push(strand),
+            }
+        }
+    }
+
+    /// Lines without any axis whose points all carry their value.
+    pub fn alone(&self) -> Vec<Plot> {
+        let view = self.view;
+        let mut out: Vec<Plot> = Vec::new();
+        if view.flip {
+            return out;
+        }
+        let mut curves = curves::chains(view);
+        curves::dots(view, &view.page(), &mut curves);
+        for (at, curve) in curves.iter().enumerate() {
+            let nodes: Vec<(f32, f32)> = if curve.knots.is_empty() {
+                curve.dots.clone()
+            } else {
+                curve.knots.iter().filter_map(|x| Some((*x, curve.value(*x)?))).collect()
+            };
+            let known = |p: &Plot| p.strands.iter().any(|s| s.order == curve.order);
+            if !(3..=60).contains(&nodes.len()) || out.iter().any(known) {
+                continue;
+            }
+            let steps: Vec<f32> = nodes.windows(2).map(|w| w[1].0 - w[0].0).collect();
+            let pitch = steps.iter().copied().fold(f32::MAX, f32::min);
+            if pitch < 4.0 {
+                continue;
+            }
+            let frame = curve.frame();
+            let pool = printed::pool(view, &frame, &self.free);
+            if printed::fit(view, &nodes, 0.4 * pitch, &self.free, &pool).is_none() {
+                continue;
+            }
+            // Other lines over the same places belong to the chart.
+            let group: Vec<Curve> = curves
+                .iter()
+                .enumerate()
+                .filter(|(i, c)| {
+                    let f = c.frame();
+                    let near = f.gap(&frame).1 < 60.0;
+                    *i == at || near && {
+                        let hits = nodes.iter().filter(|n| c.node(n.0, 1.0).is_some()).count();
+                        hits >= 2 && f.x0 > frame.x0 - 2.0 * pitch && f.x1 < frame.x1 + 2.0 * pitch
+                    }
+                })
+                .map(|(_, c)| c.clone())
+                .collect();
+            let region = group.iter().map(Curve::frame).reduce(|a, b| a.union(&b)).unwrap_or(frame);
+            let mut plot = Plot {
+                flip: false,
+                region,
+                scale: None,
+                second: None,
+                across: None,
+                slots: nodes.iter().map(|n| n.0).collect(),
+                pitch,
+                names: Vec::new(),
+                band: Band::default(),
+                side: Side::After,
+                strands: Vec::new(),
+                base: None,
+                bars: Vec::new(),
+                score: 0.0,
+                confidence: 0.8,
+                sampled: false,
+                missed: 0,
+                label: None,
+                track: false,
+                total: None,
+                tags: Vec::new(),
+            };
+            let mut free = self.free.clone();
+            let pool = printed::pool(view, &region, &free);
+            self.loose(&mut plot, &group, &mut free, &pool);
+            if plot.strands.is_empty() {
+                continue;
+            }
+            let mut taken = self.ticks(&[], &plot.inks(), &[]);
+            for hit in plot.strands.iter().flat_map(|s| s.points.iter().flatten()).filter_map(|p| p.hit) {
+                taken[view.numbers[hit.number].phrase] = true;
+            }
+            self.name(&mut plot, &taken);
+            let named = plot.names.iter().flatten().count();
+            if named * 10 < plot.slots.len() * 8 {
+                continue;
+            }
+            plot.score = 0.8 * plot.points() as f32;
+            out.push(plot);
+        }
+        out
     }
 
     /// Bars that agree with their numbers but not with the axis: the labels of
@@ -1695,9 +1833,11 @@ impl Context<'_> {
             },
             ink: curve.ink,
             sample: curve.sample,
+            hollow: false,
             dashed: curve.dashed,
             width: curve.width,
             second: false,
+            own: None,
             share: false,
             points,
             order: curve.order,
@@ -1759,6 +1899,12 @@ impl Context<'_> {
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         self.totals(&mut plot, &mut free, &pool);
+        if !view.flip {
+            let mut curves = curves::lines(view, &plot.region);
+            curves::dots(view, &plot.region, &mut curves);
+            curves.retain(|c| c.dots.len() > 2);
+            self.loose(&mut plot, &curves, &mut free, &pool);
+        }
         let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);
         for strand in &plot.strands {
             for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {

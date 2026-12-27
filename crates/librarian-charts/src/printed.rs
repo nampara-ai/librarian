@@ -176,3 +176,70 @@ pub fn calibrate(view: &View<'_>, rods: &[Rod], free: &[bool], pool: &[usize]) -
     let enough = count >= 3 && count * 10 >= labelled.len() * 7;
     (enough && varied && bottom > 0.0).then(|| (top / bottom, count))
 }
+
+/// A straight-line function from position to value that the numbers printed at
+/// the points of a line agree with. Returns base, slope and how many agree.
+pub fn fit(
+    view: &View<'_>,
+    nodes: &[(f32, f32)],
+    half: f32,
+    free: &[bool],
+    pool: &[usize],
+) -> Option<(f64, f64, usize)> {
+    if !(3..=60).contains(&nodes.len()) {
+        return None;
+    }
+    let mut readings: Vec<Reading> = Vec::new();
+    for (mark, &(x, y)) in nodes.iter().enumerate() {
+        let rod = Rod {
+            frame: Frame::new(x, y, x, y),
+            end: y,
+            start: y,
+            half,
+            value: None,
+        };
+        readings.extend(self::readings(view, &rod, free, pool, mark));
+    }
+    let slope_of = |a: &Reading, b: &Reading| (b.value - a.value) / f64::from(b.at - a.at);
+    let agree = |base: f64, slope: f64| -> Vec<&Reading> {
+        let mut out: Vec<&Reading> = Vec::new();
+        for r in &readings {
+            let off = (base + slope * f64::from(r.at) - r.value).abs();
+            if off <= r.slack + 0.9 * slope.abs() && !out.iter().any(|o| o.mark == r.mark || o.number == r.number) {
+                out.push(r);
+            }
+        }
+        out
+    };
+    let mut best: Vec<&Reading> = Vec::new();
+    for (i, a) in readings.iter().enumerate() {
+        for b in &readings[i + 1..] {
+            if a.mark == b.mark || a.number == b.number || (a.at - b.at).abs() < 3.0 {
+                continue;
+            }
+            // Larger values stand higher.
+            let slope = slope_of(a, b);
+            if slope >= 0.0 {
+                continue;
+            }
+            let hits = agree(a.value - slope * f64::from(a.at), slope);
+            if hits.len() > best.len() {
+                best = hits;
+            }
+        }
+    }
+    let count = best.len();
+    if count < 3 || count * 10 < nodes.len() * 8 {
+        return None;
+    }
+    let n = count as f64;
+    let mx = best.iter().map(|r| f64::from(r.at)).sum::<f64>() / n;
+    let my = best.iter().map(|r| r.value).sum::<f64>() / n;
+    let sxx: f64 = best.iter().map(|r| (f64::from(r.at) - mx).powi(2)).sum();
+    let sxy: f64 = best.iter().map(|r| (f64::from(r.at) - mx) * (r.value - my)).sum();
+    let slope = sxy / sxx.max(1e-9);
+    let mut inks: Vec<Option<crate::scene::Ink>> = best.iter().map(|r| view.numbers[r.number].ink).collect();
+    inks.dedup();
+    let alike = inks.len() == 1;
+    (slope < 0.0 && (count > 3 || alike && count == nodes.len())).then_some((my - slope * mx, slope, count))
+}

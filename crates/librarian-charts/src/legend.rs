@@ -217,7 +217,7 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
                 .enumerate()
                 .filter(|(j, o)| {
                     *j != i
-                        && (o.mark.w() - e.mark.w()).abs() < 0.6
+                        && (o.mark.w() - e.mark.w()).abs() < (0.06 * e.mark.w()).max(0.6)
                         && (o.mark.h() - e.mark.h()).abs() < 0.6
                         && (o.mark.cy() - e.mark.cy()).abs() < 80.0
                 })

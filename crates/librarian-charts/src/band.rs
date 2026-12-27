@@ -375,8 +375,14 @@ pub fn below(
     };
     let rows = rows(view, region, side, taken, 90.0);
     let mut last: Option<Row> = None;
+    let mut cut = false;
     for (n, row) in rows.iter().take(9).enumerate() {
         let items = explode(view, row, slots, pitch);
+        // Further lines of the names are cut where the first one was.
+        if last.is_some() && items.len() > row.items.len() && !cut {
+            break;
+        }
+        cut |= items.len() > row.items.len();
         // The name of the axis stands below the names of the categories.
         if last.is_some() && row.items.len() == 1 && items.len() > 1 && items.len() * 2 < slots.len()
         {
@@ -752,7 +758,10 @@ fn outer(
     let mut pool: Vec<usize> = (0..view.phrases.len())
         .filter(|&i| {
             let p = &view.phrases[i];
+            // Numbers further out belong to the chart beside this one.
+            let number = num::read(&p.text).is_some() && crate::calendar::read(&p.text).is_none();
             !taken[i]
+                && !number
                 && p.frame.cx() > first - pitch
                 && p.frame.cx() < last + pitch
                 && p.frame.y1 <= frame.y0 + 1.0

@@ -190,6 +190,55 @@ pub fn lines(view: &View<'_>, frame: &Frame) -> Vec<Curve> {
         .collect()
 }
 
+/// Lines anywhere on the page, joined only where one piece begins at the end of
+/// another.
+pub fn chains(view: &View<'_>) -> Vec<Curve> {
+    let traces = &view.marks.traces;
+    if traces.len() > 1500 || view.marks.segs.len() > 6000 {
+        return Vec::new();
+    }
+    // A level piece of a line that was painted piece by piece.
+    let segs = view.marks.segs.iter().filter(|s| s.flat() && s.frame.w() > 3.0 && !white(s.ink));
+    let mut parts: Vec<Curve> = Vec::new();
+    let line = |dots: Vec<(f32, f32)>, ink: Ink, width: f32, dashed: bool, order: usize| Curve {
+        shape: Shape::Line,
+        ink,
+        width,
+        dashed,
+        sample: Sample::Line,
+        dots,
+        foot: Vec::new(),
+        order,
+        knots: Vec::new(),
+    };
+    for t in traces.iter().filter(|t| !white(t.ink) && t.frame.w() >= 3.0) {
+        let dots: Vec<(f32, f32)> = t.dots.iter().map(|d| (d.x, d.y)).collect();
+        if let Some(dots) = onward(&dots) {
+            parts.push(line(dots, t.ink, t.width, t.dash.iter().any(|d| *d > 0.0), t.shape));
+        }
+    }
+    for s in segs {
+        let ends = vec![(s.frame.x0, s.frame.cy()), (s.frame.x1, s.frame.cy())];
+        parts.push(line(ends, s.ink, s.width, s.dashed, s.shape));
+    }
+    parts.sort_by(|a, b| a.x0().total_cmp(&b.x0()));
+    let mut out: Vec<Curve> = Vec::new();
+    for part in parts {
+        let start = part.dots[0];
+        let home = out.iter_mut().find(|c| {
+            c.ink == part.ink
+                && (c.width - part.width).abs() < 0.1
+                && c.dots.last().is_some_and(|d| (d.0 - start.0).abs() < 0.4 && (d.1 - start.1).abs() < 0.4)
+        });
+        match home {
+            Some(home) => home.dots.extend(part.dots.into_iter().skip(1)),
+            None => out.push(part),
+        }
+    }
+    out.retain(|c| c.dots.len() >= 3);
+    out
+}
+
 /// Straight lines across the chart that are no grid: they differ from the grid
 /// in colour, width or dash, or a legend names them.
 pub fn levels(view: &View<'_>, frame: &Frame, ticks: &[f32], known: &dyn Fn(Ink) -> bool) -> Vec<Curve> {

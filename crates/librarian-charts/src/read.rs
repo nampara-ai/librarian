@@ -72,6 +72,7 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
                             })
                             .filter_map(|s| context.labelled(s).ok()),
                     );
+                    found.extend(context.alone());
                 } else {
                     found.extend(
                         region::panels(view, &scales[side], region::find(view, &scales[side]))
@@ -612,6 +613,8 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         .map(|(strand, name)| {
             let scale = if strand.share {
                 None
+            } else if strand.own.is_some() {
+                strand.own.as_ref()
             } else if strand.second {
                 plot.second.as_ref()
             } else {
