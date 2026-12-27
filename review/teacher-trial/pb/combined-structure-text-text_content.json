@@ -1,0 +1,53 @@
+{
+  "scoring": {
+    "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+    "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
+    "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+    "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+    "version": "2.4.0",
+    "python": "3.12.16",
+    "packages": {
+      "markdown2": "2.5.6",
+      "rapidfuzz": "4.0.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "lxml": "6.2.1",
+      "beautifulsoup4": "4.15.0",
+      "Levenshtein": "0.28.0"
+    },
+    "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+    "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+    "metric": "content_faithfulness",
+    "normalization": "off"
+  },
+  "markdown_sha256": "33a4f5995fae3ecdb3540e9db179711bf01796ada3997461c3c1ab12017796d7",
+  "reference_sha256": "87eea2e45169b3ab308f93a6fa962e8f97e666523d7d4ba185cbb3761319594d",
+  "reference_mode": "selective",
+  "dev": {
+    "inputs": 253,
+    "n": 253,
+    "total": 217.13056499884544,
+    "score": 0.8582235770705353,
+    "evaluated": 179,
+    "improved": 64,
+    "regressed": 42
+  },
+  "hold": {
+    "inputs": 253,
+    "n": 253,
+    "total": 213.11316150134127,
+    "score": 0.842344511863009,
+    "evaluated": 198,
+    "improved": 69,
+    "regressed": 37
+  },
+  "full": {
+    "inputs": 506,
+    "n": 506,
+    "total": 430.2437265001867,
+    "evaluated": 377,
+    "improved": 133,
+    "regressed": 79,
+    "score": 0.8502840444667722
+  }
+}

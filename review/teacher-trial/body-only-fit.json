@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "features": [
+    "gap_em",
+    "left_numeric",
+    "right_numeric"
+  ],
+  "provenance": "LightOnOCR 3, synthetic ledgers, source checked",
+  "training": {
+    "pages": 24,
+    "verified": 15,
+    "boundary": 299,
+    "interior": 76,
+    "discarded": 9
+  },
+  "tree": [
+    0,
+    0.44143764674663544,
+    [
+      0.0
+    ],
+    [
+      1.0
+    ]
+  ]
+}

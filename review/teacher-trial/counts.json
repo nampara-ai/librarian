@@ -1,0 +1,34 @@
+{
+  "train": {
+    "documents": 58,
+    "pages": 170,
+    "tables": 92,
+    "regions": 98,
+    "cells": 7513,
+    "usable_regions": 94,
+    "labelled_pages": 78,
+    "usable_pages": 74,
+    "overlap": 3,
+    "invalid_span": 1
+  },
+  "evaluation": {
+    "documents": 67,
+    "pages": 238,
+    "tables": 156,
+    "regions": 158,
+    "cells": 14114,
+    "usable_regions": 150,
+    "labelled_pages": 128,
+    "usable_pages": 123,
+    "out_of_bounds": 4,
+    "malformed_box": 1,
+    "invalid_span": 1,
+    "missing_region": 2
+  },
+  "upstream": {
+    "https://tamirhassan.com/html/files/eu-dataset-20130324.zip": "8b5ce7e68fc1bccef88141fb148f160e26f1aba46712e953c9f6a53b7360cbaa",
+    "https://tamirhassan.com/html/files/us-gov-dataset-20130324.zip": "66a62f80acd59bcefb32df9f751516ae4edae7bfc23a1dd782055ec2015556bd",
+    "https://tamirhassan.com/html/files/icdar2013-competition-dataset-with-gt.zip": "3c005732f5f829a0c1f5c50bf92cd13cbe935e5ad717a0631ca8d7a04b0e01e9"
+  },
+  "pymupdf": "1.26.6"
+}

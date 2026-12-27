@@ -136,7 +136,11 @@ def parse(args, pages):
         result = subprocess.run(cmd, capture_output=True, env={**os.environ, "PATH": str(run / "no-tools")})
         wall = time.monotonic() - start
         if result.returncode:
+            # File-level failures in --json mode are on stdout. Keep this
+            # diagnostic private and never include per-file data in receipts.
             (run / "private-errors.log").write_bytes(result.stderr)
+            with (run / "private-status.jsonl").open("xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as status:
+                status.write(result.stdout)
             raise ValueError(f"Parser exited with status {result.returncode}")
         rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         if len(rows) != len(pages):

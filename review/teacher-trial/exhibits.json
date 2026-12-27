@@ -1,0 +1,28 @@
+{
+  "model_sha256": "8e7d34891310936ec8bf9ba666054a4750840ed587b5c4bac41c89580509861e",
+  "counts": {
+    "pages": 48,
+    "exact_tables": 34,
+    "pages_with_alerts": 1,
+    "words": 4320,
+    "assigned": 4320,
+    "alerts": 1,
+    "boundaries": 2113,
+    "student_errors": 429,
+    "gap_errors": 462,
+    "missing_native": 24,
+    "native_errors": 237,
+    "native_fusions": 10,
+    "correct_alerts": 0,
+    "correct_missing_alerts": 0,
+    "correct_fusion_alerts": 0,
+    "false_alerts": 1,
+    "covered": 3786,
+    "covered_native_errors": 213,
+    "covered_student_errors": 428,
+    "covered_gap_errors": 442,
+    "pairs": 3810,
+    "pages_scored": 48,
+    "missing_student_errors": 1
+  }
+}

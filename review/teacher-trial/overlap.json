@@ -1,0 +1,92 @@
+{
+  "totals": {
+    "train": {
+      "documents": 58,
+      "pages": 170,
+      "unhashable_text": 0,
+      "extracted_pages": 78,
+      "distinct": {
+        "raw_sha256": 136,
+        "page_text_sha256": 170,
+        "original_name": 58,
+        "archive_name": 58
+      }
+    },
+    "evaluation": {
+      "documents": 67,
+      "pages": 238,
+      "unhashable_text": 4,
+      "extracted_pages": 128,
+      "distinct": {
+        "raw_sha256": 195,
+        "page_text_sha256": 234,
+        "original_name": 67,
+        "archive_name": 67
+      }
+    },
+    "dp": {
+      "documents": 200,
+      "pages": 200,
+      "unhashable_text": 1,
+      "extracted_pages": 0,
+      "distinct": {
+        "raw_sha256": 200,
+        "page_text_sha256": 199,
+        "original_name": 200,
+        "archive_name": 200
+      }
+    },
+    "pb": {
+      "documents": 1010,
+      "pages": 1012,
+      "unhashable_text": 112,
+      "extracted_pages": 0,
+      "distinct": {
+        "raw_sha256": 1010,
+        "page_text_sha256": 896,
+        "original_name": 601,
+        "archive_name": 601
+      }
+    }
+  },
+  "overlap": {
+    "train__evaluation": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 49
+    },
+    "train__dp": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 0
+    },
+    "train__pb": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 0
+    },
+    "evaluation__dp": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 0
+    },
+    "evaluation__pb": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 0
+    },
+    "dp__pb": {
+      "raw_sha256": 0,
+      "page_text_sha256": 0,
+      "original_name": 0,
+      "archive_name": 0
+    }
+  },
+  "pymupdf": "1.26.6",
+  "text_rule": "SHA-256 of NFKC casefolded alphanumeric page text, minimum 40 characters"
+}

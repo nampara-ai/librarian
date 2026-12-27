@@ -1,0 +1,56 @@
+{
+  "scoring": {
+    "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+    "labels_sha256": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321ba2b7ab5231",
+    "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+    "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+    "version": "2.4.0",
+    "python": "3.12.16",
+    "packages": {
+      "markdown2": "2.5.6",
+      "rapidfuzz": "4.0.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "lxml": "6.2.1",
+      "beautifulsoup4": "4.15.0",
+      "Levenshtein": "0.28.0"
+    },
+    "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+    "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+    "metric": "grits_trm_composite",
+    "normalization": "off"
+  },
+  "markdown_sha256": "e902ec90f2da8599e8e57a31464c2919dd65a6d965381dfb4c9eb878512e5b59",
+  "reference_sha256": "e902ec90f2da8599e8e57a31464c2919dd65a6d965381dfb4c9eb878512e5b59",
+  "reference_mode": "selective",
+  "dev": {
+    "inputs": 211,
+    "n": 211,
+    "total": 173.45426301771232,
+    "score": 0.822058118567357,
+    "evaluated": 0,
+    "improved": 0,
+    "regressed": 0,
+    "delta_from_archive": -1.1102230246251565e-16
+  },
+  "hold": {
+    "inputs": 292,
+    "n": 292,
+    "total": 199.72409134129123,
+    "score": 0.6839866141825042,
+    "evaluated": 0,
+    "improved": 0,
+    "regressed": 0,
+    "delta_from_archive": 2.220446049250313e-16
+  },
+  "full": {
+    "inputs": 503,
+    "n": 503,
+    "total": 373.17835435900355,
+    "evaluated": 0,
+    "improved": 0,
+    "regressed": 0,
+    "score": 0.7419052770556731,
+    "delta_from_archive": 1.1102230246251565e-16
+  }
+}

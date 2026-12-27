@@ -1,4 +1,4 @@
-"""One-shot CPU experiment on the first six locked replication PDFs.
+"""One-shot CPU experiment on two fixed subsets of the locked replication PDFs.
 
 Reuse the training prompt, whole-page render and token limit. The Rust replay
 reports declined proposals, including truncated outputs, as a return to Fast.
@@ -22,7 +22,9 @@ def main():
     for name in ("reader", "model", "teacher", "pdfium", "data", "scratch"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--replay", action="store_true", help="use existing replies from the scratch directory")
+    parser.add_argument("--followup", action="store_true", help="read cases 006-009 with two CPU threads")
     args = parser.parse_args()
+    threads = "2" if args.followup else "1"
     if not args.replay:
         args.scratch.mkdir(mode=0o700)
     manifest = Path(__file__).resolve().parents[2] / "review/teacher-trial/replication.sha256"
@@ -34,7 +36,7 @@ def main():
                   helped=0, hurt=0, final_exact=0)
     hashes = {}
     start = time.monotonic()
-    for i in range(6):
+    for i in (range(6, 10) if args.followup else range(6)):
         key = f"{i:03d}"
         pdf = args.data / (key + ".pdf")
         image = args.scratch / (key + ".png")
@@ -45,8 +47,8 @@ def main():
             with reply.open("wb") as out, (args.scratch / (key + ".log")).open("wb") as log:
                 subprocess.run([args.reader, "--model", args.model / "model.gguf",
                                 "--mmproj", args.model / "projector.gguf", "--offline",
-                                "-ngl", "0", "--no-mmproj-offload", "--threads", "1",
-                                "--threads-batch", "1", "--ctx-size", "12288", "--temp",
+                                "-ngl", "0", "--no-mmproj-offload", "--threads", threads,
+                                "--threads-batch", threads, "--ctx-size", "12288", "--temp",
                                 "0", "--seed", "0", "--no-warmup", "--image", image,
                                 "-p", "grounding", "-n", "900"], check=True,
                                stdin=subprocess.DEVNULL, stdout=out, stderr=log)

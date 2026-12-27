@@ -1,0 +1,22 @@
+{
+  "results": {
+    "pages": 6,
+    "native_exact": 3,
+    "accepted": 2,
+    "incorrect_adoptions": 2,
+    "helped": 0,
+    "hurt": 2,
+    "final_exact": 1
+  },
+  "replay": true,
+  "seconds": 0.8731965450006101,
+  "reply_sha256": {
+    "000": "1f7a669086e09c56b24239159446c97ddbe9642c4f6f8cdfa8c705a8bfac1c6e",
+    "001": "96acba373109d75d7b7290cf4d6d58cd73438eaf7b4cb3a705bb6c72eaf7235a",
+    "002": "999c2975b5fcd5ab32c1faa99e5e72b84a0061a3defefce8e4da8f6075aec6a9",
+    "003": "ebbbd96060b3b56d9fc0f1ffbefb953ad40a8e3d98fb86cdad38da68c6928bdc",
+    "004": "d2b4bec6201323fb26c873b6e97f04bf29949854493d40b6e07dad2bb478371e",
+    "005": "c34a388a8422a78652d4f523a6137ccbdb675a10808c332d97c8dc96fe426b18"
+  },
+  "inference_run_with_intermediate_replays_seconds": 651.6992399980008
+}

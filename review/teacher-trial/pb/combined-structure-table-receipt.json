@@ -1,0 +1,49 @@
+{
+  "mode": "structure",
+  "part": "table",
+  "inputs": 503,
+  "jobs": 2,
+  "logical_cpus": [
+    5,
+    6,
+    7,
+    8
+  ],
+  "elapsed_s": 698.777541649999,
+  "flags": [
+    "--create-output",
+    "--words",
+    "--furniture",
+    "--json",
+    "--jobs",
+    "2",
+    "--link-labels",
+    "--ocr=selective",
+    "--structure=all"
+  ],
+  "input_sha256": "f293098a03815801bb5672cc4a90d6b7bdfc249359d93e34f5b7cf2ca14bde20",
+  "verified_assets": {
+    "./det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+    "./det/inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
+    "./onnxruntime/lib/libonnxruntime.so.1.22.0": "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673",
+    "./onnxruntime/lib/libonnxruntime_providers_shared.so": "e4706ea02be3999167f000bb1ff7391c86e95d2d96f78eb33225c14b172a8451",
+    "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+    "./rec-quick/inference.onnx": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+    "./rec-quick/inference.yml": "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1",
+    "./rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+    "./rec/inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+    "layout/model.onnx": "087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364",
+    "table-boxes/model.onnx": "388df918233965c7b603a078f6414e89fa59c093336e87c89021f411ba840bba",
+    "table-decoder/model.onnx": "a4d0f2d5c20c0837ece93da4f4e207b3dadc70577b8224fc4ffad59f1230d2ec",
+    "table-encoder/model.onnx": "a97add8ce75877df0decb0cfa5888f75e192f4cdfeb10ef3821f0716cd81cdb8"
+  },
+  "tesseract": "hidden",
+  "binary_sha256": "4763d52da9b42afb71bed36f2f6c89b878e69383d05a5b3bb1dfa84aa2570aa6",
+  "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+  "markdown_sha256": "f533e5edc38ac5efcc34e7b8f2c3f4c9fc9b67a6f1393af513daa018628765eb",
+  "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+  "pages": 503,
+  "ocr_pages": 22,
+  "structure_pages": 503,
+  "words": 213567
+}

@@ -1,0 +1,56 @@
+{
+  "published_revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
+  "document_revision": "2805a1d940f95a203e0ae4b88be9934f7765b3fc",
+  "label_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+  "pipeline": "nutrient_dws_agentic",
+  "normalization": "off",
+  "input_sha256": {
+    "table": "ecd2e4e104b2adc75e849cb172758c0b87f554abcb207410534a9dd41775367f",
+    "text": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612"
+  },
+  "table": {
+    "metric": "grits_trm_composite",
+    "dev": {
+      "n": 211,
+      "score": 0.8800217060619193
+    },
+    "hold": {
+      "n": 292,
+      "score": 0.8477114520633735
+    },
+    "full": {
+      "n": 503,
+      "score": 0.8612650576174354
+    }
+  },
+  "text_formatting": {
+    "metric": "semantic_formatting",
+    "dev": {
+      "n": 230,
+      "score": 0.7644057384905377
+    },
+    "hold": {
+      "n": 226,
+      "score": 0.7908383007148745
+    },
+    "full": {
+      "n": 456,
+      "score": 0.7775060873122485
+    }
+  },
+  "text_content": {
+    "metric": "content_faithfulness",
+    "dev": {
+      "n": 253,
+      "score": 0.8827780045003807
+    },
+    "hold": {
+      "n": 253,
+      "score": 0.8917517825323736
+    },
+    "full": {
+      "n": 506,
+      "score": 0.8872648935163772
+    }
+  }
+}

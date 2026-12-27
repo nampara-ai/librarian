@@ -1,0 +1,35 @@
+{
+  "mode": "fast",
+  "part": "text",
+  "inputs": 507,
+  "jobs": 4,
+  "logical_cpus": [
+    5,
+    6,
+    7,
+    8
+  ],
+  "elapsed_s": 5.0107240739998815,
+  "flags": [
+    "--create-output",
+    "--words",
+    "--furniture",
+    "--json",
+    "--jobs",
+    "4",
+    "--link-labels"
+  ],
+  "input_sha256": "4e0712ae60b2148f089f114faff2a127d2a6cf17f930fcdba232476cae9bf4c4",
+  "verified_assets": {
+    "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+  },
+  "tesseract": "hidden",
+  "binary_sha256": "c26884f472d2eb5999b75ac3b4b4cbed7bf60aa6c5884f91b239e9c61e395cf2",
+  "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+  "markdown_sha256": "2585df6fb4e020da1c7278c7f131022d97495bb1606f7650a98cde9f81f71443",
+  "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+  "pages": 509,
+  "ocr_pages": 0,
+  "structure_pages": 0,
+  "words": 196667
+}

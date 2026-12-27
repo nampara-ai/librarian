@@ -1,4 +1,4 @@
-"""Replay counterfactual proposals on the synthetic TRAINING ledgers only."""
+"""Replay counterfactual proposals on synthetic numeric tables with known source cells."""
 import argparse
 from collections import Counter
 import copy

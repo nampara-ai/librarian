@@ -1,0 +1,38 @@
+{
+  "correct": {
+    "attempts": 72,
+    "exact": 68,
+    "exact_native": 60,
+    "declined": 4
+  },
+  "fused": {
+    "attempts": 72,
+    "declined": 72,
+    "exact_native": 60
+  },
+  "invented": {
+    "attempts": 72,
+    "declined": 72,
+    "exact_native": 60
+  },
+  "missing": {
+    "attempts": 72,
+    "declined": 72,
+    "exact_native": 60
+  },
+  "swap_columns": {
+    "attempts": 72,
+    "declined": 72,
+    "exact_native": 60
+  },
+  "wrong_year": {
+    "attempts": 72,
+    "declined": 72,
+    "exact_native": 60
+  },
+  "swap_rows": {
+    "attempts": 31,
+    "declined": 31,
+    "exact_native": 25
+  }
+}

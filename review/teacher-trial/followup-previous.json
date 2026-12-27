@@ -1,0 +1,19 @@
+{
+  "results": {
+    "pages": 4,
+    "native_exact": 3,
+    "accepted": 0,
+    "incorrect_adoptions": 0,
+    "helped": 0,
+    "hurt": 0,
+    "final_exact": 3
+  },
+  "replay": true,
+  "seconds": 0.9422515250007564,
+  "reply_sha256": {
+    "006": "01b5e1438356f6cfc1867eb57fd90081eedc5da6556303814ac2e9888448beb6",
+    "007": "ad49a0e574e5ff4c73141d4ebdb34597982246b74272c5abb894b7ec9f7ad75e",
+    "008": "9f8b1fc07392c8f3ae7c478b80f8c04551371ab9ae67ebbe9689dddf8d55ae9c",
+    "009": "0f33266027debfc5db0325f23f2a356f68b061ef01025ea6fce6e8944e6df6f4"
+  }
+}
