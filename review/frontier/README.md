@@ -61,6 +61,48 @@ The published figures cover the whole collections, ours one half.
 * It changes words only. The widest gap in text is the order of reading (0.601 against 0.751), and the wider one is formatting. Neither is touched by it.
 * What follows: order and roles on scans from the new layout model, and careful reading of the doubtful regions instead of the whole page.
 
+## Tables: is a judge worth it? 2026-12-27
+
+211 table pages of the development half of ParseBench. "Merged" is commit 3f0d4b6, which joins main and the long-running branch. "With models" is the earlier branch with `--ocr --structure=all`.
+
+| Engine | Table score | of it cells and structure | of it records |
+| --- | --- | --- | --- |
+| LlamaParse Agentic Plus | 0.936 | 0.951 | 0.913 |
+| OCRia-1 | 0.915 | 0.938 | 0.882 |
+| Ours with models | 0.863 | 0.912 | 0.795 |
+| LightOnOCR-3-0.8B | 0.832 | 0.876 | 0.778 |
+| Ours merged, native text only | 0.827 | 0.883 | 0.753 |
+| MinerU2.5-Pro-1.2B | 0.778 | 0.923 | 0.598 |
+| Nutrient DWS Agentic | 0.772 | 0.820 | 0.709 |
+| Perfect choice, our two readings | 0.897 | | 0.841 |
+| Perfect choice, our model reading or LightOnOCR | 0.931 | | 0.895 |
+| Perfect choice, ours or any small open model | 0.952 | | 0.918 |
+
+A judge that picks the better of the readings at hand is worth building for tables. The ceiling with one small open model is level with the best published engine.
+
+## The merged engine, native text only, 2026-12-27
+
+Development half, before (69833fa) and after the merge (3f0d4b6).
+
+| Part | Before | Merged |
+| --- | --- | --- |
+| Tables | 0.769 | 0.827 |
+| Charts | 0.056 | 0.059 |
+| Grounding | 0.437 | 0.435 |
+| ParseBench 2 text | 0.576 | 0.574 |
+| ParseBench 2 headings, strikeout, underline | 0.957, 0.715, 0.919 | 0.958, 0.736, 0.917 |
+| ParseBench 2 tables | 0.761 | 0.808 |
+| ParseBench 2 complex headers | 0.130 | 0.130 |
+| ParseBench 2 financial, insurance, dense | 0.581, 0.602, 0.596 | 0.581, 0.606, 0.598 |
+| ParseBench 2 charts, grounding | 0.061, 0.601 | 0.062, 0.602 |
+| ParseBench 2 forms, fillable forms | 0.713, 0.914 | 0.716, 0.916 |
+
+56 of the 73 pages with complex headers are scans, which this run does not read. Their 17 native pages score 0.557.
+
+## The cost of reading by default, 2026-12-27
+
+40 pages of opendataloader-bench, one worker, processor time: 0.35 s without local reading, 26 s with `--ocr`, 17 s with `--ocr=selective`. 13 of the pages hold pictures, and nearly all of the time goes into photographs, logos and figures. Reading must become the default for scans, and must first ask at almost no cost whether a picture holds text.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
