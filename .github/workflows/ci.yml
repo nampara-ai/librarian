@@ -111,7 +111,11 @@ jobs:
       - name: Install system OCR tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr libjpeg-dev zlib1g-dev libfreetype-dev fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng libjpeg-dev zlib1g-dev libfreetype-dev fonts-dejavu-core
+          # Let LiteParse use installed English data even on its first OCR page.
+          tessdata=$(dpkg-query -L tesseract-ocr-eng | sed -n 's|/eng\.traineddata$||p')
+          test -s "$tessdata/eng.traineddata"
+          echo "TESSDATA_PREFIX=$tessdata" >> "$GITHUB_ENV"
       - name: Install
         run: |
           python -m venv .venv
@@ -164,7 +168,11 @@ jobs:
           python-version: "3.12"
       - name: Install system OCR tools
         # tesseract provides the OCR engine; poppler provides pdftoppm/pdfinfo.
-        run: brew install tesseract poppler jpeg-turbo freetype
+        run: |
+          brew install tesseract poppler jpeg-turbo freetype
+          tessdata="$(brew --prefix tesseract)/share/tessdata"
+          test -s "$tessdata/eng.traineddata"
+          echo "TESSDATA_PREFIX=$tessdata" >> "$GITHUB_ENV"
       - name: Install
         run: |
           python -m venv .venv
