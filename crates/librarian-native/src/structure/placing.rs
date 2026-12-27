@@ -414,25 +414,14 @@ impl Matching<'_> {
             *whole = Some(whole.map_or(*self.spot(at), |w| w.union(self.spot(at))));
         }
         let mut columns = vec![Vec::new(); self.columns];
-        let mut labels = vec![Vec::new(); self.columns];
         let mut rows = vec![Vec::new(); self.rows];
         for (field, whole) in self.fields.iter().zip(&found) {
             let Some(whole) = whole else { continue };
             if field.colspan == 1 {
-                let kind = if field.header {
-                    &mut labels
-                } else {
-                    &mut columns
-                };
-                kind[field.col as usize].push((whole.x, whole.right()));
+                columns[field.col as usize].push((whole.x, whole.right()));
             }
             if field.rowspan == 1 {
                 rows[field.row as usize].push((whole.y, whole.bottom()));
-            }
-        }
-        for (body, label) in columns.iter_mut().zip(labels) {
-            if body.is_empty() {
-                *body = label;
             }
         }
         Bands {
