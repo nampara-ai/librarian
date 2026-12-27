@@ -752,6 +752,16 @@ A short ruled header can apply to numeric records immediately below it. Studio c
 
 A focused reread uses the document vocabulary even when the operator selects specific pages. Unselected pages and pages protected by edit history do not compete for the crop budget. Scanned prose and missing native characters get priority. Short contents lines without a usable page number can use the remaining space, until that page already has six crops or the pass has added 24 contents crops. A successful reading or a no-text result covering the end of the entry prevents rechecking that location.
 
+For a table with horizontal rules and right-aligned numbers, Studio can infer columns from repeated observations. The header must agree with those columns. A shared unit can span several of them. A separate title or note remains available to the page reader. The same word indices back each recovered value.
+
+For table exports, Studio preserves a measured raised digit suffix as `<sup>` only when it can replay the cell exactly. A journaled replacement takes precedence even if it repeats the original wording. The plain cell text in the project remains the editor’s input.
+
+The ruled table reader checks for repeated numbers in the drawn columns before expanding tall bands. It can project an interrupted divider through a heading only when the individual labels align with the figures below. It reuses the original source word IDs and keeps higher heading groups intact.
+
+After expanding tall bands, the table reader can recover repeated numeric positions across stacked panels on the same page. It requires complete rows in every panel, keeps the original ruled cuts and rejects overlapping or ambiguous assignments. The editable map and both Markdown projections share the result.
+
+In the horizontal-rule reader, a short band needs additional column evidence and an aligned heading for every measure. Exclude catalogue identifiers with repeated dashes when identifying measurements and preserve numeric label suffixes across a clear shared gutter. Retain a standalone `x` only with numeric support for its slot.
+
 Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
 
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.

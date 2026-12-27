@@ -171,6 +171,16 @@ On contents and illustration lists, letters and numbers establish the row height
 
 A table may have lines around its headings and only white backgrounds behind the records. Studio uses those cell boundaries to keep a wrapped label with the values on its final line. A blank header cell can survive above a column label when the PDF paints the two cells separately. When only the headings have borders, Studio can still pair them with a complete aligned set of numeric rows. Check row labels and column groups in each page block. A printed dash stays a dash.
 
+Some statistical reports place the table title, the figures and a source note inside a single outer frame. When repeated values and the column headings line up, Studio keeps the title and note outside the editable table. Short rules identify shared units. Review printed footnote numbers against the page, especially where the text shows a raised digit inline.
+
+Studio can show a measured reference such as an elevated 2 in both a pipe table and a table with merged headings. The JSON and cell editor still contain ordinary digits. Saving a cell as written also records your choice to use literal text. Undo the edit to restore the source projection. Opening an earlier project leaves the original transcript intact. Export it again to use any saved superscript measurements.
+
+When a printed table omits part of a dividing line, Studio checks the figures against the column headings. An empty period stays empty. You can edit the resulting cells individually and compare them with the page.
+
+Check a sparse row against the headings immediately above its panel. Studio leaves gaps in place when the printed row omits the first period, the last period or an intermediate value.
+
+Check that the final page of a table carries the full set of headings. Studio can use the printed headings and values to recover a short continuation even if only two rows remain. A cell containing `x` keeps its source marker.
+
 A regular set of horizontal bars, an axis and aligned labels can look like a two-column table. Where the geometry agrees, Studio keeps a picture of the plot and separate editable labels. It retains the original grid in the evidence layer. It does not calculate values from bar lengths. Check both the picture and labels before relying on a figure. Ambiguous layouts can remain separate blocks or a table.
 
 A vertical column chart can look like a table full of empty cells. Studio checks the printed scale, numeric labels and the column shapes together. When they agree, select the picture to see the whole panel. The text edition lists scale ticks first, then the printed values in groups from left to right. Within a stack, read from top to bottom. Category and legend text follows. Studio joins wrapped categories only when their position and the original word order agree. Check the picture for which series belongs to each colour. Studio keeps the original table and other source blocks as evidence. It does not infer missing numbers from heights.

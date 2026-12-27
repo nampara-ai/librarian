@@ -21,6 +21,16 @@ On statistical tables, Studio can pair a ruled header with aligned records below
 
 If a contents line ends in dots or a damaged page number, try a focused OCR reread. A number found beside the entry stays a manual choice. Check the scan before accepting it.
 
+On tables with horizontal rules, Studio can use repeated right-aligned values to locate columns. A caption or a source note outside the data stays editable separately. Check the units and any printed footnote numbers before quoting a value.
+
+Studio preserves a raised footnote number inside a table when the PDF measured the digits above the baseline and the cell still matches the source words. Your own edits stay literal.
+
+Studio can read a series of figures even when its column dividers stop before the first or last record. The printed headings and repeated numbers must agree on where the columns go.
+
+On a page with stacked tables, Studio can separate columns even where one group lacks internal dividers. Every panel must confirm the same positions. A short row keeps its empty cells.
+
+Studio keeps dates together in the row label when a clear gap separates them from the figures. A printed `x` among aligned measurements stays visible as `x`.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).

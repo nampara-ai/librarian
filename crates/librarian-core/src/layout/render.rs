@@ -41,7 +41,7 @@ impl RenderOptions {
     }
 }
 
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -139,6 +139,42 @@ pub struct CellSlot {
     pub cell: u32,
 }
 
+pub(crate) fn html_table(
+    element: &Element,
+    mut place: impl FnMut(u32, u32, usize),
+    content: impl Fn(&Cell) -> String,
+) -> String {
+    // HTML preserves merged cells and multiple semantic header bands.
+    let mut out = String::from("<table>\n");
+    for row in 0..element.rows {
+        out.push_str("<tr>");
+        for (index, (source, cell)) in element
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.row == row)
+            .enumerate()
+        {
+            place(row, index as u32, source);
+            let tag = if cell.header { "th" } else { "td" };
+            out.push('<');
+            out.push_str(tag);
+            if cell.rowspan > 1 {
+                out.push_str(&format!(" rowspan=\"{}\"", cell.rowspan));
+            }
+            if cell.colspan > 1 {
+                out.push_str(&format!(" colspan=\"{}\"", cell.colspan));
+            }
+            out.push('>');
+            out.push_str(&content(cell));
+            out.push_str(&format!("</{tag}>"));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>");
+    out
+}
+
 pub(crate) fn table(
     element: &Element,
     reading_edition: bool,
@@ -169,35 +205,9 @@ pub(crate) fn table(
             }
         });
     if !project_headers && (spanning || header_rows > 1) {
-        // HTML preserves merged cells and multiple semantic header bands.
-        let mut out = String::from("<table>\n");
-        for row in 0..rows as u32 {
-            out.push_str("<tr>");
-            for (index, (source, cell)) in element
-                .cells
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.row == row)
-                .enumerate()
-            {
-                place(row, index as u32, source);
-                let tag = if cell.header { "th" } else { "td" };
-                out.push('<');
-                out.push_str(tag);
-                if cell.rowspan > 1 {
-                    out.push_str(&format!(" rowspan=\"{}\"", cell.rowspan));
-                }
-                if cell.colspan > 1 {
-                    out.push_str(&format!(" colspan=\"{}\"", cell.colspan));
-                }
-                out.push('>');
-                out.push_str(&escape_html(&cell.text).replace('\n', "<br>"));
-                out.push_str(&format!("</{tag}>"));
-            }
-            out.push_str("</tr>\n");
-        }
-        out.push_str("</table>");
-        return out;
+        return html_table(element, place, |cell| {
+            escape_html(&cell.text).replace('\n', "<br>")
+        });
     }
     let collapsed = if project_headers {
         header_rows as usize - 1

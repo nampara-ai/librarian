@@ -3,6 +3,9 @@
 mod framed;
 pub(super) mod grouped;
 pub(super) mod paint;
+mod panels;
+mod series;
+mod tracks;
 use super::Rect;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
@@ -169,7 +172,13 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         confidence: if grid.ambiguous { 0.55 } else { 0.95 },
     };
     drop_empty_tracks(&mut table);
+    if let Some(records) = tracks::read(ctx, &table) {
+        return Some(records);
+    }
     expand_data_bands(ctx, &mut table);
+    if let Some(series) = panels::read(ctx, &table) {
+        return Some(series);
+    }
     mark_header(ctx, &mut table);
     Some(table)
 }
@@ -735,6 +744,9 @@ fn sectioned(
     inside: &[u32],
     band_lines: &[Vec<Line>],
 ) -> Option<TableNode> {
+    if let Some(table) = series::read(ctx, grid, band_lines) {
+        return Some(table);
+    }
     let lines: Vec<&Line> = band_lines.iter().flatten().collect();
     if lines.len() < 2 || lines.len() > 90 {
         return None;

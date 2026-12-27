@@ -232,6 +232,19 @@ fn item_body<'a>(b: &Block, text: &'a str) -> &'a str {
 // Keep the original block beside the projection (including any reading joins).
 type Projected<'a> = (&'a Element, &'a Block);
 
+fn digit_suffix(word: &crate::layout::Word) -> Option<usize> {
+    let offset = word.superscript_start? as usize;
+    (word.origin == crate::layout::Origin::Native
+        && word.excluded.is_none()
+        && !word.hidden
+        && !word.rotated
+        && word.quarter_turns == 0
+        && offset > 0
+        && offset < word.text.len()
+        && word.text.get(offset..)?.bytes().all(|c| c.is_ascii_digit()))
+    .then_some(offset)
+}
+
 fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, usize)> {
     use crate::layout::Origin;
     if block.edited || e.origin != Origin::Native || e.text != block.element.text {
@@ -247,30 +260,18 @@ fn measured_suffixes(map: &SourceMap, (e, block): Projected<'_>) -> Vec<(usize, 
         let Some(word) = page.words.get(slot as usize) else {
             continue;
         };
-        let Some(offset) = word.superscript_start.map(|n| n as usize) else {
+        let Some(offset) = digit_suffix(word) else {
             continue;
         };
-        if offset == 0
-            || offset >= range.len()
-            || word.origin != Origin::Native
-            || word.excluded.is_some()
-            || word.hidden
-            || word.rotated
-            || word.quarter_turns != 0
-            || e.text.get(range.clone()) != Some(word.text.as_str())
-        {
+        if e.text.get(range.clone()) != Some(word.text.as_str()) {
             continue;
         }
         let start = range.start + offset;
-        if e.text
-            .get(start..range.end)
-            .is_some_and(|s| s.bytes().all(|c| c.is_ascii_digit()))
-            && !e.spans.iter().any(|s| {
-                (s.code || s.link.is_some())
-                    && (s.start as usize) < range.end
-                    && (s.end as usize) > start
-            })
-        {
+        if !e.spans.iter().any(|s| {
+            (s.code || s.link.is_some())
+                && (s.start as usize) < range.end
+                && (s.end as usize) > start
+        }) {
             suffixes.push((start, range.end));
         }
     }
@@ -430,6 +431,76 @@ struct TableLink<'a> {
 
 type CellPublisher<'a> = &'a dyn Fn(&Block, u32, u32) -> Option<String>;
 
+// A cell has source slots but no style spans. Replay the whole reading,
+// including the separators, before using a measured glyph offset. If that
+// fails the cell keeps the ordinary literal projection.
+fn cell_reading(
+    block: &Block,
+    page: &super::PageInput,
+    cell: &crate::layout::Cell,
+    source_row: u32,
+    html: bool,
+) -> String {
+    let escape = |s: &str| {
+        if html {
+            crate::layout::render::escape_html(s)
+                .replace("\r\n", "\n")
+                .replace(['\r', '\n'], "<br>")
+        } else {
+            literal(s)
+        }
+    };
+    let project = || -> Option<String> {
+        if block.element.origin != crate::layout::Origin::Native
+            || block.element.page != page.number
+            || (block.edited && block.original_cells.is_empty())
+            || block.original_cells.contains_key(&(source_row, cell.col))
+            || !cell.words.iter().any(|&id| {
+                page.words
+                    .get(id as usize)
+                    .is_some_and(|w| w.superscript_start.is_some())
+            })
+        {
+            return None;
+        }
+        let mut at = 0;
+        let mut marked = 0;
+        let mut text = String::new();
+        for (i, &slot) in cell.words.iter().enumerate() {
+            let word = page.words.get(slot as usize)?;
+            if i > 0 {
+                if cell.text.as_bytes().get(at) != Some(&b' ') {
+                    return None;
+                }
+                at += 1;
+            }
+            if !cell.text.get(at..)?.starts_with(&word.text) {
+                return None;
+            }
+            if let Some(offset) = digit_suffix(word)
+                && cell.bbox.grow(1.).contains_center(&word.bbox)
+                && !page
+                    .links
+                    .iter()
+                    .any(|link| link.rect.contains_center(&word.bbox))
+            {
+                text.push_str(&escape(&cell.text[marked..at + offset]));
+                text.push_str("<sup>");
+                text.push_str(&word.text[offset..]);
+                text.push_str("</sup>");
+                marked = at + word.text.len();
+            }
+            at += word.text.len();
+        }
+        if at != cell.text.len() || marked == 0 {
+            return None;
+        }
+        text.push_str(&escape(&cell.text[marked..]));
+        Some(text)
+    };
+    project().unwrap_or_else(|| escape(&cell.text))
+}
+
 fn table<'a>(
     b: &'a Block,
     page: &super::PageInput,
@@ -510,27 +581,16 @@ fn table<'a>(
             .to_owned();
         }
     }
-    if data_only && !html {
-        if safe.cells.iter().any(|c| c.text.contains(['\r', '\n'])) {
-            // A plain grid would otherwise be forced into a pipe table.
-            let mut out = String::from("<table>\n");
-            for row in safe.cells.chunks(e.cols as usize) {
-                out.push_str("<tr>");
-                for cell in row {
-                    let text = cell
-                        .text
-                        .replace('&', "&amp;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;")
-                        .replace("\r\n", "\n")
-                        .replace(['\r', '\n'], "<br>");
-                    let _ = write!(out, "<td>{text}</td>");
-                }
-                out.push_str("</tr>\n");
-            }
-            out.push_str("</table>");
-            return out;
-        }
+    // Continuations with line breaks also use HTML. Apply any symbol
+    // warnings before rendering them, while the source row still matches.
+    if html || (data_only && safe.cells.iter().any(|c| c.text.contains(['\r', '\n']))) {
+        return crate::layout::render::html_table(
+            &safe,
+            |_, _, _| {},
+            |cell| cell_reading(b, page, cell, cell.row, true),
+        );
+    }
+    if data_only {
         // Reserve the pipe renderer's mandatory heading row on the copy only.
         safe.rows += 1;
         for cell in &mut safe.cells {
@@ -546,9 +606,7 @@ fn table<'a>(
             .is_ok()
     };
     for cell in &mut safe.cells {
-        cell.text = if html {
-            cell.text.replace("\r\n", "\n").replace('\r', "\n")
-        } else if cell.row > 0
+        cell.text = if cell.row > 0
             && !cell.header
             && let Some(publish) = cell_asset
             && validated(cell.row - row_offset, cell.col)
@@ -556,10 +614,10 @@ fn table<'a>(
         {
             format!("![Symbol]({path})")
         } else {
-            literal(&cell.text)
+            cell_reading(b, page, cell, cell.row - row_offset, false)
         };
     }
-    crate::layout::render::table(&safe, reading && !html, |_, _, _| {})
+    crate::layout::render::table(&safe, reading, |_, _, _| {})
 }
 
 fn code(text: &str) -> String {
