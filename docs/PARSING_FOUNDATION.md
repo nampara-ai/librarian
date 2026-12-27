@@ -500,6 +500,10 @@ For a PDF, after reconstruction the parser verifies that every word of the file,
 
 ## 7. Measurements
 
+See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
+
+Use the [archived comparison guide](../tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
+
 The first measurements below date from 2026-11-10. Subsequent runs are dated separately. Keep test documents and third-party outputs outside the repository.
 
 Use a Python 3.12 or later virtual environment with `tools/bench/requirements.txt`. Install the dependencies in that environment. The isolated scorer skips user site packages. The three drivers accept `--pdfium FILE` to select a library. Otherwise Librarian uses its normal engine lookup. `tagged.py` also needs Poppler's `pdfinfo` on PATH. `sweep.py` accepts `--jobs` (default 4) and `--timeout` in seconds (default 60).
