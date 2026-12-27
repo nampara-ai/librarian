@@ -251,12 +251,16 @@ fn settings(engines: &Path, folder: &str) -> Result<serde_yaml::Value> {
 }
 
 fn normalized(image: &RgbImage, mean: [f32; 3], spread: [f32; 3], width: usize) -> Vec<f32> {
+    // Pixels have 256 possible values per channel. Use the same f32
+    // expression once for each value, leaving row padding exactly zero.
+    let channels: [[f32; 256]; 3] =
+        std::array::from_fn(|c| std::array::from_fn(|v| (v as f32 / 255.0 - mean[c]) / spread[c]));
     let plane = width * image.height() as usize;
     let mut values = vec![0.0; 3 * plane];
     for (x, y, pixel) in image.enumerate_pixels() {
         let at = y as usize * width + x as usize;
         for c in 0..3 {
-            values[c * plane + at] = (f32::from(pixel[2 - c]) / 255.0 - mean[c]) / spread[c];
+            values[c * plane + at] = channels[c][usize::from(pixel[2 - c])];
         }
     }
     values
@@ -363,6 +367,22 @@ impl Recognizer {
         strips: &[&Strip],
         work: impl Fn(&mut Session, usize, &Strip) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
+        if strips.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The CLI budgets one thread per worker on a fully occupied CPU.
+        // A helper per batch would repeatedly migrate the same ONNX session
+        // to a fresh stack and allocator. The work is independent per strip.
+        if self.sessions.len() == 1 || strips.len() == 1 {
+            let session = self.sessions.first_mut().context("No OCR session")?;
+            return inline(|| {
+                strips
+                    .iter()
+                    .enumerate()
+                    .map(|(index, strip)| work(session, index, strip))
+                    .collect()
+            });
+        }
         let mut order: Vec<usize> = (0..strips.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(strips[i].image.width()));
         let next = AtomicUsize::new(0);
@@ -810,6 +830,13 @@ impl Paddle {
             .collect();
         let mut scores = Vec::with_capacity(chosen.len());
         for group in chosen.chunks_mut(self.workers) {
+            if let [script] = group {
+                scores.push(inline(|| {
+                    let reader = script.reader(environment, engines, 1)?;
+                    views.iter().map(|strips| reader.trust(strips)).collect()
+                })?);
+                continue;
+            }
             let found = std::thread::scope(|scope| {
                 let asked: Vec<_> = group
                     .iter_mut()
@@ -942,8 +969,17 @@ impl Paddle {
     }
 }
 
+// Match the error boundary of the threaded path when a job runs locally.
+fn inline<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| anyhow::anyhow!("OCR worker panicked"))?
+}
+
 fn shared<A: Sync, B: Send>(items: &[A], work: impl Fn(&A) -> B + Sync) -> Result<Vec<B>> {
     let workers = crate::inference::share();
+    if workers == 1 || items.len() <= 1 {
+        return inline(|| Ok(items.iter().map(work).collect()));
+    }
     let share = items.len().div_ceil(workers.min(WORKERS)).max(1);
     std::thread::scope(|scope| {
         let parts: Vec<_> = items
@@ -1046,6 +1082,45 @@ mod tests {
     use crate::ocr::support::Place;
 
     const STEPS: usize = 40;
+
+    #[test]
+    fn channel_conversion_matches_every_byte_and_preserves_zero_padding() {
+        let img = RgbImage::from_fn(256, 2, |x, y| {
+            image::Rgb([x as u8, (255 - x) as u8, (x ^ y) as u8])
+        });
+        for (mean, spread) in [
+            ([0.5; 3], [0.5; 3]),
+            ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ] {
+            let got = normalized(&img, mean, spread, 288);
+            let mut expected = vec![0.0; 3 * 288 * 2];
+            for (x, y, pixel) in img.enumerate_pixels() {
+                for c in 0..3 {
+                    expected[c * 576 + y as usize * 288 + x as usize] =
+                        (f32::from(pixel[2 - c]) / 255.0 - mean[c]) / spread[c];
+                }
+            }
+            assert!(
+                got.iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
+            assert_eq!(got.len(), expected.len());
+        }
+    }
+
+    #[test]
+    fn local_jobs_keep_the_worker_error_boundary() {
+        assert_eq!(shared(&[42], |x| *x + 1).unwrap(), [43]);
+        assert!(shared::<u8, u8>(&[], |x| *x).unwrap().is_empty());
+        assert!(shared(&[42], |_| -> i32 { panic!("bad strip") }).is_err());
+        assert_eq!(
+            inline::<u8>(|| anyhow::bail!("read failed"))
+                .unwrap_err()
+                .to_string(),
+            "read failed"
+        );
+    }
 
     fn letters(text: &str) -> Vec<String> {
         text.chars().map(String::from).collect()
