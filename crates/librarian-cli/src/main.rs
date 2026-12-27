@@ -326,6 +326,8 @@ enum Command {
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+        /// The bundled reader can recheck the script on later lines of a mixed scan.
+        /// Verify amounts and language changes against the original.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
