@@ -14,6 +14,7 @@ use std::path::Path;
 mod decoder;
 pub(crate) mod markup;
 mod placing;
+mod sheet;
 mod slices;
 pub(crate) mod transcripts;
 mod verified;
@@ -23,35 +24,14 @@ pub(crate) use verified::{checked_readings, tables};
 
 use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
 
-const LAYOUT_SIDE: u32 = 640;
 const TABLE_SIDE: u32 = 448;
 const MEMORY: usize = 784;
 const CELLS: usize = 16;
 const FIRST_REACH: usize = 4;
 const LAST_REACH: usize = 48;
-const MIN_SCORE: f32 = 0.5;
+const MIN_SCORE: f32 = 0.3;
 const MEAN: [f32; 3] = [0.942_478_5, 0.942_546_7, 0.942_926_1];
 const SPREAD: [f32; 3] = [0.179_109_56, 0.179_404_03, 0.179_316_63];
-
-const KINDS: [RegionKind; 17] = [
-    RegionKind::Caption,
-    RegionKind::Footnote,
-    RegionKind::Formula,
-    RegionKind::ListItem,
-    RegionKind::PageFooter,
-    RegionKind::PageHeader,
-    RegionKind::Picture,
-    RegionKind::SectionHeader,
-    RegionKind::Table,
-    RegionKind::Text,
-    RegionKind::Title,
-    RegionKind::DocumentIndex,
-    RegionKind::Code,
-    RegionKind::CheckboxSelected,
-    RegionKind::CheckboxUnselected,
-    RegionKind::Form,
-    RegionKind::KeyValueRegion,
-];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tag {
@@ -178,7 +158,7 @@ impl Structure {
                 .commit_from_file(path)?)
         };
         Ok(Self {
-            layout: open("layout")?,
+            layout: open("page-layout")?,
             encoder: open("table-encoder")?,
             decoder: Decoder::read(&std::fs::read(crate::assets::locate(
                 engines,
@@ -198,8 +178,8 @@ impl Structure {
     ) -> Result<()> {
         let rgb = image.to_rgb8();
         let (width, height) = (page.width, page.height);
-        page.regions = Some(self.regions(&rgb, width, height)?);
-        let mut regions = page.regions.clone().unwrap_or_default();
+        let mut regions = sheet::find(&mut self.layout, &rgb, width, height)?;
+        page.regions = Some(regions.clone());
         for bbox in measured {
             let known = regions.iter().any(|r| {
                 r.tabular() && r.bbox.intersection_area(bbox) > 0.3 * r.bbox.area().min(bbox.area())
@@ -208,6 +188,8 @@ impl Structure {
                 kind: RegionKind::Table,
                 bbox: *bbox,
                 score: MIN_SCORE,
+                order: None,
+                also: Vec::new(),
                 table: None,
             };
             if !known && !written_out(&table, &regions) {
@@ -272,73 +254,6 @@ impl Structure {
         }
         page.regions = Some(regions);
         Ok(())
-    }
-
-    fn regions(&mut self, page: &RgbImage, width: f32, height: f32) -> Result<Vec<ModelRegion>> {
-        let side = LAYOUT_SIDE as usize;
-        let resized = image::imageops::resize(page, LAYOUT_SIDE, LAYOUT_SIDE, FilterType::Triangle);
-        let mut pixels = vec![0u8; 3 * side * side];
-        for (i, pixel) in resized.pixels().enumerate() {
-            for c in 0..3 {
-                pixels[c * side * side + i] = pixel[c];
-            }
-        }
-        let options = crate::inference::run_options()?;
-        let output = self.layout.run_with_options(
-            ort::inputs![
-                "images" => Tensor::from_array(([1, 3, side, side], pixels))?,
-                "orig_target_sizes" => Tensor::from_array(([1usize, 2], vec![1i64, 1]))?,
-            ],
-            &options,
-        )?;
-        let (_, labels) = output["labels"].try_extract_tensor::<i64>()?;
-        let (_, boxes) = output["boxes"].try_extract_tensor::<f32>()?;
-        let (_, scores) = output["scores"].try_extract_tensor::<f32>()?;
-        ensure!(
-            labels.len() == scores.len() && boxes.len() == 4 * scores.len(),
-            "Unexpected layout model output"
-        );
-        let sheet = Rect::new(0.0, 0.0, width, height);
-        let mut found: Vec<ModelRegion> = labels
-            .iter()
-            .zip(scores)
-            .zip(boxes.chunks_exact(4))
-            .filter(|((_, score), _)| **score >= MIN_SCORE)
-            .filter_map(|((label, score), b)| {
-                let bbox = Rect::from_edges(
-                    (b[0] * width).max(sheet.x),
-                    (b[1] * height).max(sheet.y),
-                    (b[2] * width).min(sheet.right()),
-                    (b[3] * height).min(sheet.bottom()),
-                );
-                (bbox.finite() && bbox.w > 0.0 && bbox.h > 0.0).then_some(ModelRegion {
-                    kind: *KINDS.get(usize::try_from(*label).ok()?)?,
-                    bbox,
-                    score: *score,
-                    table: None,
-                })
-            })
-            .collect();
-        found.sort_by(|a, b| b.score.total_cmp(&a.score));
-        let mut kept: Vec<ModelRegion> = Vec::new();
-        for region in found {
-            let repeated = kept.iter().any(|k| {
-                (k.kind == region.kind || (k.tabular() && region.tabular()))
-                    && k.bbox.intersection_area(&region.bbox)
-                        > 0.7 * k.bbox.area().min(region.bbox.area())
-            });
-            let outvoted = region.tabular() && written_out(&region, &kept);
-            if !repeated && !outvoted {
-                kept.push(region);
-            }
-        }
-        kept.sort_by(|a, b| {
-            a.bbox
-                .y
-                .total_cmp(&b.bbox.y)
-                .then(a.bbox.x.total_cmp(&b.bbox.x))
-        });
-        Ok(kept)
     }
 
     fn shape(

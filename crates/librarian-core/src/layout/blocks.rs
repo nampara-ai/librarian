@@ -24,6 +24,24 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+    /// Append the text that comes next in the same block.
+    pub fn join(&mut self, next: Draft) {
+        let shift = self.text.len() as u32 + 1;
+        self.text = format!("{} {}", self.text, next.text);
+        self.spans.extend(next.spans.into_iter().map(|span| Span {
+            start: span.start + shift,
+            end: span.end + shift,
+            ..span
+        }));
+        self.bbox = self.bbox.union(&next.bbox);
+        self.words.extend(next.words);
+        self.lines += next.lines;
+        self.bold &= next.bold;
+        self.italic &= next.italic;
+        self.hyphens_removed += next.hyphens_removed;
+        self.hyphens_kept += next.hyphens_kept;
+    }
+
     fn follow(&mut self, number: Draft) {
         let shift = number.text.len() as u32 + 1;
         for span in &mut self.spans {
@@ -1086,7 +1104,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         if pictured {
             draft.role = Role::Paragraph;
         }
-        draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
+        if !super::panes::ordered(ctx.page) {
+            draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
+        }
     }
     for at in 1..drafts.len() {
         if drafts[at].stacked && field(&drafts[at - 1].text) && field(&drafts[at].text) {

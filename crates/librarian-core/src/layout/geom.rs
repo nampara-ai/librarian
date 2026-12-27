@@ -50,6 +50,16 @@ impl Rect {
     pub fn intersection_area(&self, other: &Rect) -> f32 {
         self.overlap_x(other) * self.overlap_y(other)
     }
+    /// The part of this place that lies inside another, if any does.
+    pub fn within(&self, other: &Rect) -> Option<Rect> {
+        let part = Rect::from_edges(
+            self.x.max(other.x),
+            self.y.max(other.y),
+            self.right().min(other.right()),
+            self.bottom().min(other.bottom()),
+        );
+        (part.w >= 0.0 && part.h >= 0.0).then_some(part)
+    }
     pub fn contains_point(&self, x: f32, y: f32) -> bool {
         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }

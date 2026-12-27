@@ -21,6 +21,7 @@ mod lattice;
 mod marks;
 mod numbering;
 mod outline;
+mod panes;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
@@ -44,6 +45,7 @@ pub use render::{
     CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
     markdown_with_sources,
 };
+pub use turns::Upright;
 
 pub(crate) use text::ends_with_break_hyphen;
 
@@ -254,6 +256,21 @@ pub enum RegionKind {
     CheckboxUnselected,
     Form,
     KeyValueRegion,
+    Chart,
+    Seal,
+    PageNumber,
+    /// Text beside the reading flow, such as a margin note.
+    Aside,
+    /// One entry of a bibliography.
+    Reference,
+    FormulaNumber,
+}
+
+impl RegionKind {
+    /// Whether the region is drawn, not written.
+    pub fn pictorial(self) -> bool {
+        matches!(self, Self::Picture | Self::Chart | Self::Seal)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -285,8 +302,20 @@ pub struct ModelRegion {
     pub kind: RegionKind,
     pub bbox: Rect,
     pub score: f32,
+    /// Rank in the reading order of the page, when the model gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
+    /// What else the model took the same place for, with a lower score.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Rival>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<TableShape>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Rival {
+    pub kind: RegionKind,
+    pub score: f32,
 }
 
 impl ModelRegion {

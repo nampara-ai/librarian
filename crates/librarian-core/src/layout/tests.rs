@@ -272,6 +272,142 @@ fn offset_columns_read_down_each_column() {
     assert!(!document.elements.iter().any(|e| e.role == Role::Table));
 }
 
+/// The regions of the layout model own words, never parts of a line, and set
+/// the order. What no region holds is read where it stands.
+#[test]
+fn ranked_regions_hold_whole_lines_and_lead_the_reading() {
+    let mut words = Vec::new();
+    line(
+        &mut words,
+        &["Second", "story", "ends", "here"],
+        72.0,
+        100.0,
+        10.0,
+    );
+    line(
+        &mut words,
+        &["First", "story", "comes", "before"],
+        330.0,
+        100.0,
+        10.0,
+    );
+    line(&mut words, &["Inset", "label"], 350.0, 300.0, 10.0);
+    line(
+        &mut words,
+        &["Unclaimed", "closing", "line"],
+        72.0,
+        600.0,
+        10.0,
+    );
+    let region = |kind, x: f32, y: f32, w: f32, h: f32, order| ModelRegion {
+        kind,
+        bbox: Rect::new(x, y, w, h),
+        score: 0.9,
+        order: Some(order),
+        also: Vec::new(),
+        table: None,
+    };
+    let mut sheet = page(1, words);
+    sheet.regions = Some(vec![
+        region(RegionKind::Text, 330.0, 88.0, 120.0, 16.0, 0),
+        // The box ends before the last word of its line.
+        region(RegionKind::Text, 72.0, 88.0, 75.0, 16.0, 1),
+        region(RegionKind::Picture, 330.0, 200.0, 200.0, 200.0, 2),
+        region(RegionKind::Caption, 345.0, 290.0, 80.0, 16.0, 3),
+    ]);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let read: Vec<(Role, &str)> = document
+        .elements
+        .iter()
+        .map(|e| (e.role, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Role::Paragraph, "First story comes before"),
+            (Role::Paragraph, "Second story ends here"),
+            (Role::Paragraph, "Unclaimed closing line"),
+            (Role::Picture, ""),
+            (Role::Caption, "Inset label"),
+        ]
+    );
+}
+
+/// The grid of a chart is no table. Its words, turned ones included, return to
+/// the page and are placed once.
+#[test]
+fn a_grid_that_the_model_sees_as_a_chart_gives_back_each_word_once() {
+    let mut words = Vec::new();
+    for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
+        for (column, x) in [110.0, 210.0, 310.0].into_iter().enumerate() {
+            words.push(word(&format!("r{row}c{column}"), x, y, 10.0));
+        }
+    }
+    words[0].rotated = true;
+    words[0].quarter_turns = 3;
+    let mut sheet = page(1, words);
+    for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
+        sheet.rules.push(Rect::new(100.0, y, 300.0, 0.0));
+    }
+    for x in [100.0, 200.0, 300.0, 400.0] {
+        sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
+    }
+    let tables = |sheet: PageInput| {
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let tables = document.elements.iter().filter(|e| e.role == Role::Table);
+        tables.count()
+    };
+    assert_eq!(tables(sheet.clone()), 1);
+    sheet.regions = Some(vec![ModelRegion {
+        kind: RegionKind::Chart,
+        bbox: Rect::new(95.0, 95.0, 310.0, 130.0),
+        score: 0.9,
+        order: Some(0),
+        also: Vec::new(),
+        table: None,
+    }]);
+    assert_eq!(tables(sheet), 0);
+}
+
+/// Names printed left of a grid are its first column. The ends of the lines of
+/// a text column that stands there are not.
+#[test]
+fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
+    let columns = |running: bool| {
+        let mut words = Vec::new();
+        for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
+            words.push(word("label", 270.0, y, 10.0));
+            if running {
+                line(
+                    &mut words,
+                    &["these", "words", "run", "into", "the"],
+                    144.0,
+                    y,
+                    10.0,
+                );
+            }
+            for x in [310.0, 410.0, 510.0] {
+                words.push(word(&format!("{row}7"), x, y, 10.0));
+            }
+        }
+        let mut sheet = page(1, words);
+        for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
+            sheet.rules.push(Rect::new(300.0, y, 300.0, 0.0));
+        }
+        for x in [300.0, 400.0, 500.0, 600.0] {
+            sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
+        }
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let table = document.elements.iter().find(|e| e.role == Role::Table);
+        table.map(|table| table.cols)
+    };
+    assert_eq!(columns(false), Some(4));
+    assert_eq!(columns(true), Some(3));
+}
+
 /// A hyphen at a line end is a compound unless the document shows otherwise.
 /// Characters are accounted for either way.
 #[test]

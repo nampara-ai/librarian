@@ -313,17 +313,14 @@
     ],
     "structure": [
         {
-            "name": "Page layout model (docling-layout-heron)",
-            "url": "https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx/resolve/dc6c61cf80f3771f3224c59e85b921310802682f/docling-layout-heron-int8.onnx",
-            "sha256": "087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364",
+            "name": "Page layout model (PP-DocLayoutV4)",
+            "url": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx/resolve/beb3488e0d7f3a3610d5dc9c2277de8fbdf40d1c/inference.onnx",
+            "sha256": "47e158c877ba082674a00463e01a52aa84917f3ba5a2c77731688c85eb4b6e75",
             "archive": "file",
-            "folder": "layout",
+            "folder": "page-layout",
             "members": {
-                "docling-layout-heron-int8.onnx": "model.onnx"
-            },
-            "upgrades": [
-                "59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a"
-            ]
+                "inference.onnx": "model.onnx"
+            }
         },
         {
             "name": "Table model, image encoder (TableFormer)",
