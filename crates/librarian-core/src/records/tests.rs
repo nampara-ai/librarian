@@ -473,3 +473,45 @@ fn named_caption_requires_date_alignment_and_body_evidence() {
     v["document"]["elements"][0]["cells"][13]["text"] = json!("unknown");
     assert!(read(&v).header_rows < 3);
 }
+
+#[test]
+fn dates_beside_a_merged_stub_keep_both_anchors() {
+    let mut v = fixture(&[
+        ["Statement ($ in thousands)", "12 months ended", ""],
+        ["", "Nov. 30, 2023", "Nov. 30, 2022"],
+        ["Income", "", ""],
+        ["Fees", "15", "(23)"],
+        ["Revenue", "7", "41"],
+    ]);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells.retain(|c| !(c["row"] == 0 && c["col"] == 2 || c["row"] == 1 && c["col"] == 0));
+    for cell in cells.iter_mut() {
+        cell["header"] = json!(false);
+    }
+    cells[0]["rowspan"] = json!(2);
+    cells[1]["colspan"] = json!(2);
+    let t = read(&v);
+    assert_eq!(t.header_rows, 2);
+    assert_eq!(t.header_source, "inferred");
+    assert_eq!(t.columns[1].header_cells, [[0, 1], [1, 1]]);
+    assert_eq!(t.columns[2].path, ["12 months ended", "Nov. 30, 2022"]);
+    assert_eq!(json!(t.records[3].figures[1])["decimal"], "-23.00");
+    for (a, b, expected) in [
+        ("2023-10-30", "2022-10-30", 2),
+        ("30/11/2023", "30/11/2022", 2),
+        ("2023", "2022", 0),
+        ("Q1 2023", "Q2 2022", 0),
+        ("Phase 1 2023", "Phase 2 2022", 0),
+        ("Nov. 30, 2023", "(100)", 0),
+        ("Nov. 30, 2023", "", 0),
+        ("Nov. 30, 2023", "Nov. 30, 2023", 0),
+    ] {
+        let mut case = v.clone();
+        let cells = &mut case["document"]["elements"][0]["cells"];
+        cells[2]["text"] = json!(a);
+        cells[3]["text"] = json!(b);
+        assert_eq!(read(&case).header_rows, expected, "{a} {b}");
+    }
+}

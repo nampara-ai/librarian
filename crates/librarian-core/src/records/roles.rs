@@ -271,33 +271,30 @@ pub(super) fn scale(text: &str) -> bool {
         })
 }
 
+const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
 fn descriptor(text: &str) -> bool {
     text.len() <= 160
         && (scale(text)
             || text.split(|c: char| !c.is_alphabetic()).any(|w| {
                 [
-                    "year",
-                    "years",
-                    "ended",
-                    "ending",
-                    "fiscal",
-                    "quarter",
-                    "months",
-                    "period",
-                    "january",
-                    "february",
-                    "march",
-                    "april",
-                    "may",
-                    "june",
-                    "july",
-                    "august",
-                    "september",
-                    "october",
-                    "november",
-                    "december",
+                    "year", "years", "ended", "ending", "fiscal", "quarter", "months", "period",
                 ]
                 .iter()
+                .chain(MONTHS.iter())
                 .any(|u| w.eq_ignore_ascii_case(u))
             }))
 }
@@ -467,7 +464,84 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
     None
 }
 
-fn header(rows: &[Row], captions: &mut Vec<u32>) -> (usize, &'static str) {
+// Recognize the shape of a printed calendar date. The raw string stays the
+// key. No interpretation of day/month order or validity is implied.
+fn calendar_leaf(text: &str) -> bool {
+    if !period(text) {
+        return false;
+    }
+    let mut parts = text
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|s| !s.is_empty());
+    let (Some(a), Some(b), Some(c), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let year = |v: &str| v.len() == 4 && matches!(v.parse::<u16>(), Ok(1800..=2199));
+    let day = |v: &str| v.len() <= 2 && matches!(v.parse::<u8>(), Ok(1..=31));
+    let month = |v: &str| {
+        (v.len() <= 2 && matches!(v.parse::<u8>(), Ok(1..=12)))
+            || MONTHS
+                .iter()
+                .any(|m| v.eq_ignore_ascii_case(m) || v.eq_ignore_ascii_case(&m[..3]))
+            || v.eq_ignore_ascii_case("sept")
+    };
+    (year(a) && month(b) && day(c)) || (year(c) && ((day(a) && month(b)) || (month(a) && day(b))))
+}
+
+// A vertically merged stub can sit beside a horizontal duration heading.
+// Require an uninterrupted strip of calendar leaves. Year-sized balances
+// and a two-line description next to a single amount are insufficient.
+fn calendar_corner(rows: &[Row], width: u32) -> bool {
+    if rows.len() < 4 {
+        return false;
+    }
+    let mut top = written(&rows[0]);
+    let Some(stub) = top.next() else {
+        return false;
+    };
+    if stub.col != 0 || stub.rowspan != 2 || !stub.text.chars().any(char::is_alphabetic) {
+        return false;
+    }
+    let mut has_parent = false;
+    for cell in top {
+        if cell.rowspan != 1 || !cell.text.chars().any(char::is_alphabetic) || period(&cell.text) {
+            return false;
+        }
+        has_parent |= cell.colspan > 1 || descriptor(&cell.text);
+    }
+    if !has_parent {
+        return false;
+    }
+    let mut edge = stub.colspan;
+    let mut first = None;
+    let mut distinct = false;
+    for c in written(&rows[1]) {
+        let text = c.text.trim();
+        if c.col != edge || c.colspan != 1 || c.rowspan != 1 || !calendar_leaf(text) {
+            return false;
+        }
+        distinct |= *first.get_or_insert(text) != text;
+        edge += 1;
+    }
+    distinct
+        && edge == width
+        && rows[2..]
+            .iter()
+            .take(16)
+            .filter(|row| {
+                let mut cells = written(row);
+                cells.next().is_some_and(|c| {
+                    c.col < stub.colspan && c.text.chars().any(char::is_alphabetic)
+                }) && cells.any(|c| c.col >= stub.colspan && number(&c.text) && !period(&c.text))
+            })
+            .take(2)
+            .count()
+            == 2
+}
+
+fn header(rows: &[Row], width: u32, captions: &mut Vec<u32>) -> (usize, &'static str) {
     let (mut depth, mut source) = initial_header(rows);
     if source != "layout"
         && let Some((end, context)) = period_block(rows)
@@ -476,6 +550,9 @@ fn header(rows: &[Row], captions: &mut Vec<u32>) -> (usize, &'static str) {
         depth = end;
         source = "inferred";
         *captions = context;
+    }
+    if depth == 0 && calendar_corner(rows, width) {
+        return (2, "inferred");
     }
     // A table of year-valued facts can look like a temporal heading.
     // Repeated year-shaped rows with named stubs warrant abstention.
@@ -718,7 +795,7 @@ pub(super) fn interpret(
     captions: &mut Vec<u32>,
     review: &mut BTreeSet<String>,
 ) -> (u32, &'static str) {
-    let (depth, source) = header(rows, captions);
+    let (depth, source) = header(rows, width, captions);
     if !captions.is_empty() {
         review.insert("inferred_caption".into());
     }
