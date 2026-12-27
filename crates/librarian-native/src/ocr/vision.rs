@@ -1,9 +1,11 @@
 use crate::studio::{diagnostics, runtime::Standalone};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use flate2::{Compression, write::ZlibEncoder};
 use image::{RgbImage, codecs::png};
 use reqwest::{Response, StatusCode};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -18,6 +20,8 @@ const RETRY: Duration = Duration::from_secs(1);
 const LONGEST_REPLY: usize = 4 << 20;
 
 const CLOSED: &str = "</table>";
+const LOOP: usize = 4000;
+const LONGEST_ROUND: usize = LOOP / 20;
 const FOLDER: &str = "vision";
 pub const ROOM: u64 = 3 << 30;
 
@@ -73,6 +77,47 @@ pub struct Vision {
     address: String,
     endpoint: String,
     beat: Beat,
+}
+
+pub struct Transcript {
+    pub text: String,
+    pub finished: bool,
+}
+
+impl Transcript {
+    pub fn tables(&self) -> &str {
+        let end = match self.text.rfind(CLOSED) {
+            _ if self.finished => self.text.len(),
+            Some(at) => at + CLOSED.len(),
+            None => 0,
+        };
+        &self.text[..end]
+    }
+
+    pub fn blocks(&self) -> &str {
+        let end = match self.text.rfind("\n![") {
+            _ if self.finished => self.text.len(),
+            Some(at) => at,
+            None => 0,
+        };
+        &self.text[..end]
+    }
+}
+
+fn circles(text: &[u8]) -> bool {
+    let Some(from) = text.len().checked_sub(LOOP) else {
+        return false;
+    };
+    let tail = &text[from..];
+    let round = (1..=LONGEST_ROUND).any(|round| tail[round..] == tail[..LOOP - round]);
+    let table = tail.windows(2).any(|pair| pair == b"<t");
+    round || !table && packed(tail) < LOOP * 18 / 100
+}
+
+fn packed(text: &[u8]) -> usize {
+    let mut packer = ZlibEncoder::new(Vec::new(), Compression::default());
+    let written = packer.write_all(text).and_then(|()| packer.finish());
+    written.map_or(text.len(), |packed| packed.len())
 }
 
 impl Vision {
@@ -154,12 +199,13 @@ impl Vision {
         read.context("The careful reader did not answer")
     }
 
-    pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<String>> {
+    pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<Transcript>> {
         let request = question(image, "grounding", longest, true)?;
         self.persist(async || {
             let asked = self.ask(&request, FIRST_WORD * 2);
             let mut reply = self.attended(FIRST_WORD, asked).await??;
             let (mut waiting, mut text, mut size) = (Vec::new(), String::new(), 0);
+            let mut checked = 0;
             while let Some(part) = self.attended(NEXT_WORD, reply.chunk()).await?? {
                 size += part.len();
                 ensure!(size <= 16 * LONGEST_REPLY, "The reply is too long");
@@ -174,40 +220,24 @@ impl Vision {
                     };
                     let choice = &event["choices"][0];
                     text.push_str(choice["delta"]["content"].as_str().unwrap_or(""));
-                    if let Some(reason) = choice["finish_reason"].as_str() {
-                        if reason != "stop" {
-                            let whole = text.rfind(CLOSED).map(|at| at + CLOSED.len());
-                            text.truncate(whole.unwrap_or(0));
-                        }
-                        return Ok((!text.is_empty()).then_some(text));
+                    let reason = choice["finish_reason"].as_str();
+                    let mut circling = false;
+                    if text.len() > checked + LOOP / 4 {
+                        checked = text.len();
+                        circling = circles(text.as_bytes());
+                    }
+                    if circling {
+                        text.truncate(text.floor_char_boundary(text.len() - LOOP));
+                    }
+                    if reason.is_some() || circling {
+                        let finished = reason == Some("stop") && !circling;
+                        return Ok((!text.is_empty()).then_some(Transcript { text, finished }));
                     }
                 }
                 (self.beat)();
             }
             anyhow::bail!("The reply ended early")
         })
-    }
-
-    pub fn read(&self, image: &RgbImage, longest: usize) -> Result<Vec<String>> {
-        (self.beat)();
-        let request = question(image, "OCR:", longest, false)?;
-        let reply = self.persist(async || {
-            let mut reply = self.ask(&request, PATIENCE).await?;
-            let mut body = Vec::new();
-            while let Some(part) = reply.chunk().await? {
-                body.extend_from_slice(&part);
-                ensure!(body.len() <= LONGEST_REPLY, "The reply is too long");
-            }
-            Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
-        })?;
-        let text = reply["choices"][0]["message"]["content"]
-            .as_str()
-            .context("The careful reader returned no text")?;
-        Ok(text
-            .lines()
-            .map(plain)
-            .filter(|line| !line.is_empty())
-            .collect())
     }
 }
 
@@ -254,7 +284,7 @@ fn question(
     }))
 }
 
-const SYMBOLS: [(&str, &str); 22] = [
+const SYMBOLS: [(&str, &str); 100] = [
     ("times", "×"),
     ("div", "÷"),
     ("pm", "±"),
@@ -277,9 +307,94 @@ const SYMBOLS: [(&str, &str); 22] = [
     ("checkmark", "✓"),
     ("square", "□"),
     ("quad", " "),
+    ("alpha", "α"),
+    ("beta", "β"),
+    ("gamma", "γ"),
+    ("delta", "δ"),
+    ("epsilon", "ε"),
+    ("varepsilon", "ε"),
+    ("zeta", "ζ"),
+    ("eta", "η"),
+    ("theta", "θ"),
+    ("vartheta", "ϑ"),
+    ("iota", "ι"),
+    ("kappa", "κ"),
+    ("lambda", "λ"),
+    ("mu", "μ"),
+    ("nu", "ν"),
+    ("xi", "ξ"),
+    ("pi", "π"),
+    ("rho", "ρ"),
+    ("sigma", "σ"),
+    ("tau", "τ"),
+    ("upsilon", "υ"),
+    ("phi", "φ"),
+    ("varphi", "φ"),
+    ("chi", "χ"),
+    ("psi", "ψ"),
+    ("omega", "ω"),
+    ("Gamma", "Γ"),
+    ("Delta", "Δ"),
+    ("Theta", "Θ"),
+    ("Lambda", "Λ"),
+    ("Xi", "Ξ"),
+    ("Pi", "Π"),
+    ("Sigma", "Σ"),
+    ("Phi", "Φ"),
+    ("Psi", "Ψ"),
+    ("Omega", "Ω"),
+    ("ne", "≠"),
+    ("sim", "~"),
+    ("equiv", "≡"),
+    ("in", "∈"),
+    ("to", "→"),
+    ("infty", "∞"),
+    ("partial", "∂"),
+    ("nabla", "∇"),
+    ("int", "∫"),
+    ("iint", "∬"),
+    ("sum", "∑"),
+    ("prod", "∏"),
+    ("sqrt", "√"),
+    ("cup", "∪"),
+    ("cap", "∩"),
+    ("subset", "⊂"),
+    ("prime", "′"),
+    ("Rightarrow", "⇒"),
+    ("leftrightarrow", "↔"),
+    ("star", "⋆"),
+    ("ast", "*"),
+    ("dollar", "$"),
+    ("mid", "|"),
+    ("ell", "ℓ"),
+    ("sin", "sin"),
+    ("cos", "cos"),
+    ("tan", "tan"),
+    ("cot", "cot"),
+    ("sec", "sec"),
+    ("csc", "csc"),
+    ("log", "log"),
+    ("ln", "ln"),
+    ("exp", "exp"),
+    ("lim", "lim"),
+    ("max", "max"),
+    ("min", "min"),
+    ("det", "det"),
+    ("dim", "dim"),
+    ("arg", "arg"),
+    ("sinh", "sinh"),
+    ("cosh", "cosh"),
+    ("tanh", "tanh"),
 ];
 
-fn plain(line: &str) -> String {
+fn opens(rest: &str) -> bool {
+    rest.split_once('$').is_some_and(|(inside, _)| {
+        let marks = inside.contains(['\\', '^', '_', '=', '{']);
+        !inside.is_empty() && (marks || inside.chars().count() <= 3)
+    })
+}
+
+pub(super) fn plain(line: &str) -> String {
     let mut text = String::with_capacity(line.len());
     let mut rest = line;
     let mut formula = false;
@@ -307,6 +422,10 @@ fn plain(line: &str) -> String {
                     }
                     after[name.len()..].trim_start_matches(' ')
                 }
+            }
+            '$' if formula || opens(after) => {
+                formula = !formula;
+                after
             }
             '^' | '_' | '{' | '}' if formula => after,
             _ => {

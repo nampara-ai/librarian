@@ -285,12 +285,12 @@ Tesseract reports a box for each word; each word is given the top and the height
 
 **Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, LightOnOCR 3 with 0.8 billion parameters, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
 
-1. **Which lines.** A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4. Lines shorter than twice their height are left out. The doubtful lines of a page are read in order of their score, best first. Reading stops when fewer than one in six of at least 12 lines passed the check.
-2. **Reading.** Four lines at a time are cut from the page, set below each other on one image and read together. Formula marks in the answer are written as plain signs.
-3. **Matching.** Each line of the answer is assigned to the strip that supports it best, in order. A line that the model left out or added does not move the others.
-4. **Check.** The recognizer that read the line gives a probability for every letter at every place of the strip. The proposed text is laid over these probabilities along the best path. Its evidence is the mean of the logarithms along the path per letter. A line with an evidence of -2 or less is refused and keeps its earlier reading.
-5. **Words.** The same measure is taken for each word of an accepted line. A word at -2 or below is refused, and the place shows what the recognizer read there. A word whose letters the recognizer all read with a score of at least 0.97 is not replaced, so that a spelling mistake in the document stays.
-6. **Confidence.** An accepted word has the confidence exp(evidence / 4). A word with digits has at most the probability of its weakest digit, because context does not help the model to read a number. With the words option the word carries `reread`.
+1. **Which pages.** A page or image is read if at least one line on it is doubtful. A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4.
+2. **Reading.** The whole page is shown to the model once, with at most 2048 pixels on its longer side. The model writes out the text in blocks and states the position of each block. Formula marks in the answer are written as plain signs. The reading ends early when the answer repeats itself, and the last 4,000 bytes, which hold the repetition, are dropped. It also ends when the answer exceeds a length that follows from the length of the printed lines, with a limit of 9,000 tokens. The blocks finished by then are used.
+3. **Matching.** A line belongs to the block that covers at least 40 percent of its area. The letters of the lines of a block are aligned with the letters of the block, and each line receives its part of the text. In a table each line receives the part of a cell that is most like it, if 60 percent of the letters agree. A block is refused if the recognizers were sure of at least 12 letters in its lines and fewer than 80 percent of these agree with it. Blocks with lines that one of the eight script recognizers read are also judged together over the page: if these recognizers were sure of at least 50 letters and fewer than 95 percent agree, none of their lines is changed. The model is weaker in some of these scripts than the recognizers are.
+4. **Check.** The recognizer that read the line gives a probability for every letter at every place of the line. The proposed text is laid over these probabilities along the best path. The evidence for a word is the mean of the logarithms along the path per letter.
+5. **Words.** A word replaces the earlier reading if its evidence is above -2. From -2 down to -4 it is taken only where a letter of the earlier reading had a score below 0.85. At -4 or less, where the image contradicts it, it is not taken, and the earlier reading stays. A word whose letters the recognizer all read with a score of at least 0.97 is not replaced, so that a spelling mistake in the document stays. A word that the model left out stays if its letters have at least 0.85. In scripts that are written without spaces each letter is decided by itself, and the scores of the three letters on either side count with it.
+6. **Confidence.** An accepted word has the confidence exp(evidence / 4). A word with digits has at most the probability of its weakest digit, because context does not help the model to read a number. With the words option the word carries `reread`. A word with a low confidence can be fluent and still wrong, and should be compared with the page.
 
 One server is started for a run and is shared by the workers and by the careful reading of tables in section 4.3. It listens on a private Unix socket, has no network function and ends with the run. A server that stops is started again at the same address, and the request in hand is sent once more. A server that stops three times in succession within 20 seconds of its start is given up. A file for which the server does not answer fails with that reason. The option is available on macOS and Linux.
 
@@ -637,7 +637,7 @@ python tools/bench/parsebench.py --librarian target/release/librarian \
   --half dev --group table --pdfium /path/to/libpdfium
 ```
 
-`--half` takes `dev`, `hold` or `all`. `--group` takes `table`, `text_content` or `text_formatting` and can be repeated; without it all three are scored. `--ocr`, `--structure` and `--library` are passed to the parser.
+`--half` takes `dev`, `hold` or `all`. `--group` takes `table`, `text_content` or `text_formatting` and can be repeated; without it all three are scored. `--ocr`, `--structure`, `--library` and `--llama-server` are passed to the parser.
 
 | Tables | Development | Held out | All |
 | --- | --- | --- | --- |
@@ -695,29 +695,38 @@ python tools/bench/typeset.py make --out /path/to/set --texts /path/to/opus --fo
 python tools/bench/typeset.py score --out /path/to/set --librarian target/release/librarian
 ```
 
-### 7.15 Careful reading of scans, 2026-12-26
+### 7.15 Careful reading of scans, 2026-12-27
 
-The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The score is its content faithfulness, the mean of text correctness and reading order. Both runs used `--structure=all` on four processor cores without a graphics processor.
+The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The text score is its content faithfulness, the mean of text correctness and reading order. The formatting score is its semantic formatting. Both runs used `--structure=all`. Of the held-out half only totals were read.
 
-| Text | Development | Held out | All | Time |
-| --- | --- | --- | --- | --- |
-| Librarian `--ocr` | 0.852 | 0.841 | 0.847 | |
-| Librarian `--ocr=careful` | 0.858 | 0.844 | 0.851 | 35 and 28 minutes |
-| Nutrient, published | | | 0.845 | |
-
-Most pages hold no doubtful line and do not change. On the development half 35 pages gained more than 0.005 and 4 lost more than that. The largest gain was 0.296 and the largest loss 0.024. The reading takes one to two seconds for each doubtful line on this computer, so that a page of poor print takes minutes. The gain is large on pages that are hard to read and small on average.
-
-The limits of the check were set on 272 doubtful lines from 40 pages that had been damaged on purpose by blur, low resolution, fading or fax. The model read 148 of these lines without sufficient support, and 113 of the 148 had more than 40 percent of their characters wrong. These lines are refused. On the 124 supported lines with at least four characters the figures are:
-
-| Reading | Characters wrong | Words right, of 962 | Words unlike the print |
+| Text | Development | Held out | All |
 | --- | --- | --- | --- |
-| Recognizers only | 25.5 % | 387 | 301 |
-| With the words that passed the check | 10.0 % | 773 | 92 |
-| Text of the model without the check of words | 8.2 % | 819 | 50 |
+| Librarian `--ocr` | 0.855 | 0.842 | 0.849 |
+| Librarian `--ocr=careful` | 0.874 | 0.854 | 0.864 |
+| Nutrient, published | | | 0.845 |
 
-The check of words gives up part of the gain. A word that it refuses shows the reading of the recognizer, which is often recognizable as damaged, in place of a fluent word that the image does not support.
+| Formatting | Development | Held out | All |
+| --- | --- | --- | --- |
+| Librarian `--ocr` | 0.725 | 0.716 | 0.721 |
+| Librarian `--ocr=careful` | 0.743 | 0.725 | 0.734 |
+| Nutrient, published | | | 0.647 |
 
-`tools/bench/parsebench.py --group text_content --structure all --careful /path/to/llama-server` repeats the measurement.
+Most pages hold no doubtful line and do not change. Of the held-out pages 48 gained more than 0.005 in the text score and 4 lost more than that. The largest gain was 0.422 and the largest loss 0.048.
+
+The second test uses pages whose text is known. They are images made from PDF files and then blurred, darkened, thinned or given noise, as in section 7.11. Of 320 images, 98 were hard to read: the recognizers alone found between 40 and 93 percent of their words. 36 of the 98 were drawn by lot. The words were compared without regard to their order.
+
+| Words | Right, of 14,769 | Misread | Unlike any missing word |
+| --- | --- | --- | --- |
+| Recognizers only | 12,366 | 1,186 | 735 |
+| With careful reading | 12,886 | 812 | 593 |
+
+1,278 words were taken from the careful reading, and 82 percent of them are right. 1,012 of them have a confidence of at least 0.9, and 91 percent of these are right. Of the 266 with a lower confidence 50 percent are right.
+
+The limit of -4 for the evidence was chosen on these pages and on the development half. Without a limit 12,884 words were right. The limit is therefore no loss here, and it keeps out words that the image contradicts. It costs 0.001 on the development half.
+
+The 36 pages took 52 minutes on four processor cores without a graphics processor, during part of which other programs ran. Without careful reading they take 32 seconds on the idle computer.
+
+`tools/bench/parsebench.py --group text_content --group text_formatting --structure all --ocr careful --llama-server /path/to/llama-server` repeats the first measurement.
 
 ## 8. Rules for changing the parser
 

@@ -112,10 +112,10 @@ fn bare(piece: &str, uri: &str) -> bool {
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }
 
-fn linked(piece: &str, uri: &str, setting: Setting) -> String {
+fn linked(piece: &str, shown: &str, uri: &str, setting: Setting) -> String {
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
-    } else if setting == Setting::Heading || bare(piece, uri) {
+    } else if setting == Setting::Heading || bare(shown, uri) {
         piece.to_owned()
     } else {
         format!("[{piece}]({uri})")
@@ -164,7 +164,7 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     }
     match span.link.as_ref() {
         Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
-        Some(uri) => linked(&piece, uri, setting),
+        Some(uri) => linked(&piece, core_text, uri, setting),
         None => piece,
     }
 }
@@ -236,7 +236,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         .collect();
                     let from = start + lead;
                     let whole = &text[..from + core.len()];
-                    linked(&dressed(whole, &inner, from, setting), uri, setting)
+                    linked(&dressed(whole, &inner, from, setting), core, uri, setting)
                 }
                 None => {
                     let piece = wrapped(span, core, setting, false);

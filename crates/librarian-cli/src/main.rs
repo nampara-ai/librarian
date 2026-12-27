@@ -325,7 +325,7 @@ enum Command {
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// `careful` also reads doubtful lines with a local vision model, which is much slower
+        /// `careful` also reads pages with doubtful lines with a local vision model, which is much slower
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one

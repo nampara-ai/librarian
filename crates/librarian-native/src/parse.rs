@@ -133,6 +133,10 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         (**self).read(image)
     }
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        (**self).glance(image)
+    }
 }
 
 type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
@@ -163,6 +167,10 @@ pub(crate) trait ReadRaster {
     }
 
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>>;
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        self.read(image)
+    }
 }
 
 impl ReadRaster for Reader {
@@ -196,6 +204,13 @@ impl ReadRaster for Reader {
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
                 crate::ocr::tesseract_words(file.path(), language)
             }
+        }
+    }
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        match self {
+            Reader::Paddle(engine) => engine.glance(image),
+            Reader::Tesseract(_) => self.read(image),
         }
     }
 }

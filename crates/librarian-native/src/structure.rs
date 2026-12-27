@@ -12,7 +12,7 @@ use ort::{
 use std::path::Path;
 
 mod decoder;
-mod markup;
+pub(crate) mod markup;
 mod placing;
 mod slices;
 pub(crate) mod transcripts;

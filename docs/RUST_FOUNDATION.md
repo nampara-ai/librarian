@@ -863,7 +863,7 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
 | `--images` | Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to the folder `NAME.images` and link them in the Markdown. Needs `-o`. Section 3.2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states which pictures are saved |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
-| `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
+| `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
 | `--llama-server PATH` | The `llama-server` program that careful reading starts |
 | `--structure[=routed\|all\|careful]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. `careful` reads every page and also reads the tables with a local vision model, which is much slower. See below |
 | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
@@ -884,7 +884,7 @@ A repeated parse without the record reuses matching outputs and completes a miss
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
 
-`--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check.
+`--ocr=careful` shows each page on which the bundled engine doubts a line to a local vision model. The recognizer checks each word that the model proposes. A word that the image does not support is taken only where the first reading was itself doubtful, and has a low confidence in the JSON. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check.
 
 `--structure=careful` shows the tables of each page to the same vision model, which describes their rows, columns and merged cells. The cells are filled with the words of the file, so the model cannot add, change or remove a word. A description that does not fit the words on the page is not used, and the table keeps the reading of `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states the conditions.
 
@@ -1174,7 +1174,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
 | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
 | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
-| LightOnOCR | 3, 0.8B, GGUF | Reading of doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
+| LightOnOCR | 3, 0.8B, GGUF | Reading of pages with doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
 | Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
 | TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |

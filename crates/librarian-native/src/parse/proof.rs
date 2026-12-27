@@ -193,7 +193,7 @@ fn refuted(
     if ends.len() != samples.len() {
         return Ok(false);
     }
-    let words = reader.read(&DynamicImage::ImageRgb8(canvas))?;
+    let words = reader.glance(&DynamicImage::ImageRgb8(canvas))?;
     let (mut wrong, mut total, mut trust, mut read) = (0, 0, 0.0, 0);
     let mut above = 0;
     for (sample, end) in samples.iter().zip(ends) {

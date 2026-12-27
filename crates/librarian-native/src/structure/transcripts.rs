@@ -49,7 +49,7 @@ pub(crate) fn read(
         }
         let part = image.crop_imm(0, top, image.width(), bottom - top);
         if let Some(reading) = vision.transcribe(&part.into_rgb8(), longest)? {
-            placing::adopt(page, found, area, &reading);
+            placing::adopt(page, found, area, reading.tables());
         }
     }
     Ok(())
