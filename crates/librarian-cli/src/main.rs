@@ -317,6 +317,9 @@ enum Command {
         /// Text only: no bold/italic/link markup or picture markers.
         #[arg(long)]
         plain: bool,
+        /// Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to <name>.images and link them in the Markdown.
+        #[arg(long, requires = "output")]
+        images: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
@@ -551,6 +554,7 @@ async fn run(cli: Cli) -> Result<u8> {
             furniture,
             page_markers,
             plain,
+            images,
             words,
             ocr,
             ref llama_server,
@@ -571,6 +575,7 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             options.furniture |= furniture;
             options.page_markers = page_markers;
+            options.linked = images;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
                 source,

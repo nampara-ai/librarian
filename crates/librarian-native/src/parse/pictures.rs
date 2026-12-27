@@ -80,6 +80,56 @@ pub(super) fn retain(
     Ok(())
 }
 
+pub(super) fn export(
+    pdf: &PdfDocument<'_>,
+    input: &DocumentInput,
+    document: &mut Document,
+    tilts: &HashMap<usize, f32>,
+    progress: &mut impl FnMut(usize, usize) -> Result<()>,
+    keep: Keep<'_>,
+) -> Result<()> {
+    for elements in document.elements.chunk_by_mut(|a, b| a.page == b.page) {
+        let index = elements[0].page as usize - 1;
+        let page = &input.pages[index];
+        let written = elements
+            .iter()
+            .any(|e| e.role != Role::Picture && !e.text.is_empty());
+        let sheet = 0.6 * page.width * page.height;
+        let mut drawn = None;
+        for element in elements
+            .iter_mut()
+            .filter(|e| e.role == Role::Picture && !(written && e.bbox.area() >= sheet))
+        {
+            if drawn.is_none() {
+                progress(index, input.pages.len())?;
+                let sheet = pdf.pages().get(index as i32).map_err(anyhow::Error::from);
+                let Ok(image) = sheet.and_then(|sheet| render_page(&sheet, page.width)) else {
+                    break;
+                };
+                drawn = Some(match tilts.get(&index) {
+                    Some(&degrees) => level::straightened(&image, degrees),
+                    None => image,
+                });
+            }
+            let labels = element
+                .words
+                .iter()
+                .filter_map(|&at| page.words.get(at as usize));
+            let whole = labels.fold(element.bbox, |whole, word| whole.union(&word.bbox));
+            let part = drawn
+                .as_ref()
+                .and_then(|image| crop_region(image, page.width, page.height, whole));
+            if let Some(part) = part {
+                let mut data = std::io::Cursor::new(Vec::new());
+                part.to_rgb8()
+                    .write_to(&mut data, image::ImageFormat::Png)?;
+                element.image_asset = Some(keep(element.page, "png", data.get_ref())?);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn clipped(rect: Rect, width: f32, height: f32) -> Option<Rect> {
     let r = Rect::from_edges(
         rect.x.max(0.),

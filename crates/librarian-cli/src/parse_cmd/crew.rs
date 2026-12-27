@@ -12,7 +12,7 @@ use std::{
     sync::{atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
-use worker::{Job, Known, Order, Reply, Settings, Spread};
+use worker::{Images, Job, Known, Order, Reply, Settings, Spread};
 
 const GIB: u64 = 1 << 30;
 const DRAWING: u64 = 30;
@@ -46,6 +46,7 @@ struct Held {
     since: Instant,
     markdown: PathBuf,
     layout: Option<PathBuf>,
+    images: Option<PathBuf>,
 }
 
 struct Worker {
@@ -289,14 +290,12 @@ impl<'a> Crew<'a> {
         let file = |ending: &str| self.staging.join(format!("{item}.{ending}"));
         let markdown = file("md");
         let layout = self.outputs.is_some().then(|| file("json"));
-        let known = self
-            .request
-            .output
-            .zip(self.ledger.settled(&source.source))
-            .and_then(|(folder, record)| {
-                Some(Known {
-                    source: record.source_blake3.clone()?,
-                    files: vec![
+        let known =
+            self.request
+                .output
+                .zip(self.ledger.settled(&source.source))
+                .and_then(|(folder, record)| {
+                    let mut files = vec![
                         (
                             source.markdown(folder).as_path().into(),
                             record.markdown_blake3.clone()?,
@@ -305,13 +304,28 @@ impl<'a> Crew<'a> {
                             source.layout(folder).as_path().into(),
                             record.layout_blake3.clone()?,
                         ),
-                    ],
-                })
-            });
+                    ];
+                    let images = source.images(folder);
+                    files.extend(record.images.iter().map(|(name, digest)| {
+                        (images.join(name).as_path().into(), digest.clone())
+                    }));
+                    Some(Known {
+                        source: record.source_blake3.clone()?,
+                        files,
+                    })
+                });
+        let images =
+            (self.request.options.linked && self.outputs.is_some()).then(|| file("images"));
+        let link = source.images(Path::new(""));
+        let link = link.file_name().unwrap_or_default().to_string_lossy();
         let job = Job {
             source: source.source.as_path().into(),
             markdown: markdown.as_path().into(),
             layout: layout.as_deref().map(Into::into),
+            images: images.as_deref().map(|folder| Images {
+                folder: folder.into(),
+                link: link.into_owned(),
+            }),
             known,
             reduced: self.trouble.get(&item).is_some_and(|t| t.reduced),
             look: !self.trouble.contains_key(&item),
@@ -326,6 +340,7 @@ impl<'a> Crew<'a> {
             since: Instant::now(),
             markdown,
             layout,
+            images,
         });
         let _ = worker.input.write_all(&line);
         Ok(())
@@ -366,7 +381,9 @@ impl<'a> Crew<'a> {
 
     fn lost(&mut self, item: usize, fault: String, memory: bool) -> Result<bool, String> {
         let heavy = parse::drawn(&self.items[item].source)
-            && (self.request.ocr.is_some() || self.request.structure.is_some());
+            && (self.request.ocr.is_some()
+                || self.request.structure.is_some()
+                || self.request.options.linked);
         let slow = fault.starts_with("it made no progress");
         let trouble = self.trouble.entry(item).or_default();
         let repeated = trouble.losses.contains(&fault);
@@ -400,7 +417,7 @@ impl<'a> Crew<'a> {
             if trouble.reduced {
                 let last = trouble.losses.last().map_or("", String::as_str);
                 record.note = Some(format!(
-                    "read without OCR or models, because the reader was stopped with them: {last}"
+                    "read without OCR, models or saved pictures, because the reader was stopped with them: {last}"
                 ));
             }
         }
@@ -420,8 +437,16 @@ impl<'a> Crew<'a> {
                 });
                 record.markdown = Some(markdown.clone());
                 record.json = Some(json.clone());
+                let folder = item.images(folder);
+                let mut files: Vec<_> = held
+                    .images
+                    .iter()
+                    .flat_map(|held| record.images.iter().map(move |(name, _)| (held, name)))
+                    .map(|(held, name)| (held.join(name), folder.join(name)))
+                    .collect();
+                files.extend([(layout, json), (held.markdown, markdown)]);
                 Staged {
-                    files: vec![(layout, json), (held.markdown, markdown)],
+                    files,
                     replace: self.request.replace || intact,
                 }
             });

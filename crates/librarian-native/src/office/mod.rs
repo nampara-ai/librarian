@@ -32,7 +32,7 @@ use anyhow::{Result, bail};
 use compound::Compound;
 use librarian_core::layout::Document;
 use package::Package;
-use std::{io::Read, path::Path};
+use std::{collections::HashMap, io::Read, path::Path};
 
 pub const FORMATS: &[&str] = &[
     "docx", "docm", "dotx", "dotm", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "xlsx", "xlsm",
@@ -77,6 +77,58 @@ pub fn parse(path: &Path) -> Result<Document> {
         "doc" | "xls" | "xlt" | "ppt" if html::is(&head) => web(path),
         _ => bail!("it is damaged or not a document of the kind its name says"),
     }
+}
+
+fn ending(part: &str, data: &[u8]) -> String {
+    if let Ok(format) = image::guess_format(data) {
+        return format.extensions_str()[0].to_owned();
+    }
+    let known: [(usize, &[u8], &str); 6] = [
+        (40, b" EMF", "emf"),
+        (0, &[0xd7, 0xcd, 0xc6, 0x9a], "wmf"),
+        (0, &[1, 0, 9, 0], "wmf"),
+        (0, b"VCLMTF", "svm"),
+        (0, b"%PDF", "pdf"),
+        (0, b"<svg", "svg"),
+    ];
+    if let Some((_, _, ending)) = known
+        .iter()
+        .find(|(at, mark, _)| data.get(*at..).is_some_and(|rest| rest.starts_with(mark)))
+    {
+        return (*ending).to_owned();
+    }
+    let named = part.rsplit_once('.').map_or("", |(_, ending)| ending);
+    if (1..=4).contains(&named.len()) && named.chars().all(|c| c.is_ascii_alphanumeric()) {
+        named.to_ascii_lowercase()
+    } else {
+        "bin".to_owned()
+    }
+}
+
+pub fn pictures(
+    path: &Path,
+    document: &mut Document,
+    mut keep: Option<crate::parse::Keep<'_>>,
+) -> Result<()> {
+    let mut package = keep.as_ref().and_then(|_| Package::open(path).ok());
+    let mut kept: HashMap<String, String> = HashMap::new();
+    for element in &mut document.elements {
+        let Some(part) = element.image_asset.take() else {
+            continue;
+        };
+        let (Some(package), Some(keep)) = (&mut package, &mut keep) else {
+            continue;
+        };
+        if !kept.contains_key(&part)
+            && let Ok(Some(data)) = package.bytes(&part)
+            && !data.is_empty()
+        {
+            let place = keep(element.page, &ending(&part, &data), &data)?;
+            kept.insert(part.clone(), place);
+        }
+        element.image_asset = kept.get(&part).cloned();
+    }
+    Ok(())
 }
 
 fn packaged(path: &Path) -> Result<Document> {

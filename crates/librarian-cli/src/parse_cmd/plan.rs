@@ -7,6 +7,7 @@ use std::{
 };
 
 const LONGEST: usize = 200;
+const IMAGES: &str = ".images";
 
 #[derive(Clone, Debug)]
 pub struct Item {
@@ -22,6 +23,10 @@ impl Item {
 
     pub fn layout(&self, folder: &Path) -> PathBuf {
         folder.join(extended(&self.name, ".layout.json"))
+    }
+
+    pub fn images(&self, folder: &Path) -> PathBuf {
+        folder.join(extended(&self.name, IMAGES))
     }
 }
 
@@ -62,7 +67,11 @@ pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<
                 continue;
             }
             if path.is_dir() {
-                let own = output.is_some() && path.canonicalize().ok() == output;
+                let own = output.as_deref().is_some_and(|output| {
+                    path.canonicalize().is_ok_and(|real| {
+                        real == output || (name.ends_with(IMAGES) && real.starts_with(output))
+                    })
+                });
                 if recursive && !own {
                     inner.push(path);
                 }

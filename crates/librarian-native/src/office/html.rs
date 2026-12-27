@@ -1,6 +1,8 @@
 use super::{
     build::{Builder, Grid, GridCell, Rich, Style, letters},
     drawing,
+    epub::unquoted,
+    package::joined,
 };
 use ego_tree::NodeRef;
 use librarian_core::layout::Role;
@@ -532,7 +534,14 @@ impl Walk<'_> {
             return;
         }
         if self.line.is_blank() && self.label.is_none() {
-            self.out.picture(described);
+            let part = self
+                .out
+                .folder
+                .as_ref()
+                .zip(e.attr("src"))
+                .filter(|(_, target)| !target.contains(':'))
+                .map(|(folder, target)| joined(folder, &unquoted(target)));
+            self.out.picture(described, part);
         } else if !described.is_empty() {
             self.line.mark(described, &setting.style);
         }

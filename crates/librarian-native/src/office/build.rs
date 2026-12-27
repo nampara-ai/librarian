@@ -293,6 +293,7 @@ pub struct GridCell {
 #[derive(Default)]
 pub struct Builder {
     pub page: u32,
+    pub folder: Option<String>,
     elements: Vec<Element>,
     findings: BTreeMap<u32, Vec<String>>,
     pub source: Option<u64>,
@@ -495,12 +496,14 @@ impl Builder {
         whole
     }
 
-    pub fn picture(&mut self, description: &str) {
+    pub fn picture(&mut self, description: &str, part: Option<String>) {
         let description = if filed(description) { "" } else { description };
         let order = self.elements.len() as u32;
-        if self.add(Role::Picture, Rich::made(description)).is_none() {
+        if let Some(element) = self.add(Role::Picture, Rich::made(description)) {
+            element.image_asset = part;
+        } else {
             self.elements.push(Element {
-                image_asset: None,
+                image_asset: part,
                 id: format!("e{order}"),
                 page: self.page,
                 role: Role::Picture,

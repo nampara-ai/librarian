@@ -145,13 +145,15 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | List item | `- text`. A printed number or letter label is kept after the dash |
 | Code | A fenced block |
 | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
-| Picture | An HTML comment giving the page and the position. Labels printed inside the picture follow |
+| Picture | An HTML comment giving the page and the position, or a link to the saved picture with the images option. Labels printed inside the picture, or its description in an Office file, follow |
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
 In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
 
 The plain option omits inline marks and picture comments.
+
+With the images option each picture is saved in the folder `NAME.images` as `page-P-N`, where P is the page and N counts the pictures of the document, and the Markdown links to it. For a PDF or an image file the picture is cut from the page as it is drawn at 200 dots per inch, with the labels that belong to it, and written as PNG. A page is drawn at least 900 and at most 2,600 pixels wide. A picture that covers 60 percent or more of a page that also has text is the paper of a scan, or a background, and is not saved. For Word, PowerPoint, Excel, OpenDocument and EPUB files the stored picture is copied unchanged, once for each file, so it can be of a kind that a browser does not show, such as EMF. Pictures inside table cells of these files, and the pictures of older binary Office files, RTF, web pages and mail, are not saved.
 
 ### 3.3 JSON
 
@@ -195,6 +197,7 @@ Each element:
 | `font_size`, `bold` | Dominant size and weight |
 | `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight` or `link` |
 | `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
+| `image_asset` | For a picture saved with the images option, its path relative to the Markdown file |
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `stacked` | The element is a line that follows the line above it in one group, as in an address |
@@ -728,7 +731,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 ## 9. What the parser does not do
 
 - **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
-- **Pictures.** The parser reports each picture’s position. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
+- **Pictures.** The parser reports each picture’s position and, with the images option, saves the picture. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
 - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.

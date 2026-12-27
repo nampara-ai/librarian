@@ -1000,7 +1000,12 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         if node.part("image").is_some() || node.part("object-ole").is_some() {
-            self.out.picture(&described(node));
+            let part = node
+                .part("image")
+                .and_then(|n| n.value("href"))
+                .filter(|target| !target.contains(':'))
+                .map(|target| joined("", target));
+            self.out.picture(&described(node), part);
         }
         Ok(())
     }

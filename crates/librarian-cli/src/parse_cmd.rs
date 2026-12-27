@@ -97,6 +97,8 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -109,6 +111,7 @@ impl Parsed {
             line.insert("attempts".into(), self.attempts.into());
             line.insert("already_parsed".into(), self.kept.into());
             line.insert("note".into(), self.note.clone().into());
+            line.insert("images".into(), self.images.len().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
                 let path = path.as_ref().map(|path| path.display().to_string());
                 line.insert(key.into(), path.into());
@@ -506,6 +509,9 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             for path in [&file.markdown, &file.json].into_iter().flatten() {
                 println!("Wrote {}", path.display());
             }
+            if !file.images.is_empty() {
+                println!("Pictures saved: {}", file.images.len());
+            }
         }
     }
     Ok(u8::from(
@@ -528,6 +534,10 @@ fn tell(outcome: &Outcome) {
     println!("Pages: {}", routing_words(&outcome.routing()));
     if let Some(folder) = &outcome.destination {
         println!("Wrote results to {}", folder.display());
+    }
+    let images: usize = outcome.files.iter().map(|file| file.images.len()).sum();
+    if images > 0 {
+        println!("Pictures saved: {images}");
     }
     let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
     if noted > 0 {

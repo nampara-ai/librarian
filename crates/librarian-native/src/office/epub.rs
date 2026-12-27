@@ -39,7 +39,7 @@ pub fn opened(text: &str) -> String {
     out
 }
 
-fn unquoted(path: &str) -> String {
+pub fn unquoted(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -107,6 +107,8 @@ pub fn read(mut package: Package) -> Result<Document> {
     let mut source = 0;
     for (at, part) in spine.iter().enumerate() {
         out.page = at as u32 + 1;
+        let folder = part.rsplit_once('/').map_or("", |(folder, _)| folder);
+        out.folder = Some(folder.to_owned());
         let data = package.bytes(part);
         let Some(data) = package.attempt(part, data) else {
             package.report(&mut out);

@@ -99,10 +99,17 @@ pub struct Known {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct Images {
+    pub folder: Spot,
+    pub link: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
     pub markdown: Spot,
     pub layout: Option<Spot>,
+    pub images: Option<Images>,
     pub known: Option<Known>,
     pub reduced: bool,
     pub look: bool,
@@ -278,10 +285,33 @@ impl Bench {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
                 modelled: self.modelled.as_mut(),
                 drawing,
+                keep: None,
             }
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         let mut told = Instant::now();
+        let mut saved = Vec::new();
+        let mut place = job
+            .images
+            .as_ref()
+            .filter(|_| !job.reduced)
+            .map(|images| (PathBuf::from(images.folder.clone()), &images.link));
+        if let Some((folder, _)) = &place {
+            let _ = std::fs::remove_dir_all(folder);
+            std::fs::create_dir(folder)?;
+        }
+        let mut keep = |page: u32, ending: &str, data: &[u8]| {
+            let (folder, link) = place.as_mut().context("No place to write pictures")?;
+            let name = format!("page-{page}-{}.{ending}", saved.len() + 1);
+            write(&folder.join(&name), data)?;
+            let place = format!("{link}/{name}");
+            saved.push((name, blake3::hash(data).to_hex().to_string()));
+            Ok(place)
+        };
+        let engines = parse::Engines {
+            keep: (job.images.is_some() && !job.reduced).then_some(&mut keep),
+            ..engines
+        };
         let parsed = parse::parse_file(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
@@ -314,6 +344,7 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
+            images: saved,
             ..Parsed::default()
         };
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;

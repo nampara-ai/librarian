@@ -23,7 +23,7 @@ struct Field {
 
 enum After<'a> {
     Box(Xml<'a>),
-    Picture(String),
+    Picture(String, Option<String>),
     Chart(String),
     Diagram(String),
 }
@@ -560,7 +560,7 @@ impl Reader {
                     self.carry = carry;
                 }
                 _ if self.furniture.is_some() => {}
-                After::Picture(description) => self.out.picture(&description),
+                After::Picture(description, part) => self.out.picture(&description, part),
                 After::Chart(part) => {
                     if let Some(chart) = drawing::chart(&mut self.package, &part) {
                         self.out.add(Role::Caption, Rich::made(chart.title));
@@ -855,6 +855,7 @@ impl Reader {
         let boxed = !held.is_empty();
         into.after.extend(held.into_iter().map(After::Box));
         let mut pictured = false;
+        let mut media = None;
         for part in node.descendants().filter(|n| n.is_element()) {
             match part.tag_name().name() {
                 "chart" => {
@@ -869,7 +870,11 @@ impl Reader {
                         return;
                     }
                 }
-                "blip" | "imagedata" => pictured = true,
+                "blip" | "imagedata" => {
+                    pictured = true;
+                    let id = part.value("embed").or_else(|| part.value("id"));
+                    media = media.or_else(|| drawing::target(&self.relations, id));
+                }
                 "decorative" if part.value("val") == Some("1") => return,
                 _ => {}
             }
@@ -904,6 +909,7 @@ impl Reader {
             .unwrap_or_default();
         into.after.push(After::Picture(
             described.split_whitespace().collect::<Vec<_>>().join(" "),
+            media,
         ));
     }
 
@@ -950,7 +956,7 @@ impl Reader {
                                 let part = self.cell(node)?;
                                 separate(part, &mut whole);
                             }
-                            After::Picture(text) => separate(Rich::made(text), &mut whole),
+                            After::Picture(text, _) => separate(Rich::made(text), &mut whole),
                             After::Chart(part) => {
                                 if let Some(chart) = drawing::chart(&mut self.package, &part) {
                                     separate(Rich::made(chart.title), &mut whole);

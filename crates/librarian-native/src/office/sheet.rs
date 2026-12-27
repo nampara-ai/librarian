@@ -126,6 +126,7 @@ pub struct Sheet {
     pub merges: Vec<Reach>,
     pub tables: Vec<(Reach, u32)>,
     pub extra: Vec<(Role, Rich)>,
+    pub media: Vec<Option<String>>,
     pub charts: Vec<Grid>,
 }
 
@@ -489,6 +490,11 @@ impl Sheet {
                     .and_then(|n| n.value("descr"))
                     .unwrap_or_default();
                 self.extra.push((Role::Picture, Rich::plain(described)));
+                let blip = node.descendants().find(|n| n.is("blip"));
+                self.media.push(drawing::target(
+                    &relations,
+                    blip.and_then(|n| n.value("embed")),
+                ));
             } else if node.is("chart")
                 && let Some(target) = drawing::target(&relations, node.value("id"))
                 && let Some(chart) = drawing::chart(package, &target)
@@ -507,6 +513,7 @@ impl Sheet {
             out.heading(2, Rich::made(self.name.as_str()));
         }
         let extra = std::mem::take(&mut self.extra);
+        let mut media = std::mem::take(&mut self.media).into_iter();
         let charts = std::mem::take(&mut self.charts);
         let mut parts = self.cut();
         for part in &mut parts {
@@ -535,7 +542,7 @@ impl Sheet {
         rest.lay(out);
         for (role, content) in extra {
             if role == Role::Picture {
-                out.picture(&content.text);
+                out.picture(&content.text, media.next().flatten());
             } else {
                 out.add(role, content);
             }

@@ -12,8 +12,24 @@ pub struct RenderOptions {
     pub styles: bool,
     /// Mark the position of pictures with an HTML comment.
     pub pictures: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
     /// Project grouped column headings and retained illustrations for portable reading.
     pub reading_edition: bool,
+}
+
+fn address(place: &str) -> String {
+    place
+        .chars()
+        .map(|c| match c {
+            c if c.is_alphanumeric() || "-._~/".contains(c) => c.to_string(),
+            c => c
+                .to_string()
+                .bytes()
+                .map(|byte| format!("%{byte:02X}"))
+                .collect(),
+        })
+        .collect()
 }
 
 impl Default for RenderOptions {
@@ -23,6 +39,7 @@ impl Default for RenderOptions {
             page_markers: false,
             styles: true,
             pictures: true,
+            linked: false,
             reading_edition: false,
         }
     }
@@ -36,6 +53,7 @@ impl RenderOptions {
             page_markers: false,
             styles: false,
             pictures: false,
+            linked: false,
             reading_edition: false,
         }
     }
@@ -607,6 +625,9 @@ pub fn markdown_with_locations(
                     if let Some(asset) = &element.image_asset {
                         piece = format!("![Illustration on page {}](assets/{asset})", element.page);
                     }
+                } else if let Some(place) = element.image_asset.as_ref().filter(|_| options.linked)
+                {
+                    piece = format!("![Picture on page {}]({})", element.page, address(place));
                 } else if options.pictures && element.bbox == Rect::default() {
                     piece = format!("<!-- picture: page {} -->", element.page);
                 } else if options.pictures {

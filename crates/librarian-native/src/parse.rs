@@ -386,6 +386,7 @@ pub struct Engines<'a, R = Reader> {
     pub reader: Option<&'a mut R>,
     pub modelled: Option<&'a mut Modelled>,
     pub drawing: Option<&'a mut dyn FnMut(bool)>,
+    pub keep: Option<Keep<'a>>,
 }
 
 impl<R> Default for Engines<'_, R> {
@@ -394,6 +395,7 @@ impl<R> Default for Engines<'_, R> {
             reader: None,
             modelled: None,
             drawing: None,
+            keep: None,
         }
     }
 }
@@ -402,6 +404,7 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
     parse_retaining(pdfium, path, Engines::default(), None, |_, _| Ok(()))
 }
 
+pub type Keep<'a> = &'a mut dyn FnMut(u32, &str, &[u8]) -> Result<String>;
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
 pub fn drawn(path: &Path) -> bool {
@@ -412,10 +415,11 @@ pub fn readable(path: &Path) -> bool {
     drawn(path) || crate::office::supported(&crate::extract::format(path))
 }
 
-fn office(path: &Path) -> Result<Parsed> {
+fn office(path: &Path, keep: Option<Keep<'_>>) -> Result<Parsed> {
     let started = Instant::now();
-    let document =
+    let mut document =
         crate::office::parse(path).with_context(|| format!("Cannot open {}", path.display()))?;
+    crate::office::pictures(path, &mut document, keep)?;
     Ok(Parsed {
         input: DocumentInput {
             format: document.format.clone(),
@@ -467,7 +471,7 @@ pub fn parse_file(
         }
         Ok(parsed)
     } else {
-        office(path)
+        office(path, engines.keep)
     }
 }
 
@@ -579,6 +583,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         mut reader,
         modelled,
         drawing,
+        keep,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -715,6 +720,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
         pictures::retain(&pdf, &input, &mut document, save)?;
+    }
+    if let Some(keep) = keep {
+        pictures::export(&pdf, &input, &mut document, &tilts, &mut progress, keep)?;
     }
     let finished = started.elapsed();
     Ok(Parsed {

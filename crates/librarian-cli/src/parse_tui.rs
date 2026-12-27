@@ -16,6 +16,7 @@ struct Draft {
     recursive: bool,
     furniture: bool,
     plain: bool,
+    images: bool,
     words: bool,
     ocr: bool,
     structure: bool,
@@ -228,6 +229,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.plain)
             ),
             format!(
+                "   {} Save pictures and link them in the Markdown",
+                check(draft.images)
+            ),
+            format!(
                 "   {} Include word positions in the JSON",
                 check(draft.words)
             ),
@@ -306,10 +311,11 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             2 => draft.recursive = !draft.recursive,
             3 => draft.furniture = !draft.furniture,
             4 => draft.plain = !draft.plain,
-            5 => draft.words = !draft.words,
-            6 => draft.ocr = !draft.ocr,
-            7 => draft.structure = !draft.structure,
-            8 => {
+            5 => draft.images = !draft.images,
+            6 => draft.words = !draft.words,
+            7 => draft.ocr = !draft.ocr,
+            8 => draft.structure = !draft.structure,
+            9 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
                     ui::notice(
                         terminal,
@@ -332,6 +338,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     RenderOptions::default()
                 };
                 options.furniture = draft.furniture;
+                options.linked = draft.images;
                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
                 // The Tesseract language is the configured one.
                 let language = draft.ocr.then(|| {
@@ -404,7 +411,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     Next::Home | Next::Back => return Ok(message),
                 }
             }
-            9 => {
+            10 => {
                 if past.is_empty() {
                     ui::notice(
                         terminal,

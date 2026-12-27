@@ -378,6 +378,7 @@ fn parsed_pdf(
             reader: reader.as_deref_mut(),
             modelled: None,
             drawing: None,
+            keep: None,
         },
         Some(&mut |crop| save_image(library, crop)),
         |done, total| {
