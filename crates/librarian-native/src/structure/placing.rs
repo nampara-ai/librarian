@@ -483,6 +483,15 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     for (&id, &cell) in &home {
         held[cell].push(id);
     }
+    // A fully supported proposal can claim each cell using only source
+    // tokens. Never place a stray number later by nearest-box proximity.
+    if matching.printed.iter().any(|(id, token)| {
+        hull.contains_center(&page.words[*id as usize].bbox)
+            && !home.contains_key(id)
+            && token.chars().any(char::is_numeric)
+    }) {
+        return None;
+    }
     let confirmed = matching.used.iter().filter(|u| **u).count();
     let confirmed = confirmed as f32 / matching.used.len() as f32;
     let covered = found as f32 / all.max(1) as f32;
@@ -512,7 +521,17 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     }
     let strayed = strayed(&cells, &bands.columns);
     let (rows, cells) = level(page, &hull, cells, &bands.columns)?;
-    if conflicting_amounts(page, &cells) {
+    if conflicting_amounts(page, &cells) || !coherent_grid(page, &cells) {
+        return None;
+    }
+    // Reformatting a proposed header must never silently renumber an
+    // anchored value. Compare the ultimate addresses with the matched fields.
+    if cells.iter().any(|cell| {
+        cell.words.iter().any(|id| {
+            let field = &fields[home[id]];
+            field.row != cell.row || field.col != cell.col
+        })
+    }) {
         return None;
     }
     Some(Placed {
@@ -530,6 +549,58 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             }),
         },
     })
+}
+
+// For numeric tables, simple cells in a printed row must have compatible
+// vertical extents. Bound each column independently of the proposed boxes.
+// Adjacent columns need a possible dividing line on every ordinary row.
+// Spanning headers and multi-row cells have no unique edge, so skip those.
+fn coherent_grid(page: &PageInput, cells: &[ShapeCell]) -> bool {
+    let numeric = |c: &ShapeCell| {
+        c.words
+            .iter()
+            .any(|&id| page.words[id as usize].text.chars().any(char::is_numeric))
+    };
+    if !cells.iter().any(numeric) {
+        return true;
+    }
+    let mut columns = BTreeMap::<u32, Rect>::new();
+    let mut previous_bottom = f32::NEG_INFINITY;
+    for row in cells.chunk_by(|a, b| a.row == b.row) {
+        let mut top = f32::NEG_INFINITY;
+        let mut bottom = f32::INFINITY;
+        let mut first = f32::INFINITY;
+        let mut last = f32::NEG_INFINITY;
+        for cell in row
+            .iter()
+            .filter(|c| !c.empty && c.rowspan == 1 && c.colspan == 1)
+        {
+            let bbox = cell.bbox;
+            top = top.max(bbox.y);
+            bottom = bottom.min(bbox.bottom());
+            first = first.min(bbox.y);
+            last = last.max(bbox.bottom());
+            columns
+                .entry(cell.col)
+                .and_modify(|b| *b = b.union(&bbox))
+                .or_insert(bbox);
+        }
+        if top >= bottom || first < previous_bottom {
+            return false;
+        }
+        previous_bottom = previous_bottom.max(last);
+    }
+    let mut earlier: Option<Rect> = None;
+    let mut forward = true;
+    let mut backward = true;
+    for &bbox in columns.values() {
+        if let Some(prev) = earlier {
+            forward &= prev.right() <= bbox.x;
+            backward &= bbox.right() <= prev.x;
+        }
+        earlier = Some(bbox);
+    }
+    forward || backward
 }
 
 // A single cell cannot justify spanning a wide numeric gutter. This also
@@ -1068,6 +1139,47 @@ mod source_order_tests {
     }
 
     const SIZES: [usize; 8] = [1, 2, 3, 5, 8, 9, 12, 20];
+
+    #[test]
+    fn careful_routes_adoptions_and_rollbacks_for_review() {
+        use librarian_core::layout::Tier;
+        for corrupt in [false, true] {
+            let page = ledger(4);
+            let strip = strips(&page)[0];
+            let proposal = reading(&page, 5);
+            let mut input = DocumentInput {
+                format: "pdf".into(),
+                fonts: vec![Font::default()],
+                pages: vec![page],
+                ..Default::default()
+            };
+            let doc = crate::structure::checked_readings(&mut input, |d| {
+                let page = &mut d.pages[0];
+                adopt(page, strip, &proposal);
+                let region = &mut page.regions.as_mut().unwrap()[0];
+                assert!(region.spelled());
+                if corrupt {
+                    // Simulate an extra claim which cannot match the exported word map.
+                    region.table.as_mut().unwrap().cells[0].words.push(0);
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert!(doc.stats.accounted());
+            assert_eq!(doc.routing[0].tier, Tier::Review);
+            assert_eq!(doc.pages[0].tier, Tier::Review);
+            assert_eq!(doc.stats.tiers["review"], 1);
+            assert_eq!(
+                doc.routing[0].reasons.last().unwrap().contains("retained"),
+                corrupt
+            );
+            assert_eq!(
+                input.pages[0].regions.as_ref().unwrap()[0].spelled(),
+                !corrupt
+            );
+            assert!(markdown(&doc, Default::default()).contains("| Revenue | $1200 | $9800 |"));
+        }
+    }
 
     #[test]
     fn accepts_matching_amounts_and_keeps_source_word_ids() {

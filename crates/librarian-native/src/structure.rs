@@ -14,9 +14,9 @@ use std::path::Path;
 mod decoder;
 mod markup;
 mod placing;
-/// Replay a local model transcript against a known crop in page coordinates.
-/// This applies the same checks as careful reading. Call before reconstruction.
-pub use placing::adopt as consider_table_reading;
+mod verified;
+pub(crate) use verified::checked_readings;
+pub use verified::replay_table_reading;
 mod slices;
 pub(crate) mod transcripts;
 mod weights;

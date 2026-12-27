@@ -2,8 +2,8 @@
 //! Reads paths from the command line, emits JSONL to a private scratch file.
 //! No models, benchmark labels or test references are accessed here.
 use anyhow::{Context, Result, ensure};
-use librarian_core::layout::{self, Rect};
-use librarian_native::{parse, structure::consider_table_reading};
+use librarian_core::layout::Rect;
+use librarian_native::{parse, structure::replay_table_reading};
 use serde_json::json;
 use std::{env, fs, path::PathBuf};
 
@@ -24,22 +24,11 @@ fn main() -> Result<()> {
             .file_stem()
             .and_then(|s| s.to_str())
             .context("expected UTF-8 stem")?;
-        let page = &mut parsed.input.pages[0];
-        if transcripts != std::path::Path::new("-") {
+        let teacher = if transcripts != std::path::Path::new("-") {
             let reply = fs::read_to_string(transcripts.join(format!("{id}.txt")))?;
+            let page = &parsed.input.pages[0];
             let crop = Rect::new(0., 0., page.width, page.height);
-            consider_table_reading(page, crop, &reply);
-        }
-        let accepted = page
-            .regions
-            .iter()
-            .flatten()
-            .filter(|r| r.spelled())
-            .count();
-        let teacher = if accepted == 1 {
-            let doc = layout::reconstruct(&parsed.input);
-            ensure!(doc.stats.accounted(), "unaccounted teacher page");
-            Some(doc.elements)
+            replay_table_reading(&mut parsed.input, crop, &reply)?.map(|doc| doc.elements)
         } else {
             None
         };

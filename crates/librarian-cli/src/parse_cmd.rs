@@ -356,7 +356,7 @@ fn work(
     }
     if request.careful.lines || request.careful.tables {
         use librarian_native::assets;
-        settings.push("vision source checks v1".into());
+        settings.push("vision source checks v2".into());
         for asset in assets::defaults()? {
             if assets::CAREFUL.contains(&asset.folder.as_str()) {
                 settings.push(asset.sha256.into());

@@ -335,7 +335,7 @@ enum Command {
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
         /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
-        /// `careful` reads every page and also reads the tables with a local vision model, which is much slower
+        /// `careful` reads every page and also reads the tables with a slower local vision model. Check flagged tables against the source
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
         /// Parse this many files at the same time. The default follows the processor and the free memory

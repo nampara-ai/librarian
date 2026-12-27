@@ -784,9 +784,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
-        modelled.transcribe(&pdf, &mut input, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
-            document = reconstruct(&input)?;
+            document = if modelled.vision.is_some() {
+                crate::structure::checked_readings(&mut input, |pages| {
+                    modelled.transcribe(&pdf, pages, &tilts, &mut progress)
+                })?
+            } else {
+                reconstruct(&input)?
+            };
         }
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
