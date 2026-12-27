@@ -1,0 +1,56 @@
+LIBRARIAN    /    FAST VISION
+December 26, 2026
+
+The final candidate is d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3.
+Local branch codex/scan-weight. No push, PR or changes to Claude's branch.
+The codex/fast-vision ref preserves a545311 before the style calibration.
+
+Read Librarian-Fast-Vision.txt for measurements and limits. See scores.csv
+for all five profiles. Run sha256sum -c SHA256SUMS in this directory to
+verify payloads on Linux. The graphic uses the default table run.
+
+IMPORT
+
+The Git bundle carries all three local commits after Claude's 240a0e8.
+From any Librarian checkout with that commit, point KIT at this folder.
+
+    KIT=/absolute/path/to/unpacked-kit
+    git bundle verify "$KIT/Librarian-Fast-Vision.bundle"
+    git fetch "$KIT/Librarian-Fast-Vision.bundle" refs/heads/codex/scan-weight
+    git worktree add -b review/fast-vision ../fast-vision FETCH_HEAD
+
+If you already have the earlier Fast Structure commit 388df9c, the
+two numbered patches apply to that parent in order. The bundle
+includes both patches. Choose one import method. The archive librarian-source.tar.gz
+contains the full committed tree, including docs and tests, for a build
+without Git. The package contains source. It excludes customer data,
+benchmark files, third-party engines and binaries.
+
+RUN
+
+Use the pinned Rust toolchain, the system dependencies in README.md and
+a local PDFium installation. Build in the repository root.
+
+    cargo build --locked --release -p librarian-cli --bin librarian
+    BIN=target/release/librarian
+    "$BIN" parse mixed.pdf -o out-fast --create-output --words --pdfium "$PDFIUM"
+    "$BIN" parse mixed.pdf -o out-scans --create-output --words --pdfium "$PDFIUM" --ocr=selective
+
+The first command uses the text layer and selectively measures visible
+styles. The built-in decision trees are still present. Missing text in
+scans remains unread. The second command can recognize text through
+the existing local Paddle installation or installed Tesseract. Tests
+used Tesseract 5.5.0 with English data, clean workspaces and no separately
+installed layout, table or vision-language model. Check the OCR page
+count and outstanding review queue. Use standard --ocr to include small
+illustrations on text-rich pages. Use distinct fresh output folders.
+The parser can reuse earlier output in an existing directory.
+
+REPRODUCTION
+
+The tracked Rust implementation lives in librarian-source.tar.gz.
+Use verify-local.sh for the public benchmarks. checks/ contains the
+additional experiment scripts. See checks/README.txt. Run in a new
+directory. Both the Git bundle and the patch have been tested. The
+bundle fetch yielded the recorded commit in a separate shallow clone.
+The patched 388df9c tree matched the committed tree exactly.

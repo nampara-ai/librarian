@@ -1,0 +1,2 @@
+table            all  pages  503 missing 0  grits_trm_composite 0.7352  grits_con 0.8049  table_record_match 0.6422
+text_formatting  all  pages  476 missing 0  semantic_formatting 0.5790

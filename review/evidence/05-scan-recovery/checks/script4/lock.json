@@ -1,0 +1,10 @@
+{
+  "protocol.txt": "9a9a355707876905c33133e4f7d4d12a8316322f720e7d95d42c0b0495d155fe",
+  "generate.py": "2a6e8a773523a73c82cd23dd651e6c2682aef0cf961f85a75cb0ced6277772d5",
+  "evaluate.py": "3a6ea78039bbde614821ff2789c6bb0557ef2ce24fa52625e74850c50761b139",
+  "manifest.json": "8eafffc3fda22c4bc569c33e254c93785f1d221d0d1d529598982982b059d913",
+  "../unseen4/score.py": "40684eb8ab1d597c9728b35ffc5954685a0fce7a4539e79f3ba59c84ab6c5316",
+  "../unseen4/prepare.py": "5e7f8f8b5d131df80c1f3ff8d996b6ae460c5a3b0927b6a28429c0ebb3e33139",
+  "../unseen4/fetch.py": "1dd07b91af4ca278830b90c6419888842103584b016cba83538ff1453dcefb44",
+  "../unseen4/multilingual.py": "428d581cebbb62bd9c0af20e2b0f9c2acef4827eedd01f0d0a87222bd4139cbd"
+}

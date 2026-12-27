@@ -1,0 +1,30 @@
+Independent bare-scan transfer check. Version 2
+
+Use the pinned PubTabNet validation source from apoidea/pubtabnet-html at 0d58324674ff93825c972f7fdfd2887e0ae0a247. Source file hash and exact URL are in manifest.json. This is an independent selection of article IDs from the same scientific image-crop distribution as the earlier 64-case diagnostic. It assesses table recovery within crops. Page location and degradation from physical rescanning are outside scope.
+
+Before measuring the current candidate, exclude the 64 prior crops via article IDs and normalized cell text. Also screen for matching article IDs where available in earlier fixture sources and normalized text matches against available table labels from prior ParseBench, OpenDataLoader and OmniDocBench inputs. Sort all 9,115 items by SHA-256 of v2-scan-blind- followed by decimal image ID. Repeat the original numeric and bounds selection. Require rectangular tables of 4 to 24 rows, 3 to 12 columns, at most 144 occupied slots including spans, at least 4 scalar values tied to labels and at least two distinct labels on each axis. Ignore duplicates and reserve up to 72 per stratum. From these select the first 24 unique-article tables with spans and 24 without, subject to the image limits in prepare.py. Verify zero overlap in source ID, normalized text, article prefix, raw image digest and HTML label digest against the previous 64. These checks cannot exclude shared templates or previous training on public images.
+
+Convert each real crop to grayscale, expand with 18 white pixels on each edge, resample twofold with Lanczos and place on an image-only PDF page at 144 DPI. Assert that the resulting PDF has no embedded text. No searchable counterpart is produced.
+
+Use only --ocr=selective with one CLI worker and one logical CPU. The optical library contains the local Paddle models. The wrapper sets PATH to a directory with no Tesseract and the driver verifies OCR usage in successful outputs. Hash both binaries, the actual installed engines and PDFium. Internal checks test comparability across both runs. Wall time excludes scoring and may include resource contention.
+
+Scoring
+
+Primary metric is exact numeric assignment to a row label and column label, number_at_label_pair micro F1. Count the multiset of triples consisting of the first column's row key, the bottommost nonempty matching column label among header rows and a scalar value. Use marked header rows or the first row by default. Normalize labels to alphanumeric lowercase, use Unicode NFKC, remove whitespace and presentation marks, and preserve signs, separators and percent markers on numbers. Include elementary body cells with one number and both labels. A multirow or multicolumn body cell is ineligible for a triple. Numeric headers and a first column containing numbers enter the value coverage measure. Exact triples are invariant to permutation of body rows and non-key columns. Duplicate entries count by multiplicity. Errors in either label can lower this strict measure. It does not isolate assignment from OCR failure.
+
+Also report multiset F1 for all exact nonempty cell strings and all numeric cell strings, plus unordered pairs of numeric cells sharing a row or column. Anchor spanning cells at their top left for pairs. Measure intersections within each page and pool the counts to compute micro F1. Order-sensitive diagnostics are the mean of per-page content and structure-only TEDS from Librarian's DP scorer on normalized table HTML with spans retained. Coverage counts any decodable table per page. Missing outputs or empty predictions contribute zero true positives and zero TEDS. Invalid grids count as invalid and supply no assigned values. Keep all cases, including failures.
+
+Freeze scripts, protocol, labels, metadata, scorer and PDF digests before the baseline. Compare one candidate against the guard build, 46e70f495c877ac21c9e2be1b922349f72bdbef8. Compare all 48 crops without inspecting individual outcomes. Save paired changes and 95 percent percentile bootstrap intervals from 10,000 whole-table resamples with seed 16328. Intervals describe variation within this deliberately balanced cohort. Metrics are identical to the previous challenge. Report uncertainty on this sample and preserve scores for negative changes.
+
+Reproduction
+
+Use a clean sibling of fresh-table/ with the original first manifest.json available in fresh-table/. Use the same data locations as its protocol. Keep existing lock, manifest and aggregates elsewhere while regenerating. If fresh-table/public.parquet is absent, prepare.py downloads the pinned validation input. Set PDFIUM to the PDFium shared library. SCAN_LIBRARY defaults to the adjacent optical-lab directory containing the local engines. Create a sibling empty directory missing-ts/. The lab system has a bash symlink in that directory. Use an available logical CPU if CPU 8 is unsuitable.
+
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+    chmod +x paddle-wrapper.sh
+    taskset -c 8 python prepare.py
+    taskset -c 8 python verify.py freeze
+    taskset -c 8 python verify.py baseline ../guard-opt
+    taskset -c 8 python verify.py candidate ../candidate-opt
+
+Preserve prepare.py, fields.py, verify.py, paddle-wrapper.sh, protocol.txt, manifest.json, lock.json and the two summary.json files. Keep source images, generated PDFs and labels outside the distribution.

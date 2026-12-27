@@ -1,0 +1,855 @@
+{
+  "profile": {
+    "mode": "multilingual",
+    "tesseract": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b",
+    "version": "tesseract 5.5.0",
+    "packs": {
+      "ara.traineddata": "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729",
+      "ben.traineddata": "31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964",
+      "chi_sim.traineddata": "a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730",
+      "chi_tra.traineddata": "529c5b5797d64b126065cd55f2bb4c7fd7b15790798091b1ff259941a829330b",
+      "configs/alto": "23a038ff290c7471a1a8aa4b5d23e310b0bf49f718480dad6b619a7d06eca330",
+      "configs/ambigs.train": "717e534fd4330ed3f9bdb006f0465aa2633cca866786a8f8d469dbd4b01c10c2",
+      "configs/api_config": "2929bc0f1d2ba77f28cfc230f7b835b2b54038c0f9d2e8e4c5ada43803c999fd",
+      "configs/bigram": "65e6583abc617a34d4091285181f2493d312c296a85629ac3c092d3b93b6e554",
+      "configs/box.train": "a421355e3488bf3fdfc14a1bdcca08c6f6414ec92c53f0eea22317c868c1a623",
+      "configs/box.train.stderr": "3e62cd37d2383abf0c6dfa5ba39fd1187fcff6856c4f4f27ea1554cb4c1874d2",
+      "configs/digits": "e757d95bb1e51444860ea10d7f2c8bb8a0c9c4ccc58a0e8c67e8dc2933a56e2e",
+      "configs/get.images": "28c774c157a2f48d835a1d58f5a35dd70106c136e176572ee43bbf46f3d65c92",
+      "configs/hocr": "d6a7ec7c5143317a59fce2393054f6b7a8261824b934e7426fdd24febc929ad6",
+      "configs/inter": "46303bf83668e446f4966d1ebf7418ad9f0c5e08836bc59d98cae3bbfc3aee9d",
+      "configs/kannada": "7d34fec99283142a3a22d157dc5cc8824b93ee923e576e6bfd1b026039c2e8f0",
+      "configs/linebox": "eb0279527b009a53432a9e1dde85bf42814901393546bc365bb61837f83355c9",
+      "configs/logfile": "5eed5e41e5fbbf0862836c0e4cda7821f8e08441645858ec6821ab41d926e195",
+      "configs/lstm.train": "3d1f8e5ab4e41467fdd938dc4d266eea081b477f8d74ab6b198dd1d854b5301c",
+      "configs/lstmbox": "61255d1b7c9df76b673ff43d2d91cda7f4c3c2e7d7f0643a71b212739833017e",
+      "configs/lstmdebug": "62d40d7a7d80315e10cdca2561d2ddf2981f53dfdbd567513b04d36f3add7f4e",
+      "configs/makebox": "a8fe20a2bc9ff1e9e8ed06d56845336c978627b8e965600abd63f1f412c18ffe",
+      "configs/page": "6e4b43f27a77124e66c87fce8de518ff81e918d3cc36fe71a3d01179c1856a07",
+      "configs/pdf": "54d56e81dfefe289b0d2e4c7bc9bbe662711f5b8255c128b73bcd66efb6bba1a",
+      "configs/quiet": "8a93fad8251f61b5f17b8628203a0e068c71e0907cd63012ab22afb7b560fce3",
+      "configs/rebox": "73ca35d7d71084fb88e2eb9a5c53ad91682754b3aecb918dece7591ec22a0b26",
+      "configs/strokewidth": "ffb140aadd3e26d0d9b3b355d592b50cff8b2c3ce0394b4a6de4fabc1c0942c9",
+      "configs/tsv": "59d079bb75d8b3d7c839a3564580cb559e362c93a9d70f234e421c0c3e767e04",
+      "configs/txt": "9bcbdbe285fd3a024be563cb237751ceb3435d86610e231f08894023321af5d7",
+      "configs/unlv": "1b02e7801de71f0757a26ba6d749e9182a0d9971929966bebb67f99db8733f40",
+      "configs/wordstrbox": "9d1787cdce085ad36dc9d6ba6b2702ac262beaf06a0bb4a0b84355f6458261e5",
+      "deu.traineddata": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+      "ell.traineddata": "4fba8a0b461038d51f1c20d043d4f2ac38c4e778f1b90830847f7bd8fa3ba726",
+      "eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "fra.traineddata": "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca",
+      "heb.traineddata": "11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db",
+      "hin.traineddata": "4c73ffc59d497c186b19d1e90f5d721d678ea6b2e277b719bee4e2af12271825",
+      "jpn.traineddata": "1f5de9236d2e85f5fdf4b3c500f2d4926f8d9449f28f5394472d9e8d83b91b4d",
+      "kan.traineddata": "bd31e6b6ae93271e3bcf5383d306d8eefbb91542937cd6d735a5930c970e61d8",
+      "kor.traineddata": "6b85e11d9bbf07863b97b3523b1b112844c43e713df8b66418a081fd1060b3b2",
+      "mar.traineddata": "0ba3f2d116972e72fe9e176bc84c38e81dfb6670f4ed1f7f6c8e16a27da7cb61",
+      "osd.traineddata": "9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff",
+      "pol.traineddata": "c4476cdbc0e33d898d32345122b7be1cbf85ace15f920f06c7714756e1ef79b2",
+      "rus.traineddata": "e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225",
+      "sin.traineddata": "bc75c6df2375a30c9f7e759fa7d4b58ae3ecf9ce72668a702d01acb13e551422",
+      "spa.traineddata": "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464",
+      "tam.traineddata": "d02fbec24be4b07e32e80d0ccfc3b6b67a3c5d61c9d0a7c8532677990912c6ec",
+      "tel.traineddata": "d10691fddd5b67802e1c12800ebb321d3b8bcd8d24a2ac3ff206f93188c04ab5",
+      "tessconfigs/batch": "d91107c3a8c1c311b00c64aee56cbce4d48894c6e5762165f1ec7871c7b7bf4e",
+      "tessconfigs/batch.nochop": "5acabb534cfd4fd8fe111c854955e1ffa9390619ef43775b1a5fbaf5283f68bb",
+      "tessconfigs/matdemo": "d098cdf6ffe691ccc9dfa4490603f6ae33cdd313010cedfa50007ebde3ddd2d0",
+      "tessconfigs/msdemo": "0ed753a05ea60766f4269d81873b6390e937ea2df1758de91c57db7e92429555",
+      "tessconfigs/nobatch": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "tessconfigs/segdemo": "7ec19f77f8c76b4dfb33ec8b13e11d7685ae5c9cf6eca4e7333cce0513ddac56",
+      "tha.traineddata": "294227cc2d1292b0acb28d61d4115c88252b96d466ca90b417cf4cf0c67bf07c",
+      "tur.traineddata": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7",
+      "vie.traineddata": "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1"
+    },
+    "launcher": "428d581cebbb62bd9c0af20e2b0f9c2acef4827eedd01f0d0a87222bd4139cbd"
+  },
+  "identity": {
+    "lock": "3626c4d32b1268bbbfa139fabba227785cdbd53dc528d9886f3d137aac5c172f",
+    "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+    "engines": {
+      "engines/det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+      "engines/det/inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
+      "engines/onnxruntime/lib/libonnxruntime.so.1.22.0": "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673",
+      "engines/onnxruntime/lib/libonnxruntime_providers_shared.so": "e4706ea02be3999167f000bb1ff7391c86e95d2d96f78eb33225c14b172a8451",
+      "engines/rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+      "engines/rec/inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+      "engines/rec-arabic/inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
+      "engines/rec-arabic/inference.yml": "21368419e6c016c31db55d316d59e11c128e1913e6e6fe10287084710043d3a6",
+      "engines/rec-cyrillic/inference.onnx": "5371ee1ddaa7983cc62d0818d99e982b6804638c85e4f960d59a574094e172e5",
+      "engines/rec-cyrillic/inference.yml": "5c76cc91fa98410178a09f498db10050d0ec1634a660053d3005ab7be581f501",
+      "engines/rec-devanagari/inference.onnx": "cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986",
+      "engines/rec-devanagari/inference.yml": "9bd172dd26440c8ce94d1cde5d5baea6aefdc7cf3c5c8492e0beedef656d4e54",
+      "engines/rec-greek/inference.onnx": "2acf17fcaea2bc81b878e311e6263b8885f48bb03796f75f9f30ed3242bbaa6d",
+      "engines/rec-greek/inference.yml": "17d85b2fe2d2f24cd4ab07bcbc33e0c126859b956ced36e281dc65e2d0c1f0bf",
+      "engines/rec-korean/inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+      "engines/rec-korean/inference.yml": "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
+      "engines/rec-quick/inference.onnx": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+      "engines/rec-quick/inference.yml": "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1",
+      "engines/rec-tamil/inference.onnx": "c6d2b682d2a0ea4cb1fccdba295976f93fd439964d16cdc666cadef531accbee",
+      "engines/rec-tamil/inference.yml": "88a28f5a1bb30cabe38a0985cb5e6619fa4f0c7c78e57a08274674228c5219a6",
+      "engines/rec-telugu/inference.onnx": "8238bfc46d4cffe720ed6706e3842802467343497428693ff2bfb4e6b3caa36b",
+      "engines/rec-telugu/inference.yml": "acebbe53f1831bf28ddfed75aedf58225d7aa5d09100c1d5a9140a2a53b137ce",
+      "engines/rec-thai/inference.onnx": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
+      "engines/rec-thai/inference.yml": "f6ba7fefc38ca1ff398ddafa75d67d16e0b3757c4e6c833adffee98a981766c9"
+    }
+  },
+  "binary": "b3fb5a5ebd409a206fb8ad700624e799995629e2bd0b4ad1e24906cc8e3deba2",
+  "output_digest": "69f36e78584130170c007be220af69fdd3732630e49243e51bc7cb5bbb9736ad",
+  "requested": 36,
+  "received": 36,
+  "missing": 0,
+  "errors": 0,
+  "ocr_pages": 36,
+  "elapsed_seconds": 306.85692158500024,
+  "affinity": [
+    6,
+    7
+  ],
+  "exit": 0,
+  "groups": {
+    "non_English": {
+      "n": 32,
+      "means": {
+        "trigram_F1": 0.8571881230336295,
+        "precision": 0.8624227361404071,
+        "recall": 0.8527762245662027,
+        "CER": 0.14263563031952264,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.24871069923360078,
+          "interval95": [
+            0.1609087032746363,
+            0.33579573322772865
+          ],
+          "up": 16,
+          "down": 1,
+          "ties": 15
+        },
+        "precision": {
+          "change": 0.252419931350842,
+          "interval95": [
+            0.1615316764917272,
+            0.343094499514985
+          ],
+          "up": 16,
+          "down": 1,
+          "ties": 15
+        },
+        "recall": {
+          "change": 0.2458042839446336,
+          "interval95": [
+            0.16133742650248753,
+            0.3288968591633831
+          ],
+          "up": 16,
+          "down": 1,
+          "ties": 15
+        },
+        "CER": {
+          "change": -0.2683850303752015,
+          "interval95": [
+            -0.35294607206235357,
+            -0.18279216330394074
+          ],
+          "up": 1,
+          "down": 16,
+          "ties": 15
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 32
+        }
+      }
+    },
+    "clean": {
+      "n": 16,
+      "means": {
+        "trigram_F1": 0.9157485555200816,
+        "precision": 0.9185300202432015,
+        "recall": 0.9130784884653311,
+        "CER": 0.07406802596773135,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.308628576876817,
+          "interval95": [
+            0.2434038568847806,
+            0.3739324405171842
+          ],
+          "up": 8,
+          "down": 1,
+          "ties": 7
+        },
+        "precision": {
+          "change": 0.3098347573748214,
+          "interval95": [
+            0.24295216153389365,
+            0.3768355565254418
+          ],
+          "up": 8,
+          "down": 1,
+          "ties": 7
+        },
+        "recall": {
+          "change": 0.307512342473399,
+          "interval95": [
+            0.2438568145887599,
+            0.37120790321979585
+          ],
+          "up": 8,
+          "down": 1,
+          "ties": 7
+        },
+        "CER": {
+          "change": -0.33226697914702813,
+          "interval95": [
+            -0.393328845745346,
+            -0.27120511254871027
+          ],
+          "up": 1,
+          "down": 8,
+          "ties": 7
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 16
+        }
+      }
+    },
+    "faded": {
+      "n": 16,
+      "means": {
+        "trigram_F1": 0.7986276905471775,
+        "precision": 0.8063154520376131,
+        "recall": 0.7924739606670744,
+        "CER": 0.21120323467131397,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.18879282159038455,
+          "interval95": [
+            0.1302682688673435,
+            0.24725545921043832
+          ],
+          "up": 8,
+          "down": 0,
+          "ties": 8
+        },
+        "precision": {
+          "change": 0.1950051053268626,
+          "interval95": [
+            0.12915329269101739,
+            0.2603112997262146
+          ],
+          "up": 8,
+          "down": 0,
+          "ties": 8
+        },
+        "recall": {
+          "change": 0.18409622541586823,
+          "interval95": [
+            0.13096817192950808,
+            0.23722427890222836
+          ],
+          "up": 8,
+          "down": 0,
+          "ties": 8
+        },
+        "CER": {
+          "change": -0.20450308160337488,
+          "interval95": [
+            -0.25772639993091073,
+            -0.1512096946730666
+          ],
+          "up": 0,
+          "down": 8,
+          "ties": 8
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 16
+        }
+      }
+    },
+    "ben": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.4613585643372936,
+        "precision": 0.49732234609348297,
+        "recall": 0.4318749011443741,
+        "CER": 0.5661547556277136,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.4613585643372936,
+          "interval95": [
+            0.0,
+            0.9227171286745872
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "precision": {
+          "change": 0.49732234609348297,
+          "interval95": [
+            0.0,
+            0.9946446921869659
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "recall": {
+          "change": 0.4318749011443741,
+          "interval95": [
+            0.0,
+            0.8637498022887482
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "CER": {
+          "change": -0.43384524437228644,
+          "interval95": [
+            -0.8676904887445729,
+            0.0
+          ],
+          "up": 0,
+          "down": 2,
+          "ties": 2
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "sin": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.4847994825355757,
+        "precision": 0.4847994825355757,
+        "recall": 0.4847994825355757,
+        "CER": 0.5367627938798345,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.4847994825355757,
+          "interval95": [
+            0.0,
+            0.9695989650711514
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "precision": {
+          "change": 0.4847994825355757,
+          "interval95": [
+            0.0,
+            0.9695989650711514
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "recall": {
+          "change": 0.4847994825355757,
+          "interval95": [
+            0.0,
+            0.9695989650711514
+          ],
+          "up": 2,
+          "down": 0,
+          "ties": 2
+        },
+        "CER": {
+          "change": -0.4948387096774194,
+          "interval95": [
+            -0.9896774193548388,
+            0.0
+          ],
+          "up": 0,
+          "down": 2,
+          "ties": 2
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "kan": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.9765744480018828,
+        "precision": 0.97656132571625,
+        "recall": 0.976587803350029,
+        "CER": 0.007873792247207561,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.9765744480018828,
+          "interval95": [
+            0.954413438239476,
+            0.9987354577642893
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "precision": {
+          "change": 0.97656132571625,
+          "interval95": [
+            0.9546393349512057,
+            0.9984833164812943
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "recall": {
+          "change": 0.976587803350029,
+          "interval95": [
+            0.9541877524490459,
+            0.9989878542510122
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "CER": {
+          "change": -1.1898373137021092,
+          "interval95": [
+            -1.2150421400483546,
+            -1.1693998924126967
+          ],
+          "up": 0,
+          "down": 4,
+          "ties": 0
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "tam": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "CER": 0.0,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.044741033966685856,
+          "interval95": [
+            0.04318634067600852,
+            0.046295727257363195
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "precision": {
+          "change": 0.04489727261213311,
+          "interval95": [
+            0.04346481910137295,
+            0.046295727257363195
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "recall": {
+          "change": 0.04458459082039373,
+          "interval95": [
+            0.04287345438342427,
+            0.046295727257363195
+          ],
+          "up": 4,
+          "down": 0,
+          "ties": 0
+        },
+        "CER": {
+          "change": -0.016794760752317325,
+          "interval95": [
+            -0.01755033480139192,
+            -0.01599262872948988
+          ],
+          "up": 0,
+          "down": 4,
+          "ties": 0
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "tel": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.9821324881055904,
+        "precision": 0.9811284834499399,
+        "recall": 0.9831405767947944,
+        "CER": 0.0073676767226768195,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.009770108724634685,
+          "interval95": [
+            -0.002434698871879054,
+            0.022939355863272587
+          ],
+          "up": 3,
+          "down": 1,
+          "ties": 0
+        },
+        "precision": {
+          "change": 0.004712464105910197,
+          "interval95": [
+            -0.006424666669251233,
+            0.015222857575891036
+          ],
+          "up": 3,
+          "down": 1,
+          "ties": 0
+        },
+        "recall": {
+          "change": 0.014783812725101098,
+          "interval95": [
+            0.001556223870809087,
+            0.030544621234935704
+          ],
+          "up": 3,
+          "down": 1,
+          "ties": 0
+        },
+        "CER": {
+          "change": -0.0062129128129465964,
+          "interval95": [
+            -0.014760118941949226,
+            0.0012825006508212253
+          ],
+          "up": 1,
+          "down": 3,
+          "ties": 0
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "hin": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.9637967163335995,
+        "precision": 0.9691589422104956,
+        "recall": 0.9585272621274753,
+        "CER": 0.018543700011927993,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.012441956302733592,
+          "interval95": [
+            0.0,
+            0.03732586890820078
+          ],
+          "up": 1,
+          "down": 0,
+          "ties": 3
+        },
+        "precision": {
+          "change": 0.011066559743384108,
+          "interval95": [
+            0.0,
+            0.033199679230152324
+          ],
+          "up": 1,
+          "down": 0,
+          "ties": 3
+        },
+        "recall": {
+          "change": 0.013803680981595096,
+          "interval95": [
+            0.0,
+            0.04141104294478529
+          ],
+          "up": 1,
+          "down": 0,
+          "ties": 3
+        },
+        "CER": {
+          "change": -0.005551301684532925,
+          "interval95": [
+            -0.016653905053598775,
+            0.0
+          ],
+          "up": 0,
+          "down": 1,
+          "ties": 3
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "arb": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.9968314053028636,
+        "precision": 0.9972962295723089,
+        "recall": 0.9963676182060922,
+        "CER": 0.0013579281196308514,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "CER": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "tha": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 0.9920118796522305,
+        "precision": 0.9931150795452048,
+        "recall": 0.9909121523712813,
+        "CER": 0.0030243959471900647,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "CER": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    },
+    "eng": {
+      "n": 4,
+      "means": {
+        "trigram_F1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "CER": 0.0,
+        "nonempty": 1.0
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "CER": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        },
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 4
+        }
+      }
+    }
+  }
+}

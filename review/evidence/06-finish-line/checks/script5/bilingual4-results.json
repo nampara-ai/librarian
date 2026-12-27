@@ -1,0 +1,56 @@
+{
+  "elapsed_s": 15.37064234799982,
+  "groups": {
+    "ben": {
+      "batch": "ben",
+      "faded_votes": {
+        "ben": 2
+      },
+      "n": 4,
+      "votes": {
+        "ben": 4
+      }
+    },
+    "sin": {
+      "batch": "sin",
+      "faded_votes": {
+        "sin": 2
+      },
+      "n": 4,
+      "votes": {
+        "sin": 4
+      }
+    },
+    "tam": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 2
+      },
+      "n": 4,
+      "votes": {
+        "abstain": 4
+      }
+    },
+    "tel": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 2
+      },
+      "n": 4,
+      "votes": {
+        "abstain": 4
+      }
+    }
+  },
+  "manifest": "24ad587ae1b0d431e70cfed36216572e9a954e8a7728616448db6e0b3e1c0536",
+  "pages": 16,
+  "peak_child_kib": 68408,
+  "peak_self_kib": 68408,
+  "program": "b78ac0e515945a365a1c7bb37a6c1934e9a08331b9545510bb0cb645553bd8a2",
+  "sealed_predictions": "442ed60de0d98ff329c6340a5c4b47c020aa664f8c89874da1a71d374b42059d",
+  "votes": {
+    "abstain": 8,
+    "ben": 4,
+    "sin": 4
+  }
+}

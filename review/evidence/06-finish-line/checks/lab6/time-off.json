@@ -1,0 +1,31 @@
+{
+  "status": "unresolved",
+  "pairs": 20,
+  "files": 200,
+  "ocr": "off",
+  "pages": 200,
+  "ocr_pages": 0,
+  "words": 62473,
+  "metrics": {
+    "seconds": {
+      "previous": 0.6290963935007312,
+      "candidate": 0.6484688694999932,
+      "relative": 0.03079412980173024,
+      "faster_pairs": 8,
+      "tied_pairs": 0,
+      "slower_pairs": 12,
+      "lower": -0.03126360530589045,
+      "upper": 0.847011005897486
+    },
+    "parser_ms_p95": {
+      "previous": 30.2855895,
+      "candidate": 31.916852499999997,
+      "relative": 0.05386267947665324,
+      "faster_pairs": 8,
+      "tied_pairs": 0,
+      "slower_pairs": 12,
+      "lower": -0.0422939998576789,
+      "upper": 1.9024743587579405
+    }
+  }
+}

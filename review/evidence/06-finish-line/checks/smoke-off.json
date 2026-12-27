@@ -1,0 +1,54 @@
+{
+  "os": "Linux",
+  "machine": "x86_64",
+  "workers": 2,
+  "ocr": "off",
+  "files": 4,
+  "sha256": {
+    "before": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "after": "ff9ae05c8937f014aed480147b93903b93f08d8eae1544af95270c0a9e89b37d"
+  },
+  "median_s": {
+    "before": 0.0505943224998191,
+    "after": 0.056917921001513605
+  },
+  "relative_change": 0.12498632631590456,
+  "descriptive_95": [
+    -0.16686821833462828,
+    0.47412347178169756
+  ],
+  "pairs": [
+    {
+      "before": {
+        "seconds": 0.0460729309997987,
+        "parser_ms_p95": 31.053811,
+        "pages": 4,
+        "ocr_pages": 0,
+        "words": 606
+      },
+      "after": {
+        "seconds": 0.06791718900058186,
+        "parser_ms_p95": 55.949049,
+        "pages": 4,
+        "ocr_pages": 0,
+        "words": 606
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.04591865300244535,
+        "parser_ms_p95": 36.47389999999999,
+        "pages": 4,
+        "ocr_pages": 0,
+        "words": 606
+      },
+      "before": {
+        "seconds": 0.0551157139998395,
+        "parser_ms_p95": 45.297177,
+        "pages": 4,
+        "ocr_pages": 0,
+        "words": 606
+      }
+    }
+  ]
+}

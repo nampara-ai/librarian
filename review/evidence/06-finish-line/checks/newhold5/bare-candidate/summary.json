@@ -1,0 +1,164 @@
+{
+  "affinity": [
+    4,
+    5
+  ],
+  "all": {
+    "counts": {
+      "matches": 49,
+      "negative_with_any_prediction": 5,
+      "pages": 46,
+      "positive_pages": 35,
+      "positive_with_any_prediction": 32,
+      "predicted": 81,
+      "references": 91,
+      "references_seen_in_text": 80
+    },
+    "metrics": {
+      "f1": 0.5697674418604651,
+      "negative_page_alarm_rate": 0.45454545454545453,
+      "positive_page_detection": 0.9142857142857143,
+      "precision": 0.6049382716049383,
+      "recall": 0.5384615384615384,
+      "title_in_output": 0.8791208791208791
+    }
+  },
+  "binary": "e90456193bf00dbe0b5d17daccb55b521b03f138f790c7383ce6cc2e87e8a53b",
+  "elapsed_s": 124.5299970849992,
+  "failed": 0,
+  "groups_min5": {
+    "PPT2PDF": {
+      "counts": {
+        "matches": 6,
+        "negative_with_any_prediction": 0,
+        "pages": 7,
+        "positive_pages": 6,
+        "positive_with_any_prediction": 6,
+        "predicted": 8,
+        "references": 6,
+        "references_seen_in_text": 6
+      },
+      "metrics": {
+        "f1": 0.8571428571428571,
+        "negative_page_alarm_rate": 0.0,
+        "positive_page_detection": 1.0,
+        "precision": 0.75,
+        "recall": 1.0,
+        "title_in_output": 1.0
+      }
+    },
+    "academic_literature": {
+      "counts": {
+        "matches": 11,
+        "negative_with_any_prediction": 2,
+        "pages": 11,
+        "positive_pages": 7,
+        "positive_with_any_prediction": 7,
+        "predicted": 19,
+        "references": 12,
+        "references_seen_in_text": 10
+      },
+      "metrics": {
+        "f1": 0.7096774193548387,
+        "negative_page_alarm_rate": 0.5,
+        "positive_page_detection": 1.0,
+        "precision": 0.5789473684210527,
+        "recall": 0.9166666666666666,
+        "title_in_output": 0.8333333333333334
+      }
+    },
+    "book": {
+      "counts": {
+        "matches": 10,
+        "negative_with_any_prediction": 2,
+        "pages": 10,
+        "positive_pages": 7,
+        "positive_with_any_prediction": 5,
+        "predicted": 16,
+        "references": 18,
+        "references_seen_in_text": 17
+      },
+      "metrics": {
+        "f1": 0.5882352941176471,
+        "negative_page_alarm_rate": 0.6666666666666666,
+        "positive_page_detection": 0.7142857142857143,
+        "precision": 0.625,
+        "recall": 0.5555555555555556,
+        "title_in_output": 0.9444444444444444
+      }
+    },
+    "exam_paper": {
+      "counts": {
+        "matches": 1,
+        "negative_with_any_prediction": 1,
+        "pages": 7,
+        "positive_pages": 4,
+        "positive_with_any_prediction": 4,
+        "predicted": 7,
+        "references": 8,
+        "references_seen_in_text": 7
+      },
+      "metrics": {
+        "f1": 0.13333333333333333,
+        "negative_page_alarm_rate": 0.3333333333333333,
+        "positive_page_detection": 1.0,
+        "precision": 0.14285714285714285,
+        "recall": 0.125,
+        "title_in_output": 0.875
+      }
+    }
+  },
+  "lock": "a5c69056732e61bd192c1afeb394d3874634c9d3a9ea9fefdb59f7b049d3689f",
+  "missing": 0,
+  "ocr": 46,
+  "output_digest": "cabacc0a3478a6a0b8ad13102a4251a2fec814f23bd7c8c152963187447c0219",
+  "paired": {
+    "clusters": 46,
+    "metrics": {
+      "f1": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "negative_page_alarm_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "positive_page_detection": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "precision": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "recall": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "title_in_output": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "rc": 0,
+  "reported": 46
+}

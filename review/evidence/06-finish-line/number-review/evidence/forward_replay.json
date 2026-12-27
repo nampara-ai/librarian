@@ -1,0 +1,79 @@
+{
+  "program": "ddfb3a3b8fff6de8f59051e20038a37132090e862a259964e697a3c677996d81",
+  "review": "6e48392f135d77a83a8f1c14d52da19ad562b894fcad3c803947fefdc5b71f4b",
+  "previous": "fc1cef7d04f047452c8b9c9af9e21c651295e40bd879c878e505d21156e2b6de",
+  "manifest": "2f0656443bee20a054d63edca5239a90aa964610e376288af5cb8bfeda6baee4",
+  "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "modes": {
+    "regular": {
+      "clean": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 1,
+        "current": 1,
+        "reverse_added": 0
+      },
+      "stale": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 49,
+        "current": 49,
+        "reverse_added": 0
+      },
+      "noisy": {
+        "pages": 16,
+        "tokens": 396,
+        "frozen": 97,
+        "current": 97,
+        "reverse_added": 0
+      }
+    },
+    "strict": {
+      "clean": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 1,
+        "current": 1,
+        "reverse_added": 0
+      },
+      "stale": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 49,
+        "current": 49,
+        "reverse_added": 0
+      },
+      "noisy": {
+        "pages": 16,
+        "tokens": 396,
+        "frozen": 301,
+        "current": 301,
+        "reverse_added": 0
+      }
+    },
+    "recheck": {
+      "clean": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 0,
+        "current": 0,
+        "reverse_added": 0
+      },
+      "stale": {
+        "pages": 16,
+        "tokens": 192,
+        "frozen": 48,
+        "current": 48,
+        "reverse_added": 0
+      },
+      "noisy": {
+        "pages": 16,
+        "tokens": 396,
+        "frozen": 96,
+        "current": 96,
+        "reverse_added": 0
+      }
+    }
+  },
+  "identical_forward_decisions": true
+}

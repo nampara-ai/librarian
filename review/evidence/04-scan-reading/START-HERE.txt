@@ -1,0 +1,35 @@
+LIBRARIAN    /    SCAN READING
+December 26, 2026    /    Nampara
+
+Local branch codex/scan-reading
+Head 903197c06ba38055b88f220b42950bb384ba4a96
+Previous handoff d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3
+GitHub base 240a0e8a12d4dc698b61496cd825f9e2f1d0ce62
+
+Read Librarian-Scan-Reading.txt for the result, limitations and suggested acceptance checks. See scores.csv for the numbers, measurements.json for the supporting data and checks/ for the protocols, programs, confidence intervals and build logs.
+
+IMPORT
+
+The bundle carries six commits since the GitHub base. Give BUNDLE the absolute path of Librarian-Scan-Reading.bundle, then run the following from an existing Librarian clone containing that base.
+
+git bundle verify "$BUNDLE"
+git fetch --no-tags "$BUNDLE" refs/heads/codex/scan-reading
+git rev-parse FETCH_HEAD
+git worktree add -b review/scan-reading ../librarian-review FETCH_HEAD
+
+Confirm the hash above before using the new tree. Choose unused names for your review branch and worktree. This leaves Claude's branch alone.
+
+Scan-Reading.patch is a separate import option for a tree already at d77d3cc. Use git am on the patch from a clean branch at that commit. The full source snapshot in librarian-source.tar.gz is a third option. Use one of the three methods. I verified that importing the patch produced the same Git tree as the bundle. The two small patches under checks/scan-results document intermediate experiments. Their changes are integrated.
+
+TRY IT
+
+Use a disposable library and a new output folder for every comparison. Substitute paths for LIB, DOCS, OUTPUT and PDFIUM. The host must have a compatible PDFium. The Rust build uses the repository lockfile.
+
+cargo build --release --locked -p librarian-cli --bin librarian
+BIN="$PWD/target/release/librarian"
+"$BIN" --library "$LIB" engines install
+"$BIN" --library "$LIB" parse "$DOCS" -o "$OUTPUT" --create-output --words --furniture --jobs 4 --json --pdfium "$PDFIUM" --ocr=selective
+
+Installing engines downloads third-party software and model files. Check licenses and the engine manifest before deployment. The supplied source archive contains no external benchmark inputs or downloaded OCR runtime. A fresh library with the stock configuration and bundled reader installed is important. Tesseract can supply OCR when the bundled reader is absent. Omitting --ocr=selective on an unconfigured library gives the OCR-off comparison. Use --plain as well for the OpenDataLoader adapter.
+
+Before production, review disputed tokens and compare high-value numbers with the original images. Exercise reader failure, large batches, password-protected files and the actual target CPU. This is a release candidate. No remote branch, pull request or release was created.

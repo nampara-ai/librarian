@@ -1,0 +1,227 @@
+{
+  "identity": {
+    "binary": "b3fb5a5ebd409a206fb8ad700624e799995629e2bd0b4ad1e24906cc8e3deba2",
+    "lock": "931e5f4ffb66c0a46a279e223e4e8b9cff21a9d199b219795f4e0c102d9ae1f3",
+    "affinity": [
+      4,
+      5
+    ]
+  },
+  "group": "searchable",
+  "elapsed_s": 19.247216370000388,
+  "source_pdfs": 92,
+  "returncode": 0,
+  "reported": 92,
+  "failures": 0,
+  "missing": 0,
+  "combined_prediction_hash": "409feb52040b59e76038b56f16829e417ac5c7ac79d79caf6d9dd3322bda43ed",
+  "all": {
+    "counts": {
+      "pages": 92,
+      "references": 177,
+      "predicted": 125,
+      "matches": 74,
+      "positive_pages": 68,
+      "positive_with_any_prediction": 53,
+      "negative_with_any_prediction": 8,
+      "references_seen_in_text": 145
+    },
+    "metrics": {
+      "f1": 0.4900662251655629,
+      "precision": 0.592,
+      "recall": 0.4180790960451977,
+      "negative_page_alarm_rate": 0.3333333333333333,
+      "positive_page_detection": 0.7794117647058824,
+      "title_in_output": 0.8192090395480226
+    }
+  },
+  "by_kind": {
+    "PPT2PDF": {
+      "counts": {
+        "pages": 15,
+        "references": 12,
+        "predicted": 11,
+        "matches": 6,
+        "positive_pages": 11,
+        "positive_with_any_prediction": 7,
+        "negative_with_any_prediction": 3,
+        "references_seen_in_text": 11
+      },
+      "metrics": {
+        "f1": 0.5217391304347826,
+        "precision": 0.5454545454545454,
+        "recall": 0.5,
+        "negative_page_alarm_rate": 0.75,
+        "positive_page_detection": 0.6363636363636364,
+        "title_in_output": 0.9166666666666666
+      }
+    },
+    "academic_literature": {
+      "counts": {
+        "pages": 15,
+        "references": 18,
+        "predicted": 20,
+        "matches": 13,
+        "positive_pages": 11,
+        "positive_with_any_prediction": 8,
+        "negative_with_any_prediction": 2,
+        "references_seen_in_text": 17
+      },
+      "metrics": {
+        "f1": 0.6842105263157895,
+        "precision": 0.65,
+        "recall": 0.7222222222222222,
+        "negative_page_alarm_rate": 0.5,
+        "positive_page_detection": 0.7272727272727273,
+        "title_in_output": 0.9444444444444444
+      }
+    },
+    "book": {
+      "counts": {
+        "pages": 15,
+        "references": 22,
+        "predicted": 23,
+        "matches": 17,
+        "positive_pages": 11,
+        "positive_with_any_prediction": 9,
+        "negative_with_any_prediction": 0,
+        "references_seen_in_text": 16
+      },
+      "metrics": {
+        "f1": 0.7555555555555555,
+        "precision": 0.7391304347826086,
+        "recall": 0.7727272727272727,
+        "negative_page_alarm_rate": 0.0,
+        "positive_page_detection": 0.8181818181818182,
+        "title_in_output": 0.7272727272727273
+      }
+    },
+    "colorful_textbook": {
+      "counts": {
+        "pages": 15,
+        "references": 38,
+        "predicted": 16,
+        "matches": 11,
+        "positive_pages": 11,
+        "positive_with_any_prediction": 6,
+        "negative_with_any_prediction": 2,
+        "references_seen_in_text": 27
+      },
+      "metrics": {
+        "f1": 0.4074074074074074,
+        "precision": 0.6875,
+        "recall": 0.2894736842105263,
+        "negative_page_alarm_rate": 0.5,
+        "positive_page_detection": 0.5454545454545454,
+        "title_in_output": 0.7105263157894737
+      }
+    },
+    "exam_paper": {
+      "counts": {
+        "pages": 14,
+        "references": 19,
+        "predicted": 11,
+        "matches": 6,
+        "positive_pages": 10,
+        "positive_with_any_prediction": 9,
+        "negative_with_any_prediction": 0,
+        "references_seen_in_text": 18
+      },
+      "metrics": {
+        "f1": 0.4,
+        "precision": 0.5454545454545454,
+        "recall": 0.3157894736842105,
+        "negative_page_alarm_rate": 0.0,
+        "positive_page_detection": 0.9,
+        "title_in_output": 0.9473684210526315
+      }
+    },
+    "magazine": {
+      "counts": {
+        "pages": 11,
+        "references": 20,
+        "predicted": 24,
+        "matches": 12,
+        "positive_pages": 7,
+        "positive_with_any_prediction": 7,
+        "negative_with_any_prediction": 1,
+        "references_seen_in_text": 16
+      },
+      "metrics": {
+        "f1": 0.5454545454545454,
+        "precision": 0.5,
+        "recall": 0.6,
+        "negative_page_alarm_rate": 0.25,
+        "positive_page_detection": 1.0,
+        "title_in_output": 0.8
+      }
+    },
+    "newspaper": {
+      "counts": {
+        "pages": 7,
+        "references": 48,
+        "predicted": 20,
+        "matches": 9,
+        "positive_pages": 7,
+        "positive_with_any_prediction": 7,
+        "negative_with_any_prediction": 0,
+        "references_seen_in_text": 40
+      },
+      "metrics": {
+        "f1": 0.2647058823529412,
+        "precision": 0.45,
+        "recall": 0.1875,
+        "negative_page_alarm_rate": 0.0,
+        "positive_page_detection": 1.0,
+        "title_in_output": 0.8333333333333334
+      }
+    }
+  },
+  "paired": {
+    "clusters": 92,
+    "metrics": {
+      "f1": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "precision": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "recall": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "negative_page_alarm_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "positive_page_detection": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "title_in_output": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+}

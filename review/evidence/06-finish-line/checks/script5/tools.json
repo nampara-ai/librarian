@@ -1,0 +1,11 @@
+{
+  "tesseract": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b",
+  "pymupdf": "1.26.6",
+  "pillow": "13.0.0",
+  "numpy": "2.3.5",
+  "packs": {
+    "ben.traineddata": "31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964",
+    "sin.traineddata": "bc75c6df2375a30c9f7e759fa7d4b58ae3ecf9ce72668a702d01acb13e551422",
+    "configs/tsv": "59d079bb75d8b3d7c839a3564580cb559e362c93a9d70f234e421c0c3e767e04"
+  }
+}

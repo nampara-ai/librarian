@@ -1,0 +1,482 @@
+[
+  {
+    "name": "page000",
+    "sha256": "1823f437eeabc8d2e654a9d2b9f4a530afb697309441da9c78b45bd6dc6ca840",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "pypdf",
+    "word_count": 113
+  },
+  {
+    "name": "page001",
+    "sha256": "d320aa29f8a2470b049f3b56af86bad0e6c34ac56d8386ae9dd92976e4c5828d",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 178
+  },
+  {
+    "name": "page002",
+    "sha256": "17b5a4dac75613b82749c7538fc93991a385a5d419cc9832fdba24c1726a031a",
+    "page_index": 2,
+    "group": "bold",
+    "source_suite": "pypdf",
+    "word_count": 368
+  },
+  {
+    "name": "page003",
+    "sha256": "8cecbb2877f5ed65f3b87722e38e7e813de5709dfb8bd9fb83e2e4afda57a860",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 217
+  },
+  {
+    "name": "page004",
+    "sha256": "8494d067a27d28edf4740c5f32ffe63ea65d6618ef8559f6c2f4a49cdde3f6aa",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 240
+  },
+  {
+    "name": "page005",
+    "sha256": "c910eabbe6ea2c2b6669e37889efc31b8f68bfd691d9f5c148fa0a5174ea7c91",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 65
+  },
+  {
+    "name": "page006",
+    "sha256": "da6c30b2fde0104dc6cd22c0b8eab37d022d4d32faebd4f7e106c4df90fa5e70",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 183
+  },
+  {
+    "name": "page007",
+    "sha256": "9ebc9ec33bdb98ecb44722874b42e384eaf0c1015e437da7444c322a711bcbbc",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 612
+  },
+  {
+    "name": "page008",
+    "sha256": "62ccd00c8c7d67973d2abb77e4a30e173793602e91f60b9d1d1f6b9c60221989",
+    "page_index": 1,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 111
+  },
+  {
+    "name": "page009",
+    "sha256": "5f208f8587a592fc486ad3f3d11a0d91c366da6956a8ec7183aa2de06be89113",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 306
+  },
+  {
+    "name": "page010",
+    "sha256": "a87eb3ca32462296ad07e6c62ab05c85527a5d7daca6f33d531eb4ae3f263b95",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "pdfplumber",
+    "word_count": 220
+  },
+  {
+    "name": "page011",
+    "sha256": "12daeb0d70ae3c70a28b2cceb2fef5f5ba9f811c60b0870f05dcdd5ac80446ef",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 81
+  },
+  {
+    "name": "page012",
+    "sha256": "bd7d9ba30325818cfc0b61951b14789615ba3e347b04e8cc5d726614eac0f7f3",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 108
+  },
+  {
+    "name": "page013",
+    "sha256": "42ae351aed2a855be7f9c913fe7e279e508e2717b42567b69ac3efe95297ab50",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 370
+  },
+  {
+    "name": "page014",
+    "sha256": "fe4c0ea9c600f03fdc8c4d6d030265116178a71fa02fcbf6f4d0ae149ea608fb",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 292
+  },
+  {
+    "name": "page015",
+    "sha256": "705af4b4e52a68d4d574216618a7d037001d9fbd1b7fa5a75aba25c903e230d9",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "pdfplumber",
+    "word_count": 79
+  },
+  {
+    "name": "page016",
+    "sha256": "fcc161cc6c817f886c4d2a6c620a2edbc877131ca5dd18eadecd90654a9b8692",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 167
+  },
+  {
+    "name": "page017",
+    "sha256": "1f33b3e6fc9d28ee500b4dd03b76d88e3ba4e249c9abf46dc8fa28595ae31544",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 143
+  },
+  {
+    "name": "page018",
+    "sha256": "8e01f32e6a40f956aad593b0e54c5cec7684285ff4be0c7b754dce3711c67bb4",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "pdfplumber",
+    "word_count": 89
+  },
+  {
+    "name": "page019",
+    "sha256": "19b0ab7b2e0cddc96c1bfaf96fd928547811d1dd2e451d0410b618308fe986f9",
+    "page_index": 1,
+    "group": "plain",
+    "source_suite": "pdfplumber",
+    "word_count": 393
+  },
+  {
+    "name": "page020",
+    "sha256": "b8e33d2e699769e301cc0ffef4af6fdf75062693e0a08d9f49b26ebea85e3477",
+    "page_index": 2,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 190
+  },
+  {
+    "name": "page021",
+    "sha256": "61f82b26cb0a95dee9c029f498013b311f3ede3bf007cb09e6dc2a5555aa3b1e",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 151
+  },
+  {
+    "name": "page022",
+    "sha256": "da9aeb8364208cdea042f08321aa9b87f7d5d36a69571faf161930e6f7518f7b",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 68
+  },
+  {
+    "name": "page023",
+    "sha256": "1c12feb5a2ab24bd5a2f64e2693c485c340c0c6c6f08ba1ef9f9f4499264f397",
+    "page_index": 1,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 139
+  },
+  {
+    "name": "page024",
+    "sha256": "1a081f75a1f9346f0c304dacaeaaa43bb266987346254058f4e6668baee24da3",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 287
+  },
+  {
+    "name": "page025",
+    "sha256": "0362973d6150f1af4cc5ebf1f15808bbf3d161090f9ab68be7523c90c26f1eb6",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 464
+  },
+  {
+    "name": "page026",
+    "sha256": "f380c576ab267c6f9a689c42e848c52555db728be982eb4745a6396a3b55800d",
+    "page_index": 2,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 545
+  },
+  {
+    "name": "page027",
+    "sha256": "bdc3c9b43ea8facaddc50ed3a6ce9a6311fba05271710bc40e01ffda4fa7993c",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "pypdf",
+    "word_count": 52
+  },
+  {
+    "name": "page028",
+    "sha256": "7d6c24e45b38375e322419281cee1335ddb97e00fc86abe9f22afcd8b42e6d82",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 271
+  },
+  {
+    "name": "page029",
+    "sha256": "092853e4af150d1c72f474a59ce902305e8675c1d04059d5e2af4a628bc6dfbd",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 208
+  },
+  {
+    "name": "page030",
+    "sha256": "231cc4cd11af89a8a0beec71b8645a5946a047ce5dd32538ce96135f518d4840",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 247
+  },
+  {
+    "name": "page031",
+    "sha256": "9c59fa59b3e5ac73f8fa894a11bd17f8c92030dcf6d91924f133f8887456b3bc",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "pypdf",
+    "word_count": 113
+  },
+  {
+    "name": "page032",
+    "sha256": "5445100424603942b94d42db86e5cac43ed11a227253483643a51dc7c6b74d53",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 271
+  },
+  {
+    "name": "page033",
+    "sha256": "a1a3d580afc6313f9ffa2cfa3b9f3d0bb1406046174912cd6eb23d4f6cda8d57",
+    "page_index": 1,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 280
+  },
+  {
+    "name": "page034",
+    "sha256": "903495463f2babc09480dfe731bcc40254b06ca4ed568063b414386682581b29",
+    "page_index": 1,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 155
+  },
+  {
+    "name": "page035",
+    "sha256": "b1f583f7c226f6f14d1b2e8898b5cea2e2806b9d991f4de7e763941c9b48515f",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 311
+  },
+  {
+    "name": "page036",
+    "sha256": "73925c3472ff65c041c1c12ba106fd3e366c58110658aa9ac18cc20e2d823f27",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "pypdf",
+    "word_count": 113
+  },
+  {
+    "name": "page037",
+    "sha256": "9c0a9e9afc63ffb01b80f57a72939c743f9e1ab138a38a07017de6fc80568650",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 44
+  },
+  {
+    "name": "page038",
+    "sha256": "582b1c5724c7dff5bd12123b01447eeff7de1b56946c7f67f1cd46dfb00c72d3",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 374
+  },
+  {
+    "name": "page039",
+    "sha256": "08a12a3530730ac983dffb4d4dd376e7dee2c98a183868da35dc6f632fe3d463",
+    "page_index": 0,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 68
+  },
+  {
+    "name": "page040",
+    "sha256": "f52f80bd057313c8abec2e854c65c4d96658e72744c836e81d3048d8a5861046",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "pdfplumber",
+    "word_count": 254
+  },
+  {
+    "name": "page041",
+    "sha256": "0acf672dc1143f49baaa12e1e130ca131070b0d54eb487e48b24921d21e53b11",
+    "page_index": 2,
+    "group": "bold",
+    "source_suite": "pdfplumber",
+    "word_count": 164
+  },
+  {
+    "name": "page042",
+    "sha256": "c63508c7b195e6b6c398311fb1f3a36de31f604e3ae94b486a6776f1f144b379",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "pdfplumber",
+    "word_count": 40
+  },
+  {
+    "name": "page043",
+    "sha256": "6845bf6cca560534204cc58e1462d7b68987330fae79593df024f75c0103cfec",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 276
+  },
+  {
+    "name": "page044",
+    "sha256": "ea25af844e659c5f760de43bff7232272af34a1feec717b43de4a94bee5abb92",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "pdfplumber",
+    "word_count": 424
+  },
+  {
+    "name": "page045",
+    "sha256": "c5b68bb6b63e279c70754b2e5eb2326ea87b88a4a109a6bc0c30334ac2902440",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 72
+  },
+  {
+    "name": "page046",
+    "sha256": "3c053ef9e9c4e456727b108f6e9b5a02fae07d0c6c693df15262b9e42b3e33dc",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 141
+  },
+  {
+    "name": "page047",
+    "sha256": "0f285761c1e26840dcac53da289769ec61fe82fee160080bfc092f71c46e420f",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 216
+  },
+  {
+    "name": "page048",
+    "sha256": "901409e8e3d504a07ca1793e0b05d4b58e333760026dc1996d27edee9365a513",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "pdfplumber",
+    "word_count": 403
+  },
+  {
+    "name": "page049",
+    "sha256": "9ad73ac371e7c9479c0ac4fe6a2741d50b5ba70698b588b1b8eefac6513ee187",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "pdfplumber",
+    "word_count": 110
+  },
+  {
+    "name": "page050",
+    "sha256": "d13c727079a1526cd5a82976f3d8b05d85db5433783433c9548ae2f9705d6860",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 75
+  },
+  {
+    "name": "page051",
+    "sha256": "0662e650f8f063fc83cfe3eea25462ecd3ce410677ca11aabffd7e89eb49285d",
+    "page_index": 2,
+    "group": "italic",
+    "source_suite": "camelot",
+    "word_count": 178
+  },
+  {
+    "name": "page052",
+    "sha256": "cc4b4e4249ee98f7248fbcb3a1dbad52b62d44bc52c73e96234dbdca6ea3bab9",
+    "page_index": 0,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 351
+  },
+  {
+    "name": "page053",
+    "sha256": "9b844240ebefcefe01895096ae34ae8e20b8e9520f988ae2d9229d0b18fb3594",
+    "page_index": 1,
+    "group": "bold",
+    "source_suite": "camelot",
+    "word_count": 269
+  },
+  {
+    "name": "page054",
+    "sha256": "8c4d32863db2904d824c5ebe2c2a4f78a32e4c864c465c0cecf01a3996576d28",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 52
+  },
+  {
+    "name": "page055",
+    "sha256": "c46d1f2dcaebfe96b84d399a608b7b50bb29c6b67dfc9a2dbb5d9d5bd592795b",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 134
+  },
+  {
+    "name": "page056",
+    "sha256": "dc51ec5f5b17bca82550e88505b4162b5bd4528752ef09560ddbec44751d2f39",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 149
+  },
+  {
+    "name": "page057",
+    "sha256": "3d4b69483a261b5b2a734e9deaf5c1feb6807a086a783f63aab299c22f54046c",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 71
+  },
+  {
+    "name": "page058",
+    "sha256": "7337e4267970818c55692f371d1fbaeb18a6dbc2d2d58739a07df94a4e3b7999",
+    "page_index": 1,
+    "group": "plain",
+    "source_suite": "pdfplumber",
+    "word_count": 82
+  },
+  {
+    "name": "page059",
+    "sha256": "ea7c01fd7a96a6cc4d4a13641bcc78308cb90eb91cc726138d59532cc16564c4",
+    "page_index": 0,
+    "group": "plain",
+    "source_suite": "camelot",
+    "word_count": 224
+  }
+]

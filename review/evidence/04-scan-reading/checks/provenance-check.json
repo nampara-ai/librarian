@@ -1,0 +1,38 @@
+{
+  "goldfast": {
+    "inputs": 1010,
+    "pages": 1012,
+    "word_slots": 406432
+  },
+  "goldts": {
+    "inputs": 1010,
+    "pages": 1012,
+    "word_slots": 454947,
+    "conflict_edges": 3063,
+    "corroborated": 1921,
+    "ocr_to_source": 59
+  },
+  "gold": {
+    "inputs": 1010,
+    "pages": 1012,
+    "word_slots": 456871,
+    "conflict_edges": 4148,
+    "corroborated": 3431,
+    "ocr_to_source": 121
+  },
+  "librarian": {
+    "inputs": 200,
+    "pages": 200,
+    "word_slots": 62473
+  },
+  "paddle": {
+    "inputs": 200,
+    "pages": 200,
+    "word_slots": 64071
+  },
+  "tesseract": {
+    "inputs": 200,
+    "pages": 200,
+    "word_slots": 63386
+  }
+}

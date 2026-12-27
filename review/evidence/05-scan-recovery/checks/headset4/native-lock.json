@@ -1,0 +1,15 @@
+{
+  "group": "native",
+  "count": 103,
+  "files": {
+    "evaluate.py": "7dc5e8d57944ab21bc6ba124f3a6fd29cc6881ab6362b92d756dd98eeb581c09",
+    "sources.py": "3a784f54151fdf307edd1a0a5d8ad8b39b894200ba03e946859dd1111e92c0ad",
+    "native.py": "9434b64afc3abcc44cbaeb9fd65b48f77cb75b2ce3ca621357a2f53bf8c1f89c",
+    "scan.py": "695fc606445487d9eaf7a358035fe5fa4a25e7532e1428d324ff35becb930298",
+    "protocol.txt": "9bb2768ab561959d10bfd01399320d8bc3ab19eab699ac342904c24abda78ef2",
+    "native-select.json": "f0bdee0f658983f3b4e307710b4e7c76f348c53a95ec99a2626edb68aaa41887"
+  },
+  "prior": "29ba10de4d426fa9da264fda98875cdb703d025eebba2209ff1d397c9ddc700b",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "fitz": "1.26.6"
+}

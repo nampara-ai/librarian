@@ -1,0 +1,29 @@
+{
+  "fast": {
+    "docs": 200,
+    "pages": 200,
+    "ocr": 0,
+    "elapsed_s": 2.098900812998181,
+    "child_cpu_s": 5.496282,
+    "sampled_pss_peak_MiB": 84.5234375,
+    "samples": 16
+  },
+  "paddle": {
+    "docs": 200,
+    "pages": 200,
+    "ocr": 44,
+    "elapsed_s": 22.136388987997634,
+    "child_cpu_s": 72.344656,
+    "sampled_pss_peak_MiB": 2368.1396484375,
+    "samples": 131
+  },
+  "multilingual": {
+    "docs": 200,
+    "pages": 200,
+    "ocr": 44,
+    "elapsed_s": 19.239675610999257,
+    "child_cpu_s": 65.185011,
+    "sampled_pss_peak_MiB": 2413.962890625,
+    "samples": 116
+  }
+}

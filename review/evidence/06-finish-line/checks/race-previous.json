@@ -1,0 +1,494 @@
+{
+  "librarian": {
+    "all": {
+      "overall": {
+        "n": 200,
+        "previous": 0.911825961178121,
+        "librarian": 0.9139842008148071,
+        "delta": 0.002158239636686214,
+        "page_bootstrap_95": [
+          0.0,
+          0.0054879429067511394
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "nid": {
+        "n": 200,
+        "previous": 0.9347905166924988,
+        "librarian": 0.935261248249889,
+        "delta": 0.0004707315573899479,
+        "page_bootstrap_95": [
+          0.0,
+          0.0012825867649337219
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "teds": {
+        "n": 42,
+        "previous": 0.8411562731122482,
+        "librarian": 0.8411562731122482,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 42,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 107,
+        "previous": 0.8682820578877104,
+        "librarian": 0.8754703713755281,
+        "delta": 0.007188313487817718,
+        "page_bootstrap_95": [
+          0.0,
+          0.018118315978632813
+        ],
+        "wins": 2,
+        "ties": 105,
+        "losses": 0
+      }
+    },
+    "holdout": {
+      "overall": {
+        "n": 100,
+        "previous": 0.8911209085946985,
+        "librarian": 0.8911209085946985,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9294311348231267,
+        "librarian": 0.9294311348231267,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "teds": {
+        "n": 25,
+        "previous": 0.7454700972728014,
+        "librarian": 0.7454700972728014,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 25,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 44,
+        "previous": 0.8175000769801474,
+        "librarian": 0.8175000769801474,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 44,
+        "losses": 0
+      }
+    },
+    "development": {
+      "overall": {
+        "n": 100,
+        "previous": 0.9325310137615432,
+        "librarian": 0.9368474930349158,
+        "delta": 0.004316479273372428,
+        "page_bootstrap_95": [
+          0.0,
+          0.010975885813502279
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9401498985618713,
+        "librarian": 0.9410913616766513,
+        "delta": 0.0009414631147798958,
+        "page_bootstrap_95": [
+          0.0,
+          0.0025651735298674438
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "teds": {
+        "n": 17,
+        "previous": 0.9818712375820227,
+        "librarian": 0.9818712375820227,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 17,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 63,
+        "previous": 0.9037488382041035,
+        "librarian": 0.9159575611119843,
+        "delta": 0.012208722907880885,
+        "page_bootstrap_95": [
+          0.0,
+          0.03077237793196367
+        ],
+        "wins": 2,
+        "ties": 61,
+        "losses": 0
+      }
+    }
+  },
+  "multilingual": {
+    "all": {
+      "overall": {
+        "n": 200,
+        "previous": 0.9205462581490264,
+        "librarian": 0.9227044977857126,
+        "delta": 0.002158239636686214,
+        "page_bootstrap_95": [
+          0.0,
+          0.0054879429067511394
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "nid": {
+        "n": 200,
+        "previous": 0.9468127959833843,
+        "librarian": 0.9472835275407744,
+        "delta": 0.0004707315573899479,
+        "page_bootstrap_95": [
+          0.0,
+          0.0012825867649337219
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "teds": {
+        "n": 42,
+        "previous": 0.8411562731122482,
+        "librarian": 0.8411562731122482,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 42,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 107,
+        "previous": 0.8735599457695064,
+        "librarian": 0.8807482592573241,
+        "delta": 0.007188313487817718,
+        "page_bootstrap_95": [
+          0.0,
+          0.018118315978632813
+        ],
+        "wins": 2,
+        "ties": 105,
+        "losses": 0
+      }
+    },
+    "holdout": {
+      "overall": {
+        "n": 100,
+        "previous": 0.896754373313272,
+        "librarian": 0.896754373313272,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9365711570347212,
+        "librarian": 0.9365711570347212,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "teds": {
+        "n": 25,
+        "previous": 0.7454700972728014,
+        "librarian": 0.7454700972728014,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 25,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 44,
+        "previous": 0.8182241551390887,
+        "librarian": 0.8182241551390887,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 44,
+        "losses": 0
+      }
+    },
+    "development": {
+      "overall": {
+        "n": 100,
+        "previous": 0.9443381429847808,
+        "librarian": 0.9486546222581533,
+        "delta": 0.004316479273372428,
+        "page_bootstrap_95": [
+          0.0,
+          0.010975885813502279
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9570544349320477,
+        "librarian": 0.9579958980468277,
+        "delta": 0.0009414631147798958,
+        "page_bootstrap_95": [
+          0.0,
+          0.0025651735298674438
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "teds": {
+        "n": 17,
+        "previous": 0.9818712375820227,
+        "librarian": 0.9818712375820227,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 17,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 63,
+        "previous": 0.9122071646224964,
+        "librarian": 0.9244158875303774,
+        "delta": 0.012208722907880885,
+        "page_bootstrap_95": [
+          0.0,
+          0.03077237793196367
+        ],
+        "wins": 2,
+        "ties": 61,
+        "losses": 0
+      }
+    }
+  },
+  "paddle": {
+    "all": {
+      "overall": {
+        "n": 200,
+        "previous": 0.9205462581490264,
+        "librarian": 0.9227044977857126,
+        "delta": 0.002158239636686214,
+        "page_bootstrap_95": [
+          0.0,
+          0.0054879429067511394
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "nid": {
+        "n": 200,
+        "previous": 0.9468127959833843,
+        "librarian": 0.9472835275407744,
+        "delta": 0.0004707315573899479,
+        "page_bootstrap_95": [
+          0.0,
+          0.0013644946006153046
+        ],
+        "wins": 2,
+        "ties": 198,
+        "losses": 0
+      },
+      "teds": {
+        "n": 42,
+        "previous": 0.8411562731122482,
+        "librarian": 0.8411562731122482,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 42,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 107,
+        "previous": 0.8735599457695064,
+        "librarian": 0.8807482592573241,
+        "delta": 0.007188313487817718,
+        "page_bootstrap_95": [
+          0.0,
+          0.018118315978632813
+        ],
+        "wins": 2,
+        "ties": 105,
+        "losses": 0
+      }
+    },
+    "holdout": {
+      "overall": {
+        "n": 100,
+        "previous": 0.896754373313272,
+        "librarian": 0.896754373313272,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9365711570347212,
+        "librarian": 0.9365711570347212,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 100,
+        "losses": 0
+      },
+      "teds": {
+        "n": 25,
+        "previous": 0.7454700972728014,
+        "librarian": 0.7454700972728014,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 25,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 44,
+        "previous": 0.8182241551390887,
+        "librarian": 0.8182241551390887,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 44,
+        "losses": 0
+      }
+    },
+    "development": {
+      "overall": {
+        "n": 100,
+        "previous": 0.9443381429847808,
+        "librarian": 0.9486546222581533,
+        "delta": 0.004316479273372428,
+        "page_bootstrap_95": [
+          0.0,
+          0.010975885813502279
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "nid": {
+        "n": 100,
+        "previous": 0.9570544349320477,
+        "librarian": 0.9579958980468277,
+        "delta": 0.0009414631147798958,
+        "page_bootstrap_95": [
+          0.0,
+          0.0025651735298674438
+        ],
+        "wins": 2,
+        "ties": 98,
+        "losses": 0
+      },
+      "teds": {
+        "n": 17,
+        "previous": 0.9818712375820227,
+        "librarian": 0.9818712375820227,
+        "delta": 0.0,
+        "page_bootstrap_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 0,
+        "ties": 17,
+        "losses": 0
+      },
+      "mhs": {
+        "n": 63,
+        "previous": 0.9122071646224964,
+        "librarian": 0.9244158875303774,
+        "delta": 0.012208722907880885,
+        "page_bootstrap_95": [
+          0.0,
+          0.03077237793196367
+        ],
+        "wins": 2,
+        "ties": 61,
+        "losses": 0
+      }
+    }
+  }
+}

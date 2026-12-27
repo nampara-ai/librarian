@@ -1,0 +1,2265 @@
+From a545311fb685023a8dddfc32548d901101a9641c Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 13:39:49 -0500
+Subject: [PATCH] Resolve table headers and drawn grids, measure scan
+ typography and route selective OCR
+
+---
+ README.md                                     |   7 +
+ .../librarian-cli/src/gui/library/parsing.rs  |   1 +
+ crates/librarian-cli/src/main.rs              |   5 +-
+ crates/librarian-cli/src/parse_cmd.rs         |   4 +
+ crates/librarian-cli/src/parse_cmd/crew.rs    |   1 +
+ crates/librarian-cli/src/parse_cmd/worker.rs  |   4 +-
+ crates/librarian-cli/src/parse_tui.rs         |   1 +
+ crates/librarian-core/src/layout.rs           |   4 +
+ crates/librarian-core/src/layout/blocks.rs    |  79 +++++
+ crates/librarian-core/src/layout/outline.rs   | 126 +++++++
+ .../librarian-core/src/layout/reconstruct.rs  |  71 +++-
+ crates/librarian-core/src/layout/render.rs    |  39 +-
+ crates/librarian-core/src/layout/tables.rs    |   3 +-
+ .../src/layout/tables/columns.rs              | 335 ++++++++++++++++++
+ .../src/layout/tables/framed.rs               |  77 ++++
+ .../librarian-core/src/layout/tables/open.rs  | 126 ++++++-
+ .../librarian-core/src/layout/tables/paint.rs | 123 +++++++
+ crates/librarian-core/src/layout/tests.rs     | 292 +++++++++++++++
+ crates/librarian-core/src/layout/text.rs      |  43 ++-
+ crates/librarian-native/src/ocr.rs            |   3 +
+ crates/librarian-native/src/parse.rs          |  58 ++-
+ crates/librarian-native/src/parse/ink.rs      | 174 ++++++++-
+ .../librarian-native/src/parse/ink/stroke.rs  |  14 +-
+ crates/librarian-native/src/parse/raster.rs   |  86 +++++
+ docs/PARSING_FOUNDATION.md                    |  12 +-
+ docs/RUST_FOUNDATION.md                       |  12 +-
+ 26 files changed, 1674 insertions(+), 26 deletions(-)
+ create mode 100644 crates/librarian-core/src/layout/tables/columns.rs
+
+diff --git a/README.md b/README.md
+index 0dfc1d045f0e7951d193a7aa60401057c6aaf0a1..0c426feed5f4d4a58d98b4e61f5db3c4165999df 100644
+--- a/README.md
++++ b/README.md
+@@ -220,6 +220,7 @@ librarian parse folder -o results --create-output --recursive
+ librarian parse folder -o results --recursive --jobs 8 --timeout 120
+ librarian parse folder -o results --recursive --replace
+ librarian parse scan.pdf -o results --ocr
++librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
+ librarian parse poor-scan.pdf -o results --ocr=careful
+ librarian parse report.pdf -o results --structure
+ librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
+@@ -245,6 +246,12 @@ librarian doctor --load-engines
+ librarian --help
+ ```
+ 
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++
++The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
++
+ **Export this edition** in the document menu writes the same three formats as `export`. Markdown uses the current presentation settings. Plain text reads the accepted body, labels table values, and includes linked notes at first reference. An Open Knowledge Format (OKF) v0.1 directory contains a linked index, a concept with edition metadata and the images it references. Repeating the same export reuses the matching result. Export uses the existing job and makes no model requests.
+ 
+ Search reports the job and zero-based block for each hit. An entry includes its title and passage. All terms must occur in the entry. Enclose the whole query in straight double quotes for a token phrase. The reader checks a consecutive string. A search candidate for `17` can contain `17.50`, but the reader only marks a separate `17`. `search` returns 20 hits unless `--limit` sets another number. In the terminal, press Enter on a hit to read the passage, **s** for its source, **f** to locate another quotation or value in the passage and **o** to open the retained original. On the source screen, **i** opens a recorded page, region or matching table cell. On the command line, `passage JOB BLOCK --source-image N` produces the image of source N. `--find TEXT` looks for literal text in the source excerpts and table cells. `--cell LINE,ROW,COLUMN` selects one table cell by the first table line within the block, the display row and the cell in that row, each counted from one. `--cell-image N` produces an image of matching cell N and needs `--find` or `--cell`. Add `--open-image` to view the image, or use `--open-original` to open the complete original. A passage with no recorded source coordinates gives the retained file path. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
+diff --git a/crates/librarian-cli/src/gui/library/parsing.rs b/crates/librarian-cli/src/gui/library/parsing.rs
+index 1a7031cb8b4648f53c148e0c09c29dadc35ee816..af1fe6d63c61757b505f77b838c41746b7228640 100644
+--- a/crates/librarian-cli/src/gui/library/parsing.rs
++++ b/crates/librarian-cli/src/gui/library/parsing.rs
+@@ -215,6 +215,7 @@ fn execute(
+             .options
+             .ocr
+             .then_some(&plan.config.processing.ocr_language),
++        selective: false,
+         careful: None,
+         structure: None,
+         json: false,
+diff --git a/crates/librarian-cli/src/main.rs b/crates/librarian-cli/src/main.rs
+index a3a2dbdcfb5714aae3e49f57807a553e80340410..28dece4b630abd769a36705ad8dcb2235fd421f8 100644
+--- a/crates/librarian-cli/src/main.rs
++++ b/crates/librarian-cli/src/main.rs
+@@ -322,7 +322,8 @@ enum Command {
+         words: bool,
+         /// Read pages that have no text with local OCR: the bundled engine when
+         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+-        /// `careful` also reads doubtful lines with a local vision model, which is much slower
++        /// `selective` reads uncovered scans and large image regions, skipping small
++        /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
+         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
+         ocr: Option<OcrEffort>,
+         /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
+@@ -382,6 +383,7 @@ enum ConfigCommand {
+ }
+ #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+ enum OcrEffort {
++    Selective,
+     Standard,
+     Careful,
+ }
+@@ -578,6 +580,7 @@ async fn run(cli: Cli) -> Result<u8> {
+                 options,
+                 words,
+                 ocr: ocr.map(|_| language.as_str()),
++                selective: ocr == Some(OcrEffort::Selective),
+                 careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
+                     server: llama_server.as_deref(),
+                 }),
+diff --git a/crates/librarian-cli/src/parse_cmd.rs b/crates/librarian-cli/src/parse_cmd.rs
+index adcea3d7dcf23831d9df0f9db949062c45099709..20035103f0e070ed8f4078fde9f12651c2bb4b7d 100644
+--- a/crates/librarian-cli/src/parse_cmd.rs
++++ b/crates/librarian-cli/src/parse_cmd.rs
+@@ -27,6 +27,7 @@ pub struct Request<'a> {
+     pub words: bool,
+     pub pdfium: Option<&'a Path>,
+     pub ocr: Option<&'a str>,
++    pub selective: bool,
+     pub careful: Option<Careful<'a>>,
+     pub structure: Option<parse::Scope>,
+     pub json: bool,
+@@ -335,6 +336,9 @@ fn work(
+         serde_json::to_value(request.ocr)?,
+         serde_json::to_value(request.structure)?,
+     ];
++    if request.selective {
++        settings.push("selective".into());
++    }
+     if request.careful.is_some() {
+         settings.push("careful".into());
+     }
+diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
+index 1b7c28212a567a4d46cd29ab9074d1e54acc1252..ee963cb006735ceaa7bda37d7616800f1bc48707 100644
+--- a/crates/librarian-cli/src/parse_cmd/crew.rs
++++ b/crates/librarian-cli/src/parse_cmd/crew.rs
+@@ -165,6 +165,7 @@ impl<'a> Crew<'a> {
+                 options: request.options,
+                 words: request.words,
+                 ocr: request.ocr.map(str::to_owned),
++                selective: request.selective,
+                 vision: None,
+                 structure: request.structure,
+                 spread: spread(request, items, room, crowd),
+diff --git a/crates/librarian-cli/src/parse_cmd/worker.rs b/crates/librarian-cli/src/parse_cmd/worker.rs
+index ce43a4c735e52d096402005c746da85fc0d96bec..aedd105119a68e5840c03f5c5f5da1ace76bceae 100644
+--- a/crates/librarian-cli/src/parse_cmd/worker.rs
++++ b/crates/librarian-cli/src/parse_cmd/worker.rs
+@@ -73,6 +73,7 @@ pub struct Settings {
+     pub options: RenderOptions,
+     pub words: bool,
+     pub ocr: Option<String>,
++    pub selective: bool,
+     pub vision: Option<String>,
+     pub structure: Option<parse::Scope>,
+     pub spread: Spread,
+@@ -274,10 +275,11 @@ impl Bench {
+         };
+         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
+         let mut told = Instant::now();
+-        let parsed = parse::parse_file(
++        let parsed = parse::parse_file_with_routing(
+             || parse::pdfium(&self.root, explicit.as_deref()),
+             source,
+             engines,
++            self.settings.selective,
+             |at, of| {
+                 if told.elapsed().as_millis() >= 200 {
+                     told = Instant::now();
+diff --git a/crates/librarian-cli/src/parse_tui.rs b/crates/librarian-cli/src/parse_tui.rs
+index 6061dd0a5a9061c4f8f31101929d35d9db2d1ce8..b5dc8ab177536f58ac2d51315eba37ccd9b21c61 100644
+--- a/crates/librarian-cli/src/parse_tui.rs
++++ b/crates/librarian-cli/src/parse_tui.rs
+@@ -357,6 +357,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                             options,
+                             words,
+                             ocr: language.as_deref(),
++                            selective: false,
+                             careful: None,
+                             structure,
+                             pdfium: None,
+diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
+index 4afa3edd83a76306e19c901ec9868c4998a0284c..b256eea7bd10b34a603f18fe85c0903fcc972478 100644
+--- a/crates/librarian-core/src/layout.rs
++++ b/crates/librarian-core/src/layout.rs
+@@ -88,6 +88,10 @@ pub struct Word {
+     pub bbox: Rect,
+     /// Index into [`DocumentInput::fonts`].
+     pub font: u32,
++    /// Face inferred from visible strokes behind a hidden transcript.
++    /// The source font index remains unchanged.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub ink_font: Option<u32>,
+     /// Effective font size in points.
+     pub size: f32,
+     /// Source line identifier from the miner; used only to break ties.
+diff --git a/crates/librarian-core/src/layout/blocks.rs b/crates/librarian-core/src/layout/blocks.rs
+index 4574e1fc0ca49bc3105c3855e1e58c59d1b905a1..31d2d221f18cff9dd87c8408e3807ac28f8c1047 100644
+--- a/crates/librarian-core/src/layout/blocks.rs
++++ b/crates/librarian-core/src/layout/blocks.rs
+@@ -295,6 +295,85 @@ fn deliberate_breaks(ctx: &Ctx, lines: &[Line], pitch: f32, body: f32, right: f3
+         }
+         start += run.len();
+     }
++    // A centered title stack, parallel field labels or a title over
++    // multiple document IDs carry a deliberate break on every line.
++    for (at, group) in lines.windows(3).enumerate() {
++        let size = group[0].size.max(1.0);
++        if group.iter().any(|l| {
++            !l.bold
++                || l.mono
++                || l.ocr_typography
++                || l.chars > 96
++                || (l.size - size).abs() > 0.1 * size
++        }) || group
++            .windows(2)
++            .any(|p| !(0.6..=1.8).contains(&((p[1].baseline - p[0].baseline) / size)))
++        {
++            continue;
++        }
++        let centered = group
++            .iter()
++            .all(|l| (l.bbox.cx() - group[0].bbox.cx()).abs() <= 0.6 * size)
++            && group
++                .iter()
++                .any(|l| (l.bbox.w - group[0].bbox.w).abs() > size);
++        let attached = group
++            .iter()
++            .all(|l| (l.bbox.x - group[0].bbox.x).abs() <= 0.6 * size);
++        if !centered && !attached {
++            continue;
++        }
++        let text = group.iter().map(|l| l.text(ctx)).collect::<Vec<_>>();
++        let display = centered
++            && size <= 1.15 * body
++            && (text.iter().all(|s| all_caps(s))
++                || text.iter().any(|s| s.contains(char::is_numeric)))
++            && text
++                .iter()
++                .all(|s| s.starts_with(char::is_uppercase) && !sentence_end(s));
++        let fields = attached
++            && text.iter().all(|s| {
++                s.split_once(':')
++                    .is_some_and(|(key, _)| key.split_whitespace().count() <= 5 && all_caps(key))
++            });
++        let ids = attached
++            && text[1..]
++                .iter()
++                .all(|s| identifier(s) && s.split_whitespace().count() == 1);
++        if display || fields || ids {
++            broken[at + 1..=at + 2].fill(true);
++        }
++    }
++    // A centered, underlined subtitle can sit as close as a
++    // wrapped continuation line, even below a plain title.
++    for (at, pair) in lines.windows(2).enumerate() {
++        let (a, b) = (&pair[0], &pair[1]);
++        let underlined = |line: &Line| line.words.iter().all(|&i| ctx.word(i).marks.underline);
++        if b.bbox.x > a.bbox.x + b.size
++            && b.bbox.right() < a.bbox.right() - b.size
++            && underlined(b)
++            && !underlined(a)
++            && all_caps(&b.text(ctx))
++            && a.text(ctx).split_whitespace().take(2).all(all_caps)
++        {
++            broken[at + 1] = true;
++        }
++    }
++    // Bilingual titles often put the translation immediately below
++    // the original, using the same size and weight for both scripts.
++    for (at, pair) in lines.windows(2).enumerate() {
++        if !pair.iter().all(|l| l.bold && !l.mono && l.size >= body) {
++            continue;
++        }
++        let first = pair[0].text(ctx);
++        let second = pair[1].text(ctx);
++        if first.chars().filter(|&c| super::text::wide(c)).count() >= 2
++            && second.starts_with(|c: char| c.is_ascii_uppercase())
++            && !second.contains(super::text::wide)
++        {
++            broken[at + 1] = true;
++        }
++    }
+     broken
+ }
+ 
+diff --git a/crates/librarian-core/src/layout/outline.rs b/crates/librarian-core/src/layout/outline.rs
+index a5620f20e5772111ad2ecbb721a1004845c5f70f..d06fa03f0155de48814e188a9958fcafd5f1d4ff 100644
+--- a/crates/librarian-core/src/layout/outline.rs
++++ b/crates/librarian-core/src/layout/outline.rs
+@@ -81,6 +81,126 @@ fn numbered_line(text: &str) -> Option<u16> {
+     first.parse().ok()
+ }
+ 
++// A short caption-like phrase set off in the same type as the body
++// needs both whitespace and evidence from the following content.
++fn paragraph_intro(
++    before: &Element,
++    line: &Element,
++    following: &[Element],
++    above: f32,
++    below: f32,
++) -> bool {
++    let after = &following[0];
++    let text = line.text.trim();
++    let size = line.font_size;
++    if line.role != Role::Paragraph || line.bbox.h > 1.5 * size || !(0.0..=3.0).contains(&below) {
++        return false;
++    }
++    if after.role == Role::Heading {
++        return after.bbox.x > line.bbox.x + size
++            && after.bbox.right() < line.bbox.right() - size
++            && covered(after, |s| s.underline)
++            && capitals(&after.text)
++            && text.split_whitespace().take(2).all(capitals);
++    }
++    if above < 0.75 || below < 0.5 {
++        return false;
++    }
++    let aligned = (line.bbox.x - after.bbox.x).abs() <= 1.5 * size;
++    if after.role == Role::ListItem
++        && aligned
++        && text.ends_with(['?', ':', '？', '：'])
++        && (line.bold || covered(line, |s| s.italic))
++        && following
++            .get(1)
++            .is_some_and(|e| e.page == line.page && e.role == Role::ListItem)
++    {
++        return true;
++    }
++    let label = text.trim_end_matches([':', '：']);
++    let count = label.chars().count();
++    if !(2..=60).contains(&count)
++        || !label
++            .chars()
++            .all(|c| c.is_alphabetic() || c.is_whitespace())
++    {
++        return false;
++    }
++    let named = label
++        .split_whitespace()
++        .filter(|w| w.starts_with(char::is_uppercase))
++        .count()
++        >= 2
++        && label
++            .split_whitespace()
++            .all(|w| w.starts_with(char::is_uppercase) || w.chars().count() <= 3);
++    // On searchable scans the overlay's font size varies by word.
++    // Look for a short isolated label introducing body text or a list.
++    let isolated = above >= 1.5 && below >= 1.25;
++    if matches!(before.role, Role::Paragraph | Role::Heading)
++        && after.text.chars().nth(count).is_some()
++    {
++        if isolated && after.role == Role::ListItem && named && after.bbox.x > line.bbox.x {
++            return true;
++        }
++        if capitals(label)
++            && count >= 4
++            && after.role == Role::Paragraph
++            && (isolated
++                || (label.len() < text.len() && above >= 1.5 && after.bbox.x > line.bbox.x))
++        {
++            return true;
++        }
++    }
++    after.role == Role::Paragraph
++        && aligned
++        && below >= 0.75
++        && after.text.chars().nth((2 * count).max(35)).is_some()
++        && (named || (count <= 16 && text.chars().all(super::text::wide)))
++}
++
++fn title_groups(elements: &mut [Element]) {
++    // Three or more short centered lines of capitals at a shared
++    // pitch form a title stack. Preserve their separate printed labels.
++    for group in elements.chunk_by_mut(|a, b| {
++        a.page == b.page
++            && a.evidence == Evidence::Layout
++            && b.evidence == Evidence::Layout
++            && a.origin == Origin::Native
++            && b.origin == Origin::Native
++            && (a.bbox.cx() - b.bbox.cx()).abs() < 0.5 * a.font_size
++            && (a.font_size - b.font_size).abs() < 0.1 * a.font_size
++            && (0.0..a.font_size).contains(&(b.bbox.y - a.bbox.bottom()))
++            && matches!(a.role, Role::Paragraph | Role::ListItem | Role::Heading)
++            && matches!(b.role, Role::Paragraph | Role::ListItem | Role::Heading)
++            && capitals(&a.text)
++            && capitals(&b.text)
++    }) {
++        if group.len() >= 3
++            && group.iter().any(|e| e.role == Role::Paragraph)
++            && group.iter().all(|e| {
++                !e.text
++                    .trim_start()
++                    .starts_with(['•', '☑', '☐', '▪', '◦', '-'])
++            })
++            && group.iter().all(|e| {
++                e.bbox.h <= 1.25 * e.font_size
++                    && !e.text.ends_with(['.', ','])
++                    && e.role != Role::Heading
++                    && !e.text.contains('\u{fffd}')
++            })
++            && group
++                .iter()
++                .any(|e| (e.bbox.w - group[0].bbox.w).abs() > 2.0 * e.font_size)
++        {
++            for e in group {
++                e.role = Role::Heading;
++                e.level = None;
++            }
++        }
++    }
++}
++
+ fn display_lines(elements: &mut [Element]) {
+     for i in 1..elements.len().saturating_sub(1) {
+         let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
+@@ -100,6 +220,11 @@ fn display_lines(elements: &mut [Element]) {
+         let above = (line.bbox.y - before.bbox.bottom()) / size;
+         let below = (after.bbox.y - line.bbox.bottom()) / size;
+         let text = line.text.trim();
++        if paragraph_intro(before, line, &elements[i + 1..], above, below) {
++            elements[i].role = Role::Heading;
++            elements[i].level = None;
++            continue;
++        }
+         let chars = text.chars().count();
+         if !(0.0..=3.0).contains(&below)
+             || !(3..=100).contains(&chars)
+@@ -283,6 +408,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+     if pages == 1 {
+         section_at_margin(elements);
+     }
++    title_groups(elements);
+     display_lines(elements);
+     let headings: Vec<usize> = (0..elements.len())
+         .filter(|&i| elements[i].role == Role::Heading)
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index 70480c149b8f11d160eb8e422dc7f79ee1836794..da9608014416a94f199421324493f3009394d794 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -76,6 +76,7 @@ fn settle_body_boundary(table: &mut Element) {
+         stub: bool,
+         values: usize,
+         amounts: usize,
++        dashes: usize,
+         numbers: usize,
+         unsuitable: bool,
+     }
+@@ -116,6 +117,7 @@ fn settle_body_boundary(table: &mut Element) {
+             band.stub = letters;
+         } else {
+             band.values += 1;
++            band.dashes += usize::from(matches!(s, "-" | "–" | "—" | "−"));
+             band.numbers += usize::from(number);
+             band.amounts += usize::from(number && s.contains(|c: char| "$€£¥₹%,.".contains(c)));
+         }
+@@ -123,7 +125,15 @@ fn settle_body_boundary(table: &mut Element) {
+     let mut end = (1..head)
+         .find(|&i| {
+             let b = bands[i];
+-            b.stub && b.values >= 2 && 2 * b.amounts > b.values
++            let next = bands[i + 1];
++            // A run of measurements interspersed with printed dashes
++            // can be a record whose left label spans several rows.
++            (b.stub && b.values >= 2 && 2 * b.amounts > b.values)
++                || (b.amounts >= 2
++                    && b.dashes > 0
++                    && b.amounts + b.dashes + 1 >= b.values
++                    && next.amounts >= 2
++                    && next.values == b.values)
+         })
+         .unwrap_or(head);
+     if end == head {
+@@ -683,6 +693,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         }
+     }
+     for (index, grid) in grids.iter().enumerate() {
++        let mut check_occupancy = false;
+         let caption = figure_caption(&grid.bbox);
+         if let Some(sheet) = &sheet {
+             let held: Vec<usize> = (0..total)
+@@ -694,7 +705,18 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             // framed() verify the header gaps and repeated row alignment.
+             let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
+             if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
+-                continue;
++                // Multiline text in a drawn matrix can score as prose. Require
++                // two physical axes and enough occupied rows before trusting it.
++                if grid.rows_only
++                    || grid.ambiguous
++                    || grid.cols < 3
++                    || grid.rows < 3
++                    || grid.cells.len() < 12
++                    || held.len() * 3 < 2 * grid.cells.len()
++                {
++                    continue;
++                }
++                check_occupancy = true;
+             }
+             let mut inside = vec![0usize; fields.len()];
+             for field in held.iter().filter_map(|&i| owner[i]) {
+@@ -792,6 +814,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             .collect();
+         if let Some(mut table) = from_grid(ctx, grid, &usable)
+             .filter(|table| (!pictured || table.filled()) && !(rivalled && table.crowded(ctx)))
++            .filter(|table| {
++                !check_occupancy
++                    || (table.filled()
++                        && table
++                            .cells
++                            .iter()
++                            .filter(|cell| !cell.words.is_empty())
++                            .count()
++                            * 3
++                            >= table.cells.len() * 2)
++            })
+             .filter(|table| {
+                 !(learned
+                     && table.crowded(ctx)
+@@ -855,7 +888,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             if !eligible_field(field, &table_boxes, &figures) {
+                 continue;
+             }
+-            for table in super::tables::open::statements(ctx, sheet, field, &fields, &available) {
++            let tables = super::tables::open::parallel(ctx, sheet, field, &grids, &available)
++                .unwrap_or_else(|| {
++                    super::tables::open::statements(ctx, sheet, field, &fields, &available)
++                });
++            for table in tables {
+                 if !table.words().all(|id| available[id as usize]) {
+                     continue;
+                 }
+@@ -869,6 +906,22 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         }
+     }
+ 
++    // A page made entirely of labels may yield no text field.
++    if learned
++        && table_boxes.is_empty()
++        && let Some(table) = super::tables::paint::standalone(ctx, &available)
++            .or_else(|| super::tables::framed::schedule(ctx, &available))
++        && !figures
++            .iter()
++            .any(|r| r.intersection_area(&table.bbox) > 0.)
++    {
++        for id in table.words() {
++            available[id as usize] = false;
++            taken[id as usize] = true;
++        }
++        table_boxes.push(table.bbox);
++        atoms.push(Node::Table(table));
++    }
+     // Vector figures, with the words drawn inside them. A single shape that
+     // holds running text is a panel or frame around content, not a figure:
+     // left in, it would glue everything it surrounds into one picture.
+@@ -1042,7 +1095,16 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                     flows.push(flow as u32);
+                 }
+             }
+-            Node::Table(table) => {
++            Node::Table(mut table) => {
++                if !table.modelled {
++                    if let Some(label) = elements.last()
++                        && super::tables::columns::attach(ctx, &mut table, label)
++                    {
++                        elements.pop();
++                        flows.pop();
++                    }
++                    super::tables::columns::regroup(ctx, &mut table);
++                }
+                 if table.confidence < 0.6 {
+                     uncertain_tables.push(table.bbox);
+                 }
+@@ -1055,6 +1117,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                 tally.hyphens_kept += composed.hyphens_kept;
+                 tally.hyphens_removed += composed.hyphens_removed;
+                 e.text = composed.text;
++                e.spans = composed.spans;
+                 let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+                 e.font_size = super::geom::median(&mut sizes);
+                 e.words = words;
+diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
+index 1fb23c0c5bfda717f5b9a88c181b5fce8605b239..5a9d024fc50a2f7e33b3caf9815a83f6a4c23b87 100644
+--- a/crates/librarian-core/src/layout/render.rs
++++ b/crates/librarian-core/src/layout/render.rs
+@@ -240,9 +240,46 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String
+ 
+ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+     let text = element.text.as_str();
++    // Letter-spaced headings can arrive as one source word per
++    // capital. Keep those source words and their positions intact.
++    if element.role == Role::Heading
++        && from == 0
++        && element.spans.is_empty()
++        && text.split_whitespace().take(5).count() == 5
++        && text
++            .split_whitespace()
++            .all(|s| s.len() == 1 && s.starts_with(char::is_uppercase))
++    {
++        let joined: String = text.split_whitespace().collect();
++        if crate::lexicon::recognized(&joined.to_ascii_lowercase()) {
++            return joined;
++        }
++    }
+     if !options.styles {
+         return text[from..].to_owned();
+     }
++    // Some academic styles set a numbered subsection title in bold on
++    // the same line as its opening sentence. Preserve the title boundary.
++    if element.role == Role::Paragraph
++        && from == 0
++        && let Some(span) = element
++            .spans
++            .first()
++            .filter(|s| s.bold && s.start == 0 && !s.code && !s.strikeout && s.link.is_none())
++        && let Some((title, body)) = text.split_at_checked(span.end as usize)
++        && title.ends_with('.')
++        && super::text::section_number(title)
++        && title
++            .split_whitespace()
++            .next()
++            .is_some_and(|n| n.trim_end_matches('.').contains('.'))
++        && body.starts_with(' ')
++        && body.trim_start().starts_with(char::is_uppercase)
++    {
++        let head = dressed(title, std::slice::from_ref(span), 0, Setting::Prose);
++        let rest = dressed(text, &element.spans[1..], title.len(), Setting::Prose);
++        return format!("{head}\n{}", rest.trim_start());
++    }
+     let setting = if matches!(element.role, Role::Title | Role::Heading) {
+         Setting::Heading
+     } else {
+@@ -659,7 +696,7 @@ pub fn markdown_with_locations(
+                     if !piece.is_empty() {
+                         piece.push_str("\n\n");
+                     }
+-                    piece.push_str(&text.replace('\n', "  \n"));
++                    piece.push_str(&body(0).replace('\n', "  \n"));
+                 }
+                 if piece.is_empty() {
+                     continue;
+diff --git a/crates/librarian-core/src/layout/tables.rs b/crates/librarian-core/src/layout/tables.rs
+index 7559fcf3d45fab9b2389527028f78509a6d23354..3d84001fe6deaf60275b17f2769c3e65d404be22 100644
+--- a/crates/librarian-core/src/layout/tables.rs
++++ b/crates/librarian-core/src/layout/tables.rs
+@@ -1,6 +1,7 @@
+ //! Table construction: cells from a drawn grid, or rows and columns from
+ //! aligned text when no grid was drawn.
+-mod framed;
++pub(super) mod columns;
++pub(super) mod framed;
+ pub(super) mod grouped;
+ pub mod open;
+ pub(super) mod paint;
+diff --git a/crates/librarian-core/src/layout/tables/columns.rs b/crates/librarian-core/src/layout/tables/columns.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..acc99b2826023f9b5a808540c55b319fad47d660
+--- /dev/null
++++ b/crates/librarian-core/src/layout/tables/columns.rs
+@@ -0,0 +1,335 @@
++//! Resolve broken headers against the columns of an existing table.
++use super::{Ctx, Element, Role, TableCell, TableNode, union_all};
++
++/// Column labels can be printed immediately outside a ruled grid. Require
++/// a compact bold block and independent alignment with the occupied columns.
++pub(in crate::layout) fn attach(ctx: &Ctx, table: &mut TableNode, label: &Element) -> bool {
++    let em = label.font_size.max(1.);
++    let gap = table.bbox.y - label.bbox.bottom();
++    let width = table.cols as usize;
++    if label.role != Role::Paragraph
++        || !label.bold
++        || table.rows < 3
++        || !(2..=64).contains(&width)
++        || label.words.is_empty()
++        || label.words.len() > 4 * width
++        || label.words.iter().any(|&i| {
++            ctx.word(i)
++                .text
++                .ends_with(['-', '\u{ad}', '\u{2010}', '\u{2011}'])
++        })
++        || !(-0.25 * em..=em).contains(&gap)
++        || label.bbox.h > 3. * em
++        || label.text.contains(char::is_numeric)
++        || table.cells.iter().any(|c| c.header && c.row > 0)
++    {
++        return false;
++    }
++    let row: Vec<_> = table.cells.iter().filter(|c| c.row == 0).collect();
++    if row.len() != width
++        || row.iter().enumerate().any(|(i, c)| {
++            c.col as usize != i
++                || c.words.is_empty()
++                || c.rowspan != 1
++                || c.colspan != 1
++                || c.words
++                    .iter()
++                    .any(|&id| ctx.font(id).is_some_and(|f| f.bold))
++        })
++        || row.windows(2).any(|w| w[0].rect.cx() >= w[1].rect.cx())
++    {
++        return false;
++    }
++    // Test the center of each complete phrase, including multiword labels.
++    let mut words = vec![Vec::new(); width];
++    for id in &label.words {
++        let x = ctx.word(*id).bbox.cx();
++        let col = row.partition_point(|c| c.rect.cx() < x);
++        let nearest =
++            if col == width || (col > 0 && x - row[col - 1].rect.cx() < row[col].rect.cx() - x) {
++                col - 1
++            } else {
++                col
++            };
++        words[nearest].push(*id);
++    }
++    let sparse = width == 2 && words[0].is_empty() && label.bbox.w < 0.4 * table.bbox.w;
++    if !sparse && words.iter().any(Vec::is_empty) {
++        return false;
++    }
++    let mut top = Vec::with_capacity(width);
++    for (col, words) in words.into_iter().enumerate() {
++        let rect = union_all(words.iter().map(|id| ctx.word(*id).bbox));
++        if !words.is_empty() && (rect.cx() - row[col].rect.cx()).abs() > em {
++            return false;
++        }
++        top.push(TableCell {
++            row: 0,
++            col: col as u32,
++            rowspan: 1,
++            colspan: 1,
++            header: true,
++            words,
++            rect,
++        });
++    }
++    for c in &mut table.cells {
++        c.row += 1;
++        c.header = false;
++    }
++    table.rows += 1;
++    table.bbox = table.bbox.union(&label.bbox);
++    top.append(&mut table.cells);
++    table.cells = top;
++    true
++}
++
++/// Repair unruled column headings before composing text, preserving all word IDs.
++pub(in crate::layout) fn regroup(ctx: &Ctx, table: &mut TableNode) {
++    if table.ruled || !(6..=80).contains(&table.cols) {
++        return;
++    }
++    let Some(last) = table
++        .cells
++        .iter()
++        .filter(|c| c.header)
++        .map(|c| c.row)
++        .max()
++        .filter(|r| (1..=8).contains(r))
++    else {
++        return;
++    };
++    let last = reunite(ctx, table, last);
++    if last == 0 {
++        return;
++    }
++    axis(ctx, table, last);
++    repeated(ctx, table, last);
++}
++
++/// Repeated leaf titles identify the width of the groups above them. Rejoin
++/// pieces of a single centered phrase only if every group fits the same grid.
++fn repeated(ctx: &Ctx, table: &mut TableNode, last: u32) {
++    let n = table.cols as usize;
++    let leaf: Vec<_> = table.cells.iter().filter(|c| c.row == last).collect();
++    if leaf.len() != n
++        || leaf
++            .iter()
++            .enumerate()
++            .any(|(i, c)| c.col as usize != i || c.rowspan != 1 || c.colspan != 1)
++    {
++        return;
++    }
++    let labels: Vec<_> = leaf
++        .iter()
++        .map(|c| {
++            c.words
++                .iter()
++                .map(|&id| ctx.word(id).text.as_str())
++                .collect::<String>()
++        })
++        .collect();
++    for start in 0..=n - 4 {
++        for size in 2..=(n - start) / 2 {
++            let labels = &labels[start..];
++            if !labels.len().is_multiple_of(size)
++                || labels.iter().any(String::is_empty)
++                || labels[size..] != labels[..labels.len() - size]
++                || labels[..size].iter().all(|s| s == &labels[0])
++            {
++                continue;
++            }
++            let mut groups = Vec::new();
++            let mut split = false;
++            for col in (start..n).step_by(size) {
++                let parts: Vec<_> = table
++                    .cells
++                    .iter()
++                    .filter(|c| c.row == last - 1 && (col..col + size).contains(&(c.col as usize)))
++                    .collect();
++                if parts.iter().any(|c| {
++                    c.rowspan != 1 || !c.header || (c.col + c.colspan) as usize > col + size
++                }) || parts.iter().map(|c| c.colspan as usize).sum::<usize>() != size
++                {
++                    return;
++                }
++                let words: Vec<u32> = parts.iter().flat_map(|c| c.words.iter().copied()).collect();
++                let rect = union_all(words.iter().map(|id| ctx.word(*id).bbox));
++                let span = leaf[col].rect.union(&leaf[col + size - 1].rect);
++                if words.is_empty()
++                    || rect.w > span.w
++                    || (rect.cx() - span.cx()).abs() > 0.18 * span.w
++                {
++                    return;
++                }
++                let lines = super::lines_from(ctx, &words);
++                if lines.len() != 1 || super::split_line(ctx, &lines[0], 0.8).len() != 1 {
++                    return;
++                }
++                split |= parts.iter().filter(|c| !c.words.is_empty()).count() > 1;
++                groups.push(TableCell {
++                    row: last - 1,
++                    col: col as u32,
++                    colspan: size as u32,
++                    rowspan: 1,
++                    header: true,
++                    words,
++                    rect,
++                });
++            }
++            if split {
++                table
++                    .cells
++                    .retain(|c| c.row != last - 1 || (c.col as usize) < start);
++                table.cells.extend(groups);
++                table.cells.sort_by_key(|c| (c.row, c.col));
++            }
++            return;
++        }
++    }
++}
++
++/// A row consisting of one apparent span may be multiple, widely separated,
++/// first lines of labels. Rejoin each fragment with its own centered label.
++fn reunite(ctx: &Ctx, table: &mut TableNode, mut leaf: u32) -> u32 {
++    while leaf > 0 {
++        let upper: Vec<_> = table.cells.iter().filter(|c| c.row == leaf - 1).collect();
++        if upper.iter().any(|c| !c.header || c.rowspan != 1) {
++            break;
++        }
++        let mut occupied = upper.iter().filter(|c| !c.words.is_empty());
++        let Some(top) = occupied.next() else { break };
++        if occupied.next().is_some() || top.colspan < 3 || top.words.len() < 2 {
++            break;
++        }
++        let lines = super::lines_from(ctx, &top.words);
++        if lines.len() != 1 {
++            break;
++        }
++        let fragments = super::split_line(ctx, &lines[0], 1.5);
++        if !(2..=top.colspan as usize).contains(&fragments.len()) {
++            break;
++        }
++        let mut placements = Vec::new();
++        for frag in fragments {
++            let found: Vec<_> = table
++                .cells
++                .iter()
++                .enumerate()
++                .filter(|(_, c)| {
++                    c.row == leaf
++                        && c.header
++                        && c.rowspan == 1
++                        && c.colspan == 1
++                        && !c.words.is_empty()
++                        && c.col >= top.col
++                        && c.col < top.col + top.colspan
++                        && (c.rect.cx() - frag.bbox.cx()).abs() < 0.75 * frag.size
++                        && c.rect.y >= frag.bbox.y
++                        && c.rect.y - frag.bbox.bottom() < frag.size
++                })
++                .collect();
++            let [(idx, _)] = found.as_slice() else {
++                return leaf;
++            };
++            placements.push((*idx, frag));
++        }
++        if placements.windows(2).any(|p| p[0].0 >= p[1].0)
++            || table
++                .cells
++                .iter()
++                .any(|c| c.row < leaf - 1 && c.row + c.rowspan >= leaf)
++        {
++            break;
++        }
++        for (idx, mut frag) in placements {
++            let c = &mut table.cells[idx];
++            c.rect = c.rect.union(&frag.bbox);
++            frag.words.append(&mut c.words);
++            c.words = frag.words;
++        }
++        table.cells.retain(|c| c.row != leaf - 1);
++        for c in &mut table.cells {
++            if c.row >= leaf {
++                c.row -= 1;
++            }
++        }
++        table.rows -= 1;
++        leaf -= 1;
++    }
++    leaf
++}
++
++/// A regular axis of numeric labels can be much wider than its printed title.
++/// If the first label has inherited a blank slot to its left, recover that
++/// empty slot from the pitch of the following labels.
++fn axis(ctx: &Ctx, table: &mut TableNode, last: u32) {
++    let labels: Vec<_> = table.cells.iter().filter(|c| c.row == last).collect();
++    let Some(index) = labels.iter().position(|c| c.colspan > 1) else {
++        return;
++    };
++    let run = &labels[index..];
++    if run.len() < 4
++        || run[0].colspan != 2
++        || run.iter().skip(1).any(|c| c.colspan != 1)
++        || run
++            .iter()
++            .any(|c| !c.header || c.rowspan != 1 || c.words.len() != 1)
++    {
++        return;
++    }
++    let start = run[0].col + 1;
++    if start + run.len() as u32 != table.cols {
++        return;
++    }
++    let number = |c: &TableCell| ctx.word(c.words[0]).text.trim().parse::<i32>().ok();
++    let pitch = run[1].rect.cx() - run[0].rect.cx();
++    let (Some(first), Some(second)) = (number(run[0]), number(run[1])) else {
++        return;
++    };
++    let step = i64::from(second) - i64::from(first);
++    if step == 0
++        || pitch <= 0.
++        || run.iter().enumerate().any(|(i, c)| {
++            number(c).map(i64::from) != Some(i64::from(first) + i as i64 * step)
++                || (c.rect.cx() - run[0].rect.cx() - pitch * i as f32).abs() > 0.35 * pitch
++        })
++    {
++        return;
++    }
++    let top: Vec<_> = table
++        .cells
++        .iter()
++        .filter(|c| c.row == last - 1 && c.col >= start)
++        .collect();
++    if !top
++        .first()
++        .is_some_and(|c| c.col == start && !c.words.is_empty())
++        || top.iter().any(|c| !c.header || c.rowspan != 1)
++        || top.iter().map(|c| c.colspan).sum::<u32>() != table.cols - start
++    {
++        return;
++    }
++    let words: Vec<u32> = top.iter().flat_map(|c| c.words.iter().copied()).collect();
++    let lines = super::lines_from(ctx, &words);
++    if lines.len() != 1 || super::split_line(ctx, &lines[0], 0.85).len() != 1 {
++        return;
++    }
++    let mut parent = top[0].clone();
++    parent.words = words;
++    parent.rect = lines[0].bbox;
++    parent.colspan = table.cols - start;
++    let mut blank = run[0].clone();
++    blank.words.clear();
++    blank.rect = Default::default();
++    blank.colspan = 1;
++    table.cells.retain(|c| c.row != last - 1 || c.col < start);
++    for c in &mut table.cells {
++        if c.row == last && c.col == start - 1 {
++            c.col = start;
++            c.colspan = 1;
++        }
++    }
++    table.cells.extend([blank, parent]);
++    table.cells.sort_by_key(|c| (c.row, c.col));
++}
+diff --git a/crates/librarian-core/src/layout/tables/framed.rs b/crates/librarian-core/src/layout/tables/framed.rs
+index 016b1eebd872d60145bb28184508e1f7a80ec70f..58d30fd3bd51677ce965896e0e9cd533ec2eee57 100644
+--- a/crates/librarian-core/src/layout/tables/framed.rs
++++ b/crates/librarian-core/src/layout/tables/framed.rs
+@@ -155,3 +155,80 @@ fn slot(label: Option<&Line>, row: usize, col: usize, header: bool) -> TableCell
+         rect: label.map(|l| l.bbox).unwrap_or_default(),
+     }
+ }
++
++/// A small schedule can leave its label column unnamed. A rule beneath
++/// the amount heading and aligned numeric records establish the table.
++pub(in crate::layout) fn schedule(ctx: &Ctx, available: &[bool]) -> Option<TableNode> {
++    if ctx.page.rules.is_empty() || ctx.page.rules.len() > 2000 {
++        return None;
++    }
++    let mut rules: Vec<_> = ctx
++        .page
++        .rules
++        .iter()
++        .filter(|r| r.finite() && r.h <= 1.5 && r.w >= ctx.stats.body)
++        .collect();
++    if rules.is_empty() {
++        return None;
++    }
++    rules.sort_by(|a, b| a.cy().total_cmp(&b.cy()));
++    let ids: Vec<_> = available
++        .iter()
++        .enumerate()
++        .filter(|(_, ok)| **ok)
++        .map(|(i, _)| i as u32)
++        .collect();
++    let lines = lines_from(ctx, &ids);
++    let read = |i: usize| {
++        let head = &lines[i];
++        let size = head.size.max(1.);
++        if !head.text(ctx).chars().any(char::is_alphabetic) {
++            return None;
++        }
++        let at = rules.partition_point(|r| r.cy() < head.baseline - 0.1 * size);
++        let rule = rules[at..]
++            .iter()
++            .take_while(|r| r.cy() < head.baseline + 0.6 * size)
++            .find(|r| r.w <= head.bbox.w * 2. && r.overlap_x(&head.bbox) >= 0.9 * head.bbox.w)?;
++        let mut labels: Vec<Line> = vec![];
++        let mut values = vec![Line::build(ctx, head.words.clone())];
++        let mut pitch = 0.;
++        for line in &lines[i + 1..] {
++            if labels.len() >= 400 {
++                return None;
++            }
++            let gap = line.baseline - values.last()?.baseline;
++            if gap > 3. * size {
++                break;
++            }
++            let [label, value]: [Line; 2] = split_line(ctx, line, 1.5).try_into().ok()?;
++            let amount = value.text(ctx);
++            if gap < 0.7 * size
++                || !label.text(ctx).chars().any(char::is_alphabetic)
++                || !amount.contains(|c: char| c.is_ascii_digit())
++                || !amount.contains(['.', ',', '$', '%', '£', '€', '¥', '₹'])
++                || amount.contains(char::is_alphabetic)
++                || value.bbox.x < rule.x - size
++                || value.bbox.right() > rule.right() + size
++                || label.bbox.right() > rule.x - size
++                || labels.first().is_some_and(|first| {
++                    (first.bbox.x - label.bbox.x).abs() > size
++                        || (values[1].bbox.right() - value.bbox.right()).abs() > 0.5 * size
++                        || (gap - pitch).abs() > 0.5 * size
++                })
++            {
++                return None;
++            }
++            if labels.is_empty() {
++                pitch = gap;
++            }
++            labels.push(label);
++            values.push(value);
++        }
++        if labels.len() < 2 {
++            return None;
++        }
++        super::from_strips(ctx, &[labels, values], &[rule.cy()])
++    };
++    (0..lines.len().saturating_sub(2)).find_map(read)
++}
+diff --git a/crates/librarian-core/src/layout/tables/open.rs b/crates/librarian-core/src/layout/tables/open.rs
+index e271d784a6fcc1ba1269811e451078e7ab385d59..8ce6dbad4c715e0bccd5ca9599c631a63413b132 100644
+--- a/crates/librarian-core/src/layout/tables/open.rs
++++ b/crates/librarian-core/src/layout/tables/open.rs
+@@ -1006,6 +1006,95 @@ impl Plan {
+     }
+ }
+ 
++/// A gutter between two sets of row rules separates the tables even when
++/// the rows line up and the field detector has gathered them together.
++pub(in crate::layout) fn parallel(
++    ctx: &Ctx,
++    sheet: &Sheet,
++    field: &Field,
++    grids: &[super::Grid],
++    available: &[bool],
++) -> Option<Vec<TableNode>> {
++    if grids.len() < 2 {
++        return None;
++    }
++    let mut panels: Vec<_> = grids
++        .iter()
++        .filter(|g| {
++            g.rows >= 3
++                && !g.ambiguous
++                && g.bbox.w <= 0.65 * field.bbox.w
++                && g.bbox.intersection_area(&field.bbox) >= 0.65 * g.bbox.area()
++        })
++        .collect();
++    if !(2..=8).contains(&panels.len()) {
++        return None;
++    }
++    panels.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
++    if panels.windows(2).any(|p| {
++        p[0].bbox.right() + 1. > p[1].bbox.x
++            || p[0].rows != p[1].rows
++            || p[0]
++                .row_edges
++                .iter()
++                .zip(&p[1].row_edges)
++                .any(|(a, b)| (a - b).abs() > 2.)
++    }) {
++        return None;
++    }
++    // No part of the body may fall in the gutter between panels.
++    if field.pieces.iter().any(|&i| {
++        let piece = sheet.pieces[i].bbox;
++        let first = panels[0].bbox;
++        piece.cy() >= first.y
++            && piece.cy() <= first.bottom()
++            && !panels.iter().any(|g| g.bbox.contains_center(&piece))
++    }) {
++        return None;
++    }
++    let mut tables = vec![];
++    for panel in panels {
++        let bbox = panel.bbox;
++        let indices: Vec<_> = field
++            .pieces
++            .iter()
++            .copied()
++            .filter(|&i| {
++                let p = sheet.pieces[i].bbox;
++                bbox.contains_center(&p)
++                    || (panel.rows_only
++                        && p.cx() >= bbox.x
++                        && p.cx() <= bbox.right()
++                        && p.cy() < bbox.y
++                        && p.cy() > bbox.y - 4. * ctx.stats.body)
++            })
++            .collect();
++        if indices.len() < 4 {
++            return None;
++        }
++        let region = union_all(indices.iter().map(|&i| sheet.pieces[i].bbox));
++        let plan = Plan::new(ctx, sheet, &indices, region)?;
++        let table = assemble_bands(ctx, plan, field.likely, Some(panel))?;
++        let words: usize = indices.iter().map(|&i| sheet.pieces[i].words.len()).sum();
++        if table.rows < 3
++            || table.cols < 2
++            || table.words().count() != words
++            || table.words().any(|i| !available[i as usize])
++        {
++            return None;
++        }
++        tables.push(table);
++    }
++    // Allow an external heading and footnotes to return to the text flow.
++    // Refuse a split that would strand the main body of the field.
++    if tables.iter().map(|t| t.words().count()).sum::<usize>() * 5 < field.words * 4
++        || tables.windows(2).any(|p| p[0].rows != p[1].rows)
++    {
++        return None;
++    }
++    Some(tables)
++}
++
+ // A second set of period labels can be isolated inside a field that
+ // spans two statements. Recompute both column layouts independently.
+ // A failed split leaves the original reading intact.
+@@ -1104,7 +1193,16 @@ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
+         .unwrap_or_default()
+ }
+ 
+-fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
++fn assemble(ctx: &Ctx, plan: Plan, likely: f32) -> Option<TableNode> {
++    assemble_bands(ctx, plan, likely, None)
++}
++
++fn assemble_bands(
++    ctx: &Ctx,
++    mut plan: Plan,
++    likely: f32,
++    grid: Option<&super::Grid>,
++) -> Option<TableNode> {
+     let cols = plan.tracks.len();
+     let seams: Vec<f32> = plan
+         .seams(ctx)
+@@ -1112,7 +1210,26 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
+         .map(super::super::judge::seam)
+         .collect();
+     let head = plan.head(ctx);
+-    let head = if head == plan.courses.len() { 1 } else { head };
++    // Parallel grids with a blank corner can lose the first named
++    // record to the heading. Require two complete numeric rows below
++    // the printed column names, one text line per physical band.
++    let first_body = grid.is_some_and(|g| !g.rows_only && plan.courses.len() == g.rows as usize)
++        && plan.courses.len() >= 3
++        && plan.courses[0].parts.len() + 1 == cols
++        && plan.courses[0]
++            .parts
++            .iter()
++            .all(|p| p.from > 0 && !p.figure)
++        && plan.courses[1..3].iter().all(|row| {
++            row.parts.len() == cols
++                && row.parts[0].from == 0
++                && row.parts[1..].iter().filter(|p| p.figure).count() * 2 >= cols - 1
++        });
++    let head = if head == plan.courses.len() || first_body {
++        1
++    } else {
++        head
++    };
+     for course in &mut plan.courses[..head] {
+         let inks: Vec<(f32, f32)> = course
+             .parts
+@@ -1129,6 +1246,11 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
+         let joined = at > 0
+             && at != head
+             && seams[at - 1] > 0.5
++            && !grid.is_some_and(|g| {
++                g.row_edges
++                    .iter()
++                    .any(|y| *y > plan.courses[at - 1].bbox.cy() && *y < course.bbox.cy())
++            })
+             && rows.last().is_some_and(|row| {
+                 let spans: Vec<(usize, usize)> = row.iter().map(|c| (c.0, c.1)).collect();
+                 fits(&spans, course)
+diff --git a/crates/librarian-core/src/layout/tables/paint.rs b/crates/librarian-core/src/layout/tables/paint.rs
+index d9114acf1794228caea18d87d4d2ee651354a77b..2e238ef91435ffbe0171e3fe179fa7b2e5e92b5e 100644
+--- a/crates/librarian-core/src/layout/tables/paint.rs
++++ b/crates/librarian-core/src/layout/tables/paint.rs
+@@ -114,3 +114,126 @@ pub(in crate::layout) fn records(
+         confidence: head.confidence.min(0.9),
+     })
+ }
++
++/// Several spreadsheet writers paint the individual cells of a borderless
++/// table. A rule under each column heading and repeated aligned rectangles
++/// below it give both axes, even for an all-text body.
++pub(in crate::layout) fn standalone(ctx: &Ctx, usable: &[bool]) -> Option<TableNode> {
++    let size = ctx.stats.body.max(1.);
++    let page = ctx.page;
++    if !(6..=4000).contains(&page.fills.len()) || !(2..=2000).contains(&page.rules.len()) {
++        return None;
++    }
++    let mut fills: Vec<_> = page
++        .fills
++        .iter()
++        .copied()
++        .filter(|r| r.finite() && r.w >= size && r.h >= size * 0.5)
++        .collect();
++    fills.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
++    let top = fills.first()?.y;
++    let cols = fills.partition_point(|r| r.y < top + EDGE);
++    if !(2..=60).contains(&cols) || !fills.len().is_multiple_of(cols) {
++        return None;
++    }
++    let rows = fills.len() / cols;
++    if !(3..400).contains(&rows) {
++        return None;
++    }
++    let first = &fills[..cols];
++    if first
++        .windows(2)
++        .any(|p| !(-EDGE..=size).contains(&(p[1].x - p[0].right())))
++        || !first.iter().all(|cell| {
++            page.rules.iter().any(|line| {
++                line.h <= 1.5
++                    && (line.cy() - top).abs() <= EDGE
++                    && line.overlap_x(cell) >= 0.8 * cell.w
++            })
++        })
++    {
++        return None;
++    }
++    let mut bottom = top;
++    for band in fills.chunks_exact(cols) {
++        if band.iter().zip(first).any(|(cell, col)| {
++            (cell.x - col.x).abs() > EDGE
++                || (cell.right() - col.right()).abs() > EDGE
++                || (cell.y - bottom).abs() > EDGE
++                || (cell.bottom() - band[0].bottom()).abs() > EDGE
++        }) {
++            return None;
++        }
++        bottom = band[0].bottom();
++    }
++    // The column labels sit immediately above the rules. Expand upwards
++    // across a wrapped heading, stopping at a break in the text.
++    let left = first[0].x;
++    let right = first[cols - 1].right();
++    let mut above: Vec<_> = page
++        .words
++        .iter()
++        .enumerate()
++        .filter(|(i, w)| {
++            usable[*i]
++                && w.bbox.cx() >= left
++                && w.bbox.cx() <= right
++                && w.bbox.cy() < top
++                && w.bbox.cy() > top - 3. * size
++        })
++        .map(|(_, w)| w.bbox)
++        .collect();
++    above.sort_by(|a, b| b.y.total_cmp(&a.y));
++    let mut start = top;
++    for word in above {
++        if word.bottom() >= start - size * 0.6 {
++            start = start.min(word.y);
++        }
++    }
++    if start >= top {
++        return None;
++    }
++    let starts: Vec<_> = fills.chunks_exact(cols).map(|row| row[0].y).collect();
++    let mut cells: Vec<_> = first
++        .iter()
++        .map(|r| Rect::new(r.x, start, r.w, top - start))
++        .chain(fills.iter().copied())
++        .enumerate()
++        .map(|(i, rect)| TableCell {
++            row: (i / cols) as u32,
++            col: (i % cols) as u32,
++            rowspan: 1,
++            colspan: 1,
++            header: i < cols,
++            rect,
++            words: Vec::new(),
++        })
++        .collect();
++    let bbox = Rect::from_edges(left, start, right, bottom);
++    for (i, w) in page.words.iter().enumerate() {
++        if !usable[i] || !bbox.contains_center(&w.bbox) {
++            continue;
++        }
++        let row = starts.partition_point(|&y| y <= w.bbox.cy());
++        let cell = cells
++            .get_mut(row * cols..(row + 1) * cols)?
++            .iter_mut()
++            .find(|cell| cell.rect.contains_center(&w.bbox))?;
++        if w.rotated || w.bbox.x < cell.rect.x - EDGE || w.bbox.right() > cell.rect.right() + EDGE {
++            return None;
++        }
++        cell.words.push(i as u32);
++    }
++    if cells.iter().any(|cell| cell.words.is_empty()) {
++        return None;
++    }
++    Some(TableNode {
++        rows: (rows + 1) as u32,
++        cols: cols as u32,
++        cells,
++        bbox,
++        confidence: 0.9,
++        modelled: false,
++        ruled: false,
++    })
++}
+diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
+index c2d27e4ae3941d6b289e3a271c967b8ca6eb91a9..e46d63f5d714412f4c4cc9c98178cc345866ff1e 100644
+--- a/crates/librarian-core/src/layout/tests.rs
++++ b/crates/librarian-core/src/layout/tests.rs
+@@ -54,6 +54,92 @@ fn body_text(document: &Document, page: u32) -> String {
+         .join(" ")
+ }
+ 
++#[test]
++fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
++    let mut words = vec![];
++    line(&mut words, &["County", "Records"], 72., 80., 12.);
++    line(&mut words, &["CR-52867-AB"], 72., 95., 12.);
++    line(&mut words, &["CA-83923-AB"], 72., 110., 12.);
++    line(&mut words, &["Impacts", "of", "building"], 72., 160., 12.);
++    line(&mut words, &["on", "the", "local"], 72., 175., 12.);
++    line(&mut words, &["environment"], 72., 190., 12.);
++    let input = page(1, words);
++    let fonts = [Font {
++        bold: true,
++        ..Default::default()
++    }];
++    let stats = text::DocStats::measure(std::iter::once(&input));
++    let ctx = text::Ctx {
++        page: &input,
++        fonts: &fonts,
++        stats: &stats,
++    };
++    let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
++    let blocks = blocks::flow_blocks(&ctx, &ids);
++    assert_eq!(
++        blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(),
++        [
++            "County Records",
++            "CR-52867-AB",
++            "CA-83923-AB",
++            "Impacts of building on the local environment"
++        ]
++    );
++}
++
++#[test]
++fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
++    let mut words = vec![];
++    line(&mut words, &["第", "12", "章"], 72., 80., 10.);
++    words[1].font = 1;
++    line(&mut words, &["第", "12", "章"], 72., 100., 10.);
++    words[4].bbox.x += 48.;
++    words[5].bbox.x += 48.;
++    let input = page(1, words);
++    let fonts = [
++        Font::default(),
++        Font {
++            bold: true,
++            ..Default::default()
++        },
++    ];
++    let stats = text::DocStats::measure(std::iter::once(&input));
++    let ctx = text::Ctx {
++        page: &input,
++        fonts: &fonts,
++        stats: &stats,
++    };
++    let first = text::Line::build(&ctx, vec![0, 1, 2]);
++    let second = text::Line::build(&ctx, vec![3, 4, 5]);
++    let out = text::compose(&ctx, &[&first, &second], text::Join::Lines);
++    assert_eq!(out.text, "第12章\n第 12 章");
++    assert!(out.spans[0].bold);
++    assert_eq!((out.spans[0].start, out.spans[0].end), (3, 5));
++}
++
++#[test]
++fn isolated_scan_labels_need_real_space_and_an_introduced_paragraph() {
++    let item = |text: &str, y: f32| {
++        serde_json::from_value::<Element>(serde_json::json!({
++            "id":text,"page":1,"role":"paragraph","text":text,"bbox":{"x":40,"y":y,"w":120,"h":8},
++            "order":0,"font_size":10,"origin":"ocr_layer","confidence":1.0
++        }))
++        .unwrap()
++    };
++    let mut group = [
++        item("Leave two signed copies at the front desk.", 15.0),
++        item("RETURN ADDRESS", 43.0),
++        item("Mail the sealed envelope to the county office.", 68.0),
++    ];
++    let mut prose = group.clone();
++    prose[1].bbox.y = 27.0;
++    outline::grade(&mut prose, 1, false);
++    assert_eq!(prose[1].role, Role::Paragraph);
++    outline::grade(&mut group, 1, false);
++    assert_eq!(group[1].role, Role::Heading);
++    assert!(group[1].spans.is_empty());
++}
++
+ #[test]
+ fn a_searchable_scan_uses_its_words_but_not_its_invisible_typeface() {
+     let mut scan = Vec::new();
+@@ -599,3 +685,209 @@ fn a_group_can_take_two_separate_bands_on_one_line() {
+     assert_eq!(fields.len(), 1);
+     assert_eq!(fields[0].words, 3);
+ }
++
++/// Lines with the same column structure can either be one group title
++/// or the first words of two labels. The ink resolves the ambiguity.
++#[test]
++fn wrapped_column_names_keep_their_words_and_the_existing_body() {
++    use super::tables::{TableCell, TableNode, columns};
++    use super::text::{Ctx, DocStats};
++    for split in [false, true] {
++        let mut words = vec![
++            word("West", 90., 72., 10.),
++            word("East", if split { 290. } else { 113. }, 72., 10.),
++        ];
++        let mut cells = vec![TableCell {
++            row: 0,
++            col: 0,
++            rowspan: 1,
++            colspan: 6,
++            header: true,
++            words: vec![0, 1],
++            rect: words[0].bbox.union(&words[1].bbox),
++        }];
++        for (row, texts) in [
++            ["Cost", "Tax", "Fee", "Rate", "Cost", "Total"],
++            ["30", "4", "1", "8", "22", "65"],
++        ]
++        .iter()
++        .enumerate()
++        {
++            for (column, text) in texts.iter().enumerate() {
++                let w = word(text, 90. + 50. * column as f32, 82. + 12. * row as f32, 10.);
++                cells.push(TableCell {
++                    row: row as u32 + 1,
++                    col: column as u32,
++                    colspan: 1,
++                    rowspan: 1,
++                    header: row == 0,
++                    words: vec![words.len() as u32],
++                    rect: w.bbox,
++                });
++                words.push(w);
++            }
++        }
++        let page = page(1, words);
++        let stats = DocStats::measure(std::iter::once(&page));
++        let ctx = Ctx {
++            page: &page,
++            fonts: &[],
++            stats: &stats,
++        };
++        let mut table = TableNode {
++            rows: 3,
++            cols: 6,
++            cells,
++            bbox: Rect::new(85., 62., 290., 38.),
++            ruled: false,
++            modelled: false,
++            confidence: 1.,
++        };
++        columns::regroup(&ctx, &mut table);
++        let mut ids: Vec<_> = table.words().collect();
++        ids.sort_unstable();
++        assert_eq!(ids, (0..14).collect::<Vec<_>>());
++        assert_eq!(table.rows, if split { 2 } else { 3 });
++        if split {
++            assert_eq!(table.cells[0].words, [0, 2]);
++            assert_eq!(table.cells[4].words, [1, 6]);
++        } else {
++            assert_eq!(table.cells[0].colspan, 6);
++        }
++        assert_eq!(table.cells.iter().filter(|c| !c.header).count(), 6);
++    }
++}
++
++fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) -> R) -> R {
++    let stats = text::DocStats::measure(std::iter::once(input));
++    let ctx = text::Ctx {
++        page: input,
++        fonts: &[],
++        stats: &stats,
++    };
++    check(&ctx, &vec![true; input.words.len()])
++}
++
++#[test]
++fn full_text_matrix_retains_its_drawn_boundaries() {
++    let mut input = page(1, vec![]);
++    for y in [60., 110., 160., 210., 260.] {
++        input.rules.push(Rect::new(40., y, 450., 0.));
++    }
++    for x in [40., 190., 340., 490.] {
++        input.rules.push(Rect::new(x, 60., 0., 200.));
++    }
++    for row in 0..4 {
++        for col in 0..3 {
++            let x = 48. + 150. * col as f32;
++            let y = 80. + 50. * row as f32;
++            line(&mut input.words, &["Check", "the", "manual"], x, y, 10.);
++            line(
++                &mut input.words,
++                &["before", "proceeding."],
++                x,
++                y + 13.,
++                10.,
++            );
++        }
++    }
++    let doc = document(vec![input]);
++    assert!(doc.stats.accounted());
++    assert!(
++        doc.elements
++            .iter()
++            .any(|e| e.role == Role::Table && e.rows == 4 && e.cols == 3)
++    );
++}
++
++#[test]
++fn an_underlined_amount_heading_anchors_a_small_schedule() {
++    let mut input = page(
++        1,
++        vec![
++            word("Charge", 202., 60., 10.),
++            word("Local", 40., 80., 10.),
++            word("$3.00", 210., 80., 10.),
++            word("Regional", 40., 100., 10.),
++            word("$5.00", 210., 100., 10.),
++        ],
++    );
++    input.rules.push(Rect::new(200., 62., 38., 0.));
++    let read = |p: &PageInput| layout_context(p, tables::framed::schedule);
++    let t = read(&input).unwrap();
++    assert_eq!((t.rows, t.cols, t.words().count()), (3, 2, 5));
++    assert!(t.cells[0].words.is_empty());
++    assert_eq!(t.cells[1].words, [0]);
++    input.words[4].bbox.x += 40.;
++    assert!(read(&input).is_none());
++}
++
++#[test]
++fn paint_preserves_wrapped_text_and_refuses_a_missing_cell() {
++    let mut input = page(1, vec![]);
++    for (i, name) in ["Site", "Town", "Team"].iter().enumerate() {
++        let x = 60. + 100. * i as f32;
++        input.words.push(word(name, x, 58., 10.));
++        input.rules.push(Rect::new(x, 60., 94., 0.));
++        for row in 0..3 {
++            let top = 60. + row as f32 * 24.;
++            input.fills.push(Rect::new(x, top, 94., 24.));
++            input.words.push(word("West", x + 2., top + 10., 10.));
++            if row == 0 && i == 2 {
++                input.words.push(word("Unit", x + 2., top + 21., 10.));
++            }
++        }
++    }
++    let read = |p: &PageInput| layout_context(p, tables::paint::standalone);
++    let t = read(&input).unwrap();
++    assert_eq!((t.rows, t.cols), (4, 3));
++    assert_eq!(t.words().count(), input.words.len());
++    assert_eq!(t.cells[5].words.len(), 2);
++    input.fills.pop();
++    assert!(read(&input).is_none());
++}
++
++#[test]
++fn parallel_ruled_panels_have_separate_headers_and_records() {
++    let mut input = page(1, vec![]);
++    for left in [40., 310.] {
++        for y in [60., 80., 100., 120., 140.] {
++            input.rules.push(Rect::new(left, y, 200., 0.));
++        }
++        for x in [0., 50., 100., 150., 200.] {
++            input.rules.push(Rect::new(left + x, 60., 0., 80.));
++        }
++        for (col, month) in ["Jan", "Feb", "Mar"].iter().enumerate() {
++            input
++                .words
++                .push(word(month, left + 55. + 50. * col as f32, 73., 10.));
++        }
++        for (row, name) in ["Lake", "Park", "East"].iter().enumerate() {
++            let y = 93. + 20. * row as f32;
++            input.words.push(word(name, left + 5., y, 10.));
++            for col in 0..3 {
++                input
++                    .words
++                    .push(word("12", left + 55. + 50. * col as f32, y, 10.));
++            }
++        }
++    }
++    layout_context(&input, |ctx, usable| {
++        let sheet = finder::Sheet::cut(ctx, usable);
++        let field = finder::Field {
++            bbox: Rect::new(40., 60., 470., 80.),
++            pieces: (0..sheet.pieces.len()).collect(),
++            words: input.words.len(),
++            likely: 0.95,
++        };
++        let mut grids = lattice::grids(&input, &[]);
++        let tables = tables::open::parallel(ctx, &sheet, &field, &grids, usable).unwrap();
++        assert_eq!(tables.len(), 2);
++        for t in &tables {
++            assert_eq!((t.rows, t.cols, t.words().count()), (4, 4, 15));
++            assert!(!t.cells[4].header);
++        }
++        grids[1].row_edges[1] += 5.;
++        assert!(tables::open::parallel(ctx, &sheet, &field, &grids, usable).is_none());
++    });
++}
+diff --git a/crates/librarian-core/src/layout/text.rs b/crates/librarian-core/src/layout/text.rs
+index 2d75fd28033534d157c9cbe4c103f69ed0253a87..e9f98f4d6613dbe3e8bfdb70fb7d13f2f9de5035 100644
+--- a/crates/librarian-core/src/layout/text.rs
++++ b/crates/librarian-core/src/layout/text.rs
+@@ -34,7 +34,8 @@ impl Ctx<'_> {
+         let word = self.word(id);
+         // OCR overlay fonts position searchable text over a scan. Their style
+         // (commonly Courier) says nothing about the type on the printed page.
+-        let font = self.fonts.get(word.font as usize)?;
++        let face = word.ink_font.filter(|_| word.hidden).unwrap_or(word.font);
++        let font = self.fonts.get(face as usize)?;
+         (!word.ocr_typography() || font.name.starts_with("ocr-")).then_some(font)
+     }
+ }
+@@ -77,6 +78,32 @@ fn unspaced(c: char) -> bool {
+         | 0x20000..=0x3FFFF)
+ }
+ 
++// A switch to a Latin font can put a CJK ordinal into three PDF
++// words. Rejoin only if both physical gaps support a single label.
++fn cjk_ordinal(ctx: &Ctx, line: &Line, at: usize) -> bool {
++    let start = if ctx.word(line.words[at - 1]).text.ends_with('第') {
++        at - 1
++    } else if at >= 2 && ctx.word(line.words[at]).text.starts_with(wide) {
++        at - 2
++    } else {
++        return false;
++    };
++    let Some([a, number, c]) = line.words.get(start..start + 3) else {
++        return false;
++    };
++    let (prefix, digits, suffix) = (ctx.word(*a), ctx.word(*number), ctx.word(*c));
++    let near = |a: &Word, b: &Word| {
++        let gap = (b.bbox.x - a.bbox.right()).max(a.bbox.x - b.bbox.right());
++        gap < 0.45 * word_size(b)
++    };
++    prefix.text.ends_with('第')
++        && suffix.text.starts_with(wide)
++        && !digits.text.is_empty()
++        && digits.text.bytes().all(|b| b.is_ascii_digit())
++        && near(prefix, digits)
++        && near(digits, suffix)
++}
++
+ fn one_address(uri: Option<&str>, left: &str, right: &str) -> bool {
+     let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '/' | '-' | '_' | '.' | '%' | '#');
+     let left = left.trim_start_matches(edge);
+@@ -196,7 +223,7 @@ pub(crate) struct Line {
+     pub tokens: usize,
+ }
+ 
+-fn wide(c: char) -> bool {
++pub(super) fn wide(c: char) -> bool {
+     matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
+ }
+ 
+@@ -773,7 +800,17 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+                         && !word.text.contains(char::is_alphanumeric)
+                         && !word.text.starts_with("..")
+                         && left.text.ends_with(char::is_alphanumeric);
+-                    separator = if stretched || trailing { "" } else { " " };
++                    // A label and its colon are often separate PDF spans.
++                    let label = word.text == ":"
++                        && left.text.ends_with(char::is_alphabetic)
++                        && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
++                        && gap < 0.4 * word_size(word);
++                    separator =
++                        if stretched || trailing || label || cjk_ordinal(ctx, line, word_index) {
++                            ""
++                        } else {
++                            " "
++                        };
+                 } else if join == Join::Lines {
+                     separator = "\n";
+                 } else {
+diff --git a/crates/librarian-native/src/ocr.rs b/crates/librarian-native/src/ocr.rs
+index ad0e8c3ef69d43f3cbd2bf40e9e8bb0f8174529d..7465f6dc28817e1a3eced718424c87aaf14ddce7 100644
+--- a/crates/librarian-native/src/ocr.rs
++++ b/crates/librarian-native/src/ocr.rs
+@@ -190,6 +190,9 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
+         .map(|(mut word, key)| {
+             let (line, top, bottom) = bounds[&key];
+             word.line = line;
++            // Keep the original glyph extent for stroke and size measurements.
++            // The expanded line box remains available for matching native text.
++            word.ink = Some(word.rect);
+             word.rect[1] = top;
+             word.rect[3] = bottom - top;
+             word
+diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
+index 90ca3fdd7058806e7d54450e4618416e49425aab..365019eee405dd2f7d78a9e48a179ba67f3e9c22 100644
+--- a/crates/librarian-native/src/parse.rs
++++ b/crates/librarian-native/src/parse.rs
+@@ -390,6 +390,17 @@ pub fn parse_file(
+     path: &Path,
+     engines: Engines<'_>,
+     progress: impl FnMut(usize, usize) -> Result<()>,
++) -> Result<Parsed> {
++    parse_file_with_routing(pdfium, path, engines, false, progress)
++}
++
++/// Selective OCR leaves small illustrations on text-rich sheets for review.
++pub fn parse_file_with_routing(
++    pdfium: impl FnOnce() -> Result<Pdfium>,
++    path: &Path,
++    engines: Engines<'_>,
++    selective: bool,
++    progress: impl FnMut(usize, usize) -> Result<()>,
+ ) -> Result<Parsed> {
+     if drawn(path) {
+         let pdf = supported(path);
+@@ -407,7 +418,11 @@ pub fn parse_file(
+             engines,
+             None,
+             progress,
+-            RasterPass::Legacy,
++            if selective {
++                RasterPass::Selective
++            } else {
++                RasterPass::Legacy
++            },
+         )?;
+         if !pdf {
+             parsed.input.format = crate::extract::format(path);
+@@ -475,6 +490,7 @@ pub(crate) fn parse_retaining(
+ #[derive(Clone, Copy, PartialEq)]
+ pub(crate) enum RasterPass {
+     Legacy,
++    Selective,
+     Studio { only_missing: bool },
+     Pixels,
+ }
+@@ -532,7 +548,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
+     let Engines {
+         mut reader,
+         modelled,
+-        drawing,
++        mut drawing,
+     } = engines;
+     let started = Instant::now();
+     reset_substitute_faces(pdfium);
+@@ -554,12 +570,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
+     let opened = started.elapsed();
+     let pages = pdf.pages().len() as usize;
+     progress(0, pages)?;
++    let selective = pass == RasterPass::Selective;
++    let pass = if selective { RasterPass::Legacy } else { pass };
+     let mut input = if pass == RasterPass::Pixels {
+         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
+         pixel_input(&pdf, pages)?
+     } else {
+         let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
+-        if let Some(drawing) = drawing {
++        if let Some(drawing) = drawing.as_deref_mut() {
+             residue::look(&pdf, &mut mined, drawing);
+         }
+         mined
+@@ -595,9 +613,40 @@ pub(crate) fn parse_open<R: ReadRaster>(
+                 .into_iter()
+                 .map(|rect| {
+                     let missing = pass == RasterPass::Studio { only_missing: true };
+-                    (rect, reading && (!missing || page.needs_reading(rect)))
++                    let selected = if selective {
++                        raster::select(page, rect)
++                    } else {
++                        !missing || page.needs_reading(rect)
++                    };
++                    (rect, reading && selected)
+                 })
+                 .collect();
++            // Workers disable optional drawing on retry. A bad appearance
++            // stream must not prevent recovery of the original transcript.
++            if legacy
++                && !cropping
++                && (!reading || selective)
++                && unreadable.is_empty()
++                && !regions.iter().any(|(_, selected)| *selected)
++                && let Some(tell) = drawing.as_deref_mut()
++                && ink::flat_layer(page)
++            {
++                tell(true);
++                let drawn = pdf.pages().get(index as i32).and_then(|source| {
++                    let bitmap = source.render_with_config(
++                        &PdfRenderConfig::new()
++                            .set_target_width(((page.width * 200. / 72.) as i32).clamp(900, 1800))
++                            .set_maximum_height(2400)
++                            .limit_render_image_cache_size(true),
++                    )?;
++                    bitmap.as_image()
++                });
++                tell(false);
++                if let Ok(image) = drawn {
++                    let first = *font.get_or_insert_with(|| ocr_faces(fonts));
++                    ink::layer(page, &image, first);
++                }
++            }
+             if unreadable.is_empty() && regions.is_empty() {
+                 return Ok(None);
+             }
+@@ -1832,6 +1881,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     (p.size, p.baseline) = p.base();
+                 }
+                 words.push(Word {
++                    ink_font: None,
+                     superscript_start: raised_digits(&p, &chars, display),
+                     scripts: if studio { Vec::new() } else { p.scripts() },
+                     marks: Marks::default(),
+diff --git a/crates/librarian-native/src/parse/ink.rs b/crates/librarian-native/src/parse/ink.rs
+index 940905cac28eba0cc12b32cf3a6f0ce4f271b4de..c3259f079b0b0edb775a39814247d551a401468d 100644
+--- a/crates/librarian-native/src/parse/ink.rs
++++ b/crates/librarian-native/src/parse/ink.rs
+@@ -208,18 +208,26 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+         gray.width() as f32 / page.width,
+         gray.height() as f32 / page.height,
+     );
++    let mut marks = Vec::new();
+     let mut lines: BTreeMap<u32, Vec<Look>> = BTreeMap::new();
+     for (index, word) in page.words.iter().enumerate().filter(|(_, w)| read(w)) {
+         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
+         let area = [
+             ((word.bbox.x * sx) as u32).saturating_sub(1),
+             ((word.bbox.y * sy) as u32).saturating_sub(1),
+-            ((word.bbox.right() * sx).ceil() as u32 + 1).min(gray.width()),
+-            ((word.bbox.bottom() * sy).ceil() as u32 + 1).min(gray.height()),
++            ((word.bbox.right() * sx).ceil() as u32)
++                .saturating_add(1)
++                .min(gray.width()),
++            ((word.bbox.bottom() * sy).ceil() as u32)
++                .saturating_add(1)
++                .min(gray.height()),
+         ];
+         if letters == 0 || area[0] >= area[2] || area[1] >= area[3] {
+             continue;
+         }
++        if highlighted(image, area) {
++            marks.push(index);
++        }
+         let size = (word.size * sy).max(1.0);
+         if let Some((stroke, slant)) = look(&gray, area) {
+             lines.entry(word.line).or_default().push(Look {
+@@ -232,6 +240,9 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+             });
+         }
+     }
++    for index in marks {
++        page.words[index].marks.highlight = true;
++    }
+     let mut lines: Vec<Vec<Look>> = lines.into_values().collect();
+     for looks in &mut lines {
+         looks.sort_by(|a, b| {
+@@ -262,3 +273,162 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+     }
+     page.rules = drawn;
+ }
++
++fn eligible(word: &Word) -> bool {
++    word.hidden
++        && word.size.is_finite()
++        && word.size > 0.
++        && word.bbox.w > 0.
++        && word.bbox.h > 0.
++        && word.excluded.is_none()
++        && !word.rotated
++        && word.bbox.finite()
++        && word.origin == Origin::Native
++}
++
++pub(super) fn flat_layer(page: &PageInput) -> bool {
++    if !(6..=4096).contains(&page.words.len()) || page.images.is_empty() {
++        return false;
++    }
++    let area = page.width * page.height;
++    if !area.is_finite() || area <= 0.0 || !page.images.iter().any(|r| r.w * r.h >= area * 0.5) {
++        return false;
++    }
++    let count = page.words.iter().filter(|w| eligible(w)).count();
++    count * 2 > page.words.len()
++        && page
++            .words
++            .iter()
++            .filter(|w| eligible(w))
++            .map(|w| w.bbox.w * w.bbox.h)
++            .sum::<f32>()
++            < area * 1.5
++}
++
++// Treat the hidden transcript as coordinates on a disposable copy. Copy
++// back style evidence only. Never validate or expose a hidden word here.
++pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
++    let mut sample = PageInput {
++        width: page.width,
++        height: page.height,
++        words: page.words.iter().filter(|w| eligible(w)).cloned().collect(),
++        ..Default::default()
++    };
++    for word in &mut sample.words {
++        word.origin = Origin::OcrLayer;
++        word.font = first;
++    }
++    style(&mut sample, image, first);
++    for (word, found) in page
++        .words
++        .iter_mut()
++        .filter(|w| eligible(w))
++        .zip(sample.words)
++    {
++        word.marks.highlight |= found.marks.highlight;
++        word.marks.underline |= found.marks.underline;
++        word.marks.strikeout |= found.marks.strikeout;
++        if found.font != first {
++            word.ink_font = Some(found.font);
++        }
++    }
++}
++
++// Sample across the full word. A marker leaves a bright, chromatic band
++// behind dark strokes. Reject tinted paper and broad coloured panels by
++// requiring clear paper on both sides of the line.
++fn highlighted(image: &DynamicImage, [left, top, right, bottom]: [u32; 4]) -> bool {
++    use image::GenericImageView;
++    let height = bottom - top;
++    let width = right - left;
++    if height < 6 || width < 8 || top < height || bottom.saturating_add(height) >= image.height() {
++        return false;
++    }
++    let sample = |x, y| {
++        let [r, g, b, _] = image.get_pixel(x, y).0;
++        let high = r.max(g).max(b);
++        let low = r.min(g).min(b);
++        (
++            high >= 180 && high - low >= 70 && u16::from(r) + u16::from(g) + u16::from(b) >= 355,
++            high < 135,
++        )
++    };
++    let mut ink = 0;
++    let mut tint = 0;
++    let mut outside = 0;
++    for col in 0..12 {
++        let x = left + (2 * col + 1) * width / 24;
++        for row in 0..6 {
++            let y = top + (2 * row + 1) * height / 12;
++            let (band, dark) = sample(x, y);
++            ink += i32::from(dark);
++            tint += i32::from(band);
++        }
++        outside += i32::from(sample(x, top - height).0) + i32::from(sample(x, bottom + height).0);
++    }
++    tint >= 36 && ink >= 3 && outside <= 3
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use image::{Rgb, RgbImage};
++
++    #[test]
++    fn marker_needs_text_and_local_colour() {
++        let paper = Rgb([248, 248, 248]);
++        let colour = Rgb([245, 238, 53]);
++        let page = |background, letters| {
++            DynamicImage::ImageRgb8(RgbImage::from_fn(64, 64, |x, y| {
++                if !(20..40).contains(&y) {
++                    background
++                } else if letters && x % 5 == 0 {
++                    Rgb([33, 33, 33])
++                } else {
++                    colour
++                }
++            }))
++        };
++        let area = [4, 21, 60, 39];
++        assert!(highlighted(&page(paper, true), area));
++        assert!(!highlighted(&page(paper, false), area));
++        assert!(!highlighted(&page(colour, true), area));
++    }
++
++    #[test]
++    fn recovered_styles_cannot_change_visibility_or_replace_source_words() {
++        let mut page = PageInput {
++            width: 64.,
++            height: 64.,
++            images: vec![Rect::new(0., 0., 64., 64.)],
++            words: (0..8)
++                .map(|n| Word {
++                    text: format!("unit{n}"),
++                    bbox: Rect::new(4., 4. + n as f32 * 7., 18., 6.),
++                    size: 7.,
++                    hidden: n != 0,
++                    rotated: n == 1,
++                    ..Default::default()
++                })
++                .collect(),
++            ..Default::default()
++        };
++        assert!(flat_layer(&page));
++        let original = page.words.clone();
++        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb([250; 3])));
++        layer(&mut page, &image, 1);
++        assert_eq!(page.words.len(), original.len());
++        for (was, now) in original.iter().zip(&page.words) {
++            assert_eq!(was.text, now.text);
++            assert_eq!(was.origin, now.origin);
++            assert_eq!(was.hidden, now.hidden);
++            assert_eq!(was.bbox, now.bbox);
++            assert_eq!(was.font, now.font);
++            assert_eq!(was.marks, now.marks);
++        }
++        for word in &mut page.words {
++            word.hidden = false;
++        }
++        assert!(!flat_layer(&page));
++    }
++}
+diff --git a/crates/librarian-native/src/parse/ink/stroke.rs b/crates/librarian-native/src/parse/ink/stroke.rs
+index aef70383c13f6355f7294990a353a3409ab0ff86..ff7d1d04f07fca751fcd09e8acff99e404fb85d7 100644
+--- a/crates/librarian-native/src/parse/ink/stroke.rs
++++ b/crates/librarian-native/src/parse/ink/stroke.rs
+@@ -127,11 +127,15 @@ pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
+         .collect();
+     while left.len() >= PARAGRAPHS {
+         let near = |size: f32| left.iter().filter(move |w| (w.0 - size).abs() < 0.07);
+-        let Some(size) = left
+-            .iter()
+-            .map(|w| w.0)
+-            .max_by_key(|&size| near(size).count())
+-        else {
++        // Compare against a sorted copy. Keep original order for ties.
++        let mut sizes: Vec<_> = left.iter().map(|w| w.0).collect();
++        sizes.sort_unstable_by(f32::total_cmp);
++        let count = |size: f32| {
++            let lo = sizes.partition_point(|&x| x - size <= -0.07);
++            let hi = sizes.partition_point(|&x| x - size < 0.07);
++            hi.saturating_sub(lo)
++        };
++        let Some(size) = left.iter().map(|w| w.0).max_by_key(|&size| count(size)) else {
+             break;
+         };
+         let group: Vec<f32> = near(size).map(|w| w.1).collect();
+diff --git a/crates/librarian-native/src/parse/raster.rs b/crates/librarian-native/src/parse/raster.rs
+index d90b05b7546c1a07451e1a72901d9d2157d9987d..d3ca4bb3de9ef06ff3215e83828a98334cf2c2c0 100644
+--- a/crates/librarian-native/src/parse/raster.rs
++++ b/crates/librarian-native/src/parse/raster.rs
+@@ -47,6 +47,52 @@ fn outlined_text(page: &PageInput) -> bool {
+     lines >= 4
+ }
+ 
++// Keep scan coverage on sparse pages (including forms with a few typed
++// answers). On a text-rich page, leave small illustrations in the review
++// queue. A substantial pre-existing OCR layer can supply the words.
++pub(super) fn select(page: &PageInput, region: Rect) -> bool {
++    let substantial = region.area() >= 0.15 * page.width * page.height;
++    let sparse = || {
++        page.words
++            .iter()
++            .filter(|w| w.excluded.is_none() && w.text.contains(char::is_alphanumeric))
++            .take(24)
++            .count()
++            < 24
++    };
++    if !substantial && !sparse() || !page.needs_reading(region) {
++        return false;
++    }
++    // A full-page picture can sit behind selectable text. Count occupied
++    // areas as well as words so a few typed answers, a masthead or a
++    // single narrow column cannot suppress the reading of a form.
++    if !substantial || page.words.len() < 120 {
++        return true;
++    }
++    let mut mask = 0_u64;
++    let mut count = 0;
++    for word in &page.words {
++        if word.hidden
++            || word.excluded.is_some()
++            || word.rotated
++            || !word.bbox.finite()
++            || !region.contains_center(&word.bbox)
++            || word.text.contains('\u{fffd}')
++            || !word.text.contains(char::is_alphanumeric)
++        {
++            continue;
++        }
++        let x = (8. * (word.bbox.cx() - region.x) / region.w) as u32;
++        let y = (8. * (word.bbox.cy() - region.y) / region.h) as u32;
++        mask |= 1 << (8 * y.min(7) + x.min(7));
++        count += 1;
++        if count >= 120 && mask.count_ones() >= 40 {
++            return false;
++        }
++    }
++    true
++}
++
+ fn sizable(page: &PageInput, region: &Rect) -> bool {
+     region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
+ }
+@@ -760,3 +806,43 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
+         })
+         .collect()
+ }
++
++#[cfg(test)]
++mod selection {
++    use super::*;
++
++    #[test]
++    fn spare_answers_cannot_mask_an_unread_scan() {
++        let full = Rect::new(0., 0., 600., 800.);
++        let logo = Rect::new(530., 740., 60., 50.);
++        let mut page = PageInput {
++            width: 600.,
++            height: 800.,
++            images: vec![full],
++            ..Default::default()
++        };
++        let word = |i: usize| Word {
++            text: "sample".into(),
++            size: 11.,
++            bbox: Rect::new(
++                12. + (i % 8) as f32 * 70.,
++                16. + (i / 8) as f32 * 26.,
++                32.,
++                10.,
++            ),
++            ..Default::default()
++        };
++        assert!(select(&page, full));
++        page.words.extend((0..8).map(word));
++        assert!(select(&page, full));
++        page.words.extend((8..128).map(|_| word(0)));
++        assert!(select(&page, full));
++        assert!(!select(&page, logo));
++        page.words = (0..224).map(word).collect();
++        assert!(!select(&page, full));
++        for w in &mut page.words {
++            w.text = "\u{fffd}".into();
++        }
++        assert!(select(&page, full));
++    }
++}
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 286f4b3b9812a0df86bc447b8581417ed282c33e..6b6ff421246478a0668510d942cc0772e8a19f12 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -278,7 +278,17 @@ The bundled engine works in these steps:
+ 6. **Spaces.** A space that the model leaves out is restored where the white gap between two letters is as wide as the word gaps of the same line.
+ 7. **Boxes.** Each word receives the box of its ink. Size and baseline are derived from the letters it holds. A Chinese numeral one that the model reads between two digits is written as a hyphen.
+ 
+-Tesseract reports a box for each word; each word is given the top and the height of its line.
++Tesseract supplies a word box for size and stroke measurements. A separate line-height box supports matching with native words.
++
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++
++**Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
++
++Selective OCR considers a raster placement if it occupies at least 15 percent of the sheet or the page has fewer than 24 non-excluded words containing letters or digits. The existing coverage check handles hidden transcripts. A large region with at least 120 usable visible words spread over 40 or more of 64 equal tiles also counts as covered. Broken-font checks still run. A signature, caption or typed reply can leave most of a scanned form uncovered. Small labels in figures and text behind dense overlays may require standard OCR.
++
++**Tables and headings.** Repeated column labels and a regular numeric axis help resolve parent spans. A compact bold block immediately above a table can supply its header when the words line up with occupied columns. A ruled matrix can qualify through dense cell occupancy. Shared row positions distinguish parallel tables. Painted cell boundaries and an underlined amount column can support table recovery when the first pass finds no table. Heading tests use vertical gaps, neighbouring paragraphs, centered lines and list boundaries. The renderer retains emphasis on figure text and run-in labels. A CJK ordinal split at font changes can rejoin across two close word gaps.
+ 
+ **Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, PaddleOCR-VL 1.8, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index 11d0bf7c57e9846bfaacceb93694a2be9a1fc9f9..e2739939f5ea59dc81920b198a04e6536f5c39af 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -863,7 +863,7 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
+ | `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
+ | `--plain` | Omit bold, italic, code and link markup and picture markers |
+ | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
+-| `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
++| `--ocr[=standard\|selective\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
+ | `--llama-server PATH` | The `llama-server` program that `--ocr=careful` starts |
+ | `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
+ | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
+@@ -884,6 +884,16 @@ A repeated parse without the record reuses matching outputs and completes a miss
+ 
+ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+ 
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++
++**Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
++
++Selective OCR considers a raster placement if it occupies at least 15 percent of the sheet or the page has fewer than 24 non-excluded words containing letters or digits. The existing coverage check handles hidden transcripts. A large region with at least 120 usable visible words spread over 40 or more of 64 equal tiles also counts as covered. Broken-font checks still run. A signature, caption or typed reply can leave most of a scanned form uncovered. Small labels in figures and text behind dense overlays may require standard OCR.
++
++**Tables and headings.** Repeated column labels and a regular numeric axis help resolve parent spans. A compact bold block immediately above a table can supply its header when the words line up with occupied columns. A ruled matrix can qualify through dense cell occupancy. Shared row positions distinguish parallel tables. Painted cell boundaries and an underlined amount column can support table recovery when the first pass finds no table. Heading tests use vertical gaps, neighbouring paragraphs, centered lines and list boundaries. The renderer retains emphasis on figure text and run-in labels. A CJK ordinal split at font changes can rejoin across two close word gaps.
++
+ `--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. The option needs macOS or Linux, the files that `librarian engines install --careful` installs, and the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp). That program is not supplied. It is looked for beside this program, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, unless `--llama-server` names it. It is an error to use the option without the files or the program. The value is written with an equals sign. The server takes about 2.5 GB of memory while the run lasts. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check. The Parse form, the graphical interface and the cleaning pipelines do not use it.
+ 
+ `--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form uses them when its box is set. The graphical interface and the cleaning pipelines do not use them.
+-- 
+2.56.1
+

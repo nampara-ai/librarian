@@ -1,0 +1,419 @@
+{
+  "native": {
+    "previous": {
+      "counts": {
+        "pages": 33,
+        "references": 61,
+        "predicted": 63,
+        "matches": 51,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 23,
+        "negative_with_any_prediction": 3,
+        "references_seen_in_text": 59,
+        "bold_targets": 64,
+        "bold_visible": 64,
+        "bold_marked": 55,
+        "italic_targets": 50,
+        "italic_visible": 50,
+        "italic_marked": 50,
+        "plain_targets": 658,
+        "plain_visible": 658,
+        "plain_marked": 10
+      },
+      "metrics": {
+        "f1": 0.8225806451612904,
+        "precision": 0.8095238095238095,
+        "recall": 0.8360655737704918,
+        "negative_page_alarm_rate": 0.375,
+        "positive_page_detection": 0.92,
+        "title_in_output": 0.9672131147540983,
+        "bold_visibility": 1.0,
+        "bold_marked_rate": 0.859375,
+        "italic_visibility": 1.0,
+        "italic_marked_rate": 1.0,
+        "plain_visibility": 1.0,
+        "plain_marked_rate": 0.015197568389057751
+      }
+    },
+    "after": {
+      "counts": {
+        "pages": 33,
+        "references": 61,
+        "predicted": 63,
+        "matches": 51,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 23,
+        "negative_with_any_prediction": 3,
+        "references_seen_in_text": 59,
+        "bold_targets": 64,
+        "bold_visible": 64,
+        "bold_marked": 55,
+        "italic_targets": 50,
+        "italic_visible": 50,
+        "italic_marked": 50,
+        "plain_targets": 658,
+        "plain_visible": 658,
+        "plain_marked": 10
+      },
+      "metrics": {
+        "f1": 0.8225806451612904,
+        "precision": 0.8095238095238095,
+        "recall": 0.8360655737704918,
+        "negative_page_alarm_rate": 0.375,
+        "positive_page_detection": 0.92,
+        "title_in_output": 0.9672131147540983,
+        "bold_visibility": 1.0,
+        "bold_marked_rate": 0.859375,
+        "italic_visibility": 1.0,
+        "italic_marked_rate": 1.0,
+        "plain_visibility": 1.0,
+        "plain_marked_rate": 0.015197568389057751
+      }
+    },
+    "paired": {
+      "clusters": 9,
+      "metrics": {
+        "f1": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "precision": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "recall": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "negative_page_alarm_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "positive_page_detection": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "title_in_output": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "bold_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "bold_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "italic_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "italic_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "plain_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "plain_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "output_digest": "a575ff6b44da684a2cf20a92afb0bf3d46bcd231c814a7469cea030189ba307c",
+    "changed": 1
+  },
+  "bare": {
+    "previous": {
+      "counts": {
+        "pages": 46,
+        "references": 91,
+        "predicted": 81,
+        "matches": 49,
+        "positive_pages": 35,
+        "positive_with_any_prediction": 32,
+        "negative_with_any_prediction": 5,
+        "references_seen_in_text": 80
+      },
+      "metrics": {
+        "f1": 0.5697674418604651,
+        "precision": 0.6049382716049383,
+        "recall": 0.5384615384615384,
+        "negative_page_alarm_rate": 0.45454545454545453,
+        "positive_page_detection": 0.9142857142857143,
+        "title_in_output": 0.8791208791208791
+      }
+    },
+    "after": {
+      "counts": {
+        "pages": 46,
+        "references": 91,
+        "predicted": 81,
+        "matches": 49,
+        "positive_pages": 35,
+        "positive_with_any_prediction": 32,
+        "negative_with_any_prediction": 5,
+        "references_seen_in_text": 80
+      },
+      "metrics": {
+        "f1": 0.5697674418604651,
+        "precision": 0.6049382716049383,
+        "recall": 0.5384615384615384,
+        "negative_page_alarm_rate": 0.45454545454545453,
+        "positive_page_detection": 0.9142857142857143,
+        "title_in_output": 0.8791208791208791
+      }
+    },
+    "paired": {
+      "clusters": 46,
+      "metrics": {
+        "f1": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "precision": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "recall": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "negative_page_alarm_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "positive_page_detection": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "title_in_output": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "output_digest": "cabacc0a3478a6a0b8ad13102a4251a2fec814f23bd7c8c152963187447c0219",
+    "changed": 17
+  },
+  "rendered": {
+    "previous": {
+      "counts": {
+        "pages": 33,
+        "references": 61,
+        "predicted": 71,
+        "matches": 52,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 25,
+        "negative_with_any_prediction": 3,
+        "references_seen_in_text": 61,
+        "bold_targets": 64,
+        "bold_visible": 59,
+        "bold_marked": 53,
+        "italic_targets": 50,
+        "italic_visible": 47,
+        "italic_marked": 33,
+        "plain_targets": 658,
+        "plain_visible": 651,
+        "plain_marked": 74
+      },
+      "metrics": {
+        "f1": 0.7878787878787878,
+        "precision": 0.7323943661971831,
+        "recall": 0.8524590163934426,
+        "negative_page_alarm_rate": 0.375,
+        "positive_page_detection": 1.0,
+        "title_in_output": 1.0,
+        "bold_visibility": 0.921875,
+        "bold_marked_rate": 0.828125,
+        "italic_visibility": 0.94,
+        "italic_marked_rate": 0.66,
+        "plain_visibility": 0.9893617021276596,
+        "plain_marked_rate": 0.11246200607902736
+      }
+    },
+    "after": {
+      "counts": {
+        "pages": 33,
+        "references": 61,
+        "predicted": 71,
+        "matches": 52,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 25,
+        "negative_with_any_prediction": 3,
+        "references_seen_in_text": 61,
+        "bold_targets": 64,
+        "bold_visible": 59,
+        "bold_marked": 53,
+        "italic_targets": 50,
+        "italic_visible": 47,
+        "italic_marked": 33,
+        "plain_targets": 658,
+        "plain_visible": 651,
+        "plain_marked": 74
+      },
+      "metrics": {
+        "f1": 0.7878787878787878,
+        "precision": 0.7323943661971831,
+        "recall": 0.8524590163934426,
+        "negative_page_alarm_rate": 0.375,
+        "positive_page_detection": 1.0,
+        "title_in_output": 1.0,
+        "bold_visibility": 0.921875,
+        "bold_marked_rate": 0.828125,
+        "italic_visibility": 0.94,
+        "italic_marked_rate": 0.66,
+        "plain_visibility": 0.9893617021276596,
+        "plain_marked_rate": 0.11246200607902736
+      }
+    },
+    "paired": {
+      "clusters": 9,
+      "metrics": {
+        "f1": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "precision": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "recall": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "negative_page_alarm_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "positive_page_detection": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "title_in_output": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "bold_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "bold_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "italic_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "italic_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "plain_visibility": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "plain_marked_rate": {
+          "change": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "output_digest": "2ed7e42d2f91308bbd2dc098dad5496fe205bba417b0e805036e28bd0236415b",
+    "changed": 10
+  }
+}

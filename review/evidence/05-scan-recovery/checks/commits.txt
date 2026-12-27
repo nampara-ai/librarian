@@ -1,0 +1,8 @@
+10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68  Keep complete source amounts when OCR emits separate decimal fragments
+33467a8bd594b7f28b59ee810872d89c8d88aae9  Recheck damaged scan layers, verify local script readers and reconcile heading evidence
+903197c06ba38055b88f220b42950bb384ba4a96  Retain supported horizontal rules on pure OCR pages
+46e70f495c877ac21c9e2be1b922349f72bdbef8  Protect ambiguous amounts, reconcile agreement and detect fragmentary scan layers
+8ed242254033a9ba8eee230d900ce9249b18849f  Recover scan table rules, isolate cell values and verify noisy transcripts with selective OCR
+d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3  Require stronger stroke contrast on searchable scans and preserve the fresh OCR calibration
+a545311fb685023a8dddfc32548d901101a9641c  Resolve table headers and drawn grids, measure scan typography and route selective OCR
+388df9c3a4c7ea65f5162813724152fa2321dcda  Recover weak table columns, separate period headers and preserve printed styles

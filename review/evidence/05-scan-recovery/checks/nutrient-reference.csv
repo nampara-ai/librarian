@@ -1,0 +1,2 @@
+Provider,Category,Overall,Tables,Charts,Content_Faithfulness,Semantic_Formatting,Visual_Grounding,Cost_Per_Page,Cost_Charts,Cost_Tables,Cost_Text,Cost_Layout,HF_Model_ID,Verified
+Nutrient DWS (Agentic),Commercial - IDP,76.43,72.13,83.46,84.45,64.66,77.47,1.80,,,,,,no

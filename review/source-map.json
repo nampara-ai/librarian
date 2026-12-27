@@ -1,0 +1,66 @@
+{
+  "base": "240a0e8a12d4dc698b61496cd825f9e2f1d0ce62",
+  "branch": "codex/librarian-finish-line-20261226",
+  "commits": [
+    {
+      "original": "388df9c3a4c7ea65f5162813724152fa2321dcda",
+      "github": "bff633405b0968ad2dfbe8cca17e665cd910d62b",
+      "tree": "abc417a898a166ea10c686e374f3873cfabe8669",
+      "subject": "Recover weak table columns, separate period headers and preserve printed styles"
+    },
+    {
+      "original": "a545311fb685023a8dddfc32548d901101a9641c",
+      "github": "434967ba8d070dd3c4689cc8fd3f0f4e0b26b3c6",
+      "tree": "4eb3404e745dbcff87e8a7ab900c25d8c9c2ed5c",
+      "subject": "Resolve table headers and drawn grids, measure scan typography and route selective OCR"
+    },
+    {
+      "original": "d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3",
+      "github": "5aad2b2f70e5a4580b435dee5dc373e1de940bb0",
+      "tree": "8206cab37d4c9fa24159c9aa03228a71847ebc34",
+      "subject": "Require stronger stroke contrast on searchable scans and preserve the fresh OCR calibration"
+    },
+    {
+      "original": "8ed242254033a9ba8eee230d900ce9249b18849f",
+      "github": "e44f85e7a1d342e5054777e78e51e6288b9b0e5e",
+      "tree": "5704cdf0146208425a2d985f22f26fb164304ae2",
+      "subject": "Recover scan table rules, isolate cell values and verify noisy transcripts with selective OCR"
+    },
+    {
+      "original": "46e70f495c877ac21c9e2be1b922349f72bdbef8",
+      "github": "64be9e9c5b63ac25a2dab1fd75d95205eec945a3",
+      "tree": "bc4f958664caae0879a2a01f455be197a95fefb0",
+      "subject": "Protect ambiguous amounts, reconcile agreement and detect fragmentary scan layers"
+    },
+    {
+      "original": "903197c06ba38055b88f220b42950bb384ba4a96",
+      "github": "b01dd979e64ca6c0064f319349dbfddf629074f5",
+      "tree": "8f69a9a21c60c78dceeb417e615ddb84f397a1f4",
+      "subject": "Retain supported horizontal rules on pure OCR pages"
+    },
+    {
+      "original": "33467a8bd594b7f28b59ee810872d89c8d88aae9",
+      "github": "aa79ebb02b1aab0872f2b4b64d52b853ffa85f31",
+      "tree": "9ca9cd6525e786ec3da3924dafa53e282f4e66b3",
+      "subject": "Recheck damaged scan layers, verify local script readers and reconcile heading evidence"
+    },
+    {
+      "original": "10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68",
+      "github": "00a96d3b10cb94c786c4fc50f1c0df601dca2052",
+      "tree": "942dd21131213d744e58158a15a34183ff6f4c91",
+      "subject": "Keep complete source amounts when OCR emits separate decimal fragments"
+    },
+    {
+      "original": "31ab541bb88a46c4ccaeff7f9837ed1efeb51ec5",
+      "github": "81497441a729da277f96da8be2d890aece4cb15c",
+      "tree": "542b8fbe91ced3921fba1045fcb011e718493d0c",
+      "subject": "Protect spanning titles, split short panels and retain visual emphasis on scanned lines"
+    },
+    {
+      "original": "baf1bad26018a0b0efe565a8586e04bf98192f0e",
+      "github": "a697872de2a0a0db036f87bad3d9f30da06e0a92",
+      "tree": "8b37b9eccda296809adfdd56f62d7dc485dd7f88",
+      "subject": "Skip impossible grid spans and keep single-session OCR work on the calling thread"
+    }
+  ]
+}

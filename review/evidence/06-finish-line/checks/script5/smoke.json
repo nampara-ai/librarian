@@ -1,0 +1,67 @@
+{
+  "program": "b78ac0e515945a365a1c7bb37a6c1934e9a08331b9545510bb0cb645553bd8a2",
+  "smoke": "3f3013a8c8efc6ec7390037d9c6856126194c60b2356c6a2cc9a3c7eb421b5fb",
+  "manifest": "8eafffc3fda22c4bc569c33e254c93785f1d221d0d1d529598982982b059d913",
+  "batches": {
+    "homogeneous_ben": {
+      "files": 1,
+      "pages": 4,
+      "sampled": 4,
+      "support": {
+        "ben": 4,
+        "sin": 0
+      },
+      "suggested_pack": "ben",
+      "action": "review specialist on a copy",
+      "automatic_switch": false
+    },
+    "homogeneous_sin": {
+      "files": 1,
+      "pages": 4,
+      "sampled": 4,
+      "support": {
+        "ben": 0,
+        "sin": 4
+      },
+      "suggested_pack": "sin",
+      "action": "review specialist on a copy",
+      "automatic_switch": false
+    },
+    "homogeneous_tha": {
+      "files": 1,
+      "pages": 4,
+      "sampled": 4,
+      "support": {
+        "ben": 0,
+        "sin": 0
+      },
+      "suggested_pack": null,
+      "action": "abstain",
+      "automatic_switch": false
+    },
+    "conflict_ben_sin": {
+      "files": 1,
+      "pages": 4,
+      "sampled": 4,
+      "support": {
+        "ben": 2,
+        "sin": 2
+      },
+      "suggested_pack": null,
+      "action": "abstain",
+      "automatic_switch": false
+    },
+    "mixed_ben_tha": {
+      "files": 1,
+      "pages": 4,
+      "sampled": 4,
+      "support": {
+        "ben": 3,
+        "sin": 0
+      },
+      "suggested_pack": "ben",
+      "action": "review specialist on a copy",
+      "automatic_switch": false
+    }
+  }
+}

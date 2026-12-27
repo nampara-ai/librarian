@@ -1,0 +1,16 @@
+test_corroborating_labels (test_review.Checks.test_corroborating_labels) ... ok
+test_crop_budget_fails_closed (test_review.Checks.test_crop_budget_fails_closed) ... ok
+test_digit_or_sign_conflict_is_never_demoted (test_review.Checks.test_digit_or_sign_conflict_is_never_demoted) ... ok
+test_duplicate_spellings_cannot_train_the_rule (test_review.Checks.test_duplicate_spellings_cannot_train_the_rule) ... ok
+test_exact_low_confidence_needs_positive_recheck (test_review.Checks.test_exact_low_confidence_needs_positive_recheck) ... ok
+test_low_confidence_label_keeps_warning (test_review.Checks.test_low_confidence_label_keeps_warning) ... ok
+test_pure_digits_id_currency_and_dates_stay (test_review.Checks.test_pure_digits_id_currency_and_dates_stay) ... ok
+test_single_label_and_blank_notice (test_review.Checks.test_single_label_and_blank_notice) ... ok
+test_strict_preserves_all_original_decisions (test_review.Checks.test_strict_preserves_all_original_decisions) ... ok
+test_unicode_digits_and_sign (test_review.Checks.test_unicode_digits_and_sign) ... ok
+test_unwitnessed_glyph_keeps_warning (test_review.Checks.test_unwitnessed_glyph_keeps_warning) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.186s
+
+OK

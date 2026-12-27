@@ -1,0 +1,282 @@
+dataset,scope,metric,profile,n,score,nutrient_full_reference_or_rescored_split,delta
+ParseBench,dev,grits_trm_composite,old_off,211,0.8274356292495866,,
+ParseBench,hold,grits_trm_composite,old_off,292,0.6686267002441783,,
+ParseBench,full,grits_trm_composite,old_off,503,0.7352443623120534,0.7213,0.013944362312053316
+ParseBench,dev,semantic_formatting,old_off,230,0.5775303338618964,,
+ParseBench,hold,semantic_formatting,old_off,226,0.5805659265810299,,
+ParseBench,full,semantic_formatting,old_off,456,0.579034816218309,0.6466,-0.06756518378169096
+ParseBench,dev,content_faithfulness,old_off,253,0.735905151801682,,
+ParseBench,hold,content_faithfulness,old_off,253,0.7380551966682681,,
+ParseBench,full,content_faithfulness,old_off,506,0.7369801742349752,0.8445,-0.10751982576502483
+ParseBench,dev,grits_trm_composite,old_tesseract,211,0.8264170422969959,,
+ParseBench,hold,grits_trm_composite,old_tesseract,292,0.6814790789517978,,
+ParseBench,full,grits_trm_composite,old_tesseract,503,0.7422781053252309,0.7213,0.02097810532523081
+ParseBench,dev,semantic_formatting,old_tesseract,230,0.682725313313831,,
+ParseBench,hold,semantic_formatting,old_tesseract,226,0.663551210591326,,
+ParseBench,full,semantic_formatting,old_tesseract,456,0.6732223588943439,0.6466,0.026622358894343945
+ParseBench,dev,content_faithfulness,old_tesseract,253,0.8118465851881373,,
+ParseBench,hold,content_faithfulness,old_tesseract,253,0.8082076102464208,,
+ParseBench,full,content_faithfulness,old_tesseract,506,0.8100270977172791,0.8445,-0.03447290228272093
+ParseBench,dev,grits_trm_composite,old_paddle,211,0.8209950590623545,,
+ParseBench,hold,grits_trm_composite,old_paddle,292,0.683986614182504,,
+ParseBench,full,grits_trm_composite,old_paddle,503,0.7414593415575506,0.7213,0.020159341557550503
+ParseBench,dev,semantic_formatting,old_paddle,230,0.7240336626011962,,
+ParseBench,hold,semantic_formatting,old_paddle,226,0.6826511713453743,,
+ParseBench,full,semantic_formatting,old_paddle,456,0.703523919127916,0.6466,0.056923919127916056
+ParseBench,dev,content_faithfulness,old_paddle,253,0.8422359936387835,,
+ParseBench,hold,content_faithfulness,old_paddle,253,0.8241915108399318,,
+ParseBench,full,content_faithfulness,old_paddle,506,0.8332137522393577,0.8445,-0.011286247760642354
+ParseBench,dev,grits_trm_composite,off,211,0.8274356292495866,,
+ParseBench,hold,grits_trm_composite,off,292,0.6686267002441783,,
+ParseBench,full,grits_trm_composite,off,503,0.7352443623120534,0.7213,0.013944362312053316
+ParseBench,dev,semantic_formatting,off,230,0.5768022290147984,,
+ParseBench,hold,semantic_formatting,off,226,0.5780769885279325,,
+ParseBench,full,semantic_formatting,off,456,0.5774340177208693,0.6466,-0.06916598227913062
+ParseBench,dev,content_faithfulness,off,253,0.735905151801682,,
+ParseBench,hold,content_faithfulness,off,253,0.7380551966682681,,
+ParseBench,full,content_faithfulness,off,506,0.7369801742349752,0.8445,-0.10751982576502483
+ParseBench,dev,grits_trm_composite,tesseract,211,0.8272660390837043,,
+ParseBench,hold,grits_trm_composite,tesseract,292,0.6814790789517978,,
+ParseBench,full,grits_trm_composite,tesseract,503,0.7426342451303908,0.7213,0.021334245130390728
+ParseBench,dev,semantic_formatting,tesseract,230,0.6743359356581952,,
+ParseBench,hold,semantic_formatting,tesseract,226,0.6603758336559576,,
+ParseBench,full,semantic_formatting,tesseract,456,0.66741711317463,0.6466,0.020817113174630086
+ParseBench,dev,content_faithfulness,tesseract,253,0.8153812402390076,,
+ParseBench,hold,content_faithfulness,tesseract,253,0.8119536982814551,,
+ParseBench,full,content_faithfulness,tesseract,506,0.8136674692602314,0.8445,-0.03083253073976866
+ParseBench,dev,grits_trm_composite,paddle,211,0.8220581185673571,,
+ParseBench,hold,grits_trm_composite,paddle,292,0.683986614182504,,
+ParseBench,full,grits_trm_composite,paddle,503,0.741905277055673,0.7213,0.020605277055672944
+ParseBench,dev,semantic_formatting,paddle,230,0.725293135021719,,
+ParseBench,hold,semantic_formatting,paddle,226,0.689989625381446,,
+ParseBench,full,semantic_formatting,paddle,456,0.7077962201561452,0.6466,0.06119622015614523
+ParseBench,dev,content_faithfulness,paddle,253,0.8466218387853788,,
+ParseBench,hold,content_faithfulness,paddle,253,0.8320769252412794,,
+ParseBench,full,content_faithfulness,paddle,506,0.8393493820133291,0.8445,-0.005150617986670936
+OpenDataLoader,all,overall,librarian,200,0.9067938208254032,0.885067428209288,0.021726392616115153
+OpenDataLoader,all,nid,librarian,200,0.9347652878956495,0.9250056752203838,0.00975961267526571
+OpenDataLoader,all,teds,librarian,42,0.8411562731122482,0.7080529676956306,0.13310330541661733
+OpenDataLoader,all,mhs,librarian,107,0.8477862699246074,0.8190196748105586,0.028766595114048756
+OpenDataLoader,holdout,overall,librarian,100,0.8911209085946985,0.8938989342215262,-0.0027780256268278365
+OpenDataLoader,holdout,nid,librarian,100,0.9294311348231267,0.9272171417365953,0.002213993086531394
+OpenDataLoader,holdout,teds,librarian,25,0.7454700972728014,0.701506726258452,0.04396337101434928
+OpenDataLoader,holdout,mhs,librarian,44,0.8175000769801474,0.8482679422786492,-0.03076786529850164
+OpenDataLoader,development,overall,librarian,100,0.9224667330561076,0.8762359221970495,0.04623081085905814
+OpenDataLoader,development,nid,librarian,100,0.9400994409681719,0.9227942087041722,0.017305232264000027
+OpenDataLoader,development,teds,librarian,17,0.9818712375820227,0.7176797933385405,0.2641914442434822
+OpenDataLoader,development,mhs,librarian,63,0.8689385316635951,0.798592313404273,0.07034621825932207
+OpenDataLoader,all,overall,tesseract,200,0.9085517166328414,0.885067428209288,0.02348428842355332
+OpenDataLoader,all,nid,tesseract,200,0.9408565311879471,0.9250056752203838,0.015850855967563436
+OpenDataLoader,all,teds,tesseract,42,0.8411562731122482,0.7080529676956306,0.13310330541661733
+OpenDataLoader,all,mhs,tesseract,107,0.839041442202432,0.8190196748105586,0.020021767391873543
+OpenDataLoader,holdout,overall,tesseract,100,0.8950894864411348,0.8938989342215262,0.001190552219608439
+OpenDataLoader,holdout,nid,tesseract,100,0.9358569880056354,0.9272171417365953,0.008639846269039976
+OpenDataLoader,holdout,teds,tesseract,25,0.7454700972728014,0.701506726258452,0.04396337101434928
+OpenDataLoader,holdout,mhs,tesseract,44,0.813840680311855,0.8482679422786492,-0.03442726196679413
+OpenDataLoader,development,overall,tesseract,100,0.9220139468245477,0.8762359221970495,0.0457780246274982
+OpenDataLoader,development,nid,tesseract,100,0.945856074370259,0.9227942087041722,0.023061865666086905
+OpenDataLoader,development,teds,tesseract,17,0.9818712375820227,0.7176797933385405,0.2641914442434822
+OpenDataLoader,development,mhs,tesseract,63,0.856641974316486,0.798592313404273,0.05804966091221287
+OpenDataLoader,all,overall,paddle,200,0.9128012110369619,0.885067428209288,0.027733782827673983
+OpenDataLoader,all,nid,paddle,200,0.9467715769100805,0.9250056752203838,0.021765901689696738
+OpenDataLoader,all,teds,paddle,42,0.8411562731122482,0.7080529676956306,0.13310330541661733
+OpenDataLoader,all,mhs,paddle,107,0.8429615420384686,0.8190196748105586,0.023941867227910058
+OpenDataLoader,holdout,overall,paddle,100,0.896744525700484,0.8938989342215262,0.0028455914789576853
+OpenDataLoader,holdout,nid,paddle,100,0.9365613094219333,0.9272171417365953,0.00934416768533783
+OpenDataLoader,holdout,teds,paddle,25,0.7454700972728014,0.701506726258452,0.04396337101434928
+OpenDataLoader,holdout,mhs,paddle,44,0.8182241551390887,0.8482679422786492,-0.03004378713956025
+OpenDataLoader,development,overall,paddle,100,0.9288578963734401,0.8762359221970495,0.052621974176390286
+OpenDataLoader,development,nid,paddle,100,0.9569818443982279,0.9227942087041722,0.034187635694055654
+OpenDataLoader,development,teds,paddle,17,0.9818712375820227,0.7176797933385405,0.2641914442434822
+OpenDataLoader,development,mhs,paddle,63,0.8602384471745435,0.798592313404273,0.06164613377027027
+external text,forms,word_precision,old_tesseract,50,0.8495993694995403,,
+external text,forms,word_recall,old_tesseract,50,0.7412330964932387,,
+external text,forms,word_f1,old_tesseract,50,0.7917253197870127,,
+external text,forms,entity_bigram_recall,old_tesseract,50,0.6383536303375983,,
+external text,forms,bag_word_error,old_tesseract,50,0.26804950721980286,,
+external text,old_scans,exact_phrase_recall,old_tesseract,36,0.19444444444444445,,
+external text,old_scans,exact_order_end_to_end,old_tesseract,36,0.15873015873015872,,
+external text,old_scans,exact_pair_coverage,old_tesseract,36,0.15873015873015872,,
+external text,old_scans,exact_order_conditional,old_tesseract,36,1.0,,
+external text,old_scans,soft_phrase_recall,old_tesseract,36,0.2222222222222222,,
+external text,old_scans,soft_order_end_to_end,old_tesseract,36,0.20634920634920634,,
+external text,old_scans,soft_pair_coverage,old_tesseract,36,0.20634920634920634,,
+external text,old_scans,soft_order_conditional,old_tesseract,36,1.0,,
+external text,multi_column,exact_order_end_to_end,old_tesseract,36,0.7142857142857143,,
+external text,multi_column,exact_pair_coverage,old_tesseract,36,0.7285714285714285,,
+external text,multi_column,exact_order_conditional,old_tesseract,36,0.9803921568627451,,
+external text,multi_column,soft_order_end_to_end,old_tesseract,36,0.8357142857142857,,
+external text,multi_column,soft_pair_coverage,old_tesseract,36,0.85,,
+external text,multi_column,soft_order_conditional,old_tesseract,36,0.9831932773109243,,
+external text,forms,word_precision,old_paddle,50,0.8667339161622954,,
+external text,forms,word_recall,old_paddle,50,0.8862021544808618,,
+external text,forms,word_f1,old_paddle,50,0.8763599274705349,,
+external text,forms,entity_bigram_recall,old_paddle,50,0.7835671342685371,,
+external text,forms,bag_word_error,old_paddle,50,0.13946825578730232,,
+external text,old_scans,exact_phrase_recall,old_paddle,36,0.18518518518518517,,
+external text,old_scans,exact_order_end_to_end,old_paddle,36,0.1746031746031746,,
+external text,old_scans,exact_pair_coverage,old_paddle,36,0.1746031746031746,,
+external text,old_scans,exact_order_conditional,old_paddle,36,1.0,,
+external text,old_scans,soft_phrase_recall,old_paddle,36,0.25,,
+external text,old_scans,soft_order_end_to_end,old_paddle,36,0.23809523809523808,,
+external text,old_scans,soft_pair_coverage,old_paddle,36,0.23809523809523808,,
+external text,old_scans,soft_order_conditional,old_paddle,36,1.0,,
+external text,multi_column,exact_order_end_to_end,old_paddle,36,0.7428571428571429,,
+external text,multi_column,exact_pair_coverage,old_paddle,36,0.75,,
+external text,multi_column,exact_order_conditional,old_paddle,36,0.9904761904761905,,
+external text,multi_column,soft_order_end_to_end,old_paddle,36,0.8714285714285714,,
+external text,multi_column,soft_pair_coverage,old_paddle,36,0.8785714285714286,,
+external text,multi_column,soft_order_conditional,old_paddle,36,0.991869918699187,,
+external text,forms,word_precision,off,50,0.0,,
+external text,forms,word_recall,off,50,0.0,,
+external text,forms,word_f1,off,50,0.0,,
+external text,forms,entity_bigram_recall,off,50,0.0,,
+external text,forms,bag_word_error,off,50,1.0,,
+external text,old_scans,exact_phrase_recall,off,36,0.0,,
+external text,old_scans,exact_order_end_to_end,off,36,0.0,,
+external text,old_scans,exact_pair_coverage,off,36,0.0,,
+external text,old_scans,soft_phrase_recall,off,36,0.0,,
+external text,old_scans,soft_order_end_to_end,off,36,0.0,,
+external text,old_scans,soft_pair_coverage,off,36,0.0,,
+external text,multi_column,exact_order_end_to_end,off,36,0.6857142857142857,,
+external text,multi_column,exact_pair_coverage,off,36,0.6928571428571428,,
+external text,multi_column,exact_order_conditional,off,36,0.9896907216494846,,
+external text,multi_column,soft_order_end_to_end,off,36,0.8,,
+external text,multi_column,soft_pair_coverage,off,36,0.8071428571428572,,
+external text,multi_column,soft_order_conditional,off,36,0.9911504424778761,,
+external text,forms,word_precision,tesseract,50,0.8495993694995403,,
+external text,forms,word_recall,tesseract,50,0.7412330964932387,,
+external text,forms,word_f1,tesseract,50,0.7917253197870127,,
+external text,forms,entity_bigram_recall,tesseract,50,0.6383536303375983,,
+external text,forms,bag_word_error,tesseract,50,0.26804950721980286,,
+external text,old_scans,exact_phrase_recall,tesseract,36,0.19444444444444445,,
+external text,old_scans,exact_order_end_to_end,tesseract,36,0.15873015873015872,,
+external text,old_scans,exact_pair_coverage,tesseract,36,0.15873015873015872,,
+external text,old_scans,exact_order_conditional,tesseract,36,1.0,,
+external text,old_scans,soft_phrase_recall,tesseract,36,0.2222222222222222,,
+external text,old_scans,soft_order_end_to_end,tesseract,36,0.20634920634920634,,
+external text,old_scans,soft_pair_coverage,tesseract,36,0.20634920634920634,,
+external text,old_scans,soft_order_conditional,tesseract,36,1.0,,
+external text,multi_column,exact_order_end_to_end,tesseract,36,0.7214285714285714,,
+external text,multi_column,exact_pair_coverage,tesseract,36,0.7357142857142858,,
+external text,multi_column,exact_order_conditional,tesseract,36,0.9805825242718447,,
+external text,multi_column,soft_order_end_to_end,tesseract,36,0.8785714285714286,,
+external text,multi_column,soft_pair_coverage,tesseract,36,0.8928571428571429,,
+external text,multi_column,soft_order_conditional,tesseract,36,0.984,,
+external text,forms,word_precision,paddle,50,0.8667339161622954,,
+external text,forms,word_recall,paddle,50,0.8862021544808618,,
+external text,forms,word_f1,paddle,50,0.8763599274705349,,
+external text,forms,entity_bigram_recall,paddle,50,0.7835671342685371,,
+external text,forms,bag_word_error,paddle,50,0.13946825578730232,,
+external text,old_scans,exact_phrase_recall,paddle,36,0.18518518518518517,,
+external text,old_scans,exact_order_end_to_end,paddle,36,0.1746031746031746,,
+external text,old_scans,exact_pair_coverage,paddle,36,0.1746031746031746,,
+external text,old_scans,exact_order_conditional,paddle,36,1.0,,
+external text,old_scans,soft_phrase_recall,paddle,36,0.25,,
+external text,old_scans,soft_order_end_to_end,paddle,36,0.23809523809523808,,
+external text,old_scans,soft_pair_coverage,paddle,36,0.23809523809523808,,
+external text,old_scans,soft_order_conditional,paddle,36,1.0,,
+external text,multi_column,exact_order_end_to_end,paddle,36,0.7571428571428571,,
+external text,multi_column,exact_pair_coverage,paddle,36,0.7642857142857142,,
+external text,multi_column,exact_order_conditional,paddle,36,0.9906542056074766,,
+external text,multi_column,soft_order_end_to_end,paddle,36,0.9142857142857143,,
+external text,multi_column,soft_pair_coverage,paddle,36,0.9214285714285714,,
+external text,multi_column,soft_order_conditional,paddle,36,0.9922480620155039,,
+PubTabNet 64,searchable-fast,teds,old_tesseract,64,0.39615657433548396,,
+PubTabNet 64,searchable-fast,shape,old_tesseract,64,0.5506025435934754,,
+PubTabNet 64,searchable-fast,number_at_label_pair,old_tesseract,64,0.05080213903743316,,
+PubTabNet 64,searchable-fast,number,old_tesseract,64,0.2161068393363011,,
+PubTabNet 64,searchable-fast,cell,old_tesseract,64,0.21862056546011166,,
+PubTabNet 64,searchable-fast,same_row,old_tesseract,64,0.0729251700680272,,
+PubTabNet 64,searchable-fast,same_col,old_tesseract,64,0.10849909584086799,,
+PubTabNet 64,bare-selective,teds,old_tesseract,64,0.21526855756355,,
+PubTabNet 64,bare-selective,shape,old_tesseract,64,0.28158547866512224,,
+PubTabNet 64,bare-selective,number_at_label_pair,old_tesseract,64,0.038482682792743264,,
+PubTabNet 64,bare-selective,number,old_tesseract,64,0.1999010390895596,,
+PubTabNet 64,bare-selective,cell,old_tesseract,64,0.1674618320610687,,
+PubTabNet 64,bare-selective,same_row,old_tesseract,64,0.09131261889663919,,
+PubTabNet 64,bare-selective,same_col,old_tesseract,64,0.09552656104380243,,
+PubTabNet 64,searchable-selective,teds,old_tesseract,64,0.42558193608604855,,
+PubTabNet 64,searchable-selective,shape,old_tesseract,64,0.5945634434113182,,
+PubTabNet 64,searchable-selective,number_at_label_pair,old_tesseract,64,0.05205116894574327,,
+PubTabNet 64,searchable-selective,number,old_tesseract,64,0.22727272727272727,,
+PubTabNet 64,searchable-selective,cell,old_tesseract,64,0.22592067988668554,,
+PubTabNet 64,searchable-selective,same_row,old_tesseract,64,0.07613390928725702,,
+PubTabNet 64,searchable-selective,same_col,old_tesseract,64,0.11083790429355021,,
+PubTabNet 64,searchable-fast,teds,old_paddle,64,0.39615657433548396,,
+PubTabNet 64,searchable-fast,shape,old_paddle,64,0.5506025435934754,,
+PubTabNet 64,searchable-fast,number_at_label_pair,old_paddle,64,0.05080213903743316,,
+PubTabNet 64,searchable-fast,number,old_paddle,64,0.2161068393363011,,
+PubTabNet 64,searchable-fast,cell,old_paddle,64,0.21862056546011166,,
+PubTabNet 64,searchable-fast,same_row,old_paddle,64,0.0729251700680272,,
+PubTabNet 64,searchable-fast,same_col,old_paddle,64,0.10849909584086799,,
+PubTabNet 64,bare-selective,teds,old_paddle,64,0.2533587758501028,,
+PubTabNet 64,bare-selective,shape,old_paddle,64,0.2796510710504427,,
+PubTabNet 64,bare-selective,number_at_label_pair,old_paddle,64,0.1277258566978193,,
+PubTabNet 64,bare-selective,number,old_paddle,64,0.366903073286052,,
+PubTabNet 64,bare-selective,cell,old_paddle,64,0.3270440251572327,,
+PubTabNet 64,bare-selective,same_row,old_paddle,64,0.2790422701744014,,
+PubTabNet 64,bare-selective,same_col,old_paddle,64,0.28624413657685177,,
+PubTabNet 64,searchable-selective,teds,old_paddle,64,0.46273244653562395,,
+PubTabNet 64,searchable-selective,shape,old_paddle,64,0.6264127348552154,,
+PubTabNet 64,searchable-selective,number_at_label_pair,old_paddle,64,0.05795847750865052,,
+PubTabNet 64,searchable-selective,number,old_paddle,64,0.2409448818897638,,
+PubTabNet 64,searchable-selective,cell,old_paddle,64,0.24368863955119213,,
+PubTabNet 64,searchable-selective,same_row,old_paddle,64,0.08411465309402626,,
+PubTabNet 64,searchable-selective,same_col,old_paddle,64,0.11860940695296524,,
+PubTabNet 64,searchable-fast,teds,tesseract,64,0.4141173450650481,,
+PubTabNet 64,searchable-fast,shape,tesseract,64,0.5906790796786252,,
+PubTabNet 64,searchable-fast,number_at_label_pair,tesseract,64,0.05632543585158695,,
+PubTabNet 64,searchable-fast,number,tesseract,64,0.22239872915011913,,
+PubTabNet 64,searchable-fast,cell,tesseract,64,0.22650096271661124,,
+PubTabNet 64,searchable-fast,same_row,tesseract,64,0.06840829517910046,,
+PubTabNet 64,searchable-fast,same_col,tesseract,64,0.10609332457046287,,
+PubTabNet 64,bare-selective,teds,tesseract,64,0.3674242690144171,,
+PubTabNet 64,bare-selective,shape,tesseract,64,0.4858436386873222,,
+PubTabNet 64,bare-selective,number_at_label_pair,tesseract,64,0.04579439252336449,,
+PubTabNet 64,bare-selective,number,tesseract,64,0.30531871701177427,,
+PubTabNet 64,bare-selective,cell,tesseract,64,0.25982327505170144,,
+PubTabNet 64,bare-selective,same_row,tesseract,64,0.13751705320600272,,
+PubTabNet 64,bare-selective,same_col,tesseract,64,0.15315055315055315,,
+PubTabNet 64,searchable-selective,teds,tesseract,64,0.4553278784722571,,
+PubTabNet 64,searchable-selective,shape,tesseract,64,0.647239562278818,,
+PubTabNet 64,searchable-selective,number_at_label_pair,tesseract,64,0.050721469173589856,,
+PubTabNet 64,searchable-selective,number,tesseract,64,0.2515432098765432,,
+PubTabNet 64,searchable-selective,cell,tesseract,64,0.24665424360494664,,
+PubTabNet 64,searchable-selective,same_row,tesseract,64,0.08322289954943016,,
+PubTabNet 64,searchable-selective,same_col,tesseract,64,0.11419099364582375,,
+PubTabNet 64,searchable-fast,teds,paddle,64,0.4141173450650481,,
+PubTabNet 64,searchable-fast,shape,paddle,64,0.5906790796786252,,
+PubTabNet 64,searchable-fast,number_at_label_pair,paddle,64,0.05632543585158695,,
+PubTabNet 64,searchable-fast,number,paddle,64,0.22239872915011913,,
+PubTabNet 64,searchable-fast,cell,paddle,64,0.22650096271661124,,
+PubTabNet 64,searchable-fast,same_row,paddle,64,0.06840829517910046,,
+PubTabNet 64,searchable-fast,same_col,paddle,64,0.10609332457046287,,
+PubTabNet 64,bare-selective,teds,paddle,64,0.6032129595354647,,
+PubTabNet 64,bare-selective,shape,paddle,64,0.6632647994353051,,
+PubTabNet 64,bare-selective,number_at_label_pair,paddle,64,0.29027355623100304,,
+PubTabNet 64,bare-selective,number,paddle,64,0.7620666213460231,,
+PubTabNet 64,bare-selective,cell,paddle,64,0.6647457627118644,,
+PubTabNet 64,bare-selective,same_row,paddle,64,0.6807432432432432,,
+PubTabNet 64,bare-selective,same_col,paddle,64,0.7489324105433662,,
+PubTabNet 64,searchable-selective,teds,paddle,64,0.5065367014076307,,
+PubTabNet 64,searchable-selective,shape,paddle,64,0.6810859589477861,,
+PubTabNet 64,searchable-selective,number_at_label_pair,paddle,64,0.09620253164556962,,
+PubTabNet 64,searchable-selective,number,paddle,64,0.3330843913368185,,
+PubTabNet 64,searchable-selective,cell,paddle,64,0.32543391188251003,,
+PubTabNet 64,searchable-selective,same_row,paddle,64,0.14924610273447483,,
+PubTabNet 64,searchable-selective,same_col,paddle,64,0.20757214720677786,,
+PubTabNet 48,bare-selective,teds,baseline,48,0.3858008522151506,,
+PubTabNet 48,bare-selective,shape,baseline,48,0.40962937255522675,,
+PubTabNet 48,bare-selective,number_at_label_pair,baseline,48,0.3194675540765391,,
+PubTabNet 48,bare-selective,number,baseline,48,0.5755732335049134,,
+PubTabNet 48,bare-selective,cell,baseline,48,0.48726851851851855,,
+PubTabNet 48,bare-selective,same_row,baseline,48,0.496015455204057,,
+PubTabNet 48,bare-selective,same_col,baseline,48,0.5911016949152542,,
+PubTabNet 48,bare-selective,teds,candidate,48,0.5407709512691865,,
+PubTabNet 48,bare-selective,shape,candidate,48,0.5820373995345614,,
+PubTabNet 48,bare-selective,number_at_label_pair,candidate,48,0.3513924050632911,,
+PubTabNet 48,bare-selective,number,candidate,48,0.7266666666666667,,
+PubTabNet 48,bare-selective,cell,candidate,48,0.643609022556391,,
+PubTabNet 48,bare-selective,same_row,candidate,48,0.681419624217119,,
+PubTabNet 48,bare-selective,same_col,candidate,48,0.6980911569925984,,

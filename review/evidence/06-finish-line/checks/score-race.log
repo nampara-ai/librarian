@@ -1,0 +1,66 @@
+recover dev text_formatting old discrepancies 0 changed 18
+dev text_formatting inputs 241 modified in any variant 18
+race [0.740643, 0.728714, 0.7993] 1 0
+recover dev text_content old discrepancies 0 changed 20
+dev text_content inputs 253 modified in any variant 20
+race [0.857021] 0 0
+recover dev table old discrepancies 0 changed 1
+dev table inputs 211 modified in any variant 1
+race [0.822058] 0 0
+recover hold text_formatting old discrepancies 0 changed 22
+hold text_formatting inputs 235 modified in any variant 22
+race [0.688882, 0.610309, 0.762786] 6 0
+text_formatting {'previous': 0.7118564789038841, 'score': 0.7149892120941832, 'delta': 0.0031327331902989706, 'n': 456, 'improved': 7, 'lower': 0, 'cases': 476, 'previous_mismatches': 0, 'changed': 40}
+recover hold text_content old discrepancies 0 changed 22
+hold text_content inputs 253 modified in any variant 22
+race [0.836982] 0 0
+text_content {'previous': 0.8470014149634819, 'score': 0.8470014149634819, 'delta': 0.0, 'n': 506, 'improved': 0, 'lower': 0, 'cases': 506, 'previous_mismatches': 0, 'changed': 42}
+recover hold table old discrepancies 0 changed 0
+table {'previous': 0.741905277055673, 'score': 0.741905277055673, 'delta': 0.0, 'n': 503, 'improved': 0, 'lower': 0, 'cases': 503, 'previous_mismatches': 0, 'changed': 1}
+recoverfast dev text_formatting old discrepancies 0 changed 0
+recoverfast dev text_content old discrepancies 0 changed 0
+recoverfast dev table old discrepancies 0 changed 0
+recoverfast hold text_formatting old discrepancies 0 changed 0
+text_formatting {'previous': 0.5774340177208693, 'score': 0.5774340177208693, 'delta': 0.0, 'n': 456, 'improved': 0, 'lower': 0, 'cases': 476, 'previous_mismatches': 0, 'changed': 0}
+recoverfast hold text_content old discrepancies 0 changed 0
+text_content {'previous': 0.7412677808409741, 'score': 0.7412677808409741, 'delta': 0.0, 'n': 506, 'improved': 0, 'lower': 0, 'cases': 506, 'previous_mismatches': 0, 'changed': 0}
+recoverfast hold table old discrepancies 0 changed 0
+table {'previous': 0.7352443623120534, 'score': 0.7352443623120534, 'delta': 0.0, 'n': 503, 'improved': 0, 'lower': 0, 'cases': 503, 'previous_mismatches': 0, 'changed': 0}
+polyfinal dev text_formatting old discrepancies 0 changed 17
+dev text_formatting inputs 241 modified in any variant 17
+race [0.740643, 0.728714, 0.7993] 1 0
+polyfinal dev text_content old discrepancies 0 changed 19
+dev text_content inputs 253 modified in any variant 19
+race [0.858559] 0 0
+polyfinal dev table old discrepancies 0 changed 1
+dev table inputs 211 modified in any variant 1
+race [0.822058] 0 0
+polyfinal hold text_formatting old discrepancies 0 changed 22
+hold text_formatting inputs 235 modified in any variant 22
+race [0.688882, 0.610309, 0.762786] 6 0
+text_formatting {'previous': 0.7118564789038841, 'score': 0.7149892120941832, 'delta': 0.0031327331902989706, 'n': 456, 'improved': 7, 'lower': 0, 'cases': 476, 'previous_mismatches': 0, 'changed': 39}
+polyfinal hold text_content old discrepancies 0 changed 22
+hold text_content inputs 253 modified in any variant 22
+race [0.836995] 0 0
+text_content {'previous': 0.8477769548643437, 'score': 0.8477769548643437, 'delta': 0.0, 'n': 506, 'improved': 0, 'lower': 0, 'cases': 506, 'previous_mismatches': 0, 'changed': 41}
+polyfinal hold table old discrepancies 0 changed 0
+table {'previous': 0.741905277055673, 'score': 0.741905277055673, 'delta': 0.0, 'n': 503, 'improved': 0, 'lower': 0, 'cases': 503, 'previous_mismatches': 0, 'changed': 1}
+recoverrich dev text_formatting old discrepancies 0 changed 18
+dev text_formatting inputs 241 modified in any variant 18
+race [0.740343, 0.728023, 0.7993] 1 0
+recoverrich dev text_content old discrepancies 0 changed 20
+dev text_content inputs 253 modified in any variant 20
+race [0.852655] 0 0
+recoverrich dev table old discrepancies 0 changed 1
+dev table inputs 211 modified in any variant 1
+race [0.822058] 0 0
+recoverrich hold text_formatting old discrepancies 0 changed 22
+hold text_formatting inputs 235 modified in any variant 22
+race [0.688882, 0.610309, 0.762786] 6 0
+text_formatting {'previous': 0.7117050586866746, 'score': 0.7148377918769735, 'delta': 0.0031327331902989706, 'n': 456, 'improved': 7, 'lower': 0, 'cases': 476, 'previous_mismatches': 0, 'changed': 40}
+recoverrich hold text_content old discrepancies 0 changed 22
+hold text_content inputs 253 modified in any variant 22
+race [0.832553] 0 0
+text_content {'previous': 0.842604140325359, 'score': 0.842604140325359, 'delta': 0.0, 'n': 506, 'improved': 0, 'lower': 0, 'cases': 506, 'previous_mismatches': 0, 'changed': 42}
+recoverrich hold table old discrepancies 0 changed 0
+table {'previous': 0.741905277055673, 'score': 0.741905277055673, 'delta': 0.0, 'n': 503, 'improved': 0, 'lower': 0, 'cases': 503, 'previous_mismatches': 0, 'changed': 1}

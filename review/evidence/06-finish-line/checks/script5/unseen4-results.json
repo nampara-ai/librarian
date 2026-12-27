@@ -1,0 +1,100 @@
+{
+  "elapsed_s": 158.77278757099702,
+  "groups": {
+    "de": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "es": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "fr": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "it": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "ja": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "none": {
+      "batch": null,
+      "faded_votes": {},
+      "n": 8,
+      "votes": {
+        "abstain": 8
+      }
+    },
+    "pt": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    },
+    "receipt": {
+      "batch": null,
+      "faded_votes": {},
+      "n": 20,
+      "votes": {
+        "abstain": 20
+      }
+    },
+    "zh": {
+      "batch": null,
+      "faded_votes": {
+        "abstain": 4
+      },
+      "n": 12,
+      "votes": {
+        "abstain": 12
+      }
+    }
+  },
+  "manifest": "b63a07b6dda07704986aece920b529a3eb5bb61fd31b3303e63a2b3e86495d0d",
+  "pages": 112,
+  "peak_child_kib": 114416,
+  "peak_self_kib": 114416,
+  "program": "b78ac0e515945a365a1c7bb37a6c1934e9a08331b9545510bb0cb645553bd8a2",
+  "sealed_predictions": "e26d5b284cbe82d2b3b750f0036bf4d42a7814705f1701e274b7e188bdc676af",
+  "votes": {
+    "abstain": 112
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "before": "cells-searchable",
+  "after": "rules-searchable",
+  "n": 24,
+  "improved": 8,
+  "declined": 3,
+  "tied": 13,
+  "mean": 0.06721309668414797,
+  "bootstrap_95": [
+    0.00941422637091619,
+    0.13641644256374252
+  ],
+  "leave_one_out_min": 0.04411076586836616,
+  "leave_one_out_max": 0.0765158679467294
+}

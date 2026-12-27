@@ -1,0 +1,6 @@
+   Compiling librarian-core v0.1.0 ($WORK/librarian/crates/librarian-core)
+   Compiling librarian-app v0.1.0 ($WORK/librarian/crates/librarian-app)
+   Compiling librarian-native v0.1.0 ($WORK/librarian/crates/librarian-native)
+   Compiling librarian-cli v0.1.0 ($WORK/librarian/crates/librarian-cli)
+    Finished `release` profile [optimized] target(s) in 4m 26s
+ready

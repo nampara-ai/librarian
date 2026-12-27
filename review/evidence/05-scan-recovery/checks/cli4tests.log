@@ -1,0 +1,6 @@
+
+running 1 test
+test a_folder_is_parsed_in_workers_continued_and_kept_from_conflicts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+

@@ -1,0 +1,67 @@
+LIBRARIAN
+Fast PDF structure and formatting
+26 December 2026
+
+The source in librarian-source.tar.gz is a complete snapshot of commit
+388df9c3a4c7ea65f5162813724152fa2321dcda on top of Claude's commit
+240a0e8a12d4dc698b61496cd825f9e2f1d0ce62 in nampara-ai/librarian.
+
+Use the Git bundle to import the exact commit into a checkout containing
+the base. From a terminal in that checkout, substitute the directory
+where you unpacked this kit.
+
+    KIT=/absolute/path/to/unpacked-kit
+    git bundle verify "$KIT/Librarian-Fast-Structure.bundle"
+    git fetch "$KIT/Librarian-Fast-Structure.bundle" refs/heads/codex/fast-current
+    git worktree add --detach ../librarian-fast-review FETCH_HEAD
+
+The resulting worktree is separate from any active editing session.
+The patch file carries the same change for review or git am. Use one
+import method. The patch was checked by applying to the clean base and
+comparing the entire resulting Git tree with the committed tree.
+
+To build from the source snapshot, extract it, enter librarian, install
+the repo's pinned Rust toolchain and follow README.md for system
+dependencies. The following commands target the native Linux CLI.
+
+    cargo build --locked --release -p librarian-cli --bin librarian
+    target/release/librarian --help
+
+The application needs a working PDFium installation for PDF extraction.
+The new rules run in the ordinary native fast path. Existing compiled
+decision trees are still present. The changes install no weights and
+invoke no external OCR, model service, or GPU. No switches were added.
+
+REPORT.txt and scores.csv cover the same evaluation. measurements.json
+holds the unrounded aggregates and pins. The PNG is an internal scorecard.
+
+REPRODUCTION
+
+Use the two commit IDs above in separate worktrees and clean libraries.
+The evaluation host ran Linux x86_64, Rust 1.96.0 and PDFium supplied
+by pypdfium2 5.13.0. Both builds used release opt-level 2, 12 codegen
+units and LTO off. The paired timing includes CLI launch, native parsing,
+and writing Markdown and layout JSON with word data on warm file caches.
+
+The verify-local.sh helper runs the stock benchmark entry points against
+local copies. It expects a new output path outside all inputs. Set PDFIUM
+to the library file, OD_PYTHON to a Python with apted, beautifulsoup4,
+lxml and rapidfuzz, and PB_PYTHON to the Python executable next to
+parse-bench from the pinned ParseBench checkout. Set OD_BENCH to the
+OpenDataLoader benchmark checkout and PB_DATA to the dataset directory
+holding table.jsonl, text_formatting.jsonl and docs. SWEEP is optional.
+Use absolute paths. Run once against each worktree.
+
+    bash verify-local.sh /path/to/worktree /new/output/path
+
+Benchmark sources
+https://github.com/opendataloader-project/opendataloader-bench/tree/7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109
+https://github.com/run-llama/ParseBench/tree/565cf06b5c89250e128308a3c10a682da076f2ae
+https://huggingface.co/datasets/llamaindex/ParseBench/tree/c09a5adbece6786e5c09eb7d9c012b22e83cadaa
+https://github.com/run-llama/ParseBench/blob/565cf06b5c89250e128308a3c10a682da076f2ae/leaderboard.csv#L97
+
+Test corpora, competitor outputs, PDFium and compiled executables are
+excluded from this kit. Use the repo's normal packaging process for a
+platform-specific build. The shared layout code can also affect other
+reading paths. Validate any OCR or external model configuration before
+shipping it.

@@ -1,0 +1,6 @@
+Reproduce the single-pass type transfer check in an empty typecheck folder adjacent to the sweep folder. The sweep source set must match the four fixture checkouts used by the stress test. The manifest identifies the selected source files by SHA-256 and zero-based page number. The scripts require Linux, the PDFIUM environment variable pointing at the shared library, Python 3.12 and PyMuPDF 1.26.6. The affinity check is pinned to logical CPU 8 on the original machine. To use another CPU, update both the command and the assertion in report.py and record the new script hash.
+
+taskset -c 8 python make.py
+taskset -c 8 python report.py /absolute/path/to/librarian
+
+The first script writes 60 synthetic searchable PDFs, about 520 MiB, plus a local key containing native tokens. The second writes a pre-run hash lock, calls the CLI once and computes the metrics. Store originals and per-word text outside public reports. Keep only the scripts, method, manifest and aggregate results for distribution. The baseline predicts neither style because every overlay word uses regular Helvetica.

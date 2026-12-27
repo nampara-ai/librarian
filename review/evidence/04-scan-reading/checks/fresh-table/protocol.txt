@@ -1,0 +1,29 @@
+Fresh external scan-table challenge. Internal test on real PubTabNet image crops, separate from the official PubTabNet evaluation.
+
+Source and scope
+
+Use validation-00000-of-00001.parquet from apoidea/pubtabnet-html at 0d58324674ff93825c972f7fdfd2887e0ae0a247. The manifest contains a pinned download URL and the source file SHA-256. This is a scientific table crop task. Typeset source images exclude page-level table location and much of the degradation of a real scanner. The design deliberately favors numeric tables and balances merged cells. Report these limits.
+
+Sort 9,115 validation rows by the SHA-256 of v1-pubtabs- plus decimal image ID. Require a rectangular table with 4 to 24 rows, 3 to 12 columns and up to 144 slots including spans. Require four or more scalar cells with row and column labels spanning at least two distinct labels on each axis. Compare the normalized alphanumeric reference sequence against prior ParseBench table label Markdown, OpenDataLoader ground truth and OmniDocBench table annotations. Exclude exact normalized substrings and duplicate sequences. Reserve up to 72 simple and 72 spanning candidates. Select the first 32 per kind subject to a unique source article prefix, exclusions for matching available PMC IDs and the image bounds in prepare.py. This cannot exclude all training overlap, shared templates and variant OCR transcriptions.
+
+Convert the original raster to grayscale, add 18 pixels of white border at source scale and upscale twofold with Lanczos. Produce one bare image PDF and one searchable copy with English Tesseract at 144 DPI. Run the searchable input in the default mode and with selective OCR. Run the bare input with selective OCR. Compare the same 64 tables across settings. The two rendered variants share source images. Keep them separate. Use a clean library, identical PDFium and English data. The benchmark uses a single worker for reproducibility and low resource use. Its wall times include CLI processing and omit evaluation. Do not use these wall times as the four-CPU speed benchmark.
+
+Scoring
+
+Primary metric is exact numeric assignment to a row label and column label, number_at_label_pair micro F1. Count the multiset of triples consisting of the first column's row key, the bottommost nonempty matching column label among header rows and a scalar value. Use marked header rows or the first row by default. Normalize labels to alphanumeric lowercase, use Unicode NFKC, remove whitespace and presentation marks, and preserve signs, separators and percent markers on numbers. Include elementary body cells with one number and both labels. A multirow or multicolumn body cell is ineligible for a triple. Numeric headers and a first column containing numbers enter the value coverage measure. Exact triples are invariant to permutation of body rows and non-key columns. Duplicate entries count by multiplicity. Errors in either label can lower this strict measure. It does not isolate assignment from OCR failure.
+
+Also report multiset F1 for all exact nonempty cell strings and all numeric cell strings, plus unordered pairs of numeric cells sharing a row or column. Anchor spanning cells at their top left for pairs. Measure intersections within each page and pool the counts to compute micro F1. Order-sensitive diagnostics are the mean of per-page content and structure-only TEDS from Librarian's DP scorer on normalized table HTML with spans retained. Coverage counts any decodable table per page. Missing outputs or empty predictions contribute zero true positives and zero TEDS. Invalid grids count as invalid and supply no assigned values. Keep all cases, including failures.
+
+Lock method, scripts, labels, manifest, PDF digests and scorer before running either binary. Record binary hashes before processing. Compare baseline and candidate once. Report paired percentile 95 percent intervals from 10,000 resamples of complete tables within each mode, seed 16328. The intervals describe variation within this designed cohort. Never inspect individual candidate outputs for tuning.
+
+Reproduction
+
+Copy this folder next to librarian/, pbdata/, od/, omni/ and sweep/ with source data revisions recorded by the parent experiment. Use Python 3.12 with PyArrow, BeautifulSoup, lxml, Apted, RapidFuzz, Pillow, NumPy and PyMuPDF. Use Tesseract 5.5.0 and the same English data for both engines. Set PDFIUM to the shared library. Keep original lock, manifest and score summaries separately. Use a clean folder to regenerate and relock. PDF metadata can change binary digests. Check source, manifest and label hashes. Use one available logical CPU in place of CPU 6 if needed.
+
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+    taskset -c 6 python prepare.py
+    taskset -c 6 python verify.py freeze
+    taskset -c 6 python verify.py baseline ../weight-opt
+    taskset -c 6 python verify.py candidate ../candidate-opt
+
+Retain only the scripts, protocol, locked hashes, manifest and aggregate JSON summaries in the reproducibility kit. Exclude images, source data, generated PDFs, transcripts, reference texts, per-case output and third-party binaries.

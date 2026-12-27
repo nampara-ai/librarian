@@ -1,0 +1,24 @@
+{
+  "script": "4831463540cde8353a457b9aaef45fd0f3ca9da74c4471a01083fce0a7ffcdc5",
+  "review": "6e48392f135d77a83a8f1c14d52da19ad562b894fcad3c803947fefdc5b71f4b",
+  "binary": "4dfc0135cae417114e05143ed942a0da22de4a574eebcc01fefe1a73718c655f",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "input_preserved": true,
+  "values_redacted": true,
+  "omission_located": true,
+  "mismatch_located": true,
+  "flags": 2,
+  "forward_flags": 1,
+  "omission_flags": 1,
+  "coverage": {
+    "status": "limited",
+    "hidden_candidates": 5,
+    "print_ocr_words": 19,
+    "reverse_checked": true,
+    "print_candidates": 7,
+    "overlapping_print_candidates": 6,
+    "unmatched_print_candidates": 1,
+    "shared_print_candidates": 0,
+    "mixed_print_tokens_outside_detector": 0
+  }
+}

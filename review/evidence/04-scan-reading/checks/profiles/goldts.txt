@@ -1,0 +1,22 @@
+goldts dev text {'b': 'raw', 'lib': 'ts', 'n': 253, 'elapsed': 170.45145056100046, 'pages': 255, 'ocr': 96, 'structure': 0, 'affinity': [4, 5, 6], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldts dev text_formatting 241 changed 17
+text_formatting/dev pages 241/241 scored 17 primary-n/a=11 4.98s semantic_formatting=0.674336(230) normalized_title_accuracy=0.663642(200) normalized_text_styling=0.744507(180) normalized_latex=0.055556(18) normalized_code_block=0.000000(4)
+
+goldts dev text_content 253 changed 18
+text_content/dev pages 253/253 scored 18 primary-n/a=0 20.29s content_faithfulness=0.815381(253)
+
+goldts dev table {'b': 'raw', 'lib': 'ts', 'n': 211, 'elapsed': 15.437342790000912, 'pages': 211, 'ocr': 8, 'structure': 0, 'affinity': [4, 5, 6], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldts dev table 211 changed 2
+table/dev pages 211/211 scored 2 primary-n/a=0 3.33s grits_trm_composite=0.827266(211) grits_con=0.887147(211) table_record_match=0.747952(211)
+
+goldts hold text {'b': 'raw', 'lib': 'ts', 'n': 254, 'elapsed': 140.8537136390005, 'pages': 254, 'ocr': 84, 'structure': 0, 'affinity': [4, 5, 6], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldts hold text_formatting 235 changed 14
+text_formatting/hold pages 235/235 scored 235 primary-n/a=9 10.70s semantic_formatting=0.660376(226) normalized_title_accuracy=0.596578(201) normalized_text_styling=0.720321(183) normalized_latex=0.071429(14) normalized_code_block=0.000000(1)
+
+goldts hold text_content 253 changed 14
+text_content/hold pages 253/253 scored 253 primary-n/a=0 66.74s content_faithfulness=0.811954(253)
+
+goldts hold table {'b': 'raw', 'lib': 'ts', 'n': 292, 'elapsed': 19.503619101998993, 'pages': 292, 'ocr': 14, 'structure': 0, 'affinity': [4, 5, 6], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldts hold table 292 changed 10
+table/hold pages 292/292 scored 292 primary-n/a=0 89.41s grits_trm_composite=0.681479(292) grits_con=0.769642(292) table_record_match=0.567001(292)
+

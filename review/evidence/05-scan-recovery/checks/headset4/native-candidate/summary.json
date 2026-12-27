@@ -1,0 +1,107 @@
+{
+  "identity": {
+    "binary": "b3fb5a5ebd409a206fb8ad700624e799995629e2bd0b4ad1e24906cc8e3deba2",
+    "lock": "4ed2b60ab3614def9b016bb6a271842b7f26dc0bc820dc1d73145acb08022430",
+    "affinity": [
+      4,
+      5
+    ]
+  },
+  "group": "native",
+  "elapsed_s": 3.019589930998336,
+  "source_pdfs": 103,
+  "returncode": 0,
+  "reported": 103,
+  "failures": 0,
+  "missing": 0,
+  "combined_prediction_hash": "56e5948eb01b3ad8057cbf4b0474d7af901310fc62a2a7f714183cd989d2ea35",
+  "all": {
+    "counts": {
+      "pages": 103,
+      "references": 143,
+      "predicted": 156,
+      "matches": 127,
+      "positive_pages": 81,
+      "positive_with_any_prediction": 77,
+      "negative_with_any_prediction": 4,
+      "references_seen_in_text": 141
+    },
+    "metrics": {
+      "f1": 0.8494983277591973,
+      "precision": 0.8141025641025641,
+      "recall": 0.8881118881118881,
+      "negative_page_alarm_rate": 0.18181818181818182,
+      "positive_page_detection": 0.9506172839506173,
+      "title_in_output": 0.986013986013986
+    }
+  },
+  "by_kind": {
+    "arXiv": {
+      "counts": {
+        "pages": 103,
+        "references": 143,
+        "predicted": 156,
+        "matches": 127,
+        "positive_pages": 81,
+        "positive_with_any_prediction": 77,
+        "negative_with_any_prediction": 4,
+        "references_seen_in_text": 141
+      },
+      "metrics": {
+        "f1": 0.8494983277591973,
+        "precision": 0.8141025641025641,
+        "recall": 0.8881118881118881,
+        "negative_page_alarm_rate": 0.18181818181818182,
+        "positive_page_detection": 0.9506172839506173,
+        "title_in_output": 0.986013986013986
+      }
+    }
+  },
+  "paired": {
+    "clusters": 27,
+    "metrics": {
+      "f1": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "precision": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "recall": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "negative_page_alarm_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "positive_page_detection": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "title_in_output": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+}

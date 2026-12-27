@@ -1,0 +1,7 @@
+Librarian-Scan-Recovery.bundle is okay
+The bundle contains this ref:
+10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68 refs/heads/codex/scan-recovery
+The bundle requires this ref:
+240a0e8a12d4dc698b61496cd825f9e2f1d0ce62 
+The bundle uses this hash algorithm: sha1
+Patch matches the full Git tree.

@@ -1,0 +1,82 @@
+{
+  "dp-librarian": {
+    "group": "dp-librarian",
+    "files": 200,
+    "pages": 200,
+    "ocr": 0,
+    "words": 62473,
+    "different": 0
+  },
+  "dp-paddle": {
+    "group": "dp-paddle",
+    "files": 200,
+    "pages": 200,
+    "ocr": 44,
+    "words": 64071,
+    "different": 0
+  },
+  "dp-multilingual": {
+    "group": "dp-multilingual",
+    "files": 200,
+    "pages": 200,
+    "ocr": 44,
+    "words": 64071,
+    "different": 0
+  },
+  "fresh-native": {
+    "group": "fresh-native",
+    "files": 33,
+    "pages": 33,
+    "ocr": 12,
+    "words": 22113,
+    "different": 0
+  },
+  "fresh-bare": {
+    "group": "fresh-bare",
+    "files": 46,
+    "pages": 46,
+    "ocr": 46,
+    "words": 22367,
+    "different": 0
+  },
+  "fresh-rendered": {
+    "group": "fresh-rendered",
+    "files": 33,
+    "pages": 33,
+    "ocr": 33,
+    "words": 21223,
+    "different": 0
+  },
+  "pb-dev-table": {
+    "group": "pb-dev-table",
+    "files": 211,
+    "pages": 211,
+    "ocr": 8,
+    "words": 92230,
+    "different": 0
+  },
+  "pb-hold-table": {
+    "group": "pb-hold-table",
+    "files": 292,
+    "pages": 292,
+    "ocr": 14,
+    "words": 121337,
+    "different": 0
+  },
+  "pb-dev-text": {
+    "group": "pb-dev-text",
+    "files": 253,
+    "pages": 255,
+    "ocr": 102,
+    "words": 129631,
+    "different": 0
+  },
+  "pb-hold-text": {
+    "group": "pb-hold-text",
+    "files": 254,
+    "pages": 254,
+    "ocr": 86,
+    "words": 114523,
+    "different": 0
+  }
+}

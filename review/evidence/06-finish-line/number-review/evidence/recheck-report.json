@@ -1,0 +1,79 @@
+{
+  "seal": "d0c454de1ba9748f4118ce0969b075c6d0c2e1fd7db187f6d7e3aafef60de6fa",
+  "design": "post hoc paired image-only OCR",
+  "groups": {
+    "clean": {
+      "pages": 16,
+      "flagged_pages": 0,
+      "fields": 192,
+      "changed": 0,
+      "unchanged": 192,
+      "located": 192,
+      "changed_alerts": 0,
+      "unchanged_alerts": 0,
+      "extra_alerts": 0,
+      "unmapped_tokens": 0,
+      "missing_targets": 0,
+      "all_changed_flagged_pages": 0,
+      "notices": 0,
+      "alerts": 0,
+      "reasons": {},
+      "sensitivity": null,
+      "precision": null,
+      "page_flag_rate_Wilson95": [
+        0,
+        0.1936076805344279
+      ]
+    },
+    "stale": {
+      "pages": 16,
+      "flagged_pages": 16,
+      "fields": 192,
+      "changed": 48,
+      "unchanged": 144,
+      "located": 192,
+      "changed_alerts": 48,
+      "unchanged_alerts": 0,
+      "extra_alerts": 0,
+      "unmapped_tokens": 0,
+      "missing_targets": 0,
+      "all_changed_flagged_pages": 16,
+      "notices": 0,
+      "alerts": 48,
+      "reasons": {
+        "different_digits": 48
+      },
+      "sensitivity": 1.0,
+      "precision": 1.0,
+      "page_flag_rate_Wilson95": [
+        0.8063923194655722,
+        1
+      ]
+    },
+    "noisy": {
+      "pages": 16,
+      "flagged_pages": 16,
+      "fields": 192,
+      "changed": 96,
+      "unchanged": 96,
+      "located": 192,
+      "changed_alerts": 96,
+      "unchanged_alerts": 0,
+      "extra_alerts": 0,
+      "unmapped_tokens": 204,
+      "missing_targets": 0,
+      "all_changed_flagged_pages": 16,
+      "notices": 0,
+      "alerts": 96,
+      "reasons": {
+        "different_digits": 96
+      },
+      "sensitivity": 1.0,
+      "precision": 1.0,
+      "page_flag_rate_Wilson95": [
+        0.8063923194655722,
+        1
+      ]
+    }
+  }
+}

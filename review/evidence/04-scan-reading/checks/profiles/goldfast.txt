@@ -1,0 +1,10 @@
+goldfast dev text {'b': 'raw', 'lib': 'no', 'n': 253, 'elapsed': 9.334426461000476, 'pages': 255, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldfast dev text_formatting 241 changed 0
+goldfast dev text_content 253 changed 0
+goldfast dev table {'b': 'raw', 'lib': 'no', 'n': 211, 'elapsed': 68.98740867999913, 'pages': 211, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldfast dev table 211 changed 0
+goldfast hold text {'b': 'raw', 'lib': 'no', 'n': 254, 'elapsed': 10.941055614999641, 'pages': 254, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldfast hold text_formatting 235 changed 0
+goldfast hold text_content 253 changed 0
+goldfast hold table {'b': 'raw', 'lib': 'no', 'n': 292, 'elapsed': 5.617035761999432, 'pages': 292, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4'}
+goldfast hold table 292 changed 0

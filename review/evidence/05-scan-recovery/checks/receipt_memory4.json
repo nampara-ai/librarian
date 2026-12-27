@@ -1,0 +1,11 @@
+{
+  "paddle": {
+    "docs": 20,
+    "pages": 20,
+    "ocr": 20,
+    "elapsed_s": 43.808248854998965,
+    "child_cpu_s": 36.948212,
+    "sampled_pss_peak_MiB": 423.88671875,
+    "samples": 348
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "text_formatting": {
+    "n": 230,
+    "source_files": 241,
+    "rescored": 21,
+    "up": 1,
+    "down": 0,
+    "baseline": 0.7252931350217192,
+    "labels": 0.7255933420610566,
+    "change": 0.000300207039337474,
+    "ci95": [
+      0.0,
+      0.0009006211180124221
+    ],
+    "metric": "semantic_formatting"
+  },
+  "text_content": {
+    "n": 253,
+    "source_files": 253,
+    "rescored": 21,
+    "up": 21,
+    "down": 0,
+    "baseline": 0.8466218387853788,
+    "labels": 0.8509746828113067,
+    "change": 0.004352844025928032,
+    "ci95": [
+      0.0020576461082348137,
+      0.007149230602501834
+    ],
+    "metric": "content_faithfulness"
+  }
+}

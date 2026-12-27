@@ -1,0 +1,1423 @@
+{
+  "sources": [
+    {
+      "key": "r139bc099b9dee00",
+      "cluster": "2401.05498v1",
+      "kind": "arXiv",
+      "page": 5,
+      "url": "https://arxiv.org/pdf/2401.05498v1",
+      "source_sha256": "aff633376c8f8b519e411d0e2db05df4d22b53c6a232ae9a5113b4c5026b797b",
+      "pdf_sha256": "7b228bc0d82072da055ddb39e82ed7597de6dd8b97dc30a0cb32b7548826af6b",
+      "targets": [
+        "LIS Absorption Lines and Kinematics"
+      ],
+      "style": {
+        "bold": [
+          "42lisabsorptionlinesandkinematics"
+        ],
+        "italic": [
+          "dwarfgalaxiesat"
+        ],
+        "plain": [
+          "thereisaflattrendfor",
+          "ewarederivedfromthemcmcfittothely",
+          "staristhemeasurementfromourstackandthebluedotsarefrom",
+          "ewthelisewwillvary",
+          "soninordertomorecloselycomparewiththeliteraturewestacktwo",
+          "patchesofneutralhydrogenwillgreatlyattenuatethely",
+          "thetwosubsamplesdifferbyasmallamountthelowerandhigher",
+          "todeterminepossibledriversofthescatterinthisandothercorre",
+          "dataareshowninbluecircles",
+          "75thpercentilesofthedistributionseachsamplehas8galaxiesin",
+          "isdependentonstellarmass",
+          "ewtheyofferthatthissupportsaphysicalmodel",
+          "2ourdatum",
+          "anemergentpropertyoftheradiativetransferofly",
+          "occurringinlowermetallicitygalaxiesassuchtheoffsetofourdata",
+          "ewattheredshiftofoursample",
+          "isbinnedaccordingtomassandspectraare",
+          "gatethescatterinthistrendusingindividualgalaxymeasurements",
+          "shibuyaetal",
+          "oursamplethanthoseof"
+        ]
+      }
+    },
+    {
+      "key": "r495429c4bda40e6",
+      "cluster": "2401.05498v1",
+      "kind": "arXiv",
+      "page": 3,
+      "url": "https://arxiv.org/pdf/2401.05498v1",
+      "source_sha256": "aff633376c8f8b519e411d0e2db05df4d22b53c6a232ae9a5113b4c5026b797b",
+      "pdf_sha256": "46194e3540e3e9df6f327c0ca40f249e8bb6e18bccabd559bd93e2785ad0f86e",
+      "targets": [
+        "Results"
+      ],
+      "style": {
+        "bold": [
+          "3results"
+        ],
+        "italic": [
+          "dwarfgalaxiesat"
+        ],
+        "plain": [
+          "wenormalizetheindividualspectrawithapowerlawoftheform",
+          "weadditionallyremoveanygalaxiesthatcouldnothavebeen",
+          "whichwebrieflyreviewherewetakethecontinuumtobethe",
+          "weremovegalaxiesthatshowblendingwithothernearbygalax",
+          "fittingcodesthemediansfrandmassareplottedtogetherwithagolden",
+          "fromthisfittingprocedurethehisabsorptionlinesarefitusinga",
+          "tiesandgiventhesizeofoursamplethereislikelyinherentvariance",
+          "2stackof",
+          "belowthelowerendofthe",
+          "arecolorcodedaccordingtotheirmagnificationandthegoldstar",
+          "weremovegalaxieswithmagnification",
+          "ensurethegalaxiesinthesamplearesufficientlyfarawayfromthe",
+          "extrapolatedstarformingmainsequenceof",
+          "galaxymainsequenceforourdwarfgalaxysamplepointsarecolor",
+          "domlyselectwithreplacementfromoursamplewethenmedian",
+          "stackdescribedinsection",
+          "errorsshadedin",
+          "chainmontecarloprocedurewithpymc3tofitthelinestothedata",
+          "whichistwomagnitudesfainterthanthekbsssamplem",
+          "takethestandarddeviationofthefluxateachwavelengthbintobe"
+        ]
+      }
+    },
+    {
+      "key": "r803d03a378a3d35",
+      "cluster": "2401.05498v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2401.05498v1",
+      "source_sha256": "aff633376c8f8b519e411d0e2db05df4d22b53c6a232ae9a5113b4c5026b797b",
+      "pdf_sha256": "b90fb1898cb98198f503bfadfbd2abe500f162db3e625f662a2b49175a38e4a3",
+      "targets": [
+        "Discussion",
+        "Lyman Alpha"
+      ],
+      "style": {
+        "bold": [
+          "41lymanalpha",
+          "4discussion"
+        ],
+        "italic": [
+          "csnappkolasetal"
+        ],
+        "plain": [
+          "showthatforagivenstellarmass",
+          "velocitiesindicatingablueshift",
+          "atlowermassisalsoobservedinotherhighredshiftsamplesinthe",
+          "2stackof",
+          "depthsoftheabsorptionlineswenormalizethespectrumof",
+          "photonstoescapeandthereforesuggestsgreateramountsof",
+          "berryetal",
+          "inourcompositespectrumweareunabletoproperlycharacterizethe",
+          "samplearely",
+          "givenredshiftwecompareprimarilywiththekbsssampleof",
+          "20\u00e5onaverageat",
+          "tostudythemassdependenceofpropertiesofdwarfgalaxiesata",
+          "keerthivasangetal2022",
+          "1334andsiii",
+          "\u00e5wethenintegratefrom1208\u00e5to1240\u00e5tocalculatetheewsee",
+          "willincreasewithredshiftthisisparticularlystarkatthe",
+          "linesarelabeledwithdotdashesandthenvlineislabeledwithadottedlineleftacomparisonofthely",
+          "10belowthismasstheyshowanincreaseto",
+          "emitterslaesew",
+          "systemicmeasuredfromthetotalmedianstackofsixteendwarfgalaxies"
+        ]
+      }
+    },
+    {
+      "key": "r37ccb324a0c62c0",
+      "cluster": "2401.05498v1",
+      "kind": "arXiv",
+      "page": 7,
+      "url": "https://arxiv.org/pdf/2401.05498v1",
+      "source_sha256": "aff633376c8f8b519e411d0e2db05df4d22b53c6a232ae9a5113b4c5026b797b",
+      "pdf_sha256": "d7c5716238c5ae553b335828544e38c28faf75d2ff608b199d30d2adeacdd606",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [
+          "dwarfgalaxiesat"
+        ],
+        "plain": [
+          "theresultsof",
+          "measuredlisvelocityislowerthan",
+          "opticallythinbutifw",
+          "4andarguethatthis",
+          "isdotoanincreaseinew",
+          "sistentwiththehigherredshiftsamplesof",
+          "fortheirhighestew",
+          "thatthisdifferenceintheirsamplemerelyreflectsadifferenceinthe",
+          "50\u00e5andthe",
+          "datumthereddiamondisfrom",
+          "massforourstackarethesameasinfigure",
+          "velocityoffsetofthesiivlinedifferssignificantlyfromthatmeasured",
+          "thatasampleoflaeswillhavelowermassesthanahighermass",
+          "absolutevalueofew",
+          "whichare",
+          "thegreenstarisfromourstackandthebluedotandorangesquarearefrom",
+          "respectivelytheerrorsonthe",
+          "binsthougheach",
+          "asafunctionofstellarmassthegreenstarisour",
+          "substacksthe"
+        ]
+      }
+    },
+    {
+      "key": "r40c5742973cad02",
+      "cluster": "2403.07586v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2403.07586v1",
+      "source_sha256": "0d9e3e491083136aa6f845a3be1e7ca6b410c833673f75704298774e8d010573",
+      "pdf_sha256": "fe170e9c8cf6518f16447ef5ede9067fb4e558b49e5b7638dc137c5f3f54b00d",
+      "targets": [
+        "4.2 Results and Discussion",
+        "5 Conclusions and Future Work",
+        "Acknowledgments"
+      ],
+      "style": {
+        "bold": [
+          "dataaccessstatement",
+          "resultsanddiscussion",
+          "codeaccess",
+          "table2federatedcontinuallearningresultsforthemannersdbdatasetfortwoleftandtenrightclientsdataissplit",
+          "intotwotaskscircletask1andarrowtask2boldvaluesdenotebestwhile",
+          "denotesecondbestvalues",
+          "acknowledgments",
+          "conclusionsandfuturework"
+        ],
+        "italic": [
+          "twoclients",
+          "woaugmentation",
+          "tenclients",
+          "runningsum",
+          "wdataaugmentation"
+        ],
+        "plain": [
+          "efficientapproachthismaybecomeparticularlychallengingwhen",
+          "parameterandchangesinimportantparametersarediscouraged",
+          "taskscanbelearntwithoutforgettingtheoldtoavoidforget",
+          "closerhowever",
+          "tocreatemixedminibatchestotrainthemodelbysimulating",
+          "itmaynotbethemostresource",
+          "samplesinthemannersdbdatasetalmostallthesamplesfrom",
+          "basedadaptationstothefedavgap",
+          "theabovementioned",
+          "dscenedescriptionstopredictthesocialappro",
+          "evaluationscoresfromtraditional",
+          "priatenessofdifferentrobotactionsourfutureworkwillfocuson",
+          "proachattemptstoalleviateforgettingbycalculatinganimportance",
+          "representtestsetresultsonlyfordatapertainingtothecircle",
+          "tobeadaptedfor",
+          "tivelysimpleandrobustlearningmethodologymatchingbaseline",
+          "table2presentsthe",
+          "thepenaltyimposedyetdifferentfrom",
+          "naliseschangestoweightparametersorsynapsessuchthatnew",
+          "modelperformancethisisevidencedfromtheaverage"
+        ]
+      }
+    },
+    {
+      "key": "r77e1e5b9261a180",
+      "cluster": "2403.07586v1",
+      "kind": "arXiv",
+      "page": 3,
+      "url": "https://arxiv.org/pdf/2403.07586v1",
+      "source_sha256": "0d9e3e491083136aa6f845a3be1e7ca6b410c833673f75704298774e8d010573",
+      "pdf_sha256": "4e6520f2b18b70ca69e880a483c943bc56fae9ed4684abf9c414e82a8c5db717",
+      "targets": [
+        "3 The FL Benchmark",
+        "3.1 Compared approaches",
+        "3.2 Results and Discussion",
+        "4 The FCL Benchmark",
+        "4.1 Compared Approaches"
+      ],
+      "style": {
+        "bold": [
+          "datasetfortwoleftandtenrightclientsboldvaluesde",
+          "resultsanddiscussion",
+          "thefclbenchmark",
+          "denotesecondbestvalues",
+          "table1federatedlearningresultsforthemannersdb",
+          "notebestwhile"
+        ],
+        "italic": [
+          "clientoptimiser",
+          "waugmentation",
+          "gaussian",
+          "woaugmentation",
+          "distribution",
+          "knowledgedistillation"
+        ],
+        "plain": [
+          "whereateachroundacentralisedservergathersthemodelweights",
+          "nessofagentbehavioursinthemannersdbdatasetevenin",
+          "totenclientsweseethat",
+          "actionswithfedproxbeingaclosesecondfor10clientshow",
+          "reportedcomputedasanaverageacrossthe8actions",
+          "differentlearningcontextsusingthefollowing",
+          "andthenupdates",
+          "clientsaggregatesthembycomputingtheaverageacross",
+          "eachclientmaintains",
+          "clientundergoes10aggregationroundsandtestmetricsarecom",
+          "federatedlearningofsociallyappropriateagentbehavioursinsimulatedhomeenvironments",
+          "serverlearningratesetto1",
+          "everadaptiveoptimisersunderfedoptareabletoworkwellwith",
+          "clientsapartfromthe",
+          "tivesproposing",
+          "isproposedasageneralopti",
+          "performsthebestundersuch",
+          "oneofthemainproblemswith",
+          "methodsfol",
+          "fortheabovementionedapproachesinourexperimentseach"
+        ]
+      }
+    },
+    {
+      "key": "r2d6133981c8c0a9",
+      "cluster": "2404.10969v1",
+      "kind": "arXiv",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2404.10969v1",
+      "source_sha256": "41392d1055eb054f7e23d6a183456688bbba2adee6ccb2468b9eae3c3e7bc337",
+      "pdf_sha256": "02270cc086cc3672396f38e1be115804738531552e39dc6c512d6f22150e82c6",
+      "targets": [
+        " ICNR Framework with Vehicular Applications",
+        "Satellite Communication",
+        "Satellite Navigation"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [
+          "bsatellitenavigation",
+          "asatellitecommunication"
+        ],
+        "plain": [
+          "administrationnasahasalsoraiseditsinterestsonmulti",
+          "awayfromthesourcenodetakingdownlinktransmission",
+          "inpracticalicnrnetworkdeploymentandmanagement",
+          "litesareavailableandatomicclocksareequippedinsatellites",
+          "studyisconductedtodemonstratetheintegrationgainfinally",
+          "vehicularterminalssincetheephemerisandalmanacofsatel",
+          "vehicularnavigationimplyingthatnavigationistakenasthe",
+          "isthereceivingnoiseand",
+          "beguntoconsiderthecombinationofthethreefunctionalities",
+          "thepropagationdelayandchannelcoefficientfromsatellite",
+          "ofthesatellitecnrsystemsasdescribedinfig1thenan",
+          "terminalcausinginterferencetotheterminaldenote",
+          "frequencydiversearrayandorthogonalfrequencydivision",
+          "tionnodecanbeasfarastensofthousandsofkilometers",
+          "strictaspresentapplicationssuchasintelligenttransportation",
+          "wehighlightseveralmaintradeoffsthatneedtobeelaborated",
+          "ratedintothecommunicationpackets5anothertopicisthe",
+          "apeculiarityofvehicularapplicationsisthemobilityof",
+          "transitinformationieforwardinginformationfromasource",
+          "theinterferenceandnoiseiethesecondandthirdtermsin"
+        ]
+      }
+    },
+    {
+      "key": "r3e2e9ead79ba2aa",
+      "cluster": "2404.10969v1",
+      "kind": "arXiv",
+      "page": 6,
+      "url": "https://arxiv.org/pdf/2404.10969v1",
+      "source_sha256": "41392d1055eb054f7e23d6a183456688bbba2adee6ccb2468b9eae3c3e7bc337",
+      "pdf_sha256": "62da94ba1df9c51ea81a5e3faa49c11dcf00a94417be48a949fcdabe7a501ecf",
+      "targets": [
+        "A Fundamental Case Study"
+      ],
+      "style": {
+        "bold": [
+          "valueordescription",
+          "requirementparameter"
+        ],
+        "italic": [],
+        "plain": [
+          "servicesforautonomousdrivinghighreliabilityandlowla",
+          "remotesensingtransmitpower",
+          "isoneofthekeyfeaturesoftheicnrnetworksimplying",
+          "cancomprehensivelyimprovethecnrperformancethe",
+          "theoverallperformanceofthecnrispresentedbyaspider",
+          "forthethreefunctionalitieswhichshortensthecommunica",
+          "egdecreasingthepositioningerrorandviewresolutionby",
+          "isperformedonthebasisofthegpsintheintegration",
+          "functionlevelintegrationintroducesmoreavailablesatellites",
+          "somekeysimulationparametersaresummarizedintablei",
+          "are1400vehicularusersdistributedoncircularcapareaof",
+          "functionalitiescansharethe",
+          "ergodiccapacitymbps",
+          "thanthisthresholdcausesserviceoutagemeanwhileevery",
+          "respectivelyandtheavailablespectra",
+          "navigationmeanwhilethedecimeterlevelearthobservation",
+          "communicationelevationangle",
+          "differentfunctionalitieswithineachsatelliteandevenamong",
+          "navigationrangingerrorofunitdistance",
+          "hasthecnrfunctionalitiessimultaneouslyonestepfurther"
+        ]
+      }
+    },
+    {
+      "key": "r3f2590413a840da",
+      "cluster": "2404.10969v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2404.10969v1",
+      "source_sha256": "41392d1055eb054f7e23d6a183456688bbba2adee6ccb2468b9eae3c3e7bc337",
+      "pdf_sha256": "14fed7dbfbfad2d5059253ab0e4e2d5b7ee14b331043b7074d81a1d8fae2599a",
+      "targets": [
+        "Integration Levels of ICNR"
+      ],
+      "style": {
+        "bold": [
+          "remotesensingsignal",
+          "trafficremotesensing",
+          "optimization",
+          "navigationsignal",
+          "rescueplan",
+          "communicationsignal",
+          "disaster",
+          "centrallyitsscheduling",
+          "enhancedlocalization"
+        ],
+        "italic": [
+          "supermarket"
+        ],
+        "plain": [
+          "loadedinasingleleosatellitebutoperatealmostinde",
+          "thedestinationpointthensuchsensedtrafficinformationis",
+          "functionintegrationstandsforthelowestintegrationlevel",
+          "dependingonthecouplingdegreesamongdifferentfunc",
+          "byexploitingmorevisibleleosatellitesandsimultaneous",
+          "insummaryrealtimevehicledistinguishableremotesensing",
+          "meansthattheicnrnetworkscanbesometimestreated",
+          "lanelevelpositioningandhugeremotesensinginformation",
+          "forwardedthroughislstoothersatelliteswhicharecloser",
+          "producesaroutesuggestionafterconsideringthewholetraffic",
+          "systemandnotifiesthevehicleontheotherhanditbecomes",
+          "tionalitiesweclassifytheproposedicnrframeworkinto",
+          "distributioninformationtotheitsschedulingcenterwhich",
+          "alternativelyarelayingsatellitemayalsosendthetraffic",
+          "performresolutionenhancedmultisatellitesensingfusionand",
+          "softwarecomponentstoaccomplishitsowntaskexceptsome",
+          "couplingdegreeassummarizedinfig3",
+          "thecnrperformancecanbeoverallimprovedintermsof",
+          "fourstagesiefunctionlevelsignalleveldataleveland",
+          "informationtothevehicletoletitmakeabetterrouteplan"
+        ]
+      }
+    },
+    {
+      "key": "r1474786a767b043",
+      "cluster": "2404.10969v1",
+      "kind": "arXiv",
+      "page": 5,
+      "url": "https://arxiv.org/pdf/2404.10969v1",
+      "source_sha256": "41392d1055eb054f7e23d6a183456688bbba2adee6ccb2468b9eae3c3e7bc337",
+      "pdf_sha256": "e6e703dfefb73d9f56f8490bb108104743c0e795e9c83c32ad2bd60cff915ee3",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "inthesignalshoulddependontherealtimegeographical",
+          "observationfunctionalitiesareactuallysupportingtechnolo",
+          "arerequiredbythegroundusersinaregionthereisno",
+          "differentperformanceofthecnrindesigningmultipurpose",
+          "loaddistributionwhichgivesrisetoahighdemandonfast",
+          "l3datalevelintegration",
+          "whichholdsattractivepotentialstoprovidehighresolution",
+          "tothisendtheapplicationlevelintegrationaimstoachieve",
+          "conditionsforagivenregionwhichcanbeexploitedto",
+          "instanceatwhichonlycommunicationandnavigationservices",
+          "groundvehiclescausesrapidchangeofremotetransportation",
+          "sensingimagesnavigationgdopvaluesandcommunication",
+          "applicationsofgroundusersaspreviouslymentionedanau",
+          "cachecomput",
+          "sensingprobessimultaneouslywhichleadstoamoreef",
+          "tionalitytheremotesensingresultsgenerallyshowthegeo",
+          "functionalitieswheretheinformationcomingoriginallyfrom",
+          "equivalentenlargedresourcepoolwithsignallevelintegration",
+          "l2signallevelintegration",
+          "needtoembracetheremotesensingfunctioninthecurrent"
+        ]
+      }
+    },
+    {
+      "key": "r0b652e9fc4d386b",
+      "cluster": "2406.01264v1",
+      "kind": "arXiv",
+      "page": 3,
+      "url": "https://arxiv.org/pdf/2406.01264v1",
+      "source_sha256": "cc0888e809390b40cf92d8ae35836c7c4a61cc46c19c0293191933c26a449d45",
+      "pdf_sha256": "5d464cfb47171d8bc06c782b484bc32c58642204e5c2888efba6ea1973eff492",
+      "targets": [
+        "Related Work"
+      ],
+      "style": {
+        "bold": [
+          "relatedwork"
+        ],
+        "italic": [],
+        "plain": [
+          "marginbetweentheresultingsynthetictumorsandtherealtumors",
+          "andendoscopicimages",
+          "computedtomography",
+          "tumorsynthesishasbecomeanattractivetopicinvariousmedicalmodalities",
+          "earlyattempts",
+          "synthesizingphotorealisticimagesthesegenerativemodelsarealsoeffectivelyappliedtomedical",
+          "imagereconstruction",
+          "complexanddiversifiednaturalimagesynthesistumorsynthesissimplyrequireslowlevelabnormal",
+          "imagedenoising",
+          "inlabelefficientlearning",
+          "andanomalydetection",
+          "haveshownastonishingabilityin",
+          "therequirementmoreimportantly",
+          "scalepaireddatafortraining",
+          "segmentationtraining",
+          "stillcannotboostthetumorsegmentationeffectivelysincethenoisygenerationswillsignificantly",
+          "problems",
+          "modelsintumorsynthesisinsteadofpursuingsophisticatedmodulestogenerativemodelsweaim",
+          "requiresextensiveexpertiseofradiologiststohandcraftthecharacteristicswhileitisstillrestricted",
+          "andconditional"
+        ]
+      }
+    },
+    {
+      "key": "r20cd947e8eb390b",
+      "cluster": "2406.01264v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2406.01264v1",
+      "source_sha256": "cc0888e809390b40cf92d8ae35836c7c4a61cc46c19c0293191933c26a449d45",
+      "pdf_sha256": "4f13f26d66c334d6d8bcc0c12a0cf29d7967c192f6d23127a3d597989bbca3ce",
+      "targets": [
+        "Method",
+        "Synthesizing Tumors with Adversarial Training"
+      ],
+      "style": {
+        "bold": [
+          "stage2synthesizingtumorswithadversarialtraining",
+          "datawithout",
+          "stage3trainingtumorsegmentationmodel",
+          "segmentationbased",
+          "stage1trainingasegmentorasdiscrimninator",
+          "unlabeledimage"
+        ],
+        "italic": [],
+        "plain": [
+          "thetumorpositionsimulationfollows",
+          "thatrepresentsthe",
+          "wefirstleveragethelabeleddatatotrainabaselinesegmentorasthediscriminatorin",
+          "whichiswidely",
+          "imageprocessing",
+          "stepistosimulatethetumorpositionsontheorganswhichaimstoselectaproperlocationforthe",
+          "inthissectionwefirstintroduceourtumorsynthesispipelineinsection",
+          "remainedastheoriginalvalues",
+          "totransformthevoxelvaluesfromorgantotumorspecificallyweuse",
+          "andgenerativemodels",
+          "roughlydividedintothreecategories",
+          "intumorpositionsimulationsincetheorganlabelsalreadyexistinthecollecteddatasetitiseasy",
+          "datasetwithorganlabelsfortumorpositionsimulationmotivatedby",
+          "lastlyinsection",
+          "naterealandfaketumorsasshowninfig",
+          "usedincurrentstateoftheartgenerativemodels",
+          "wefurtherdiscusstheparadigmstoleveragesynthetictumorsfor",
+          "toselectalocationtosynthesizetumorsherewedenotethetumormaskas",
+          "presenttheprocessofunleashingthepoweroflargescaleunlabeleddatawithtumorsynthesisin",
+          "todenote"
+        ]
+      }
+    },
+    {
+      "key": "r378157b82a2745c",
+      "cluster": "2406.01264v1",
+      "kind": "arXiv",
+      "page": 9,
+      "url": "https://arxiv.org/pdf/2406.01264v1",
+      "source_sha256": "cc0888e809390b40cf92d8ae35836c7c4a61cc46c19c0293191933c26a449d45",
+      "pdf_sha256": "d342990a1f0dfb7fbec634b1fda3af1e32cc41039bfa8b07509c11b1b6476374",
+      "targets": [
+        "Conclusion"
+      ],
+      "style": {
+        "bold": [
+          "conclusion",
+          "effectivenessoffilteringstrategy",
+          "synthesistrainingscaleandmixup",
+          "numberofcases",
+          "improvesmarginallywithoutsynthetictumors",
+          "trainingparadigms",
+          "datascalinglawintumorsegmentation"
+        ],
+        "italic": [],
+        "plain": [
+          "onlyrealtumors",
+          "whichmeansscalingupdatasetwithonlyorganlabelsisnoteffectivethepretraineddifftumor",
+          "futurewewillfurtherscaleupthedataandevaluatetheeffectivenessoffreetumoronmoretypesof",
+          "itcanbeseenthatthefilteringstrategyisimportantforimprovingthefollowingtumorsegmentation",
+          "table8averagedscwhenscalingupdata",
+          "specificallyfreetumorintroducestheadversarialtrainingstrategytoleveragelargescaleunlabeled",
+          "trainingdifferentmodelsfordifferenttypesoftumorscanachievebetterresultshoweveritrequires",
+          "foralltheexperimentsinfreetumor",
+          "mixupalsoplaysanimportantrolewhentrainingwithlargescaledatawhenscalingupto11kdata",
+          "theperformancewilldropwithoutmixupweconcludethatitisbecause11kdatacoversdifferent",
+          "reimplement",
+          "itisimportanttoscaleupthedatainbothsynthesisandsegmentationtrainingotherwisewewould",
+          "table7universalvsspecialistmodels",
+          "filteringstrategyasdescribedinsection",
+          "andsegmentationwhichunleashesthepoweroflargescaleunlabeleddataviatumorsynthesis",
+          "performanceasshownintable",
+          "resultsofswinunetr",
+          "segmentationtrainingwithoutusingtheminsynthesistrainingtheimprovementsaremarginalthus",
+          "datasetthedsc",
+          "ifweonlyleverage11kdatain"
+        ]
+      }
+    },
+    {
+      "key": "r1c3e34f69d450d9",
+      "cluster": "2406.01264v1",
+      "kind": "arXiv",
+      "page": 11,
+      "url": "https://arxiv.org/pdf/2406.01264v1",
+      "source_sha256": "cc0888e809390b40cf92d8ae35836c7c4a61cc46c19c0293191933c26a449d45",
+      "pdf_sha256": "1dd8902cd92f74570051fb5e3b2c1ebe90f091e421385f0cde21270cffd83723",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "intheexperimentsweobservethatthetumorsynthesismodeldidnotrequirecomplexpipelinesand",
+          "visualizationresultsareshowninfig",
+          "howeverintumorsynthesisthetumorsareclosertolowlevelabnormal",
+          "cangenerateexcellentfaketumorsinthelabeleddataset03khowever",
+          "thesynthesisandfilteringresultscannotbeperfectthenegativeimpactofsynthetictumorshasbeen",
+          "respectivelywefurtherpresentsomefailurecasesinthe",
+          "wepresenttherealandsynthetictumorstogetheritcanbeseen",
+          "arrowspointtotheoriginalhealthyregionsandthesynthetictumors",
+          "caseswhichisadisadvantagethatmayhindertheperformanceofsynthesistrainingspecifically",
+          "generativemodeltrainedonalimitedscaleofdatasetsmayfailtogeneralizetounseendatasetsthe",
+          "arrowspointtothetumors",
+          "techniquestotrainweemphasizethatthetraditionalganbasedgenerativemodelscanalsofulfill",
+          "figure5the",
+          "butduringsynthesistrainingstage2only03kofthemcanbeusedintheexperimentswe",
+          "halfofthemarerealandothersaresynthetic",
+          "thesynthesisresultswilldecrease",
+          "thetrainingofconditioneddiffusionmodelsintumorsynthesisrequiresadequateannotatedtumor",
+          "indiffusionmodels",
+          "thatitisdifficulttodistinguishtherealandsynthetictumors",
+          "theprevioussotadifftumorcollected10kcttotraintheautoencoder"
+        ]
+      }
+    },
+    {
+      "key": "r1c020d035bd2379",
+      "cluster": "2407.07766v1",
+      "kind": "arXiv",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2407.07766v1",
+      "source_sha256": "ac4d508f0215fdb65e56b8038b360f1ca7f3918cd8dc05386f7b2cdd79dfe1e1",
+      "pdf_sha256": "d9d9e2e1749336be4cba815fa30932648c0384d7df18be0066341f651f257a8f",
+      "targets": [
+        "Problem Statement"
+      ],
+      "style": {
+        "bold": [
+          "tatement"
+        ],
+        "italic": [],
+        "plain": [
+          "applicationsforonlinepaymentsandbanking",
+          "whereeverytypeoftaskissomewhatdependent",
+          "systemlevelworksbytheandroiddeviceitis",
+          "thebangladeshbudgetwhichbecomesalmost2",
+          "asdkusingtheavailableopensourcetools",
+          "communications",
+          "pleteuiloopaveryspecifictypeofattacklike",
+          "advancedclickjackingthroughdrawontopand",
+          "dynamicanalysisof17androidapplicationsand",
+          "placethusourresearchisonandroidapplication",
+          "workisdoneinthesmartphonesecuritysector",
+          "norinitiativesrelatedtosuchconcernhastaken",
+          "cerntilldatethevulnerabilitiesareexploitable",
+          "reviewstudyontheonlinebankingsystemand",
+          "pushingbangladeshtoaneweraoffintech",
+          "andunsafeuseofwebviewshighlightingthe",
+          "issuewithexceptionalexpertiseandpointofcon",
+          "therestofthechaptersofthereportareorganized",
+          "elements",
+          "budgetof2024"
+        ]
+      }
+    },
+    {
+      "key": "r31b43b839fbed0e",
+      "cluster": "2407.07766v1",
+      "kind": "arXiv",
+      "page": 6,
+      "url": "https://arxiv.org/pdf/2407.07766v1",
+      "source_sha256": "ac4d508f0215fdb65e56b8038b360f1ca7f3918cd8dc05386f7b2cdd79dfe1e1",
+      "pdf_sha256": "fe04a45f372c003ed3d01940c2454ae63fe9ebe4517d990519cd7f8430d1c02d",
+      "targets": [
+        "Investigation Process:"
+      ],
+      "style": {
+        "bold": [
+          "implementing",
+          "securityvulnerabilitieswithuserinterac",
+          "insecurenetworking",
+          "weakcryptographicoperations",
+          "unsafeusageofwebview"
+        ],
+        "italic": [],
+        "plain": [
+          "ordertotacklesuchissueswehavetoworktowards",
+          "involves",
+          "webbrowsersormobileapplicationsweb",
+          "advantageofvianetworkcommunications",
+          "weaknessesandflawsintheimplementation",
+          "setoftoolsforourinvestigation",
+          "masvsplatform",
+          "9aligntool",
+          "researchworkaardroid33theyareasfollows",
+          "weinitiallyperformstaticanalysisoftheapplica",
+          "exploitedthiscouldleadtodataleakageidentity",
+          "8jarsigner",
+          "weaknessesanddeficienciesthatcanbetaken",
+          "1ipcinterprocesscommunicationmecha",
+          "oftheminourworkeachconsistingofitsown",
+          "mitigatingthemhencetoensuremitigationwe",
+          "thecompromiseofsensitiveinformation",
+          "3androidstudio",
+          "aresecurityweaknessesandflawsthat",
+          "masvscrypto"
+        ]
+      }
+    },
+    {
+      "key": "r43faef19cb7f88d",
+      "cluster": "2407.07766v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2407.07766v1",
+      "source_sha256": "ac4d508f0215fdb65e56b8038b360f1ca7f3918cd8dc05386f7b2cdd79dfe1e1",
+      "pdf_sha256": "260ef7696dd868d10d30daaf5c2351d78c64f56169765f61b486b3ed7a72a042",
+      "targets": [
+        "Global Security Standards",
+        "MASVS"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "aarfilesmobsfoffersfeaturessuchas",
+          "masvs35andpcidss46",
+          "4aardroid33aardroidisastaticanaly",
+          "assistorganizationsinestablishingandupholding",
+          "8qarkquickandroidreviewkit32",
+          "7ghidra25asoftwarereverseengineering",
+          "practicesandpotentialinformationleaksin",
+          "semblingdebugginganalyzingandmanipu",
+          "codebydecompilingitassmalicodemake",
+          "ingsafetyandqualitytheyenabledifferentprod",
+          "designedtoidentifysecurityvulnerabilities",
+          "analysisoftheapplicationsomeofthemareas",
+          "understanditsfunctionalityvulnerabilities",
+          "5apltools45itisanapkdecompilerand",
+          "interceptingtoolinthenetworkindustry",
+          "6radare26radare2oftenstylizedas",
+          "pipelineandusedtodetectsecurityvulner",
+          "securityagencynsaghidraisusedfor",
+          "itisanopensourcesecurityauditingtool",
+          "andbehavior"
+        ]
+      }
+    },
+    {
+      "key": "r5c862b1a4fff50a",
+      "cluster": "2407.07766v1",
+      "kind": "arXiv",
+      "page": 8,
+      "url": "https://arxiv.org/pdf/2407.07766v1",
+      "source_sha256": "ac4d508f0215fdb65e56b8038b360f1ca7f3918cd8dc05386f7b2cdd79dfe1e1",
+      "pdf_sha256": "cbc3abed4b8ba0e2c0e7cc96b1dce1c5a67ea108eb6e186ca62f6aa1106baf27",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "specificallymadetoworkforaarorandroid",
+          "wetrytouseallofthemhoweveroption1",
+          "potentialvulnerabilitieswearefocusingonwe",
+          "ofcodeshenceitismuchmorehelpfultouse",
+          "andoption3doesnotallowrootaccessto",
+          "buildthedummyapkwiththenecessary",
+          "mentionedinthelast7columns",
+          "generatetheapkratherdecompiletheapk",
+          "aiftheapkisnotdecompilablethen",
+          "tionpropertiesfromplat2to",
+          "directlythisisthecontributionofourresearch",
+          "staticsourcecodeanalysisisnotveryfeasible",
+          "anydatabaseorotherauthenticationrelateddata",
+          "prebuiltapksoaardroiditselfisnotofmuch",
+          "deviceisnotexpectedaswellasnotfeasibleto",
+          "goodforthelowhangingfruitswhileaardroidis",
+          "aardroidisnotgoingtoperformitsanalysisina",
+          "sourcetosinklinkstofindregionsofpotential",
+          "iifdecompilationissuccessfuland",
+          "shownonawebbrowseratthespecifiedurlthatit"
+        ]
+      }
+    },
+    {
+      "key": "r15221576cfc3efa",
+      "cluster": "2410.02982v1",
+      "kind": "arXiv",
+      "page": 3,
+      "url": "https://arxiv.org/pdf/2410.02982v1",
+      "source_sha256": "597dae2b7a970e555f6ad73be16de8b20efac60e3fa186be1b370c651cd25212",
+      "pdf_sha256": "e0cdf3d954d9f0c337e0e93fab3fb172a200a2b94e780368dd7036837cec3b71",
+      "targets": [
+        "Imputation methods",
+        "Continuous variables",
+        "Categorical variables"
+      ],
+      "style": {
+        "bold": [
+          "categoricalvariables",
+          "continuousvariables"
+        ],
+        "italic": [],
+        "plain": [
+          "thecumulativedistributionfunctionof",
+          "rangesfrom001",
+          "thatarehandledwith",
+          "isequaltothesumoftheprobabil",
+          "to099instepsof001",
+          "acategoricalmissingvariable",
+          "linearcombinationofpredictorseachmissingvalue",
+          "isthereferenceleveltheestimatedpredictedconditionalprobabilitiesoffallingintothe",
+          "independentimputed",
+          "conditionallyonasetofpredictors",
+          "thindividualiscomputedastheweightedaverageofthe",
+          "givenasetofpredictors",
+          "threeimputationmethodsarecurrentlyimplementedforcontinuousdiscreteandbinaryvariables",
+          "quantileof",
+          "levelsofthecategoricalvariable",
+          "theconditionalpredictedcumulativedistributionfunction",
+          "foranyindividualin",
+          "amultinomial",
+          "thiesmeieretal2024",
+          "multinomiallogisticregressionmodelswedenote"
+        ]
+      }
+    },
+    {
+      "key": "r62a930225dfdd11",
+      "cluster": "2410.02982v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2410.02982v1",
+      "source_sha256": "597dae2b7a970e555f6ad73be16de8b20efac60e3fa186be1b370c651cd25212",
+      "pdf_sha256": "7feb93c1f4eb4b9d197fecb4433e7182d75ddbfa24d259d787e6d91ce6226a1b",
+      "targets": [
+        "Binary variables",
+        "The syntax",
+        "mi impute from",
+        "Options",
+        "Saved results"
+      ],
+      "style": {
+        "bold": [
+          "binaryvariables",
+          "savedresults",
+          "thesyntax"
+        ],
+        "italic": [],
+        "plain": [
+          "theimputationmodelisamultinomiallogisticregressionmodelforthecategorical",
+          "regressionmodelswhen",
+          "externalstudiesthecommandassumesthatvariablesusedintheimputationmodelareavailable",
+          "areavailablesameasin",
+          "inthecurrentdata",
+          "additionallytheoptions",
+          "specifiesavectorofregressioncoefficientsofanimputationmodelfor",
+          "miimputefromivarifbmatnamevmatnameimodelstring",
+          "istheestimatedlinearpredictorthepredictedconditionalprobabilitycanbeexpressed",
+          "canbeeither",
+          "fittinganestimationcommandto",
+          "canbeusedtocomputeestimatesofregressioncoefficientsby",
+          "specifiesthatthematrix",
+          "theformof",
+          "specifiestheimputationmodelwhere",
+          "and0otherwise",
+          "numberofobservations",
+          "fromacontinuousuniformdistribution",
+          "theimputationmodelisalogisticregressionmodelforthebinaryvariable",
+          "specifiesamatrixofcovariancesfortheimputationmodeltobeusedfor"
+        ]
+      }
+    },
+    {
+      "key": "r97d815fdcb4c3ff",
+      "cluster": "2410.02982v1",
+      "kind": "arXiv",
+      "page": 6,
+      "url": "https://arxiv.org/pdf/2410.02982v1",
+      "source_sha256": "597dae2b7a970e555f6ad73be16de8b20efac60e3fa186be1b370c651cd25212",
+      "pdf_sha256": "ef582b9557e4a6c361c4ac81c259fbcb3ab4f799188e6475259598def6f299a6",
+      "targets": [
+        "Saved results",
+        "Examples",
+        "Example 1: Missing confounder",
+        "Using a single external study"
+      ],
+      "style": {
+        "bold": [
+          "usingasingleexternalstudy",
+          "savedresults",
+          "example1missingconfounder",
+          "matrices"
+        ],
+        "italic": [],
+        "plain": [
+          "thefullyadjustedanalysisortheadjustmentfortheconfounder",
+          "instudy2the",
+          "theindividualdatausedfortheexamplesareavailableassupplementarymaterialthecommand",
+          "percentileq9595",
+          "2023inthisexampleweconsideracollaborativeresearchprojectinvolvingfiveobservational",
+          "thefollowingsectiondemonstratesmultipleexamplestoimputemissingvalueswithexternaldata",
+          "miimputefromget",
+          "estimatethefullyadjustedoddsratiofortheexposureeitherstudy1hastobeexcludedfrom",
+          "seesection5to",
+          "regressioncoefficientsfortheimputationmodel",
+          "optionsareundesirablewethereforeborrowinformationfromstudiesthathavecollecteddataon",
+          "sscinstallmiimputefrom",
+          "studiestheaimistoestimatetheadjustedoddsratiofortheexposureinallfivestudiesall",
+          "studieshavecollecteddataontheoutcome",
+          "accessthedatasetsandstatacodetoreplicatetheexamples",
+          "firstonecanchooseasinglestudytospecifyanimputationmodelfortheconfounder",
+          "andestimatedoddsratiosofthefivestudies",
+          "2013howeverdatabetweenstudiesoftencannotbesharedforlegalbarrierscasalettoetal",
+          "canbedownloadedfromthesscarchivetyping",
+          "covariancematrixfortheimputationmodel"
+        ]
+      }
+    },
+    {
+      "key": "r4475f32ca55ba73",
+      "cluster": "2410.02982v1",
+      "kind": "arXiv",
+      "page": 12,
+      "url": "https://arxiv.org/pdf/2410.02982v1",
+      "source_sha256": "597dae2b7a970e555f6ad73be16de8b20efac60e3fa186be1b370c651cd25212",
+      "pdf_sha256": "ce5d45353f250dfbde765ed3e0100c83b39344175e9e67575f8eb0e4d2b618fd",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "borrowinginformationfromanotherstudytoevaluatetheimprovementofthediscriminativeability",
+          "fortheaucafinalestimateoftheauccanbeobtainedasanaverageoftheestimatesacross",
+          "imputedm1throughm10",
+          "amultivariatelogisticregressionmodelisfittedineachimputeddatasettoobtain10estimates",
+          "shownafteradding1000imputationsacrossimputationstheauciscenteredaroundtheaverage",
+          "imputeddatasetswith10imputationstheaucofthepredictionmodelinstudy1increased",
+          "inthepresenceofanadditionalpredictor",
+          "miimputefrom",
+          "observationsperm",
+          "completeincompletetotalimputedistheminimumacrossm",
+          "canbeusedforthedesignofapredictionmodelby",
+          "infigure1thedistributionoftheaucis",
+          "from0662to0796afterincludingthepredictor",
+          "figure1distributionoftheareaunderthecurveof1000imputationofthepredictor",
+          "valueof0795rangingfrom0780to0805",
+          "thisexampleillustratedhow",
+          "ofthenumberoffilledinobservations",
+          "variable"
+        ]
+      }
+    },
+    {
+      "key": "r068c939f1b7b092",
+      "cluster": "2411.03813v1",
+      "kind": "arXiv",
+      "page": 7,
+      "url": "https://arxiv.org/pdf/2411.03813v1",
+      "source_sha256": "668d4682cc9985b0d0002231deb6b26bc5bf3e200de77f7e3edb070208aa3552",
+      "pdf_sha256": "537b8dd60652192a7b0c95b51fdc2431208bd939a9de057a26e4a792ad8c6158",
+      "targets": [
+        "Tight bounds for the upper satisfiability threshold UST2(n)"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "distributionforgiven",
+          "clausesmustbethesamefor",
+          "variablesand",
+          "aspossible",
+          "issatisfiablewedefine",
+          "thefollowingsatisfiabilitythresholds",
+          "integers",
+          "pickaliteraltriplet",
+          "oftheindicatorfunction",
+          "containsmanydifferentdistributions",
+          "clausesinthe",
+          "thresholdof2clauseindependentrandom3sat",
+          "ietheexpectations",
+          "webeginwithatechnicalwarmupandproveasymptoticallytightboundsontheuppersatisfiability",
+          "selectsa3satinstanceuniformlyatrandomfromallpossibleinstances",
+          "a3satinstancewith",
+          "isthesameasfor",
+          "anystatisticthatinvolvesonly",
+          "extendingthelineofresearchonthestandardrandom3satmodelwewouldliketohaveas",
+          "thefamily"
+        ]
+      }
+    },
+    {
+      "key": "r4dd331ddb75e207",
+      "cluster": "2411.03813v1",
+      "kind": "arXiv",
+      "page": 6,
+      "url": "https://arxiv.org/pdf/2411.03813v1",
+      "source_sha256": "668d4682cc9985b0d0002231deb6b26bc5bf3e200de77f7e3edb070208aa3552",
+      "pdf_sha256": "27d0855c259aab4bfb0927c8ab31bfa65611e6aab60ef7b0cf5b7f92018a4e44",
+      "targets": [
+        "Roadmap",
+        "Preliminaries",
+        "Random 3-SAT without mutual independence"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "randomoverall",
+          "thepositivesign",
+          "variablesthemainobjectofstudyinsuch",
+          "therestofthepaperisstructuredasfollowswebeginwithpreliminarydefinitionsandnotation",
+          "clausesover",
+          "clauseindependentifthesetofanyfixed",
+          "booleanvariablesaliteral",
+          "everyclausehasexactly3literalseachsatinstance",
+          "existsasatisfyingassignmentotherwise",
+          "isdistributeduniformlyat",
+          "inthestandardrandom3satmodeleachclauseisdrawnuniformlyatrandomamongallclauses",
+          "forselectingarandomsat",
+          "ourmainfocuswillbeon",
+          "ofdisjunctiveclauseseachclausecontainingliteralswithdifferentvariablesina3satinstance",
+          "respectivelyatruthassignment",
+          "canbedescribedasamultisetofclauses",
+          "therandom3satmodelassumesthattheinstanceisdrawnfromaprobabilitydistribution",
+          "forevery",
+          "isprovedinsection4whileourupperboundon",
+          "forshortisabooleanformulaoverasubsetofthe"
+        ]
+      }
+    },
+    {
+      "key": "r6ba7192140ff773",
+      "cluster": "2411.03813v1",
+      "kind": "arXiv",
+      "page": 12,
+      "url": "https://arxiv.org/pdf/2411.03813v1",
+      "source_sha256": "668d4682cc9985b0d0002231deb6b26bc5bf3e200de77f7e3edb070208aa3552",
+      "pdf_sha256": "ed407f65119f85273a09590c6cfb531b06584b3799333c03c40005663b8b645b",
+      "targets": [
+        "An upper bound for UST4(n)"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "thismeansthatthechoiceofsign",
+          "isthesolutiontothecorrespondingsystemoflinearequations7aswechoosethe",
+          "haveexactly4variablesamongthem",
+          "bythesamereasoningas",
+          "weshallproveastrongerstatementthatfoursigntriplets",
+          "are4wiseindependentwhentheirrespectivevariabletriplets",
+          "9acontradictionhencewemayassumewithoutlossofgeneralitythat",
+          "isuniformandindependentoftheclauses",
+          "equationswith4variablesoverthefinitefield",
+          "anychoiceofsigntripletsin",
+          "any4clauseindependentprobabilitydistribution",
+          "pairwiseindependentin",
+          "satisfiestheparityconstraintfromourconstructionof",
+          "theorem41follows",
+          "3ontheotherhandifeachvariablein",
+          "decreaseintheuppersatisfiabilitythresholdcomparedto2and3wiseindependence",
+          "theabovetwocasesinclaims42and43coverallthepossibilitiesforthevariabletriplets",
+          "generatedin",
+          "intheproofoflemma33formodel2thesigntripletsin",
+          "fordifferentclausesin"
+        ]
+      }
+    },
+    {
+      "key": "r17afbe957fc1466",
+      "cluster": "2411.03813v1",
+      "kind": "arXiv",
+      "page": 19,
+      "url": "https://arxiv.org/pdf/2411.03813v1",
+      "source_sha256": "668d4682cc9985b0d0002231deb6b26bc5bf3e200de77f7e3edb070208aa3552",
+      "pdf_sha256": "4a2fe9f6c1a98d207f295a4dedbbd69b68ce6a624f63429c9238cd843e3f3162",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "fortwoclauses",
+          "andusingthebound",
+          "bethebinaryrandomvariableindicatingwhether",
+          "isdecreasingin0",
+          "byequations1420and21weget",
+          "thelastinequalityholdsas",
+          "thisobservationtogetherwithequation18",
+          "asdesired",
+          "thenextlemmarelates",
+          "whichispositivebecause",
+          "nownoticethatthequadraticfunction",
+          "duetothefact",
+          "isminimizedfor",
+          "atthevalue",
+          "whichishigherthan",
+          "0wefirstobservethat",
+          "219yields",
+          "lemma57e",
+          "whichisgreaterthan",
+          "1ornotthen"
+        ]
+      }
+    },
+    {
+      "key": "r17e1e2574cb57ad",
+      "cluster": "2501.05495v1",
+      "kind": "arXiv",
+      "page": 2,
+      "url": "https://arxiv.org/pdf/2501.05495v1",
+      "source_sha256": "9269cc944ce4b9c00410557ec72a3b4109563a855e46564ccfb9d4c7024204b9",
+      "pdf_sha256": "1fd6b4c2596883239740d1cd83603ad24f633d30735ed9ba2608e8d279f7312b",
+      "targets": [
+        "Energy-based Models",
+        "Methodology",
+        "Inference Network",
+        "Operator 1",
+        "Operator 2",
+        "Energy Function"
+      ],
+      "style": {
+        "bold": [],
+        "italic": [
+          "coperator2",
+          "benergybasedmodels",
+          "ainferencenetwork",
+          "boperator1"
+        ],
+        "plain": [
+          "iscalculatedusingthefollowingequation",
+          "ularizationfortextclassificationandlpc16combines",
+          "istheparametersoftheebm",
+          "theparametersofebm",
+          "meanstheindex",
+          "asfollowsassuming",
+          "followingdecanlp25wemakethedatasetspre",
+          "outputbytheinferencenetworkisfedtothe",
+          "theinferencenetworkfollowedbyoperator1operator2",
+          "logitsintodistributionsforuseintheenergyasshownatthe",
+          "updateslamol12reducesforgettingbygeneratingartifi",
+          "convertcontinuallearningtaskstoaunifiedqaformatas",
+          "cialexamplesofprevioustasksregularizationbasedmethods",
+          "tomodulatethe",
+          "isusedtocomputethelogprobabilityof",
+          "andtrainedwiththeobjectiveofachieving",
+          "componentsindividually",
+          "figure1showstheproposedlatentspaceebmcontinual",
+          "modelsforinstanceicarl10storesclassexemplarsand",
+          "energybasedmodelsebmsrepresentprobabilitydensity"
+        ]
+      }
+    },
+    {
+      "key": "r6247008d6afcccd",
+      "cluster": "2501.05495v1",
+      "kind": "arXiv",
+      "page": 4,
+      "url": "https://arxiv.org/pdf/2501.05495v1",
+      "source_sha256": "9269cc944ce4b9c00410557ec72a3b4109563a855e46564ccfb9d4c7024204b9",
+      "pdf_sha256": "eb28c8c58f15a4e189f4ba301bcefcba2d5b4cd01741598e855702b95553a001",
+      "targets": [
+        "Experiments",
+        "Experimental Setup",
+        "Tasks, Datasets, and Metrics",
+        "Methods for Comparison",
+        "Experimental Results",
+        "SST, QA-SRL, and WOZ Tasks",
+        "Five DecaNLP Tasks",
+        "Text Classification Tasks"
+      ],
+      "style": {
+        "bold": [
+          "regularizationmethods"
+        ],
+        "italic": [
+          "1tasksdatasetsandmetrics",
+          "2fivedecanlptasks",
+          "1sstqasrlandwoztasks",
+          "aexperimentalsetup",
+          "3textclassificationtasks",
+          "bexperimentalresults",
+          "2methodsforcomparison"
+        ],
+        "plain": [
+          "achievesthebest",
+          "preventscatastrophicforget",
+          "theimpactofthetaskorderweconductedanexperimenton",
+          "storesminimalsamplesforefficientcon",
+          "incontinuallearningwhereamodeltrainedonasequence",
+          "similarlywecanalsodrawsamplesfromtheposterior",
+          "thefixedinitialdistribution",
+          "methodsexceptforthemultitaskedmethodonsixdifferent",
+          "ualmethodhadasmallerstandarddeviationindicatingitwas",
+          "ordersoftasksweevaluatedthemodelsfinalscoreafter",
+          "improvedtheperformance",
+          "features5",
+          "learningscenariowetrainthemodelsequentiallyonaseries",
+          "samplingwith",
+          "particularlywhenincreasedfrom0to0055abettercontin",
+          "trainsalltasks",
+          "underscorelsebmclsremarkableefficacyandsuitabilityfor",
+          "newsclassificationsentimentanalysiswikipediaarticleclas",
+          "adaptationmbpa26idbr15andothermethods",
+          "architecturebasedmethodslamolrvaelamol27"
+        ]
+      }
+    },
+    {
+      "key": "ra0f1ad92e2e6e16",
+      "cluster": "2501.05495v1",
+      "kind": "arXiv",
+      "page": 3,
+      "url": "https://arxiv.org/pdf/2501.05495v1",
+      "source_sha256": "9269cc944ce4b9c00410557ec72a3b4109563a855e46564ccfb9d4c7024204b9",
+      "pdf_sha256": "6fe4ec30283eec7a68c4911bc78e06a10573da1b85ee95aaf7c55b5bdc0e0b10",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "mcmclangevindynamicsagradiencebasedmcmcwe",
+          "isanautoregressivemodelas",
+          "networktothedecoderinputsandcomputetheenergyontheoutputsrespectively4energyfunctionattheculminationoftheprocesstheenergyfunction",
+          "inferenceofzbasedonposterioris",
+          "theebmpriorof",
+          "isalatent",
+          "isintheformoftheenergy",
+          "themarginaldistributionof",
+          "showninequation10",
+          "whichisthemaximumlikelihoodestimationmlewe",
+          "isgivenbyagenerative",
+          "bethedatadistributionlearningof",
+          "thatmaps",
+          "approximatedbyshortrunmcmcinferencedynamicswith",
+          "smallmultilayerperceptronmlp",
+          "fig1theoverviewoflsebmclframework1inferencenetworktheprocessbeginswiththeinferencenetworkatthebottomwhereinputsxare",
+          "isthepriormodelwithparameters",
+          "modelparameterizedwith",
+          "drawsamplesfromtheebmprior",
+          "processedtogenerateencodedrepresentationsz2operator1and3operator2theseoperatorsfacilitatethetransitionoflogitsfromtheinference"
+        ]
+      }
+    },
+    {
+      "key": "r1f137ccc3a673ab",
+      "cluster": "2504.06425v1",
+      "kind": "arXiv",
+      "page": 17,
+      "url": "https://arxiv.org/pdf/2504.06425v1",
+      "source_sha256": "d5a853696f220d16b52cf620dc1eba186b0499c36052674bc2905a8157fd1116",
+      "pdf_sha256": "6e3b6a0efa648b460afd23349f2160251d78f30c1fb177673f7c3fdec25a523a",
+      "targets": [
+        "6.2. Normalisation by a Splitting Approach",
+        "6.3. Numerical Approximation of the Polyconvex Envelope"
+      ],
+      "style": {
+        "bold": [
+          "normalisationbyasplittingapproach",
+          "numericalapproximationofthepolyconvexenvelope"
+        ],
+        "italic": [],
+        "plain": [
+          "procedurethepointwisecharacterisationofthepolyconvexenvelope\u03c6",
+          "atthisstagetheincrementalenergydensity",
+          "containingonlyonesconsequentlythepolyconvexenvelopeof\u03c6canbeobtainedfromthe",
+          "energydensityfunctionthefunction\u03c6from",
+          "shouldbethefocusofanapproximationbyaneuralnetworkorastandard",
+          "alargeamountofdataisusedwhichbecomesintractableevenintwospatialdimensions",
+          "polyconvexificationofthefunction",
+          "canbeemployedtoturnthenonlinearoptimisation",
+          "andgeneralisationmakingitdifficulttocaptureunderlyingpatternsduringtrainingunless",
+          "therefore",
+          "1parametersandshowssignificantvariationovertheparameterdomain",
+          "requiresadiscretisationasfine",
+          "hindersefficientlearninglargegapsbetweenfunctionvaluescanpreventsmoothinterpolation",
+          "basedonalinearprogrammingapproachpresentedin",
+          "whichcanbeefficientlysolvednumericallyusingstandardalgorithmsforlinearprogrammingthe",
+          "thispronouncedseparationbetweenfunctioncurvesisachallengeforneuralnetworksasit",
+          "thereisnoclosedformanalyticalformulation",
+          "henceonly",
+          "isrecoveredaposterioribyapplyingtheshift\u03c6",
+          "isnormalisedinthesensethat"
+        ]
+      }
+    },
+    {
+      "key": "r239a2692bf9f484",
+      "cluster": "2504.06425v1",
+      "kind": "arXiv",
+      "page": 16,
+      "url": "https://arxiv.org/pdf/2504.06425v1",
+      "source_sha256": "d5a853696f220d16b52cf620dc1eba186b0499c36052674bc2905a8157fd1116",
+      "pdf_sha256": "b29dee167883bffb315c9dc562fdd6264b02512d2c3fa20c029502ec5f9de6b6",
+      "targets": [
+        "6. Engineering Example: Isotropic Damage Problem",
+        "6.1. Reformulation of the Isotropic Damage Problem"
+      ],
+      "style": {
+        "bold": [
+          "remark61",
+          "reformulationoftheisotropicdamageproblem"
+        ],
+        "italic": [
+          "thisobservationallows",
+          "inthenumericalexperimentsnotingthatfor",
+          "forthechoiceofdamagefunction",
+          "andtoconsider",
+          "markingtheasymptoticdamagelimitin",
+          "suchthatforall",
+          "wehavefor",
+          "theenergybecomesindependentof",
+          "wechoose",
+          "predictionsinthecase",
+          "whichdrasticallyreducesthecomputationaleffortforthe",
+          "wecanperformtheestimate",
+          "letusconsider",
+          "choiceofparameters",
+          "evolutionitholds",
+          "suchacase",
+          "canberewrittenas",
+          "totraintheneuralnetworkfortheparameter",
+          "enoughthat",
+          "whichismuchsmallerthanthepredictionaccuracyoftheneuralnetworksthischoiceisalso"
+        ],
+        "plain": [
+          "isotropicdamageproblemintroducedin",
+          "deformationgradientduetotheisotropy",
+          "theformulationasstatedin",
+          "havingvalidatedourapproachwithmathematicalbenchmarkproblemswereturntothe",
+          "engineeringexampleisotropicdamageproblem",
+          "fromthepreviouspseudotimestep",
+          "isotropicundamagedenergydensity",
+          "99inournumericalexperiments",
+          "parameterdependenceopeningthepossibilityforefficientparameterdependent",
+          "consequentlythepseudotimeincrementalenergydensity",
+          "thisleadstoareductioninparameterspacefrom",
+          "tothesignedsingularvaluesofthedeformationgradient",
+          "1parametersandonthe",
+          "ofthematerialsin",
+          "intheminorsinputargumentfromdimension",
+          "polyconvexificationofthefunction\u03c6",
+          "aswellasthe",
+          "section2",
+          "thedamageparameters",
+          "inordertofitthismodelintooursettingwe"
+        ]
+      }
+    },
+    {
+      "key": "r2f6fd13c0b89eaf",
+      "cluster": "2504.06425v1",
+      "kind": "arXiv",
+      "page": 18,
+      "url": "https://arxiv.org/pdf/2504.06425v1",
+      "source_sha256": "d5a853696f220d16b52cf620dc1eba186b0499c36052674bc2905a8157fd1116",
+      "pdf_sha256": "495ff398c4a8a06d874d7714a77f68f8e782646d490c746196b1d0e8fed63c43",
+      "targets": [
+        "6.4. Numerical Results for the Two-Dimensional Saint Venant\u2013Kirchhoff Model"
+      ],
+      "style": {
+        "bold": [
+          "numericalresultsforthetwodimensionalsaintvenantkirchhoffmodel"
+        ],
+        "italic": [
+          "networkarchitectureandlearningdata"
+        ],
+        "plain": [
+          "illustratesthetargetvaluesalongtheaxis",
+          "inthesaintvenantkirchhoffbasedformulationie",
+          "amatlabimplementationcanbefound",
+          "energiesbecomeindependentfrom",
+          "detaileddescriptionofthealgorithmsee",
+          "thatarenotincludedinthelearningset",
+          "correspondtotheparameter",
+          "whilethevalidationerrorreaches4",
+          "svpclpalgorithmof",
+          "figure11",
+          "andlieoutsidethe",
+          "arecomputedwiththesvpclpalgorithmthecomputationofthetargetvaluestakes3510",
+          "algorithmwhichusesthescipyoptimizelinprogfunctionforsolvingthelinearprogram",
+          "whilethenonconvexinputsdenotedas",
+          "theapproximation",
+          "includingvaluesthatare",
+          "intheset\u03c3",
+          "nonzeroentriesreflectingtheconvexcoefficientsofthesupportingpointsofthepolyconvex",
+          "30minutestocomplete54",
+          "100latticeofthe"
+        ]
+      }
+    },
+    {
+      "key": "r13a2941f3d634e5",
+      "cluster": "2504.06425v1",
+      "kind": "arXiv",
+      "page": 12,
+      "url": "https://arxiv.org/pdf/2504.06425v1",
+      "source_sha256": "d5a853696f220d16b52cf620dc1eba186b0499c36052674bc2905a8157fd1116",
+      "pdf_sha256": "f25be393a12f5d811da99c17213452eac66b14be4cfa2afd1a6ff77d3ae71cdf",
+      "targets": [],
+      "style": {
+        "bold": [],
+        "italic": [],
+        "plain": [
+          "thekohnstrangdolzmannfunctionalongtwocrosssectionsthestandard",
+          "averaged",
+          "itwouldonlybepossibletostore19",
+          "comparisonofthepredictedpolyconvexenvelope\u03c6",
+          "networkinitialisation",
+          "thedifferentnetworkrealisationsisquitenegligiblewhenitcomestotheapproximationaccuracy",
+          "pointbyinterpolationwhilethisstandardmethodremainsfeasibleforsimplecasesitcan",
+          "bothweightsandbiaseswiththesamenumberofparametersusingtheconventionalapproach",
+          "overtennetworkrealisationsandtheanalyticalpolyconvexenvelope\u03c6",
+          "20neurons",
+          "itisimportanttonotethattheneuralnetworksuccessfullycapturesthekinkofthefunction",
+          "0withhighaccuracy",
+          "wheretwoonedimensionalcrosssectionsofthepredictedpolyconvexenvelopearedepicted",
+          "trainingloss",
+          "neuralnetworkpolyconvexification",
+          "deviationofthetenpredictionsismarkedby",
+          "furtheritisnotablethattheneuralnetwork",
+          "validationloss",
+          "renderingitaconsistentpolyconvexfunctionitisobservablethatthestandarddeviation",
+          "10neurons"
+        ]
+      }
+    }
+  ],
+  "earlier_screened": 1832,
+  "prior_hash": "29ba10de4d426fa9da264fda98875cdb703d025eebba2209ff1d397c9ddc700b"
+}

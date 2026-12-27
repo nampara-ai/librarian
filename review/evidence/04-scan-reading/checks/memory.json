@@ -1,0 +1,20 @@
+{
+  "forms": {
+    "docs": 50,
+    "pages": 50,
+    "ocr": 50,
+    "elapsed_s": 30.819547738999972,
+    "child_cpu_s": 105.74426299999999,
+    "sampled_pss_peak_MiB": 2326.7470703125,
+    "samples": 208
+  },
+  "mixed": {
+    "docs": 200,
+    "pages": 200,
+    "ocr": 44,
+    "elapsed_s": 16.659339723999437,
+    "child_cpu_s": 56.299229,
+    "sampled_pss_peak_MiB": 2356.1591796875,
+    "samples": 113
+  }
+}

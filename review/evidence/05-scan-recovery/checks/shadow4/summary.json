@@ -1,0 +1,96 @@
+{
+  "raw": {
+    "sha": "7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4",
+    "ocr": 3,
+    "missing": 0,
+    "output_digest": "1218b15dd0379a579183f9b158ebc13486f173c9387c17c45a08b4a9964fae97",
+    "n": 20,
+    "means": {
+      "trigram_F1": 0.6902987916884539,
+      "trigram_precision": 0.7170681983242989,
+      "trigram_recall": 0.6830461364186415,
+      "exact_entity_recall": 0.3527645026140819,
+      "digit_run_F1": 0.6182472877301406
+    },
+    "totals": {
+      "nonempty": 20,
+      "output_characters": 23036,
+      "target_trigrams": 26123,
+      "output_trigrams": 22996,
+      "matched_trigrams": 17070
+    }
+  },
+  "safe": {
+    "sha": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "ocr": 5,
+    "missing": 0,
+    "output_digest": "67461034316408ef2041c368c82f6a5a38d963fb4fa801371119fba8c33f2192",
+    "n": 20,
+    "means": {
+      "trigram_F1": 0.7300938462249105,
+      "trigram_precision": 0.7385360440617272,
+      "trigram_recall": 0.7361497026557351,
+      "exact_entity_recall": 0.4133099233140074,
+      "digit_run_F1": 0.6433398760628605
+    },
+    "totals": {
+      "nonempty": 20,
+      "output_characters": 24587,
+      "target_trigrams": 26123,
+      "output_trigrams": 24547,
+      "matched_trigrams": 18766
+    },
+    "vs_baseline": {
+      "trigram_F1": {
+        "change": 0.0397950545364566,
+        "interval95": [
+          0.0,
+          0.09299498558202705
+        ],
+        "up": 2,
+        "down": 0,
+        "ties": 18
+      },
+      "trigram_precision": {
+        "change": 0.021467845737428222,
+        "interval95": [
+          0.0,
+          0.050863505652670615
+        ],
+        "up": 2,
+        "down": 0,
+        "ties": 18
+      },
+      "trigram_recall": {
+        "change": 0.05310356623709356,
+        "interval95": [
+          0.0,
+          0.12556520669685511
+        ],
+        "up": 2,
+        "down": 0,
+        "ties": 18
+      },
+      "exact_entity_recall": {
+        "change": 0.06054542069992554,
+        "interval95": [
+          0.0,
+          0.13924050632911392
+        ],
+        "up": 2,
+        "down": 0,
+        "ties": 18
+      },
+      "digit_run_F1": {
+        "change": 0.025092588332719913,
+        "interval95": [
+          0.0,
+          0.06571337105876579
+        ],
+        "up": 2,
+        "down": 0,
+        "ties": 18
+      }
+    }
+  }
+}

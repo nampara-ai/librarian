@@ -1,0 +1,362 @@
+{
+  "url": "https://huggingface.co/datasets/apoidea/pubtabnet-html/resolve/0d58324674ff93825c972f7fdfd2887e0ae0a247/data/validation-00000-of-00001.parquet",
+  "previous_manifest": "2578213aef111d76a7e55fe6438b930f108138bf8615691965348efe0fe53408",
+  "overlap_counts": {
+    "source_id": 0,
+    "article": 0,
+    "source_sha256": 0,
+    "html_sha256": 0,
+    "normalized_text": 0
+  },
+  "source": "b09ed69c1e03ebfcf228c58bf41ed5e560d29a194971e9aff107e07ee6048037",
+  "draw": {
+    "span": 72,
+    "size_or_ragged": 126,
+    "numeric_filter": 170,
+    "simple": 72,
+    "duplicate": 1,
+    "reserve_full": 15
+  },
+  "counts": {
+    "span": 24,
+    "simple": 24
+  },
+  "selected": [
+    {
+      "id": "pub683751",
+      "filename": "PMC2823701_004_00.png",
+      "kind": "span",
+      "source_sha256": "46020fb394f191519b7e263efbe479a339fade32ced909350d6fef98a494202d",
+      "label_sha256": "b601908de7b54995ae59cd786f4a1328c7db542b6bc1239d74f300a6e11fde85"
+    },
+    {
+      "id": "pub624741",
+      "filename": "PMC4316605_003_00.png",
+      "kind": "span",
+      "source_sha256": "908dac7a2c632f59fa0f559923d8c854d1c1b012b11112a7ecf32eff3fab4cfd",
+      "label_sha256": "f3da66996d6ceb89a88555460f487b4253f6a933ae11dfcc28dfcbfeda6c5c8f"
+    },
+    {
+      "id": "pub699675",
+      "filename": "PMC5708110_004_00.png",
+      "kind": "span",
+      "source_sha256": "7d04de45d7b7157df47b43efb8fe763b936d1a6a5c716e52bd103fc4d287f6bf",
+      "label_sha256": "7febba97676b6792f0fc6ffd3066ca1c392ca35e582a7d431ae72075ac1c4d64"
+    },
+    {
+      "id": "pub690026",
+      "filename": "PMC4977908_002_00.png",
+      "kind": "span",
+      "source_sha256": "2c662b8aa006595a7f01591e6b4ed18ba6bfada41abbb7ac89c02358aea65440",
+      "label_sha256": "a411a2c359c4d6f0719ca6f1280e44b0af10fbb72dc8e49e4fd23b26e0e17657"
+    },
+    {
+      "id": "pub596698",
+      "filename": "PMC2169237_002_00.png",
+      "kind": "span",
+      "source_sha256": "383a6c950abffd83a0e93a34d49d6bc77f6b49a78dd99cfde8f3d4915fd2491c",
+      "label_sha256": "c82e60ff98aa6b7cb3768e266fe796a3b9f22933a93ff34b1a8d658cf2587dc3"
+    },
+    {
+      "id": "pub681022",
+      "filename": "PMC3750325_004_00.png",
+      "kind": "span",
+      "source_sha256": "91bdafffc7e3a4eafe009ff11fbb9f83e5afb9fa27ffbdb69b35f3d1113ea7c5",
+      "label_sha256": "e781e28deab2d5391c6baf248b2b615edc1980f5f9244d509d75a6759aa5e61d"
+    },
+    {
+      "id": "pub601245",
+      "filename": "PMC5771025_005_00.png",
+      "kind": "span",
+      "source_sha256": "76e5e8e694ce0267a594c31b7e67de10dde3369298857ff6164d4e2da65760e3",
+      "label_sha256": "6d8f6106de14f4c87fd4091b5bfdb29d68dc63dcae21bffbad59c737655434fd"
+    },
+    {
+      "id": "pub678291",
+      "filename": "PMC3176340_003_00.png",
+      "kind": "simple",
+      "source_sha256": "8f186663fdbc4414a8457601c06a61d1bf1a33d4d3ee79e253f704e97a7e6bea",
+      "label_sha256": "1287e74bbeada9f168a7c1d16e604e28c0274190987aa56a45ed36bbc550c25c"
+    },
+    {
+      "id": "pub631023",
+      "filename": "PMC3874953_001_01.png",
+      "kind": "simple",
+      "source_sha256": "788bc715a9d7a4500789be3503df746a14bad53a1ec0e51c9aedfe1303e2dff0",
+      "label_sha256": "51cc8127fc2b1e459c9a1f72516cc2c4bfa2e6d493109ba24d7fc7a458bb8b40"
+    },
+    {
+      "id": "pub663727",
+      "filename": "PMC5041443_005_00.png",
+      "kind": "simple",
+      "source_sha256": "984cd5dd34dcc3a5baed617ada4134a0cb4f897974f3a36b0a43b593bc0ab45d",
+      "label_sha256": "7703c17ee4ed712cdcee530a5cf46c56a80fbd9c8c54dc5497519fc6a9630aca"
+    },
+    {
+      "id": "pub612665",
+      "filename": "PMC4175488_008_00.png",
+      "kind": "span",
+      "source_sha256": "259c1d79bab258328c7972bf21591ffd17c63e52aebe2184e31f141a89bc646b",
+      "label_sha256": "3938570da97ade46b7ffcf7c3472d62e62f7cf176948938e3e3fb3a0aff93600"
+    },
+    {
+      "id": "pub702773",
+      "filename": "PMC5892174_001_00.png",
+      "kind": "simple",
+      "source_sha256": "207acd80d66159a7813b7e015cda8d7c14276491c6c5705c1b5874a21054f459",
+      "label_sha256": "e478dc0f0b1e2b1cf6752e15520abd9a46a252a09b716b0c29fc19590c6464cf"
+    },
+    {
+      "id": "pub683399",
+      "filename": "PMC5853532_009_00.png",
+      "kind": "span",
+      "source_sha256": "28a333d398b582e41b071d904963326ec2bea7e40102a68a32ae949ebeaf08c5",
+      "label_sha256": "a499d407edda1b21a51a8e58010a747b59d672af0fc6485a8eb4fb70230cd282"
+    },
+    {
+      "id": "pub665505",
+      "filename": "PMC2656910_004_01.png",
+      "kind": "simple",
+      "source_sha256": "8deba5fec6ae2fd12f16f327f6c4ba83b293dce1d4591147f8f32f782a1cbd47",
+      "label_sha256": "d66f44ff3223036bdbf8a1bbdf4d9ba00aa053aec09f979cecbf9d23c6d2035f"
+    },
+    {
+      "id": "pub648557",
+      "filename": "PMC5818953_005_00.png",
+      "kind": "span",
+      "source_sha256": "2e335a53ea0feae7daddd09e4369c38bb2186877418e1482fc716b811f968eb0",
+      "label_sha256": "20188093eb52670377ccb87cfaf8b85129445b650203979a469976ad5a538d3a"
+    },
+    {
+      "id": "pub598809",
+      "filename": "PMC5362563_004_01.png",
+      "kind": "simple",
+      "source_sha256": "9b6d09a1f116eab376cff8cdf3766a4cadf389daa28d358df5ee2d0a1e991c4c",
+      "label_sha256": "591ae0790c0bcbfa192cb53654d7fc34e9613b36e158c39866b74a3e7ca83c18"
+    },
+    {
+      "id": "pub570677",
+      "filename": "PMC5564712_007_00.png",
+      "kind": "simple",
+      "source_sha256": "8a66fbf0c67e7ea342ef4cdc6e37c79c96f727a41b8f03ec76fae8d68c1212c7",
+      "label_sha256": "dd48fd1f538833f86a22021523ebd2479a97452712d68878e755dd4ef4a28df6"
+    },
+    {
+      "id": "pub676171",
+      "filename": "PMC3749849_003_00.png",
+      "kind": "simple",
+      "source_sha256": "9427c999c21bda5a48a8f86393950c429cf0b1e07ea455ad44eedc1d825759d6",
+      "label_sha256": "5250c80d8e8c06e156412a1167dcebc9392339748b4804280dbf3a667cc5b993"
+    },
+    {
+      "id": "pub666480",
+      "filename": "PMC4823350_004_00.png",
+      "kind": "span",
+      "source_sha256": "408c2a763881d13ccbc1cdc00df8cd53c62d6c9ebb9625eb2db8cb85519f466a",
+      "label_sha256": "a97372b9b862684edfbd7f2e227fd1b15146d01fb5153fc49b307d60f05279f7"
+    },
+    {
+      "id": "pub718198",
+      "filename": "PMC2464585_002_00.png",
+      "kind": "span",
+      "source_sha256": "b4ba3e1cf23418ae0e573c700cfb0e0e8188dafc1a636363cfa097a99cab0b2c",
+      "label_sha256": "ed59ece61edc9ebeda92a1fb0262442373d5f8c2a23076ca3bac0d2cd367b4c8"
+    },
+    {
+      "id": "pub648579",
+      "filename": "PMC3649386_011_00.png",
+      "kind": "simple",
+      "source_sha256": "71923fd41ac8b9b488aec2d8db0490bcc3d30c0fa217892bb14cf49aa1ebeca5",
+      "label_sha256": "e61c89f5217bacbd897915e2433094a08f7ee824effb4401172827d2ce8ccdd0"
+    },
+    {
+      "id": "pub671472",
+      "filename": "PMC4557593_004_00.png",
+      "kind": "simple",
+      "source_sha256": "ba9b7b101756bc9a3e334277fd27631463332a39ec2a2a3b6b4ee0ed13b009c3",
+      "label_sha256": "174f03f3cca4b9ef4679d5299352a9b0ae9f38a7f888253c2053f0af917066b4"
+    },
+    {
+      "id": "pub677304",
+      "filename": "PMC6036695_005_00.png",
+      "kind": "span",
+      "source_sha256": "841d4ca54d02fa7979cc8b4e6a45f845a44b70f5d28ad1f4e4ac241d01718727",
+      "label_sha256": "13b73f4816dfa3311787b58854e501e2ba17baadaf9b5315c5231263776b435f"
+    },
+    {
+      "id": "pub617885",
+      "filename": "PMC5015230_003_00.png",
+      "kind": "span",
+      "source_sha256": "ea0038ee6e8b7a4259b7ca9ebc0adf82315ef7190b69579936f2a619af72671f",
+      "label_sha256": "b7b791e2156ff5e7f1d2257f0bd24fc76d971276a30d770600d2960f25fde65c"
+    },
+    {
+      "id": "pub622116",
+      "filename": "PMC3514268_003_00.png",
+      "kind": "span",
+      "source_sha256": "7a9a448afe967f5967fe88fec92cbf2e21a98b308d91f3f290d934e6805817cb",
+      "label_sha256": "358d8e9174d04f0d3277560514734e75b937067999f96c390f326c113b53a517"
+    },
+    {
+      "id": "pub569071",
+      "filename": "PMC3368768_006_01.png",
+      "kind": "simple",
+      "source_sha256": "3b3589a9159964c9b613d6e2805efe24c7d731c3dca6a25c2d23aa0c745dcba3",
+      "label_sha256": "8f1281e5794c950d08c6f330dfc49bc5abe6c1d5c69093f8e45b44f051df9f90"
+    },
+    {
+      "id": "pub634717",
+      "filename": "PMC5875057_004_00.png",
+      "kind": "span",
+      "source_sha256": "f34b5ea46828f2c467efb9ffbc930d9b3e9d5d843bdf9495602b641b0d0cd415",
+      "label_sha256": "bbb01817198b798b877cb36ac30b5f29f86b7d3f13d39c438f76e47ef433c414"
+    },
+    {
+      "id": "pub570367",
+      "filename": "PMC4606473_005_00.png",
+      "kind": "span",
+      "source_sha256": "d06c675d74e25564127ff6f2eddd950dbc06a9899ca2a43af3eaa74db4f4089c",
+      "label_sha256": "2d4814d00c1abbe00c0d62654a0f0d5412bdc3a19f092e6dc0c163706a3fd083"
+    },
+    {
+      "id": "pub704764",
+      "filename": "PMC4411759_003_01.png",
+      "kind": "simple",
+      "source_sha256": "d42aa45ffaba68d00cc6779067fc606846999de3149cffa319b368073f9c8a73",
+      "label_sha256": "7f931a79378b8472032cc79ef0856db534aab041400921ca6a387f9f17def484"
+    },
+    {
+      "id": "pub550027",
+      "filename": "PMC5452407_004_01.png",
+      "kind": "simple",
+      "source_sha256": "a2d66c84684f116668311e16cbd23503fe6238d846a5b091b15d4354e9b74307",
+      "label_sha256": "8b9a631e2988b87d675e7b96854e60f21b4b806f9a8c137d31eeecc1fa9ed2e8"
+    },
+    {
+      "id": "pub676088",
+      "filename": "PMC3779798_006_00.png",
+      "kind": "simple",
+      "source_sha256": "eb79b14ce8b7ae39725f2c2c76ef463ac2ec6b5a250d3d59a527dfe86dfd5185",
+      "label_sha256": "ce588dc464779a271c111b9d9821b7262ab499c985fbe2e41930371e69613bb8"
+    },
+    {
+      "id": "pub616384",
+      "filename": "PMC3994244_005_01.png",
+      "kind": "span",
+      "source_sha256": "05bb0a29703d2b86180992d0984644dc1a9657bec965fcb77f866a1dae769f7f",
+      "label_sha256": "3db8e3ae676950e9b4f025610ce608c76c17939202a7d7b9834f09442c0eed7a"
+    },
+    {
+      "id": "pub620428",
+      "filename": "PMC3369533_004_02.png",
+      "kind": "simple",
+      "source_sha256": "7f4e847c4ebddd9476df3defcb668b01927a462fd7bac2ed25e6828cc733cfdf",
+      "label_sha256": "65389c944353ad42158138b7ebcc33c136efc740afb183a05764e743ccaaec5c"
+    },
+    {
+      "id": "pub586047",
+      "filename": "PMC1277858_007_01.png",
+      "kind": "simple",
+      "source_sha256": "7a78a1cb564254a0a31d4387fc443db27175f8c35a3189c3dcf38677f49aa86e",
+      "label_sha256": "04e6bfb9fd5764f17cc0d3c60054c1b4db7175e9a01823859a87a1b3cd2e19d9"
+    },
+    {
+      "id": "pub660006",
+      "filename": "PMC4682424_008_00.png",
+      "kind": "simple",
+      "source_sha256": "b09d897533159de7792615a02a56100199365958e34eedcca8f669ac30856e07",
+      "label_sha256": "3cf6fec1a13c8e1d15b3e3f7b1a537844c9741e27681369745a099b85920b04b"
+    },
+    {
+      "id": "pub672282",
+      "filename": "PMC2587482_004_01.png",
+      "kind": "simple",
+      "source_sha256": "e076bd82ce9e0a7361e18531c8238f081526c4f4a07d3a362405bd87fe84d79a",
+      "label_sha256": "2cb7521e9362d5400e4fabed9ff402181c1c90eb0d7381c69cec3de20ba773d2"
+    },
+    {
+      "id": "pub653926",
+      "filename": "PMC2586019_002_00.png",
+      "kind": "span",
+      "source_sha256": "2260f89f116e53f6031721f3e9677a99ee3161281bf4c43882f7ab41adb407e5",
+      "label_sha256": "01fd2d9703ad3c3c3e55a946bd275045eeb568d0c31d31af1ea47f43fc1811a9"
+    },
+    {
+      "id": "pub642827",
+      "filename": "PMC4222809_007_00.png",
+      "kind": "span",
+      "source_sha256": "2a9ad2756c487d758f21ca361d3084b39f7d86005484a74b5a26a6760129678c",
+      "label_sha256": "a363ab6db781bdcb66d972e81abe1b117dc49cc943dfd08faacec55b354dbc83"
+    },
+    {
+      "id": "pub662477",
+      "filename": "PMC3490893_002_00.png",
+      "kind": "simple",
+      "source_sha256": "29934e2b56553be736efdc274164ee0173fca06818183eb845faf20065f0efda",
+      "label_sha256": "31cc3db007741d83e8a36f52c5d18d3833ba1eb50e1bed0ca46edc5852af4407"
+    },
+    {
+      "id": "pub705889",
+      "filename": "PMC3209698_007_01.png",
+      "kind": "simple",
+      "source_sha256": "304778493eb7631e8e1adb03896b6f06b7569d2263d4135333c8bd10a1275b08",
+      "label_sha256": "bc220dbd3a18126a9cb2fb137f3c5a564b8d3f915e5756dc0b95cfeabed8865d"
+    },
+    {
+      "id": "pub608568",
+      "filename": "PMC3864069_002_01.png",
+      "kind": "simple",
+      "source_sha256": "aff8e549711201655917e1403b597e7fbef155e431044cd3fe2ce51c7231bbb3",
+      "label_sha256": "89641a1c14c1bdb6dc88c025d7db77f0730b16461392293686ddd17b768a6b49"
+    },
+    {
+      "id": "pub726947",
+      "filename": "PMC3573908_003_00.png",
+      "kind": "simple",
+      "source_sha256": "2724a05f508b9078afa591f2c8fd883165eeeacb444397668faf3bb39595e752",
+      "label_sha256": "56eaa142bf31df3bc1f30fa63ab7f6eff22e6708e3177d34650b2cc36c0e5235"
+    },
+    {
+      "id": "pub708757",
+      "filename": "PMC5969027_002_00.png",
+      "kind": "simple",
+      "source_sha256": "d13b7fffa6a596941a34deca52b51622cbe31628fa2a09506d262d90639d0882",
+      "label_sha256": "8389027f99441f2044c745b45fe6e4cfce3b8d581a58a84cdb8f8e3d789950ea"
+    },
+    {
+      "id": "pub615604",
+      "filename": "PMC4353448_003_01.png",
+      "kind": "simple",
+      "source_sha256": "076f74b3cf7d47e0c595b69f24542f601f55d3e5a485eade6ead4c252889ef09",
+      "label_sha256": "33e00f33eb070e0a38f74a3cad6d4ea002ad5737f0ab4d4223ed368d714cb96c"
+    },
+    {
+      "id": "pub552521",
+      "filename": "PMC4960675_006_00.png",
+      "kind": "span",
+      "source_sha256": "d19494ae19a731b64be755cf07e99b357fdd4a25ce6311f008bcc9eaf330dbac",
+      "label_sha256": "e02ac2692f2265c389661231803630184896178543978c083d03498907474b45"
+    },
+    {
+      "id": "pub729146",
+      "filename": "PMC3851439_005_01.png",
+      "kind": "span",
+      "source_sha256": "74e45039df98f19c70146810c9f97e7def37764a0b2123c5901b3566ce5a3596",
+      "label_sha256": "69e90790c3cc974b0ef50026ca987ac7ef080869788edb4bdbdb3197aec19b76"
+    },
+    {
+      "id": "pub601860",
+      "filename": "PMC4998424_004_00.png",
+      "kind": "span",
+      "source_sha256": "42bd1e470d4843c7a77203adcf7cf799855286fc5878fd0456ec7faaafc4c0f7",
+      "label_sha256": "a5610add57ecf0e7ca1201c81f1193523bf670f312474193a9d20f9b835c64c0"
+    },
+    {
+      "id": "pub650505",
+      "filename": "PMC1382223_004_00.png",
+      "kind": "span",
+      "source_sha256": "ed7615a8e5cde496fd8757728fa1af1dfb5f4a44ce104f27c9d7bc9605ddcd4b",
+      "label_sha256": "e2418d52d0f51a08fc476171052eb164006f804ac65384988058d77ae1b31e8c"
+    }
+  ]
+}

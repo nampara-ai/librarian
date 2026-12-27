@@ -1,0 +1,26 @@
+{
+  "transfer": {
+    "pages": 48,
+    "existing_vector_rules": 0,
+    "lost_vectors": 0,
+    "recovered_pages": 18,
+    "changed_source_words": 0,
+    "changed_table_records": 0
+  },
+  "transfer-long": {
+    "pages": 30,
+    "existing_vector_rules": 0,
+    "lost_vectors": 0,
+    "recovered_pages": 18,
+    "changed_source_words": 0,
+    "changed_table_records": 0
+  },
+  "scans": {
+    "pages": 48,
+    "existing_vector_rules": 0,
+    "lost_vectors": 0,
+    "recovered_pages": 12,
+    "changed_source_words": 0,
+    "changed_table_records": 11
+  }
+}

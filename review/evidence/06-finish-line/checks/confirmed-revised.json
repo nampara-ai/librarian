@@ -1,0 +1,16 @@
+{
+  "dev_table": {
+    "n": 1,
+    "revised": 1,
+    "unequal": 0,
+    "pages": 1,
+    "ocr": 1
+  },
+  "hold_text": {
+    "n": 2,
+    "revised": 2,
+    "unequal": 0,
+    "pages": 2,
+    "ocr": 0
+  }
+}

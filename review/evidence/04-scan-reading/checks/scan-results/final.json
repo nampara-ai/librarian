@@ -1,0 +1,46 @@
+{
+  "versions": [
+    "before-searchable",
+    "weight-searchable"
+  ],
+  "counts": {
+    "eligible_pages": 24,
+    "identical_cell_records_excluding_styles": 24,
+    "baseline_predicted_tables": 41,
+    "baseline_predicted_cells": 2357,
+    "candidate_predicted_tables": 41,
+    "candidate_predicted_cells": 2357,
+    "changed_table_renderings": 16,
+    "changed_renderings_with_only_style_changes": 16,
+    "unchanged_renderings": 8
+  },
+  "deltas": {
+    "styles_only": {
+      "pages": 16,
+      "mean_teds_contribution": -0.012987853418063286,
+      "mean_structure_only_contribution": 0.002199014923888784,
+      "improved": 2,
+      "tied": 2,
+      "worse": 12,
+      "two_largest_drops_sum": -0.24612969890550707
+    },
+    "other": {
+      "pages": 0,
+      "mean_teds_contribution": 0.0,
+      "mean_structure_only_contribution": 0.0,
+      "improved": 0,
+      "tied": 0,
+      "worse": 0,
+      "two_largest_drops_sum": 0
+    },
+    "all_changes": {
+      "pages": 16,
+      "mean_teds_contribution": -0.012987853418063286,
+      "mean_structure_only_contribution": 0.002199014923888784,
+      "improved": 2,
+      "tied": 2,
+      "worse": 12,
+      "two_largest_drops_sum": -0.24612969890550707
+    }
+  }
+}

@@ -1,0 +1,82 @@
+LIBRARIAN  /  Heading reliability
+Nampara engineering handoff
+
+Read Librarian-Finish-Line.txt for results and remaining limits. This is a local source handoff. The Git bundle, incremental patch and source archive offer separate installation paths. The two optional review tools ship alongside the source. A normal parser run leaves both idle.
+
+Local branch   codex/heading-reliability
+Current head   baf1bad26018a0b0efe565a8586e04bf98192f0e
+Previous kit   10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68
+Base commit    240a0e8a12d4dc698b61496cd825f9e2f1d0ce62
+
+CHOOSE ONE INSTALLATION PATH
+
+From a Librarian checkout containing the base commit, use the bundle to create a new local branch and worktree. Replace /path/to/kit with this unpacked directory.
+
+git bundle verify /path/to/kit/Librarian-Finish-Line.bundle
+git fetch /path/to/kit/Librarian-Finish-Line.bundle refs/heads/codex/heading-reliability
+git worktree add -b review/heading-reliability ../librarian-review FETCH_HEAD
+cd ../librarian-review
+git rev-parse HEAD
+
+The hash should equal the current head above. The remote stays untouched.
+
+If you already have the previous kit's commit, the incremental patch contains both new commits.
+
+git worktree add -b review/heading-reliability ../librarian-review 10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68
+cd ../librarian-review
+git am /path/to/kit/Finish-Line.patch
+
+If no local history is available, extract the complete tracked source tree.
+
+tar -xzf librarian-source.tar.gz
+cd librarian
+
+BUILD AND RUN
+
+Use the repository README for system dependencies, engine installation and license details. This package contains source and research scripts. Supply PDFium, OCR assets and optional Tesseract data separately. The tuning runs used Linux x86-64, Rust 1.96.0 and an optimized release build. Run from a source directory.
+
+cargo build --locked --release -p librarian-cli --bin librarian
+target/release/librarian parse --help
+
+Use a fresh output folder for each run. Supply --library as a global option pointing at your installed engine workspace. The selective profile falls back to Tesseract when the Paddle reader is absent. Verify the installed engines before comparing numbers.
+
+target/release/librarian --library /path/to/library parse scans.pdf --ocr=selective --link-labels --words -o result --create-output
+target/release/librarian --library /path/to/library parse scans.pdf --ocr=multilingual --link-labels --words -o result-multi --create-output
+
+Omit --link-labels for conventional clickable links. The visible-label projection keeps printed addresses, leaves Markdown labels as styled text and retains extracted link destinations in the JSON. The optional multilingual mode needs Tesseract, its osd data and a supported language pack in addition to Paddle. Run tesseract --list-langs before trying it. The checks directory includes the precise inventory and model hashes. For four-worker directory runs add --jobs 4. The tests used a path to a local PDFium shared library via --pdfium.
+
+OPTIONAL REVIEW
+
+To check a searchable PDF for differences between hidden and printed numbers, see number-review/README.md. Supply absolute executable, local engine workspace and PDFium paths. The helper requires Python and PyMuPDF. Check each run's exit status. A failed run leaves the document unverified. Use a new report file on protected local storage.
+
+umask 077
+python3 number-review/review.py INPUT.pdf --binary "$LIBRARIAN_BIN" --library "$PADDLE_LIBRARY" --pdfium "$PDFIUM" --check-omissions
+
+Add --strict for high-consequence fields, including critical legal or financial figures. Keep a reviewer in charge of every correction. Failed reads and documents without usable coverage can leave risks undetected. Value strings are redacted by default. Even a redacted report can identify a document.
+
+To assess a batch believed to contain one script, see checks/script5/README.txt. Use the stricter entry point below. It samples at most six pages, requires at least two and abstains if sampled pages disagree. Install Tesseract with ben and sin packs. Supply representative inputs and verify any suggestion visually. For mixed files, review and split the batch first.
+
+python3 checks/script5/recommend.py INPUT.pdf
+
+For a confirmed Bengali batch with LIBRARIAN_BIN and PDFIUM exported, the following command runs the specialist in a fresh workspace. Use sin in place of ben for Sinhala. This creates a separate export. Keep the original and compare the two.
+
+bash known-language/read-batch.sh ben INPUT.pdf REVIEW_OUTPUT
+
+CHECKS
+
+From the unpacked folder use the commands below with Python 3 on Linux. The aggregate check is offline and requires the Python standard library. The checksums cover the files in this folder. They establish consistency with the packaged manifest.
+
+sha256sum -c SHA256SUMS
+python3 checks/guard.py
+
+See checks/README.txt for the test design. The document engines, language packs, raw customer documents and benchmark datasets are excluded. The code is local and has no open pull request from this work.
+
+OPTIONAL HARDWARE CHECK
+
+Use checks/compare-speed.py on a Mac or Linux machine with Python 3.10 or newer. This standalone harness uses the standard library. The Linux smoke test covers local PDF input. Mac testing remains pending. Set the first two arguments to optimized previous and candidate binaries. Supply a single flat folder containing just the same readable PDFs for every run, the library folder, and a PDFium shared library. Use approved local samples and a protected local temporary directory. Temporary exports contain document content. Keep stderr private. Check that both installations have the same OCR engine and model versions.
+
+python3 checks/lab6/compare-speed.py /path/to/old /path/to/new /path/to/pdfs /path/to/library /path/to/pdfium --jobs 4 --pairs 8 --ocr selective > timing.json
+
+Repeat with --ocr off and a separate report. Each run uses fresh output files. The script checks document counts and per-document page, OCR and structure counts. Keep inputs unchanged throughout. Durations include process startup. The per-document 95th percentile covers dispatch through publication in milliseconds. The relative change uses the two medians. A positive number means slower. The interval resamples whole pairs and describes variation in this run. Compare every word count and review any changes separately. A stable time by itself says nothing about the quality of an export.
+
+To check the timing receipt, run python3 checks/time-review.py timing.json. The checker treats zero slowdown as the goal. It checks whole-batch wall time and the median of the per-run 95th percentiles of document time through publication. For each measure it resamples pairs 10,000 times. Both upper endpoints must be at or below zero for exit 0. Exit 1 flags a timing interval entirely above zero. Exit 2 covers inconclusive, invalid or small samples and count differences. The tool uses eight pairs and 20 documents as minimum screening sizes, to keep tiny smoke tests out of the release decision. A representative production test needs many different documents, including slow and failed jobs. Repeated runs share the same host and corpus. Treat the intervals as descriptive. They cannot certify every workload.

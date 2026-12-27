@@ -1,0 +1,326 @@
+[
+  {
+    "name": "de.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/de.val.json",
+    "size": 938019,
+    "sha256": "c51f7b1de2622ec404ac46a457bcf3dad57894df45962b3a2b23608a66c9f230"
+  },
+  {
+    "name": "de.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/de.val.zip",
+    "size": 69871597,
+    "sha256": "13dd9929bf6854a4c6a97889c277358b803609043a1e35335a8e2a1ac3f3eccc"
+  },
+  {
+    "name": "es.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/es.val.json",
+    "size": 1262584,
+    "sha256": "780acc900d7996210819ed4a205b32f64bc0e4ee3d1088de0e8e67fa7fe4139d"
+  },
+  {
+    "name": "es.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/es.val.zip",
+    "size": 82540990,
+    "sha256": "8c0994e9132396d80175da9261dba5c3cb4f8083139b92c02bd30b4e5401aa0c"
+  },
+  {
+    "name": "fr.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/fr.val.json",
+    "size": 1198655,
+    "sha256": "67f031aff9be4df9563dd3ef820e95ef9e62a25b8a6b1a22b4f247c60ea2356c"
+  },
+  {
+    "name": "fr.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/fr.val.zip",
+    "size": 28773556,
+    "sha256": "596857f8b51ed827b0c7ef2160eeb05bfd3cf15de9edc9e53ef547834e8f39b0"
+  },
+  {
+    "name": "it.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/it.val.json",
+    "size": 1558733,
+    "sha256": "3a3d505790607b7cf3e2c581c29ba317abec9a4059f04f378cbb8c3fba47bb7a"
+  },
+  {
+    "name": "it.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/it.val.zip",
+    "size": 31781470,
+    "sha256": "4e2232d9abb562bbd2b394cf8a2932ceda20f7402eeb61a7ef65859bbead9d16"
+  },
+  {
+    "name": "ja.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/ja.val.json",
+    "size": 1978913,
+    "sha256": "fd92f2482abbd3987ea56a944768e457da70ae909dee1e4121698ed76f5bd01f"
+  },
+  {
+    "name": "ja.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/ja.val.zip",
+    "size": 32480505,
+    "sha256": "ede7df922809e2675965a513002c4cc24132e5c5df6770331e1496a46f4954cd"
+  },
+  {
+    "name": "pt.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/pt.val.json",
+    "size": 1412472,
+    "sha256": "10fd07ef1d9f66b0d72e55cb329a0172eee408d62e6f1dd271e1ff1a95a06c7b"
+  },
+  {
+    "name": "pt.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/pt.val.zip",
+    "size": 30823191,
+    "sha256": "4c50146dfa75afa3dcacf4c850fb54359bf28e221ffb779eb4957c4d226535f6"
+  },
+  {
+    "name": "zh.val.json",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/zh.val.json",
+    "size": 1711142,
+    "sha256": "b11140881255916a16670ea5006295d0185b8376287aa4aa76ae4e1107f61e3d"
+  },
+  {
+    "name": "zh.val.zip",
+    "browser_download_url": "https://github.com/doc-analysis/XFUND/releases/download/v1.0/zh.val.zip",
+    "size": 69217820,
+    "sha256": "a30e6e5c274ea8236c9b00c46ab96d59829a5bcd08baee966fa433028b644456"
+  },
+  {
+    "name": "receipt-302.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/302.jpg",
+    "size": 2472283,
+    "sha256": "60732bdd4d759e62ad7cf89d390665d5551bbb839058c53bfc2857cd624b519d"
+  },
+  {
+    "name": "receipt-302.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/302.csv",
+    "size": 3588,
+    "sha256": "e9962e9c35b9a434bf4feb270c207d61dc5283ffae509f7c4b61e72b83df4459"
+  },
+  {
+    "name": "receipt-461.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/461.jpg",
+    "size": 707133,
+    "sha256": "225b8cd741a8dcea2e72d1b283629b43ac458c995a803401ef4ab92f54f1afd7"
+  },
+  {
+    "name": "receipt-461.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/461.csv",
+    "size": 2347,
+    "sha256": "a1765fcfe2e5fa91536e454368aba5c1f4204e8f627ca39e10501a9642b72946"
+  },
+  {
+    "name": "receipt-114.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/114.jpg",
+    "size": 413202,
+    "sha256": "c66ef6a59a8a1f5a6ca503ebb90418e730ec9bdf251ea5d95e5e61ccff090637"
+  },
+  {
+    "name": "receipt-114.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/114.csv",
+    "size": 3371,
+    "sha256": "c2a3cbea3824a9bbdacfca0c7825d7b69d3cbd93794208c088eab97803b76ac7"
+  },
+  {
+    "name": "receipt-104.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/104.jpg",
+    "size": 794058,
+    "sha256": "9475fe70bb99b37a02e59b45ce16c0daf3db0b6c6b71de1d576e1594592c4d22"
+  },
+  {
+    "name": "receipt-104.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/104.csv",
+    "size": 2786,
+    "sha256": "e4a26a22ea8e3519f079c756734e6d7cdc8cef664617b89fe85a5c51587ea1f5"
+  },
+  {
+    "name": "receipt-033.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/033.jpg",
+    "size": 149627,
+    "sha256": "ec76b30742546f62b1596b42f9959c99d343c43e41415de94081e56f13ab9374"
+  },
+  {
+    "name": "receipt-033.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/033.csv",
+    "size": 1829,
+    "sha256": "98b7f8638fdbd9bdc04d13c67252d6520fc50c61d15b0c63da810b861424d018"
+  },
+  {
+    "name": "receipt-504.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/504.jpg",
+    "size": 610493,
+    "sha256": "e699bafb9e57001d546f294d2c9401a0873f2d50663321b27168c9b2b15bea8d"
+  },
+  {
+    "name": "receipt-504.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/504.csv",
+    "size": 2426,
+    "sha256": "7c769e762ea8b50ba9542c4fdca97150c8b9accd9a7bf3278b33acb01e9dcbee"
+  },
+  {
+    "name": "receipt-468.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/468.jpg",
+    "size": 330652,
+    "sha256": "503bb74a8e3e42bf0523ece03149977e68ce7dbbbf1b1a7001bd0d8dcc0daaed"
+  },
+  {
+    "name": "receipt-468.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/468.csv",
+    "size": 2049,
+    "sha256": "b0b0d9b7f74bfc418bb8096b4c260c05ac9bf5f4d6b50013b1f7d09404ca0382"
+  },
+  {
+    "name": "receipt-508.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/508.jpg",
+    "size": 762380,
+    "sha256": "65cc9ae0277665ab9eac8959393a28cffec224821d8d7a9ba673142072389a51"
+  },
+  {
+    "name": "receipt-508.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/508.csv",
+    "size": 2666,
+    "sha256": "2da209d2ddde677c78d79af6f00d69a70f194d0d52f131c30a1c20f0fe2931b9"
+  },
+  {
+    "name": "receipt-544.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/544.jpg",
+    "size": 197294,
+    "sha256": "80fad038114c411e410bcbaa2c4134bc01dec5a82f20f5d638abe14fe76a9664"
+  },
+  {
+    "name": "receipt-544.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/544.csv",
+    "size": 2397,
+    "sha256": "4f541a1bfaa1d9c1152200978dd52694c95144d88c493a64b43649693f46a476"
+  },
+  {
+    "name": "receipt-245.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/245.jpg",
+    "size": 205239,
+    "sha256": "d68382b2742a43d84ba4ab859bc2a7376a6ea8138549c1ddcc9405e173241b89"
+  },
+  {
+    "name": "receipt-245.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/245.csv",
+    "size": 2226,
+    "sha256": "d0f24947df3f58a79824ea4560ea126d01a345314917b378ac92ea496a992612"
+  },
+  {
+    "name": "receipt-612.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/612.jpg",
+    "size": 275646,
+    "sha256": "3573c6178740af4c29090c9208bcb2269d91a11607bb9f1b0a86dcb1132721cb"
+  },
+  {
+    "name": "receipt-612.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/612.csv",
+    "size": 2135,
+    "sha256": "480a0ad18884466b08761896c178e4555cb616f00fafa5d8d260cf67e5d62317"
+  },
+  {
+    "name": "receipt-454.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/454.jpg",
+    "size": 195713,
+    "sha256": "4206dd2f37be9bbef8b7ebcffe7be059eea3b3ca2ec83ed2b16d9b26c7fe5df6"
+  },
+  {
+    "name": "receipt-454.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/454.csv",
+    "size": 2128,
+    "sha256": "a5a4b96303c469c91047c891f3b5635094254719085090e80732a27b0174fa0b"
+  },
+  {
+    "name": "receipt-096.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/096.jpg",
+    "size": 620139,
+    "sha256": "1892c47fbc10af53071e2d14a2e32b8d86b6804b0f9590b18ee7b5b255213302"
+  },
+  {
+    "name": "receipt-096.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/096.csv",
+    "size": 1995,
+    "sha256": "591abb1d17456a7cdd79f21cfdd1fcfbb8d1e15fbaa6ca354a8e51fde50deab4"
+  },
+  {
+    "name": "receipt-145.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/145.jpg",
+    "size": 261201,
+    "sha256": "9f1c2dd4c545f22a316cc8108324aef63b7537f282c8e4ed7907c122bee52376"
+  },
+  {
+    "name": "receipt-145.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/145.csv",
+    "size": 1739,
+    "sha256": "c9b388d938e8633b634d1eec2ca3840b019ada755071819ae22990db7cf3d1e1"
+  },
+  {
+    "name": "receipt-443.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/443.jpg",
+    "size": 497997,
+    "sha256": "2741f41459da43890a3813bff9f41d54f7f2741b51ef4e36f3de64e56752da3a"
+  },
+  {
+    "name": "receipt-443.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/443.csv",
+    "size": 2274,
+    "sha256": "85f71ec701b9ceea48a555eada6dbc6d196066deae16981c420ce87cff73d811"
+  },
+  {
+    "name": "receipt-529.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/529.jpg",
+    "size": 3024631,
+    "sha256": "f3d6e513167b55866a0fdbb3e6b84927a82af4dd67447179b125bbf0ef4a9e65"
+  },
+  {
+    "name": "receipt-529.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/529.csv",
+    "size": 2853,
+    "sha256": "6d18c1667660599b1bffb02d1037155fb6eea453e69ec1c9156edaca3ae46ee3"
+  },
+  {
+    "name": "receipt-539.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/539.jpg",
+    "size": 1287275,
+    "sha256": "0d7f760945a29043294adf887bb594752e0de520898e12f531b8a4674f61dfd8"
+  },
+  {
+    "name": "receipt-539.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/539.csv",
+    "size": 1933,
+    "sha256": "c87c2b6c23b3618e4dbb66dfdcb385db35a190cbce2e2de648cb87495e7e69f9"
+  },
+  {
+    "name": "receipt-061.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/061.jpg",
+    "size": 266375,
+    "sha256": "e46ba0b7256a25a25d25f857e7a6ef6e38a831edf0ec8534aee26e5ae32fe5bd"
+  },
+  {
+    "name": "receipt-061.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/061.csv",
+    "size": 3100,
+    "sha256": "42a9b63f051735a7735fdbd87c6d3794a7575a9e1a034780fe06c6f795095fb8"
+  },
+  {
+    "name": "receipt-543.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/543.jpg",
+    "size": 1728100,
+    "sha256": "728d10eb9fe3dd675b207d3708388768171b15e5e3298f7130b16ba9964edbb7"
+  },
+  {
+    "name": "receipt-543.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/543.csv",
+    "size": 2602,
+    "sha256": "bc2e969f7580e2816b8e8f685286a45da52beb07eb820c71c45d3771a119ab3c"
+  },
+  {
+    "name": "receipt-103.jpg",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/img/103.jpg",
+    "size": 362286,
+    "sha256": "0ab422bd3cd767b823c44ea612e7ccc97ead8a66a1c72d7a16773bb4bf9c6af8"
+  },
+  {
+    "name": "receipt-103.csv",
+    "browser_download_url": "https://raw.githubusercontent.com/zzzDavid/ICDAR-2019-SROIE/27be4271b251c256f695acbade9a801bffe85994/data/box/103.csv",
+    "size": 2574,
+    "sha256": "149ba1d3a8416e92a0bbeab9b8981e8c014307154b51e91152e3e5d2b4b411c4"
+  }
+]

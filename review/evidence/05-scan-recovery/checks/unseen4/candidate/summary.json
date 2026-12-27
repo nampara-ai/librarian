@@ -1,0 +1,773 @@
+{
+  "identity": {
+    "lock": "3ff4b15e76a23f49754c128ff9f831334eccb7f7473ec4690b2b6ef874e7561a",
+    "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+    "engines": {
+      "engines/det/inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+      "engines/det/inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
+      "engines/onnxruntime/lib/libonnxruntime.so.1.22.0": "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673",
+      "engines/onnxruntime/lib/libonnxruntime_providers_shared.so": "e4706ea02be3999167f000bb1ff7391c86e95d2d96f78eb33225c14b172a8451",
+      "engines/rec/inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+      "engines/rec/inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+      "engines/rec-arabic/inference.onnx": "799113ebf267fbe742deb99eb36e8d42c9ddc5291ceacf92add41b4d52a59110",
+      "engines/rec-arabic/inference.yml": "21368419e6c016c31db55d316d59e11c128e1913e6e6fe10287084710043d3a6",
+      "engines/rec-cyrillic/inference.onnx": "5371ee1ddaa7983cc62d0818d99e982b6804638c85e4f960d59a574094e172e5",
+      "engines/rec-cyrillic/inference.yml": "5c76cc91fa98410178a09f498db10050d0ec1634a660053d3005ab7be581f501",
+      "engines/rec-devanagari/inference.onnx": "cb789212ce96c69d3e74728ae4309d179281d68cb3945d0616b67cafab41c986",
+      "engines/rec-devanagari/inference.yml": "9bd172dd26440c8ce94d1cde5d5baea6aefdc7cf3c5c8492e0beedef656d4e54",
+      "engines/rec-greek/inference.onnx": "2acf17fcaea2bc81b878e311e6263b8885f48bb03796f75f9f30ed3242bbaa6d",
+      "engines/rec-greek/inference.yml": "17d85b2fe2d2f24cd4ab07bcbc33e0c126859b956ced36e281dc65e2d0c1f0bf",
+      "engines/rec-korean/inference.onnx": "92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08",
+      "engines/rec-korean/inference.yml": "f757fa1c40e99edcf27e9cce879b93eb2a51fa46f5ef39095689b8c37dd75998",
+      "engines/rec-quick/inference.onnx": "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6",
+      "engines/rec-quick/inference.yml": "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1",
+      "engines/rec-tamil/inference.onnx": "c6d2b682d2a0ea4cb1fccdba295976f93fd439964d16cdc666cadef531accbee",
+      "engines/rec-tamil/inference.yml": "88a28f5a1bb30cabe38a0985cb5e6619fa4f0c7c78e57a08274674228c5219a6",
+      "engines/rec-telugu/inference.onnx": "8238bfc46d4cffe720ed6706e3842802467343497428693ff2bfb4e6b3caa36b",
+      "engines/rec-telugu/inference.yml": "acebbe53f1831bf28ddfed75aedf58225d7aa5d09100c1d5a9140a2a53b137ce",
+      "engines/rec-thai/inference.onnx": "27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f",
+      "engines/rec-thai/inference.yml": "f6ba7fefc38ca1ff398ddafa75d67d16e0b3757c4e6c833adffee98a981766c9"
+    }
+  },
+  "binary": "b3fb5a5ebd409a206fb8ad700624e799995629e2bd0b4ad1e24906cc8e3deba2",
+  "output_digest": "8f61b832aeafd3e717781e0460eed75bc8863859a0e045265ab0d4a2f121be8a",
+  "requested": 112,
+  "received": 112,
+  "missing": 0,
+  "errors": 0,
+  "ocr_pages": 112,
+  "elapsed_seconds": 285.35542961300234,
+  "affinity": [
+    6,
+    7
+  ],
+  "exit": 0,
+  "groups": {
+    "form": {
+      "n": 56,
+      "means": {
+        "trigram_F1": 0.8947262024339936,
+        "trigram_precision": 0.8405130802376196,
+        "trigram_recall": 0.9609224643566951,
+        "exact_entity_recall": 0.8242375647557763,
+        "digit_run_F1": 0.8947622128002435
+      },
+      "totals": {
+        "nonempty": 56,
+        "output_characters": 78538,
+        "target_trigrams": 71817,
+        "output_trigrams": 78426,
+        "matched_trigrams": 69142
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 56
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 56
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 56
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 56
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 56
+        }
+      }
+    },
+    "form_de": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.9339298402507241,
+        "trigram_precision": 0.8896417624249575,
+        "trigram_recall": 0.9833355766190912,
+        "exact_entity_recall": 0.9162631545732924,
+        "digit_run_F1": 0.9441279280983261
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 10415,
+        "target_trigrams": 9470,
+        "output_trigrams": 10399,
+        "matched_trigrams": 9359
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_es": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.9368209676576322,
+        "trigram_precision": 0.8969208659198797,
+        "trigram_recall": 0.9808119438177918,
+        "exact_entity_recall": 0.8605631864518868,
+        "digit_run_F1": 0.9799113070251846
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 13983,
+        "target_trigrams": 12927,
+        "output_trigrams": 13967,
+        "matched_trigrams": 12716
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_fr": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.8977076157182693,
+        "trigram_precision": 0.8476944782921928,
+        "trigram_recall": 0.9549444963131697,
+        "exact_entity_recall": 0.7626474834308418,
+        "digit_run_F1": 0.643394965466201
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 7475,
+        "target_trigrams": 6706,
+        "output_trigrams": 7459,
+        "matched_trigrams": 6448
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_it": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.9295518890390395,
+        "trigram_precision": 0.8981197020725699,
+        "trigram_recall": 0.965611390492617,
+        "exact_entity_recall": 0.8385491640425851,
+        "digit_run_F1": 0.8510542411985894
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 20570,
+        "target_trigrams": 19680,
+        "output_trigrams": 20554,
+        "matched_trigrams": 18801
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_pt": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.9198319712736427,
+        "trigram_precision": 0.8762440435915144,
+        "trigram_recall": 0.9694066071431768,
+        "exact_entity_recall": 0.8054138548458433,
+        "digit_run_F1": 0.9624859433610683
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 15210,
+        "target_trigrams": 14086,
+        "output_trigrams": 15194,
+        "matched_trigrams": 13645
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_ja": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.8062855078541434,
+        "trigram_precision": 0.7463577865790441,
+        "trigram_recall": 0.8799383076500559,
+        "exact_entity_recall": 0.6324075822551433,
+        "digit_run_F1": 0.9147729961549838
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 6987,
+        "target_trigrams": 6065,
+        "output_trigrams": 6971,
+        "matched_trigrams": 5312
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "form_zh": {
+      "n": 8,
+      "means": {
+        "trigram_F1": 0.8389556252445038,
+        "trigram_precision": 0.728612922783179,
+        "trigram_recall": 0.9924089284609632,
+        "exact_entity_recall": 0.9538185276908409,
+        "digit_run_F1": 0.9675881082973509
+      },
+      "totals": {
+        "nonempty": 8,
+        "output_characters": 3898,
+        "target_trigrams": 2883,
+        "output_trigrams": 3882,
+        "matched_trigrams": 2861
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    },
+    "faded": {
+      "n": 28,
+      "means": {
+        "trigram_F1": 0.8324403466062097,
+        "trigram_precision": 0.7931955575854908,
+        "trigram_recall": 0.8876316183874523,
+        "exact_entity_recall": 0.637229146979388,
+        "digit_run_F1": 0.8854988632875574
+      },
+      "totals": {
+        "nonempty": 28,
+        "output_characters": 38420,
+        "target_trigrams": 37114,
+        "output_trigrams": 38364,
+        "matched_trigrams": 31885
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 28
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 28
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 28
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 28
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 28
+        }
+      }
+    },
+    "receipt": {
+      "n": 20,
+      "means": {
+        "trigram_F1": 0.8587893158503735,
+        "trigram_precision": 0.7681009750649699,
+        "trigram_recall": 0.9751937713002888,
+        "exact_entity_recall": 0.8796030037214247,
+        "digit_run_F1": 0.9457120349533804
+      },
+      "totals": {
+        "nonempty": 20,
+        "output_characters": 9835,
+        "target_trigrams": 7733,
+        "output_trigrams": 9795,
+        "matched_trigrams": 7538
+      },
+      "vs_baseline": {
+        "trigram_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 20
+        },
+        "trigram_precision": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 20
+        },
+        "trigram_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 20
+        },
+        "exact_entity_recall": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 20
+        },
+        "digit_run_F1": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 20
+        }
+      }
+    },
+    "blank": {
+      "n": 8,
+      "means": {
+        "nonempty": 0.0,
+        "output_characters": 0.0
+      },
+      "totals": {
+        "nonempty": 0,
+        "output_characters": 0,
+        "target_trigrams": 0,
+        "output_trigrams": 0,
+        "matched_trigrams": 0
+      },
+      "vs_baseline": {
+        "nonempty": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        },
+        "output_characters": {
+          "change": 0.0,
+          "interval95": [
+            0.0,
+            0.0
+          ],
+          "up": 0,
+          "down": 0,
+          "ties": 8
+        }
+      }
+    }
+  }
+}

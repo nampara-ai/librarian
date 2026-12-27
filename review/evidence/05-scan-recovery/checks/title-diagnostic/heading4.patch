@@ -1,0 +1,343 @@
+diff --git a/crates/librarian-core/src/layout/outline.rs b/crates/librarian-core/src/layout/outline.rs
+index d06fa03..5e06ac8 100644
+--- a/crates/librarian-core/src/layout/outline.rs
++++ b/crates/librarian-core/src/layout/outline.rs
+@@ -159,6 +159,227 @@ fn paragraph_intro(
+         && (named || (count <= 16 && text.chars().all(super::text::wide)))
+ }
+ 
++// A background picture can precede all the text of a page. Resolve the
++// opener from its own whitespace and the prose below it.
++fn opens_page(line: &Element, body: &Element) -> bool {
++    let size = line.font_size;
++    if line.role != Role::Paragraph
++        || body.role != Role::Paragraph
++        || line.evidence != Evidence::Layout
++        || size <= 0.0
++        || body.font_size <= 0.0
++        || line.bbox.h > 1.5 * size
++        || size < body.font_size * 0.95
++        || (line.bbox.x - body.bbox.x).abs() > size
++        || line.bbox.w * 2.0 > body.bbox.w
++        || !(size..=3.0 * size).contains(&(body.bbox.y - line.bbox.bottom()))
++        || line.text.ends_with('.')
++        || !line.text.starts_with(char::is_uppercase)
++        || body.text.chars().nth(35).is_none()
++    {
++        return false;
++    }
++    let mut names = 0;
++    for word in line.text.split_whitespace() {
++        let letters = word.strip_suffix('.').unwrap_or(word);
++        if letters.is_empty() || !letters.chars().all(char::is_alphabetic) {
++            return false;
++        }
++        if word.starts_with(char::is_uppercase) {
++            names += 1;
++        } else if letters.chars().count() > 3 {
++            return false;
++        }
++    }
++    names >= 2
++}
++
++// Each column gets a separate reading run. Look for matching labels on
++// one row, each above a distinct, aligned body in a different type size.
++fn panel(page: &[Element], i: usize) -> bool {
++    let line = &page[i];
++    let size = line.font_size;
++    let Some(body) = page.get(i + 1) else {
++        return false;
++    };
++    line.origin == Origin::Native
++        && line.evidence == Evidence::Layout
++        && size > 0.0
++        && line.bbox.h <= 3.0 * size
++        && body.role == Role::Paragraph
++        && (body.bbox.x - line.bbox.x).abs() <= size
++        && (0.0..=3.0 * size).contains(&(body.bbox.y - line.bbox.bottom()))
++        && (body.font_size - size).abs() > 0.1 * size
++        && line.text.starts_with(char::is_alphabetic)
++        && !super::text::sentence_end(&line.text)
++        && !super::text::leader(&line.text)
++}
++
++fn step(line: &Element) -> Option<u16> {
++    let end = line.text.find(|c: char| !c.is_ascii_digit())?;
++    let (prefix, rest) = line.text.split_at(end);
++    if !short_number(prefix)
++        || !rest.trim_start().starts_with(['-', '–', ':'])
++        || !rest.contains(char::is_alphabetic)
++    {
++        return None;
++    }
++    prefix.parse().ok()
++}
++
++fn list_pair(a: &str, b: &str) -> bool {
++    let (Some(left), Some(right)) = (a.chars().next(), b.chars().next()) else {
++        return false;
++    };
++    if super::text::list_marker(b).is_none() {
++        return false;
++    }
++    if left.is_ascii_lowercase() {
++        right.is_ascii_lowercase()
++            && (left as u8).abs_diff(right as u8) == 1
++            && a.as_bytes().get(1) == b.as_bytes().get(1)
++    } else {
++        !left.is_alphanumeric() && left == right
++    }
++}
++
++// A single-column table can arrive as two paragraphs. Require rules
++// spanning both blocks above, between and below them, plus a caption.
++fn column_label(rest: &[Element], rules: &[super::Rect]) -> bool {
++    let [line, body, caption, ..] = rest else {
++        return false;
++    };
++    let size = line.font_size;
++    if caption.role != Role::Caption
++        || body.role != Role::Paragraph
++        || line.bbox.h > 1.5 * size
++        || line.bbox.bottom() > body.bbox.y
++        || body.bbox.bottom() > caption.bbox.y
++        || (line.bbox.x - body.bbox.x).abs() > size
++        || (body.font_size - size).abs() > 0.1 * size
++    {
++        return false;
++    }
++    let width = line.bbox.union(&body.bbox);
++    let rule = |lo: f32, hi: f32| {
++        rules.iter().any(|r| {
++            r.h <= 1.5 && r.x <= width.x && r.right() >= width.right() && (lo..=hi).contains(&r.y)
++        })
++    };
++    rule(line.bbox.y - size, line.bbox.y)
++        && rule(line.bbox.bottom(), body.bbox.y)
++        && rule(body.bbox.bottom(), caption.bbox.y)
++}
++
++// Use the original decisions as anchors so a new guess cannot propagate.
++// Respect bookmarks (applied later) and explicit model classifications.
++pub(super) fn reconcile(page: &mut [Element], faces: &[u32], rules: &[super::Rect]) {
++    let first = page
++        .iter()
++        .position(|e| !e.role.furniture() && !e.text.is_empty());
++    for i in 0..page.len() {
++        if matches!(page[i].role, Role::Heading | Role::Paragraph)
++            && page[i].evidence == Evidence::Layout
++            && page[i].font_size > 0.0
++            && column_label(&page[i..], rules)
++        {
++            page[i].role = Role::Paragraph;
++            page[i].level = None;
++            page[i].evidence = Evidence::Ruling;
++        }
++    }
++    let mut changes = Vec::new();
++    let mut panels = false;
++    for (i, line) in page.iter().enumerate() {
++        if line.evidence != Evidence::Layout || line.font_size <= 0.0 {
++            continue;
++        }
++        let size = line.font_size;
++        let mut near = (i.saturating_sub(4)..(i + 5).min(page.len())).filter(|&j| {
++            (page[j].bbox.x - line.bbox.x).abs() < size * 0.5
++                && (page[j].font_size - size).abs() < size * 0.05
++        });
++        if line.role == Role::Heading {
++            if super::text::list_marker(&line.text).is_some()
++                && near
++                    .any(|j| page[j].role == Role::ListItem && list_pair(&line.text, &page[j].text))
++            {
++                changes.push((i, Role::ListItem));
++            }
++            continue;
++        }
++        if line.role != Role::Paragraph || line.origin != Origin::Native || faces[i] == u32::MAX {
++            continue;
++        }
++        if line.bold && step(line).is_some() {
++            // Require three consecutive counters in reading order. The
++            // other two must already be headings in this face.
++            let steps: Vec<_> = near
++                .filter(|&j| {
++                    faces[i] == faces[j]
++                        && page[j].bold
++                        && (j == i || page[j].role == Role::Heading)
++                })
++                .filter_map(|j| step(&page[j]).map(|n| (j, n)))
++                .collect();
++            if steps
++                .windows(3)
++                .any(|w| w[0].0 <= i && i <= w[2].0 && w[0].1 + 1 == w[1].1 && w[1].1 + 1 == w[2].1)
++            {
++                changes.push((i, Role::Heading));
++                continue;
++            }
++        }
++        if panel(page, i)
++            && (i.saturating_sub(32)..(i + 33).min(page.len())).any(|j| {
++                let other = &page[j];
++                (other.role == Role::Heading
++                    || (other.role == Role::Paragraph && size < page[i + 1].font_size))
++                    && line.bold == other.bold
++                    && faces[i] == faces[j]
++                    && (other.font_size - size).abs() < size * 0.05
++                    && (other.bbox.y - line.bbox.y).abs() < size * 0.5
++                    && (line.bbox.right() + size < other.bbox.x
++                        || other.bbox.right() + size < line.bbox.x)
++                    && panel(page, j)
++                    && (page[i + 1].font_size - page[j + 1].font_size).abs() < size * 0.1
++            })
++        {
++            changes.push((i, Role::Heading));
++            panels = true;
++        }
++    }
++    if let Some(i) = first
++        && let Some(next) = page.get(i + 1)
++    {
++        let line = &page[i];
++        if opens_page(line, next) {
++            changes.push((i, Role::Heading));
++        }
++        // A short kicker above a large, full-width headline on a panelled slide.
++        if panels
++            && line.role == Role::Heading
++            && next.role == Role::Paragraph
++            && line.evidence == Evidence::Layout
++            && next.evidence == Evidence::Layout
++            && line.font_size > 0.0
++            && next.bbox.h <= 3.0 * next.font_size
++            && next.font_size > 1.5 * line.font_size
++            && next.bbox.w > 2.0 * line.bbox.w
++            && (line.bbox.x - next.bbox.x).abs() < line.font_size
++            && (0.0..=2.0 * next.font_size).contains(&(next.bbox.y - line.bbox.bottom()))
++            && page.iter().all(|e| e.font_size <= next.font_size)
++        {
++            changes.push((i, Role::Paragraph));
++            changes.push((i + 1, Role::Heading));
++        }
++    }
++    for (i, role) in changes {
++        page[i].role = role;
++        page[i].level = None;
++    }
++}
++
+ fn title_groups(elements: &mut [Element]) {
+     // Three or more short centered lines of capitals at a shared
+     // pitch form a title stack. Preserve their separate printed labels.
+@@ -574,6 +795,86 @@ mod tests {
+         .unwrap()
+     }
+ 
++    fn paragraph(text: &str, size: f32, x: f32, y: f32) -> Element {
++        let mut line = heading(text, size);
++        line.role = Role::Paragraph;
++        line.bbox.x = x;
++        line.bbox.y = y;
++        line
++    }
++
++    #[test]
++    fn parallel_panels_require_matching_faces_and_distinct_bodies() {
++        let mut page = [
++            heading("Stock", 14.0),
++            paragraph("Current inventory", 10.0, 0.0, 20.0),
++            paragraph("Orders", 14.0, 220.0, 0.0),
++            paragraph("Incoming shipments", 10.0, 220.0, 20.0),
++        ];
++        reconcile(&mut page, &[1, 2, 3, 2], &[]);
++        assert_eq!(page[2].role, Role::Paragraph);
++        let mut short = page[..3].to_vec();
++        reconcile(&mut short, &[1, 2, 1], &[]);
++        assert_eq!(short[2].role, Role::Paragraph);
++        reconcile(&mut page, &[1, 2, 1, 2], &[]);
++        assert_eq!(page[2].role, Role::Heading);
++    }
++
++    #[test]
++    fn ruled_column_with_caption_keeps_label_out_of_outline() {
++        let mut page = [
++            heading("Archive Names", 10.0),
++            paragraph(
++                "The first record is held in the main branch.",
++                10.0,
++                0.0,
++                30.0,
++            ),
++            paragraph("Records", 10.0, 0.0, 50.0),
++        ];
++        page[0].bbox.y = 2.0;
++        page[1].bbox.w = 180.0;
++        page[2].role = Role::Caption;
++        let lines = [0.0, 20.0, 45.0].map(|y| super::super::Rect::new(0.0, y, 190.0, 0.0));
++        reconcile(&mut page, &[0; 3], &lines[..2]);
++        assert_eq!(page[0].role, Role::Heading);
++        reconcile(&mut page, &[0; 3], &lines);
++        grade(&mut page, 1, false);
++        assert_eq!(page[0].role, Role::Paragraph);
++    }
++
++    #[test]
++    fn numbered_steps_follow_their_series_in_reading_order() {
++        let mut page = [
++            paragraph("7 - Dispatch", 12.0, 0.0, 0.0),
++            heading("8 - Delivery", 12.0),
++            heading("9 - Returns", 12.0),
++        ];
++        for line in &mut page {
++            line.bold = true;
++        }
++        page.swap(1, 2);
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::Paragraph);
++        page.swap(1, 2);
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::Heading);
++    }
++
++    #[test]
++    fn observed_list_run_leaves_bookmarks_intact() {
++        let mut page = [
++            heading("• Shipping", 11.0),
++            heading("• Tracking", 11.0),
++            heading("• Returns", 11.0),
++        ];
++        page[1].role = Role::ListItem;
++        page[2].evidence = Evidence::Declared;
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::ListItem);
++        assert_eq!(page[2].role, Role::Heading);
++    }
++
+     #[test]
+     fn repeated_section_numbers_constrain_type_size_but_preserve_bookmarks() {
+         let mut headings = [
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index da96080..2144713 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -1881,6 +1881,19 @@ pub fn observe(
+         }
+     }
+ 
++    let mut start = 0;
++    for page in &reading {
++        let end = start
++            + elements[start..]
++                .iter()
++                .take_while(|e| e.page == page.number)
++                .count();
++        if page.regions.is_none() {
++            super::outline::reconcile(&mut elements[start..end], &faces[start..end], &page.rules);
++        }
++        start = end;
++    }
++
+     // Headings the author declared in the bookmarks outrank typography.
+     for item in &input.outline {
+         let want = normalized(&item.title);

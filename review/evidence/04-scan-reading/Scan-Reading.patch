@@ -1,0 +1,1024 @@
+From 8ed242254033a9ba8eee230d900ce9249b18849f Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 14:20:19 -0500
+Subject: [PATCH 1/3] Recover scan table rules, isolate cell values and verify
+ noisy transcripts with selective OCR
+
+---
+ README.md                                     |   4 +
+ crates/librarian-cli/src/main.rs              |   2 +-
+ crates/librarian-core/src/layout/blocks.rs    |   2 +-
+ crates/librarian-core/src/layout/tests.rs     |  53 ++++
+ crates/librarian-core/src/layout/text.rs      |  12 +-
+ crates/librarian-native/src/ocr/paddle.rs     |   3 +
+ crates/librarian-native/src/parse.rs          |  11 +-
+ crates/librarian-native/src/parse/ink.rs      | 128 ++++++++-
+ crates/librarian-native/src/parse/sheets.rs   |  12 +
+ .../librarian-native/src/parse/transcript.rs  | 270 ++++++++++++++++++
+ docs/PARSING_FOUNDATION.md                    |   4 +
+ docs/RUST_FOUNDATION.md                       |   4 +
+ 12 files changed, 498 insertions(+), 7 deletions(-)
+ create mode 100644 crates/librarian-native/src/parse/transcript.rs
+
+diff --git a/README.md b/README.md
+index 63ab9f7..8c34c1a 100644
+--- a/README.md
++++ b/README.md
+@@ -250,6 +250,10 @@ librarian --help
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++
+ The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
+ 
+ **Export this edition** in the document menu writes the same three formats as `export`. Markdown uses the current presentation settings. Plain text reads the accepted body, labels table values, and includes linked notes at first reference. An Open Knowledge Format (OKF) v0.1 directory contains a linked index, a concept with edition metadata and the images it references. Repeating the same export reuses the matching result. Export uses the existing job and makes no model requests.
+diff --git a/crates/librarian-cli/src/main.rs b/crates/librarian-cli/src/main.rs
+index 28dece4..58e8f17 100644
+--- a/crates/librarian-cli/src/main.rs
++++ b/crates/librarian-cli/src/main.rs
+@@ -322,7 +322,7 @@ enum Command {
+         words: bool,
+         /// Read pages that have no text with local OCR: the bundled engine when
+         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+-        /// `selective` reads uncovered scans and large image regions, skipping small
++        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+         /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
+         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
+         ocr: Option<OcrEffort>,
+diff --git a/crates/librarian-core/src/layout/blocks.rs b/crates/librarian-core/src/layout/blocks.rs
+index 31d2d22..60dfa80 100644
+--- a/crates/librarian-core/src/layout/blocks.rs
++++ b/crates/librarian-core/src/layout/blocks.rs
+@@ -876,7 +876,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
+ pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
+     let lines = lines_from(ctx, words);
+     let refs: Vec<&Line> = lines.iter().collect();
+-    compose(ctx, &refs, Join::Flow)
++    compose(ctx, &refs, Join::Cell)
+ }
+ 
+ pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {
+diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
+index e46d63f..472c42f 100644
+--- a/crates/librarian-core/src/layout/tests.rs
++++ b/crates/librarian-core/src/layout/tests.rs
+@@ -87,6 +87,59 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
+     );
+ }
+ 
++#[test]
++fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
++    let mut words = Vec::new();
++    line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);
++    words[0].font = 1;
++    words[1].hidden = true;
++    words[1].ink_font = Some(2);
++    words[1].marks.strikeout = true;
++    words[2].origin = Origin::Ocr;
++    words[2].font = 2;
++    let input = page(1, words);
++    let fonts = [
++        Font::default(),
++        Font {
++            bold: true,
++            ..Default::default()
++        },
++        Font {
++            name: "ocr-bold-italic".into(),
++            bold: true,
++            italic: true,
++            mono: false,
++        },
++    ];
++    let stats = text::DocStats::measure(std::iter::once(&input));
++    let ctx = text::Ctx {
++        page: &input,
++        fonts: &fonts,
++        stats: &stats,
++    };
++    let ids = [0, 1, 2];
++    let cell = blocks::cell_text(&ctx, &ids);
++    assert_eq!(cell.text, "Net 945.30 1,125.40");
++    let [label, deleted] = cell.spans.as_slice() else {
++        panic!("unexpected cell spans")
++    };
++    assert!(label.bold && label.end == 3);
++    assert!(deleted.strikeout && !deleted.bold && !deleted.italic);
++    assert_eq!(
++        &cell.text[deleted.start as usize..deleted.end as usize],
++        "945.30"
++    );
++    let line = text::Line::build(&ctx, ids.to_vec());
++    let prose = text::compose(&ctx, &[&line], text::Join::Flow);
++    assert!(
++        prose
++            .spans
++            .iter()
++            .any(|s| s.strikeout && s.bold && s.italic)
++    );
++    assert!(prose.spans.last().unwrap().italic);
++}
++
+ #[test]
+ fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
+     let mut words = vec![];
+diff --git a/crates/librarian-core/src/layout/text.rs b/crates/librarian-core/src/layout/text.rs
+index e9f98f4..ce8a8c6 100644
+--- a/crates/librarian-core/src/layout/text.rs
++++ b/crates/librarian-core/src/layout/text.rs
+@@ -545,6 +545,8 @@ pub(crate) struct Composed {
+ pub(crate) enum Join {
+     /// Flowing prose: lines join with a space, broken words are repaired.
+     Flow,
++    /// Flowing cell value with source typography and explicit marks.
++    Cell,
+     /// Lines stay on separate lines (code, stacked cell items).
+     Lines,
+ }
+@@ -721,7 +723,13 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+     let mut run: Option<(Style, u32)> = None;
+     let style_of = |id: u32| -> Style {
+         let word = ctx.word(id);
+-        let font = ctx.font(id);
++        // A table often uses a different weight from the surrounding prose.
++        // Page-wide OCR estimates can mark entire numeric columns as bold.
++        // Keep that estimate on the word. Cell values retain native styling,
++        // links and visible marks such as a strike through a deleted amount.
++        let font = ctx
++            .font(id)
++            .filter(|_| join != Join::Cell || !word.ocr_typography());
+         let link = ctx
+             .page
+             .links
+@@ -864,7 +872,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+                 && word.excluded.is_none()
+                 && !word.rotated
+                 && word.quarter_turns == 0
+-                && join == Join::Flow
++                && join != Join::Lines
+                 && !line.mono
+                 && let Some((style, _)) = &run
+                 && !style.code
+diff --git a/crates/librarian-native/src/ocr/paddle.rs b/crates/librarian-native/src/ocr/paddle.rs
+index eeb906d..8d40f75 100644
+--- a/crates/librarian-native/src/ocr/paddle.rs
++++ b/crates/librarian-native/src/ocr/paddle.rs
+@@ -530,6 +530,9 @@ impl Paddle {
+         mut checkpoint: impl FnMut() -> Result<()>,
+     ) -> Result<(OcrResult, Vec<OcrWord>)> {
+         checkpoint()?;
++        // A worker can receive unrelated documents in any order. Reuse the
++        // script choice only among batches from the current raster.
++        self.recent = None;
+         let page = image.to_rgb8();
+         let mut quads = self.locate(&page)?;
+         quads.sort_by(|a, b| {
+diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
+index 365019e..6c86fd5 100644
+--- a/crates/librarian-native/src/parse.rs
++++ b/crates/librarian-native/src/parse.rs
+@@ -22,6 +22,7 @@ mod shapes;
+ mod sheets;
+ mod spacing;
+ pub(crate) mod symbols;
++mod transcript;
+ pub(crate) use frames::tiff_frames;
+ pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
+ pub(crate) use scans::read_page_from_ink;
+@@ -621,11 +622,17 @@ pub(crate) fn parse_open<R: ReadRaster>(
+                     (rect, reading && selected)
+                 })
+                 .collect();
++            let retry = selective
++                && reading
++                && !cropping
++                && unreadable.is_empty()
++                && transcript::suspect(page, &regions);
+             // Workers disable optional drawing on retry. A bad appearance
+             // stream must not prevent recovery of the original transcript.
+             if legacy
+                 && !cropping
+                 && (!reading || selective)
++                && !retry
+                 && unreadable.is_empty()
+                 && !regions.iter().any(|(_, selected)| *selected)
+                 && let Some(tell) = drawing.as_deref_mut()
+@@ -650,7 +657,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
+             if unreadable.is_empty() && regions.is_empty() {
+                 return Ok(None);
+             }
+-            let read = !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
++            let read =
++                retry || !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+             let image = if read || cropping {
+                 let source = pdf.pages().get(index as i32);
+                 let drawn = source
+@@ -672,6 +680,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
+                 0
+             };
+             Ok(Some(sheets::Sheet {
++                retry,
+                 index,
+                 page,
+                 image,
+diff --git a/crates/librarian-native/src/parse/ink.rs b/crates/librarian-native/src/parse/ink.rs
+index 6e84d70..a80fffb 100644
+--- a/crates/librarian-native/src/parse/ink.rs
++++ b/crates/librarian-native/src/parse/ink.rs
+@@ -275,7 +275,87 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
+     for (word, before) in page.words.iter_mut().zip(struck) {
+         word.marks.strikeout &= before || !word.text.chars().any(barred);
+     }
+-    page.rules = drawn;
++    let sampled = std::mem::replace(&mut page.rules, drawn);
++    if page.rules.is_empty() && matches!(boxes, stroke::Boxes::Transcript) {
++        page.rules = transcript_rules(&page.words, &sampled);
++    }
++}
++
++// Three matching horizontal rules can bound a header and its records.
++// A page frame, underlines and separators in running text need independent
++// support from the transcript before they become layout evidence.
++fn transcript_rules(words: &[Word], lines: &[Rect]) -> Vec<Rect> {
++    // Same minimum width and endpoint tolerance as the open-sided tables
++    // in the layout lattice. runs() bounds the source list to 512 strokes.
++    let mut sets: Vec<Vec<Rect>> = Vec::new();
++    for &line in lines.iter().filter(|r| r.finite() && r.w >= 40.) {
++        if let Some(group) = sets
++            .iter_mut()
++            .find(|g| (g[0].x - line.x).abs() <= 3. && (g[0].right() - line.right()).abs() <= 3.)
++        {
++            group.push(line);
++        } else {
++            sets.push(vec![line]);
++        }
++    }
++    let mut rules = Vec::new();
++    for mut group in sets {
++        if group.len() < 3 {
++            continue;
++        }
++        group.sort_by(|a, b| a.y.total_cmp(&b.y));
++        group.dedup_by(|a, b| (a.y - b.y).abs() <= 2.5);
++        if group.len() < 3 {
++            continue;
++        }
++        let first = group[0];
++        let end = group[group.len() - 1].y;
++        let mut inside: Vec<_> = words
++            .iter()
++            .filter(|w| {
++                (first.x..first.right()).contains(&w.bbox.cx())
++                    && (first.y..end).contains(&w.bbox.cy())
++                    && w.text.contains(char::is_alphanumeric)
++            })
++            .collect();
++        inside.sort_by(|a, b| a.bbox.cy().total_cmp(&b.bbox.cy()));
++        let mut lines = 0;
++        let mut header = false;
++        let mut gutters = [0_usize; 64];
++        let mut rest = &mut inside[..];
++        while let Some(first_word) = rest.first() {
++            let level = first_word.bbox.cy();
++            let height = first_word.bbox.h;
++            let count = rest.partition_point(|w| w.bbox.cy() <= level + 0.5 * height);
++            let (row, remaining) = rest.split_at_mut(count.max(1));
++            rest = remaining;
++            if level < group[1].y {
++                header = true;
++            }
++            lines += 1;
++            if row.len() < 2 || !row.iter().any(|w| w.text.contains(char::is_numeric)) {
++                continue;
++            }
++            row.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
++            // A gutter must be wider than ordinary interword spacing on
++            // several rows. The bins count support only. No synthetic rule
++            // is inserted at the estimated column position.
++            let mut edge = row[0].bbox.right();
++            for w in &row[1..] {
++                if w.bbox.x - edge >= height.max(w.bbox.h) {
++                    for (i, support) in gutters.iter_mut().enumerate() {
++                        let x = first.x + (i as f32 + 0.5) * first.w / 64.;
++                        *support += usize::from((edge..w.bbox.x).contains(&x));
++                    }
++                }
++                edge = edge.max(w.bbox.right());
++            }
++        }
++        if header && gutters.iter().any(|&n| n >= 3 && 2 * n >= lines) {
++            rules.extend(group);
++        }
++    }
++    rules
+ }
+ 
+ fn eligible(word: &Word) -> bool {
+@@ -310,7 +390,7 @@ pub(super) fn flat_layer(page: &PageInput) -> bool {
+ }
+ 
+ // Treat the hidden transcript as coordinates on a disposable copy. Copy
+-// back style evidence only. Never validate or expose a hidden word here.
++// back style evidence and supported rules. Word visibility stays unchanged.
+ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
+     let mut sample = PageInput {
+         width: page.width,
+@@ -323,6 +403,9 @@ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
+         word.font = first;
+     }
+     measure(&mut sample, image, first, stroke::Boxes::Transcript);
++    if page.rules.is_empty() {
++        page.rules = sample.rules;
++    }
+     for (word, found) in page
+         .words
+         .iter_mut()
+@@ -378,6 +461,47 @@ mod tests {
+     use super::*;
+     use image::{Rgb, RgbImage};
+ 
++    #[test]
++    fn scanned_rules_need_aligned_records_inside_the_frame() {
++        let rules = [20., 40., 120.].map(|y| Rect::new(10., y, 200., 0.));
++        let mut words = Vec::new();
++        for y in [24., 48., 68., 88.] {
++            for (x, text) in [(20., "Batch"), (130., "48.15")] {
++                words.push(Word {
++                    text: text.into(),
++                    bbox: Rect::new(x, y, 40., 10.),
++                    hidden: true,
++                    size: 10.,
++                    ..Default::default()
++                });
++            }
++        }
++        let image = DynamicImage::ImageRgb8(RgbImage::from_fn(225, 140, |x, y| {
++            if (10..210).contains(&x) && matches!(y, 20 | 40 | 120) {
++                Rgb([0; 3])
++            } else {
++                Rgb([255; 3])
++            }
++        }));
++        let mut page = PageInput {
++            width: 225.,
++            height: 140.,
++            words: words.clone(),
++            ..Default::default()
++        };
++        layer(&mut page, &image, 2);
++        assert_eq!(page.rules.len(), 3);
++        let vector = Rect::new(12., 118., 80., 0.);
++        page.rules = vec![vector];
++        layer(&mut page, &image, 2);
++        assert_eq!(page.rules, [vector]);
++        assert!(transcript_rules(&words, &rules[1..]).is_empty());
++        for word in words.iter_mut().skip(1).step_by(2) {
++            word.bbox.x = 62.;
++        }
++        assert!(transcript_rules(&words, &rules).is_empty());
++    }
++
+     #[test]
+     fn marker_needs_text_and_local_colour() {
+         let paper = Rgb([248, 248, 248]);
+diff --git a/crates/librarian-native/src/parse/sheets.rs b/crates/librarian-native/src/parse/sheets.rs
+index 7fbb7a4..d5680a6 100644
+--- a/crates/librarian-native/src/parse/sheets.rs
++++ b/crates/librarian-native/src/parse/sheets.rs
+@@ -4,6 +4,7 @@ use image::DynamicImage;
+ use librarian_core::layout::{self, PageInput, Rect};
+ 
+ pub(super) struct Sheet<'p> {
++    pub retry: bool,
+     pub index: usize,
+     pub page: &'p mut PageInput,
+     pub image: Option<DynamicImage>,
+@@ -26,6 +27,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
+     mut save_crop: Option<SaveCrop<'_>>,
+ ) -> Result<Reading> {
+     let Sheet {
++        retry,
+         index,
+         page,
+         image,
+@@ -50,6 +52,16 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
+     if regions.is_empty() {
+         return Ok(done);
+     }
++    if retry && let (Some(image), Some(engine)) = (&image, reader.as_deref_mut()) {
++        done.read = Some(page.number);
++        if let super::transcript::Decision::Read { tilt } =
++            super::transcript::retry(page, regions[0].0, image, engine, font)?
++        {
++            done.tilt = tilt;
++            return Ok(done);
++        }
++        ink::layer(page, image, font);
++    }
+     let needs_ocr = regions.iter().any(|(_, selected)| *selected);
+     let (first, drawn) = (page.next_line(), page.rules.len());
+     let boxes: Vec<Rect> = regions.iter().map(|(rect, _)| *rect).collect();
+diff --git a/crates/librarian-native/src/parse/transcript.rs b/crates/librarian-native/src/parse/transcript.rs
+new file mode 100644
+index 0000000..9180910
+--- /dev/null
++++ b/crates/librarian-native/src/parse/transcript.rs
+@@ -0,0 +1,270 @@
++//! A searchable scan can have good text coverage and a damaged transcript.
++//! Ask the reader for independent evidence only on a noisy image-backed layer.
++use super::{ReadRaster, ink, level, raster, rows};
++use anyhow::Result;
++use image::DynamicImage;
++use librarian_core::layout::{Exclusion, Origin, PageInput, Rect};
++
++fn letters(text: &str) -> usize {
++    text.chars().filter(|c| c.is_alphanumeric()).count()
++}
++
++fn damaged(text: &str) -> bool {
++    // Interior punctuation and digits in a run of letters are common
++    // recognition faults. Currency, ordinary punctuation, abbreviations,
++    // and apostrophes should not on their own send a page to the reader.
++    if text.contains(char::REPLACEMENT_CHARACTER) {
++        return true;
++    }
++    let text = text.trim_matches(|c: char| !c.is_alphanumeric());
++    let mut previous = false;
++    let mut gap = false;
++    for c in text.chars() {
++        if c.is_alphabetic() {
++            if gap {
++                return true;
++            }
++            previous = true;
++        } else if previous && (c.is_ascii_digit() || "|!%$^~<>?/\\;:=[]{}*+".contains(c)) {
++            gap = true;
++        } else {
++            previous = false;
++            gap = false;
++        }
++    }
++    false
++}
++
++pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
++    let [(rect, false)] = regions else {
++        return false;
++    };
++    if rect.area() < 0.7 * page.width * page.height
++        || !ink::flat_layer(page)
++        || !page.has_hidden_ocr_layer()
++    {
++        return false;
++    }
++    let (mut count, mut noise, mut debris) = (0usize, 0usize, 0usize);
++    for w in page.words.iter().filter(|w| w.excluded.is_none()) {
++        if !w.hidden || w.rotated || !rect.contains_center(&w.bbox) {
++            return false;
++        }
++        let n = letters(&w.text);
++        if n == 0
++            || (n == 1
++                && w.text.len() == 1
++                && w.text.as_bytes()[0].is_ascii_alphabetic()
++                && !matches!(w.text.as_str(), "a" | "A" | "I"))
++        {
++            debris += 1;
++        } else if w.text.chars().any(char::is_alphabetic) {
++            count += 1;
++            noise += usize::from(damaged(&w.text));
++        }
++    }
++    count >= 16
++        && ((noise >= 2 && 30 * noise >= count)
++            || (debris >= 6 && 10 * debris >= count && noise >= 1)
++            || (debris >= 12 && 5 * debris >= count))
++}
++
++fn align(page: &mut PageInput, first: usize) -> bool {
++    let (old, new) = page.words.split_at_mut(first);
++    let mut trust = 0.;
++    let mut recognized = 0;
++    for w in new
++        .iter()
++        .filter(|w| w.excluded.is_none() && w.origin == Origin::Ocr)
++    {
++        let n = letters(&w.text);
++        recognized += n;
++        trust += n as f32 * w.confidence;
++    }
++    if recognized < 24
++        || trust < 0.75 * recognized as f32
++        || first.saturating_mul(new.len()) > 8_000_000
++    {
++        return false;
++    }
++    let (mut total, mut supported) = (0, 0);
++    let mut paired = vec![None; old.len()];
++    for (i, w) in old.iter().enumerate().filter(|(_, w)| w.excluded.is_none()) {
++        let n = letters(&w.text);
++        total += n;
++        let r = w.bbox;
++        let mut best = None;
++        let mut area = 0.;
++        for (j, other) in new.iter().enumerate() {
++            if other.excluded.is_some() || other.origin != Origin::Ocr {
++                continue;
++            }
++            let b = other.bbox;
++            let overlap = r.intersection_area(&b);
++            if overlap > area
++                && r.overlap_y(&b) >= 0.4 * r.h.min(b.h)
++                && r.overlap_x(&b) >= 0.45 * r.w.min(b.w)
++            {
++                area = overlap;
++                best = Some(j);
++            }
++        }
++        if let Some(j) = best {
++            paired[i] = Some(j);
++            supported += n;
++        }
++    }
++    // Unmatched original words stay in the reading. The candidate must
++    // account spatially for most of the old ink and recover similar volume.
++    if total == 0 || 4 * supported < 3 * total || 5 * recognized < 4 * total {
++        return false;
++    }
++    // Reuse the original slot on exact agreement. A new box may span several
++    // originals. Assign its final index before attaching any conflict edges.
++    let mut same = vec![None; new.len()];
++    for (i, j) in paired.iter().enumerate() {
++        if let Some(j) = *j
++            && old[i].text == new[j].text
++            && same[j].is_none()
++        {
++            same[j] = Some(i);
++        }
++    }
++    let mut next = first;
++    let slots: Vec<usize> = same
++        .iter()
++        .map(|&s| {
++            s.unwrap_or_else(|| {
++                next += 1;
++                next - 1
++            })
++        })
++        .collect();
++    for (i, j) in paired.into_iter().enumerate() {
++        let Some(j) = j else { continue };
++        if slots[j] == i {
++            let original = &mut old[i];
++            let seen = &new[j];
++            original.origin = Origin::OcrLayer;
++            original.corroborated = true;
++            original.confidence = seen.confidence;
++            original.bbox = seen.bbox;
++            original.font = seen.font;
++            original.size = seen.size;
++            original.line = seen.line;
++            original.baseline = 0.;
++            original.rotated = seen.rotated;
++            original.quarter_turns = seen.quarter_turns;
++        } else {
++            old[i].excluded = Some(Exclusion::OcrConflict(slots[j] as u32));
++        }
++    }
++    let mut i = 0;
++    page.words.retain(|_| {
++        let keep = i < first || same[i - first].is_none();
++        i += 1;
++        keep
++    });
++    true
++}
++
++pub(super) enum Decision {
++    Original,
++    Read { tilt: Option<f32> },
++}
++
++pub(super) fn retry<R: ReadRaster + ?Sized>(
++    page: &mut PageInput,
++    bbox: Rect,
++    image: &DynamicImage,
++    reader: &mut R,
++    font: u32,
++) -> Result<Decision> {
++    let mut candidate = page.clone();
++    let before = page.words.len();
++    let line = page.next_line();
++    let drawn = page.rules.len();
++    let straight = level::straighten(image);
++    if let Some((_, angle)) = &straight {
++        level::follow(&mut candidate, *angle)
++    }
++    let viewed = straight.as_ref().map_or(image, |(i, _)| i);
++    // Keep all source indices stable and avoid merging a new line with
++    // fragments from the old layer before the coverage check.
++    for w in &mut candidate.words {
++        if w.excluded.is_none() {
++            w.excluded = Some(Exclusion::Invisible);
++        }
++    }
++    raster::read_region(
++        &mut candidate,
++        bbox,
++        Some(viewed),
++        Some(reader),
++        font,
++        true,
++        |_| Ok(None),
++    )?;
++    for (old, w) in page.words.iter().zip(&mut candidate.words) {
++        w.excluded = old.excluded;
++    }
++    if !align(&mut candidate, before) {
++        return Ok(Decision::Original);
++    }
++    ink::settle(&mut candidate.words, line);
++    ink::style(&mut candidate, viewed, font);
++    rows::level(&mut candidate, line, drawn);
++    *page = candidate;
++    Ok(Decision::Read {
++        tilt: straight.map(|(_, angle)| angle),
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use librarian_core::layout::Word;
++
++    #[test]
++    fn alignment_requires_coverage_and_keeps_evidence_indices() {
++        let token = |n: usize, text: &str, fresh: bool| Word {
++            origin: if fresh { Origin::Ocr } else { Origin::Native },
++            hidden: !fresh,
++            confidence: 0.95,
++            text: text.to_string(),
++            bbox: Rect::new(n as f32 * 80., 30., 70., 12.),
++            ..Word::default()
++        };
++        let mut p = PageInput {
++            words: vec![
++                token(0, "General", false),
++                token(1, "l0cation", false),
++                token(2, "reference", false),
++                token(3, "A", false),
++                token(0, "General", true),
++                token(1, "location", true),
++                token(2, "reference", true),
++                token(4, "ABC", true),
++            ],
++            ..Default::default()
++        };
++        let mut displaced = p.clone();
++        for w in &mut displaced.words[4..] {
++            w.bbox.y += 60.;
++        }
++        assert!(!align(&mut displaced, 4));
++        assert!(displaced.words.iter().all(|w| w.excluded.is_none()));
++        let mut weak = p.clone();
++        for w in &mut weak.words[4..] {
++            w.confidence = 0.3;
++        }
++        assert!(!align(&mut weak, 4));
++        assert!(align(&mut p, 4));
++        assert_eq!(p.words.len(), 6);
++        assert!(p.words[0].corroborated && p.words[2].corroborated);
++        assert_eq!(p.words[1].excluded, Some(Exclusion::OcrConflict(4)));
++        assert_eq!(p.words[1].text, "l0cation");
++        assert_eq!(p.words[4].text, "location");
++        assert_eq!(p.words[3].excluded, None);
++    }
++}
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 48ecd8b..8a7a94f 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -284,6 +284,10 @@ Tesseract supplies a word box for size and stroke measurements. A separate line-
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++
+ **Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
+ 
+ Selective OCR considers a raster placement if it occupies at least 15 percent of the sheet or the page has fewer than 24 non-excluded words containing letters or digits. The existing coverage check handles hidden transcripts. A large region with at least 120 usable visible words spread over 40 or more of 64 equal tiles also counts as covered. Broken-font checks still run. A signature, caption or typed reply can leave most of a scanned form uncovered. Small labels in figures and text behind dense overlays may require standard OCR.
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index 4990ff0..949b9a4 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -888,6 +888,10 @@ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++
+ **Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
+ 
+ Selective OCR considers a raster placement if it occupies at least 15 percent of the sheet or the page has fewer than 24 non-excluded words containing letters or digits. The existing coverage check handles hidden transcripts. A large region with at least 120 usable visible words spread over 40 or more of 64 equal tiles also counts as covered. Broken-font checks still run. A signature, caption or typed reply can leave most of a scanned form uncovered. Small labels in figures and text behind dense overlays may require standard OCR.
+-- 
+2.56.1
+
+
+From 46e70f495c877ac21c9e2be1b922349f72bdbef8 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 14:28:15 -0500
+Subject: [PATCH 2/3] Protect ambiguous amounts, reconcile agreement and detect
+ fragmentary scan layers
+
+---
+ README.md                                     |  2 +-
+ .../librarian-native/src/parse/transcript.rs  | 87 +++++++++++++++++--
+ docs/PARSING_FOUNDATION.md                    |  2 +-
+ docs/RUST_FOUNDATION.md                       |  2 +-
+ 4 files changed, 81 insertions(+), 12 deletions(-)
+
+diff --git a/README.md b/README.md
+index 8c34c1a..5dc9a4e 100644
+--- a/README.md
++++ b/README.md
+@@ -252,7 +252,7 @@ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and sca
+ 
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
+ 
+-Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+ The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
+ 
+diff --git a/crates/librarian-native/src/parse/transcript.rs b/crates/librarian-native/src/parse/transcript.rs
+index 9180910..0b788d8 100644
+--- a/crates/librarian-native/src/parse/transcript.rs
++++ b/crates/librarian-native/src/parse/transcript.rs
+@@ -63,10 +63,18 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
+             noise += usize::from(damaged(&w.text));
+         }
+     }
+-    count >= 16
+-        && ((noise >= 2 && 30 * noise >= count)
+-            || (debris >= 6 && 10 * debris >= count && noise >= 1)
+-            || (debris >= 12 && 5 * debris >= count))
++    // A full-page scan may contain just a few stray letter fragments.
++    // Require a second reading to pass the same evidence checks as usual.
++    (debris >= 6 && debris > count)
++        || count >= 16
++            && ((noise >= 2 && 30 * noise >= count)
++                || (debris >= 6 && 10 * debris >= count && noise >= 1)
++                || (debris >= 12 && 5 * debris >= count))
++}
++
++fn numeric(text: &str) -> bool {
++    let digits = text.chars().filter(|c| c.is_numeric()).count();
++    digits > 0 && digits * 2 >= letters(text)
+ }
+ 
+ fn align(page: &mut PageInput, first: usize) -> bool {
+@@ -82,7 +90,7 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+         trust += n as f32 * w.confidence;
+     }
+     if recognized < 24
+-        || trust < 0.75 * recognized as f32
++        || trust < (2. / 3.) * recognized as f32
+         || first.saturating_mul(new.len()) > 8_000_000
+     {
+         return false;
+@@ -122,12 +130,32 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+     // Reuse the original slot on exact agreement. A new box may span several
+     // originals. Assign its final index before attaching any conflict edges.
+     let mut same = vec![None; new.len()];
++    let mut pairs = vec![0usize; new.len()];
++    let mut numbers = vec![None; new.len()];
+     for (i, j) in paired.iter().enumerate() {
+-        if let Some(j) = *j
+-            && old[i].text == new[j].text
+-            && same[j].is_none()
+-        {
++        let Some(j) = *j else { continue };
++        pairs[j] += 1;
++        if numeric(&old[i].text) {
++            numbers[j] = Some(i);
++        }
++        if old[i].text == new[j].text && same[j].is_none() {
+             same[j] = Some(i);
++            // Two readings agree at this location. Credit that word once.
++            trust += letters(&new[j].text) as f32 * (1. - new[j].confidence);
++        }
++    }
++    if trust < 0.75 * recognized as f32 {
++        return false;
++    }
++    // One reading may span two amounts or disagree with an existing number.
++    // Keep the original slots and point the competing token back at one of
++    // them. Confidence elsewhere on the page cannot resolve this conflict.
++    for (j, number) in numbers.into_iter().enumerate() {
++        if let Some(i) = number
++            && (pairs[j] > 1 || (same[j].is_none() && new[j].confidence < 0.9))
++        {
++            same[j] = None;
++            new[j].excluded = Some(Exclusion::OcrConflict(i as u32));
+         }
+     }
+     let mut next = first;
+@@ -142,6 +170,9 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+         .collect();
+     for (i, j) in paired.into_iter().enumerate() {
+         let Some(j) = j else { continue };
++        if new[j].excluded.is_some() {
++            continue;
++        }
+         if slots[j] == i {
+             let original = &mut old[i];
+             let seen = &new[j];
+@@ -267,4 +298,42 @@ mod tests {
+         assert_eq!(p.words[4].text, "location");
+         assert_eq!(p.words[3].excluded, None);
+     }
++
++    #[test]
++    fn keep_uncertain_amounts_and_merged_numbers() {
++        fn item(n: i32, text: &str, fresh: bool) -> Word {
++            Word {
++                origin: if fresh { Origin::Ocr } else { Origin::Native },
++                hidden: !fresh,
++                confidence: 0.99,
++                text: text.to_string(),
++                bbox: Rect::new(n as f32 * 60., 30., 55., 12.),
++                ..Word::default()
++            }
++        }
++        let mut p = PageInput {
++            words: vec![
++                item(0, "Independent", false),
++                item(1, "contractor", false),
++                item(2, "$123.00", false),
++                item(3, "100", false),
++                item(4, "200", false),
++                item(5, "t0tal", false),
++                item(0, "Independent", true),
++                item(1, "contractor", true),
++                item(2, "$128.00", true),
++                item(3, "100200", true),
++                item(5, "total", true),
++            ],
++            ..Default::default()
++        };
++        p.words[8].confidence = 0.52;
++        p.words[9].bbox.w = 115.;
++        assert!(align(&mut p, 6));
++        assert!(p.words[2..5].iter().all(|w| w.excluded.is_none()));
++        assert_eq!(p.words[6].excluded, Some(Exclusion::OcrConflict(2)));
++        assert_eq!(p.words[7].excluded, Some(Exclusion::OcrConflict(4)));
++        assert_eq!(p.words[5].excluded, Some(Exclusion::OcrConflict(8)));
++        assert_eq!(p.words[8].text, "total");
++    }
+ }
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 8a7a94f..d377d3a 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -286,7 +286,7 @@ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and sca
+ 
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
+ 
+-Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+ **Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index 949b9a4..ee27d78 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -890,7 +890,7 @@ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and sca
+ 
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
+ 
+-Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words and isolated fragments trigger the check. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches reuse their original slots. Conflicting source words remain available in the word map with links to the new reading. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
++Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+ **Routing and style evidence.** The first parse attempt can render a page with 6 to 4,096 words if a raster placement covers at least half the page area, most words belong to a hidden layer and the total area of eligible word boxes is below 1.5 page areas. The image is bounded at 1,800 by 2,400 pixels. The worker skips this additional drawing on retry. Only the style marks and the inferred face are copied from a temporary sample. A bright band behind dark text counts as a possible highlighter mark when the colour clears above and below it. The style pass cannot verify the spelling of the hidden text.
+ 
+-- 
+2.56.1
+
+
+From 903197c06ba38055b88f220b42950bb384ba4a96 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 14:31:34 -0500
+Subject: [PATCH 3/3] Retain supported horizontal rules on pure OCR pages
+
+---
+ README.md                                |  2 +-
+ crates/librarian-native/src/parse/ink.rs | 30 ++++++++++++++++++++++--
+ docs/PARSING_FOUNDATION.md               |  2 +-
+ docs/RUST_FOUNDATION.md                  |  2 +-
+ 4 files changed, 31 insertions(+), 5 deletions(-)
+
+diff --git a/README.md b/README.md
+index 5dc9a4e..aa972e7 100644
+--- a/README.md
++++ b/README.md
+@@ -250,7 +250,7 @@ librarian --help
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+-The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+diff --git a/crates/librarian-native/src/parse/ink.rs b/crates/librarian-native/src/parse/ink.rs
+index a80fffb..7ddea9a 100644
+--- a/crates/librarian-native/src/parse/ink.rs
++++ b/crates/librarian-native/src/parse/ink.rs
+@@ -276,7 +276,12 @@ fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke
+         word.marks.strikeout &= before || !word.text.chars().any(barred);
+     }
+     let sampled = std::mem::replace(&mut page.rules, drawn);
+-    if page.rules.is_empty() && matches!(boxes, stroke::Boxes::Transcript) {
++    // A scan can supply the same evidence through a fresh reading or an
++    // embedded layer. Do not attach rules across mixed native/image areas.
++    if page.rules.is_empty()
++        && (matches!(boxes, stroke::Boxes::Transcript)
++            || page.words.iter().all(|w| w.origin == Origin::Ocr))
++    {
+         page.rules = transcript_rules(&page.words, &sampled);
+     }
+ }
+@@ -313,7 +318,10 @@ fn transcript_rules(words: &[Word], lines: &[Rect]) -> Vec<Rect> {
+         let mut inside: Vec<_> = words
+             .iter()
+             .filter(|w| {
+-                (first.x..first.right()).contains(&w.bbox.cx())
++                !w.rotated
++                    && w.excluded.is_none()
++                    && w.bbox.finite()
++                    && (first.x..first.right()).contains(&w.bbox.cx())
+                     && (first.y..end).contains(&w.bbox.cy())
+                     && w.text.contains(char::is_alphanumeric)
+             })
+@@ -491,6 +499,24 @@ mod tests {
+         };
+         layer(&mut page, &image, 2);
+         assert_eq!(page.rules.len(), 3);
++        let mut recognized = page.clone();
++        recognized.rules.clear();
++        for w in &mut recognized.words {
++            w.origin = Origin::Ocr;
++            w.hidden = false;
++        }
++        style(&mut recognized, &image, 2);
++        assert_eq!(recognized.rules, page.rules);
++        recognized.rules.clear();
++        recognized.words[0].origin = Origin::Native;
++        style(&mut recognized, &image, 2);
++        assert!(recognized.rules.is_empty());
++        recognized.words[0].origin = Origin::Ocr;
++        for w in &mut recognized.words[2..] {
++            w.rotated = true;
++        }
++        style(&mut recognized, &image, 2);
++        assert!(recognized.rules.is_empty());
+         let vector = Rect::new(12., 118., 80., 0.);
+         page.rules = vec![vector];
+         layer(&mut page, &image, 2);
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index d377d3a..8d4c24d 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -284,7 +284,7 @@ Tesseract supplies a word box for size and stroke measurements. A separate line-
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+-The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index ee27d78..4a75918 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -888,7 +888,7 @@ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+-The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. On a searchable scan without vector rules the parser can recover groups of horizontal rules from the page image. It requires a header and repeated gaps between columns on numeric rows.
++The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+ 
+-- 
+2.56.1
+

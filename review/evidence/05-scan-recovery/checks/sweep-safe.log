@@ -1,0 +1,6 @@
+files 1470  pages 2942  elapsed 134 s
+  parsed                   1424
+  refused                  46
+  parse time per page      56.64 ms
+  refused: it is password-protected; supply an unlocked copy                      25
+  refused: it is damaged or not a PDF                                             21

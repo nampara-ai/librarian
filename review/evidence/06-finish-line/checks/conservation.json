@@ -1,0 +1,178 @@
+{
+  "dp-librarian": {
+    "inputs": 200,
+    "changed": 2,
+    "different_ordered_alnum": 2,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "dp-paddle": {
+    "inputs": 200,
+    "changed": 2,
+    "different_ordered_alnum": 2,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "dp-multilingual": {
+    "inputs": 200,
+    "changed": 2,
+    "different_ordered_alnum": 2,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recover-dev-text": {
+    "inputs": 253,
+    "changed": 20,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recover-dev-table": {
+    "inputs": 211,
+    "changed": 1,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recover-hold-text": {
+    "inputs": 254,
+    "changed": 22,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recover-hold-table": {
+    "inputs": 292,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverfast-dev-text": {
+    "inputs": 253,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverfast-dev-table": {
+    "inputs": 211,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverfast-hold-text": {
+    "inputs": 254,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverfast-hold-table": {
+    "inputs": 292,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-polyfinal-dev-text": {
+    "inputs": 253,
+    "changed": 19,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-polyfinal-dev-table": {
+    "inputs": 211,
+    "changed": 1,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-polyfinal-hold-text": {
+    "inputs": 254,
+    "changed": 22,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-polyfinal-hold-table": {
+    "inputs": 292,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverrich-dev-text": {
+    "inputs": 253,
+    "changed": 20,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverrich-dev-table": {
+    "inputs": 211,
+    "changed": 1,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverrich-hold-text": {
+    "inputs": 254,
+    "changed": 22,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "pb-recoverrich-hold-table": {
+    "inputs": 292,
+    "changed": 0,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "fresh-native": {
+    "inputs": 33,
+    "changed": 1,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "fresh-bare": {
+    "inputs": 46,
+    "changed": 17,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  },
+  "fresh-rendered": {
+    "inputs": 33,
+    "changed": 10,
+    "different_ordered_alnum": 0,
+    "different_alnum_count": 0,
+    "different_digit_count": 0,
+    "different_numeric_tokens": 0
+  }
+}

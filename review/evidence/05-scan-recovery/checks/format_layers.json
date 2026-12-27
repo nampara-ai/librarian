@@ -1,0 +1,36 @@
+{
+  "hold": {
+    "oldlabels": {
+      "normalized_text_styling": 0.7634088042272261,
+      "normalized_title_accuracy": 0.6118643865638705,
+      "semantic_formatting": 0.689989625381446
+    },
+    "reconstructed": {
+      "normalized_text_styling": 0.7566229633520509,
+      "normalized_title_accuracy": 0.6081321320853474,
+      "semantic_formatting": 0.685141761543874
+    },
+    "recover": {
+      "normalized_text_styling": 0.7566229633520509,
+      "normalized_title_accuracy": 0.6081321320853474,
+      "semantic_formatting": 0.685141761543874
+    }
+  },
+  "dev": {
+    "oldlabels": {
+      "normalized_text_styling": 0.7896232005642844,
+      "normalized_title_accuracy": 0.711955975254747,
+      "semantic_formatting": 0.7255933420610564
+    },
+    "reconstructed": {
+      "normalized_text_styling": 0.78977614664913,
+      "normalized_title_accuracy": 0.7265194314064385,
+      "semantic_formatting": 0.7346938940710219
+    },
+    "recover": {
+      "normalized_text_styling": 0.7992999561729396,
+      "normalized_title_accuracy": 0.7257972091842163,
+      "semantic_formatting": 0.7381065924837203
+    }
+  }
+}

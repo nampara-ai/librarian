@@ -1,0 +1,34 @@
+{
+  "dev_table": {
+    "n": 211,
+    "changed": 2,
+    "controls": 209,
+    "unequal": 0,
+    "pages": 211,
+    "ocr": 8
+  },
+  "dev_text": {
+    "n": 32,
+    "changed": 20,
+    "controls": 12,
+    "unequal": 0,
+    "pages": 34,
+    "ocr": 28
+  },
+  "hold_table": {
+    "n": 292,
+    "changed": 0,
+    "controls": 292,
+    "unequal": 0,
+    "pages": 292,
+    "ocr": 14
+  },
+  "hold_text": {
+    "n": 36,
+    "changed": 24,
+    "controls": 12,
+    "unequal": 0,
+    "pages": 36,
+    "ocr": 25
+  }
+}

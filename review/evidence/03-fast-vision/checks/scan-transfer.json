@@ -1,0 +1,197 @@
+{
+  "after-bare": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 0,
+      "matches": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "tables": 24,
+    "table_teds": 0.0
+  },
+  "after-native": {
+    "n": 8,
+    "locked": 1,
+    "with_csv": 3,
+    "tabula_exact_cell": {
+      "reference": 295,
+      "predicted": 685,
+      "matches": 292,
+      "precision": 0.42627737226277373,
+      "recall": 0.9898305084745763,
+      "f1": 0.5959183673469388
+    }
+  },
+  "after-searchable": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 85,
+      "matches": 57,
+      "precision": 0.6705882352941176,
+      "recall": 0.5643564356435643,
+      "f1": 0.6129032258064516
+    },
+    "tables": 24,
+    "table_teds": 0.2921195447832704
+  },
+  "assisted-bare": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 273,
+      "matches": 67,
+      "precision": 0.2454212454212454,
+      "recall": 0.6633663366336634,
+      "f1": 0.3582887700534759
+    },
+    "tables": 24,
+    "table_teds": 0.27737764468654047
+  },
+  "assisted-native": {
+    "n": 8,
+    "locked": 1,
+    "with_csv": 3,
+    "tabula_exact_cell": {
+      "reference": 295,
+      "predicted": 685,
+      "matches": 292,
+      "precision": 0.42627737226277373,
+      "recall": 0.9898305084745763,
+      "f1": 0.5959183673469388
+    }
+  },
+  "assisted-searchable": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 83,
+      "matches": 57,
+      "precision": 0.6867469879518072,
+      "recall": 0.5643564356435643,
+      "f1": 0.6195652173913043
+    },
+    "tables": 24,
+    "table_teds": 0.29388715182574493
+  },
+  "before-bare": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 0,
+      "matches": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "tables": 24,
+    "table_teds": 0.0
+  },
+  "before-native": {
+    "n": 8,
+    "locked": 1,
+    "with_csv": 3,
+    "tabula_exact_cell": {
+      "reference": 295,
+      "predicted": 685,
+      "matches": 292,
+      "precision": 0.42627737226277373,
+      "recall": 0.9898305084745763,
+      "f1": 0.5959183673469388
+    }
+  },
+  "before-searchable": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 70,
+      "matches": 49,
+      "precision": 0.7,
+      "recall": 0.48514851485148514,
+      "f1": 0.5730994152046783
+    },
+    "tables": 24,
+    "table_teds": 0.30841773296945635
+  },
+  "optical-bare": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 273,
+      "matches": 67,
+      "precision": 0.2454212454212454,
+      "recall": 0.6633663366336634,
+      "f1": 0.3582887700534759
+    },
+    "tables": 24,
+    "table_teds": 0.27737764468654047
+  },
+  "optical-native": {
+    "n": 8,
+    "locked": 1,
+    "with_csv": 3,
+    "tabula_exact_cell": {
+      "reference": 295,
+      "predicted": 685,
+      "matches": 292,
+      "precision": 0.42627737226277373,
+      "recall": 0.9898305084745763,
+      "f1": 0.5959183673469388
+    }
+  },
+  "optical-searchable": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 85,
+      "matches": 57,
+      "precision": 0.6705882352941176,
+      "recall": 0.5643564356435643,
+      "f1": 0.6129032258064516
+    },
+    "tables": 24,
+    "table_teds": 0.2905768170576223
+  },
+  "weight-bare": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 0,
+      "matches": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "tables": 24,
+    "table_teds": 0.0
+  },
+  "weight-native": {
+    "n": 8,
+    "locked": 1,
+    "with_csv": 3,
+    "tabula_exact_cell": {
+      "reference": 295,
+      "predicted": 685,
+      "matches": 292,
+      "precision": 0.42627737226277373,
+      "recall": 0.9898305084745763,
+      "f1": 0.5959183673469388
+    }
+  },
+  "weight-searchable": {
+    "n": 48,
+    "title": {
+      "reference": 101,
+      "predicted": 83,
+      "matches": 57,
+      "precision": 0.6867469879518072,
+      "recall": 0.5643564356435643,
+      "f1": 0.6195652173913043
+    },
+    "tables": 24,
+    "table_teds": 0.29542987955139305
+  }
+}

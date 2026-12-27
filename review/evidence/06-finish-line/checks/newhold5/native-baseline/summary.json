@@ -1,0 +1,87 @@
+{
+  "affinity": [
+    4,
+    5
+  ],
+  "all": {
+    "counts": {
+      "bold_marked": 55,
+      "bold_targets": 64,
+      "bold_visible": 64,
+      "italic_marked": 50,
+      "italic_targets": 50,
+      "italic_visible": 50,
+      "matches": 51,
+      "negative_with_any_prediction": 3,
+      "pages": 33,
+      "plain_marked": 10,
+      "plain_targets": 658,
+      "plain_visible": 658,
+      "positive_pages": 25,
+      "positive_with_any_prediction": 23,
+      "predicted": 63,
+      "references": 61,
+      "references_seen_in_text": 59
+    },
+    "metrics": {
+      "bold_marked_rate": 0.859375,
+      "bold_visibility": 1.0,
+      "f1": 0.8225806451612904,
+      "italic_marked_rate": 1.0,
+      "italic_visibility": 1.0,
+      "negative_page_alarm_rate": 0.375,
+      "plain_marked_rate": 0.015197568389057751,
+      "plain_visibility": 1.0,
+      "positive_page_detection": 0.92,
+      "precision": 0.8095238095238095,
+      "recall": 0.8360655737704918,
+      "title_in_output": 0.9672131147540983
+    }
+  },
+  "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "elapsed_s": 27.89121577900005,
+  "failed": 0,
+  "groups_min5": {
+    "arXiv": {
+      "counts": {
+        "bold_marked": 55,
+        "bold_targets": 64,
+        "bold_visible": 64,
+        "italic_marked": 50,
+        "italic_targets": 50,
+        "italic_visible": 50,
+        "matches": 51,
+        "negative_with_any_prediction": 3,
+        "pages": 33,
+        "plain_marked": 10,
+        "plain_targets": 658,
+        "plain_visible": 658,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 23,
+        "predicted": 63,
+        "references": 61,
+        "references_seen_in_text": 59
+      },
+      "metrics": {
+        "bold_marked_rate": 0.859375,
+        "bold_visibility": 1.0,
+        "f1": 0.8225806451612904,
+        "italic_marked_rate": 1.0,
+        "italic_visibility": 1.0,
+        "negative_page_alarm_rate": 0.375,
+        "plain_marked_rate": 0.015197568389057751,
+        "plain_visibility": 1.0,
+        "positive_page_detection": 0.92,
+        "precision": 0.8095238095238095,
+        "recall": 0.8360655737704918,
+        "title_in_output": 0.9672131147540983
+      }
+    }
+  },
+  "lock": "4517fafa18e9c522334c4e659a1031aa5b370b767d3de2c48161cdac6cd789eb",
+  "missing": 0,
+  "ocr": 12,
+  "output_digest": "7da62086065e1750ca5232d8ff048c5ff0df1607bdcb842975e1eda358f7db17",
+  "rc": 0,
+  "reported": 33
+}

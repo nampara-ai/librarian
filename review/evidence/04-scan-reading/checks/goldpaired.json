@@ -1,0 +1,104 @@
+{
+  "semantic_formatting": {
+    "n": 226,
+    "clusters": 226,
+    "paddle_minus_assisted": {
+      "mean": 0.019099960754048313,
+      "cluster_bootstrap_95": [
+        -0.0013303394671212105,
+        0.04054293897474052
+      ],
+      "improved": 19,
+      "equal": 198,
+      "worse": 9
+    },
+    "gold_minus_assisted": {
+      "mean": 0.02643841479012004,
+      "cluster_bootstrap_95": [
+        0.0023805454288823467,
+        0.05148973878282113
+      ],
+      "improved": 22,
+      "equal": 191,
+      "worse": 13
+    },
+    "gold_minus_paddle": {
+      "mean": 0.0073384540360717275,
+      "cluster_bootstrap_95": [
+        -0.004046444023020368,
+        0.021594848162435346
+      ],
+      "improved": 5,
+      "equal": 214,
+      "worse": 7
+    }
+  },
+  "grits_trm_composite": {
+    "n": 292,
+    "clusters": 48,
+    "paddle_minus_assisted": {
+      "mean": 0.0025075352307059864,
+      "cluster_bootstrap_95": [
+        -0.0002546566612618461,
+        0.005660453920029417
+      ],
+      "improved": 7,
+      "equal": 280,
+      "worse": 5
+    },
+    "gold_minus_assisted": {
+      "mean": 0.0025075352307059864,
+      "cluster_bootstrap_95": [
+        -0.000242902618790231,
+        0.0058075742366434455
+      ],
+      "improved": 7,
+      "equal": 280,
+      "worse": 5
+    },
+    "gold_minus_paddle": {
+      "mean": 0.0,
+      "cluster_bootstrap_95": [
+        0.0,
+        0.0
+      ],
+      "improved": 0,
+      "equal": 292,
+      "worse": 0
+    }
+  },
+  "content_faithfulness": {
+    "n": 253,
+    "clusters": 253,
+    "paddle_minus_assisted": {
+      "mean": 0.015983900593511034,
+      "cluster_bootstrap_95": [
+        0.0067280256299405965,
+        0.026155118627047242
+      ],
+      "improved": 44,
+      "equal": 187,
+      "worse": 22
+    },
+    "gold_minus_assisted": {
+      "mean": 0.023869314994858556,
+      "cluster_bootstrap_95": [
+        0.012931457984347293,
+        0.036054087449197976
+      ],
+      "improved": 52,
+      "equal": 177,
+      "worse": 24
+    },
+    "gold_minus_paddle": {
+      "mean": 0.007885414401347525,
+      "cluster_bootstrap_95": [
+        0.002306205812250983,
+        0.015081205423442528
+      ],
+      "improved": 8,
+      "equal": 243,
+      "worse": 2
+    }
+  }
+}

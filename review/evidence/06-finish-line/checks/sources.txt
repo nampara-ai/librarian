@@ -1,0 +1,13 @@
+PRIMARY SOURCES
+
+https://github.com/opendataloader-project/opendataloader-bench/tree/7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109
+https://github.com/run-llama/ParseBench/tree/565cf06b5c89250e128308a3c10a682da076f2ae
+https://huggingface.co/datasets/llamaindex/ParseBench/tree/c09a5adbece6786e5c09eb7d9c012b22e83cadaa
+https://github.com/run-llama/ParseBench/blob/565cf06b5c89250e128308a3c10a682da076f2ae/leaderboard.csv#L97
+https://huggingface.co/datasets/opendatalab/OmniDocBench/tree/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec
+https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd
+https://github.com/doc-analysis/XFUND/releases/tag/v1.0
+https://github.com/zzzDavid/ICDAR-2019-SROIE/tree/27be4271b251c256f695acbade9a801bffe85994/data
+https://github.com/unicode-org/udhr/tree/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr
+
+Source locators for arXiv headings, XFUND documents and script tests appear in their manifests.

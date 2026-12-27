@@ -1,0 +1,24 @@
+{
+  "sha": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "lock": "238f0703187539bfc70b2dddc50b600e4a86178ef0556f71d8f53fb42a8c84cd",
+  "n": 18,
+  "errors": 0,
+  "correct": {
+    "pages": 9,
+    "ocr": 9,
+    "hidden_words": 1122,
+    "word_F1": 0.9977728285077951,
+    "matched_numbers": 126,
+    "target_numbers": 126,
+    "reported_numbers": 126
+  },
+  "weak": {
+    "pages": 9,
+    "ocr": 9,
+    "hidden_words": 1128,
+    "word_F1": 0.9725906277630415,
+    "matched_numbers": 106,
+    "target_numbers": 126,
+    "reported_numbers": 109
+  }
+}

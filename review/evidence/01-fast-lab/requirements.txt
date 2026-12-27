@@ -1,0 +1,4 @@
+numpy==2.3.5
+pypdfium2==5.13.0
+PyMuPDF==1.26.6
+lxml==6.1.1

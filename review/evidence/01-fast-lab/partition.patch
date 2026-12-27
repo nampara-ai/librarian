@@ -1,0 +1,105 @@
+--- a/crates/librarian-core/src/layout/tables/open.rs
++++ b/crates/librarian-core/src/layout/tables/open.rs
+@@ -973,28 +973,45 @@
+         sides
+     }
+ 
+-    fn build(self, ctx: &Ctx, likely: f32) -> Vec<TableNode> {
+-        let words: usize = self.words();
+-        let tables: Vec<TableNode> = self
+-            .abreast(ctx)
++    fn build(self, ctx: &Ctx, likely: f32, sheet: &Sheet, taken: &[usize]) -> Vec<TableNode> {
++        let bbox = self.bbox;
++        let mut expected: Vec<u32> = self.courses.iter()
++            .flat_map(|c| &c.parts)
++            .flat_map(|p| p.words.iter().copied())
++            .collect();
++        expected.sort_unstable();
++        if expected.windows(2).any(|w| w[0] == w[1]) {
++            return Vec::new();
++        }
++        let plans: Vec<Plan> = self.abreast(ctx).into_iter()
++            .flat_map(|side| side.stacked(ctx))
++            .collect();
++        let split = plans.len() > 1;
++        // A failed child invalidates the partition, never just that child.
++        let tables: Option<Vec<TableNode>> = plans.into_iter()
++            .map(|plan| assemble(ctx, plan, likely))
++            .collect();
++        if let Some(tables) = tables
++            && same_ids(&expected, tables.iter().flat_map(|t| t.words()))
++        {
++            return tables;
++        }
++        if !split {
++            return Vec::new();
++        }
++        // Rebuild only on a failed split. Never accept a lost or duplicated ID.
++        Self::new(ctx, sheet, taken, bbox)
++            .and_then(|plan| assemble(ctx, plan, likely))
++            .filter(|table| same_ids(&expected, table.words()))
+             .into_iter()
+-            .flat_map(|side| side.stacked(ctx))
+-            .filter_map(|plan| assemble(ctx, plan, likely))
+-            .collect();
+-        if tables.iter().map(|t| t.words().count()).sum::<usize>() == words {
+-            tables
+-        } else {
+-            Vec::new()
+-        }
+-    }
+-
+-    fn words(&self) -> usize {
+-        self.courses
+-            .iter()
+-            .flat_map(|c| &c.parts)
+-            .map(|p| p.words.len())
+-            .sum()
+-    }
++            .collect()
++    }
++}
++
++fn same_ids(expected_sorted: &[u32], actual: impl Iterator<Item = u32>) -> bool {
++    let mut ids: Vec<u32> = actual.collect();
++    ids.sort_unstable();
++    ids.as_slice() == expected_sorted
+ }
+ 
+ pub(crate) fn from_field(ctx: &Ctx, sheet: &Sheet, field: &Field) -> Vec<TableNode> {
+@@ -1011,7 +1028,7 @@
+             return Vec::new();
+         }
+     }
+-    plan.build(ctx, field.likely)
++    plan.build(ctx, field.likely, sheet, &field.pieces)
+ }
+ 
+ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
+@@ -1023,7 +1040,7 @@
+     let all: Vec<usize> = (0..sheet.pieces.len()).collect();
+     let bbox = union_all(sheet.pieces.iter().map(|p| p.bbox));
+     Plan::new(ctx, &sheet, &all, bbox)
+-        .map(|plan| plan.build(ctx, table.confidence))
++        .map(|plan| plan.build(ctx, table.confidence, &sheet, &all))
+         .unwrap_or_default()
+ }
+ 
+@@ -1121,3 +1138,17 @@
+     drop_empty_tracks(&mut table);
+     Some(table)
+ }
++
++#[cfg(test)]
++mod identity_tests {
++    use super::same_ids;
++
++    #[test]
++    fn same_count_does_not_imply_same_source_words() {
++        let ids = [4, 7, 9];
++        assert!(same_ids(&ids, [9, 4, 7].into_iter()));
++        assert!(!same_ids(&ids, [4, 7, 7].into_iter()));
++        assert!(!same_ids(&ids, [4, 7].into_iter()));
++        assert!(!same_ids(&ids, [4, 7, 10].into_iter()));
++    }
++}

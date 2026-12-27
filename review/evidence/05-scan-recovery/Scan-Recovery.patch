@@ -1,0 +1,1768 @@
+From 33467a8bd594b7f28b59ee810872d89c8d88aae9 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 15:33:20 -0500
+Subject: [PATCH 1/2] Recheck damaged scan layers, verify local script readers
+ and reconcile heading evidence
+
+Add opt-in multilingual OCR, preserve numeric conflicts, join supported OCR fragments, and provide a link label projection for indexing and speech.
+---
+ README.md                                     |   8 +
+ .../librarian-cli/src/gui/library/parsing.rs  |   1 +
+ crates/librarian-cli/src/main.rs              |  13 +-
+ crates/librarian-cli/src/parse_cmd.rs         |   4 +
+ crates/librarian-cli/src/parse_cmd/crew.rs    |   1 +
+ crates/librarian-cli/src/parse_cmd/worker.rs  |   8 +
+ crates/librarian-cli/src/parse_tui.rs         |   1 +
+ crates/librarian-core/src/layout/outline.rs   | 301 ++++++++++++++++++
+ .../librarian-core/src/layout/reconstruct.rs  |  67 +++-
+ crates/librarian-core/src/layout/render.rs    |  81 ++++-
+ crates/librarian-core/src/layout/text.rs      | 158 ++++++++-
+ crates/librarian-native/src/ocr.rs            |  21 +-
+ crates/librarian-native/src/ocr/paddle.rs     |   2 +
+ crates/librarian-native/src/ocr/recovery.rs   | 274 ++++++++++++++++
+ crates/librarian-native/src/parse.rs          |  20 +-
+ .../librarian-native/src/parse/transcript.rs  |  98 +++++-
+ docs/PARSING_FOUNDATION.md                    |  10 +
+ docs/RUST_FOUNDATION.md                       |  12 +-
+ 18 files changed, 1056 insertions(+), 24 deletions(-)
+ create mode 100644 crates/librarian-native/src/ocr/recovery.rs
+
+diff --git a/README.md b/README.md
+index aa972e7..fa287cf 100644
+--- a/README.md
++++ b/README.md
+@@ -250,6 +250,14 @@ librarian --help
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
++
++The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
++
++Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
++
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+diff --git a/crates/librarian-cli/src/gui/library/parsing.rs b/crates/librarian-cli/src/gui/library/parsing.rs
+index af1fe6d..7dd2def 100644
+--- a/crates/librarian-cli/src/gui/library/parsing.rs
++++ b/crates/librarian-cli/src/gui/library/parsing.rs
+@@ -216,6 +216,7 @@ fn execute(
+             .ocr
+             .then_some(&plan.config.processing.ocr_language),
+         selective: false,
++        multilingual: false,
+         careful: None,
+         structure: None,
+         json: false,
+diff --git a/crates/librarian-cli/src/main.rs b/crates/librarian-cli/src/main.rs
+index 58e8f17..bdfe6c9 100644
+--- a/crates/librarian-cli/src/main.rs
++++ b/crates/librarian-cli/src/main.rs
+@@ -317,13 +317,18 @@ enum Command {
+         /// Text only: no bold/italic/link markup or picture markers.
+         #[arg(long)]
+         plain: bool,
++        /// Keep visible hyperlink text in Markdown for speech and indexing.
++        /// Destinations stay in the layout JSON when writing files.
++        #[arg(long)]
++        link_labels: bool,
+         /// Include word indices and positioned words in the JSON.
+         #[arg(long)]
+         words: bool,
+         /// Read pages that have no text with local OCR: the bundled engine when
+         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+-        /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
++        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
++        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
+         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
+         ocr: Option<OcrEffort>,
+         /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
+@@ -384,6 +389,7 @@ enum ConfigCommand {
+ #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+ enum OcrEffort {
+     Selective,
++    Multilingual,
+     Standard,
+     Careful,
+ }
+@@ -551,6 +557,7 @@ async fn run(cli: Cli) -> Result<u8> {
+             furniture,
+             page_markers,
+             plain,
++            link_labels,
+             words,
+             ocr,
+             ref llama_server,
+@@ -571,6 +578,7 @@ async fn run(cli: Cli) -> Result<u8> {
+             };
+             options.furniture |= furniture;
+             options.page_markers = page_markers;
++            options.link_labels = link_labels;
+             return parse_cmd::run(parse_cmd::Request {
+                 root: &root,
+                 source,
+@@ -580,7 +588,8 @@ async fn run(cli: Cli) -> Result<u8> {
+                 options,
+                 words,
+                 ocr: ocr.map(|_| language.as_str()),
+-                selective: ocr == Some(OcrEffort::Selective),
++                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
++                multilingual: ocr == Some(OcrEffort::Multilingual),
+                 careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
+                     server: llama_server.as_deref(),
+                 }),
+diff --git a/crates/librarian-cli/src/parse_cmd.rs b/crates/librarian-cli/src/parse_cmd.rs
+index 2003510..99cf03e 100644
+--- a/crates/librarian-cli/src/parse_cmd.rs
++++ b/crates/librarian-cli/src/parse_cmd.rs
+@@ -28,6 +28,7 @@ pub struct Request<'a> {
+     pub pdfium: Option<&'a Path>,
+     pub ocr: Option<&'a str>,
+     pub selective: bool,
++    pub multilingual: bool,
+     pub careful: Option<Careful<'a>>,
+     pub structure: Option<parse::Scope>,
+     pub json: bool,
+@@ -339,6 +340,9 @@ fn work(
+     if request.selective {
+         settings.push("selective".into());
+     }
++    if request.multilingual {
++        settings.push("multilingual".into());
++    }
+     if request.careful.is_some() {
+         settings.push("careful".into());
+     }
+diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
+index ee963cb..d50375d 100644
+--- a/crates/librarian-cli/src/parse_cmd/crew.rs
++++ b/crates/librarian-cli/src/parse_cmd/crew.rs
+@@ -166,6 +166,7 @@ impl<'a> Crew<'a> {
+                 words: request.words,
+                 ocr: request.ocr.map(str::to_owned),
+                 selective: request.selective,
++                multilingual: request.multilingual,
+                 vision: None,
+                 structure: request.structure,
+                 spread: spread(request, items, room, crowd),
+diff --git a/crates/librarian-cli/src/parse_cmd/worker.rs b/crates/librarian-cli/src/parse_cmd/worker.rs
+index aedd105..e884d66 100644
+--- a/crates/librarian-cli/src/parse_cmd/worker.rs
++++ b/crates/librarian-cli/src/parse_cmd/worker.rs
+@@ -74,6 +74,8 @@ pub struct Settings {
+     pub words: bool,
+     pub ocr: Option<String>,
+     pub selective: bool,
++    #[serde(default)]
++    pub multilingual: bool,
+     pub vision: Option<String>,
+     pub structure: Option<parse::Scope>,
+     pub spread: Spread,
+@@ -205,6 +207,12 @@ impl Bench {
+             && self.reader.is_none()
+         {
+             let mut reader = parse::Reader::find(&self.root, "paddle", language);
++            if self.settings.multilingual {
++                reader
++                    .as_mut()
++                    .context("Multilingual OCR requires Paddle and Tesseract")?
++                    .enable_multilingual()?;
++            }
+             if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision) {
+                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
+             }
+diff --git a/crates/librarian-cli/src/parse_tui.rs b/crates/librarian-cli/src/parse_tui.rs
+index b5dc8ab..1e1456d 100644
+--- a/crates/librarian-cli/src/parse_tui.rs
++++ b/crates/librarian-cli/src/parse_tui.rs
+@@ -358,6 +358,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                             words,
+                             ocr: language.as_deref(),
+                             selective: false,
++                            multilingual: false,
+                             careful: None,
+                             structure,
+                             pdfium: None,
+diff --git a/crates/librarian-core/src/layout/outline.rs b/crates/librarian-core/src/layout/outline.rs
+index d06fa03..5e06ac8 100644
+--- a/crates/librarian-core/src/layout/outline.rs
++++ b/crates/librarian-core/src/layout/outline.rs
+@@ -159,6 +159,227 @@ fn paragraph_intro(
+         && (named || (count <= 16 && text.chars().all(super::text::wide)))
+ }
+ 
++// A background picture can precede all the text of a page. Resolve the
++// opener from its own whitespace and the prose below it.
++fn opens_page(line: &Element, body: &Element) -> bool {
++    let size = line.font_size;
++    if line.role != Role::Paragraph
++        || body.role != Role::Paragraph
++        || line.evidence != Evidence::Layout
++        || size <= 0.0
++        || body.font_size <= 0.0
++        || line.bbox.h > 1.5 * size
++        || size < body.font_size * 0.95
++        || (line.bbox.x - body.bbox.x).abs() > size
++        || line.bbox.w * 2.0 > body.bbox.w
++        || !(size..=3.0 * size).contains(&(body.bbox.y - line.bbox.bottom()))
++        || line.text.ends_with('.')
++        || !line.text.starts_with(char::is_uppercase)
++        || body.text.chars().nth(35).is_none()
++    {
++        return false;
++    }
++    let mut names = 0;
++    for word in line.text.split_whitespace() {
++        let letters = word.strip_suffix('.').unwrap_or(word);
++        if letters.is_empty() || !letters.chars().all(char::is_alphabetic) {
++            return false;
++        }
++        if word.starts_with(char::is_uppercase) {
++            names += 1;
++        } else if letters.chars().count() > 3 {
++            return false;
++        }
++    }
++    names >= 2
++}
++
++// Each column gets a separate reading run. Look for matching labels on
++// one row, each above a distinct, aligned body in a different type size.
++fn panel(page: &[Element], i: usize) -> bool {
++    let line = &page[i];
++    let size = line.font_size;
++    let Some(body) = page.get(i + 1) else {
++        return false;
++    };
++    line.origin == Origin::Native
++        && line.evidence == Evidence::Layout
++        && size > 0.0
++        && line.bbox.h <= 3.0 * size
++        && body.role == Role::Paragraph
++        && (body.bbox.x - line.bbox.x).abs() <= size
++        && (0.0..=3.0 * size).contains(&(body.bbox.y - line.bbox.bottom()))
++        && (body.font_size - size).abs() > 0.1 * size
++        && line.text.starts_with(char::is_alphabetic)
++        && !super::text::sentence_end(&line.text)
++        && !super::text::leader(&line.text)
++}
++
++fn step(line: &Element) -> Option<u16> {
++    let end = line.text.find(|c: char| !c.is_ascii_digit())?;
++    let (prefix, rest) = line.text.split_at(end);
++    if !short_number(prefix)
++        || !rest.trim_start().starts_with(['-', '–', ':'])
++        || !rest.contains(char::is_alphabetic)
++    {
++        return None;
++    }
++    prefix.parse().ok()
++}
++
++fn list_pair(a: &str, b: &str) -> bool {
++    let (Some(left), Some(right)) = (a.chars().next(), b.chars().next()) else {
++        return false;
++    };
++    if super::text::list_marker(b).is_none() {
++        return false;
++    }
++    if left.is_ascii_lowercase() {
++        right.is_ascii_lowercase()
++            && (left as u8).abs_diff(right as u8) == 1
++            && a.as_bytes().get(1) == b.as_bytes().get(1)
++    } else {
++        !left.is_alphanumeric() && left == right
++    }
++}
++
++// A single-column table can arrive as two paragraphs. Require rules
++// spanning both blocks above, between and below them, plus a caption.
++fn column_label(rest: &[Element], rules: &[super::Rect]) -> bool {
++    let [line, body, caption, ..] = rest else {
++        return false;
++    };
++    let size = line.font_size;
++    if caption.role != Role::Caption
++        || body.role != Role::Paragraph
++        || line.bbox.h > 1.5 * size
++        || line.bbox.bottom() > body.bbox.y
++        || body.bbox.bottom() > caption.bbox.y
++        || (line.bbox.x - body.bbox.x).abs() > size
++        || (body.font_size - size).abs() > 0.1 * size
++    {
++        return false;
++    }
++    let width = line.bbox.union(&body.bbox);
++    let rule = |lo: f32, hi: f32| {
++        rules.iter().any(|r| {
++            r.h <= 1.5 && r.x <= width.x && r.right() >= width.right() && (lo..=hi).contains(&r.y)
++        })
++    };
++    rule(line.bbox.y - size, line.bbox.y)
++        && rule(line.bbox.bottom(), body.bbox.y)
++        && rule(body.bbox.bottom(), caption.bbox.y)
++}
++
++// Use the original decisions as anchors so a new guess cannot propagate.
++// Respect bookmarks (applied later) and explicit model classifications.
++pub(super) fn reconcile(page: &mut [Element], faces: &[u32], rules: &[super::Rect]) {
++    let first = page
++        .iter()
++        .position(|e| !e.role.furniture() && !e.text.is_empty());
++    for i in 0..page.len() {
++        if matches!(page[i].role, Role::Heading | Role::Paragraph)
++            && page[i].evidence == Evidence::Layout
++            && page[i].font_size > 0.0
++            && column_label(&page[i..], rules)
++        {
++            page[i].role = Role::Paragraph;
++            page[i].level = None;
++            page[i].evidence = Evidence::Ruling;
++        }
++    }
++    let mut changes = Vec::new();
++    let mut panels = false;
++    for (i, line) in page.iter().enumerate() {
++        if line.evidence != Evidence::Layout || line.font_size <= 0.0 {
++            continue;
++        }
++        let size = line.font_size;
++        let mut near = (i.saturating_sub(4)..(i + 5).min(page.len())).filter(|&j| {
++            (page[j].bbox.x - line.bbox.x).abs() < size * 0.5
++                && (page[j].font_size - size).abs() < size * 0.05
++        });
++        if line.role == Role::Heading {
++            if super::text::list_marker(&line.text).is_some()
++                && near
++                    .any(|j| page[j].role == Role::ListItem && list_pair(&line.text, &page[j].text))
++            {
++                changes.push((i, Role::ListItem));
++            }
++            continue;
++        }
++        if line.role != Role::Paragraph || line.origin != Origin::Native || faces[i] == u32::MAX {
++            continue;
++        }
++        if line.bold && step(line).is_some() {
++            // Require three consecutive counters in reading order. The
++            // other two must already be headings in this face.
++            let steps: Vec<_> = near
++                .filter(|&j| {
++                    faces[i] == faces[j]
++                        && page[j].bold
++                        && (j == i || page[j].role == Role::Heading)
++                })
++                .filter_map(|j| step(&page[j]).map(|n| (j, n)))
++                .collect();
++            if steps
++                .windows(3)
++                .any(|w| w[0].0 <= i && i <= w[2].0 && w[0].1 + 1 == w[1].1 && w[1].1 + 1 == w[2].1)
++            {
++                changes.push((i, Role::Heading));
++                continue;
++            }
++        }
++        if panel(page, i)
++            && (i.saturating_sub(32)..(i + 33).min(page.len())).any(|j| {
++                let other = &page[j];
++                (other.role == Role::Heading
++                    || (other.role == Role::Paragraph && size < page[i + 1].font_size))
++                    && line.bold == other.bold
++                    && faces[i] == faces[j]
++                    && (other.font_size - size).abs() < size * 0.05
++                    && (other.bbox.y - line.bbox.y).abs() < size * 0.5
++                    && (line.bbox.right() + size < other.bbox.x
++                        || other.bbox.right() + size < line.bbox.x)
++                    && panel(page, j)
++                    && (page[i + 1].font_size - page[j + 1].font_size).abs() < size * 0.1
++            })
++        {
++            changes.push((i, Role::Heading));
++            panels = true;
++        }
++    }
++    if let Some(i) = first
++        && let Some(next) = page.get(i + 1)
++    {
++        let line = &page[i];
++        if opens_page(line, next) {
++            changes.push((i, Role::Heading));
++        }
++        // A short kicker above a large, full-width headline on a panelled slide.
++        if panels
++            && line.role == Role::Heading
++            && next.role == Role::Paragraph
++            && line.evidence == Evidence::Layout
++            && next.evidence == Evidence::Layout
++            && line.font_size > 0.0
++            && next.bbox.h <= 3.0 * next.font_size
++            && next.font_size > 1.5 * line.font_size
++            && next.bbox.w > 2.0 * line.bbox.w
++            && (line.bbox.x - next.bbox.x).abs() < line.font_size
++            && (0.0..=2.0 * next.font_size).contains(&(next.bbox.y - line.bbox.bottom()))
++            && page.iter().all(|e| e.font_size <= next.font_size)
++        {
++            changes.push((i, Role::Paragraph));
++            changes.push((i + 1, Role::Heading));
++        }
++    }
++    for (i, role) in changes {
++        page[i].role = role;
++        page[i].level = None;
++    }
++}
++
+ fn title_groups(elements: &mut [Element]) {
+     // Three or more short centered lines of capitals at a shared
+     // pitch form a title stack. Preserve their separate printed labels.
+@@ -574,6 +795,86 @@ mod tests {
+         .unwrap()
+     }
+ 
++    fn paragraph(text: &str, size: f32, x: f32, y: f32) -> Element {
++        let mut line = heading(text, size);
++        line.role = Role::Paragraph;
++        line.bbox.x = x;
++        line.bbox.y = y;
++        line
++    }
++
++    #[test]
++    fn parallel_panels_require_matching_faces_and_distinct_bodies() {
++        let mut page = [
++            heading("Stock", 14.0),
++            paragraph("Current inventory", 10.0, 0.0, 20.0),
++            paragraph("Orders", 14.0, 220.0, 0.0),
++            paragraph("Incoming shipments", 10.0, 220.0, 20.0),
++        ];
++        reconcile(&mut page, &[1, 2, 3, 2], &[]);
++        assert_eq!(page[2].role, Role::Paragraph);
++        let mut short = page[..3].to_vec();
++        reconcile(&mut short, &[1, 2, 1], &[]);
++        assert_eq!(short[2].role, Role::Paragraph);
++        reconcile(&mut page, &[1, 2, 1, 2], &[]);
++        assert_eq!(page[2].role, Role::Heading);
++    }
++
++    #[test]
++    fn ruled_column_with_caption_keeps_label_out_of_outline() {
++        let mut page = [
++            heading("Archive Names", 10.0),
++            paragraph(
++                "The first record is held in the main branch.",
++                10.0,
++                0.0,
++                30.0,
++            ),
++            paragraph("Records", 10.0, 0.0, 50.0),
++        ];
++        page[0].bbox.y = 2.0;
++        page[1].bbox.w = 180.0;
++        page[2].role = Role::Caption;
++        let lines = [0.0, 20.0, 45.0].map(|y| super::super::Rect::new(0.0, y, 190.0, 0.0));
++        reconcile(&mut page, &[0; 3], &lines[..2]);
++        assert_eq!(page[0].role, Role::Heading);
++        reconcile(&mut page, &[0; 3], &lines);
++        grade(&mut page, 1, false);
++        assert_eq!(page[0].role, Role::Paragraph);
++    }
++
++    #[test]
++    fn numbered_steps_follow_their_series_in_reading_order() {
++        let mut page = [
++            paragraph("7 - Dispatch", 12.0, 0.0, 0.0),
++            heading("8 - Delivery", 12.0),
++            heading("9 - Returns", 12.0),
++        ];
++        for line in &mut page {
++            line.bold = true;
++        }
++        page.swap(1, 2);
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::Paragraph);
++        page.swap(1, 2);
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::Heading);
++    }
++
++    #[test]
++    fn observed_list_run_leaves_bookmarks_intact() {
++        let mut page = [
++            heading("• Shipping", 11.0),
++            heading("• Tracking", 11.0),
++            heading("• Returns", 11.0),
++        ];
++        page[1].role = Role::ListItem;
++        page[2].evidence = Evidence::Declared;
++        reconcile(&mut page, &[0; 3], &[]);
++        assert_eq!(page[0].role, Role::ListItem);
++        assert_eq!(page[2].role, Role::Heading);
++    }
++
+     #[test]
+     fn repeated_section_numbers_constrain_type_size_but_preserve_bookmarks() {
+         let mut headings = [
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index da96080..9b024a5 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -1755,6 +1755,56 @@ fn normalized(text: &str) -> String {
+         .collect()
+ }
+ 
++// OCR estimates type size from ink boxes. A tall line in an equation or
++// table can look like a heading on size alone. Use the same block judge
++// as searchable scans, keeping independent section and display cues.
++fn retain_ocr_role(line: &Element, body: f32) -> bool {
++    let text = line.text.trim();
++    // The heading judge uses capitalisation. Preserve the rules for
++    // scripts where those features are unavailable.
++    if text
++        .chars()
++        .any(|c| c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase())
++    {
++        return true;
++    }
++    if line.role != Role::Heading || text::leader(text) || text::caption_like(text) {
++        return false;
++    }
++    let numbered = text::section_number(text)
++        && text
++            .split_once(char::is_whitespace)
++            .is_some_and(|(_, title)| title.trim_start().starts_with(char::is_uppercase));
++    let display = line.font_size >= 1.5 * body.max(1.0)
++        && text.starts_with(char::is_uppercase)
++        && !text::sentence_end(text)
++        && text
++            .split_whitespace()
++            .filter(|w| w.chars().all(char::is_alphabetic))
++            .take(3)
++            .count()
++            == 3;
++    numbered || display
++}
++
++#[test]
++fn scan_headings_need_support_beyond_ink_height() {
++    let mut line = element(1, Role::Heading, Rect::new(10.0, 20.0, 250.0, 21.0));
++    line.origin = Origin::Ocr;
++    line.font_size = 18.0;
++    line.text = "US$ 1445 332 10".into();
++    assert!(!retain_ocr_role(&line, 10.0));
++    line.text = "County election results".into();
++    assert!(retain_ocr_role(&line, 10.0));
++    line.font_size = 10.0;
++    line.text = "2.6 Results".into();
++    assert!(retain_ocr_role(&line, 10.0));
++    line.role = Role::Paragraph;
++    assert!(!retain_ocr_role(&line, 10.0));
++    line.text = "فصل جديد".into();
++    assert!(retain_ocr_role(&line, 10.0));
++}
++
+ pub fn reconstruct(input: &DocumentInput) -> Document {
+     observe(input, |_, _| {})
+ }
+@@ -1865,7 +1915,9 @@ pub fn observe(
+     for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
+         let element = &mut elements[index];
+         record(element, &traits);
+-        if guided.contains(&element.page) || element.origin == Origin::Ocr {
++        if guided.contains(&element.page)
++            || (element.origin == Origin::Ocr && retain_ocr_role(element, body))
++        {
+             continue;
+         }
+         let likely = super::judge::heading(&traits);
+@@ -1881,6 +1933,19 @@ pub fn observe(
+         }
+     }
+ 
++    let mut start = 0;
++    for page in &reading {
++        let end = start
++            + elements[start..]
++                .iter()
++                .take_while(|e| e.page == page.number)
++                .count();
++        if page.regions.is_none() {
++            super::outline::reconcile(&mut elements[start..end], &faces[start..end], &page.rules);
++        }
++        start = end;
++    }
++
+     // Headings the author declared in the bookmarks outrank typography.
+     for item in &input.outline {
+         let want = normalized(&item.title);
+diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
+index 5a9d024..187900f 100644
+--- a/crates/librarian-core/src/layout/render.rs
++++ b/crates/librarian-core/src/layout/render.rs
+@@ -10,6 +10,9 @@ pub struct RenderOptions {
+     pub page_markers: bool,
+     /// Emit bold, italic, code and link markup inside text.
+     pub styles: bool,
++    /// Use printed link labels only in Markdown. Source destinations stay in the layout.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub link_labels: bool,
+     /// Mark the position of pictures with an HTML comment.
+     pub pictures: bool,
+     /// Project grouped column headings and retained illustrations for portable reading.
+@@ -21,6 +24,7 @@ impl Default for RenderOptions {
+         Self {
+             furniture: false,
+             page_markers: false,
++            link_labels: false,
+             styles: true,
+             pictures: true,
+             reading_edition: false,
+@@ -34,6 +38,7 @@ impl RenderOptions {
+         Self {
+             furniture: false,
+             page_markers: false,
++            link_labels: false,
+             styles: false,
+             pictures: false,
+             reading_edition: false,
+@@ -238,6 +243,28 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String
+     out
+ }
+ 
++// For search and speech, a destination that was never printed should not
++// be read aloud or indexed as body text. Keep all source spans untouched.
++fn projected(
++    text: &str,
++    spans: &[Span],
++    from: usize,
++    setting: Setting,
++    options: RenderOptions,
++) -> String {
++    if options.link_labels && spans.iter().any(|s| s.link.is_some()) {
++        let mut labels = spans.to_vec();
++        for span in &mut labels {
++            if span.link.take().is_some() {
++                // Link underlines are suppressed in the ordinary projection too.
++                span.underline = false;
++            }
++        }
++        return dressed(text, &labels, from, setting);
++    }
++    dressed(text, spans, from, setting)
++}
++
+ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+     let text = element.text.as_str();
+     // Letter-spaced headings can arrive as one source word per
+@@ -276,8 +303,20 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+         && body.starts_with(' ')
+         && body.trim_start().starts_with(char::is_uppercase)
+     {
+-        let head = dressed(title, std::slice::from_ref(span), 0, Setting::Prose);
+-        let rest = dressed(text, &element.spans[1..], title.len(), Setting::Prose);
++        let head = projected(
++            title,
++            std::slice::from_ref(span),
++            0,
++            Setting::Prose,
++            options,
++        );
++        let rest = projected(
++            text,
++            &element.spans[1..],
++            title.len(),
++            Setting::Prose,
++            options,
++        );
+         return format!("{head}\n{}", rest.trim_start());
+     }
+     let setting = if matches!(element.role, Role::Title | Role::Heading) {
+@@ -300,9 +339,9 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+             code: false,
+             ..span.clone()
+         };
+-        return dressed(text, &[prose], from, setting);
++        return projected(text, &[prose], from, setting, options);
+     }
+-    dressed(text, &element.spans, from, setting)
++    projected(text, &element.spans, from, setting, options)
+ }
+ 
+ #[derive(Debug, Serialize, Deserialize)]
+@@ -343,7 +382,7 @@ pub(crate) fn table(
+         // determine which printed words receive inline emphasis.
+         let setting = if html { Setting::Html } else { Setting::Cell };
+         let spans = if options.styles { &cell.spans[..] } else { &[] };
+-        dressed(&cell.text, spans, 0, setting)
++        projected(&cell.text, spans, 0, setting, options)
+     };
+     let project_headers = options.reading_edition
+         && header_rows > 0
+@@ -751,6 +790,38 @@ pub fn markdown_with_locations(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn visible_links_keep_emphasis_and_uri_in_the_source() {
++        let span = Span {
++            start: 0,
++            end: 4,
++            bold: true,
++            underline: true,
++            link: Some("https://example.org/invoice/42".into()),
++            ..Span::default()
++        };
++        let opts = RenderOptions {
++            link_labels: true,
++            ..Default::default()
++        };
++        let text = "Bill https://example.org";
++        for (setting, expected) in [
++            (Setting::Prose, "**Bill** https://example.org"),
++            (Setting::Cell, "**Bill** https://example.org"),
++            (Setting::Html, "<b>Bill</b> https://example.org"),
++        ] {
++            assert_eq!(
++                projected(text, std::slice::from_ref(&span), 0, setting, opts),
++                expected
++            );
++        }
++        assert_eq!(span.link.as_deref(), Some("https://example.org/invoice/42"));
++        assert!(
++            projected(text, &[span], 0, Setting::Prose, RenderOptions::default())
++                .contains("](https://example.org/invoice/42)")
++        );
++    }
++
+     #[test]
+     fn a_struck_code_price_keeps_its_deletion_and_link() {
+         let span = Span {
+diff --git a/crates/librarian-core/src/layout/text.rs b/crates/librarian-core/src/layout/text.rs
+index ce8a8c6..4240489 100644
+--- a/crates/librarian-core/src/layout/text.rs
++++ b/crates/librarian-core/src/layout/text.rs
+@@ -18,6 +18,7 @@ pub(crate) struct DocStats {
+     /// The typesetter breaks words at line ends (justified, hyphenated text).
+     pub hyphenating: bool,
+     pub english: bool,
++    ocr_english: bool,
+ }
+ 
+ pub(crate) struct Ctx<'a> {
+@@ -131,6 +132,7 @@ pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
+ impl DocStats {
+     pub fn measure<'a>(pages: impl Iterator<Item = &'a PageInput>) -> Self {
+         // Character-weighted mode of half-point sizes.
++        let mut ocr = false;
+         let mut histogram: HashMap<i32, usize> = HashMap::new();
+         let mut vocab = HashSet::new();
+         let mut ratios = Vec::new();
+@@ -145,6 +147,7 @@ impl DocStats {
+                 .iter()
+                 .filter(|w| !w.rotated && page.readable(w, hidden_layer))
+             {
++                ocr |= word.origin == super::Origin::Ocr;
+                 *histogram
+                     .entry((word_size(word) * 2.0).round() as i32)
+                     .or_default() += word.text.chars().count();
+@@ -195,12 +198,18 @@ impl DocStats {
+         } else {
+             quantile(&mut ratios, 0.25)
+         };
+-        let english = hyphen_ends > 0 && mostly_english(&vocab);
++        let evidence = if hyphen_ends > 0 || ocr {
++            english_evidence(&vocab)
++        } else {
++            0
++        };
++        let english = hyphen_ends > 0 && evidence > 0;
+         DocStats {
+             body,
+             pitch,
+             vocab,
+             english,
++            ocr_english: ocr && evidence >= 16,
+             // Hyphenated typesetting breaks a few percent of all lines; a ragged
+             // document only ends a line on a hyphen when a compound lands there.
+             hyphenating: line_count >= 20 && hyphen_ends * 50 >= line_count,
+@@ -702,7 +711,7 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
+     !stats.hyphenating
+ }
+ 
+-fn mostly_english(vocab: &HashSet<String>) -> bool {
++fn english_evidence(vocab: &HashSet<String>) -> usize {
+     let (mut known, mut words) = (0usize, 0usize);
+     for word in vocab {
+         if word.chars().nth(1).is_some() && word.chars().all(char::is_alphabetic) {
+@@ -710,7 +719,59 @@ fn mostly_english(vocab: &HashSet<String>) -> bool {
+             known += usize::from(recognized(word));
+         }
+     }
+-    words > 0 && known * 2 >= words
++    if known * 2 >= words { words } else { 0 }
++}
++
++// The recognizer can emit a false blank inside a single word. Leave the
++// source boxes intact. Compose only adjacent fragments of ordinary prose.
++fn split_ocr_word(left: &Word, right: &Word) -> bool {
++    if left.origin != super::Origin::Ocr
++        || right.origin != super::Origin::Ocr
++        || left.line != right.line
++        || left.font != right.font
++        || left.ink_font != right.ink_font
++        || [left, right].iter().any(|w| {
++            w.excluded.is_some()
++                || w.rotated
++                || w.hidden
++                || w.leftward
++                || w.quarter_turns != 0
++                || !w.scripts.is_empty()
++                || w.superscript_start.is_some()
++                || !w.marks.is_empty()
++        })
++    {
++        return false;
++    }
++    let a = left.text.as_str();
++    let b = right.text.trim_end_matches(['.', ',', ';', ':', '!', '?']);
++    if a.is_empty()
++        || b.is_empty()
++        || !(4..=18).contains(&(a.len() + b.len()))
++        || !a.as_bytes()[0].is_ascii_alphabetic()
++        || !a.as_bytes()[1..].iter().all(u8::is_ascii_lowercase)
++        || !b.bytes().all(|c| c.is_ascii_lowercase())
++        || matches!(a, "a" | "A" | "I" | "i")
++        || matches!(b, "a" | "i")
++    {
++        return false;
++    }
++    let size = word_size(left).min(word_size(right));
++    let gap = (right.bbox.x - left.bbox.right()) / size;
++    let stray = a.len() == 1 || b.len() == 1;
++    if !(-0.10..=if stray { 0.42 } else { 0.25 }).contains(&gap)
++        || (word_size(left) - word_size(right)).abs() > 0.15 * size
++        || (word_baseline(left) - word_baseline(right)).abs() > 0.25 * size
++    {
++        return false;
++    }
++    let mut joined = a.to_ascii_lowercase();
++    if !stray && (a.len() < 3 || recognized(&joined)) && (b.len() < 3 || recognized(b)) {
++        return false;
++    }
++    joined.push_str(b);
++    // A whole dictionary entry is stronger evidence than a generated stem.
++    crate::lexicon::listed(&joined)
+ }
+ 
+ /// Join lines into text with inline style spans and repaired line breaks.
+@@ -813,12 +874,23 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+                         && left.text.ends_with(char::is_alphabetic)
+                         && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
+                         && gap < 0.4 * word_size(word);
+-                    separator =
+-                        if stretched || trailing || label || cjk_ordinal(ctx, line, word_index) {
+-                            ""
+-                        } else {
+-                            " "
+-                        };
++                    separator = if stretched
++                        || trailing
++                        || label
++                        || cjk_ordinal(ctx, line, word_index)
++                        || (ctx.stats.ocr_english
++                            && join == Join::Flow
++                            && !line.mono
++                            && !style.code
++                            && style.link.is_none()
++                            && style.script == Script::Level
++                            && run.as_ref().is_some_and(|(active, _)| *active == style)
++                            && split_ocr_word(left, word))
++                    {
++                        ""
++                    } else {
++                        " "
++                    };
+                 } else if join == Join::Lines {
+                     separator = "\n";
+                 } else {
+@@ -922,3 +994,71 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents:
+ pub(crate) fn non_space_chars(text: &str) -> u64 {
+     text.chars().filter(|c| !c.is_whitespace()).count() as u64
+ }
++
++#[test]
++fn false_ocr_blanks_preserve_provenance_and_style_boundaries() {
++    use super::{Origin, Rect};
++    let sample = |a: &str, b: &str, join: Join, edit: fn(&mut Word)| {
++        let mut left = Word {
++            text: a.to_string(),
++            size: 10.0,
++            bbox: Rect::new(10., 10., 15., 10.),
++            origin: Origin::Ocr,
++            ..Word::default()
++        };
++        let right = Word {
++            text: b.to_string(),
++            bbox: Rect::new(27., 10., 18., 10.),
++            ..left.clone()
++        };
++        edit(&mut left);
++        let page = PageInput {
++            words: vec![left, right],
++            ..PageInput::default()
++        };
++        let mut stats = DocStats::measure(std::iter::once(&page));
++        stats.ocr_english = true;
++        let ctx = Ctx {
++            page: &page,
++            fonts: &[],
++            stats: &stats,
++        };
++        let line = Line::build(&ctx, vec![0, 1]);
++        let result = compose(&ctx, &[&line], join);
++        assert_eq!(page.words[0].text, a);
++        assert_eq!(page.words[1].text, b);
++        result.text
++    };
++    let unchanged: fn(&mut Word) = |_| {};
++    assert_eq!(
++        sample("distri", "bution,", Join::Flow, unchanged),
++        "distribution,"
++    );
++    assert_eq!(sample("F", "ollowing", Join::Flow, unchanged), "Following");
++    for (a, b) in [
++        ("a", "new"),
++        ("no", "es"),
++        ("in", "to"),
++        ("T", "Smith"),
++        ("12", "345"),
++        ("x", "200"),
++        ("I", "sland"),
++    ] {
++        assert_eq!(sample(a, b, Join::Flow, unchanged), format!("{a} {b}"));
++    }
++    for edit in [
++        (|w: &mut Word| w.font = 1) as fn(&mut Word),
++        |w| w.line = 1,
++        |w| w.origin = Origin::Native,
++        |w| w.marks.underline = true,
++        |w| w.bbox.x = 1.,
++    ] {
++        assert_eq!(
++            sample("distri", "bution", Join::Flow, edit),
++            "distri bution"
++        );
++    }
++    for mode in [Join::Cell, Join::Lines] {
++        assert_eq!(sample("distri", "bution", mode, unchanged), "distri bution");
++    }
++}
+diff --git a/crates/librarian-native/src/ocr.rs b/crates/librarian-native/src/ocr.rs
+index 7465f6d..88f338f 100644
+--- a/crates/librarian-native/src/ocr.rs
++++ b/crates/librarian-native/src/ocr.rs
+@@ -5,6 +5,7 @@ use std::path::Path;
+ mod detect;
+ mod gather;
+ mod paddle;
++pub(crate) mod recovery;
+ mod spacing;
+ mod strip;
+ mod support;
+@@ -46,6 +47,10 @@ fn tesseract_command() -> std::process::Command {
+ 
+ /// The languages for which Tesseract has data on this machine.
+ pub fn tesseract_languages() -> Result<Vec<String>> {
++    Ok(inventory()?.0)
++}
++
++fn inventory() -> Result<(Vec<String>, bool)> {
+     let output = tesseract_command()
+         .arg("--list-langs")
+         .stdin(std::process::Stdio::null())
+@@ -65,7 +70,7 @@ pub fn tesseract_languages() -> Result<Vec<String>> {
+     if languages.is_empty() {
+         bail!("Tesseract reports no installed language data");
+     }
+-    Ok(languages)
++    Ok((languages, text.lines().any(|l| l.trim() == "osd")))
+ }
+ 
+ /// The value to pass to Tesseract for a configured language. A value whose
+@@ -124,9 +129,14 @@ fn upright(turn: &u32) -> bool {
+ /// the top and height of its line, so that words of a line share a baseline.
+ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
+     let language = resolved_tesseract_language(language)?;
++    let text = invoke(image, &["stdout", "-l", &language, "tsv"], 180)?;
++    parse_tsv(&text)
++}
++
++fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
+     let mut child = tesseract_command()
+         .arg(image)
+-        .args(["stdout", "-l", &language, "tsv"])
++        .args(args)
+         .stdin(std::process::Stdio::null())
+         .stdout(std::process::Stdio::piped())
+         .stderr(std::process::Stdio::null())
+@@ -138,13 +148,14 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
+         let mut text = String::new();
+         std::io::Read::read_to_string(&mut pipe, &mut text).map(|_| text)
+     });
+-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
++    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+     let status = loop {
+         if let Some(status) = child.try_wait()? {
+             break status;
+         }
+         if std::time::Instant::now() > deadline {
+             let _ = child.kill();
++            let _ = child.wait();
+             bail!("Tesseract timed out");
+         }
+         std::thread::sleep(std::time::Duration::from_millis(40));
+@@ -155,6 +166,10 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
+     if !status.success() {
+         bail!("Tesseract failed; check installation and language data");
+     }
++    Ok(text)
++}
++
++fn parse_tsv(text: &str) -> Result<Vec<OcrWord>> {
+     let mut words: Vec<(OcrWord, [u32; 4])> = Vec::new();
+     for row in text.lines().skip(1) {
+         let c: Vec<_> = row.splitn(12, '\t').collect();
+diff --git a/crates/librarian-native/src/ocr/paddle.rs b/crates/librarian-native/src/ocr/paddle.rs
+index 8d40f75..ea8c219 100644
+--- a/crates/librarian-native/src/ocr/paddle.rs
++++ b/crates/librarian-native/src/ocr/paddle.rs
+@@ -58,6 +58,7 @@ pub struct Paddle {
+     recent: Option<usize>,
+     workers: usize,
+     vision: Option<Vision>,
++    pub(crate) multilingual: bool,
+ }
+ 
+ struct Script {
+@@ -504,6 +505,7 @@ impl Paddle {
+             workers,
+             environment,
+             vision: None,
++            multilingual: false,
+         })
+     }
+ 
+diff --git a/crates/librarian-native/src/ocr/recovery.rs b/crates/librarian-native/src/ocr/recovery.rs
+new file mode 100644
+index 0000000..620d9e7
+--- /dev/null
++++ b/crates/librarian-native/src/ocr/recovery.rs
+@@ -0,0 +1,274 @@
++//! Optional script specialists for uncertain scans. Script detection proposes
++//! a reader. The proposed reader must supply its own evidence on the same ink.
++use super::{OcrWord, inventory, invoke, parse_tsv, resolved_tesseract_language};
++use anyhow::{Result, ensure};
++use image::DynamicImage;
++
++const PACKS: &[(&str, &[&str])] = &[
++    ("Arabic", &["ara"]),
++    ("Hebrew", &["heb"]),
++    ("Bengali", &["ben"]),
++    ("Devanagari", &["hin", "mar"]),
++    ("Kannada", &["kan", "sin"]),
++    ("Sinhala", &["sin", "kan"]),
++    ("Telugu", &["tel", "kan"]),
++    ("Tamil", &["tam"]),
++    ("Thai", &["tha"]),
++    ("Greek", &["ell"]),
++    ("Cyrillic", &["rus"]),
++    ("Hangul", &["kor"]),
++    ("Japanese", &["jpn"]),
++    ("Han", &["chi_sim", "chi_tra"]),
++];
++
++pub(crate) fn check() -> Result<()> {
++    let (languages, osd) = inventory()?;
++    ensure!(osd, "Multilingual OCR needs Tesseract's osd.traineddata");
++    ensure!(
++        PACKS
++            .iter()
++            .any(|(_, packs)| packs.iter().any(|&p| languages.iter().any(|l| l == p))),
++        "Install a matching Tesseract script pack for multilingual OCR"
++    );
++    Ok(())
++}
++
++fn candidates(output: &str) -> Option<&'static [&'static str]> {
++    let field = |prefix| {
++        output
++            .lines()
++            .find_map(|line| line.strip_prefix(prefix).map(str::trim))
++    };
++    if field("Rotate:")? != "0" {
++        return None;
++    }
++    let script = field("Script:")?;
++    PACKS.iter().find(|(name, _)| *name == script).map(|x| x.1)
++}
++
++fn supports(pack: &str, c: char) -> bool {
++    let n = c as u32;
++    match pack {
++        "ara" => (0x600..=0x6ff).contains(&n),
++        "heb" => (0x590..=0x5ff).contains(&n),
++        "ben" => (0x980..=0x9ff).contains(&n),
++        "hin" | "mar" => (0x900..=0x97f).contains(&n),
++        "kan" => (0xc80..=0xcff).contains(&n),
++        "sin" => (0xd80..=0xdff).contains(&n),
++        "tel" => (0xc00..=0xc7f).contains(&n),
++        "tam" => (0xb80..=0xbff).contains(&n),
++        "tha" => (0xe00..=0xe7f).contains(&n),
++        "ell" => (0x370..=0x3ff).contains(&n),
++        "rus" => (0x400..=0x52f).contains(&n),
++        "kor" => (0xac00..=0xd7af).contains(&n),
++        "jpn" => (0x3040..=0x30ff).contains(&n) || (0x3400..=0x9fff).contains(&n),
++        "chi_sim" | "chi_tra" => (0x3400..=0x9fff).contains(&n),
++        _ => false,
++    }
++}
++
++fn letters(words: &[OcrWord]) -> impl Iterator<Item = char> + '_ {
++    words
++        .iter()
++        .flat_map(|w| w.text.chars())
++        .filter(|c| c.is_alphabetic())
++}
++
++fn mean(words: &[OcrWord]) -> f32 {
++    words.iter().map(|w| w.score).sum::<f32>() / words.len().max(1) as f32
++}
++
++fn eligible(primary: &[OcrWord]) -> bool {
++    if primary.len() < 8 || primary.iter().any(|w| w.turn != 0 && w.score >= 0.9) {
++        return false;
++    }
++    let weak = mean(primary) < 0.80;
++    let mut letters_seen = 0;
++    let mut indic = 0;
++    for c in letters(primary) {
++        letters_seen += 1;
++        indic += usize::from((0x900..=0xdff).contains(&(c as u32)));
++    }
++    letters_seen >= 40 && (weak || (indic * 2 >= letters_seen && mean(primary) < 0.9))
++}
++
++// Compare coverage separately from confidence. Paddle reports the weakest
++// character of each word and Tesseract a word score. Their scales differ.
++fn evidence(primary: &[OcrWord], words: &[OcrWord], pack: &str) -> Option<f32> {
++    // Some TSV readers emit a box for every glyph or combining mark.
++    // Inserting a word boundary at each box destroys the reading order of
++    // attached marks. Keep the primary reading when segmentation collapses.
++    let fragments = words
++        .iter()
++        .filter(|w| w.text.chars().filter(|c| c.is_alphabetic()).take(2).count() < 2)
++        .count();
++    if words.len() > primary.len().saturating_mul(4) && 2 * fragments >= words.len() {
++        return None;
++    }
++    let score = mean(words);
++    if words.len() < 8
++        || !score.is_finite()
++        || score < 0.60
++        || words.iter().filter(|w| w.score >= 0.75).count() * 2 < words.len()
++    {
++        return None;
++    }
++    let total = letters(words).count();
++    let matching = letters(words).filter(|&c| supports(pack, c)).count();
++    if matching < 32 || matching * 2 < total || total * 3 < letters(primary).count() * 2 {
++        return None;
++    }
++    // Compare occupied areas at low resolution, tolerating one neighboring
++    // tile in each direction. A dense single column must not displace a page.
++    let mut size = [1.0_f32; 2];
++    for w in primary.iter().chain(words) {
++        if !w.rect.iter().all(|v| v.is_finite()) || w.rect[2] <= 0. || w.rect[3] <= 0. {
++            return None;
++        }
++        for (axis, end) in size.iter_mut().enumerate() {
++            *end = end.max(w.rect[axis] + w.rect[axis + 2]);
++        }
++    }
++    let tile = |c: f32, axis: usize| ((c / size[axis]) * 16.).clamp(0., 15.) as usize;
++    let mut tiles = [0_u32; 16];
++    for w in words {
++        let start = tile(w.rect[0], 0).saturating_sub(1);
++        let last = (tile(w.rect[0] + w.rect[2], 0) + 1).min(15);
++        let mask = (2_u32 << last) - (1_u32 << start);
++        let top = tile(w.rect[1], 1).saturating_sub(1);
++        let bottom = (tile(w.rect[1] + w.rect[3], 1) + 1).min(15);
++        for row in &mut tiles[top..=bottom] {
++            *row |= mask;
++        }
++    }
++    let covered = primary
++        .iter()
++        .filter(|w| {
++            let x = tile(w.rect[0] + w.rect[2] / 2., 0);
++            let y = tile(w.rect[1] + w.rect[3] / 2., 1);
++            tiles[y] & (1 << x) != 0
++        })
++        .count();
++    if covered * 4 < primary.len() * 3 {
++        return None;
++    }
++    let same_script =
++        letters(primary).filter(|&c| supports(pack, c)).count() * 2 >= letters(primary).count();
++    if same_script && mean(primary) >= 0.7 && score < 0.80 {
++        return None;
++    }
++    // Protect confident amounts, dates and identifiers. Compare full digit
++    // strings with multiplicity so that one amount cannot back two entries.
++    let digits = |w: &OcrWord| {
++        w.text
++            .chars()
++            .filter(char::is_ascii_digit)
++            .collect::<String>()
++    };
++    let mut present = std::collections::BTreeMap::new();
++    for token in words.iter().map(digits).filter(|d| d.len() >= 3) {
++        *present.entry(token).or_insert(0_usize) += 1;
++    }
++    for token in primary
++        .iter()
++        .filter(|w| w.score >= 0.95)
++        .map(digits)
++        .filter(|d| d.len() >= 3)
++    {
++        let count = present.get_mut(&token)?;
++        *count = count.checked_sub(1)?;
++    }
++    Some(score)
++}
++
++pub(crate) fn read(image: &DynamicImage, primary: &[OcrWord]) -> Option<Vec<OcrWord>> {
++    if !eligible(primary) {
++        return None;
++    }
++    let file = tempfile::Builder::new().suffix(".png").tempfile().ok()?;
++    image
++        .save_with_format(file.path(), image::ImageFormat::Png)
++        .ok()?;
++    let osd = invoke(file.path(), &["stdout", "-l", "osd", "--psm", "0"], 15).ok()?;
++    let mut best = None;
++    let mut high = 0.;
++    for &pack in candidates(&osd)? {
++        if resolved_tesseract_language(pack).is_err() {
++            continue;
++        }
++        let Ok(words) =
++            invoke(file.path(), &["stdout", "-l", pack, "tsv"], 45).and_then(|s| parse_tsv(&s))
++        else {
++            continue;
++        };
++        if let Some(score) = evidence(primary, &words, pack)
++            && score > high
++        {
++            high = score;
++            best = Some(words);
++        }
++    }
++    best
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn page(text: &str, score: f32) -> Vec<OcrWord> {
++        (0..12)
++            .map(|line| OcrWord {
++                text: text.to_owned(),
++                rect: [10., 20. * line as f32, 120., 12.],
++                line,
++                score,
++                ink: None,
++                turn: 0,
++                reread: false,
++            })
++            .collect()
++    }
++
++    #[test]
++    fn detection_only_nominates_known_readers_on_upright_text() {
++        assert_eq!(
++            candidates("Rotate: 0\nScript: Kannada\n"),
++            Some(&["kan", "sin"][..])
++        );
++        assert!(candidates("Rotate: 90\nScript: Kannada").is_none());
++        assert!(candidates("Script: Kannada").is_none());
++        assert!(candidates("Rotate: 0\nScript: arbitrary").is_none());
++    }
++
++    #[test]
++    fn require_script_evidence_and_coverage_on_uncertain_readings() {
++        let first = page("missing", 0.45);
++        let good = page("বাংলাদেশ", 0.92);
++        assert!(eligible(&first));
++        assert!(!eligible(&good));
++        assert!(!eligible(&first[..3]));
++        assert!(evidence(&first, &good, "ben").is_some());
++        assert!(evidence(&first, &good, "kan").is_none());
++        let fragments = page("ল", 0.99)
++            .into_iter()
++            .cycle()
++            .take(96)
++            .collect::<Vec<_>>();
++        assert!(evidence(&first, &fragments, "ben").is_none());
++        assert!(evidence(&first, &page("বাংলাদেশ", 0.2), "ben").is_none());
++        let mut cropped = good.clone();
++        for w in &mut cropped {
++            w.rect[1] *= 0.2;
++        }
++        assert!(evidence(&first, &cropped, "ben").is_none());
++        let mut bill = first.clone();
++        bill[1].text = "$152.60".into();
++        bill[1].score = 0.99;
++        assert!(evidence(&bill, &good, "ben").is_none());
++        let mut alternative = good;
++        alternative[1].text = "152.60".into();
++        assert!(evidence(&bill, &alternative, "ben").is_some());
++        bill[2] = bill[1].clone();
++        assert!(evidence(&bill, &alternative, "ben").is_none());
++    }
++}
+diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
+index 6c86fd5..4a223db 100644
+--- a/crates/librarian-native/src/parse.rs
++++ b/crates/librarian-native/src/parse.rs
+@@ -108,6 +108,14 @@ impl Reader {
+             _ => None,
+         }
+     }
++    pub fn enable_multilingual(&mut self) -> Result<()> {
++        let Reader::Paddle(engine) = self else {
++            anyhow::bail!("Multilingual OCR requires the bundled Paddle engine")
++        };
++        crate::ocr::recovery::check()?;
++        engine.multilingual = true;
++        Ok(())
++    }
+     pub fn consult(&mut self, vision: crate::ocr::Vision) -> Result<()> {
+         match self {
+             Reader::Paddle(engine) => engine.consult(vision),
+@@ -166,11 +174,13 @@ impl ReadRaster for Reader {
+     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
+         let recruit: Recruit = match self {
+             Reader::Paddle(engine) => {
++                let multilingual = engine.multilingual;
+                 let engines = engine.engines().to_owned();
+                 let vision = engine.vision().map(crate::ocr::Vision::again);
+                 let vision = vision.and_then(Result::ok);
+                 Box::new(move |threads| {
+                     let mut engine = crate::ocr::Paddle::staffed(&engines, threads)?;
++                    engine.multilingual = multilingual;
+                     if let Some(vision) = &vision {
+                         engine.consult(vision.again()?);
+                     }
+@@ -187,7 +197,15 @@ impl ReadRaster for Reader {
+ 
+     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+         match self {
+-            Reader::Paddle(engine) => Ok(engine.recognize_with_words(image, || Ok(()))?.1),
++            Reader::Paddle(engine) => {
++                let primary = engine.recognize_with_words(image, || Ok(()))?.1;
++                if engine.multilingual
++                    && let Some(words) = crate::ocr::recovery::read(image, &primary)
++                {
++                    return Ok(words);
++                }
++                Ok(primary)
++            }
+             Reader::Tesseract(language) => {
+                 let file = tempfile::Builder::new().suffix(".png").tempfile()?;
+                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
+diff --git a/crates/librarian-native/src/parse/transcript.rs b/crates/librarian-native/src/parse/transcript.rs
+index 0b788d8..3ce8558 100644
+--- a/crates/librarian-native/src/parse/transcript.rs
++++ b/crates/librarian-native/src/parse/transcript.rs
+@@ -35,6 +35,20 @@ fn damaged(text: &str) -> bool {
+     false
+ }
+ 
++// Broken Latin transcripts can lose accents and substitute lookalike capitals
++// in the middle of lowercase words. Require distinct examples. One proper name,
++// even when repeated throughout the page, supplies just one observation.
++fn anomaly(text: &str) -> bool {
++    let bytes = text.as_bytes();
++    let broken = matches!(bytes.first(), Some(b'[' | b'{'))
++        && bytes.get(1).is_some_and(u8::is_ascii_lowercase)
++        && !text.contains([']', '}']);
++    broken
++        || bytes.windows(3).any(|c| {
++            c[0].is_ascii_lowercase() && c[1].is_ascii_uppercase() && c[2].is_ascii_lowercase()
++        })
++}
++
+ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
+     let [(rect, false)] = regions else {
+         return false;
+@@ -46,11 +60,19 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
+         return false;
+     }
+     let (mut count, mut noise, mut debris) = (0usize, 0usize, 0usize);
++    let mut fragments = 0;
++    let mut anomalies = std::collections::BTreeSet::new();
+     for w in page.words.iter().filter(|w| w.excluded.is_none()) {
+         if !w.hidden || w.rotated || !rect.contains_center(&w.bbox) {
+             return false;
+         }
+         let n = letters(&w.text);
++        if n <= 1 && w.text.is_ascii() {
++            fragments += 1;
++        }
++        if anomaly(&w.text) {
++            anomalies.insert(w.text.as_str());
++        }
+         if n == 0
+             || (n == 1
+                 && w.text.len() == 1
+@@ -65,9 +87,12 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
+     }
+     // A full-page scan may contain just a few stray letter fragments.
+     // Require a second reading to pass the same evidence checks as usual.
+-    (debris >= 6 && debris > count)
++    let slots = page.words.iter().filter(|w| w.excluded.is_none()).count();
++    (fragments >= 6 && fragments * 3 >= slots * 2 && debris >= 3)
++        || (debris >= 6 && debris > count)
+         || count >= 16
+             && ((noise >= 2 && 30 * noise >= count)
++                || (anomalies.len() >= 2 && 300 * anomalies.len() >= count)
+                 || (debris >= 6 && 10 * debris >= count && noise >= 1)
+                 || (debris >= 12 && 5 * debris >= count))
+ }
+@@ -81,12 +106,18 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+     let (old, new) = page.words.split_at_mut(first);
+     let mut trust = 0.;
+     let mut recognized = 0;
++    let mut word_trust = 0.;
++    let mut words = 0;
+     for w in new
+         .iter()
+         .filter(|w| w.excluded.is_none() && w.origin == Origin::Ocr)
+     {
+         let n = letters(&w.text);
+         recognized += n;
++        if n > 0 {
++            word_trust += w.confidence;
++            words += 1;
++        }
+         trust += n as f32 * w.confidence;
+     }
+     if recognized < 24
+@@ -144,7 +175,13 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+             trust += letters(&new[j].text) as f32 * (1. - new[j].confidence);
+         }
+     }
+-    if trust < 0.75 * recognized as f32 {
++    // The bundled reader assigns each word its weakest character score.
++    // Weighting that minimum by length a second time can veto an otherwise
++    // reliable page of long words. Use the mean per word as a second vote
++    // only with near-complete positional support and a substantial sample.
++    let corroborated =
++        supported * 10 >= total * 9 && words >= 32 && word_trust >= 0.75 * words as f32;
++    if trust < 0.75 * recognized as f32 && !corroborated {
+         return false;
+     }
+     // One reading may span two amounts or disagree with an existing number.
+@@ -336,4 +373,61 @@ mod tests {
+         assert_eq!(p.words[5].excluded, Some(Exclusion::OcrConflict(8)));
+         assert_eq!(p.words[8].text, "total");
+     }
++    #[test]
++    fn distinct_signs_of_corruption_are_needed_for_a_second_reading() {
++        let region = Rect::new(0., 0., 300., 450.);
++        let mut p = PageInput {
++            width: 300.,
++            height: 450.,
++            images: vec![region],
++            words: (0..20)
++                .map(|i| Word {
++                    text: "McDonald".into(),
++                    hidden: true,
++                    size: 10.,
++                    origin: Origin::Native,
++                    bbox: Rect::new(30., 15. * i as f32, 45., 10.),
++                    ..Default::default()
++                })
++                .collect(),
++            ..Default::default()
++        };
++        assert!(!suspect(&p, &[(region, false)]));
++        p.words[0].text = "[ranse".into();
++        assert!(suspect(&p, &[(region, false)]));
++        p.words[0].hidden = false;
++        assert!(!suspect(&p, &[(region, false)]));
++        assert!(!anomaly("[alpha]"));
++    }
++
++    #[test]
++    fn long_weak_words_need_nearly_complete_spatial_support() {
++        let mut p = PageInput::default();
++        for fresh in [false, true] {
++            for i in 0..40 {
++                let long = i % 4 == 0;
++                p.words.push(Word {
++                    text: if !fresh {
++                        "original"
++                    } else if long {
++                        "independently"
++                    } else {
++                        "other"
++                    }
++                    .into(),
++                    origin: if fresh { Origin::Ocr } else { Origin::Native },
++                    hidden: !fresh,
++                    confidence: if long { 0.5 } else { 0.9 },
++                    bbox: Rect::new(0., 20. * i as f32, 90., 12.),
++                    ..Default::default()
++                });
++            }
++        }
++        let mut partial = p.clone();
++        for w in &mut partial.words[40..48] {
++            w.bbox.x += 150.;
++        }
++        assert!(!align(&mut partial, 40));
++        assert!(align(&mut p, 40));
++    }
+ }
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 8d4c24d..9be0b8e 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -284,6 +284,16 @@ Tesseract supplies a word box for size and stroke measurements. A separate line-
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
++
++The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
++
++Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
++
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++
++The optional script pass uses Tesseract's orientation and script detector on the region after grid removal. A pack must be present in Tesseract's language list. The supported choices are `ara`, `heb`, `ben`, `hin`, `mar`, `kan`, `sin`, `tel`, `tam`, `tha`, `ell`, `rus`, `kor`, `jpn`, `chi_sim` and `chi_tra`. The detector can confuse Sinhala and Kannada. Both readings can compete. The second reader sees the same image, including any errors introduced by preprocessing. A successful reading replaces the OCR proposal for that region before native word reconciliation. Individual script guesses and discarded OCR proposals are not recorded. The detector has a 15 second timeout and each candidate has a 45 second timeout. Tesseract subprocesses use one OpenMP thread. This mode does not enable the table or page-layout models.
++
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index 4a75918..b30d193 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -863,7 +863,7 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
+ | `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
+ | `--plain` | Omit bold, italic, code and link markup and picture markers |
+ | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
+-| `--ocr[=standard\|selective\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
++| `--ocr[=standard\|selective\|multilingual\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
+ | `--llama-server PATH` | The `llama-server` program that `--ocr=careful` starts |
+ | `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
+ | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
+@@ -888,6 +888,16 @@ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
++For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
++
++The fast layout pass checks OCR blocks in cased scripts with the existing heading classifier. Clear numbered headings and large display titles have separate protection. Text in uncased scripts keeps the existing layout rules. In English OCR prose, two nearby fragments can form one word when their placement, style and dictionary evidence support the join. The original boxes remain separate in the word map.
++
++Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
++
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++
++The optional script pass uses Tesseract's orientation and script detector on the region after grid removal. A pack must be present in Tesseract's language list. The supported choices are `ara`, `heb`, `ben`, `hin`, `mar`, `kan`, `sin`, `tel`, `tam`, `tha`, `ell`, `rus`, `kor`, `jpn`, `chi_sim` and `chi_tra`. The detector can confuse Sinhala and Kannada. Both readings can compete. The second reader sees the same image, including any errors introduced by preprocessing. A successful reading replaces the OCR proposal for that region before native word reconciliation. Individual script guesses and discarded OCR proposals are not recorded. The detector has a 15 second timeout and each candidate has a 45 second timeout. Tesseract subprocesses use one OpenMP thread. This mode does not enable the table or page-layout models.
++
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+ Selective OCR can read a noisy hidden transcript again on a page with one large image region. Unexpected characters inside words or a high share of isolated fragments can trigger the check, including on sparse scans. The second reading must have sufficient confidence, character coverage and spatial agreement. Exact matches contribute to confidence and reuse their original slots. A numeric source token survives a weak conflicting reading or a proposed merge. The word map links each displaced word to its surviving counterpart. Unmatched source words stay in the text. A rejected reading retains the transcript. Review the source image before relying on disputed text. The bundled OCR reader resets its script preference at each raster. It can reuse that preference within the same raster.
+-- 
+2.56.1
+
+
+From 10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 15:37:48 -0500
+Subject: [PATCH 2/2] Keep complete source amounts when OCR emits separate
+ decimal fragments
+
+---
+ README.md                                     |  2 +-
+ .../librarian-native/src/parse/transcript.rs  | 92 +++++++++++++++++++
+ docs/PARSING_FOUNDATION.md                    |  2 +-
+ docs/RUST_FOUNDATION.md                       |  2 +-
+ 4 files changed, 95 insertions(+), 3 deletions(-)
+
+diff --git a/README.md b/README.md
+index fa287cf..4037b29 100644
+--- a/README.md
++++ b/README.md
+@@ -256,7 +256,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
+ 
+ Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
+ 
+-On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. When adjacent OCR fragments on one line exactly reproduce a numeric source token inside its original box, the source stays intact and the fragments point back to it. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
+ 
+ The parser retains OCR weight and slant estimates on words. Table cell text omits those estimates. Native font styling, links, underlining, highlights and strikeouts remain available. For searchable scans and pages read entirely by OCR, the parser can recover groups of horizontal rules from the page image if vector rules are absent. It requires a header and repeated gaps between columns on numeric rows.
+ 
+diff --git a/crates/librarian-native/src/parse/transcript.rs b/crates/librarian-native/src/parse/transcript.rs
+index 3ce8558..8d7d410 100644
+--- a/crates/librarian-native/src/parse/transcript.rs
++++ b/crates/librarian-native/src/parse/transcript.rs
+@@ -102,6 +102,54 @@ fn numeric(text: &str) -> bool {
+     digits > 0 && digits * 2 >= letters(text)
+ }
+ 
++// A group of OCR boxes may be a single printed amount or identifier.
++// Accept only an exact, contiguous reconstruction in the original box.
++// Preserve the source token and link all of the parts to that slot.
++fn split_number(
++    source: &librarian_core::layout::Word,
++    center: usize,
++    words: &[librarian_core::layout::Word],
++    pairs: &[usize],
++) -> Option<std::ops::Range<usize>> {
++    if source.text.len() > 128 || pairs[center] != 1 || source.text == words[center].text {
++        return None;
++    }
++    let in_box = |i: usize| {
++        let w = &words[i];
++        w.origin == Origin::Ocr
++            && w.excluded.is_none()
++            && !w.rotated
++            && w.line == words[center].line
++            && (i == center || pairs[i] == 0)
++            && source.bbox.contains_center(&w.bbox)
++    };
++    if !in_box(center) {
++        return None;
++    }
++    let mut first = center;
++    let mut end = center + 1;
++    while first > center.saturating_sub(12) && in_box(first - 1) {
++        first -= 1;
++    }
++    while end < words.len().min(first + 12) && in_box(end) {
++        end += 1;
++    }
++    if end <= first + 1
++        || words[first..end]
++            .iter()
++            .map(|w| w.text.len())
++            .sum::<usize>()
++            != source.text.len()
++    {
++        return None;
++    }
++    let mut rest = source.text.as_str();
++    for w in &words[first..end] {
++        rest = rest.strip_prefix(&w.text)?;
++    }
++    rest.is_empty().then_some(first..end)
++}
++
+ fn align(page: &mut PageInput, first: usize) -> bool {
+     let (old, new) = page.words.split_at_mut(first);
+     let mut trust = 0.;
+@@ -184,6 +232,15 @@ fn align(page: &mut PageInput, first: usize) -> bool {
+     if trust < 0.75 * recognized as f32 && !corroborated {
+         return false;
+     }
++    for (j, number) in numbers.iter().enumerate() {
++        if let Some(i) = *number
++            && let Some(parts) = split_number(&old[i], j, new, &pairs)
++        {
++            for k in parts {
++                new[k].excluded = Some(Exclusion::OcrConflict(i as u32));
++            }
++        }
++    }
+     // One reading may span two amounts or disagree with an existing number.
+     // Keep the original slots and point the competing token back at one of
+     // them. Confidence elsewhere on the page cannot resolve this conflict.
+@@ -430,4 +487,39 @@ mod tests {
+         assert!(!align(&mut partial, 40));
+         assert!(align(&mut p, 40));
+     }
++
++    #[test]
++    fn exact_numeric_parts_preserve_source_and_neighbor() {
++        let mut p = PageInput::default();
++        let mut add = |text: &str, x: f32, width: f32, fresh: bool| {
++            p.words.push(Word {
++                text: text.into(),
++                hidden: !fresh,
++                confidence: 1.,
++                origin: if fresh { Origin::Ocr } else { Origin::Native },
++                bbox: Rect::new(x, 0., width, 10.),
++                ..Word::default()
++            })
++        };
++        add("Reimbursement", 0., 100., false);
++        add("$1045.23", 110., 70., false);
++        add("Accounts", 190., 70., false);
++        add("Reimbursement", 0., 100., true);
++        add("$1045.", 110., 50., true);
++        add("2", 161., 8., true);
++        add("3", 171., 8., true);
++        add("Accounts", 190., 70., true);
++        assert!(split_number(&p.words[1], 1, &p.words[3..], &[1, 1, 0, 0, 1]).is_some());
++        let mut shifted = p.clone();
++        shifted.words[6].line = 2;
++        assert!(split_number(&p.words[1], 1, &shifted.words[3..], &[1, 1, 0, 0, 1]).is_none());
++        assert!(align(&mut p, 3));
++        assert_eq!(p.words.len(), 6);
++        assert!(p.words[..3].iter().all(|w| w.excluded.is_none()));
++        assert!(
++            p.words[3..]
++                .iter()
++                .all(|w| w.excluded == Some(Exclusion::OcrConflict(1)))
++        );
++    }
+ }
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 9be0b8e..3a7c7e0 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -290,7 +290,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
+ 
+ Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
+ 
+-On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. When adjacent OCR fragments on one line exactly reproduce a numeric source token inside its original box, the source stays intact and the fragments point back to it. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
+ 
+ The optional script pass uses Tesseract's orientation and script detector on the region after grid removal. A pack must be present in Tesseract's language list. The supported choices are `ara`, `heb`, `ben`, `hin`, `mar`, `kan`, `sin`, `tel`, `tam`, `tha`, `ell`, `rus`, `kor`, `jpn`, `chi_sim` and `chi_tra`. The detector can confuse Sinhala and Kannada. Both readings can compete. The second reader sees the same image, including any errors introduced by preprocessing. A successful reading replaces the OCR proposal for that region before native word reconciliation. Individual script guesses and discarded OCR proposals are not recorded. The detector has a 15 second timeout and each candidate has a 45 second timeout. Tesseract subprocesses use one OpenMP thread. This mode does not enable the table or page-layout models.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index b30d193..306f774 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -894,7 +894,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
+ 
+ Use `librarian parse scans.pdf --ocr=multilingual` to check uncertain readings with local script specialists. Install the bundled Paddle reader, Tesseract on PATH, its `osd` data and at least one supported language pack. The parser uses local files only. It can try up to two language packs on an uncertain upright region, so an additional pass can take several seconds. A script guess requires supporting text, word confidence and page coverage. The check rejects severe over-segmentation and loss of high-confidence ASCII digit sequences of at least three digits. A failed check keeps the Paddle reading. Mixed languages, short labels and degraded pages still need review. The option is command-line only. Use a new output directory whenever the installed engines or packs change.
+ 
+-On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
++On noisy searchable scans, selective and multilingual OCR can verify hidden text with isolated fragments, broken brackets or unexpected capitals within several words. The reader weighs confidence both by character count and by word on well-aligned pages. It keeps ambiguous numeric conflicts for review. When adjacent OCR fragments on one line exactly reproduce a numeric source token inside its original box, the source stays intact and the fragments point back to it. The layout pass checks titles against other panels, numbered sections, list runs and ruled columns before applying author bookmarks.
+ 
+ The optional script pass uses Tesseract's orientation and script detector on the region after grid removal. A pack must be present in Tesseract's language list. The supported choices are `ara`, `heb`, `ben`, `hin`, `mar`, `kan`, `sin`, `tel`, `tam`, `tha`, `ell`, `rus`, `kor`, `jpn`, `chi_sim` and `chi_tra`. The detector can confuse Sinhala and Kannada. Both readings can compete. The second reader sees the same image, including any errors introduced by preprocessing. A successful reading replaces the OCR proposal for that region before native word reconciliation. Individual script guesses and discarded OCR proposals are not recorded. The detector has a 15 second timeout and each candidate has a 45 second timeout. Tesseract subprocesses use one OpenMP thread. This mode does not enable the table or page-layout models.
+ 
+-- 
+2.56.1
+

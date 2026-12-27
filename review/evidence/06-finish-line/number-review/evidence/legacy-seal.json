@@ -1,0 +1,13 @@
+{
+  "mode": "legacy",
+  "identity": {
+    "review": "fc1cef7d04f047452c8b9c9af9e21c651295e40bd879c878e505d21156e2b6de",
+    "legacy": "5015822d0d167abf542c2499e03f05f51ba6655607066ff300b3c044a62e7356",
+    "diagnose": "b8358db3233e6d53d9126fdc3ebecdab0cfc639b8504b48db4511787e4b26daa",
+    "manifest": "2f0656443bee20a054d63edca5239a90aa964610e376288af5cb8bfeda6baee4",
+    "candidate": "614ecd97082c61ed46a0dc69279160a6a0f37879469a608c73b6712ff4779695",
+    "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025"
+  },
+  "predictions": "07201ab76db67cb174cfe50b36fd8e45a5949a3d0c6747cb262b80e614d9482c",
+  "pages": 48
+}

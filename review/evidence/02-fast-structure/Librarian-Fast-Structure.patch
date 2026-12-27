@@ -1,0 +1,1411 @@
+From 388df9c3a4c7ea65f5162813724152fa2321dcda Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 13:11:04 -0500
+Subject: [PATCH] Recover weak table columns, separate period headers and
+ preserve printed styles
+
+Check competing layout evidence before assigning words to horizontal rules. Preserve partial dividers and narrow columns, require evidence of incomplete headers before extending them, and keep amounts in the body.
+
+Account for same-line bands safely. Use neighboring blocks and numbering to restore section titles, and keep measured emphasis and superscripts in the Markdown projection.
+---
+ README.md                                     |   2 +
+ crates/librarian-core/src/layout/finder.rs    |  47 ++-
+ crates/librarian-core/src/layout/lattice.rs   |  27 ++
+ crates/librarian-core/src/layout/outline.rs   | 289 +++++++++++++++++-
+ .../librarian-core/src/layout/reconstruct.rs  | 213 ++++++++++++-
+ crates/librarian-core/src/layout/render.rs    | 133 +++++---
+ .../librarian-core/src/layout/tables/open.rs  | 183 ++++++++++-
+ crates/librarian-core/src/layout/tests.rs     | 121 ++++++++
+ crates/librarian-core/src/layout/text.rs      |  28 +-
+ docs/PARSING_FOUNDATION.md                    |  16 +-
+ docs/RUST_FOUNDATION.md                       |   2 +
+ 11 files changed, 989 insertions(+), 72 deletions(-)
+
+diff --git a/README.md b/README.md
+index 7fcc4fad51c79b69efb765434bb9902d4cc653ba..0dfc1d045f0e7951d193a7aa60401057c6aaf0a1 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,8 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
+ 
+ Open the PDF for a fast first pass. Studio reports pages that still need OCR. In Export, choose **Apple Vision first…** to gather missing readings or **Export anyway…** to keep the partial text. A local model can compare readings once they exist. If Studio flags unsupported source words in an older project, import its retained `source.pdf` into a new project and use the old copy to review your edits. Keep all project files private.
+ 
++The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation.
++
+ On statistical tables, Studio can pair a ruled header with aligned records below it. Check the column groups and totals against the page, especially where the source splits a wide table across pages.
+ 
+ If a contents line ends in dots or a damaged page number, try a focused OCR reread. A number found beside the entry stays a manual choice. Check the scan before accepting it.
+diff --git a/crates/librarian-core/src/layout/finder.rs b/crates/librarian-core/src/layout/finder.rs
+index 4cf0979f7c434cd7bdd3780f074dc2a90fc4c11c..566debf3cf755d828fb819f7734b84b67ce1b10e 100644
+--- a/crates/librarian-core/src/layout/finder.rs
++++ b/crates/librarian-core/src/layout/finder.rs
+@@ -426,6 +426,7 @@ pub struct Side {
+     pub traits: [f32; SIDE],
+ }
+ const HOT: f32 = 0.45;
++const WARM: f32 = 0.15;
+ 
+ pub struct Band {
+     pub bbox: Rect,
+@@ -455,7 +456,48 @@ impl Sheet {
+     fn bands(&self, likely: &[f32], mut beside: impl FnMut(Side) -> bool) -> Vec<Band> {
+         let mut bands = Vec::new();
+         for (line, own) in self.lines.iter().enumerate() {
+-            let hot: Vec<usize> = own.pieces.clone().filter(|&at| likely[at] > HOT).collect();
++            // Keep uncertain labels beside a strong cell. Numeric fragments
++            // and entirely weak rows also need a repeated column anchor.
++            let strong = own.pieces.clone().any(|i| likely[i] > HOT);
++            let supported = own.pieces.clone().filter(|&i| likely[i] >= WARM).count();
++            let hot: Vec<usize> = own
++                .pieces
++                .clone()
++                .filter(|&at| {
++                    if likely[at] > HOT {
++                        return true;
++                    }
++                    if likely[at] < WARM || supported < 2 {
++                        return false;
++                    }
++                    let p = &self.pieces[at];
++                    if strong && p.tally.letters > 0 {
++                        return true;
++                    }
++                    let aligned = |i: usize| {
++                        let q = &self.pieces[i];
++                        let eps = p.size.max(q.size) * 0.6;
++                        (p.bbox.x - q.bbox.x).abs() < eps
++                            || (p.bbox.right() - q.bbox.right()).abs() < eps
++                            || (p.bbox.cx() - q.bbox.cx()).abs() < eps
++                    };
++                    (line.saturating_sub(REACH)..(line + REACH + 1).min(self.lines.len()))
++                        .filter(|&r| {
++                            r != line
++                                && (self.lines[r].baseline - own.baseline).abs() < 6.0 * own.size
++                                && self.lines[r]
++                                    .pieces
++                                    .clone()
++                                    .any(|i| likely[i] >= WARM && aligned(i))
++                        })
++                        .count()
++                        >= 2
++                })
++                .collect();
++            if !strong && hot.len() < 2 {
++                continue;
++            }
++
+             let mut pieces: Vec<usize> = Vec::new();
+             for (k, &at) in hot.iter().enumerate() {
+                 if k > 0
+@@ -747,7 +789,8 @@ impl Sheet {
+             } else {
+                 0.0
+             },
+-            ((band.line - last.line - 1) as f32).min(20.0),
++            // Two separate bands can occupy the same baseline. Their gap is zero.
++            (band.line.saturating_sub(last.line + 1) as f32).min(20.0),
+             between.iter().map(|&at| likely[at]).fold(-1.0, f32::max),
+             between
+                 .iter()
+diff --git a/crates/librarian-core/src/layout/lattice.rs b/crates/librarian-core/src/layout/lattice.rs
+index dba0170de6cf6d8503ccc8a6d174953a92bea823..aad37f763c261d045123d807c23e174723bbf908 100644
+--- a/crates/librarian-core/src/layout/lattice.rs
++++ b/crates/librarian-core/src/layout/lattice.rs
+@@ -589,11 +589,38 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
+         if right - left < 20.0 || bottom - top < 6.0 {
+             continue;
+         }
++        // A short rule where new columns start marks the bottom of a
++        // group heading. Keep its drawn width. Vertical lines in the
++        // neighbouring cells can break here even when the cells span
++        // both rows, and the outer border may be absent.
++        let dividers: Vec<_> = hs
++            .iter()
++            .filter(|s| {
++                s.drawn
++                    && (s.from > left + SNAP || s.to < right - SNAP)
++                    && vs.iter().any(|v| {
++                        v.drawn
++                            && (v.from - s.at).abs() <= SNAP
++                            && v.at > s.from + SNAP
++                            && v.at < s.to - SNAP
++                    })
++            })
++            .copied()
++            .collect();
+         // Implied row edges run between the outermost vertical borders that
+         // support them; outer columns without a border still share the row.
+         let hs: Vec<Stroke> = hs
+             .into_iter()
++            .filter(|s| {
++                s.drawn
++                    || !dividers.iter().any(|d| {
++                        (d.at - s.at).abs() <= SNAP && d.from < s.to - SNAP && d.to > s.from + SNAP
++                    })
++            })
+             .map(|mut s| {
++                if dividers.iter().any(|d| (d.at - s.at).abs() <= SNAP) {
++                    return s;
++                }
+                 if s.from - left <= 0.5 * (right - left) && s.from > left {
+                     let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
+                     if lone {
+diff --git a/crates/librarian-core/src/layout/outline.rs b/crates/librarian-core/src/layout/outline.rs
+index c6b5a9a63ba40c95e2c9651f91b46f4ccbf7c479..a5620f20e5772111ad2ecbb721a1004845c5f70f 100644
+--- a/crates/librarian-core/src/layout/outline.rs
++++ b/crates/librarian-core/src/layout/outline.rs
+@@ -71,6 +71,120 @@ fn capitals(text: &str) -> bool {
+     letters.peek().is_some() && letters.all(char::is_uppercase)
+ }
+ 
++// A display line can have the wrong role in isolation. Check the physical
++// transition between consecutive blocks before assigning outline levels.
++fn numbered_line(text: &str) -> Option<u16> {
++    let first = text.split_whitespace().next()?.strip_suffix('.')?;
++    if !short_number(first) || first.starts_with('0') {
++        return None;
++    }
++    first.parse().ok()
++}
++
++fn display_lines(elements: &mut [Element]) {
++    for i in 1..elements.len().saturating_sub(1) {
++        let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
++        let size = line.font_size;
++        if !matches!(line.role, Role::Paragraph | Role::Code | Role::ListItem)
++            || line.evidence != Evidence::Layout
++            || line.page != before.page
++            || line.page != after.page
++            || size <= 0.0
++            || after.font_size <= 0.0
++            || before.continues
++            || line.continues
++            || !matches!(after.role, Role::Paragraph | Role::Heading | Role::ListItem)
++        {
++            continue;
++        }
++        let above = (line.bbox.y - before.bbox.bottom()) / size;
++        let below = (after.bbox.y - line.bbox.bottom()) / size;
++        let text = line.text.trim();
++        let chars = text.chars().count();
++        if !(0.0..=3.0).contains(&below)
++            || !(3..=100).contains(&chars)
++            || text.chars().filter(|c| c.is_alphabetic()).take(3).count() < 3
++            || text.contains([
++                '\n', '(', ')', '{', '}', '[', ']', '=', '<', '>', ';', '*', '+',
++            ])
++            || super::text::sentence_end(text)
++            || text.ends_with(',')
++            || super::text::leader(text)
++        {
++            continue;
++        }
++        let aligned = (line.bbox.x - after.bbox.x).abs() <= size;
++        let prose = after.role == Role::Paragraph
++            && after.text.chars().take(chars * 2 + 1).count() > chars * 2
++            && aligned;
++        // A headline over a smaller deck or story, including mid-page articles.
++        let headline = aligned
++            && line.role == Role::Paragraph
++            && size > 2.0 * after.font_size
++            && line.bbox.x < after.bbox.right()
++            && after.bbox.x < line.bbox.right()
++            && chars >= 20
++            && after.role != Role::ListItem;
++        // A display face (sometimes monospaced) flanked by smaller paragraphs.
++        let display = prose
++            && before.role == Role::Paragraph
++            && before.text.chars().take(chars * 2 + 1).count() > chars * 2
++            && above >= 0.5
++            && size > 1.1 * after.font_size.max(before.font_size);
++        // A numbered heading introduces aligned prose or separates two lists.
++        let section = prose
++            && below >= 0.5
++            && numbered_line(text).is_some()
++            && super::text::section_number(text)
++            && before.role == Role::ListItem
++            && before.bbox.x > line.bbox.x + size;
++        let restart = line.role == Role::Paragraph
++            && before.role == Role::ListItem
++            && after.role == Role::ListItem
++            && above >= 1.0
++            && below >= 0.5
++            && numbered_line(&before.text).is_some_and(|n| n > 1)
++            && numbered_line(&after.text) == Some(1)
++            && after.text.chars().count() > chars * 2;
++        if headline || display || section || restart {
++            elements[i].role = Role::Heading;
++            elements[i].level = None;
++        }
++    }
++}
++
++#[test]
++fn display_face_between_paragraphs_requires_a_shared_column() {
++    let line = |role: &str, text: &str, size: u32, y: u32| {
++        serde_json::from_value::<Element>(serde_json::json!({
++            "id":text,"page":1,"role":role,"text":text,"bbox":{"x":40,"y":y,"w":200,"h":size},
++            "order":0,"font_size":size,"origin":"native","confidence":1.0
++        }))
++        .unwrap()
++    };
++    let mut page = [
++        line(
++            "paragraph",
++            "A summary of the previous quarter appears in the appendix.",
++            10,
++            30,
++        ),
++        line("code", "Warehouse Receipts", 12, 52),
++        line(
++            "paragraph",
++            "A complete list of receipts is available from the warehouse team.",
++            10,
++            70,
++        ),
++    ];
++    let mut columns = page.clone();
++    columns[2].bbox.x = 300.0;
++    grade(&mut columns, 1, false);
++    assert_eq!(columns[1].role, Role::Code);
++    grade(&mut page, 1, false);
++    assert_eq!(page[1].role, Role::Heading);
++}
++
+ fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
+     let marked: u32 = element
+         .spans
+@@ -97,7 +211,79 @@ fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
+     tops
+ }
+ 
++// On a separate sheet "4 Introduction" can look like a running head
++// with folio 4. A smaller heading "4.1 ..." below it confirms the section.
++fn section_at_margin(elements: &mut [Element]) {
++    for i in 0..elements.len() {
++        let head = &elements[i];
++        if head.role != Role::Header
++            || head.origin != Origin::Native
++            || head.evidence != Evidence::Layout
++        {
++            continue;
++        }
++        let Some((number, _)) = head.text.split_once(char::is_whitespace) else {
++            continue;
++        };
++        if !short_number(number) || number.starts_with('0') {
++            continue;
++        }
++        let Some(child) = elements[i + 1..]
++            .iter()
++            .take(3)
++            .find(|e| e.role == Role::Heading)
++        else {
++            continue;
++        };
++        let first = child
++            .text
++            .split_whitespace()
++            .next()
++            .unwrap_or("")
++            .trim_end_matches('.');
++        if child.page == head.page
++            && child.font_size < head.font_size
++            && child.bbox.y > head.bbox.y
++            && first.split_once('.') == Some((number, "1"))
++        {
++            elements[i].role = Role::Heading;
++        }
++    }
++}
++
++#[test]
++fn numbered_top_margin_requires_a_matching_subsection() {
++    let line = |role: &str, text: &str, size: u32, y: u32| {
++        serde_json::from_value(serde_json::json!({
++            "id":text,"page":1,"role":role,"text":text,"bbox":{"x":0,"y":y,"w":50,"h":size},
++            "order":0,"font_size":size,"origin":"native","confidence":1.0
++        }))
++        .unwrap()
++    };
++    let sheet = || {
++        [
++            line("header", "8 Delivery", 15, 36),
++            line("heading", "8.1 Timing", 12, 82),
++        ]
++    };
++    let mut one = sheet();
++    grade(&mut one, 1, false);
++    assert_eq!(one[0].role, Role::Heading);
++    assert!(one[0].level < one[1].level);
++    let mut other = sheet();
++    other[0].text = "9 Delivery".into();
++    grade(&mut other, 1, false);
++    assert_eq!(other[0].role, Role::Header);
++    let mut repeated = sheet();
++    grade(&mut repeated, 3, false);
++    assert_eq!(repeated[0].role, Role::Header);
++}
++
+ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
++    if pages == 1 {
++        section_at_margin(elements);
++    }
++    display_lines(elements);
+     let headings: Vec<usize> = (0..elements.len())
+         .filter(|&i| elements[i].role == Role::Heading)
+         .collect();
+@@ -175,9 +361,110 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+             (*rank, level)
+         })
+         .collect();
+-    for (i, rank) in headings.into_iter().zip(ranks) {
++    for (&i, rank) in headings.iter().zip(ranks) {
+         if elements[i].evidence != Evidence::Declared {
+             elements[i].level = levels.get(&rank).copied();
+         }
+     }
++    respect_sections(elements, &headings);
++}
++
++// A subordinate heading can be set larger than the section it belongs to.
++// Use corroborating numbers in the same uninterrupted series. An isolated
++// decimal, a year or the start of a sentence is poor evidence of hierarchy.
++fn section(text: &str) -> Option<Vec<u16>> {
++    let mut words = text.split_whitespace();
++    let number = words
++        .next()?
++        .trim_start_matches('§')
++        .trim_end_matches(['.', ')', ':']);
++    if !words.any(|word| word.chars().any(char::is_alphabetic)) {
++        return None;
++    }
++    let mut path = Vec::new();
++    for part in number.split('.') {
++        if !short_number(part) || part.starts_with('0') || path.len() == 6 {
++            return None;
++        }
++        path.push(part.parse().ok()?);
++    }
++    Some(path)
++}
++
++fn following(a: &[u16], b: &[u16]) -> bool {
++    matches!((a.split_last(), b.split_last()),
++        (Some((x, p)), Some((y, q))) if p == q && *x + 1 == *y)
++}
++
++fn respect_sections(elements: &mut [Element], headings: &[usize]) {
++    let paths: Vec<_> = headings
++        .iter()
++        .map(|&i| section(&elements[i].text).unwrap_or_default())
++        .collect();
++    for (at, prefix) in paths.iter().enumerate() {
++        if prefix.is_empty() {
++            continue;
++        }
++        let end = at
++            + 1
++            + paths[at + 1..]
++                .iter()
++                .take_while(|p| p.len() > prefix.len() && p.starts_with(prefix))
++                .count();
++        let children = &paths[at + 1..end];
++        if children.is_empty() {
++            continue;
++        }
++        let confirmed = paths.get(end).is_some_and(|next| following(prefix, next))
++            || (at > 0 && following(&paths[at - 1], prefix))
++            || children
++                .windows(2)
++                .any(|pair| following(&pair[0], &pair[1]));
++        if !confirmed {
++            continue;
++        }
++        let level = elements[headings[at]].level.unwrap_or(1);
++        if level >= 6 {
++            continue;
++        }
++        for &i in &headings[at + 1..end] {
++            let child = &mut elements[i];
++            if child.evidence != Evidence::Declared && child.level.is_some_and(|n| n <= level) {
++                child.level = Some(level + 1);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn heading(text: &str, size: f32) -> Element {
++        serde_json::from_value(serde_json::json!({
++            "id":text,"page":1,"role":"heading","text":text,"bbox":{"x":0,"y":0,"w":50,"h":size},
++            "order":0,"font_size":size,"origin":"native","confidence":1.0
++        }))
++        .unwrap()
++    }
++
++    #[test]
++    fn repeated_section_numbers_constrain_type_size_but_preserve_bookmarks() {
++        let mut headings = [
++            heading("1. Eligibility", 12.0),
++            heading("1.1 Coverage", 13.0),
++            heading("2. Appeals", 12.0),
++            heading("2.1 Procedure", 13.0),
++            heading("3. Limits", 12.0),
++        ];
++        headings[3].evidence = Evidence::Declared;
++        headings[3].level = Some(1);
++        grade(&mut headings, 1, false);
++        assert!(headings[1].level > headings[0].level);
++        assert_eq!(headings[0].level, headings[2].level);
++        assert_eq!(headings[3].level, Some(1));
++        let mut isolated = [heading("2 barrels", 12.0), heading("2.5 gallons", 13.0)];
++        grade(&mut isolated, 1, false);
++        assert!(isolated[1].level < isolated[0].level);
++    }
+ }
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index e20acae070dc0319157a761cc42e2d275c093696..70480c149b8f11d160eb8e422dc7f79ee1836794 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -66,6 +66,118 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
+     e
+ }
+ 
++/// Keep currency rows in the body. Column names may extend onto one or
++/// two lines above a stable run of numeric rows, even in an unruled table.
++fn settle_body_boundary(table: &mut Element) {
++    #[derive(Clone, Copy, Default)]
++    struct Band {
++        filled: usize,
++        words: usize,
++        stub: bool,
++        values: usize,
++        amounts: usize,
++        numbers: usize,
++        unsuitable: bool,
++    }
++    let head = table
++        .cells
++        .iter()
++        .filter(|c| c.header)
++        .map(|c| c.row as usize + 1)
++        .max()
++        .unwrap_or(0);
++    const MAX_HEADER: usize = 6;
++    if !(1..=MAX_HEADER).contains(&head) || table.cols < 3 || table.rows < 3 {
++        return;
++    }
++    // Two possible continuation rows followed by two confirming records.
++    let mut bands = [Band::default(); MAX_HEADER + 4];
++    for cell in &table.cells {
++        let Some(band) = bands.get_mut(cell.row as usize) else {
++            continue;
++        };
++        if cell.header != ((cell.row as usize) < head) {
++            return; // Preserve explicit row headers.
++        }
++        let s = cell.text.trim();
++        if s.is_empty() {
++            continue;
++        }
++        let letters = s.contains(char::is_alphabetic);
++        let number = !letters && s.contains(|c: char| c.is_ascii_digit());
++        band.filled += 1;
++        band.words += usize::from(letters);
++        band.unsuitable |= number
++            || s.chars().count() > 60
++            || ["NA", "N/A", "N.A."]
++                .iter()
++                .any(|missing| s.eq_ignore_ascii_case(missing));
++        if cell.col == 0 {
++            band.stub = letters;
++        } else {
++            band.values += 1;
++            band.numbers += usize::from(number);
++            band.amounts += usize::from(number && s.contains(|c: char| "$€£¥₹%,.".contains(c)));
++        }
++    }
++    let mut end = (1..head)
++        .find(|&i| {
++            let b = bands[i];
++            b.stub && b.values >= 2 && 2 * b.amounts > b.values
++        })
++        .unwrap_or(head);
++    if end == head {
++        // A complete header followed by a text record and two amounts
++        // also occurs in status reports. Require a sign of a broken label
++        // or a group heading before absorbing any extra lines.
++        if bands[head - 1].filled == table.cols as usize
++            && !table
++                .cells
++                .iter()
++                .any(|c| c.header && (c.colspan > 1 || c.text.trim_end().ends_with('-')))
++        {
++            return;
++        }
++        while end < head + 2 {
++            let b = bands[end];
++            if b.filled == 0 || b.unsuitable || 4 * b.words < 3 * b.filled {
++                break;
++            }
++            end += 1;
++        }
++        if bands[end - 1].filled < 2
++            || !bands[end..end + 2]
++                .iter()
++                .all(|b| b.numbers >= 2 && 2 * b.numbers >= b.values)
++        {
++            return;
++        }
++    }
++    if end == head
++        || table
++            .cells
++            .iter()
++            .any(|c| c.row < end as u32 && c.rowspan > end as u32 - c.row)
++    {
++        return;
++    }
++    for c in &mut table.cells {
++        c.header = c.row < end as u32;
++    }
++}
++
++// Check the same exclusions when comparing a proposed table with a grid
++// and when claiming its words in the final layout.
++fn eligible_field(field: &super::finder::Field, tables: &[Rect], figures: &[Rect]) -> bool {
++    field.likely >= 0.5
++        && !tables
++            .iter()
++            .any(|t| t.intersection_area(&field.bbox) > 0.5 * t.area().min(field.bbox.area()))
++        && !figures
++            .iter()
++            .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
++}
++
+ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
+     let mut e = element(page, Role::Table, table.bbox);
+     e.rows = table.rows;
+@@ -115,6 +227,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
+             spans: composed.spans,
+         });
+     }
++    if !table.modelled {
++        settle_body_boundary(&mut e);
++    }
+     e.text = rows
+         .values()
+         .map(|cells| cells.join(" | "))
+@@ -524,7 +639,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     }
+ 
+     let captions = captions(page, &available);
+-    let captioned_as_figure = |bbox: &Rect| -> bool {
++    let figure_caption = |bbox: &Rect| -> Option<bool> {
+         captions
+             .iter()
+             .filter(|(anchor, _)| {
+@@ -539,7 +654,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                     .then_some((distance, *figure))
+             })
+             .min_by(|a, b| a.0.total_cmp(&b.0))
+-            .is_some_and(|(_, figure)| figure)
++            .map(|(_, figure)| figure)
+     };
+ 
+     // 2. Tables whose grid was drawn.
+@@ -568,12 +683,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         }
+     }
+     for (index, grid) in grids.iter().enumerate() {
+-        if learned {
++        let caption = figure_caption(&grid.bbox);
++        if let Some(sheet) = &sheet {
+             let held: Vec<usize> = (0..total)
+                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
+                 .collect();
+             let mean = held.iter().map(|&i| expected[i]).sum::<f32>() / held.len().max(1) as f32;
+-            if mean < if grid.rows_only { UNRULED } else { RULED } {
++            // A form can have an entire column left blank for the reader.
++            // For one band between rules with a numbered table caption, let
++            // framed() verify the header gaps and repeated row alignment.
++            let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
++            if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
+                 continue;
+             }
+             let mut inside = vec![0usize; fields.len()];
+@@ -593,6 +713,35 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             if gathered as f32 >= held.len() as f32 * WIDER {
+                 continue;
+             }
++            // Short horizontal rules can frame a strip through several
++            // unrelated blocks. Check the aligned text before those rules
++            // claim its words. A numbered caption supports the drawn grid.
++            if grid.rows_only && caption.is_none() {
++                let narrow = grid.bbox.h > 3.0 * grid.bbox.w
++                    && grid.bbox.w < page.width / 3.0
++                    && sheet.pieces.iter().any(|p| {
++                        p.bbox.cy() >= grid.bbox.y
++                            && p.bbox.cy() <= grid.bbox.bottom()
++                            && p.bbox.overlap_x(&grid.bbox) > 0.0
++                            && p.bbox.w > grid.bbox.w
++                    });
++                if narrow
++                    || fields.iter().any(|f| {
++                        f.words >= 6
++                            && f.bbox.overlap_x(&grid.bbox) >= grid.bbox.w * 0.65
++                            && f.bbox.w <= grid.bbox.w * 1.1
++                            && f.bbox.intersection_area(&grid.bbox) > 0.5 * f.bbox.area()
++                            && eligible_field(f, &table_boxes, &figures)
++                            && f.pieces
++                                .iter()
++                                .flat_map(|&i| &sheet.pieces[i].words)
++                                .all(|&id| available[id as usize])
++                            && !super::tables::open::from_field(ctx, sheet, f).is_empty()
++                    })
++                {
++                    continue;
++                }
++            }
+         }
+         if super::guide::disputed(page, &grid.bbox, &available) {
+             continue;
+@@ -606,7 +755,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                 && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
+         });
+         // A grid the author captioned as a figure is a drawing of a table.
+-        if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
++        if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
+             match figures
+                 .iter()
+                 .position(|f| f.intersection_area(&grid.bbox) > 0.0)
+@@ -703,18 +852,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+ 
+     if let Some(sheet) = &sheet {
+         for field in &fields {
+-            let smaller = |t: &Rect| 0.5 * t.area().min(field.bbox.area());
+-            if field.likely < 0.5
+-                || table_boxes
+-                    .iter()
+-                    .any(|t| t.intersection_area(&field.bbox) > smaller(t))
+-                || figures
+-                    .iter()
+-                    .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
+-            {
++            if !eligible_field(field, &table_boxes, &figures) {
+                 continue;
+             }
+-            for table in super::tables::open::from_field(ctx, sheet, field) {
++            for table in super::tables::open::statements(ctx, sheet, field, &fields, &available) {
+                 if !table.words().all(|id| available[id as usize]) {
+                     continue;
+                 }
+@@ -1929,3 +2070,45 @@ pub fn observe(
+         routing,
+     }
+ }
++
++#[test]
++fn infer_the_boundary_between_wrapped_labels_and_amounts() {
++    fn read(header: u32, span: u32, first: &str) -> Vec<bool> {
++        let mut t = element(1, Role::Table, Rect::default());
++        t.cols = 3;
++        t.rows = 4;
++        for (i, text) in [
++            first, "East", "West", "Period", "Net", "Tax", "Parts", "$30.00", "$5.00", "Labor",
++            "$20.00", "$3.00",
++        ]
++        .iter()
++        .enumerate()
++        {
++            let row = i as u32 / 3;
++            if span > 1 && (2..1 + span).contains(&row) && i % 3 == 0 {
++                continue;
++            }
++            t.cells.push(Cell {
++                row,
++                col: i as u32 % 3,
++                rowspan: if i == 3 { span } else { 1 },
++                colspan: 1,
++                header: row < header,
++                text: text.to_string(),
++                bbox: Rect::default(),
++                words: vec![],
++                spans: vec![],
++            });
++        }
++        settle_body_boundary(&mut t);
++        t.cells
++            .iter()
++            .filter(|c| c.col == 1)
++            .map(|c| c.header)
++            .collect()
++    }
++    assert_eq!(read(1, 1, ""), [true, true, false, false]);
++    assert_eq!(read(3, 1, "Item"), [true, true, false, false]);
++    assert_eq!(read(1, 2, ""), [true, false, false, false]);
++    assert_eq!(read(1, 1, "Item"), [true, false, false, false]);
++}
+diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
+index c182f33e0dda1eb5458f6278417b18172fa720e5..1fb23c0c5bfda717f5b9a88c181b5fce8605b239 100644
+--- a/crates/librarian-core/src/layout/render.rs
++++ b/crates/librarian-core/src/layout/render.rs
+@@ -56,25 +56,19 @@ enum Setting {
+     Prose,
+     Heading,
+     Cell,
+-    HeaderCell,
+     Html,
+-    HtmlHeader,
+ }
+ 
+ impl Setting {
+     fn html(self) -> bool {
+-        matches!(self, Self::Html | Self::HtmlHeader)
+-    }
+-
+-    fn emphatic(self) -> bool {
+-        matches!(self, Self::Prose | Self::Cell | Self::Html)
++        matches!(self, Self::Html)
+     }
+ 
+     fn write(self, text: &str) -> String {
+         match self {
+             Self::Prose | Self::Heading => text.to_owned(),
+-            Self::Cell | Self::HeaderCell => text.replace('|', "\\|").replace('\n', "<br>"),
+-            Self::Html | Self::HtmlHeader => escape_html(text).replace('\n', "<br>"),
++            Self::Cell => text.replace('|', "\\|").replace('\n', "<br>"),
++            Self::Html => escape_html(text).replace('\n', "<br>"),
+         }
+     }
+ }
+@@ -115,11 +109,15 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
+             format!("{mark}{text}{mark}")
+         }
+     };
+-    if span.code {
+-        return enclose(core, "code", "`");
+-    }
++    // A fixed-width face can still carry a deletion, a link or a script.
++    // Put the code delimiters inside the marks so they remain effective.
+     let raised = span.superscript && script_text(&core);
+     let lowered = span.subscript && script_text(&core);
++    let core = if span.code {
++        enclose(core, "code", "`")
++    } else {
++        core
++    };
+     let mut piece = if raised {
+         format!("<sup>{core}</sup>")
+     } else if lowered {
+@@ -131,10 +129,10 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
+         piece = enclose(piece, "s", "~~");
+     }
+     if !raised && !lowered {
+-        if span.italic && (setting.emphatic() || setting == Setting::Heading) {
++        if span.italic {
+             piece = enclose(piece, "i", "*");
+         }
+-        if span.bold && setting.emphatic() {
++        if span.bold && setting != Setting::Heading {
+             piece = enclose(piece, "b", "**");
+         }
+     }
+@@ -250,6 +248,23 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+     } else {
+         Setting::Prose
+     };
++    // Monospaced display faces also occur in prose section titles.
++    // Retain the font evidence in JSON and reserve inline backticks for
++    // actual fragments or identifiers inside such headings.
++    if setting == Setting::Heading
++        && let [span] = element.spans.as_slice()
++        && span.code
++        && span.start == 0
++        && span.end as usize == text.len()
++        && text.split_whitespace().count() >= 2
++        && text.chars().all(|c| c.is_alphabetic() || c.is_whitespace())
++    {
++        let prose = Span {
++            code: false,
++            ..span.clone()
++        };
++        return dressed(text, &[prose], from, setting);
++    }
+     dressed(text, &element.spans, from, setting)
+ }
+ 
+@@ -287,12 +302,9 @@ pub(crate) fn table(
+     // A Markdown table can express grouped column headings by naming the whole
+     // path. A body cell spanning rows or columns still needs the original HTML.
+     let written = |cell: &Cell, html: bool| {
+-        let setting = match (html, cell.header) {
+-            (true, true) => Setting::HtmlHeader,
+-            (true, false) => Setting::Html,
+-            (false, true) => Setting::HeaderCell,
+-            (false, false) => Setting::Cell,
+-        };
++        // Header status describes a cell's role. Only the recorded spans
++        // determine which printed words receive inline emphasis.
++        let setting = if html { Setting::Html } else { Setting::Cell };
+         let spans = if options.styles { &cell.spans[..] } else { &[] };
+         dressed(&cell.text, spans, 0, setting)
+     };
+@@ -397,6 +409,35 @@ pub fn markdown(document: &Document, options: RenderOptions) -> String {
+     markdown_with_sources(document, options, |_, _| {})
+ }
+ 
++#[test]
++fn list_labels_keep_their_printed_styles() {
++    let item = |text: &str| {
++        serde_json::from_value(serde_json::json!({
++            "id":text,"page":1,"role":"list_item","text":text,"bbox":{"x":0,"y":0,"w":50,"h":12},
++            "order":0,"font_size":12,"origin":"native","confidence":1.0,
++            "spans":[{"start":0,"end":text.len(),"bold":true}]
++        }))
++        .unwrap()
++    };
++    let doc = Document {
++        schema: String::new(),
++        format: String::new(),
++        pages: vec![],
++        elements: vec![item("II. Appeals"), item("• Notice")],
++        reading_figures: vec![],
++        routing: vec![],
++        stats: Stats::default(),
++    };
++    assert_eq!(
++        markdown(&doc, RenderOptions::default()),
++        "- **II. Appeals**\n\n- **Notice**\n"
++    );
++    assert_eq!(
++        markdown(&doc, RenderOptions::plain()),
++        "- II. Appeals\n\n- Notice\n"
++    );
++}
++
+ /// Report which source elements contributed to each emitted Markdown byte span.
+ /// A stitched table has one span and a reference to each of its source tables.
+ pub fn markdown_with_sources(
+@@ -560,22 +601,17 @@ pub fn markdown_with_locations(
+                 "#".repeat(element.level.unwrap_or(1).clamp(1, 6) as usize),
+                 body(0).trim()
+             ),
+-            Role::ListItem => match list_marker(text) {
+-                Some(marker) => {
+-                    let head = text[..marker].trim();
+-                    if head
+-                        .chars()
+-                        .next()
+-                        .is_some_and(|c| c.is_alphanumeric() || "(☐☑☒".contains(c))
+-                    {
+-                        // Markdown renumbers "1." lists; keep the printed label.
+-                        format!("{indent}- {head} {}", body(marker))
+-                    } else {
+-                        format!("{indent}- {}", body(marker))
+-                    }
+-                }
+-                None => format!("{indent}- {}", body(0)),
+-            },
++            Role::ListItem => {
++                // Keep labels and checkboxes in the styled run. A
++                // replacement Markdown bullet consumes only a printed bullet.
++                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
++                {
++                    0
++                } else {
++                    list_marker(text).unwrap_or(0)
++                };
++                format!("{indent}- {}", body(from))
++            }
+             Role::Code => format!("```\n{text}\n```"),
+             Role::Table => table(element, options, |row, column, cell_index| {
+                 if tables.is_some() {
+@@ -673,3 +709,28 @@ pub fn markdown_with_locations(
+     out.push('\n');
+     out
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_struck_code_price_keeps_its_deletion_and_link() {
++        let span = Span {
++            start: 0,
++            end: 4,
++            code: true,
++            strikeout: true,
++            link: Some("https://example.org/quote".into()),
++            ..Span::default()
++        };
++        assert_eq!(
++            dressed("$129", std::slice::from_ref(&span), 0, Setting::Prose),
++            "[~~`$129`~~](https://example.org/quote)"
++        );
++        assert_eq!(
++            dressed("$129", &[span], 0, Setting::Html),
++            r#"<a href="https://example.org/quote"><s><code>$129</code></s></a>"#
++        );
++    }
++}
+diff --git a/crates/librarian-core/src/layout/tables/open.rs b/crates/librarian-core/src/layout/tables/open.rs
+index e7b4df83da123ab9c626c5f7107740a48558e24e..e271d784a6fcc1ba1269811e451078e7ab385d59 100644
+--- a/crates/librarian-core/src/layout/tables/open.rs
++++ b/crates/librarian-core/src/layout/tables/open.rs
+@@ -342,12 +342,21 @@ fn reach(
+ ) -> (usize, usize) {
+     let (from, to) = (piece.x, piece.right());
+     let slack = (0.25 * (to - from)).min(size);
++    // Inset the ends to tolerate a label overhanging the next column.
++    // A narrow track can be smaller than the inset. Give it credit
++    // whenever the label covers the track's centre.
+     let touched = |from: f32, to: f32| {
+-        let first = tracks.iter().position(|t| t.1 >= from).unwrap_or(0);
+-        let last = tracks.iter().rposition(|t| t.0 <= to).unwrap_or(first);
++        let first = tracks
++            .iter()
++            .position(|&(a, b)| b >= from + slack || (a + b) / 2. >= from)
++            .unwrap_or(0);
++        let last = tracks
++            .iter()
++            .rposition(|&(a, b)| a <= to - slack || (a + b) / 2. <= to)
++            .unwrap_or(first);
+         (first.min(last), last.max(first))
+     };
+-    let own = touched(from + slack, to - slack);
++    let own = touched(from, to);
+     let line = ctx
+         .page
+         .rules
+@@ -365,7 +374,7 @@ fn reach(
+             .iter()
+             .any(|o| (o.0 - from).abs() > 0.1 && o.0 < line.right() && o.1 > line.x);
+         if !shared {
+-            let (first, last) = touched(line.x + slack, line.right() - slack);
++            let (first, last) = touched(line.x, line.right());
+             return (first.min(own.0), last.max(own.1));
+         }
+     }
+@@ -997,6 +1006,74 @@ impl Plan {
+     }
+ }
+ 
++// A second set of period labels can be isolated inside a field that
++// spans two statements. Recompute both column layouts independently.
++// A failed split leaves the original reading intact.
++pub(crate) fn statements(
++    ctx: &Ctx,
++    sheet: &Sheet,
++    field: &Field,
++    fields: &[Field],
++    available: &[bool],
++) -> Vec<TableNode> {
++    let parts = &field.pieces;
++    let line = |i: usize| sheet.pieces[i].line;
++    let Some(&start) = parts.first() else {
++        return Vec::new();
++    };
++    let first = line(start);
++    let top = &parts[..parts.partition_point(|&i| line(i) == first)];
++    let label = |i: usize| {
++        let words = &sheet.pieces[i].words;
++        (words.len() == 1 && year(ctx, words)).then(|| ctx.word(words[0]).text.as_str())
++    };
++    if top.len() >= 2 && top.iter().all(|&i| label(i).is_some()) {
++        for other in fields {
++            let h = &other.pieces;
++            let Some(&start) = h.first() else {
++                continue;
++            };
++            let row = line(start);
++            if h.len() < 2
++                || h.len() > top.len()
++                || row <= first + 2
++                || line(h[h.len() - 1]) != row
++                || !field.bbox.contains_center(&other.bbox)
++                || !h.iter().zip(top).all(|(&a, &b)| label(a) == label(b))
++            {
++                continue;
++            }
++            let (a, b) = parts.split_at(parts.partition_point(|&i| line(i) < row));
++            if b.first().is_none_or(|&i| line(i) <= row) {
++                continue;
++            }
++            let read = |indices: &[usize]| {
++                let bbox = union_all(indices.iter().map(|&i| sheet.pieces[i].bbox));
++                Plan::new(ctx, sheet, indices, bbox)?
++                    .build(ctx, field.likely)
++                    .into_iter()
++                    .next()
++            };
++            let mut tail = h.clone();
++            tail.extend_from_slice(b);
++            if let (Some(upper), Some(lower)) = (read(a), read(&tail))
++                && upper.rows >= 3
++                && lower.rows >= 3
++                && upper.cols as usize == top.len() + 1
++                && lower.cols as usize == h.len() + 1
++                && upper.words().count() + lower.words().count() == field.words + other.words
++                && upper
++                    .words()
++                    .chain(lower.words())
++                    .all(|i| available[i as usize])
++            {
++                return vec![upper, lower];
++            }
++        }
++    }
++    from_field(ctx, sheet, field)
++}
++
+ pub(crate) fn from_field(ctx: &Ctx, sheet: &Sheet, field: &Field) -> Vec<TableNode> {
+     let Some(plan) = Plan::new(ctx, sheet, &field.pieces, field.bbox) else {
+         return Vec::new();
+@@ -1119,5 +1196,103 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
+         confidence: likely.clamp(0.3, 0.9),
+     };
+     drop_empty_tracks(&mut table);
++    merge_stub(&mut table);
+     Some(table)
+ }
++
++/// A single vertically centred stub label next to stacked group headings
++/// belongs to the entire header. Keep blanks that lie on just one side.
++fn merge_stub(table: &mut TableNode) {
++    let heading = table.cells.iter().find(|c| !c.header).map_or(0, |c| c.row);
++    if heading < 3
++        || !table
++            .cells
++            .iter()
++            .any(|c| c.row == 0 && c.col > 0 && c.colspan > 1)
++    {
++        return;
++    }
++    let stub = table.cells.iter().filter(|c| c.header && c.col == 0);
++    if stub.clone().any(|c| c.colspan > 1) {
++        return;
++    }
++    let mut filled = stub.filter(|c| !c.words.is_empty());
++    let (Some(label), None) = (filled.next(), filled.next()) else {
++        return;
++    };
++    if label.row == 0 || label.row + 1 == heading {
++        return;
++    }
++    let label = label.clone();
++    table.cells.retain(|c| !c.header || c.col > 0 || c.row == 0);
++    table.cells[0] = TableCell {
++        row: 0,
++        rowspan: heading,
++        ..label
++    };
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::layout::{PageInput, text::DocStats};
++
++    #[test]
++    fn a_wide_label_above_narrow_values_stays_in_its_column() {
++        let page = PageInput::default();
++        let stats = DocStats::measure(std::iter::once(&page));
++        let ctx = Ctx {
++            page: &page,
++            fonts: &[],
++            stats: &stats,
++        };
++        let tracks = [(10., 14.), (60., 90.), (110., 145.)];
++        let label = |width| reach(&ctx, &Rect::new(10., 60., width, 10.), 10., &[], &tracks);
++        assert_eq!(label(46.), (0, 0));
++        assert_eq!(label(73.), (0, 1));
++    }
++
++    #[test]
++    fn a_stub_centred_between_group_headings_spans_the_header() {
++        let cell = |row, col, colspan, words| TableCell {
++            row,
++            col,
++            colspan,
++            rowspan: 1,
++            words,
++            header: row < 3,
++            rect: Rect::default(),
++        };
++        let mut table = TableNode {
++            rows: 4,
++            cols: 3,
++            ruled: false,
++            modelled: false,
++            confidence: 1.,
++            bbox: Rect::default(),
++            cells: vec![
++                cell(0, 0, 1, vec![]),
++                cell(0, 1, 2, vec![0]),
++                cell(1, 0, 1, vec![1]),
++                cell(1, 1, 2, vec![2]),
++                cell(2, 0, 1, vec![]),
++                cell(2, 1, 1, vec![3]),
++                cell(2, 2, 1, vec![4]),
++                cell(3, 0, 1, vec![5]),
++                cell(3, 1, 1, vec![6]),
++                cell(3, 2, 1, vec![7]),
++            ],
++        };
++        let mut distinct = table.clone();
++        distinct.cells[0].words.push(8);
++        merge_stub(&mut distinct);
++        assert_eq!(distinct.cells.len(), 10);
++        merge_stub(&mut table);
++        assert_eq!(table.cells.len(), 8);
++        assert_eq!(table.cells[0].words, [1]);
++        assert_eq!(table.cells[0].rowspan, 3);
++        let mut ids = table.words().collect::<Vec<_>>();
++        ids.sort_unstable();
++        assert_eq!(ids, (0..8).collect::<Vec<_>>());
++    }
++}
+diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
+index 6bc4c3ec2304100facf1072baa2cae2aa1d43915..c2d27e4ae3941d6b289e3a271c967b8ca6eb91a9 100644
+--- a/crates/librarian-core/src/layout/tests.rs
++++ b/crates/librarian-core/src/layout/tests.rs
+@@ -478,3 +478,124 @@ fn a_page_that_could_not_be_opened_is_reported_and_marked() {
+         "<!-- picture: page 1, x 0 y 0 w 612 h 792 -->\n\nRent is due monthly.\n"
+     );
+ }
++
++#[test]
++fn a_captioned_form_keeps_the_empty_response_column() {
++    let read = |caption: &str| {
++        let mut words = vec![];
++        line(&mut words, &[caption, "4.", "Inventory"], 50., 58., 10.);
++        for (name, x) in [("Item", 54.), ("Inspection", 100.), ("notes", 153.)] {
++            let mut label = word(name, x, 90., 10.);
++            label.font = 1;
++            words.push(label);
++        }
++        for (r, name) in ["Pump", "Hose", "Filter", "Valve"].iter().enumerate() {
++            words.push(word(name, 54., 110. + r as f32 * 20., 10.));
++        }
++        let mut input = page(1, words);
++        input.rules = vec![
++            Rect::new(50., 75., 132., 0.),
++            Rect::new(50., 180., 132., 0.),
++        ];
++        reconstruct(&DocumentInput {
++            format: "test".into(),
++            pages: vec![input],
++            outline: vec![],
++            fonts: vec![
++                Font::default(),
++                Font {
++                    bold: true,
++                    ..Font::default()
++                },
++            ],
++        })
++    };
++    let form = read("Table");
++    assert!(form.stats.accounted());
++    let table = form
++        .elements
++        .iter()
++        .find(|e| e.role == Role::Table)
++        .unwrap();
++    assert_eq!((table.rows, table.cols), (5, 2));
++    assert_eq!(table.cells[1].text, "Inspection notes");
++    assert!(
++        table
++            .cells
++            .iter()
++            .skip(3)
++            .step_by(2)
++            .all(|c| c.text.is_empty())
++    );
++    let diagram = read("Figure");
++    assert!(diagram.stats.accounted());
++    assert!(diagram.elements.iter().all(|e| e.role != Role::Table));
++}
++
++#[test]
++fn group_heading_preserves_adjacent_spans_in_an_open_grid() {
++    // Vertical rules were drawn in two pieces, even beside the cells
++    // that span the header. The outside columns have no outer borders.
++    let mut input = page(1, vec![]);
++    for y in [100., 140., 160.] {
++        input.rules.push(Rect::new(100., y, 400., 0.));
++    }
++    for x in [200., 400.] {
++        input.rules.push(Rect::new(x, 100., 0., 20.));
++        input.rules.push(Rect::new(x, 120., 0., 40.));
++    }
++    input.rules.push(Rect::new(300., 120., 0., 40.));
++    input.rules.push(Rect::new(200., 120., 200., 0.));
++    let grids = lattice::grids(&input, &[]);
++    assert_eq!(grids.len(), 1);
++    let grid = &grids[0];
++    assert_eq!((grid.rows, grid.cols), (3, 4));
++    let header = |grid: &lattice::Grid| {
++        grid.cells
++            .iter()
++            .filter(|cell| cell.row == 0)
++            .map(|cell| (cell.col, cell.colspan, cell.rowspan))
++            .collect::<Vec<_>>()
++    };
++    assert_eq!(header(grid), [(0, 1, 2), (1, 2, 1), (3, 1, 2)]);
++    // A full-width horizontal separator splits the side columns too.
++    *input.rules.last_mut().unwrap() = Rect::new(100., 120., 400., 0.);
++    let grids = lattice::grids(&input, &[]);
++    assert_eq!(header(&grids[0]), [(0, 1, 1), (1, 2, 1), (3, 1, 1)]);
++}
++
++#[test]
++fn a_group_can_take_two_separate_bands_on_one_line() {
++    use super::finder::Sheet;
++    use super::text::{Ctx, DocStats};
++    let page = page(
++        1,
++        vec![
++            word("Grouped figures", 40., 72., 10.),
++            word("Qty", 40., 91., 10.),
++            word("Cost", 92., 91., 10.),
++        ],
++    );
++    let stats = DocStats::measure(std::iter::once(&page));
++    let ctx = Ctx {
++        page: &page,
++        fonts: &[],
++        stats: &stats,
++    };
++    let sheet = Sheet::cut(&ctx, &[true; 3]);
++    let fields = sheet.fields(
++        &page,
++        &[],
++        &[1.; 3],
++        |_| false,
++        |joint| {
++            if joint.above.y == joint.below.y {
++                // No lines are skipped when two bands share a baseline.
++                assert_eq!(joint.traits[4], 0.);
++            }
++            true
++        },
++    );
++    assert_eq!(fields.len(), 1);
++    assert_eq!(fields[0].words, 3);
++}
+diff --git a/crates/librarian-core/src/layout/text.rs b/crates/librarian-core/src/layout/text.rs
+index 4b68ed8a7b7e133c1ee7570fc3556f320d6a0640..2d75fd28033534d157c9cbe4c103f69ed0253a87 100644
+--- a/crates/librarian-core/src/layout/text.rs
++++ b/crates/librarian-core/src/layout/text.rs
+@@ -546,13 +546,6 @@ impl Style {
+     }
+ }
+ 
+-fn ordinal(before: &str, suffix: &str) -> bool {
+-    before.ends_with(|c: char| c.is_ascii_digit())
+-        && ["st", "nd", "rd", "th"]
+-            .iter()
+-            .any(|s| suffix.eq_ignore_ascii_case(s))
+-}
+-
+ fn mark_like(text: &str, lowered: bool) -> bool {
+     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+     let longest = if lowered { 6 } else { 24 };
+@@ -610,9 +603,9 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
+         if from > at {
+             parts.push((at..from, Script::Level));
+         }
+-        let script = if ordinal(&word.text[..from], &word.text[from..to])
+-            || !mark_like(&word.text[from..to], run.lowered)
+-        {
++        // Preserve the measured script, including raised ordinal suffixes.
++        // A plain ordinal has no script run and stays on the baseline.
++        let script = if !mark_like(&word.text[from..to], run.lowered) {
+             Script::Level
+         } else if run.lowered {
+             Script::Lowered
+@@ -628,6 +621,21 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
+     parts
+ }
+ 
++#[test]
++fn ordinal_spelling_does_not_override_the_printed_baseline() {
++    let mut word = super::Word {
++        text: "21st".into(),
++        ..Default::default()
++    };
++    assert!(segments(&word, Script::Level) == vec![(0..4, Script::Level)]);
++    word.scripts.push(super::ScriptRun {
++        start: 2,
++        end: 4,
++        lowered: false,
++    });
++    assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
++}
++
+ /// What to do with a hyphen at the end of a line: `true` keeps it as part of
+ /// a compound, `false` removes it as a typesetter's word break.
+ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 7243ecf7fb9bec81ba6a174d0522030bfca9a5f3..286f4b3b9812a0df86bc447b8581417ed282c33e 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -149,7 +149,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK
+ | Header, footer, page number | Omitted, unless furniture is requested |
+ | Hidden text | Omitted |
+ 
+-In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Marks are omitted where one style covers the whole element. Titles, headings, code and table cells carry no inline marks. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
++In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Printed list labels retain their styles. Table cells, including header cells, carry inline marks. Titles and headings omit bold and links. A single fixed-width span over a multiword alphabetic heading is rendered as prose. An inline code run can carry a deletion, link or script. A raised ordinal suffix keeps its superscript when the PDF records that position. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
+ 
+ The plain option omits inline marks and picture comments.
+ 
+@@ -325,16 +325,24 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
+ 2. **Text outside the reading flow.** Words outside the page box and invisible words are set aside as hidden. Sideways words of the text layer, and those that local OCR read with a score of at least 0.9, are laid out in their own direction. Beside the left or right edge of the body text they are recorded as page furniture, elsewhere they become blocks of their own. Rotated words within two type sizes of a figure, and words rotated by other angles, are set aside as hidden. Rotated words inside a ruled table are cell content and are kept. For an image-bearing page with at least eight embedded words and at least four fifths invisible, the parser can read hidden words centered on an image as an embedded OCR layer. The layer's quality is unknown. The parser can also exclude pale text when a bounded raster check finds the place of the word and most of the band around it blank and near-white. Drawn lines that cross the whole place are left out of the check. This raises a review flag. The check covers a subset of invisible text techniques. Elements containing words added by local OCR are marked `ocr`. A partial invisible word layer confirmed by OCR at the same position stays in reading order.
+ 3. **Pictures.** Images are grouped into picture regions. An image covering 60 percent or more of the page is recorded as a background picture. A cluster of type much smaller than body size is taken as the content of an illustration. Groups of drawings form vector figures. A single shape that encloses running text is a panel or frame, not a figure, and is ignored. A line of text is never divided by the edge of a figure. A drawing whose edge mostly crosses running lines, such as a watermark, is ignored.
+ 4. **Captions.** A line that begins with "Figure" or "Table" (or "Fig", "Abbildung", "Abb", "Tabelle", "Tab") and a number is a caption anchor. A ruled grid smaller than a quarter of the page whose nearest caption, within six body sizes above or below, is a figure caption is treated as a picture.
+-5. **Ruled tables.** Line segments are merged into strokes. Where borders are drawn one cell at a time, the points at which they break mark the cell corners. Borders that break at the same position are joined into one grid when a drawn line crosses both or when their extents agree without evidence of separate frames. A rule ending at one boundary and restarting at another can separate two tables with identical columns. Aligned printed rules above and below can establish the width of a unit row whose breaks occur only in the value columns. Borders that run past the last drawn line to a common end close a row. Cells not separated by a line are merged. Tables with horizontal rules only take their columns from the text. A band with drawn column borders can contain several records. A repeated numeric baseline shared by a second compact column establishes a row when the other words align. A group label with no measurement can take its own row when dotted leaders on other labels line up with repeated numeric tracks. Wrapped headings and spanning cells keep their original structure. Conflicting alignments are reported for review. On a page where the decision trees apply, a grid whose words do not look like a table is dropped, and a grid gives way to the table found from the text (step 6) when that table holds more words. A grid with horizontal rules only gives way when the tables found from the text hold nine tenths of its words. A grid whose cells each hold several values one above the other also gives way. A grid whose lines of text mostly run across its full width is ruled writing paper and is read as paragraphs. A second header band with an empty row-label cell and parenthesized measurement units qualifies the column labels above it. A group heading can span product columns. The parser keeps the bold names beneath it as column headers when they occupy individual columns and the next row uses regular-weight type for its values.
+-6. **Tables found from the text.** On a page where the decision trees apply, each line is cut into pieces at its wide gaps, and the pieces that look like parts of a table are gathered into fields, line by line. A piece that lies inside the area of one field belongs to that field. The columns of a field are the white gaps that run through its lines. Lines that continue a row are joined to it, the lines of the column header are marked, and a header that stands over several columns spans them. Where the lines of a header are repeated word for word further down, a new table begins; where they are repeated side by side, the tables are separated. A list of titles beside page numbers is not taken for a table. A field is used only when the finished table holds each of its words once; otherwise it is left to the next step.
++5. **Ruled tables.** Line segments are merged into strokes. Where borders are drawn one cell at a time, the points at which they break mark the cell corners. Borders that break at the same position are joined into one grid when a drawn line crosses both or when their extents agree without evidence of separate frames. A rule ending at one boundary and restarting at another can separate two tables with identical columns. Aligned printed rules above and below can establish the width of a unit row whose breaks occur only in the value columns. Borders that run past the last drawn line to a common end close a row. A partial horizontal rule where new column borders begin defines the width of a group heading. Breaks in adjacent vertical borders leave the neighbouring cells spanning both header rows. Cells not separated by a line are merged. Tables with horizontal rules only take their columns from the text. A band with drawn column borders can contain several records. A repeated numeric baseline shared by a second compact column establishes a row when the other words align. A group label with no measurement can take its own row when dotted leaders on other labels line up with repeated numeric tracks. Wrapped headings and spanning cells keep their original structure. Conflicting alignments are reported for review. On a page where the decision trees apply, a grid whose words do not look like a table is dropped. A single band between horizontal rules with a nearby numbered table caption remains eligible for the alignment check, which can recover a form with a blank response column. A grid gives way to the table found from the text (step 6) when that table holds more words. A grid with horizontal rules only gives way when the tables found from the text hold nine tenths of its words. A grid whose cells each hold several values one above the other also gives way. A grid whose lines of text mostly run across its full width is ruled writing paper and is read as paragraphs. A second header band with an empty row-label cell and parenthesized measurement units qualifies the column labels above it. A group heading can span product columns. The parser keeps the bold names beneath it as column headers when they occupy individual columns and the next row uses regular-weight type for its values.
++6. **Tables found from the text.** On a page where the decision trees apply, each line is cut into pieces at its wide gaps, and the pieces that look like parts of a table are gathered into fields, line by line. A piece that lies inside the area of one field belongs to that field. The columns of a field are the white gaps that run through its lines. Lines that continue a row are joined to it, the lines of the column header are marked, and a header that stands over several columns spans them. A header includes a narrow column when the label or its underline covers the centre of that column. Beside stacked group headings, a single label in the first column with blank header cells above and below spans the header rows. Where the lines of a header are repeated word for word further down, a new table begins; where they are repeated side by side, the tables are separated. A list of titles beside page numbers is not taken for a table. A field is used only when the finished table holds each of its words once; otherwise it is left to the next step.
+ 7. **Regions.** The remaining words are divided by vertical bands of white space. Each band is classified. If the text on both sides reads as prose, the band separates columns. If the lines on both sides align row for row, the region is a table. Lines that align by chance do not make a table: when entries on one side begin beside the wrapped lines of entries on the other, the band separates columns. Otherwise the band is ignored. A picture beside text separates columns when the band is wide or at least eight lines on each side keep to it. A column of bullets beside its text, and a list of titles beside page numbers, are not tables. Text set in widely different sizes within one column is not a table. When one side holds short worded labels that open beside the paragraphs of the other, as the side headings of a contract do, each label is placed before the paragraph it names. A label that ends with a colon, or that names one short entry, is written on the line of its value. The colon may stand at the start of the value instead. A label centred beside several lines is placed before the first of them. A picture among the paragraphs does not prevent this when there are at least four labels.
+ 8. **Blocks.** Within a column, lines are grouped into blocks by spacing, indentation, type size and weight, and list markers. A line that ends well before the edge of its column, where the first word of the next line would have fitted, ends there on purpose when most lines of the group do the same, as in an address, a verse or the head of a letter; the next line then begins a block of its own. A block is first taken for a heading when it is larger or heavier than body text, or numbered as a section, and is short. A bold question may be longer. On a page where the decision trees apply, they then decide which blocks are headings. The line directly above a list of contents is a heading, and so is a line such as "CHAPTER 7" or "PART I" directly above a heading. A number that stands alone above a heading is joined to it. A list of names with reference marks, a line that consists mainly of a long number, and consecutive lines of the form "label: value" are not headings. A block opening with a list marker is a list item. Small type low on the page that opens with a reference mark is a footnote. A monospaced block is code, unless the font serves mainly for letters outside the basic Latin alphabet, in which case it is a substitute font.
+ 9. **Line ends and hyphens.** Lines are joined with a space. No space is inserted between two characters of scripts that are written without spaces, such as Chinese, Japanese and Thai. Within a line, Chinese, Japanese and Korean characters that are spread by less than 0.6 of the type size are joined into one word. No space is inserted inside a linked address that the file's link target shows to be one word. For a word that ends a line with a hyphen, the cases are taken in this order. A soft hyphen is removed. The hyphen is kept when the next line begins with a capital or with a character that is not a letter. It is removed when the joined form occurs elsewhere in the document. It is kept when the hyphenated form occurs elsewhere in the document. In a document whose distinct words are for at least one half in the English spelling lists or regular forms of their entries, it is removed when the joined form is such a word, and kept when both parts are such words of at least three letters each, or four where the first part begins with a capital. Otherwise it is kept only if the document does not divide words at line ends. In a sample of 1,637 files, 5,500 divided words of English documents had their answer elsewhere in the same document: the joined form was in the lists for 3,652 of them, of which 3,650 were single words. No space is written between a word and a closing comma, semicolon, full stop or parenthesis that is set apart only because its type differs, as after a raised number.
+ 10. **Page furniture.** Text in the top or bottom margin that recurs across pages is a header or footer. A number that advances with the page is a page number. Line numbers in the margin, as on pleadings and transcripts, are taken out of the text and recorded as one furniture element. They must stand at an even pitch beside the text and count by one, with at least 15 numbers, or by five, with at least five. Numbers inside a region that the layout model reads as a table are left in the table.
+ 11. **Bookmarks.** A block whose text matches a bookmark on its page is a heading at the bookmark's level. Where a document has at least eight such headings and its bookmarks have more than one level, a line that typography alone made a heading is returned to a paragraph if it is of body size, smaller than every bookmarked heading, not numbered as a section, and named by no bookmark.
+-12. **Heading levels and title.** Headings that share a style share a level. The styles are ranked by type size, then by a division word such as "Part" or "Item" in the order in which these words first appear, then by the kind of number in the order of first appearance, the depth of a decimal number, capitals, bold type, italic type and underlining. Sizes within 4 percent of each other count as one, or within 14 percent for text read by OCR. Each style takes the level below the style ranked above it, to a limit of 6. A style that holds bookmarked headings takes their level. In a document of four or more pages a style used once does not lower the styles ranked below it. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
++12. **Heading levels and title.** The first estimate assigns the same level to headings with the same style. The styles are ranked by type size, then by a division word such as "Part" or "Item" in the order in which these words first appear, then by the kind of number in the order of first appearance, the depth of a decimal number, capitals, bold type, italic type and underlining. Sizes within 4 percent of each other count as one, or within 14 percent for text read by OCR. Each style takes the level below the style ranked above it, to a limit of 6. A style that holds bookmarked headings takes their level. In a document of four or more pages a style used once does not lower the styles ranked below it. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
+ 13. **Continuation.** A paragraph or list item of at least 40 characters that ends without closing punctuation at the foot of a column or page is marked as continuing in the next paragraph, when the two are of the same type size and either the second begins with a lower-case letter or the first ends with a comma or a hyphen. A table whose columns match the table that opens the next page is marked as continuing.
+ 
++#### Checks against neighboring blocks
++
++The parser can retain a weak table label on the same line as a strong candidate. Weak numeric cells and rows without a strong candidate need matching left edges, centers or right edges on two nearby lines. Bands on the same baseline have zero intervening lines. For an uncaptioned grid of horizontal rules the parser checks for text crossing a narrow strip and for a competing table with aligned columns before assigning words to the grid.
++
++A separate row of year labels inside a statement can start a second table. The labels must repeat the start of the first header. The parser checks both layouts, their column counts and their word coverage before splitting. A centered label in the left column can span several rows beside grouped column headings. For an inferred header, the parser checks for a row of amounts and for up to two lines of labels followed by two numeric records. A cell spanning the proposed boundary prevents the adjustment.
++
++Spacing, type size, indentation and a following list restart can identify a heading between blocks. On a single page, a smaller first subsection can identify a numbered section title in the top margin. A sequence of matching section numbers can place a subsection below its parent even if it uses larger type. A level taken from a bookmark is retained.
++
+ ### 4.3 Page structure models
+ 
+ `parse --structure` adds two models that run on the processor of the computer. They see an image of the page and return positions. They supply no text.
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index a1b2a3e04c42284f1307c1bc4f24a518aebd03d7..11d0bf7c57e9846bfaacceb93694a2be9a1fc9f9 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -847,6 +847,8 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
+ 
+ ### 6.1 Parsing
+ 
++The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
++
+ | Command | Action |
+ | --- | --- |
+ | `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |
+-- 
+2.56.1
+

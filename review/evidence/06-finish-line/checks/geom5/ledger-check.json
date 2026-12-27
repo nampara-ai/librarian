@@ -1,0 +1,102 @@
+{
+  "ctrlbase": [
+    {
+      "title": false,
+      "column_names": [
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 57
+    },
+    {
+      "title": true,
+      "column_names": [],
+      "words": 26
+    },
+    {
+      "title": false,
+      "column_names": [
+        "Account",
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 58
+    },
+    {
+      "title": false,
+      "column_names": [
+        "Credit"
+      ],
+      "words": 28
+    },
+    {
+      "title": true,
+      "column_names": [
+        "Account",
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 56
+    },
+    {
+      "title": false,
+      "column_names": [],
+      "words": 75
+    }
+  ],
+  "ctrlnew": [
+    {
+      "title": true,
+      "column_names": [
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 55
+    },
+    {
+      "title": true,
+      "column_names": [],
+      "words": 26
+    },
+    {
+      "title": false,
+      "column_names": [
+        "Account",
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 58
+    },
+    {
+      "title": true,
+      "column_names": [],
+      "words": 26
+    },
+    {
+      "title": true,
+      "column_names": [
+        "Account",
+        "Credit",
+        "Debit",
+        "Status",
+        "Time"
+      ],
+      "words": 56
+    },
+    {
+      "title": false,
+      "column_names": [],
+      "words": 75
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "ordered": {
+    "inputs": 24,
+    "matching_exploratory_outputs": 24,
+    "correct_gap_5": 0,
+    "correct_gap_20": 0,
+    "correct_gap_54": 6,
+    "correct_gap_113": 6
+  },
+  "ctrls": {
+    "inputs": 36,
+    "matching_exploratory_outputs": 34
+  },
+  "forms": {
+    "inputs": 16,
+    "matching_exploratory_outputs": 16
+  }
+}

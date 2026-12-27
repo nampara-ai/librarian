@@ -1,0 +1,692 @@
+{
+  "baseline": {
+    "commit": "240a0e8a12d4dc698b61496cd825f9e2f1d0ce62",
+    "cli_sha256": "8a7f8e672f0e296c31574e8d7d42725d0deacb83bad77cc69b7cec3e4406f25d",
+    "opendataloader": {
+      "development": {
+        "documents": 100,
+        "overall": {
+          "mean": 0.9168050090776476,
+          "count": 100
+        },
+        "nid": {
+          "mean": 0.9392855149962891,
+          "count": 100
+        },
+        "teds": {
+          "mean": 0.9087208915008853,
+          "count": 17
+        },
+        "mhs": {
+          "mean": 0.8649124008191403,
+          "count": 63
+        }
+      },
+      "holdout": {
+        "documents": 100,
+        "overall": {
+          "mean": 0.8909679033072421,
+          "count": 100
+        },
+        "nid": {
+          "mean": 0.9292476141317652,
+          "count": 100
+        },
+        "teds": {
+          "mean": 0.7429448816417505,
+          "count": 25
+        },
+        "mhs": {
+          "mean": 0.8192351977961505,
+          "count": 44
+        }
+      },
+      "all": {
+        "documents": 200,
+        "overall": {
+          "mean": 0.9038864561924449,
+          "count": 200
+        },
+        "nid": {
+          "mean": 0.9342665645640271,
+          "count": 200
+        },
+        "teds": {
+          "mean": 0.8100446951561622,
+          "count": 42
+        },
+        "mhs": {
+          "mean": 0.8461292519124903,
+          "count": 107
+        }
+      }
+    },
+    "parsebench": {
+      "table": {
+        "development": {
+          "examples": 211,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7685008270968386,
+            "count": 211
+          },
+          "grits_con": {
+            "mean": 0.8472598078749138,
+            "count": 211
+          },
+          "table_record_match": {
+            "mean": 0.6662240593709914,
+            "count": 211
+          }
+        },
+        "holdout": {
+          "examples": 292,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.63668736759149,
+            "count": 292
+          },
+          "grits_con": {
+            "mean": 0.7516718238638641,
+            "count": 292
+          },
+          "table_record_match": {
+            "mean": 0.49601154725165825,
+            "count": 292
+          }
+        },
+        "all": {
+          "examples": 503,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.6919808863899564,
+            "count": 503
+          },
+          "grits_con": {
+            "mean": 0.7917693678525947,
+            "count": 503
+          },
+          "table_record_match": {
+            "mean": 0.5674128197311399,
+            "count": 503
+          }
+        }
+      },
+      "text_formatting": {
+        "development": {
+          "examples": 241,
+          "excluded_for_primary": 11,
+          "semantic_formatting": {
+            "mean": 0.5098840935334901,
+            "count": 230
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.49261079037445477,
+            "count": 200
+          },
+          "normalized_text_styling": {
+            "mean": 0.5827119411307451,
+            "count": 180
+          },
+          "normalized_latex": {
+            "mean": 0.05555555555555555,
+            "count": 18
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 4
+          }
+        },
+        "holdout": {
+          "examples": 235,
+          "excluded_for_primary": 9,
+          "semantic_formatting": {
+            "mean": 0.5513233022050587,
+            "count": 226
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5251093892315837,
+            "count": 201
+          },
+          "normalized_text_styling": {
+            "mean": 0.5777227676029263,
+            "count": 183
+          },
+          "normalized_latex": {
+            "mean": 0.0,
+            "count": 14
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 1
+          }
+        },
+        "all": {
+          "examples": 476,
+          "excluded_for_primary": 20,
+          "semantic_formatting": {
+            "mean": 0.5304219469540482,
+            "count": 456
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5089006117467313,
+            "count": 401
+          },
+          "normalized_text_styling": {
+            "mean": 0.5801967379472993,
+            "count": 363
+          },
+          "normalized_latex": {
+            "mean": 0.03125,
+            "count": 32
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 5
+          }
+        }
+      }
+    }
+  },
+  "candidate": {
+    "commit": "388df9c3a4c7ea65f5162813724152fa2321dcda",
+    "cli_sha256": "d172a9ad9752ec7136703d440dea35ea1452417aaadb01928c5f1e68b5c18a49",
+    "opendataloader": {
+      "development": {
+        "documents": 100,
+        "overall": {
+          "mean": 0.9217727157515592,
+          "count": 100
+        },
+        "nid": {
+          "mean": 0.9400877587251815,
+          "count": 100
+        },
+        "teds": {
+          "mean": 0.9818712375820224,
+          "count": 17
+        },
+        "mhs": {
+          "mean": 0.8667538453681881,
+          "count": 63
+        }
+      },
+      "holdout": {
+        "documents": 100,
+        "overall": {
+          "mean": 0.8913755477295284,
+          "count": 100
+        },
+        "nid": {
+          "mean": 0.9294315990685753,
+          "count": 100
+        },
+        "teds": {
+          "mean": 0.7454700972728014,
+          "count": 25
+        },
+        "mhs": {
+          "mean": 0.8192351977961505,
+          "count": 44
+        }
+      },
+      "all": {
+        "documents": 200,
+        "overall": {
+          "mean": 0.9065741317405438,
+          "count": 200
+        },
+        "nid": {
+          "mean": 0.9347596788968784,
+          "count": 200
+        },
+        "teds": {
+          "mean": 0.8411562731122482,
+          "count": 42
+        },
+        "mhs": {
+          "mean": 0.8472134669273503,
+          "count": 107
+        }
+      }
+    },
+    "parsebench": {
+      "table": {
+        "development": {
+          "examples": 211,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7949188322914419,
+            "count": 211
+          },
+          "grits_con": {
+            "mean": 0.8615476130122639,
+            "count": 211
+          },
+          "table_record_match": {
+            "mean": 0.7088564643442062,
+            "count": 211
+          }
+        },
+        "holdout": {
+          "examples": 292,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.6600092666865385,
+            "count": 292
+          },
+          "grits_con": {
+            "mean": 0.7446712029003241,
+            "count": 292
+          },
+          "table_record_match": {
+            "mean": 0.5490332992993662,
+            "count": 292
+          }
+        },
+        "all": {
+          "examples": 503,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7166015496738837,
+            "count": 503
+          },
+          "grits_con": {
+            "mean": 0.7936988818936029,
+            "count": 503
+          },
+          "table_record_match": {
+            "mean": 0.6160764162466053,
+            "count": 503
+          }
+        }
+      },
+      "text_formatting": {
+        "development": {
+          "examples": 241,
+          "excluded_for_primary": 11,
+          "semantic_formatting": {
+            "mean": 0.5396529493328567,
+            "count": 230
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5165840046601691,
+            "count": 200
+          },
+          "normalized_text_styling": {
+            "mean": 0.6081171995613027,
+            "count": 180
+          },
+          "normalized_latex": {
+            "mean": 0.05555555555555555,
+            "count": 18
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 4
+          }
+        },
+        "holdout": {
+          "examples": 235,
+          "excluded_for_primary": 9,
+          "semantic_formatting": {
+            "mean": 0.5629253146494365,
+            "count": 226
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5198914476226482,
+            "count": 201
+          },
+          "normalized_text_styling": {
+            "mean": 0.6009915854500992,
+            "count": 183
+          },
+          "normalized_latex": {
+            "mean": 0.0,
+            "count": 14
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 1
+          }
+        },
+        "all": {
+          "examples": 476,
+          "excluded_for_primary": 20,
+          "semantic_formatting": {
+            "mean": 0.5511870602134423,
+            "count": 456
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5182418501351274,
+            "count": 401
+          },
+          "normalized_text_styling": {
+            "mean": 0.6045249478192911,
+            "count": 363
+          },
+          "normalized_latex": {
+            "mean": 0.03125,
+            "count": 32
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 5
+          }
+        }
+      }
+    }
+  },
+  "development_changes": {
+    "table": {
+      "improved": 21,
+      "unchanged": 187,
+      "worse": 3
+    },
+    "text_formatting": {
+      "improved": 19,
+      "unchanged": 211,
+      "worse": 0
+    }
+  },
+  "earlier_experiment": {
+    "base": "e6cd05c26e87c7e02573f3e74d89f8f1deda55ad",
+    "candidate_description": "Initial freeze before the two safety checks and the upstream form-handling commit",
+    "base_scores": {
+      "table": {
+        "development": {
+          "examples": 211,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7545647544832862,
+            "count": 211
+          },
+          "grits_con": {
+            "mean": 0.8377564525872526,
+            "count": 211
+          },
+          "table_record_match": {
+            "mean": 0.6478552694315473,
+            "count": 211
+          }
+        },
+        "holdout": {
+          "examples": 292,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.6323556162162735,
+            "count": 292
+          },
+          "grits_con": {
+            "mean": 0.750110977297505,
+            "count": 292
+          },
+          "table_record_match": {
+            "mean": 0.48893477312527306,
+            "count": 292
+          }
+        },
+        "all": {
+          "examples": 503,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.683620284554921,
+            "count": 503
+          },
+          "grits_con": {
+            "mean": 0.7868767730949936,
+            "count": 503
+          },
+          "table_record_match": {
+            "mean": 0.5555992357905292,
+            "count": 503
+          }
+        }
+      },
+      "text_formatting": {
+        "development": {
+          "examples": 241,
+          "excluded_for_primary": 11,
+          "semantic_formatting": {
+            "mean": 0.5098840935334901,
+            "count": 230
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.49261079037445477,
+            "count": 200
+          },
+          "normalized_text_styling": {
+            "mean": 0.5827119411307451,
+            "count": 180
+          },
+          "normalized_latex": {
+            "mean": 0.05555555555555555,
+            "count": 18
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 4
+          }
+        },
+        "holdout": {
+          "examples": 235,
+          "excluded_for_primary": 9,
+          "semantic_formatting": {
+            "mean": 0.5495218184466212,
+            "count": 226
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.521824531469114,
+            "count": 201
+          },
+          "normalized_text_styling": {
+            "mean": 0.5768811596873127,
+            "count": 183
+          },
+          "normalized_latex": {
+            "mean": 0.0,
+            "count": 14
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 1
+          }
+        },
+        "all": {
+          "examples": 476,
+          "excluded_for_primary": 20,
+          "semantic_formatting": {
+            "mean": 0.529529106319384,
+            "count": 456
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.507254087032875,
+            "count": 401
+          },
+          "normalized_text_styling": {
+            "mean": 0.5797724562708328,
+            "count": 363
+          },
+          "normalized_latex": {
+            "mean": 0.03125,
+            "count": 32
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 5
+          }
+        }
+      }
+    },
+    "candidate_scores": {
+      "table": {
+        "development": {
+          "examples": 211,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7936306864645443,
+            "count": 211
+          },
+          "grits_con": {
+            "mean": 0.8602225372388879,
+            "count": 211
+          },
+          "table_record_match": {
+            "mean": 0.7076052484637871,
+            "count": 211
+          }
+        },
+        "holdout": {
+          "examples": 292,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.6597918479512372,
+            "count": 292
+          },
+          "grits_con": {
+            "mean": 0.7454340657163676,
+            "count": 292
+          },
+          "table_record_match": {
+            "mean": 0.5478559437829337,
+            "count": 292
+          }
+        },
+        "all": {
+          "examples": 503,
+          "excluded_for_primary": 0,
+          "grits_trm_composite": {
+            "mean": 0.7159349790174555,
+            "count": 503
+          },
+          "grits_con": {
+            "mean": 0.7935858897546415,
+            "count": 503
+          },
+          "table_record_match": {
+            "mean": 0.6148680775556177,
+            "count": 503
+          }
+        }
+      },
+      "text_formatting": {
+        "development": {
+          "examples": 241,
+          "excluded_for_primary": 11,
+          "semantic_formatting": {
+            "mean": 0.5396529493328567,
+            "count": 230
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5165840046601691,
+            "count": 200
+          },
+          "normalized_text_styling": {
+            "mean": 0.6081171995613027,
+            "count": 180
+          },
+          "normalized_latex": {
+            "mean": 0.05555555555555555,
+            "count": 18
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 4
+          }
+        },
+        "holdout": {
+          "examples": 235,
+          "excluded_for_primary": 9,
+          "semantic_formatting": {
+            "mean": 0.5631343257217172,
+            "count": 226
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5204064808158153,
+            "count": 201
+          },
+          "normalized_text_styling": {
+            "mean": 0.6009421391814884,
+            "count": 183
+          },
+          "normalized_latex": {
+            "mean": 0.0,
+            "count": 14
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 1
+          }
+        },
+        "all": {
+          "examples": 476,
+          "excluded_for_primary": 20,
+          "semantic_formatting": {
+            "mean": 0.5512906490343533,
+            "count": 456
+          },
+          "normalized_title_accuracy": {
+            "mean": 0.5185000089177374,
+            "count": 401
+          },
+          "normalized_text_styling": {
+            "mean": 0.6045000203615616,
+            "count": 363
+          },
+          "normalized_latex": {
+            "mean": 0.03125,
+            "count": 32
+          },
+          "normalized_code_block": {
+            "mean": 0.0,
+            "count": 5
+          }
+        }
+      }
+    }
+  },
+  "time_comparison": {
+    "affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "raw_s": {
+      "current": [
+        1.344910682999398,
+        2.0224189959990326,
+        0.9478569819984841,
+        2.5822062240004016,
+        1.3586908750003204,
+        1.7122626779982966,
+        0.9781013749998237
+      ],
+      "latest": [
+        2.0837544690002687,
+        1.2900886269999319,
+        1.183133952999924,
+        2.2109170029998495,
+        2.5420402439995087,
+        1.5792477449995204,
+        1.7126390529992932
+      ]
+    },
+    "median_s": {
+      "current": 1.3586908750003204,
+      "latest": 1.7126390529992932
+    }
+  },
+  "inputs": {
+    "opendataloader_commit": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
+    "parsebench_evaluator": "565cf06b5c89250e128308a3c10a682da076f2ae",
+    "parsebench_huggingface": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+    "pdfium_sha256": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+    "sweep_sources": {
+      "camelot": "94885b1b5f0439454451145ae7aa33d7cbaf58a8",
+      "pdfplumber": "af4c1b149d736e876197c345a6b0378d17b3d189",
+      "pypdf": "4b6ca7cbc4ff90ddd5280053afe364cba9db25d9",
+      "pdfjs": "901028623eabe97a7bd611627200d4a3659de4aa"
+    }
+  }
+}

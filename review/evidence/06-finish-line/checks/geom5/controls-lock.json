@@ -1,0 +1,182 @@
+[
+  {
+    "kind": "ledger",
+    "face": "Helvetica",
+    "sha": "4e2a58f7ef514223059c89d497a09865bfa21ebf592ee56a40bd2f119d66719e"
+  },
+  {
+    "kind": "ledger",
+    "face": "Times-Roman",
+    "sha": "4ea033dee5f8dd0f5dd00958f209e858cab4429c06fd66c9291c77dad456db3d"
+  },
+  {
+    "kind": "ledger",
+    "face": "Courier",
+    "sha": "61ca082c799e29faaaf92d91b821d40a2f9cda9fa090c5a18a5943ba215e6cc5"
+  },
+  {
+    "kind": "ledger",
+    "face": "Helvetica",
+    "sha": "f7407d67be8fa74660939a820ae888477fa78810be933e39e6f8fcf824d49510"
+  },
+  {
+    "kind": "ledger",
+    "face": "Times-Roman",
+    "sha": "a322c5882c9558f011df0b95c7c4352678b8625f271067eb24336dca9fef0522"
+  },
+  {
+    "kind": "ledger",
+    "face": "Courier",
+    "sha": "0309480c59a20c7fc0383a59c02f449f750f089fa373e3338d7c10068826c09e"
+  },
+  {
+    "kind": "index",
+    "face": "Helvetica",
+    "sha": "aecf874d23133a510cf514ff798ee0a82a0a2869a19d60f9bd3e18695112f55d"
+  },
+  {
+    "kind": "index",
+    "face": "Times-Roman",
+    "sha": "b3684f0e0ec9901016a9459e0325c4c38c4d202f66936ab381c22cf69b7bff34"
+  },
+  {
+    "kind": "index",
+    "face": "Courier",
+    "sha": "e7d5fda1afd2943a967035189dca171da31914611b91d9a947046f3a6b30d131"
+  },
+  {
+    "kind": "index",
+    "face": "Helvetica",
+    "sha": "953d76d043cfa8431be894ecc01ca6bd9133246c4d5694ca8822696de9a0c7f6"
+  },
+  {
+    "kind": "index",
+    "face": "Times-Roman",
+    "sha": "46b3b4d705f0e65b07558b0939310bd3cb0cf071613d6d9ddbc4e38a3c28b625"
+  },
+  {
+    "kind": "index",
+    "face": "Courier",
+    "sha": "092aaa4281b6cf4eea835105b72952f032da29a90329e841434537f42b39d519"
+  },
+  {
+    "kind": "forms",
+    "face": "Helvetica",
+    "sha": "42a9b76d1be351e981fb3ea0b8e0efe4e6f3063063e9f32d2fa62e77a9d077a5"
+  },
+  {
+    "kind": "forms",
+    "face": "Times-Roman",
+    "sha": "44a6df53c4f37238a212d94e59cf53a086d47f709aa90b3806412aaf60346f91"
+  },
+  {
+    "kind": "forms",
+    "face": "Courier",
+    "sha": "d66b07b80d3520045d59287a8bd49c4154a55d318cfba6d2cb48c72d717f76c4"
+  },
+  {
+    "kind": "forms",
+    "face": "Helvetica",
+    "sha": "20f3a2705a03f7fb3a8c0ef6009cfb19a8d9851cb47f4e927a3bc52bdd0c36dc"
+  },
+  {
+    "kind": "forms",
+    "face": "Times-Roman",
+    "sha": "6c204a16dd9101f460d73f78e171e30eec233cb752a9e541dd1fb8d41b3f2980"
+  },
+  {
+    "kind": "forms",
+    "face": "Courier",
+    "sha": "0eaa5a32dc4047588f05d355c63565cbc7f99af85c2c6908449ff678b410885b"
+  },
+  {
+    "kind": "side",
+    "face": "Helvetica",
+    "sha": "9b0f983025eda30f670ae2c84f85eaca6456b61c6cfd673c795c26f20f517d6d"
+  },
+  {
+    "kind": "side",
+    "face": "Times-Roman",
+    "sha": "6a49c2d3eaac33bec27aeee9bb9fdef71f8cb8058dc97577faac99752b982587"
+  },
+  {
+    "kind": "side",
+    "face": "Courier",
+    "sha": "caf3fd2a606902ea29d1146fdd22d01f575eec46aef6b9700216dc19154d1183"
+  },
+  {
+    "kind": "side",
+    "face": "Helvetica",
+    "sha": "9b0f983025eda30f670ae2c84f85eaca6456b61c6cfd673c795c26f20f517d6d"
+  },
+  {
+    "kind": "side",
+    "face": "Times-Roman",
+    "sha": "6a49c2d3eaac33bec27aeee9bb9fdef71f8cb8058dc97577faac99752b982587"
+  },
+  {
+    "kind": "side",
+    "face": "Courier",
+    "sha": "caf3fd2a606902ea29d1146fdd22d01f575eec46aef6b9700216dc19154d1183"
+  },
+  {
+    "kind": "columns",
+    "face": "Helvetica",
+    "sha": "d72ddf7acfaf5af15e1f570e09802877cde165c140060563c294649f2dbc273a"
+  },
+  {
+    "kind": "columns",
+    "face": "Times-Roman",
+    "sha": "18436a81faa295063ab7494741b34861a0bdf2ecb21ad6d19abd45ebff94d504"
+  },
+  {
+    "kind": "columns",
+    "face": "Courier",
+    "sha": "d7dfb19ccf74f4b1df7d9ffb2a9c602f0b61a2b86e07f00f81b1e5098f4053d4"
+  },
+  {
+    "kind": "columns",
+    "face": "Helvetica",
+    "sha": "872b497bf045be078a055372b84087f22c5e617c957ea94bc93a05654fb9df2b"
+  },
+  {
+    "kind": "columns",
+    "face": "Times-Roman",
+    "sha": "7bde1243a522287e142936e4f59f0fdbba10361a237731083862a71bb8e0b377"
+  },
+  {
+    "kind": "columns",
+    "face": "Courier",
+    "sha": "9de96ad0051455191c276d2cf741618f5696258dd19dc5c0d9a843314011cbd0"
+  },
+  {
+    "kind": "caption",
+    "face": "Helvetica",
+    "sha": "36509f4dbcac04ad29d2be81ae736e609c76100c0be6ff137156bdd407218da5"
+  },
+  {
+    "kind": "caption",
+    "face": "Times-Roman",
+    "sha": "55e451b428211cb98a81441388ca74f02cd6b429aaff70138a9f1572fa5cce0b"
+  },
+  {
+    "kind": "caption",
+    "face": "Courier",
+    "sha": "3a17fbae1d4451e873a9ae1b752d9e815860049cbeb24fc7fac0f0552f603d1e"
+  },
+  {
+    "kind": "caption",
+    "face": "Helvetica",
+    "sha": "36509f4dbcac04ad29d2be81ae736e609c76100c0be6ff137156bdd407218da5"
+  },
+  {
+    "kind": "caption",
+    "face": "Times-Roman",
+    "sha": "55e451b428211cb98a81441388ca74f02cd6b429aaff70138a9f1572fa5cce0b"
+  },
+  {
+    "kind": "caption",
+    "face": "Courier",
+    "sha": "3a17fbae1d4451e873a9ae1b752d9e815860049cbeb24fc7fac0f0552f603d1e"
+  }
+]

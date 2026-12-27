@@ -1,0 +1,23 @@
+{
+  "forms": {
+    "fetched": 50,
+    "no_text_layer": 50,
+    "used": 50,
+    "annotation_items": 2332,
+    "max_prior_image_similarity": 0.5931398272514343
+  },
+  "old_scans": {
+    "fetched": 36,
+    "no_text_layer": 36,
+    "used": 36,
+    "annotation_items": 171,
+    "max_prior_image_similarity": 0.6084007620811462
+  },
+  "multi_column": {
+    "fetched": 36,
+    "used": 36,
+    "annotation_items": 140,
+    "no_text_layer": 2,
+    "max_prior_image_similarity": 0.7591129541397095
+  }
+}

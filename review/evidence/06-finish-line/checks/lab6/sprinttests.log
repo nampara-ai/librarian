@@ -1,0 +1,119 @@
+   Compiling librarian-native v0.1.0 ($WORK/librarian/crates/librarian-native)
+    Finished `test` profile [unoptimized] target(s) in 1m 15s
+     Running unittests src/lib.rs (target/debug/deps/librarian_core-30e6c15a210c5185)
+
+running 52 tests
+test editor::tests::source_ranges_survive_a_shared_cue_line_then_a_rewrite_and_split ... ok
+test editor::tests::sections_follow_the_outline_before_word_counts ... ok
+test editor::tests::the_pad_round_trips_and_commands_change_only_what_they_name ... ok
+test editorial::tests::competing_readings_split_at_the_same_source_position_despite_length_changes ... ok
+test layout::bidi::tests::drawn_lines_return_to_reading_order_with_every_glyph_once ... ok
+test layout::bidi::tests::mixed_lines_of_any_shape_keep_every_glyph ... ok
+test layout::outline::display_face_between_paragraphs_requires_a_shared_column ... ok
+test layout::outline::numbered_top_margin_requires_a_matching_subsection ... ok
+test layout::outline::tests::chart_titles_require_values_across_both_plots ... ok
+test layout::outline::tests::numbered_steps_follow_their_series_in_reading_order ... ok
+test layout::outline::tests::observed_list_run_leaves_bookmarks_intact ... ok
+test layout::outline::tests::parallel_panels_require_matching_faces_and_distinct_bodies ... ok
+test layout::outline::tests::repeated_section_numbers_constrain_type_size_but_preserve_bookmarks ... ok
+test layout::outline::tests::ruled_column_with_caption_keeps_label_out_of_outline ... ok
+test layout::reconstruct::infer_the_boundary_between_wrapped_labels_and_amounts ... ok
+test layout::reconstruct::scan_headings_need_support_beyond_ink_height ... ok
+test layout::reconstruct::scan_role_tests::larger_opener_needs_space_and_a_compatible_column ... ok
+test layout::reconstruct::scan_role_tests::separated_symbol_openers_require_same_page_and_alignment ... ok
+test layout::render::list_labels_keep_their_printed_styles ... ok
+test layout::render::tests::a_struck_code_price_keeps_its_deletion_and_link ... ok
+test layout::render::tests::visible_links_keep_emphasis_and_uri_in_the_source ... ok
+test layout::tables::open::tests::a_stub_centred_between_group_headings_spans_the_header ... ok
+test layout::tables::open::tests::a_wide_label_above_narrow_values_stays_in_its_column ... ok
+test layout::tests::a_captioned_form_keeps_the_empty_response_column ... ok
+test editorial::protection::tests::mixed_literals_survive_chunking_and_cannot_be_silently_mutated ... ok
+test layout::tests::a_group_can_take_two_separate_bands_on_one_line ... ok
+test layout::tests::a_page_that_could_not_be_opened_is_reported_and_marked ... ok
+test layout::tests::a_searchable_scan_uses_its_words_but_not_its_invisible_typeface ... ok
+test layout::tests::aligned_schedules_keep_their_own_units_and_measurements ... ok
+test layout::tests::an_underlined_amount_heading_anchors_a_small_schedule ... ok
+test layout::tests::a_display_slot_can_have_several_printed_headings_but_only_one_data_origin ... ok
+test layout::tests::cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words ... ok
+test layout::tests::display_emphasis_preserves_source_weight_and_plain_output ... ok
+test layout::tests::full_text_matrix_retains_its_drawn_boundaries ... ok
+test layout::tests::group_heading_preserves_adjacent_spans_in_an_open_grid ... ok
+test layout::tests::isolated_scan_labels_need_real_space_and_an_introduced_paragraph ... ok
+test layout::tests::line_end_hyphens_follow_the_documents_own_vocabulary ... ok
+test layout::tests::cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries ... ok
+test layout::tests::narrow_word_spaces_keep_short_lines_in_row_order ... ok
+test layout::tests::offset_columns_read_down_each_column ... ok
+test layout::tests::paint_preserves_wrapped_text_and_refuses_a_missing_cell ... ok
+test layout::tests::parallel_ruled_panels_have_separate_headers_and_records ... ok
+test layout::tests::piecewise_grid_with_spacer_bands_keeps_cells ... ok
+test layout::tests::rows_marked_only_by_broken_borders_keep_a_wide_label_column ... ok
+test layout::tests::short_panels_keep_their_own_descriptions_in_reading_order ... ok
+test layout::tests::text_off_the_page_is_kept_out_of_the_reading_flow ... ok
+test layout::tests::title_stack_keeps_identifiers_separate_and_wrapped_prose_together ... ok
+test layout::tests::wrapped_column_names_keep_their_words_and_the_existing_body ... ok
+test layout::text::false_ocr_blanks_preserve_provenance_and_style_boundaries ... ok
+test layout::text::ordinal_spelling_does_not_override_the_printed_baseline ... ok
+test editorial::tests::continuation_covers_unicode_and_protected_artifacts_without_loss_or_duplication ... ok
+test layout::tests::line_end_hyphens_of_english_text_follow_the_word_lists ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running unittests src/lib.rs (target/debug/deps/librarian_native-e5b7fe371a770d9e)
+
+running 44 tests
+test editorial::pages::tests::cancelled_producer_cannot_publish_into_resumed_job ... ok
+test extract::oversized_table_expansion_is_rejected ... ok
+test editorial::v2::wire::tests::retrospective_edits_are_atomic_pause_safe_and_resume_without_replay ... ok
+test ocr::paddle::tests::a_word_without_support_leaves_the_earlier_reading_in_its_place ... ok
+test ocr::paddle::tests::channel_conversion_matches_every_byte_and_preserves_zero_padding ... ok
+test ocr::paddle::tests::local_jobs_keep_the_worker_error_boundary ... ok
+test ocr::recovery::tests::detection_only_nominates_known_readers_on_upright_text ... ok
+test ocr::recovery::tests::require_script_evidence_and_coverage_on_uncertain_readings ... ok
+test ocr::support::tests::a_missing_or_added_line_does_not_shift_the_others ... ok
+test ocr::support::tests::text_is_placed_where_it_was_heard_and_invented_text_has_no_support ... ok
+test ocr::tests::tesseract_language_is_checked_against_installed_data ... ok
+test office::format::tests::values_are_written_as_the_sheet_shows_them ... ok
+test office::tests::a_contract_keeps_its_numbers_notes_changes_and_accounting ... ok
+test office::tests::a_sheet_shows_values_as_the_program_would_and_survives_far_cells ... ok
+test parse::clip::tests::text_is_hidden_only_by_a_real_area_that_it_lies_outside ... ok
+test hands::tests::pages_keep_their_order_and_a_lost_reader_ends_the_document ... ok
+test parse::forms::tests::stored_answers_reach_the_line_they_were_given_on ... ok
+test parse::ink::stroke::tests::transcript_needs_visible_weight_change ... ok
+test parse::ink::tests::marker_needs_text_and_local_colour ... ok
+test parse::ink::tests::recovered_styles_cannot_change_visibility_or_replace_source_words ... ok
+test parse::ink::tests::scanned_rules_need_aligned_records_inside_the_frame ... ok
+test parse::operators::tests::signs_are_restored_only_where_a_mathematical_font_is_evident ... ok
+test parse::raster::selection::probing_preserves_all_eligible_runs ... ok
+test parse::raster::selection::spare_answers_cannot_mask_an_unread_scan ... ok
+test parse::spacing::tests::scattered_letters_join_and_separate_values_stay_apart ... ok
+test parse::symbols::tests::symbol_positions_follow_the_adobe_encoding ... ok
+test parse::transcript::tests::alignment_requires_coverage_and_keeps_evidence_indices ... ok
+test parse::transcript::tests::distinct_signs_of_corruption_are_needed_for_a_second_reading ... ok
+test parse::transcript::tests::exact_numeric_parts_preserve_source_and_neighbor ... ok
+test parse::transcript::tests::keep_uncertain_amounts_and_merged_numbers ... ok
+test parse::transcript::tests::long_weak_words_need_nearly_complete_spatial_support ... ok
+test passage::literal::verification_agrees_with_edition_highlights ... ok
+test pipeline::selected::tests::local_selection_leaves_other_jobs_and_interrupted_model_work_untouched ... ok
+test pipeline::tests::footnote_identity_survives_an_isolated_edit ... ok
+test profile::tests::a_connection_check_covers_only_what_it_established ... ok
+test profile::tests::activation_is_all_or_nothing_and_recovers_from_interruption ... ok
+test profile::tests::cancelled_reconnection_does_not_change_a_queued_jobs_key ... ok
+test provider::budget_invariants::concurrent_reservations_and_restart_do_not_reuse_budget ... ok
+test parse::facsimile::tests::encoded_lines_are_read_back_and_damage_is_contained ... ok
+test provider::budget_invariants::raised_ceiling_continues_a_stopped_job_without_resetting_its_counters ... ok
+test structure::slices::tests::a_slice_with_a_blank_column_keeps_its_values_under_their_headings ... ok
+test studio::corroboration::partial_text_layer_cannot_clear_an_omission_or_a_substituted_amount ... ok
+test provider::budget_invariants::large_scan_payload_is_bounded_and_decodable ... ok
+test editorial::pages::tests::rendered_windows_cover_the_entire_observation_and_resume_without_duplicates ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.59s
+
+     Running tests/persistence.rs (target/debug/deps/persistence-bd1551c6c1936317)
+
+running 3 tests
+test word_notes_and_populated_merge_continuations_survive_publication ... ok
+test a_published_observation_keeps_positions_even_when_values_and_image_bytes_repeat ... ok
+test long_unicode_survives_chunking_and_recovery_without_duplicate_publication ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+

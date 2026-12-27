@@ -1,0 +1,12 @@
+{
+  "generate.py": "955cfb2f3aad6160aeaee862167ae33f35ed69441c5ec374c5472dce29bd6a1b",
+  "compare.py": "b2d41b950447782e72f2a00276d062ba8e0063f01ec32e510e70a888d2b2397e",
+  "run.sh": "39dd2e82b805d2396a748297d7938458419460c8bd0491a0ca252573d74ac8e0",
+  "manifest.json": "e2f287117fb5bb9edcea40c61e5ed43eeb180278b3533a2c6a6727776272ea7d",
+  "set/table.jsonl": "0958e69e70dfa99531e54666a90f11fc324bd323603ca6bdd98d44dacb118759",
+  "PROTOCOL.md": "587ddf7ce4c2f79618538e52b072dad1db84fba8beca1d03ce982ab5b2621ea3",
+  "../pbeval/score.py": "2ef827ef531bda6629944c0ac09d2f4b3e4eabb0d8b6ea25a89d467759cbff2b",
+  "../librarian/tools/bench/parsebench.py": "59810bb10b814d88d80bdd7578c30b5086d318719a094ef09d7e3a5039000472",
+  "../omni/labels.json": "a45cd84b04ad8b793e775089640e6b681209abea33ead54c1828ddca35fae496",
+  "../omni/ground.json": "0998fc40f1de97abafb6ef16909e8fe2f0b2ec1c511d10478db945afacabb6ac"
+}

@@ -1,0 +1,17 @@
+{
+  "opendataloader_commit": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
+  "parsebench_evaluator": "565cf06b5c89250e128308a3c10a682da076f2ae",
+  "parsebench_huggingface": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+  "pdfium_sha256": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "sweep_sources": {
+    "camelot": "94885b1b5f0439454451145ae7aa33d7cbaf58a8",
+    "pdfplumber": "af4c1b149d736e876197c345a6b0378d17b3d189",
+    "pypdf": "4b6ca7cbc4ff90ddd5280053afe364cba9db25d9",
+    "pdfjs": "901028623eabe97a7bd611627200d4a3659de4aa"
+  },
+  "omnidocbench": "aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec",
+  "tabula_java": "2cdf3b4fd3f7e921dca8cc6814cdd9316be40f0f",
+  "tesseract": "5.5.0",
+  "eng_sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+  "native_freeze_sha256": "081735f2278897f0516ee8eb171d0abdbe70976b37ebf184bbec431ecf71dc07"
+}

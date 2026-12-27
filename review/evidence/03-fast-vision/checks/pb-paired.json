@@ -1,0 +1,104 @@
+{
+  "semantic_formatting": {
+    "n": 226,
+    "clusters": 226,
+    "weight_minus_current": {
+      "mean": 0.01764061193159341,
+      "cluster_bootstrap_95": [
+        0.005041551123206549,
+        0.032853852146273885
+      ],
+      "improved": 13,
+      "equal": 212,
+      "worse": 1
+    },
+    "assisted_minus_current": {
+      "mean": 0.10062589594188949,
+      "cluster_bootstrap_95": [
+        0.06921248441724237,
+        0.13486353801687068
+      ],
+      "improved": 42,
+      "equal": 183,
+      "worse": 1
+    },
+    "assisted_minus_weight": {
+      "mean": 0.08298528401029609,
+      "cluster_bootstrap_95": [
+        0.05389875735550966,
+        0.1148146820779252
+      ],
+      "improved": 29,
+      "equal": 197,
+      "worse": 0
+    }
+  },
+  "grits_trm_composite": {
+    "n": 292,
+    "clusters": 48,
+    "weight_minus_current": {
+      "mean": 0.008617433557639812,
+      "cluster_bootstrap_95": [
+        0.0,
+        0.01519177268139248
+      ],
+      "improved": 6,
+      "equal": 286,
+      "worse": 0
+    },
+    "assisted_minus_current": {
+      "mean": 0.02146981226525945,
+      "cluster_bootstrap_95": [
+        -0.003751060531928072,
+        0.04828994523201925
+      ],
+      "improved": 15,
+      "equal": 274,
+      "worse": 3
+    },
+    "assisted_minus_weight": {
+      "mean": 0.01285237870761964,
+      "cluster_bootstrap_95": [
+        -0.005775665949570703,
+        0.040945346195873165
+      ],
+      "improved": 9,
+      "equal": 280,
+      "worse": 3
+    }
+  },
+  "content_faithfulness": {
+    "n": 253,
+    "clusters": 253,
+    "weight_minus_current": {
+      "mean": -3.4644354183817775e-05,
+      "cluster_bootstrap_95": [
+        -0.0004429798617987989,
+        0.00042715704157468413
+      ],
+      "improved": 4,
+      "equal": 241,
+      "worse": 8
+    },
+    "assisted_minus_current": {
+      "mean": 0.07011776922396891,
+      "cluster_bootstrap_95": [
+        0.05063024701814368,
+        0.09098743349468265
+      ],
+      "improved": 54,
+      "equal": 178,
+      "worse": 21
+    },
+    "assisted_minus_weight": {
+      "mean": 0.07015241357815274,
+      "cluster_bootstrap_95": [
+        0.05031253881774704,
+        0.09102167144967929
+      ],
+      "improved": 50,
+      "equal": 190,
+      "worse": 13
+    }
+  }
+}

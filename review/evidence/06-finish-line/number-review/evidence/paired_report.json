@@ -1,0 +1,91 @@
+{
+  "script": "f761b18bc88c904142c2a7fd4277db31b13b2981c8fe22c562829b1f731681ad",
+  "review": "fc1cef7d04f047452c8b9c9af9e21c651295e40bd879c878e505d21156e2b6de",
+  "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "ReportLab": "4.4.10",
+  "inputs": {
+    "0-0": "95c1a62cedd3d2b8bcf855a03fb5e287dbc8a5c04ee60ed8f032b6a72c774c87",
+    "0-1": "09835b960eaa656f0e025d38d92668dbdd1194f8f1ef84ac412c88722b1af9fb",
+    "1-0": "f7e9e1a211437e8eda59ad7216992934bdb5d2722bd10a44dd631ed1d855da49",
+    "1-1": "547a9b95dd01c5e2e295c66738949c511c0d42956e3aa728e9855b1910ec4feb",
+    "2-0": "4a6ad0c86983347cb04c4dd68f423b5723537e515fd4c96984e36c37ec8573be",
+    "2-1": "f44f2cbbb2a6a055e1ea6c2c512991a144bacfecdf0dd9f7ec7ab69420dc1836",
+    "3-0": "ceb1377f556d8e3dae45445266ae7b30a1e7254f3f4fb0bd9c10d78cfa7b2531",
+    "3-1": "68d07feae36cd7fa93d7ecc600746500dccfa1d12f8437167b37cac2151f0063",
+    "4-0": "1a420ed3c2895ba5943b34b684de7e4180f933393bcedfffbf9b3db2697bda62",
+    "4-1": "8e3d4123ca66c9d9fd4863194cfc1e0fef7bd88d357e2b57d33b473f03336cba",
+    "5-0": "bc922c3caaff78b0b79a9f2f661539029e1a0449be2cd319752ef366e8b2dba8",
+    "5-1": "1d677c6508012e4681d5a6bebeef516ba5810a1786636035a563d46e4c318dfe"
+  },
+  "pairs": 6,
+  "affinity": [
+    8
+  ],
+  "duration_sec": 17.487996931999078,
+  "cpu_sec": 17.268683000000003,
+  "predictions": "3cddc733400b22d81e875b3f94e1a3a6d0328b3ff7c4897e2a2d42327fb1bc03",
+  "groups": {
+    "clean": {
+      "pages": 6,
+      "pages_flagged": 0,
+      "fields": 36,
+      "fields_detected": 36,
+      "missed_fields": 0,
+      "extra_alerts": 0,
+      "changed": 0,
+      "changed_flagged": 0,
+      "unchanged": 36,
+      "unchanged_flagged": 0,
+      "all_changed_flagged_pages": 0,
+      "notices": 0,
+      "reasons": {},
+      "by_field": {
+        "amount": {
+          "agrees": 6
+        },
+        "date": {
+          "agrees": 6
+        },
+        "punctuation": {
+          "agrees": 6
+        },
+        "control": {
+          "agrees": 18
+        }
+      }
+    },
+    "conflicting": {
+      "pages": 6,
+      "pages_flagged": 6,
+      "fields": 36,
+      "fields_detected": 36,
+      "missed_fields": 0,
+      "extra_alerts": 0,
+      "changed": 18,
+      "changed_flagged": 18,
+      "unchanged": 18,
+      "unchanged_flagged": 0,
+      "all_changed_flagged_pages": 6,
+      "notices": 0,
+      "reasons": {
+        "different_digits": 12,
+        "different_symbols": 6
+      },
+      "by_field": {
+        "amount": {
+          "different_digits": 6
+        },
+        "date": {
+          "different_digits": 6
+        },
+        "punctuation": {
+          "different_symbols": 6
+        },
+        "control": {
+          "agrees": 18
+        }
+      }
+    }
+  }
+}

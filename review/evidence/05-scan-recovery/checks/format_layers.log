@@ -1,0 +1,8 @@
+hold gold 254 52
+hold recover 254 0
+text_formatting/hold pages 235/235 scored 235 primary-n/a=9 9.71s semantic_formatting=0.685142(226) normalized_title_accuracy=0.608132(201) normalized_text_styling=0.756623(183) normalized_latex=0.071429(14) normalized_code_block=0.000000(1)
+
+dev gold 253 53
+dev recover 253 0
+text_formatting/dev pages 241/241 scored 51 primary-n/a=11 3.53s semantic_formatting=0.734694(230) normalized_title_accuracy=0.726519(200) normalized_text_styling=0.789776(180) normalized_latex=0.055556(18) normalized_code_block=0.000000(4)
+

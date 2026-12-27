@@ -1,0 +1,9 @@
+Render paired Markdown from saved layout JSON, with no OCR or parsing.
+Use a checkout of this candidate with link-label support, including all crate dependencies.
+
+cp /path/to/render_pairs.rs crates/librarian-core/examples/render_pairs.rs
+cargo run --release -p librarian-core --example render_pairs -- SOURCE_DIR FRESH_OUTPUT_DIR --furniture --verify
+
+Source directory contains the saved *.layout.json full records and matching *.md outputs. The output folder must be fresh and its parent must exist. rich/ and labels/ use the same immutable document field. summary.json records BLAKE3 matches against the original Markdown. --verify checks both the input Markdown and whether at least one projection reproduces that original byte-for-byte. If reporting an ablation against a rich baseline, require rich_hash_matches == count. If using a labels baseline, require label_hash_matches == count. Optional --reading-edition, --page-markers and --plain correspond to the same rendering settings in Librarian.
+
+--rebuild additionally reconstructs a fresh layout from the page words stored in each JSON file. Use this separately for parser diagnostics. Reconstruction can differ from the original whenever input words are insufficient to repeat the same upstream pipeline. The default command does not rebuild layouts.

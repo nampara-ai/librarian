@@ -1,0 +1,31 @@
+{
+  "status": "supported on sample",
+  "pairs": 8,
+  "files": 200,
+  "ocr": "selective",
+  "pages": 200,
+  "ocr_pages": 44,
+  "words": 64071,
+  "metrics": {
+    "seconds": {
+      "previous": 18.20748889599963,
+      "candidate": 16.610544642000605,
+      "relative": -0.08770809984400929,
+      "faster_pairs": 8,
+      "tied_pairs": 0,
+      "slower_pairs": 0,
+      "lower": -0.1534461190576436,
+      "upper": -0.028554798965900074
+    },
+    "parser_ms_p95": {
+      "previous": 1793.372179,
+      "candidate": 1518.815833,
+      "relative": -0.1530950179862246,
+      "faster_pairs": 7,
+      "tied_pairs": 0,
+      "slower_pairs": 1,
+      "lower": -0.25420467129112323,
+      "upper": -0.05178812028878699
+    }
+  }
+}

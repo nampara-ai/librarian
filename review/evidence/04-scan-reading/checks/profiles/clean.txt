@@ -1,0 +1,18 @@
+clean dev text {'b': 'guard', 'lib': 'pp', 'n': 31, 'elapsed': 129.81694627800061, 'pages': 31, 'ocr': 15, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '5bd9a287fed0454730d6e0b06543ee6459f8a377ab3d092a3d38f4c1c2195908'}
+clean dev text_formatting changed 6
+text_formatting/dev pages 241/241 scored 6 primary-n/a=11 7.43s semantic_formatting=0.725293(230) normalized_title_accuracy=0.711265(200) normalized_text_styling=0.789623(180) normalized_latex=0.055556(18) normalized_code_block=0.000000(4)
+
+clean dev text_content changed 6
+text_content/dev pages 253/253 scored 6 primary-n/a=0 22.42s content_faithfulness=0.846622(253)
+
+clean dev table {'b': 'guard', 'lib': 'pp', 'n': 1, 'elapsed': 2.0015305820015783, 'pages': 1, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '5bd9a287fed0454730d6e0b06543ee6459f8a377ab3d092a3d38f4c1c2195908'}
+clean dev table changed 0
+clean hold text {'b': 'guard', 'lib': 'pp', 'n': 28, 'elapsed': 38.158676762999676, 'pages': 28, 'ocr': 13, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '5bd9a287fed0454730d6e0b06543ee6459f8a377ab3d092a3d38f4c1c2195908'}
+clean hold text_formatting changed 10
+text_formatting/hold pages 235/235 scored 235 primary-n/a=9 18.83s semantic_formatting=0.689990(226) normalized_title_accuracy=0.611864(201) normalized_text_styling=0.763409(183) normalized_latex=0.071429(14) normalized_code_block=0.000000(1)
+
+clean hold text_content changed 10
+text_content/hold pages 253/253 scored 253 primary-n/a=0 101.30s content_faithfulness=0.832077(253)
+
+clean hold table {'b': 'guard', 'lib': 'pp', 'n': 5, 'elapsed': 1.4691452759998356, 'pages': 5, 'ocr': 0, 'structure': 0, 'affinity': [0, 1, 2, 3], 'sha': '5bd9a287fed0454730d6e0b06543ee6459f8a377ab3d092a3d38f4c1c2195908'}
+clean hold table changed 0

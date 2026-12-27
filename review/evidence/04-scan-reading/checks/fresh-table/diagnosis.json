@@ -1,0 +1,824 @@
+{
+  "scope": "Aggregate emitted layout fields. No external scoring. Matched source crops across modes. Word counts include active slots. Lines are distinct source line IDs. Baseline band counts approximate the first step of lines_from before column partition and folding. Digit-bearing counts describe presence, not correctness.",
+  "full": {
+    "bare-selective": {
+      "all": {
+        "pages": 64,
+        "table": 25,
+        "any_rules": 3,
+        "ruling_evidence": 3,
+        "layout_evidence": 23,
+        "paragraph": 48,
+        "footnote": 25,
+        "heading": 30,
+        "words": {
+          "sum": 5197,
+          "median": 70.0
+        },
+        "digits": {
+          "sum": 2925,
+          "median": 33.0
+        },
+        "lines": {
+          "sum": 3496,
+          "median": 48.0
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 908,
+          "median": 12.0
+        },
+        "singleton_line_ids": {
+          "sum": 2512,
+          "median": 35.0
+        },
+        "ocr": 64
+      },
+      "misses": {
+        "pages": 39,
+        "table": 0,
+        "any_rules": 0,
+        "ruling_evidence": 0,
+        "layout_evidence": 0,
+        "paragraph": 39,
+        "footnote": 24,
+        "heading": 28,
+        "words": {
+          "sum": 3462,
+          "median": 75
+        },
+        "digits": {
+          "sum": 1932,
+          "median": 43
+        },
+        "lines": {
+          "sum": 2302,
+          "median": 57
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 611,
+          "median": 13
+        },
+        "singleton_line_ids": {
+          "sum": 1645,
+          "median": 41
+        },
+        "ocr": 39
+      },
+      "found": {
+        "pages": 25,
+        "table": 25,
+        "any_rules": 3,
+        "ruling_evidence": 3,
+        "layout_evidence": 23,
+        "paragraph": 9,
+        "footnote": 1,
+        "heading": 2,
+        "words": {
+          "sum": 1735,
+          "median": 61
+        },
+        "digits": {
+          "sum": 993,
+          "median": 30
+        },
+        "lines": {
+          "sum": 1194,
+          "median": 37
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 297,
+          "median": 10
+        },
+        "singleton_line_ids": {
+          "sum": 867,
+          "median": 25
+        },
+        "ocr": 25
+      }
+    },
+    "searchable-fast": {
+      "all": {
+        "pages": 64,
+        "table": 50,
+        "any_rules": 33,
+        "ruling_evidence": 32,
+        "layout_evidence": 20,
+        "paragraph": 17,
+        "footnote": 0,
+        "heading": 0,
+        "words": {
+          "sum": 4098,
+          "median": 53.0
+        },
+        "digits": {
+          "sum": 1922,
+          "median": 27.0
+        },
+        "lines": {
+          "sum": 721,
+          "median": 7.0
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 695,
+          "median": 9.0
+        },
+        "singleton_line_ids": {
+          "sum": 120,
+          "median": 0.0
+        },
+        "ocr": 0
+      },
+      "misses": {
+        "pages": 14,
+        "table": 0,
+        "any_rules": 0,
+        "ruling_evidence": 0,
+        "layout_evidence": 0,
+        "paragraph": 9,
+        "footnote": 0,
+        "heading": 0,
+        "words": {
+          "sum": 119,
+          "median": 9.0
+        },
+        "digits": {
+          "sum": 15,
+          "median": 0.5
+        },
+        "lines": {
+          "sum": 32,
+          "median": 2.0
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 38,
+          "median": 2.0
+        },
+        "singleton_line_ids": {
+          "sum": 9,
+          "median": 0.0
+        },
+        "ocr": 0
+      },
+      "found": {
+        "pages": 50,
+        "table": 50,
+        "any_rules": 33,
+        "ruling_evidence": 32,
+        "layout_evidence": 20,
+        "paragraph": 8,
+        "footnote": 0,
+        "heading": 0,
+        "words": {
+          "sum": 3979,
+          "median": 69.0
+        },
+        "digits": {
+          "sum": 1907,
+          "median": 29.0
+        },
+        "lines": {
+          "sum": 689,
+          "median": 11.5
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 657,
+          "median": 13.0
+        },
+        "singleton_line_ids": {
+          "sum": 111,
+          "median": 0.0
+        },
+        "ocr": 0
+      }
+    },
+    "searchable-selective": {
+      "all": {
+        "pages": 64,
+        "table": 56,
+        "any_rules": 29,
+        "ruling_evidence": 28,
+        "layout_evidence": 31,
+        "paragraph": 19,
+        "footnote": 1,
+        "heading": 3,
+        "words": {
+          "sum": 4564,
+          "median": 61.5
+        },
+        "digits": {
+          "sum": 2258,
+          "median": 27.5
+        },
+        "lines": {
+          "sum": 1540,
+          "median": 14.5
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 787,
+          "median": 10.0
+        },
+        "singleton_line_ids": {
+          "sum": 757,
+          "median": 1.0
+        },
+        "ocr": 19
+      },
+      "misses": {
+        "pages": 8,
+        "table": 0,
+        "any_rules": 0,
+        "ruling_evidence": 0,
+        "layout_evidence": 0,
+        "paragraph": 8,
+        "footnote": 1,
+        "heading": 2,
+        "words": {
+          "sum": 193,
+          "median": 16.5
+        },
+        "digits": {
+          "sum": 110,
+          "median": 2.5
+        },
+        "lines": {
+          "sum": 133,
+          "median": 5.5
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 44,
+          "median": 5.0
+        },
+        "singleton_line_ids": {
+          "sum": 109,
+          "median": 3.0
+        },
+        "ocr": 3
+      },
+      "found": {
+        "pages": 56,
+        "table": 56,
+        "any_rules": 29,
+        "ruling_evidence": 28,
+        "layout_evidence": 31,
+        "paragraph": 11,
+        "footnote": 0,
+        "heading": 1,
+        "words": {
+          "sum": 4371,
+          "median": 67.0
+        },
+        "digits": {
+          "sum": 2148,
+          "median": 29.0
+        },
+        "lines": {
+          "sum": 1407,
+          "median": 15.0
+        },
+        "page_wide_baseline_bands_proxy": {
+          "sum": 743,
+          "median": 12.0
+        },
+        "singleton_line_ids": {
+          "sum": 648,
+          "median": 0.5
+        },
+        "ocr": 16
+      }
+    }
+  },
+  "paired": {
+    "searchable-fast": {
+      "both": {
+        "bare": {
+          "pages": 21,
+          "table": 21,
+          "any_rules": 3,
+          "ruling_evidence": 3,
+          "layout_evidence": 19,
+          "paragraph": 8,
+          "footnote": 1,
+          "heading": 1,
+          "words": {
+            "sum": 1610,
+            "median": 65
+          },
+          "digits": {
+            "sum": 929,
+            "median": 30
+          },
+          "lines": {
+            "sum": 1112,
+            "median": 48
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 269,
+            "median": 12
+          },
+          "singleton_line_ids": {
+            "sum": 813,
+            "median": 30
+          },
+          "ocr": 21
+        },
+        "other": {
+          "pages": 21,
+          "table": 21,
+          "any_rules": 11,
+          "ruling_evidence": 11,
+          "layout_evidence": 11,
+          "paragraph": 5,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 1524,
+            "median": 57
+          },
+          "digits": {
+            "sum": 761,
+            "median": 27
+          },
+          "lines": {
+            "sum": 244,
+            "median": 7
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 226,
+            "median": 10
+          },
+          "singleton_line_ids": {
+            "sum": 48,
+            "median": 0
+          },
+          "ocr": 0
+        },
+        "bare_at_least_as_many_words": 15,
+        "bare_at_least_as_many_digit_words": 19
+      },
+      "bare_only": {
+        "bare": {
+          "pages": 4,
+          "table": 4,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 4,
+          "paragraph": 1,
+          "footnote": 0,
+          "heading": 1,
+          "words": {
+            "sum": 125,
+            "median": 28.0
+          },
+          "digits": {
+            "sum": 64,
+            "median": 12.0
+          },
+          "lines": {
+            "sum": 82,
+            "median": 20.0
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 28,
+            "median": 7.0
+          },
+          "singleton_line_ids": {
+            "sum": 54,
+            "median": 13.5
+          },
+          "ocr": 4
+        },
+        "other": {
+          "pages": 4,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 2,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 29,
+            "median": 8.0
+          },
+          "digits": {
+            "sum": 4,
+            "median": 0.5
+          },
+          "lines": {
+            "sum": 10,
+            "median": 2.0
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 11,
+            "median": 2.0
+          },
+          "singleton_line_ids": {
+            "sum": 3,
+            "median": 0.0
+          },
+          "ocr": 0
+        },
+        "bare_at_least_as_many_words": 4,
+        "bare_at_least_as_many_digit_words": 4
+      },
+      "searchable_only": {
+        "bare": {
+          "pages": 29,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 29,
+          "footnote": 18,
+          "heading": 19,
+          "words": {
+            "sum": 2901,
+            "median": 86
+          },
+          "digits": {
+            "sum": 1639,
+            "median": 54
+          },
+          "lines": {
+            "sum": 1948,
+            "median": 68
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 498,
+            "median": 15
+          },
+          "singleton_line_ids": {
+            "sum": 1383,
+            "median": 44
+          },
+          "ocr": 29
+        },
+        "other": {
+          "pages": 29,
+          "table": 29,
+          "any_rules": 22,
+          "ruling_evidence": 21,
+          "layout_evidence": 9,
+          "paragraph": 3,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 2455,
+            "median": 74
+          },
+          "digits": {
+            "sum": 1146,
+            "median": 36
+          },
+          "lines": {
+            "sum": 445,
+            "median": 13
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 431,
+            "median": 14
+          },
+          "singleton_line_ids": {
+            "sum": 63,
+            "median": 0
+          },
+          "ocr": 0
+        },
+        "bare_at_least_as_many_words": 26,
+        "bare_at_least_as_many_digit_words": 28
+      },
+      "neither": {
+        "bare": {
+          "pages": 10,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 10,
+          "footnote": 6,
+          "heading": 9,
+          "words": {
+            "sum": 561,
+            "median": 50.5
+          },
+          "digits": {
+            "sum": 293,
+            "median": 22.5
+          },
+          "lines": {
+            "sum": 354,
+            "median": 29.5
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 113,
+            "median": 10.5
+          },
+          "singleton_line_ids": {
+            "sum": 262,
+            "median": 24.5
+          },
+          "ocr": 10
+        },
+        "other": {
+          "pages": 10,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 7,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 90,
+            "median": 9.5
+          },
+          "digits": {
+            "sum": 11,
+            "median": 0.5
+          },
+          "lines": {
+            "sum": 22,
+            "median": 1.5
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 27,
+            "median": 2.0
+          },
+          "singleton_line_ids": {
+            "sum": 6,
+            "median": 0.0
+          },
+          "ocr": 0
+        },
+        "bare_at_least_as_many_words": 10,
+        "bare_at_least_as_many_digit_words": 10
+      }
+    },
+    "searchable-selective": {
+      "both": {
+        "bare": {
+          "pages": 24,
+          "table": 24,
+          "any_rules": 3,
+          "ruling_evidence": 3,
+          "layout_evidence": 22,
+          "paragraph": 9,
+          "footnote": 1,
+          "heading": 2,
+          "words": {
+            "sum": 1688,
+            "median": 62.5
+          },
+          "digits": {
+            "sum": 963,
+            "median": 30.0
+          },
+          "lines": {
+            "sum": 1167,
+            "median": 37.0
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 289,
+            "median": 10.5
+          },
+          "singleton_line_ids": {
+            "sum": 853,
+            "median": 27.5
+          },
+          "ocr": 24
+        },
+        "other": {
+          "pages": 24,
+          "table": 24,
+          "any_rules": 10,
+          "ruling_evidence": 10,
+          "layout_evidence": 16,
+          "paragraph": 7,
+          "footnote": 0,
+          "heading": 1,
+          "words": {
+            "sum": 1633,
+            "median": 55.5
+          },
+          "digits": {
+            "sum": 843,
+            "median": 27.0
+          },
+          "lines": {
+            "sum": 655,
+            "median": 13.5
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 264,
+            "median": 9.0
+          },
+          "singleton_line_ids": {
+            "sum": 352,
+            "median": 0.5
+          },
+          "ocr": 9
+        },
+        "bare_at_least_as_many_words": 18,
+        "bare_at_least_as_many_digit_words": 22
+      },
+      "bare_only": {
+        "bare": {
+          "pages": 1,
+          "table": 1,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 1,
+          "paragraph": 0,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 47,
+            "median": 47
+          },
+          "digits": {
+            "sum": 30,
+            "median": 30
+          },
+          "lines": {
+            "sum": 27,
+            "median": 27
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 8,
+            "median": 8
+          },
+          "singleton_line_ids": {
+            "sum": 14,
+            "median": 14
+          },
+          "ocr": 1
+        },
+        "other": {
+          "pages": 1,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 1,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 9,
+            "median": 9
+          },
+          "digits": {
+            "sum": 3,
+            "median": 3
+          },
+          "lines": {
+            "sum": 5,
+            "median": 5
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 5,
+            "median": 5
+          },
+          "singleton_line_ids": {
+            "sum": 3,
+            "median": 3
+          },
+          "ocr": 0
+        },
+        "bare_at_least_as_many_words": 1,
+        "bare_at_least_as_many_digit_words": 1
+      },
+      "searchable_only": {
+        "bare": {
+          "pages": 32,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 32,
+          "footnote": 21,
+          "heading": 21,
+          "words": {
+            "sum": 3087,
+            "median": 82.5
+          },
+          "digits": {
+            "sum": 1749,
+            "median": 49.0
+          },
+          "lines": {
+            "sum": 2066,
+            "median": 64.5
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 536,
+            "median": 15.0
+          },
+          "singleton_line_ids": {
+            "sum": 1465,
+            "median": 44.0
+          },
+          "ocr": 32
+        },
+        "other": {
+          "pages": 32,
+          "table": 32,
+          "any_rules": 19,
+          "ruling_evidence": 18,
+          "layout_evidence": 15,
+          "paragraph": 4,
+          "footnote": 0,
+          "heading": 0,
+          "words": {
+            "sum": 2738,
+            "median": 73.5
+          },
+          "digits": {
+            "sum": 1305,
+            "median": 35.5
+          },
+          "lines": {
+            "sum": 752,
+            "median": 17.0
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 479,
+            "median": 13.5
+          },
+          "singleton_line_ids": {
+            "sum": 296,
+            "median": 0.5
+          },
+          "ocr": 7
+        },
+        "bare_at_least_as_many_words": 28,
+        "bare_at_least_as_many_digit_words": 32
+      },
+      "neither": {
+        "bare": {
+          "pages": 7,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 7,
+          "footnote": 3,
+          "heading": 7,
+          "words": {
+            "sum": 375,
+            "median": 47
+          },
+          "digits": {
+            "sum": 183,
+            "median": 21
+          },
+          "lines": {
+            "sum": 236,
+            "median": 30
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 75,
+            "median": 11
+          },
+          "singleton_line_ids": {
+            "sum": 180,
+            "median": 25
+          },
+          "ocr": 7
+        },
+        "other": {
+          "pages": 7,
+          "table": 0,
+          "any_rules": 0,
+          "ruling_evidence": 0,
+          "layout_evidence": 0,
+          "paragraph": 7,
+          "footnote": 1,
+          "heading": 2,
+          "words": {
+            "sum": 184,
+            "median": 17
+          },
+          "digits": {
+            "sum": 107,
+            "median": 2
+          },
+          "lines": {
+            "sum": 128,
+            "median": 6
+          },
+          "page_wide_baseline_bands_proxy": {
+            "sum": 39,
+            "median": 5
+          },
+          "singleton_line_ids": {
+            "sum": 106,
+            "median": 3
+          },
+          "ocr": 3
+        },
+        "bare_at_least_as_many_words": 7,
+        "bare_at_least_as_many_digit_words": 7
+      }
+    }
+  }
+}

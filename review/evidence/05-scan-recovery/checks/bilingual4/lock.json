@@ -1,0 +1,116 @@
+{
+  "cases": {
+    "b46bdb2c2341755b": {
+      "input": "54d86ac83998718befc580d25f3f4543117b745cc433248788021056211338bc",
+      "language": "ben",
+      "kind": "sans"
+    },
+    "a5e80593c4ec354a": {
+      "input": "b7857ad6c73a463ddd5c32c1f272d04dd22807b8d4be61555b7b09f9fd01f0cc",
+      "language": "ben",
+      "kind": "serif"
+    },
+    "f5bb4680adad1619": {
+      "input": "93c1e3ecd985a12273fcbbf610cd46468483a86f52fff6f4fb8abb78a8498f66",
+      "language": "ben",
+      "kind": "faded_sans"
+    },
+    "18cfd47cae7b59c0": {
+      "input": "dc809348d41b065c94f417a89101a67010ecb22120dd0c078ef54dd727a36dbb",
+      "language": "ben",
+      "kind": "faded_serif"
+    },
+    "45235a58aef3f172": {
+      "input": "86dd5ba46979333123dcc54f256b7cf873d6dcab2cea158e6d0ee74a1e8705a8",
+      "language": "sin",
+      "kind": "sans"
+    },
+    "6309f6b81eec3713": {
+      "input": "f4182bb7530164aab145efb20d3110b6c4e079ffeaba92dcae302fb701765fd9",
+      "language": "sin",
+      "kind": "serif"
+    },
+    "6d1033f9e9424114": {
+      "input": "288049a6fc7f0824f7a14148c9767746c3407ed7001212fb43007765a30524a6",
+      "language": "sin",
+      "kind": "faded_sans"
+    },
+    "b034af7ce55a156f": {
+      "input": "c069e2d75b77e31352a6efc988ff4af349cff428d7931a3821cd3328bd41c10d",
+      "language": "sin",
+      "kind": "faded_serif"
+    },
+    "a3fc71617e639a7b": {
+      "input": "489e757004c56eecc6d272db05feaa2c00d2c62719dcffc265f5b1ed39a2f85f",
+      "language": "tel",
+      "kind": "sans"
+    },
+    "6f54ad6a5ddebfba": {
+      "input": "4617894daaaf1dfce211be5fa1a1f49967f92ff096e6df0439ca9ef680f10cf6",
+      "language": "tel",
+      "kind": "serif"
+    },
+    "6ec26cfaf3fb0aa8": {
+      "input": "a9758bcc65890e6ad52756cb20ae83e14c5d4e8f28f37d2ba23078ab39fd3244",
+      "language": "tel",
+      "kind": "faded_sans"
+    },
+    "cb99042660df157f": {
+      "input": "d908af0adc4dfc32547d14836973f29c92ccdf82bf37e0bacad36bd1449069fe",
+      "language": "tel",
+      "kind": "faded_serif"
+    },
+    "1ed8250d092db940": {
+      "input": "012e9d53074f1b426d30bbb5d71bcefe9e57d62fc9fadb83f369826887f767d4",
+      "language": "tam",
+      "kind": "sans"
+    },
+    "80001790b0868be6": {
+      "input": "26341ec028977a09284c6144ea7ac1d07e9916c0841ea2a2c3f9afeed7655288",
+      "language": "tam",
+      "kind": "serif"
+    },
+    "b5ec0ce54cbb9f7e": {
+      "input": "a3597f6ce6bda3f5c84ad911a9a440b76379a8aae0b6a013f807f28fd8d7ee22",
+      "language": "tam",
+      "kind": "faded_sans"
+    },
+    "fca1771399e2ad99": {
+      "input": "ec12dd090f5075f618aedb077cac2972849af34cb4a6a3ae84e4b1e81d683cb4",
+      "language": "tam",
+      "kind": "faded_serif"
+    }
+  },
+  "sources": {
+    "ben": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Bengali-BRU/master/bn_bru-ud-test.conllu",
+      "sha256": "8030755486fed8ec345138092b26cab8bae26744c9271037022f44774bdba9a3"
+    },
+    "sin": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Sinhala-STB/master/si_stb-ud-test.conllu",
+      "sha256": "c8784a010c6f61cf2857c54e6c652ba57094ab09468d121400ab6d74a87c9d48"
+    },
+    "tel": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Telugu-MTG/master/te_mtg-ud-test.conllu",
+      "sha256": "a25cae618253cc36081a3ccb83bf6fea44044c997e49e0b8d5e57f9e266ff9a8"
+    },
+    "tam": {
+      "url": "https://raw.githubusercontent.com/UniversalDependencies/UD_Tamil-TTB/master/ta_ttb-ud-test.conllu",
+      "sha256": "62fc1abaaa99febe4582889f170828597d4bcba95083ea539e885df13253fc86"
+    }
+  },
+  "fonts": {
+    "NotoSansBengali-Regular.ttf": "9bb35b3547829ecc42041b6017e87fd4c5f1da1edcd00f59171777050f346018",
+    "NotoSerifBengali-Regular.ttf": "32b4aeb731e3819d7a31216c885208a96e402ceeebb30fc39723b99220708fef",
+    "NotoSansSinhala-Regular.ttf": "31f83eec724a27779d1434afc84beabee239c0ff77dc8d04bee9f49c60b23fdd",
+    "NotoSerifSinhala-Regular.ttf": "c124f62c75ab6829e49ff46fb56ceda7ee18f99b8f90740fab5e27b605eeb193",
+    "NotoSansTelugu-Regular.ttf": "cb3165071121b1e80c55a041d0c1f79b3bbc68e4b0eab37b0d881958dfc3ed7a",
+    "NotoSerifTelugu-Regular.ttf": "c5ac5a077a35eb18288fad9be81f55dec392d0ddb134a366a0d3a9b615c3df3a",
+    "NotoSansTamil-Regular.ttf": "a7bb7f92f165479af2f0556c4fd669b74c5959f464f603e18389b532f4d07a71",
+    "NotoSerifTamil-Regular.ttf": "f9c887e6c0b61f474b1916fdadd64d495321208efc0ecd1335e6526ca3d05488"
+  },
+  "truth": "0dfda63427cb7d1b2d88ecd7ee068ab9c64ef43de01475bf8a685367f296dca4",
+  "script": "d79ca343522a764846ebbccb2db3ef2bbb25a4de60c714aa219204be0f594b55",
+  "protocol": "791b5faab898b8165ba4ad72d303ff3ac92ed4c7fbad309d93952c1e40df5e4c",
+  "scorer": "3a6ea78039bbde614821ff2789c6bb0557ef2ce24fa52625e74850c50761b139"
+}

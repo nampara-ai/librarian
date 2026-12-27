@@ -1,0 +1,172 @@
+LIBRARIAN  /  FAST MODE
+Engineering results for 388df9c, based on 240a0e8
+26 December 2026
+
+Claude advanced the branch while this experiment was running. All
+before-and-after figures in the main comparison use his later commit
+240a0e8 as the base. The original checkout e6cd05c scored 0.68362
+on ParseBench tables. The first experimental freeze on that checkout
+scored 0.71593. Review added guards for a complete first header and for proposed
+replacement tables whose words were already taken.
+The final commit includes both checks and Claude's form handling.
+
+ParseBench table composite
+  Full set     0.69198 to 0.71660   (+0.02462)
+  Holdout      0.63669 to 0.66001   (+0.02332)
+Table record match
+  Full set     0.56741 to 0.61608   (+0.04866)
+  Holdout      0.49601 to 0.54903   (+0.05302)
+Table cell content, GrITS-Con
+  Full set     0.79177 to 0.79370   (+0.00193)
+  Holdout      0.75167 to 0.74467   (-0.00700)
+ParseBench semantic formatting
+  Full set     0.53042 to 0.55119   (+0.02077)
+  Holdout      0.55132 to 0.56293   (+0.01160)
+Normalized title accuracy
+  Full set     0.50890 to 0.51824   (+0.00934)
+  Holdout      0.52511 to 0.51989   (-0.00522)
+Normalized text styling
+  Full set     0.58020 to 0.60452   (+0.02433)
+  Holdout      0.57772 to 0.60099   (+0.02327)
+
+Nutrient DWS (Agentic) has a published table score of 0.7213 and a
+formatting score of 0.6466. Its submission is marked unverified in the
+pinned leaderboard. No Nutrient software ran here. The remaining gaps
+to these references are 0.00470 for tables and 0.09541 for formatting.
+The code closes 84.0% of the table gap from Claude's later commit and
+17.9% of the formatting gap. Differences are computed before rounding.
+The ratio describes these scores, with no claim of statistical significance.
+
+OpenDataLoader overall
+  Full set     0.90389 to 0.90657   (+0.00269)
+  Holdout      0.89097 to 0.89138   (+0.00041)
+OpenDataLoader tables, TEDS
+  Full set     0.81004 to 0.84116   (+0.03111)
+  Holdout      0.74294 to 0.74547   (+0.00253)
+OpenDataLoader reading order, NID
+  Full set     0.93427 to 0.93476   (+0.00049)
+  Holdout      0.92925 to 0.92943   (+0.00018)
+OpenDataLoader headings, MHS
+  Full set     0.84613 to 0.84721   (+0.00108)
+  Holdout      0.81924 to 0.81924   (+0.00000)
+
+WHAT CHANGED
+
+The parser now gives borderline labels a second chance when the rest
+of a line or repeated column positions support them. A group of short
+horizontal rules can cut across a larger statement. The parser checks
+the aligned text candidate before assigning words to that grid. It also
+checks whether the proposed replacement is eligible and its words are
+still available.
+
+Two statements can share a page and use different numbers of year
+columns. A detached row of repeated year labels can now start a new
+statement. Each half must rebuild successfully with the expected column
+count, all words accounted for and no word already claimed. One Apple
+filing in the development set illustrated the problem. Three years of
+sales and two years of long-lived assets had been folded into one grid.
+The base emitted 11 rows and four columns. The new reading gives two
+six-row tables, one with four columns and one with three.
+
+For inferred headers, the parser keeps rows of monetary amounts in the
+body. It can extend a broken label into the following lines when the
+previous header is incomplete or grouped and two numeric records follow.
+It respects crossing row spans. Partial dividers retain their drawn
+width. Narrow columns count when their center lies under a label.
+Captioned forms can keep an intentionally blank response column.
+
+Numbered sections, a matching first subsection in the top margin, and
+changes of size and spacing between adjacent blocks inform heading
+levels. The renderer preserves measured emphasis on table headers and
+list labels, the state of printed checkboxes, and raised ordinals. The
+font and word evidence remain available in the layout JSON.
+
+A debug-only arithmetic panic in the original checkout occurred when
+two bands joined the same line. The gap is now zero. The original
+debug run returned 199 table outputs from 211 development PDFs. The
+optimized baseline returned all 211. All measured score comparisons
+use optimized builds. No gain is credited for failed debug inputs.
+On 388df9c all 211 development table Markdown files matched byte for
+byte between debug and optimized builds. Across the two ParseBench
+tracks the candidate accounted for 402,497 extracted words. The layout
+reports recorded zero unassigned words and zero duplicate assignments.
+This check cannot detect a word never extracted or a misplaced cell.
+
+TEST DESIGN
+
+The normal fast path ran with no installed OCR or structure model
+selected. It still uses the small decision trees embedded in Librarian.
+The changes add no new learned parameters. The setup used fresh local
+libraries. The optional OCR, vision and external layout paths, Windows,
+macOS and release installers were outside this test.
+
+ParseBench used all 503 table examples and all 476 formatting examples.
+The official semantic formatting score applied to 456. The other 20
+were inapplicable under that metric. The development portions had 211
+tables and 230 eligible formatting examples. The reserved portions had
+292 tables and 226 eligible formatting examples. Each composite is the
+mean of its applicable per-example scores. The table metric can fall
+back to GrITS where the record score is unavailable.
+
+On the development tables, 21 improved, 3 declined and 187 were unchanged.
+For formatting, 19 improved, 0 declined and 211 were unchanged.
+Page-weighted results can be sensitive to repeated templates. The
+split follows the repository's filename-grouping function. Some related
+documents may have different filenames. The full set includes the
+examples used to develop these rules. The reserved scores were read
+in aggregate. The first freeze's aggregate was known before the final
+safety changes and upstream integration. A fresh private corpus is the
+appropriate next acceptance test.
+
+OpenDataLoader used the repository's independent implementation of
+the metrics on 200 PDFs. Of the 42 table scores, 17 came from development
+and 25 from the holdout. The heading counts were 63 and 44. A single
+recovered development form therefore moves development TEDS materially.
+
+STABILITY AND SPEED
+
+Upstream 240a0e8
+files 1470  pages 2942  elapsed 56 s
+  parsed                   1424
+  refused                  46
+
+Integrated 388df9c
+files 1470  pages 2942  elapsed 67 s
+  parsed                   1424
+  refused                  46
+
+Each build refused 25 password-protected and 21 damaged or invalid
+PDFs. Neither run logged a crash, timeout or accounting failure.
+
+The sweep used four worker processes on the same collections from
+pdf.js, pypdf, pdfplumber and Camelot. Run times above include competing
+work. Use the separate paired comparison below for speed.
+
+The integrated Linux checks passed with 30, 29 and 3 tests across
+core, native and persistence suites, respectively. Formatting and strict
+workspace Clippy checks passed. The patch applied to a clean base and
+produced the identical Git tree.
+
+On four logical CPUs the median elapsed time for the same 200 PDFs was
+1.713 s for 240a0e8 and 1.359 s for 388df9c. Each binary had one warmup
+and seven timed runs in alternating order. The command included startup,
+parsing, reading-order output and writing Markdown and JSON with word
+data. Timings overlapped substantially. The first run in each pair was
+faster in all seven pairs. Treat this as a throughput check. The result
+does not establish a speed advantage for either binary.
+
+WHAT TO CHECK NEXT
+
+A text-bearing page can still include an unread image. Counting native
+alphanumeric characters in both final runs gave zero on five of
+503 table examples and 76 of 476 formatting examples. These counts
+describe input availability. They give no guarantee of a correct layout.
+A visual method can test drawn separators, spacing and ink density.
+Reading text absent from the native layer requires a recognition step.
+
+For private documents, check adjacent statements with a different final
+year, rates followed by footnotes, empty form columns, unnumbered titles
+and first records with text status values. Verify column names and cell
+values together. Heading false positives and a correct-looking grid with
+a value in the wrong column deserve explicit review. Use the saved
+source layout to trace the value back to the original.

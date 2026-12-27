@@ -1,0 +1,1292 @@
+{
+  "sources": [
+    {
+      "source_id": "2401.08358v1",
+      "url": "https://arxiv.org/pdf/2401.08358v1",
+      "pdf_sha256": "fb72937fd249a931ebfe0c27ec957d9e725df195ec6812beb555e7900b539684"
+    },
+    {
+      "source_id": "2403.03717v1",
+      "url": "https://arxiv.org/pdf/2403.03717v1",
+      "pdf_sha256": "dd405c738be4231435725cf5bcc66bf922e47dea193feb31f57eca82efbc9269"
+    },
+    {
+      "source_id": "2404.02344v1",
+      "url": "https://arxiv.org/pdf/2404.02344v1",
+      "pdf_sha256": "b1b2f130a9c52bc55229cd9cc99aa97ab0e1cf4a98f3cf23da7ec711089991bc"
+    },
+    {
+      "source_id": "2407.05195v1",
+      "url": "https://arxiv.org/pdf/2407.05195v1",
+      "pdf_sha256": "4bc35e291c1d1f19d3b0b5bfee248a39c32096130c39f0a8a716422aa65fd9a9"
+    },
+    {
+      "source_id": "2408.04491v1",
+      "url": "https://arxiv.org/pdf/2408.04491v1",
+      "pdf_sha256": "604b44b5e6db21280a19a4973f78cc8b680c7a94a11646757719a81edcbf76cb"
+    },
+    {
+      "source_id": "2409.06971v1",
+      "url": "https://arxiv.org/pdf/2409.06971v1",
+      "pdf_sha256": "ae73fb9540cf6ebb5a7da565ac20dd79f40896b918a1ed658b8b43bc6ba25578"
+    },
+    {
+      "source_id": "2410.08088v1",
+      "url": "https://arxiv.org/pdf/2410.08088v1",
+      "pdf_sha256": "b36083ea57c409ecd43019d9ff650bdbd8a0a18dd1ffcf6800f7a6d1fe11226f"
+    },
+    {
+      "source_id": "2412.07270v1",
+      "url": "https://arxiv.org/pdf/2412.07270v1",
+      "pdf_sha256": "ca64a6b7213eb52182ef531678d2a8a67155c2f615569454e8a33f135d0f67cd"
+    },
+    {
+      "source_id": "2501.04758v1",
+      "url": "https://arxiv.org/pdf/2501.04758v1",
+      "pdf_sha256": "a816aa277ea7c8326ba1898d5f0045d691434d0e70ac95973c0b805f7fb293d7"
+    },
+    {
+      "source_id": "2503.05116v1",
+      "url": "https://arxiv.org/pdf/2503.05116v1",
+      "pdf_sha256": "f4e8837b1937bdbc26c4e129488b652a968d87e0fac8f0b38e1302034e02ee0a"
+    },
+    {
+      "source_id": "2505.01808v1",
+      "url": "https://arxiv.org/pdf/2505.01808v1",
+      "pdf_sha256": "32f28faabfba418aaea0fe76ece85efb08a45bd9c23055aefa32c16870d7b30e"
+    },
+    {
+      "source_id": "2506.07787v1",
+      "url": "https://arxiv.org/pdf/2506.07787v1",
+      "pdf_sha256": "cbeb10aee0ea3bd48e3a1eb9cba346ab1713d2e56c76026ad2ad11c3af721d82"
+    },
+    {
+      "source_id": "2507.03407v1",
+      "url": "https://arxiv.org/pdf/2507.03407v1",
+      "pdf_sha256": "c6267774208be5f0e3a6e964fa51388d9896f876a4c66a6f60b5725bfab86e33"
+    },
+    {
+      "source_id": "2508.01471v1",
+      "url": "https://arxiv.org/pdf/2508.01471v1",
+      "pdf_sha256": "39f0164760beab0d5a09fced473b47d4275e10e5d9800a635a76c6c3b7fa12b6"
+    },
+    {
+      "source_id": "2509.02092v1",
+      "url": "https://arxiv.org/pdf/2509.02092v1",
+      "pdf_sha256": "2864e4fae67e991f541d88d601d0d29687f4077c607bf82ee2c646c5fbf3b095"
+    },
+    {
+      "source_id": "2510.01074v1",
+      "url": "https://arxiv.org/pdf/2510.01074v1",
+      "pdf_sha256": "e1c93ad3d93d3d15fb83bc924233d0dec7d3316c5671e799c4d535265507db20"
+    },
+    {
+      "source_id": "2511.08756v1",
+      "url": "https://arxiv.org/pdf/2511.08756v1",
+      "pdf_sha256": "00ac266d70982ab20d68aa6c921d04ff20062e9d53efa8a6893ce4674587906e"
+    },
+    {
+      "source_id": "2512.03160v1",
+      "url": "https://arxiv.org/pdf/2512.03160v1",
+      "pdf_sha256": "d13f9424af6bf322fc6198eaf80ef051271114aa068f1a30a422fc4b002ed88b"
+    },
+    {
+      "source_id": "2404.09193v1",
+      "url": "https://arxiv.org/pdf/2404.09193v1",
+      "pdf_sha256": "b4ea04966c4a3373a33314608cbfefbb70d25f3478a2fc49b4ed76d0c50115bd"
+    },
+    {
+      "source_id": "2405.04572v1",
+      "url": "https://arxiv.org/pdf/2405.04572v1",
+      "pdf_sha256": "89f9533744e7246d8a2e2af0611f536182077542d0dada73a615e27f03861dc3"
+    },
+    {
+      "source_id": "2406.06373v1",
+      "url": "https://arxiv.org/pdf/2406.06373v1",
+      "pdf_sha256": "4bb342400ecea322e9011fcfeecc6c48fb84d517dc3cbcb9480048c2b053cf60"
+    },
+    {
+      "source_id": "2407.02327v1",
+      "url": "https://arxiv.org/pdf/2407.02327v1",
+      "pdf_sha256": "0fae5b05ab212879be1f200c75caac317e48b0348f3e5ab45059a83ec5a66255"
+    },
+    {
+      "source_id": "2409.06953v1",
+      "url": "https://arxiv.org/pdf/2409.06953v1",
+      "pdf_sha256": "2dec93b7860559e3ae041f86b701e830c7686e64e2e54633f2719f1bf0fabeb2"
+    },
+    {
+      "source_id": "2410.02854v1",
+      "url": "https://arxiv.org/pdf/2410.02854v1",
+      "pdf_sha256": "a8a2844aff9bc88f1adcf45a4e3577010d383dc3e67b8b733f9b505ac1012d7b"
+    },
+    {
+      "source_id": "2501.01114v1",
+      "url": "https://arxiv.org/pdf/2501.01114v1",
+      "pdf_sha256": "8e767dd75664301ba2ecb2d80cd2bdbcdf43e88c0732d74b7f8135ca66807132"
+    },
+    {
+      "source_id": "2502.10334v1",
+      "url": "https://arxiv.org/pdf/2502.10334v1",
+      "pdf_sha256": "5a75db25123a4ef696ef74f19729cafb5fd38ec80f9092f2e273a3f2c203c7b7"
+    },
+    {
+      "source_id": "2503.07987v1",
+      "url": "https://arxiv.org/pdf/2503.07987v1",
+      "pdf_sha256": "75bee3f3b2ef09b1b137cfd731c90cbd6d8519d813da58fffe448326e8a27eb1"
+    }
+  ],
+  "selected": [
+    {
+      "key": "a13a961c56f58ada",
+      "cluster": "2401.08358v1",
+      "page": 26,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "RHO: Reducing Hallucination in Open-domain Dialogues with Knowledge Grounding"
+      ],
+      "pdf_sha256": "934c40ad284e840f8a27f7e4b085f0d863e8aff5b47837359335e882659ad967"
+    },
+    {
+      "key": "a2939c1e6d883e4f",
+      "cluster": "2401.08358v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Detecting Hallucinated Content in Conditional Neural Sequence Generation"
+      ],
+      "pdf_sha256": "f989f4139c4ed80aab4ca55ee7187a3e5f9cd543e85ad32781ba2c84ad54c769"
+    },
+    {
+      "key": "a2a88f5acce6c1cc",
+      "cluster": "2401.08358v1",
+      "page": 19,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "\"Why is this misleading?\": Detecting News Headline Hallucinations with Explanations"
+      ],
+      "pdf_sha256": "392ad28d2385f1a7f17ee613ad393d8159a59a628e1faa8bb8881a9feb9505bb"
+    },
+    {
+      "key": "a03755bf5b334b58",
+      "cluster": "2401.08358v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "485d61f5c7a96d5d2c199ff637822c302e81b56eb053cfdcedbc00c90035e486"
+    },
+    {
+      "key": "a1eb3418b1c7412e",
+      "cluster": "2403.03717v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "The multiplexed control architecture with row-column addressing "
+      ],
+      "pdf_sha256": "9b017ba8f929eb4e8bcd1acfa05d12fb6269900adb495f83ce7af8d69dd9863e"
+    },
+    {
+      "key": "a273fedd9e64440f",
+      "cluster": "2403.03717v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Challenges towards large-scale multiplexed control architectures",
+        "The non-uniformity of qubit parameters"
+      ],
+      "pdf_sha256": "37b65cf78e18dff99cc8911e9a7c3504e2940a9ed8a36e8fe98b3e07cd983773"
+    },
+    {
+      "key": "a91f8094c6cd10d2",
+      "cluster": "2403.03717v1",
+      "page": 9,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Gate calibration",
+        "conclusion",
+        "Acknowledgments",
+        "Nonlinear dependence on the frequency difference in the two-tone drive scheme"
+      ],
+      "pdf_sha256": "e9604a9236789234f38dbf4c961d797208f0e75f3b8828ea55ebd56d9b1e62cf"
+    },
+    {
+      "key": "a09afb214df30ddf",
+      "cluster": "2403.03717v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "f7f844847f43b56e618b3fe2aa2aa050f9add1bf9fa480a255b78a69f0902ed6"
+    },
+    {
+      "key": "a387b8b3ceedcfb8",
+      "cluster": "2404.02344v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Proposed Technique",
+        "Overview of the Proposed Technique",
+        "Data Generation",
+        "Stealthy Malware Generation"
+      ],
+      "pdf_sha256": "f1c199cbe01fcb7c762a6a1bed07829765a353dc68109e48e54a24815afef2e2"
+    },
+    {
+      "key": "a63cf1b9b693cff5",
+      "cluster": "2404.02344v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Classification",
+        "Experimental Results",
+        "Experimental Setup",
+        "Simulation Results"
+      ],
+      "pdf_sha256": "ff681d1e288891e3d9178575715caf8cad679ea43eec60a84643bf6595508c97"
+    },
+    {
+      "key": "aa29d9bfc56aa037",
+      "cluster": "2404.02344v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Random Obfuscated Malware Generation",
+        "Code-Aware Data Generation"
+      ],
+      "pdf_sha256": "a3fff16323adc4e38ef0807fa133c6bcbff767f6d8ca12b096dd38b735d33a4e"
+    },
+    {
+      "key": "a1d013d6f5cbf353",
+      "cluster": "2407.05195v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Additional data"
+      ],
+      "pdf_sha256": "3ed16a6104cfd81b805fb537b83fa061c91000829aa40883119e5c821b11a713"
+    },
+    {
+      "key": "a48c0a57f5bc6bba",
+      "cluster": "2407.05195v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Coulomb spectroscopy"
+      ],
+      "pdf_sha256": "373c737f77a499adaf6ff6d5d8d82d561fc23b066bb97d18a8e22abaa001dd97"
+    },
+    {
+      "key": "a49e88c18c08925e",
+      "cluster": "2407.05195v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Theoretical model"
+      ],
+      "pdf_sha256": "21663bb6d907b375e0587e6783d823bd0111db0aae5795421aadb60467253327"
+    },
+    {
+      "key": "aa0b79e55edb7a1c",
+      "cluster": "2407.05195v1",
+      "page": 9,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "4cb2b6a28a91f4b40ef7992ad461489b4a66a1d73ebfa62006a69468f6513f41"
+    },
+    {
+      "key": "a0ba3b52ec5a6600",
+      "cluster": "2408.04491v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Practical Architecture Design",
+        "Experimental Setup"
+      ],
+      "pdf_sha256": "a83a9b84d4bf760a52fad95e126901deca44c291cdb2c24c45e3fc3f4a2ddc73"
+    },
+    {
+      "key": "a71df4cd39b1b367",
+      "cluster": "2408.04491v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Empirical Analysis"
+      ],
+      "pdf_sha256": "6f43264b1c0ce15f47fdeb7724e8322e856dff3836be10ffb16bd1c62490231d"
+    },
+    {
+      "key": "aa154a5acafd9415",
+      "cluster": "2408.04491v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Methodology",
+        "Problem Statement",
+        "Synergistic Latent Space Theory"
+      ],
+      "pdf_sha256": "ec19f5b96bc0d0d2b6d8517f980438be57a44db43a31e657aca5df0fb197792a"
+    },
+    {
+      "key": "afd37eabbc3631dc",
+      "cluster": "2408.04491v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "97c1d7898bd1916baed1db081ae3e96aafb88e96d5464163d793032a193e6488"
+    },
+    {
+      "key": "a1535ef94f7e79b7",
+      "cluster": "2409.06971v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Winning Strategy in Synchronization Games on DS-Automata"
+      ],
+      "pdf_sha256": "9e37b8fdb0ea79295d0be845b485996f5fe05388a96521e2a94bdcd2858e3ef3"
+    },
+    {
+      "key": "a631399ae43569c0",
+      "cluster": "2409.06971v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Structure of Semigroups in DS"
+      ],
+      "pdf_sha256": "d29baa8f9b1b4130d471dd2baba52dd7c67911269ea7aa94c7df9437b9d95d3d"
+    },
+    {
+      "key": "a673834a4e6995a0",
+      "cluster": "2409.06971v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Preliminaries",
+        "Transition Monoids and Synchronization"
+      ],
+      "pdf_sha256": "b039de69857af12b33f1315af6b8a86d8b96af8ad47317f34cd5862651672aaa"
+    },
+    {
+      "key": "a4c025bfb52ace24",
+      "cluster": "2409.06971v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "51244e6e3c1c4118bbfb1a8f81ab2dc444443d39098a5bc0a894928fbcc280a0"
+    },
+    {
+      "key": "a1b0a9f8dacc6e62",
+      "cluster": "2410.08088v1",
+      "page": 20,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Completing the proof of Theorem 1.1"
+      ],
+      "pdf_sha256": "b011bd6280e13acf2e207c63b0154594bc8ceef33886ee9a022b2d09a4dcf604"
+    },
+    {
+      "key": "a1d5356d9b1af17c",
+      "cluster": "2410.08088v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "A new Banach space"
+      ],
+      "pdf_sha256": "7be468e03a7a135197d4cf7f7831acfd55d2131ee35a553b33d911709d56d454"
+    },
+    {
+      "key": "a2bdc105ab42ce3d",
+      "cluster": "2410.08088v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "A Borel-Laplace approach to center manifolds"
+      ],
+      "pdf_sha256": "8826183d141e500899e889b4f022a7cbee11480b7f1eec33b867ed4fe2bae6d6"
+    },
+    {
+      "key": "a30e3ac1b7be1014",
+      "cluster": "2410.08088v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "afcbc0b40a8a1462a4847f5a4a0f1e957e06880e140cca22329b6892046a1da1"
+    },
+    {
+      "key": "a33771e02466a67e",
+      "cluster": "2412.07270v1",
+      "page": 14,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Evaluations for T3P"
+      ],
+      "pdf_sha256": "e44782731782616cebd6593d6331d5e4e72137c8bf5a6b4b5459c2db38b881e7"
+    },
+    {
+      "key": "a3423c91d51a0347",
+      "cluster": "2412.07270v1",
+      "page": 6,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Overview",
+        "Transformer-Based, Time-Aware Transmission Delay Prediction"
+      ],
+      "pdf_sha256": "d9bacf76adf87ee21df1defc9af8ed524a5a7d02f5a7c7800b54ecc6d1ff8ad6"
+    },
+    {
+      "key": "a46c45b28c6dcf9c",
+      "cluster": "2412.07270v1",
+      "page": 15,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "System Overhead"
+      ],
+      "pdf_sha256": "c83ef170259ba5f87f8d143702f42cf79e2d6fc683ce69d678837faeb5d6d07e"
+    },
+    {
+      "key": "a91f9365e5cb8fd6",
+      "cluster": "2412.07270v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "299d762888a38a90d888d1f73c8406f615681e1c528af52af310c548296fb68b"
+    },
+    {
+      "key": "a4c0adf5a420da7a",
+      "cluster": "2501.04758v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Microscopic dynamics"
+      ],
+      "pdf_sha256": "ccf805e2a8b37281d5d9496656052d9f1fb07d30e0c3e7c5064cb6d57db3e627"
+    },
+    {
+      "key": "a63e0b2c05e722a4",
+      "cluster": "2501.04758v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Materials and Methods",
+        "Sample preparation",
+        "Rheology",
+        "Small Angle X-ray Scattering",
+        "Optical Microscopy and DDM"
+      ],
+      "pdf_sha256": "d7628c64fef4b41353b40fe0f8ba88856ecdc5c35a3d0a9f4f11cf1e93122bca"
+    },
+    {
+      "key": "a731fee05c588136",
+      "cluster": "2501.04758v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Results",
+        "Rheology",
+        "Microscopic structure "
+      ],
+      "pdf_sha256": "0e685a68088145acbbc1ecdef55813b055c9fcb5b6ba1ba99029aa98c8c39c1a"
+    },
+    {
+      "key": "a3bb084980fdd607",
+      "cluster": "2501.04758v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "f5bed1a6b21192c724571e1793a2fd15e6cac37743a671b733ff1cf7aada46cd"
+    },
+    {
+      "key": "a197608f4d865cd3",
+      "cluster": "2503.05116v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Sensitivity Studies"
+      ],
+      "pdf_sha256": "5a957876cff5a287e4493bd0775a4f1d51e8d9e23570965af2112ce74011eaa1"
+    },
+    {
+      "key": "a2e5f67607402f82",
+      "cluster": "2503.05116v1",
+      "page": 6,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Fine-Grained Cache Replacement",
+        "Collection-Extended MSHR"
+      ],
+      "pdf_sha256": "1d8c970ceee7f397cd2795b1eb451b4ceedc7397430849353356aafa74a398a8"
+    },
+    {
+      "key": "a4855c09a44617f7",
+      "cluster": "2503.05116v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Piccolo-Cache: Integration of Piccolo-FIM with On-Chip Memory",
+        "Cache Architecture"
+      ],
+      "pdf_sha256": "8c203f0933422be27b61b5c9cb5f2f73e0618f923fdb1eb9308e7ccb8c3869f7"
+    },
+    {
+      "key": "a7d0d73b61846990",
+      "cluster": "2503.05116v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "758d7803e3a1593654d2448c3f6d49d053d83bccee502cd9d1ebd9181ca0e279"
+    },
+    {
+      "key": "a021fdbb29e5bebf",
+      "cluster": "2505.01808v1",
+      "page": 21,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Illustrative example",
+        "Operational volume allocation policy optimization"
+      ],
+      "pdf_sha256": "e33a5884d96c68a300b007215834d56fc4dafb4593c2dcd3771b103263b5ab5c"
+    },
+    {
+      "key": "a07cc266d966ed92",
+      "cluster": "2505.01808v1",
+      "page": 20,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Instance generation logic"
+      ],
+      "pdf_sha256": "ad076446a8d25456154c6603272245e709f89d6d170aaa7de1baa09be704d8bd"
+    },
+    {
+      "key": "a1de2e4d25b1dfe5",
+      "cluster": "2505.01808v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Method",
+        "Optimal volume allocation policy"
+      ],
+      "pdf_sha256": "eeefb714bc7dcbb7ab2dadaae738ee6e48842141253e4b5064d842c2eeab3499"
+    },
+    {
+      "key": "a09c78f8508be77e",
+      "cluster": "2505.01808v1",
+      "page": 22,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "ae9afb7563bec389e31898f2fc650c641eaf9dc0781962c1f2d70ae49012d573"
+    },
+    {
+      "key": "a28e467347b0cbf0",
+      "cluster": "2506.07787v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Feasible PIR Coding Framework and Its Implementation",
+        "Feasible PIR Coding Framework"
+      ],
+      "pdf_sha256": "85a4dac3f75ba7f92df613039be10581650a6f94c62ba041ede838f06d4b78a0"
+    },
+    {
+      "key": "a3014efb3de24299",
+      "cluster": "2506.07787v1",
+      "page": 21,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "General Construction of Adaptive PIR Scheme"
+      ],
+      "pdf_sha256": "fb666b820635cc63bcf058942670f290021a8aa39e8f8f34917e032fc49e5fbb"
+    },
+    {
+      "key": "a506703a6fed2705",
+      "cluster": "2506.07787v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Problem Formulation"
+      ],
+      "pdf_sha256": "e7eb13e69fceef7df54d3795e062b130b29700501468d80151c55db9db015f44"
+    },
+    {
+      "key": "a008c783128ee242",
+      "cluster": "2506.07787v1",
+      "page": 27,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "6f6a75bfd66b9c2f4da34960e4fcc287747f86e230d9d8586fbe1f0c2532a4cd"
+    },
+    {
+      "key": "a01e12d4f9749c8c",
+      "cluster": "2507.03407v1",
+      "page": 17,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "5. Application in hyperuricemia, gout arthritis, and hyperuricemic nephropathy",
+        "5.1. Overview of hyperuricemia, gout arthritis, and hyperuricemic nephropathy"
+      ],
+      "pdf_sha256": "a40075f927110e33217a334155fac1de40336e8b2b0ede804b010f2ba7cb5c43"
+    },
+    {
+      "key": "a0ea8f892a114a90",
+      "cluster": "2507.03407v1",
+      "page": 31,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "7. Conclusion"
+      ],
+      "pdf_sha256": "e89c6930d8a9477629c7c2282df5068e83a69b56618a1a88c197d1b95d286cda"
+    },
+    {
+      "key": "a15ef2389debbd13",
+      "cluster": "2507.03407v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "2.3. Network medicine approaches for target identification"
+      ],
+      "pdf_sha256": "84d7fc8c832a6a8d7877e08a5408c25f16c950bce7160f3295fd3553b6cad33d"
+    },
+    {
+      "key": "a12543f2b4b6f6ab",
+      "cluster": "2507.03407v1",
+      "page": 13,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "4d744916939af6059e3ddf0e756f4a2f79de156ab0b65bd87b8ac6156de4671d"
+    },
+    {
+      "key": "a6be43c6eaefdf96",
+      "cluster": "2508.01471v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "4. The geometric series in dense and shrinkable commutative rings"
+      ],
+      "pdf_sha256": "d3850ef5544113841f04649c4366896836e26a02a470b1066dd63a4877cf020c"
+    },
+    {
+      "key": "a734209b5485684f",
+      "cluster": "2508.01471v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "2. H-pseudonormed rings"
+      ],
+      "pdf_sha256": "94b48207cf509d411331b058a9a9498e4e7e543f66c0cec05587da93ebc6c490"
+    },
+    {
+      "key": "abe53faaf6ca79c0",
+      "cluster": "2508.01471v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "3. Infinite series in M-normed groups"
+      ],
+      "pdf_sha256": "e09af0291570191d1c7b3c131aac22011af089881fde73162bbaeb0d302c5d1f"
+    },
+    {
+      "key": "a08c5f1e48527b36",
+      "cluster": "2508.01471v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "db72c87ce4052c688e7c81b7059eea3cdf8d15c9947719688cdb32ce4a209214"
+    },
+    {
+      "key": "a338f72fa1ae6fdb",
+      "cluster": "2509.02092v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Conclusions"
+      ],
+      "pdf_sha256": "503fad5616ab8ffce3c3cf73c96210cd72446460028c8f60bf0fdc7fbc3cc3d8"
+    },
+    {
+      "key": "a4f782475896b694",
+      "cluster": "2509.02092v1",
+      "page": 6,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Unveiling masquerading BL Lacs among radio-loud UGS",
+        "The case of the radio-quiet sources"
+      ],
+      "pdf_sha256": "5a76ab637cfd3c70cb8946207fc87ef505eafdf667e6ef4b0df44ed479673ea1"
+    },
+    {
+      "key": "a794ee5f6dad2d2e",
+      "cluster": "2509.02092v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Discussion",
+        "The case of radio-loud sources"
+      ],
+      "pdf_sha256": "86eff993d14ba44fa3e7693496d4fba59a05c1c9d7917924f132e78731fa875b"
+    },
+    {
+      "key": "a30a27923b9ece56",
+      "cluster": "2509.02092v1",
+      "page": 13,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "1c21a31020778dbe5a61bf7b9b62f2f4df8a9da10273867da60654e4fb8a0946"
+    },
+    {
+      "key": "a1df3c2d55c15067",
+      "cluster": "2510.01074v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Methodology",
+        "Data Collection and Preprocessing",
+        "Two-Level Ensemble Learning Framework"
+      ],
+      "pdf_sha256": "ee811371330c0ccaf2d3e3744d80d5e87fa17be0aaa9fa3bcd49dd2af3dc4f59"
+    },
+    {
+      "key": "a32574324ca11e09",
+      "cluster": "2510.01074v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Comparison with One-Level Stacking and FCN",
+        "Impact of Feature Selection"
+      ],
+      "pdf_sha256": "0cc57bf44b6ddb11044b3843c5b9cf19b52969816b1b26afc23eb6a8ad45b168"
+    },
+    {
+      "key": "a7d7ba27f89ee280",
+      "cluster": "2510.01074v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Results & Discussion",
+        "Performance of the Two-Level Ensemble Model"
+      ],
+      "pdf_sha256": "cf9032121a293d3b65722b6cb4d906c0e961fc919f60ed1d68262f35b37949e5"
+    },
+    {
+      "key": "a0ff9f6f91c6824e",
+      "cluster": "2511.08756v1",
+      "page": 9,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Significance of the Derived Expressions",
+        "Asymptotic Analysis",
+        "Asymptotic Outage Probability"
+      ],
+      "pdf_sha256": "57ba83a860fe0c484a15b994efc8810f1d247b8e32dc6590044a31301c64482d"
+    },
+    {
+      "key": "a14875396e76c51c",
+      "cluster": "2511.08756v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "System Model and Problem Formulation",
+        "SNRs of Individual Link"
+      ],
+      "pdf_sha256": "fbb0f614013500e5b4d5fbd5755a95a103a3537021bf5e352cadc056ef01e3c4"
+    },
+    {
+      "key": "a2e5a0f9bf5060a6",
+      "cluster": "2511.08756v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Impact of Modulation and Switching Technique"
+      ],
+      "pdf_sha256": "67a4d97df215c35d6162010955d85b32f220551821790aa35fb50c8b0be664e0"
+    },
+    {
+      "key": "adf15dccf15b2208",
+      "cluster": "2511.08756v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "6c546fc537eaf3b9ffe6826e7a830c069795fdb3fe71126574a439e8a04064df"
+    },
+    {
+      "key": "a0a642867d8572f0",
+      "cluster": "2512.03160v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Illustrative Examples",
+        "CT System Examples"
+      ],
+      "pdf_sha256": "1886c4eee70fed068dabc757a6363baee7411768a3cf94f35d430d74d648f903"
+    },
+    {
+      "key": "a254f973e7bb477d",
+      "cluster": "2512.03160v1",
+      "page": 6,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "DT System Example",
+        "Conclusion and Future Work",
+        "References"
+      ],
+      "pdf_sha256": "613647410e78b157c81b89048e411862d04a1abad903bff217702739ddf611b1"
+    },
+    {
+      "key": "a2aeaba016f269fe",
+      "cluster": "2512.03160v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Polytopic and Interval Observer Design"
+      ],
+      "pdf_sha256": "34663b3b713039c2564abd7b6d392a1044ef9c315b818b3474d8677a3f9cf107"
+    },
+    {
+      "key": "a58c6a0cbab5fc1b",
+      "cluster": "2512.03160v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "c36f08c4cbe8188e07272a2cccd0ef567e0bb9b34511141408ddf5fa2499fa9f"
+    },
+    {
+      "key": "a14a5dd223a03cb9",
+      "cluster": "2404.09193v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "4.4 Experiment in the Physical World"
+      ],
+      "pdf_sha256": "9393970f50b9873861ea4a79dc803003fbbfc057b06a3ecfc7a8030bf7ab47d5"
+    },
+    {
+      "key": "a689d3b2631624a8",
+      "cluster": "2404.09193v1",
+      "page": 9,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "5 Conclusion"
+      ],
+      "pdf_sha256": "55c744b0206d7a59bf1c5b4043bd69f7e11bab127d2d23eac99ee86681b8e75a"
+    },
+    {
+      "key": "a6c382b9c1b85ed3",
+      "cluster": "2404.09193v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "2.2 Face Anti-Spoofing and Adversarial Detection",
+        "3 Method",
+        "3.1 Problem Formulation"
+      ],
+      "pdf_sha256": "faaacde7fdaf6a7454d3a239205c0941ee95e33664e1ac4beb2ae201347b3609"
+    },
+    {
+      "key": "a15200c00bdd8041",
+      "cluster": "2404.09193v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "b61e04f786f265e637bff1fb85c7111286bbdd89e596bb765d4dc6c3d080a871"
+    },
+    {
+      "key": "a018339b5a3b1cf0",
+      "cluster": "2405.04572v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Spatially resolved SED fitting"
+      ],
+      "pdf_sha256": "26bffb752dc619a76735bce55ad56b77186318b917138577b11a6009c02c7d93"
+    },
+    {
+      "key": "a13beed0e52964bc",
+      "cluster": "2405.04572v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Discussion"
+      ],
+      "pdf_sha256": "dd3c56cdc0b733785a1a96345abc5df485d2d5554fcdb5d926608edb6abb1dba"
+    },
+    {
+      "key": "a7f5a6305c6288be",
+      "cluster": "2405.04572v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "JWST observations of SMACS0723"
+      ],
+      "pdf_sha256": "72885686bc39980a55c6b004bca5725e96a3a8a5ce9eae468e96e3d0e5b00c22"
+    },
+    {
+      "key": "aeb286edcc985b1e",
+      "cluster": "2405.04572v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "f5643ed152278e545fd82f254ea7007ad720b84d751e9e992cc6239c8c6f4689"
+    },
+    {
+      "key": "a16d83a623771db9",
+      "cluster": "2406.06373v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Charging protocols, energy storage, extractable work and resources in the charging process"
+      ],
+      "pdf_sha256": "bf3ec3ea72d890c752b3858b81ec46709a5d2debdaa3755ac0ef4e30441fa26b"
+    },
+    {
+      "key": "a5f97d62d7199c65",
+      "cluster": "2406.06373v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Cavity-Heisenberg chain QB"
+      ],
+      "pdf_sha256": "6b925eb44afe776944512a6ec7664fee606c468570e7e8c1e1a9e7d3cece82ac"
+    },
+    {
+      "key": "a73d40dab9b6c4aa",
+      "cluster": "2406.06373v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Field-QB"
+      ],
+      "pdf_sha256": "f8e31293f2fd4b39b5b47ca977291c5ad5d72781199d199ae97ea04c262d22c3"
+    },
+    {
+      "key": "a1601f571fec7c37",
+      "cluster": "2406.06373v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "37272c4e62a04570b5d4df2c31b7441457ad62fb439e846b6a203015952f18f4"
+    },
+    {
+      "key": "a0d608da0cd8950a",
+      "cluster": "2407.02327v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "References"
+      ],
+      "pdf_sha256": "9a7493960e9fb1fa8897ec4feab1bbf569b64f96649d5438597725d1783e7be4"
+    },
+    {
+      "key": "a2643acc93e0df1e",
+      "cluster": "2407.02327v1",
+      "page": 13,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Appendix",
+        "Proof",
+        "Proposition 1",
+        "Proposition 2",
+        "Proposition 3"
+      ],
+      "pdf_sha256": "6fa854b180f73deb21160894b500e9cd3094223ba8b61da4f5e11a6155a02ed4"
+    },
+    {
+      "key": "a2c8fa420c684963",
+      "cluster": "2407.02327v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Overview",
+        "The Predictor"
+      ],
+      "pdf_sha256": "10dc8054f8da6b8d55fa1b257434f43b574c5674050fa34409e170b213cd3104"
+    },
+    {
+      "key": "a4755d0427242cd2",
+      "cluster": "2409.06953v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "3.2 Results for Depth-First Search"
+      ],
+      "pdf_sha256": "5a046b325d59ff20a96af3255e2b942d8b4576f7437ddd840b6794dc5f900b5e"
+    },
+    {
+      "key": "a5942c023155211d",
+      "cluster": "2409.06953v1",
+      "page": 12,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "C Validating the model output distributions",
+        "C.1 Validating model output distributions for Bellman-Ford"
+      ],
+      "pdf_sha256": "f983ca973ebb49d79539ca7b47528389b7e22c272ad0081132b70e00180986e6"
+    },
+    {
+      "key": "a5bdd5ebbcac62dc",
+      "cluster": "2409.06953v1",
+      "page": 2,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "1.1 Contributions",
+        "2 Methodology"
+      ],
+      "pdf_sha256": "6335e50441e721e947b77338010a51c9ce1e5ac9dd0737c82c57de0d2b2ae3d7"
+    },
+    {
+      "key": "ae68936882e56e11",
+      "cluster": "2409.06953v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "81ce3286da5e2cd34ab3b82b88a67acd03056372f9c976338562cd866f83487f"
+    },
+    {
+      "key": "a0567de4ad9ba892",
+      "cluster": "2410.02854v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Quantum Circuit Simulation",
+        "The User's Perspective",
+        "The Technical Perspective"
+      ],
+      "pdf_sha256": "ed32b1d0af3dc81cfcc0ab09e91b7f6a0df11b2396fb6026b6d80f8322973cd8"
+    },
+    {
+      "key": "a21365abb8db177f",
+      "cluster": "2410.02854v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "The Technical Perspective"
+      ],
+      "pdf_sha256": "d906b03b3f5777a0b2260fa83b2ad72c9ab50ea1daec94ccc730fac302ac45cd"
+    },
+    {
+      "key": "a430546de73d4ceb",
+      "cluster": "2410.02854v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Getting Started",
+        "Languages and Interfaces",
+        "The User's Perspective"
+      ],
+      "pdf_sha256": "3eab577dcfa68edb4fee5a0cd9643493db4144f1898fdde6a94233fd89b0ff90"
+    },
+    {
+      "key": "a257eddeaa74d67b",
+      "cluster": "2501.01114v1",
+      "page": 11,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Visualizations"
+      ],
+      "pdf_sha256": "055e64f5d1a28d306b7d774e7fcc0cfb28572a222c58ec91a662b80a2c8f145a"
+    },
+    {
+      "key": "a357205e2231bd0a",
+      "cluster": "2501.01114v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Gradient-Promotion (GradProm)",
+        "Theoretical Analysis"
+      ],
+      "pdf_sha256": "154747b113d786c82f259ad826988bd06770a67a7780bf4b20ae42edcc97ef5a"
+    },
+    {
+      "key": "a70a787eeef14dee",
+      "cluster": "2501.01114v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Related Work",
+        "Medical Image Quality Enhancement (IQE)",
+        "Multi-Task Learning (MTL) and Auxiliary Learning",
+        "Methodology",
+        "Preliminaries"
+      ],
+      "pdf_sha256": "92f3e6ea52fee86579706cd56dd5dc5a132ff5811adcee20364cc7c835562111"
+    },
+    {
+      "key": "a63be06c5fc5bef4",
+      "cluster": "2501.01114v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "16e7a4d5980f19ca2b6e542ec6961d33d197841c40f106ac12bce5ffdfa9e3f7"
+    },
+    {
+      "key": "a0b8afa0ac9869bb",
+      "cluster": "2502.10334v1",
+      "page": 4,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "VGG-16 Classification Model",
+        "Result and analysis"
+      ],
+      "pdf_sha256": "6dddb63ddc2423d64a2e76adb1effe73a281d0b7b3bedfa91b1fcda570c053ad"
+    },
+    {
+      "key": "a2cdaba581e213df",
+      "cluster": "2502.10334v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "SSIM Test for Evaluation of Generated Images"
+      ],
+      "pdf_sha256": "b92490ea0cf80cbfe68813a607fc1562b6937fc5002785ffbf46d19ca33345dc"
+    },
+    {
+      "key": "a794589aec0bd5e3",
+      "cluster": "2502.10334v1",
+      "page": 5,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "ROC and Confusion matrix",
+        "Discussion and Conclusion"
+      ],
+      "pdf_sha256": "ee1dd230f5ed92be6c220a366c2e001334c01d4619c6b879f6846ca8ef43fde2"
+    },
+    {
+      "key": "a024d8c4a33148e3",
+      "cluster": "2503.07987v1",
+      "page": 7,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Originating from the accretion disk?",
+        "Originating from the PRE winds"
+      ],
+      "pdf_sha256": "27189524e887f07daab5baca222c050a8e1bdfa837dd36bd6f2f0221a2b758c4"
+    },
+    {
+      "key": "a06e2659918766b3",
+      "cluster": "2503.07987v1",
+      "page": 8,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "The ratio of E3/E1",
+        "The future prospective"
+      ],
+      "pdf_sha256": "e3caabf9b33ca723cda317319301737f0851d4d73d6a7030e387c74f03f8d516"
+    },
+    {
+      "key": "a44950be32fcac3d",
+      "cluster": "2503.07987v1",
+      "page": 6,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [
+        "Discussion"
+      ],
+      "pdf_sha256": "75a201db4caa666573847e21f5a194588d319d3c935e37e21ae1a50a8f132b4f"
+    },
+    {
+      "key": "ace76168149ce80b",
+      "cluster": "2503.07987v1",
+      "page": 3,
+      "group": "native",
+      "kind": "arXiv",
+      "targets": [],
+      "pdf_sha256": "f0b149d84a515509492693ab9f19a5e4e962f801bd723c9e164ad2353cff63c3"
+    }
+  ]
+}

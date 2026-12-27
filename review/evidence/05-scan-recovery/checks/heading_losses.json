@@ -1,0 +1,230 @@
+{
+  "full": {
+    "n": 107,
+    "Nutrient": {
+      "MHS": 0.8190196748105586,
+      "structure_loss": 0.11722397921545805,
+      "title_text_loss": 0.014738348439028699,
+      "section_body_loss": 0.04901799753495468,
+      "no_predicted_titles": 4,
+      "under_count": 11,
+      "equal_count": 81,
+      "over_count": 15,
+      "exact_structure": 77,
+      "true_titles": 193,
+      "predicted_titles": 192
+    },
+    "previous": {
+      "MHS": 0.8429615420384686,
+      "structure_loss": 0.09625554870881974,
+      "title_text_loss": 0.01873685133186604,
+      "section_body_loss": 0.0420460579208456,
+      "no_predicted_titles": 3,
+      "under_count": 10,
+      "equal_count": 86,
+      "over_count": 11,
+      "exact_structure": 79,
+      "true_titles": 193,
+      "predicted_titles": 193
+    },
+    "current": {
+      "MHS": 0.8735599457695064,
+      "structure_loss": 0.07269166832800698,
+      "title_text_loss": 0.015505707501388816,
+      "section_body_loss": 0.038242678401097845,
+      "no_predicted_titles": 2,
+      "under_count": 8,
+      "equal_count": 90,
+      "over_count": 9,
+      "exact_structure": 83,
+      "true_titles": 193,
+      "predicted_titles": 194
+    },
+    "paired_current_minus_reference": {
+      "MHS": {
+        "delta": 0.0545402709589478,
+        "interval": [
+          0.009176698692880412,
+          0.10238822947325955
+        ]
+      },
+      "structure_loss": {
+        "delta": -0.04453231088745108,
+        "interval": [
+          -0.08879876872867527,
+          -0.002566338451268424
+        ]
+      },
+      "title_text_loss": {
+        "delta": 0.0007673590623601188,
+        "interval": [
+          -0.009754629432166602,
+          0.012019114103883271
+        ]
+      },
+      "section_body_loss": {
+        "delta": -0.010775319133856846,
+        "interval": [
+          -0.021456311294580616,
+          -0.0008321556550460343
+        ]
+      }
+    },
+    "MHS_leave_one_out_range": [
+      0.045926919217470365,
+      0.06418585271819757
+    ]
+  },
+  "development": {
+    "n": 63,
+    "Nutrient": {
+      "MHS": 0.798592313404273,
+      "structure_loss": 0.1423452714419101,
+      "title_text_loss": 0.011596915620279582,
+      "section_body_loss": 0.047465499533537195,
+      "no_predicted_titles": 3,
+      "under_count": 8,
+      "equal_count": 45,
+      "over_count": 10,
+      "exact_structure": 43,
+      "true_titles": 122,
+      "predicted_titles": 121
+    },
+    "previous": {
+      "MHS": 0.8602384471745435,
+      "structure_loss": 0.07983434114386496,
+      "title_text_loss": 0.021931534759249496,
+      "section_body_loss": 0.03799567692234217,
+      "no_predicted_titles": 1,
+      "under_count": 5,
+      "equal_count": 51,
+      "over_count": 7,
+      "exact_structure": 48,
+      "true_titles": 122,
+      "predicted_titles": 122
+    },
+    "current": {
+      "MHS": 0.9122071646224964,
+      "structure_loss": 0.03981314748121471,
+      "title_text_loss": 0.016443719047169132,
+      "section_body_loss": 0.03153596884911977,
+      "no_predicted_titles": 0,
+      "under_count": 3,
+      "equal_count": 55,
+      "over_count": 5,
+      "exact_structure": 52,
+      "true_titles": 122,
+      "predicted_titles": 123
+    },
+    "paired_current_minus_reference": {
+      "MHS": {
+        "delta": 0.11361485121822325,
+        "interval": [
+          0.058517050075444776,
+          0.17612812890932683
+        ]
+      },
+      "structure_loss": {
+        "delta": -0.10253212396069537,
+        "interval": [
+          -0.16214482552280168,
+          -0.050972930839002284
+        ]
+      },
+      "title_text_loss": {
+        "delta": 0.004846803426889549,
+        "interval": [
+          -0.00802071287689227,
+          0.019432680514766272
+        ]
+      },
+      "section_body_loss": {
+        "delta": -0.015929530684417426,
+        "interval": [
+          -0.029329854148094896,
+          -0.0040806401335138805
+        ]
+      }
+    },
+    "MHS_leave_one_out_range": [
+      0.09984161405149208,
+      0.11918328200787708
+    ]
+  },
+  "reserved": {
+    "n": 44,
+    "Nutrient": {
+      "MHS": 0.8482679422786492,
+      "structure_loss": 0.08125485625485625,
+      "title_text_loss": 0.01923630906587402,
+      "section_body_loss": 0.051240892400620644,
+      "no_predicted_titles": 1,
+      "under_count": 3,
+      "equal_count": 36,
+      "over_count": 5,
+      "exact_structure": 34,
+      "true_titles": 71,
+      "predicted_titles": 71
+    },
+    "previous": {
+      "MHS": 0.8182241551390887,
+      "structure_loss": 0.11976773226773224,
+      "title_text_loss": 0.014162645515385182,
+      "section_body_loss": 0.04784546707779371,
+      "no_predicted_titles": 2,
+      "under_count": 5,
+      "equal_count": 35,
+      "over_count": 4,
+      "exact_structure": 31,
+      "true_titles": 71,
+      "predicted_titles": 71
+    },
+    "current": {
+      "MHS": 0.8182241551390887,
+      "structure_loss": 0.11976773226773224,
+      "title_text_loss": 0.014162645515385182,
+      "section_body_loss": 0.04784546707779371,
+      "no_predicted_titles": 2,
+      "under_count": 5,
+      "equal_count": 35,
+      "over_count": 4,
+      "exact_structure": 31,
+      "true_titles": 71,
+      "predicted_titles": 71
+    },
+    "paired_current_minus_reference": {
+      "MHS": {
+        "delta": -0.03004378713956025,
+        "interval": [
+          -0.09953247470440228,
+          0.030819349897660678
+        ]
+      },
+      "structure_loss": {
+        "delta": 0.038512876012876014,
+        "interval": [
+          -0.011613386613386612,
+          0.1013406385281385
+        ]
+      },
+      "title_text_loss": {
+        "delta": -0.005073663550488838,
+        "interval": [
+          -0.02182656521801374,
+          0.012333119063552164
+        ]
+      },
+      "section_body_loss": {
+        "delta": -0.0033954253228269324,
+        "interval": [
+          -0.0210285110470633,
+          0.013090712955856624
+        ]
+      }
+    },
+    "MHS_leave_one_out_range": [
+      -0.039676307097876395,
+      -0.008233377642305152
+    ]
+  }
+}

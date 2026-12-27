@@ -1,0 +1,186 @@
+{
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "protocol": "bedf2826f33d313630bd4d2d4884e79cd314ad4b2b1909ab77e2c0f12920f17e",
+  "baseline": {
+    "binary": "4ceece06072f8b261976f2f477e7c3adc3961af0ff324073c06e6430d22df2e2",
+    "results": {
+      "three": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "tables": {
+        "pages": 30,
+        "detected": 30,
+        "target_cells": 1070,
+        "predicted_cells": 1070,
+        "matches": 1070,
+        "exact": 30,
+        "micro_f1": 1.0
+      },
+      "each": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "grid": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "pair": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "plain": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "prose": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "controls": {
+        "pages": 18,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "columns": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "form": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      }
+    }
+  },
+  "candidate": {
+    "binary": "bf0d1e42ae1c87b0c100af3d657136ad612ceea94b28d17e48f1f28fbae50a97",
+    "results": {
+      "three": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "tables": {
+        "pages": 30,
+        "detected": 30,
+        "target_cells": 1070,
+        "predicted_cells": 1070,
+        "matches": 1070,
+        "exact": 30,
+        "micro_f1": 1.0
+      },
+      "each": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "grid": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "pair": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "plain": {
+        "pages": 6,
+        "detected": 6,
+        "target_cells": 214,
+        "predicted_cells": 214,
+        "matches": 214,
+        "exact": 6,
+        "micro_f1": 1.0
+      },
+      "prose": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "controls": {
+        "pages": 18,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "columns": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      },
+      "form": {
+        "pages": 6,
+        "detected": 0,
+        "target_cells": 0,
+        "predicted_cells": 0,
+        "matches": 0,
+        "exact": 0
+      }
+    }
+  }
+}

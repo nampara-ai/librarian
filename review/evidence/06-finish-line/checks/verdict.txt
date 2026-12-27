@@ -1,0 +1,5 @@
+4752 output pairs across modes
+102 quality comparisons plus auxiliary text checks
+Quality checks passed
+Speed and field review are reported separately. A score tie can hide different output.
+Final CLI checks passed on 1,722 outputs and both language studies

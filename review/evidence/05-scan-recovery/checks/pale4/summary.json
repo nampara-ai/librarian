@@ -1,0 +1,310 @@
+{
+  "clean": {
+    "n": 12,
+    "changed": 0,
+    "decisions": {
+      "range": 12
+    },
+    "CER": {
+      "raw": 0.0,
+      "boost": 0.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9969135802469135,
+      "boost": 0.9969135802469135,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 0,
+    "higher_CER": 0
+  },
+  "uniform": {
+    "n": 12,
+    "changed": 12,
+    "decisions": {
+      "lift": 12
+    },
+    "CER": {
+      "raw": 0.0,
+      "boost": 0.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9969879518072289,
+      "boost": 0.9969135802469135,
+      "change": -7.437156031533942e-05,
+      "ci95": [
+        -0.009259259259259273,
+        0.009036144578313254
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 0,
+    "higher_CER": 0
+  },
+  "gradient": {
+    "n": 12,
+    "changed": 12,
+    "decisions": {
+      "lift": 12
+    },
+    "CER": {
+      "raw": 0.00038402457757296467,
+      "boost": 0.0,
+      "change": -0.00038402457757296467,
+      "ci95": [
+        -0.001152073732718894,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9949554314820257,
+      "boost": 0.9969135802469135,
+      "change": 0.0019581487648879146,
+      "ci95": [
+        -0.007226738934056019,
+        0.011068664903516509
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 1,
+    "higher_CER": 0
+  },
+  "blur": {
+    "n": 12,
+    "changed": 4,
+    "decisions": {
+      "clutter": 8,
+      "lift": 4
+    },
+    "CER": {
+      "raw": 0.005610732847765802,
+      "boost": 0.00388361713101278,
+      "change": -0.0017271157167530226,
+      "ci95": [
+        -0.0051813471502590676,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9606856544908102,
+      "boost": 0.9606856544908102,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 1,
+    "higher_CER": 0
+  },
+  "stamp": {
+    "n": 12,
+    "changed": 0,
+    "decisions": {
+      "range": 12
+    },
+    "CER": {
+      "raw": 0.00038402457757296467,
+      "boost": 0.00038402457757296467,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9949554314820257,
+      "boost": 0.9949554314820257,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 0,
+    "higher_CER": 0
+  },
+  "pale": {
+    "n": 48,
+    "changed": 28,
+    "decisions": {
+      "lift": 28,
+      "clutter": 8,
+      "range": 12
+    },
+    "CER": {
+      "raw": 0.0015946955007279332,
+      "boost": 0.0010669104271464362,
+      "change": -0.0005277850735814968,
+      "ci95": [
+        -0.0013913429319580082,
+        0.0
+      ]
+    },
+    "word_F1": {
+      "raw": 0.9868961173155228,
+      "boost": 0.9873670616166659,
+      "change": 0.00047094430114314373,
+      "ci95": [
+        -0.004121499548328823,
+        0.004989016590299771
+      ]
+    },
+    "digits_all_exact": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "nonempty": {
+      "raw": 1.0,
+      "boost": 1.0,
+      "change": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "lower_CER": 2,
+    "higher_CER": 0
+  },
+  "no_text": {
+    "n": 12,
+    "changed": 0,
+    "decisions": {
+      "range": 4,
+      "clutter": 2,
+      "components": 6
+    },
+    "false_pages": [
+      3,
+      3
+    ]
+  },
+  "timing_ms": {
+    "mean": 176.1717505695136,
+    "p50": 136.90890000179934,
+    "p95": 340.52733074877335
+  },
+  "raw_ocr": {
+    "returncode": 0,
+    "count": 72,
+    "outputs": 72,
+    "reports": 72,
+    "errors": 0,
+    "elapsed_s": 217.04537282599995
+  },
+  "boost_ocr": {
+    "returncode": 0,
+    "count": 28,
+    "outputs": 28,
+    "reports": 28,
+    "errors": 0,
+    "elapsed_s": 61.40040956399753
+  },
+  "lock_sha256": "d787d56d16ccabdcaec0509fddd674fad1740d3d331d69253466f32da1aa1086"
+}

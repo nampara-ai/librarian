@@ -1,0 +1,1167 @@
+[
+  {
+    "key": "p252309558419d15",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "0816a05728e8f4d7d9d14aed",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_BaharMartonosi_page_002.png",
+    "source_sha256": "93c884ca1b1b3b31b1b7004fa0b918c204165a8a43ab73b302ef2a5c550dd400",
+    "pdf_sha256": "d86378df51fd4c6637a6cb62de35e465ba8f6cc12eea41fd661f388f253ca61c",
+    "targets": [
+      "WHY BOTHER GIVING A GOOD TALK?"
+    ]
+  },
+  {
+    "key": "pc6b89c7c1fff168",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "9ca852ffee3eae05d4b73da1",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_EnglishtoAmericanTransition_page_017.png",
+    "source_sha256": "8e4a301367fde488d761472b7b1dfa1eb0b41926ccc5fa4e17c384a3f9936491",
+    "pdf_sha256": "c4896e189b2d860afbc1706cc3cc51bd8d535fc3cb7b989d316ab4b71e4ecb94",
+    "targets": [
+      "The Sharing of our Languages",
+      "\u25a1 Many words in England originated in America:"
+    ]
+  },
+  {
+    "key": "p7edf820033f26eb",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "c4a5896cf3ae19cac2d5c574",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_8076_MEYER_Chapter_2_-_Language_Change_page_021.png",
+    "source_sha256": "737ce9cc33eb343ad0048efeca718f584e836104835e1c2930f027234d523722",
+    "pdf_sha256": "0ffab0fc17f8e9bc512ef5d93e9e012439c040cf27a01386499bc5d2ce21d123",
+    "targets": [
+      "Syntax (cont.)"
+    ]
+  },
+  {
+    "key": "p8f1bbff8ed455b1",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "4b8ab84de61b74956427b3ff",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_13%20fallacies%20LALT2012_page_009.png",
+    "source_sha256": "5f925ad0d1c7c0505a933816677b4bce1ab88e90666df7f44258996850d8b957",
+    "pdf_sha256": "a1be500bbb719135fbb7fa6e12407609e06c2baaa29e70dc894d1fea8a19d4ae",
+    "targets": [
+      "8. Conclusion"
+    ]
+  },
+  {
+    "key": "p980b0eb088da9f3",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "677f6fd3b1e9326ccca99612",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_lecture1_page_007.png",
+    "source_sha256": "95a3151c2c9f5f3d9e36392065ecd1e7ab6cf49ae9c591b698cff7196ab78601",
+    "pdf_sha256": "91363597cc5d42bf7a8b92da175b928bcc08f87ff3e1166af71b21e25563f77b",
+    "targets": [
+      "Matrix representation of system of linear equations"
+    ]
+  },
+  {
+    "key": "p5320288724e86f2",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "393e50a87638897e0b04a520",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_yanbaoPPT_1120.jpg",
+    "source_sha256": "8299a1a2d55c9d61e3ff0ab7397b486cc2e80816f58b252a3ce32019e2d859cc",
+    "pdf_sha256": "e9d293bb437d96fa7e43c9fdaf3959c6c12cc9b97fd8d952643da8fc555bf8a6",
+    "targets": [
+      "Listen and say"
+    ]
+  },
+  {
+    "key": "p59765b918d68554",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "32e90fb2742f31ff1a656db5",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_Keuk%20Chan%20Narith_page_005.png",
+    "source_sha256": "b8c2f9f11279a16a9769aa341d88e29b2abea62c2e135d1258db0138fc963ecb",
+    "pdf_sha256": "ba4c3bfa99b8287954ea6725e14851e142e473e70d6b073334f830eed05cb6d3",
+    "targets": [
+      "An Emergence of English language variety in Cambodia"
+    ]
+  },
+  {
+    "key": "p9a3e072e5510df6",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "99caa28febd4b38642d50e97",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_english-guidelines-for-humanities-students.zp199743_page_008.png",
+    "source_sha256": "7de451dd9f84f95a166a6e89485ae945872ec121b1ad218f9ca1ff778db2a641",
+    "pdf_sha256": "2bf49b6c3f1ae90eab615b08a834f29877ec32aaf1d5a57c3a0fe36ea45e383f",
+    "targets": [
+      "ENGLISH 118 patrick.lenahan@up.ac.za"
+    ]
+  },
+  {
+    "key": "p35c089f8431c60a",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "6723b902aeaeb4794b8ee615",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_The%20Right%20Moves_page_010.png",
+    "source_sha256": "7b9ab4e221ba331764d0684ac849ba31bcf2449924dd40c5c12f4f4e6cafc5f1",
+    "pdf_sha256": "814c488864e50358ec93d333fe68f50ee94fcb71fc8ae6b062d2ec8bbd0b833b",
+    "targets": [
+      "Academic English takes 5 -7 years to acquire."
+    ]
+  },
+  {
+    "key": "pf1da39bb4b9630a",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "73888bc3c64772600a721190",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_CalculusReview_page_009.png",
+    "source_sha256": "271586573b129abdbb6fea1b9266e4a266b90cfaaba1b42e62dff124c1826081",
+    "pdf_sha256": "aee065c4df63b8b677e63471a4213780ffa056002558a2bee7b2e54c2e0847a8",
+    "targets": [
+      "Partial Derivatives"
+    ]
+  },
+  {
+    "key": "pcab567c3cdd8116",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "89f11c67f4f18e4033898d41",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_all655920_page_003.png",
+    "source_sha256": "8fa008e2633719c830b6abbaab722586b708a024b1e07dd5e7064155bec0c72b",
+    "pdf_sha256": "fc6b15532fe111c27be80d9d87710520a08fef8ff0fe3538f8838170e1afdbf9",
+    "targets": [
+      "Info and appointments"
+    ]
+  },
+  {
+    "key": "pa4ad9b68f1bfc65",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "f02845b391bf342be930cb22",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_PattPatelCh12.pdf_27.jpg",
+    "source_sha256": "e896487e6c84c594f4068726764a5bb3342e30650d8cf7126c976885eb63319d",
+    "pdf_sha256": "f8c7605059c17faef1fe484ee3f3fc31223a180c33c7ec968cec8e6038c2718a",
+    "targets": []
+  },
+  {
+    "key": "pf6f9cf814a3e898",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "1b7a0063381db3c05b84b0e3",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_LEP%20power%20point%20presentation-English-FINAL-10-31-07_page_015.png",
+    "source_sha256": "c644ff7032029a80720a63ac8a2d3e35ac4d785564a2fbc5ecd16bcb09093178",
+    "pdf_sha256": "af7643e1f0e94f4df7cea0c77ebd62cbeeca672aa37ec6a1ddc404216ad1dfab",
+    "targets": []
+  },
+  {
+    "key": "p3f305d6f3536a83",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "9a8c1fd2c2ce4224f1377231",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_lay_linalg5_01_05_page_004.png",
+    "source_sha256": "2b019e0b2d18e100766858397cc8383d595cc321ad3e3ea48a4229d79661665e",
+    "pdf_sha256": "ed67a0ae8ae5101d3bbfb0d9f61b5456dabb33b0e3324be2ad069d45e298a048",
+    "targets": []
+  },
+  {
+    "key": "pd53204ba8fb8bb2",
+    "group": "searchable",
+    "kind": "PPT2PDF",
+    "cluster": "0227be9e0c127d7579ee05cd",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/PPT_11.2013EvaluatingTraineeteacherproficiency_page_029.png",
+    "source_sha256": "dbeaf73292b948b705881254a85a853c7bf740ac80b849dc97417e9bd85dcff2",
+    "pdf_sha256": "71a50ca2eaa91de9ed01c61415306073ac7c57ab65099c92871b2fc1d0d79053",
+    "targets": []
+  },
+  {
+    "key": "pf6e3876e136819e",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "58c95134a7dd386534f949b8",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-j.1444-2906.2002.00466.x.pdf_4.jpg",
+    "source_sha256": "6ce6eadfc3456678fa2da06b781ec164ef4fddef16f9a814c9bc82e31b0251d7",
+    "pdf_sha256": "5c07dd140673e2b97b74608af1f220d680474f9eb25cd8d499d84b2310649d3e",
+    "targets": [
+      "Fish proximate composition",
+      "Phosphorus and nitrogen absorption",
+      "Phosphorus and nitrogen retention"
+    ]
+  },
+  {
+    "key": "pdc139487caaf557",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "91f637d805915f4e86050276",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-j.apcata.2007.01.024.pdf_7.jpg",
+    "source_sha256": "d1530d3e6b9525f38163a59d729f416a96009775010bd9b03f5508c0c0d9c4bd",
+    "pdf_sha256": "85570bf69d7964f389284065ae1a03d605122d8b9131dbb1ecdadf8db2421c46",
+    "targets": [
+      "3.6. Correlation between catalytic activity and acidity"
+    ]
+  },
+  {
+    "key": "pd7f9ba823e31632",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "da03d8f666d0c1d6a1b85e2f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_jgh.13044.pdf_2.jpg",
+    "source_sha256": "acbc8ed9d80fbf90ac76bb45658319cf573f871901ca48acf86f8efc8e0aa930",
+    "pdf_sha256": "840fd4a46aa51c8331e54c305624fb57874d0755043a192f7b49217d3258d427",
+    "targets": [
+      "Discussion"
+    ]
+  },
+  {
+    "key": "p19d9b177e4a83d5",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "a8662ad06a439b17228bd60f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-chin.201025015.pdf_1.jpg",
+    "source_sha256": "1201d95f39e23db66dcb5e2a5d065d8277f345fecb446208f25bef2ec416d6a9",
+    "pdf_sha256": "4075c746864f44acbc4ed83cb8cb484ca15915839a91420e5847e66475b993bc",
+    "targets": [
+      "Germanium\nI 4700\n25-015"
+    ]
+  },
+  {
+    "key": "pc8af3416b279b7d",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "c8af3416b279b7dcf3236749",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-49746735-505c-442d-b3f6-c55b1bf9e48b.png",
+    "source_sha256": "8a374ec7275f3a633a3ecb285dac32b3cd90d72583b04815e21a6c1afac9d865",
+    "pdf_sha256": "13a25560eb1da7194c50ae3e2876e70bb52dbecbea39e2fb85f3f6d6a2eb762c",
+    "targets": [
+      "### C. Recruitment and framing",
+      "### D. Experimental infrastructure"
+    ]
+  },
+  {
+    "key": "pd22bc3c357a359c",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "d22bc3c357a359cdee701d73",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-232d386f-6c9d-4b50-9463-89dedce995e5.png",
+    "source_sha256": "2899761a969f8f1c6266e7713fc2b67a4f27d5cb3028389366b51c15bc24e093",
+    "pdf_sha256": "f33dc2a51173004e32f9eb687758d47300c6df7d0ceef8e5b835d203d05722a9",
+    "targets": [
+      "# Conclusions"
+    ]
+  },
+  {
+    "key": "p75216eabd2912b5",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "edb2a2fb703355f38500c1c2",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_md.0000000000002934.pdf_0.jpg",
+    "source_sha256": "5cc6cad4d69dcb432b158f0382053ea1e8f3aeaf0139b2f0acdb4d233608cb36",
+    "pdf_sha256": "572cc5537f0c6a1aee3acf1fb923d198aa4714bbc79c7c8b01e5a12207e241c1",
+    "targets": [
+      "Cancer Risk in Patients With Empyema A Nationwide Population-Based Study",
+      "INTRODUCTION",
+      "MATERIALS AND METHODS",
+      "Data Sources"
+    ]
+  },
+  {
+    "key": "p51dc333eaceaaa9",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "6276af8ac8198dd7e4824e68",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-s00348-006-0117-x.pdf_11.jpg",
+    "source_sha256": "6894bcc2d8fbd836b44c8d57ca88850392b4420234f8c4cfc2e8e688ff85db61",
+    "pdf_sha256": "78b430a948e5f4e96e2168d4b4ad657650d0eb2449b3443b650e3afa0d1fc56f",
+    "targets": [
+      "2.9 Elimination of secondary structures",
+      "2.10 Identification of vortex parameters"
+    ]
+  },
+  {
+    "key": "pb4b939324bcb91e",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "11ebd7eae293908f9fa59f78",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_s00894-012-1568-z.pdf_2.jpg",
+    "source_sha256": "baaa470d0937a3c63925450ad266fcf2347d45b36658e60a3d664f915da8701a",
+    "pdf_sha256": "50b97c5609a905f2345612cf1b452ce1917e822b11959dffe4c7d813f7bea039",
+    "targets": [
+      "Parinello Rahman simulation"
+    ]
+  },
+  {
+    "key": "p8a0345117a7945b",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "11712c636f05283ea3433e1a",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_jneurosci.16-15-04625.1996.pdf_2.jpg",
+    "source_sha256": "b080e90fdd8d4476187d2b4de16a06c2470202aece89a6db231fde7cfe40be62",
+    "pdf_sha256": "904a6f51f92f817fecb9f2757f1afbae0ac3cddfcf6b669f53ecf5fa7a3c2b1c",
+    "targets": [
+      "Action potentials in responseto current injections"
+    ]
+  },
+  {
+    "key": "p27820d061b41d36",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "d5a8fcb25c090ddc96398010",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-j.ergon.2006.10.025.pdf_6.jpg",
+    "source_sha256": "66f6847540913d383a7c4ebd429d0aec097b73bebdaa592bbfad7d2217a28f31",
+    "pdf_sha256": "7483747a156e32e0ef6448920451fb29c16398882fe849d418b6375c836a7697",
+    "targets": [
+      "3.4. Design recommendations"
+    ]
+  },
+  {
+    "key": "p55963a5eb38c793",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "7f5722a779b1532b55ce52e9",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_ie102256j.pdf_4.jpg",
+    "source_sha256": "bd3c8e56b512ddc5bd9abae4cec0951567d29e9b5dfa10977068e8f4c609a3a7",
+    "pdf_sha256": "97573ec0b49ccaf9d47b92c3028159c8cffa82199f381ba97ad0818589efc314",
+    "targets": []
+  },
+  {
+    "key": "pcc0087565425f6d",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "7f1d03a305e0d15c0459269f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-scihub-o.O-hup.777.pdf_8.jpg",
+    "source_sha256": "ea9603a6b1cd595ecad672ff4f19afef92bf6ea9c90281ea2e6e8a792064f280",
+    "pdf_sha256": "75a4040527571c9034fd5b7e416a54e9694e43428de7dcd13d07fb61ace10f5b",
+    "targets": []
+  },
+  {
+    "key": "p5b22be45326e710",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "5b22be45326e710f635911b5",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-8cbbe0d4-a3a8-4533-a620-048bebfa714b.png",
+    "source_sha256": "f76c861ffe10da07eb9ddaf202a8e4301a1e176b809c1d4f4fff8cf871f86dde",
+    "pdf_sha256": "b52fed7dfc08593abce332f3f5c1f6da005bc52db252fb1a9140e6be7309f075",
+    "targets": []
+  },
+  {
+    "key": "p42051cf6acdd523",
+    "group": "searchable",
+    "kind": "academic_literature",
+    "cluster": "ae8dfde296b5869807f0ba3f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/scihub_journal.pone.0166577.pdf_5.jpg",
+    "source_sha256": "514f39e747be4fe9a6ca035f45fe6436bd03701bc8e63867001416179f244cc0",
+    "pdf_sha256": "18bdf6e2ec577d41e24771641f7930c3a43d1410604e11988faa11075b131afa",
+    "targets": []
+  },
+  {
+    "key": "pf6523450ec1352b",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "98d0b1abb5913d64bfe56fab",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_%E6%90%AC%E4%B9%A6%E5%8C%A0-3289-The%20Successful%20Software%20Manager-2019-%E8%8B%B1%E6%96%87%E7%89%88_page_241.png",
+    "source_sha256": "76a008910896e4ce2acc538831eb69e5d6630160e4593a54f338bd9531ce631d",
+    "pdf_sha256": "e2ed198bc047208a54a546fdfcc05e6766b6376efbcd283266a4ec98d7dff7cd",
+    "targets": [
+      "Summary"
+    ]
+  },
+  {
+    "key": "pb180e01bd25c716",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "dbf080dba4bd4324faee3b2c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_ba38a4c7e8f15937f3ae537cf2de2cd5.pdf_104.jpg",
+    "source_sha256": "d01a203a75a5f208d66163d5c46ea70bcdd0ced08f4212c31a0c5fa2c19882c2",
+    "pdf_sha256": "045f9a4a28e4784e93dd85c6b24465cf60f4fd165ee0cb0e7f08b068c950543b",
+    "targets": [
+      "CONTENDING ISSUES"
+    ]
+  },
+  {
+    "key": "p5a996f6c82a9c86",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "bb70d98ea107b893b7537f5f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_%E5%9B%BD%E5%A4%96%E6%95%B0%E5%AD%A6%E6%95%99%E6%9D%90-%E9%9D%9E%E6%95%B0%E5%AD%A6%E4%B8%93%E4%B8%9A%E6%95%99%E6%9D%90-%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0-Gilbert%20Strang%E2%80%94Linear%20Algebra%20and%20Its%20Applications%204e_0007.png",
+    "source_sha256": "6d58f2ee62a255ae9a8322ca75110a064b40dc6fce9b524f4898811976aa7b7f",
+    "pdf_sha256": "66bc5ce27ee33f8c35276ff14abf7377fb2014d7bf6f740ec89c247b6629a5c2",
+    "targets": [
+      "Web Pages",
+      "Other Supporting Materials",
+      "Structure of the Course"
+    ]
+  },
+  {
+    "key": "p601e045f01410c0",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "05de5ff833ea834bbabbbf54",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_zh_CNASGL0092018_extracted_page_69.png",
+    "source_sha256": "2898e2002eff38b5671d7b3f8c01f1e84264fb05b06cf03298cc521c0dceb149",
+    "pdf_sha256": "d423a7ebc34ed2c8870d47bfea77366fde42ffb89f60a3c6b1c822ecd97888f7",
+    "targets": [
+      "4.1.1.1.3 \u5bb9\u91cf\u74f6\u4f53\u79ef\u5b9a\u503c\u7684\u76f8\u5bf9\u6807\u51c6\u4e0d\u786e\u5b9a\u5ea6 $u_r(V_{\u5bb9})$",
+      "4.1.1.1.4 \u91cd\u94ec\u9178\u94be\u5206\u5b50\u91cf\u7684\u76f8\u5bf9\u6807\u51c6\u4e0d\u786e\u5b9a\u5ea6 $u_r(M_\u57fa)$",
+      "4.1.1.2 \u6807\u5b9a\u65f6\u5206\u53d6\u91cd\u94ec\u9178\u94be\u6807\u51c6\u6eb6\u6db2\u5f15\u5165\u7684\u76f8\u5bf9\u6807\u51c6\u4e0d\u786e\u5b9a\u5ea6\u5206\u91cf$u_r(V_1)$"
+    ]
+  },
+  {
+    "key": "p51a9d3be705b0fa",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "0b65cc4aad1961268f07dffc",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_ey-how-covid-19-has-triggered-a-sprint-toward-smarter-health-care.pdf_5.jpg",
+    "source_sha256": "ffffb9b595c2ad033763ad6149e5f3370dc4d27553a662548fd7b36ab6dd2472",
+    "pdf_sha256": "8162358cbd718bd1529e444a53568c172b62d1cccb9ee7e96eb387f0e6176292",
+    "targets": [
+      "Building onthe momentum of telehealth"
+    ]
+  },
+  {
+    "key": "p98c34b1dacc7ad6",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "98c34b1dacc7ad6f757a5f1c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-8d57c3d2-8e50-4161-871f-bfa7b8c0fdb6.png",
+    "source_sha256": "1003f19f71c251974dc7fbe813b9715aaf95fe02805ecb993487c46fa51acc2b",
+    "pdf_sha256": "66942bae31a45c830e70f6f8f7689baec7227411e9e0a9b7aa998f3d8b10c4c4",
+    "targets": [
+      "## Extreme Range (0b 3)",
+      "## Optimal Range (0b 2)",
+      "## Too Close to Shoot",
+      "## Max Range",
+      "# Cover",
+      "## Cover Obstacle Penalties"
+    ]
+  },
+  {
+    "key": "pc8a0d5cc8185738",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "d07284c27e7343468b9a1402",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-ST-169-R1-072694.pdf_76.jpg",
+    "source_sha256": "d305f7866b1db2279b8a36d9cab2f0b3ee57ce02f82f80c108af3dcd4565697c",
+    "pdf_sha256": "b73950eea22c1018c43cd20395205d4c71a6c38ba1e6f64699853446b0050ac5",
+    "targets": [
+      "Result Parameter Details",
+      "Peripheral Control Status"
+    ]
+  },
+  {
+    "key": "pb434c5368d61978",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "8907aaa5c78c17abb14ec843",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_bio-113065.pdf_213.jpg",
+    "source_sha256": "32a7865f19cdbc553083e79efd116b8bbb8b0cc205b38d0c64ac70d355aa415b",
+    "pdf_sha256": "ed9c6368cfcf338acab2db2183834f527d2e828262ee8f281575540451ddfe81",
+    "targets": [
+      "SKELETAL MUSCLE PAIRS",
+      "SKELETAL MUSCLE STRUCTURE"
+    ]
+  },
+  {
+    "key": "pab3d1447ba8a01d",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "f23fba9be3508d461f00e0c5",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/book_en_%5B%E6%90%AC%E4%B9%A6%E5%8C%A0%23893%5D%5BPyomo%E2%80%94Optimization%20Modeling%20in%20Python%5D.2012.%E8%8B%B1%E6%96%87%E7%89%88_page_188.png",
+    "source_sha256": "1ebda0c9eff4df0b5814053627aa0a218cb3e5615ef79b98a09f2cdbb06e87fa",
+    "pdf_sha256": "8fcee773406fcaa6088e07a9078e5bf2c96b523043ec5efa2680abe62455942b",
+    "targets": [
+      "10.4 Hybrid Optimization"
+    ]
+  },
+  {
+    "key": "p6e6814e2ba917de",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "6e6814e2ba917deb3326265b",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-8c21f73a-b849-4f71-9573-57d50fbcc180.png",
+    "source_sha256": "00cf9526db945580dbb77e1cb52ac121af7901bd7f40bbb52ea36bdc6fda5aa1",
+    "pdf_sha256": "3d3678520e9ae3f83a0d77ba60bf8ff5399e00f719479dc8b2596dd20fd7101b",
+    "targets": [
+      "## Practical Considerations"
+    ]
+  },
+  {
+    "key": "p4ef9a6f0a32030a",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "d25b4e526a52c01dcafd330c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_enbook-zlib-o.O-17342542.pdf_25.jpg",
+    "source_sha256": "55b4772479e0bc7dc68561ea54685730d2c08372a2c207035584a40e650afa46",
+    "pdf_sha256": "0e306207ed5bf31555623aeedcb54fd12153bfaf5b19d383a358b5c750a3b9f3",
+    "targets": [
+      "Enclosed Basic Switches"
+    ]
+  },
+  {
+    "key": "p4bf3303503181e6",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "4bf3303503181e63f10a4d91",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-57d5842c-85c2-41c9-9d37-65aad59c1277.png",
+    "source_sha256": "addcd5093674b3a1bbe775883f5a79cfab903dc35af6944a5a7fd9ed537526fb",
+    "pdf_sha256": "2abe936c6e7f94d89d67e82feefa6e320cebc370f0d31af74a4b428be3ec0766",
+    "targets": []
+  },
+  {
+    "key": "pd3a1583b0483a77",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "fcc28e79691e675eae9ac471",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_ey-is-your-next-step-about-changing-direction-or-directing-change.pdf_4.jpg",
+    "source_sha256": "51abd7bc87072b6283ce23bb14ac8f9d77c5f0c7edd050d5e0156627cef99936",
+    "pdf_sha256": "02cbd1434a098e8753748e65bd9ff7e5cd867eef7c554efd38ff9adc81c68c67",
+    "targets": []
+  },
+  {
+    "key": "p30c539738c06fcb",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "3f2404ca6a14d4c436e9a5d3",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_3aa9b6677e17fd012b0a7a230b9f18db.pdf_1327.jpg",
+    "source_sha256": "58b806bbeaf78051ed6a4b32a54d335dcd32da2ad0e47b762faea63ee178d614",
+    "pdf_sha256": "b3d3e11d8b9b9ed94e60b766c9c975ac4c5a8e69bfff523f188d1157ee5b64f0",
+    "targets": []
+  },
+  {
+    "key": "p3a5aee6e2f55429",
+    "group": "searchable",
+    "kind": "book",
+    "cluster": "3a5aee6e2f55429c716fe11b",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-ccd77e4e-4f94-45df-8e3d-e054a951f65f.png",
+    "source_sha256": "901c8d3a0e6a944364a8c13dd48f3d17eb525ac3327ee19b785ee8544ba76aa2",
+    "pdf_sha256": "a66d0942de32891403ce0dbc2c50c1fdac88469bcd75927898e52d12f3d2ec34",
+    "targets": []
+  },
+  {
+    "key": "p3ac7bdbdf66decc",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "e1a42048605eae27b498adcb",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/color_textbook_zhonggaokao_%E5%B0%8F%E5%AD%A6_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4%E4%B9%8B%E8%BD%BB%E6%9D%BE%E6%90%9E%E5%AE%9AKET%E5%8F%A3%E8%AF%AD25%E5%88%86%E3%80%9010%20%E8%A4%9A%E8%BF%9E%E4%B8%80%E3%80%91_%E7%AC%AC02%E8%AE%B2%E7%AC%AC%E4%BA%8C%E8%AF%BE%E5%8F%A3%E8%AF%AD%E9%83%A8%E5%88%86Part1%E8%AF%A6%E8%A7%A3_%E7%AC%AC%E4%BA%8C%E8%AF%BE%E5%8F%A3%E8%AF%AD%E9%83%A8%E5%88%86Part1%E8%AF%A6%E8%A7%A3_page_002.png",
+    "source_sha256": "6be7c4806c8c8d88665f9197bca44be59b3ebf3f52a11dbb24dfa9efb65f288a",
+    "pdf_sha256": "d5c8bd35ca08c1da1502b1e4c27e9572eccb0020510aab9447a0668d0817d4ef",
+    "targets": [
+      "place of origin/ school \u6765\u81ea\u54ea\u91cc/\u5b66\u6821",
+      "information about self \u4e2a\u4eba\u4fe1\u606f",
+      "tell me something about... \u5373\u5174\u95ee\u7b54"
+    ]
+  },
+  {
+    "key": "pc4cd5736bafa7de",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "183d6bb1a4b82662cc44950c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_jiaocai_needrop_en_1249.jpg",
+    "source_sha256": "d5bdd3195ed0c2dcfd6349de60c88fcdbda779aa21b5b121d9e210500b836381",
+    "pdf_sha256": "ff286958790f486839c1d054f98950e2c404778e753366cc4d1ecdfc7075a74d",
+    "targets": [
+      "Reading strategy: identifying links between paragraphs"
+    ]
+  },
+  {
+    "key": "pee2b030e88f9c22",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "d0e0e72d128d8f40c8fe6ebd",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_eng_gls.pdf_6.jpg",
+    "source_sha256": "10d1210684104b201224ef6430f995f19fd1bf8a8ed96420ac40e87b64da0488",
+    "pdf_sha256": "204caa4d91ae9640c9307d1d5677e2b64360f66a6ee86210dd7451c068fd3d94",
+    "targets": [
+      "P"
+    ]
+  },
+  {
+    "key": "pf9c2c24dac096e1",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "6015159cf9b76eb039141683",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_eng-45646.pdf_30.jpg",
+    "source_sha256": "2923831992a6f62678b1aedc8dd0b93d65d5e47d608672deef2f723f089587d9",
+    "pdf_sha256": "cde2b77d2d12b8a7ed1fbb27441a95f3451eb4d6ef6404f076db736026932e57",
+    "targets": [
+      "Likelihood of Occurrence"
+    ]
+  },
+  {
+    "key": "p2e48e517312fc83",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "6e6d084cb6d887eb4c1a7ed4",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/color_textbook_zhonggaokao_%E5%B0%8F%E5%AD%A6_13.%E4%BA%BA%E6%95%99%E6%96%B0%E8%B5%B7%E7%82%B9%E8%8B%B1%E8%AF%AD%EF%BC%884-5%E5%B9%B4%E7%BA%A7%EF%BC%89_%E4%BA%BA%E6%95%99%E6%96%B0%E8%B5%B7%E7%82%B9%E4%BA%94%E5%B9%B4%E7%BA%A7%E8%8B%B1%E8%AF%AD%E4%B8%8A%E5%86%8C_%E8%AF%BE%E6%9C%AC_%E4%BA%BA%E6%95%99%E6%96%B0%E8%B5%B7%E7%82%B9%E8%8B%B1%E8%AF%AD5A%E7%94%B5%E5%AD%90%E8%AF%BE%E6%9C%AC_page_055.png",
+    "source_sha256": "9811ced94691f184218eaefed7fa0153dd1892b8d32721733b625f2aabd5513b",
+    "pdf_sha256": "25db26fa6a537960b7c841b98e6a2060b9fcd94707fc648783bc1bca87b19c98",
+    "targets": [
+      "Let's Check",
+      "A  Listen and put the things into the right bag.",
+      "B Let's play."
+    ]
+  },
+  {
+    "key": "pa3c4a2ad1082bde",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "2f95495493f1cfd84ea2a396",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/color_textbook_zhonggaokao_%E5%B0%8F%E5%AD%A6_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4%E4%B9%8B%E8%BD%BB%E6%9D%BE%E6%90%9E%E5%AE%9AKET%E5%86%99%E4%BD%9C25%E5%88%86%20%E3%80%9010%E8%AE%B2%20%E8%A4%9A%E8%BF%9E%E4%B8%80%E3%80%91_%E7%AC%AC10%E8%AE%B2%E7%AC%AC%E5%8D%81%E8%AF%BE%E5%86%99%E4%BD%9CPart9%E5%B0%8F%E4%BD%9C%E6%96%87%E7%BB%83%E4%B9%A0_%E7%AC%AC%E5%8D%81%E8%AF%BE%E5%86%99%E4%BD%9CPart9%E5%B0%8F%E4%BD%9C%E6%96%87%E7%BB%83%E4%B9%A0_page_010.png",
+    "source_sha256": "d4a40c302062790dc348c70625ba54539834b33bbe5218672c7cbfcffd857d2b",
+    "pdf_sha256": "6f2a282349cd2ee4ac58d6cd0d74e4501b3ae39bf44d806e2d81d96db642ac05",
+    "targets": [
+      "B"
+    ]
+  },
+  {
+    "key": "p4c77ada2adaaf37",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "c8a0c943def3422016aaa3c8",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-Chapter14.pdf_2.jpg",
+    "source_sha256": "89be6fd5ec9747a2a56b62a1f4e83a22191f72efa725724fd9e068ff64885697",
+    "pdf_sha256": "6e9caafff65e2fb8779a5d3104cffaf8e8a84357dae1d172b4f0f553d1cfb796",
+    "targets": [
+      "In This Chapter",
+      "14.1 DISK SPACE",
+      "14.2 MORE UNIX COMMANDS",
+      "14.3 SPELLING ERROR CORRECTION",
+      "14.4 UNIX SECURITY",
+      "14.5 USING FTP",
+      "14.6 WORKING WITH COMPRESSED FILES",
+      "14.7 THE telnet COMMAND",
+      "14.8 REMOTE COMPUTING",
+      "COMMAND SUMMARY",
+      "REVIEW EXERCISES"
+    ]
+  },
+  {
+    "key": "pedd107a98e25548",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "97529ddc82533dcfa5698243",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_c04_874768_mt.pdf_6.jpg",
+    "source_sha256": "ee90323ba2c7818d84b8380917cffbbdef803cf4cb8df9d1e8e4a1575491ff7f",
+    "pdf_sha256": "d190f3edf6904bc3101349ac9bd9d0a7b0be27124fcf0be7539383bdef736356",
+    "targets": [
+      "As You Read",
+      "Ethical Questions",
+      "The Ethical Decision-Making Process",
+      "Section 4.1",
+      "After You Read",
+      "Review Key Concepts",
+      "Academic Skills",
+      "CONCEPT"
+    ]
+  },
+  {
+    "key": "p80240acb3c4578f",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "b74accfe9503c9c000e35572",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaopptmerge_1c5f17c3dfa38c45b86802b9d014da18.pdf_1372.jpg",
+    "source_sha256": "c531991eddcfc6600e1b2ebe1983561378d34f61cfb0b346e7b43a15b42bb7cc",
+    "pdf_sha256": "b44c8d869ca01a1009cf0952351cf6fdaf34a42bd0b99e801a3e1b8c5cc73654",
+    "targets": [
+      "30.6 The Wave Nature of Matter Causes Quantization",
+      "Learning Objectives"
+    ]
+  },
+  {
+    "key": "p4192e1119695a4b",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "f61d2c2bfb22963083666e6b",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/color_textbook_zhonggaokao_%E5%B0%8F%E5%AD%A6_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4%E4%B9%8B%E8%BD%BB%E6%9D%BE%E6%90%9E%E5%AE%9AKET%E5%86%99%E4%BD%9C25%E5%88%86%20%E3%80%9010%E8%AE%B2%20%E8%A4%9A%E8%BF%9E%E4%B8%80%E3%80%91_%E7%AC%AC05%E8%AE%B2%E7%AC%AC%E4%BA%94%E8%AF%BE%E5%86%99%E4%BD%9CPart7%E8%AF%A6%E8%A7%A3_%E7%AC%AC%E4%BA%94%E8%AF%BE%E5%86%99%E4%BD%9CPart7%E8%AF%A6%E8%A7%A3_page_001.png",
+    "source_sha256": "200dcd5d29a8e69b75601e63546fad54418414a0d621b8eb15b190c686b1b914",
+    "pdf_sha256": "043dc60cea0bf514635c4dadcffcbf11e41e154d2c80758fd76fb71302561717",
+    "targets": [
+      "\u7b2c\u4e94\u8bfe \u5199\u4f5c Part 7\u8be6\u89e3",
+      "\u8f7b\u677e\u641e\u5b9a KET\u5199\u4f5c25\u5206",
+      "\u5b66\u4e60\u5185\u5bb9",
+      "KET\u5199\u4f5c Part 7\u8be6\u89e3",
+      "Grammar Question forms"
+    ]
+  },
+  {
+    "key": "p5f439f25e08573b",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "a83b239f670e9cc5c4f16af7",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_enbook-zlib-o.O-17761417.pdf_894.jpg",
+    "source_sha256": "773607dd170f33938af7553596036ba26e7b9800a51bcc1d9c6e111525cc3131",
+    "pdf_sha256": "819e032ab63fb74cfe7b51f9a1ed74ff5994b4e459e58933791293d6930ff898",
+    "targets": [
+      "ETIOLOGY",
+      "Mechanisms of Peripheral Nerve Injury"
+    ]
+  },
+  {
+    "key": "p5c57a25ceac8af5",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "27bb0a8c6c8fc62df5a05d8b",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_chem-441760.pdf_165.jpg",
+    "source_sha256": "d24f97acd1c5c5380b0e7d496acc31f150dcd30124bc91f9f63512fc731175df",
+    "pdf_sha256": "750ecd7c53c0edb44631037d9562972730150e9c936d75b020b55581752a620d",
+    "targets": []
+  },
+  {
+    "key": "pc91fdb471ea8ec5",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "be27a0b70cfc5df486731646",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_chem-436205.pdf_793.jpg",
+    "source_sha256": "9a9bffc3dd0220773e6bee1eb31e4c803bc53355b24d237633ec2291fe94e836",
+    "pdf_sha256": "b389546cf71db996b4d69d70739a1864a10710daeac2309f076babffa756c1ce",
+    "targets": []
+  },
+  {
+    "key": "pfd044ca2f62a420",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "9cb49373edbf63fc9b7f3b9a",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/color_textbook_zhonggaokao_%E5%B0%8F%E5%AD%A6_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4_KET%E5%90%AC%E8%AF%B4%E8%AF%BB%E5%86%99%E9%80%90%E9%A1%B9%E7%AA%81%E7%A0%B4%E4%B9%8B%E8%BD%BB%E6%9D%BE%E6%90%9E%E5%AE%9AKET%E5%86%99%E4%BD%9C25%E5%88%86%20%E3%80%9010%E8%AE%B2%20%E8%A4%9A%E8%BF%9E%E4%B8%80%E3%80%91_%E7%AC%AC04%E8%AE%B2%E7%AC%AC%E5%9B%9B%E8%AF%BEKET%E5%88%86%E7%B1%BB%E8%AF%8D%E6%B1%87%E8%AE%AD%E7%BB%83%E4%BA%8C_%E7%AC%AC%E5%9B%9B%E8%AF%BEKET%E5%88%86%E7%B1%BB%E8%AF%8D%E6%B1%87%E8%AE%AD%E7%BB%83%E4%BA%8C_page_003.png",
+    "source_sha256": "c3c359458792507d1118ee16c0ceef7cd504dd902111506446ad72173808e591",
+    "pdf_sha256": "0028affe68a85da0c46c2981d76994f5bffab66f497daab66602e2db4501bad7",
+    "targets": []
+  },
+  {
+    "key": "p400230d72b58b7e",
+    "group": "searchable",
+    "kind": "colorful_textbook",
+    "cluster": "1a6ce5e59e8b96b04b11cb14",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocai_jiaocai_en_595.jpg",
+    "source_sha256": "148f45434605998aca3510e69895f34e3a4cd7168bd46317c6fa01cd1ba7ac4a",
+    "pdf_sha256": "2df578b7720e0f5ae78fd243a1998ea5a0fc3fe4287fb3125310eb5bbe4dbef1",
+    "targets": []
+  },
+  {
+    "key": "p6be5297d04bdb50",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "a4ea5a1afb0cf60753977301",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_1996_Solutions_1996s_page_001.png",
+    "source_sha256": "8a0559c5e7586f8c610e3c93bed405e39e659107aa8652dc6dea8bf076e2c249",
+    "pdf_sha256": "0a0019aadd758dfd845c0de651e4f2cdd4557f9a5b41f12c1fc0ccec2b20f6c9",
+    "targets": [
+      "Solutions to the 57th William Lowell Putnam Mathematical Competition",
+      "Saturday, December 7, 1996"
+    ]
+  },
+  {
+    "key": "pf465d75514a7e0c",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "6f08dface4ff849cee10fca2",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_1996_Problems_1996_page_001.png",
+    "source_sha256": "5e2237d1e9a02c9874efee5858a8f1c9b0fafbea7ef1e244a9f2c7fe33b30d7a",
+    "pdf_sha256": "6029ea40ac0935ef82d7297ff44a83d876825013c0ee3e8dcc593d7c48de0ed7",
+    "targets": [
+      "The 57th William Lowell Putnam Mathematical Competition",
+      "Saturday, December 7, 1996"
+    ]
+  },
+  {
+    "key": "pe820a026a317dff",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "f1fcef30f0353b301b7a7061",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2000_Solutions_2000s_page_001.png",
+    "source_sha256": "c58cd18ea24c09a6996cfc12f92aebc6e9101ec7d0d5b0340b1d2fdb546b3e45",
+    "pdf_sha256": "28f2ab4f1a92d84b524e580360923778e603cdfb136ebea172a1bb99d2a85b36",
+    "targets": [
+      "Solutions to the 61st William Lowell Putnam Mathematical Competition",
+      "Solutions to the 6lst William Lowell Putnam Mathematical Competition Saturday, December 2,2000"
+    ]
+  },
+  {
+    "key": "pecdb18098bf1cfb",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "e88b1645e97c30dcf75097d2",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2012_Solutions_2012s_page_001.png",
+    "source_sha256": "c7d957e9c20ae16f8c68d69d59640a43173727d652344ed33b5db50f15fed9ff",
+    "pdf_sha256": "58f09afa5231c1d48c527d0ae6c8a4957a3861f445872912a88542f1683f4af6",
+    "targets": [
+      "Solutions to the 73rd William Lowell Putnam Mathematical Competition",
+      "Saturday,December 1,2012"
+    ]
+  },
+  {
+    "key": "p404ab834530ed2f",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "28ad37ea4389e916278df7c5",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2000_Problems_2000_page_001.png",
+    "source_sha256": "ec68cbea73d32d551a3f979e6c87ef258ab38d3f679c4e98f5b99135bc76c21b",
+    "pdf_sha256": "1003ff57df303a6aa5a08497dd945173a40a893fddae5cec9c038f60cd5210ec",
+    "targets": [
+      "The 61st William Lowell Putnam Mathematical Competition",
+      "Saturday, December 2, 2000"
+    ]
+  },
+  {
+    "key": "p44b062c0f27a766",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "7f3a7bc9ab0710d66c6a10b1",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_chap5.pdf_4.jpg",
+    "source_sha256": "ed01f2d5e8157c375502a926e24606751104abe70a1f95520a9fdf252310091c",
+    "pdf_sha256": "bcefecbe9622ef18dd2ca1e3ea21c4034bf6694bd5a0ae265917cb7bba24b29f",
+    "targets": [
+      "Exercise 5.10"
+    ]
+  },
+  {
+    "key": "pb53ca00a4d204a7",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "b05b03f50b8a602509fb699c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_1999_Solutions_1999s_page_001.png",
+    "source_sha256": "ed674c0ae4b0d0df02bd3041305da502cd53568bd7270fe7113ec69392f8b292",
+    "pdf_sha256": "fc2ddc8e3ec74840933ea76fd7dda8ef895df15f125dadbd13ebf7a6a70e3b51",
+    "targets": [
+      "Solutions to the 60th William Lowell Putnam Mathematical Competition",
+      "Saturday, December 4, 1999"
+    ]
+  },
+  {
+    "key": "p440c0ac222d2292",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "91297d155b8d5d98a9f5597d",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2010_Solutions_2010s_page_001.png",
+    "source_sha256": "82e66f6bfb653ed44545b8cc3613d9cccd7a9384bbecb909df556a9562f669b8",
+    "pdf_sha256": "aee17b3e2169fe274beb571b0f9dbd467af7159dfb1a54084f7d998960e5821d",
+    "targets": [
+      "Solutions to the 71st William Lowell Putnam Mathematical Competition",
+      "Saturday, December 4, 2010"
+    ]
+  },
+  {
+    "key": "p9893fadb9f9111a",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "876bcc8dd73e8919ffde81ed",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2002_Solutions_2002s_page_001.png",
+    "source_sha256": "1b9befb6afbc5ef4a6702653d1d3236c9da9a4238e20e2b81b4955229e186b08",
+    "pdf_sha256": "b4cf78a08bb95efc50d76c597fb485e054eacd07b17097fcd3318c2544f71bc1",
+    "targets": [
+      "Solutions to the 63rd William Lowell Putnam Mathematical Competition",
+      "Solutions to the 63rd WilliamLowell Putnam Mathematical Competition Saturday,December7,2002"
+    ]
+  },
+  {
+    "key": "pd93ab9c258e1814",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "ed50ffac2fa245aef346a623",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_1991_Problems_1991_page_001.png",
+    "source_sha256": "aecd0f995c6b453d6dbd4f6cb7f4bf47d2a0ed9d5a6d15af5ddef913c8f440d1",
+    "pdf_sha256": "15389211be4724266b795feee1c43f3e06feb977d7f3bc3d4527d8980cf4a94e",
+    "targets": [
+      "The 52nd William Lowell Putnam Mathematical Competition",
+      "Saturday, December 7, 1991"
+    ]
+  },
+  {
+    "key": "p438dfbdd8f1170a",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "867a44e52979f0dfb92b4993",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_Evans_PDE_Solution_Chapter_6_Second-Order_Elliptic_Equations.pdf_5.jpg",
+    "source_sha256": "343f7425daf6e5f73d4784900650fe477756f84a230108af251e35585d854dee",
+    "pdf_sha256": "bb42b002cccf96aacfb4999496c7ad6e886a4839683ab84600450287349db4bd",
+    "targets": []
+  },
+  {
+    "key": "p873d2b052958f28",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "52b5b9903c2876c80a6d97f6",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_1998_Solutions_1998s_page_002.png",
+    "source_sha256": "1aa316fea20aa384f6b261471a8214f77b23306eda4ad54599250b08820c99ad",
+    "pdf_sha256": "2af8d28309a7fb032ae4e4e032bb51b80c8d4c70f290c7274f566656dc5b72dc",
+    "targets": []
+  },
+  {
+    "key": "pc4d63aca0ae4e5a",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "23a8f8c446789c978c41cc4e",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2007_Solutions_2007s_page_005.png",
+    "source_sha256": "5dcebf4db6c5520de49b4e75c760c5f18d54b9a0ca9d1b51cd586d80e6bdca6b",
+    "pdf_sha256": "393b64fc2eb9699193cc0438f993472feafd9e5d91991dd2301c0d48fa8ed353",
+    "targets": []
+  },
+  {
+    "key": "pb3a4ed1a0748a88",
+    "group": "searchable",
+    "kind": "exam_paper",
+    "cluster": "6443bb9e01a5d91b576d132b",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/exam_paper_en-file-putnam-archive_2005_Solutions_2005s_page_004.png",
+    "source_sha256": "dc109ee18fe2873cce3ec23f75b3984e457d93e38e87547f1325537cc90d6dee",
+    "pdf_sha256": "5e3ac11471adfa0ecc82b09ec1cbd2a3a7885fd095fdc5ad3e0dd063c034bf3d",
+    "targets": []
+  },
+  {
+    "key": "p1ece9c2c4d8fafd",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "2bb273d236460d1e6385b906",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_bde81e42743067b574946698491d7f19.pdf_14.jpg",
+    "source_sha256": "87e14273e1c29326e0642e5b56a0a798954efe0b0d9c468b22cb3e96524008a3",
+    "pdf_sha256": "add04435cab74734c7c6eb44c76bce253b0d20ead0ff07e45c4b8fe1343dc2e1",
+    "targets": [
+      "THANK YOU!"
+    ]
+  },
+  {
+    "key": "pa7558e832708fc6",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "b4d0e62d54da09c76fe40bda",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-Team%2520Bravo%2520-%2520System%2520Error.pdf_9.jpg",
+    "source_sha256": "2b7c8c3b12421bcae6561572bd8409b9bb013e8ed8ddc25e33dc23c298748d54",
+    "pdf_sha256": "2770ef8cc3b418ad36178da4cb03d9e2263c1bb200b57e0d07510bf266151d6a",
+    "targets": [
+      "Beyond the Fields",
+      "D. O.S.C.A.R.'S BUNKER",
+      "1. Entrance",
+      "2. Stairwell",
+      "3. Tome Storage"
+    ]
+  },
+  {
+    "key": "p56ba0f984065388",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "5d308f4a7acc775afce450cf",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/magazine_TheEconomist.2023.12.09_page_015.png",
+    "source_sha256": "1913041a65d57578db5cc1a38237b3ca7e19a7d6f2207137a7b72d51a9b1f08d",
+    "pdf_sha256": "f972cdc247d14d13d0c12aa24c85375ebc0bb72c8e9155328ea0a5116cb65200",
+    "targets": [
+      "Senior Adviser, Innovation",
+      "Unique Access to Confidential Opportunities",
+      "IDB Inter-American Development Bank",
+      "Help us build institutional capacity and develop the finance sector across Latin America and the Caribbean.",
+      "Sector Manager, Institutions for Development, Washington DC"
+    ]
+  },
+  {
+    "key": "p6e91157260b172b",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "ea81ee2f5c54963959cde7ba",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_00039896.1983.10545823.pdf_1.jpg",
+    "source_sha256": "828a5b5b0da00fa353a42e06f61c1cc69a203afc7e90979a7f36b078cb33da3c",
+    "pdf_sha256": "282c336a188cfb752a5754afff75ec7d88e9f3b15a123d6c1f30f650825986b5",
+    "targets": [
+      "Archives of Environmental Health: An International Journal",
+      "Dose-Response Relationship between Tobacco Consumption and Melanin Pigmentation in the Attached Gingiva"
+    ]
+  },
+  {
+    "key": "pe4ba0c6938c5fc5",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "e4ba0c6938c5fc5de592877f",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-0c28f48b-33da-489c-bfc1-1fe82e5be68f.png",
+    "source_sha256": "b8bf5d09e21c41ccd4e78b0862bb1b88748dec43c5fa9273d8853c1caaef38e4",
+    "pdf_sha256": "f030baf95817ce4cea04e4e913e75ed39e7f8297a1a2b3933ec2c920fb7d22c5",
+    "targets": [
+      "### Community Opinion"
+    ]
+  },
+  {
+    "key": "p797db85772b0bb2",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "c48c7bf50d7c7eb432465e35",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/jiaocaineedrop_Chap11.pdf_10.jpg",
+    "source_sha256": "119288827ebafa222fe7d58a00d336f0a02dfcbe9d64eac0ed7352986c0ccb15",
+    "pdf_sha256": "fdf592a27860b6319e2a5efe5d6b0fe50b598f8edefa1375df3f855b210ac67c",
+    "targets": [
+      "Divisions Within Islam",
+      "Images of the Times",
+      "Islamic Art and Architecture"
+    ]
+  },
+  {
+    "key": "p746e121efdba976",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "52fb75795e0971afcae84622",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_llm-raw-the-eye-o.O-Something%2527s%2520Cooking.pdf_4.jpg",
+    "source_sha256": "362878d7910186ab3a7570b8ef06709b0ba7a29a718d19821b13a3bd2c0dcf84",
+    "pdf_sha256": "5a972b125179d81a2b21181732ea1b86c751b8ee6c117b2dc1c1832f343dc381",
+    "targets": [
+      "NEW MONSTER",
+      "Combat",
+      "Construction"
+    ]
+  },
+  {
+    "key": "p077a5674a570a5e",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "6970298eeccb8ac2c365ef8c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/yanbaor2_ey-icl-barking-and-dagenham-case-study.pdf_10.jpg",
+    "source_sha256": "14ef66b5fdc897bdd38addaa8590899e0dfefe1612a518bc44d38e5148af0b12",
+    "pdf_sha256": "d2dc6cc3649a439e6e5aba5567115767324dfcf0dd7c377361268bf775371f5f",
+    "targets": []
+  },
+  {
+    "key": "p93ea5e5a356f6be",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "93ea5e5a356f6be11684e9ea",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/page-776044e4-c33c-420d-84a8-acbffad569bd.png",
+    "source_sha256": "bf89e26193a0a288a4e5bdfdc7a5273d109b8ac8af6913af92d58ddeb7415542",
+    "pdf_sha256": "f96577b8b4dd556e80fa21e8e5fbb25f96a973fde8aed979b416c708bcdf50e6",
+    "targets": []
+  },
+  {
+    "key": "pe42783a791ce8c6",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "73f29aec160854dccabfab5d",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_dianzishu_zhongwenzaixian-o.O-60832903.pdf_88.jpg",
+    "source_sha256": "2b9350833c206a74ce4ab485c2ed79a2d5f81c22e8485821087b5d2e79411976",
+    "pdf_sha256": "c27d9a9c5558537e584d65ece87283a94706ce85ed328bc42f9d7e3cd45b84bc",
+    "targets": []
+  },
+  {
+    "key": "p57281ce0b0de97e",
+    "group": "searchable",
+    "kind": "magazine",
+    "cluster": "203e9a597e6746b02a8eca01",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/docstructbench_enbook-zlib-o.O-22206811.pdf_5.jpg",
+    "source_sha256": "63c792afb9810e29f428dcadba9d2c58dadd69185fa7ab9e11822893da12d9ca",
+    "pdf_sha256": "7fc7fa6d4d3a3eff0673b18d4b137dcd3db406d099bc52e2e36fd9ea1cec8c4d",
+    "targets": []
+  },
+  {
+    "key": "p6665021de8051e1",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "b0052d215892751e28374d4c",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_5e266dfd9c498cab274e12a7b4a75755_1.jpg",
+    "source_sha256": "796f0369e232966a61d026f79f711ef2fae257de269a18a71e71eac6ef9684e7",
+    "pdf_sha256": "ad2f07311babad564b341a1cda2736c7193b5d26d473bd4d5a233704b1c8ffdc",
+    "targets": [
+      "Lincoln County Parcels",
+      "White Pine County Parcels"
+    ]
+  },
+  {
+    "key": "p8901b0340217b89",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "a6cc4f47ba7b15d7231ade04",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_d7fe1132386670993aae3dabc6247bc9_1.jpg",
+    "source_sha256": "97e2737cbcafc48ea699e78648ad1c3502569adf12def8a3d774e1487e49fe11",
+    "pdf_sha256": "ee2bd00b45c63f7c98799fde398289791840ceb8a4eb18e03f59142df60695ac",
+    "targets": [
+      "Notices",
+      "COMMISSION ON CIVIL RIGHTS",
+      "Agenda and Notice of Public Meeting of the Oregon Advisory Committee",
+      "DEPARTMENT OF COMMERCE",
+      "Submission for OMB Review:",
+      "Comment Request"
+    ]
+  },
+  {
+    "key": "p6795558a34feba9",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "9349127c882b0ab3e8cb8826",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_Chicago%20Tribune_0801%40magazinesclubnew_page_019.png",
+    "source_sha256": "5584b20371aae2853936725b2fb268c1961925bf0938ba9b67a19fcd550f88f5",
+    "pdf_sha256": "7f55f2e5c237a91fb411bafb7794bcf15bd05b63a7569cb4d44c5efb78dfde7a",
+    "targets": [
+      "Major market growth and decline",
+      "Illness",
+      "Cars",
+      "REAL ESTATE AUCTION\nJANUARY 29, 2025",
+      "OUT-OF STATE LONG-TERM OWNER DIRECTS SALE",
+      "15,594 SQ. FT. 1-STORY OFFICE BUILDING 307 S. MILWAUKEE AVE., WHEELING, IL",
+      "Replacement Value in Excess of  \\$2,500,000 Suggested Opening Bid  \\$625,000",
+      "On-site inspections December Noon to 2 PM, December 17, January 9, 15 & 21",
+      "Rick Levin & Associates, Inc. | since 1991",
+      "312.440.2000 | www.ricklevin.com",
+      "IN CONJUNCTION WITH BERKSON & SONS LTD."
+    ]
+  },
+  {
+    "key": "p6245fc11af3e69e",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "592dfd107ca4bbcf50f691ec",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_e6cb1ce916e0b7e120c84db53541a3d3_1.jpg",
+    "source_sha256": "b4be99d27a9afb619f7e10cd407878400208f5cc68601e089f4ad89992434596",
+    "pdf_sha256": "8b269d997041db5d17de81123aed30d0366c8360bd07907b2701c1aa4b85b689",
+    "targets": [
+      "DEPARTMENT OF HOMELAND SECURITY U.S. Citizenship and Immigration Servlces [OMB Control Number 1615-0037] Agency Information Collectlon Actlvitles: Refugee/Asylee Relative Petitlon, Form Number I-730; Revlslon of a Currently Approved Collection",
+      "Overview of This Information Collection",
+      "DEPARTMENT OF HOMELAND SECURITY U.S. Citizenship and Immigration Servlces [OMB Control Number 1615-0116] Agency Informatlon Collectlon Activitles: Appllcatlon for Fee Walvers and Exemption,Form Number I-912; Revislon of a Currently Approved Collectlon"
+    ]
+  },
+  {
+    "key": "pe39db77c18d5a5a",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "a63d0d184c0140b2426832a8",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_baa51a22898f0d534a6c404ba8f12fb1_2.jpg",
+    "source_sha256": "ad3038ca17b137852ab0ba1399f6c166d7165142beebd3096146f1440e146565",
+    "pdf_sha256": "3090f63d73b8904c449f0fed6c4a4fdf267c2fcbf9469f66a46858653a162094",
+    "targets": [
+      "II. Notice of Commission Action",
+      "III. Ordering Paragraphs",
+      "Shoshana M. Grove,",
+      "POSTAL SERVICE",
+      "Product Change\u2014Prlority Mall Negotlated Servlce Agreement",
+      "Stanley F. Mires,",
+      "POSTALSERVICE",
+      "Product Change\u2014Priority Mall Negotiated Service Agreement",
+      "Stanley F. Mires,",
+      "POSTALSERVICE",
+      "Product Change\u2014Prlority Mall and Flrst-Class Package Servlce Negotilated Servlce Agreement",
+      "Stanley F. Mires,",
+      "SECURITIES AND EXCHANGE COMMISSION",
+      "Sunshine Act Meeting",
+      "Brent I. Fields,",
+      "SECURITIES AND EXCHANGE COMMISSION",
+      "[File No. 500-1]",
+      "In the Matter of International Hi-Tech Industries Inc., Mark One Global Industrles,Inc.,Nortel Networks Corporation, and Silverado Gold Mines Ltd.; Order of Suspenslon of Trading"
+    ]
+  },
+  {
+    "key": "pa6adabce47fc79f",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "844a0f660d2989969491afa5",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_NY%20Daily%20News_August%201%40magazinesclubnew_page_020.png",
+    "source_sha256": "f876fcee426da6e457a618fce137473193e9229afd6ece22f0554facd10d12f5",
+    "pdf_sha256": "6697f4f8af13208c1a9353cdfa80afedae11224c5b1c797638557a2b898cf534",
+    "targets": [
+      "Johansson to guest co-host\n'Today' after Hoda takes off",
+      "After ditching partners, Jackman\n& Foster reveal romance in SoCal",
+      "The second going\nof Bennifer near\nas split deal filed"
+    ]
+  },
+  {
+    "key": "pad1c33622ebcbb2",
+    "group": "searchable",
+    "kind": "newspaper",
+    "cluster": "d750ef5903eac13993a55e40",
+    "url": "https://huggingface.co/datasets/opendatalab/OmniDocBench/resolve/aa1ee96d106dbe53d0ae59474d75c6e6d9b53fec/images/newspaper_d4ed0f39df940849b16439f49873ff5c_1.jpg",
+    "source_sha256": "dbebb3f4270a5b130da152499aa1c6f45b9567f6146c4faf20fc35c7968c854b",
+    "pdf_sha256": "2fd2779b83223112e0f0b195ad3684277781eabc7bc4946641c8211f6d22f5af",
+    "targets": [
+      "BUREAU OF CONSUMER FINANCIAL PROTECTION [Docket No. CFPB-2014-0032] Agency Information Collection Activities: Comment Request",
+      "FOR FURTHER INFORMATION CONTACT:",
+      "SUPPLEMENTARY INFORMATION:",
+      "Nellisha Ramdass.",
+      "DEPARTMENT OF ENERGY Bonneville Power Administration [BPA File No.: BP-16] Fiscal Year (FY) 2016-2017 Proposed Power and Transmission Rate Adjustments Public Hearing and Opportunities for Public Review and Comment"
+    ]
+  }
+]

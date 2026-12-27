@@ -1,0 +1,295 @@
+{
+  "cases": {
+    "8f3a4a049d3a00605dcc": {
+      "input": "234862b62824b62f586c7b514a9c4941f30949693636572e65ad7d19b15940aa",
+      "language": "ben",
+      "kind": "sans",
+      "chars": 1051
+    },
+    "dcd2177956034c852611": {
+      "input": "d8285e36b40535d6d3ce947c9bee6d9c3b713be075eb4a5b9c2f7556e3f7910a",
+      "language": "ben",
+      "kind": "serif",
+      "chars": 1242
+    },
+    "4bbbfccb3f24188855fe": {
+      "input": "8d350e3ac6712ba9eda0211e5051c1d8ad19a1f0569a961c6dc93f8a01cb3ce4",
+      "language": "ben",
+      "kind": "faded_sans",
+      "chars": 1117
+    },
+    "a5398100ce0e315e8f1c": {
+      "input": "62961dc61a24a7cb687ce697ee13db114b533b15da8b7e0b90f15ecf0fd955cc",
+      "language": "ben",
+      "kind": "faded_serif",
+      "chars": 1272
+    },
+    "2d64fb9b2272db752429": {
+      "input": "d0d1b32bcfda8c24a35ad1fb9bc309783a9dea4f6005522a7e49f82362bb36ce",
+      "language": "sin",
+      "kind": "sans",
+      "chars": 766
+    },
+    "0bbb1a89e39e1ab6685c": {
+      "input": "3fefa55746ffa75ca6866e99ad5f99f201dc2321eb414883f2dd41c6836d6c7d",
+      "language": "sin",
+      "kind": "serif",
+      "chars": 775
+    },
+    "fcf720f97f27c5cb5d7a": {
+      "input": "88414bbaca287fd2bd98394474caf9125c590710521acb1d3743c05cdf3a515a",
+      "language": "sin",
+      "kind": "faded_sans",
+      "chars": 762
+    },
+    "aaae5ea9ae57d0a96595": {
+      "input": "cd51176bd74332947ed3185fb21e9c0be5d73edd13a98981033778dacec893d1",
+      "language": "sin",
+      "kind": "faded_serif",
+      "chars": 781
+    },
+    "0b0231838f2a8e37e8b0": {
+      "input": "b5048ab91cc4011c14d9d59a9d1f228c9fa3cc374fe7833dd0a903a6baec38c8",
+      "language": "kan",
+      "kind": "sans",
+      "chars": 990
+    },
+    "a4bb57eeac5e8c193c75": {
+      "input": "d8e916fa43575ff9e6c9d58af276cf62332fbb4fbf34043f385a8ff17fd9a665",
+      "language": "kan",
+      "kind": "serif",
+      "chars": 1088
+    },
+    "e303ae3b87c5e185d651": {
+      "input": "4bcfbd7f43a491e78c5f78005580141e819d2717b13462a8a44686065768ecf7",
+      "language": "kan",
+      "kind": "faded_sans",
+      "chars": 971
+    },
+    "340e54a774ca8c268ad0": {
+      "input": "fa299dfba7890b97926475a0b35ca9d6c4f16b0872c595db11a63a9a9d2c7da1",
+      "language": "kan",
+      "kind": "faded_serif",
+      "chars": 1073
+    },
+    "bef3dd601a34309ebdb8": {
+      "input": "8891166c1c6336f8f9237a76306962fd498d38964badd6ece18814b4e4c48f6e",
+      "language": "tam",
+      "kind": "sans",
+      "chars": 766
+    },
+    "de0345d0bbabb57d5e2d": {
+      "input": "4de703b8d554cc7a280e79e5664e4fc852afbe3224d0733e46bd4890faa0412f",
+      "language": "tam",
+      "kind": "serif",
+      "chars": 707
+    },
+    "10c119d6b0298babc719": {
+      "input": "472717a7c6638809bc3625f826cb7727167ce3594b524c81508837d3811378e0",
+      "language": "tam",
+      "kind": "faded_sans",
+      "chars": 778
+    },
+    "556d37c31dae6b370a81": {
+      "input": "3e4f5ab5402749860b3e495ab385cb76f1d646b17e207f181ecfc419596d6526",
+      "language": "tam",
+      "kind": "faded_serif",
+      "chars": 673
+    },
+    "6f73eca50023aabc9c8a": {
+      "input": "51ef8a931568ea86d32f7ac1d0fd921e3aab6d47242fad9e7642a088aaf3c4f3",
+      "language": "tel",
+      "kind": "sans",
+      "chars": 1058
+    },
+    "5c86d4aeea9aae1ea4db": {
+      "input": "45c429291363a21d766d4794a134d5fe2310f6637454dcd0958cb6c3716e2143",
+      "language": "tel",
+      "kind": "serif",
+      "chars": 1111
+    },
+    "381334491323f134c930": {
+      "input": "15d7d822f6f33157bdb7c682c12643f4cd540d7e7d3ce398aa7add9adcd0e317",
+      "language": "tel",
+      "kind": "faded_sans",
+      "chars": 1048
+    },
+    "6a4ce12a599ce2caecdf": {
+      "input": "40ef6d6c44d8aca04a7dd64f30695d6929ef72ebed58b1671a18761dc688605b",
+      "language": "tel",
+      "kind": "faded_serif",
+      "chars": 1075
+    },
+    "9125493d1d18e4b36f76": {
+      "input": "d59aac8185815af88f2b9355fc905690347b1892b948827116b1698745491435",
+      "language": "hin",
+      "kind": "sans",
+      "chars": 1192
+    },
+    "d98f72ef199fbd0e1eab": {
+      "input": "125c99ae98b467e9c2313214dca414775cac187f4783ef7f2b2eb500756c1083",
+      "language": "hin",
+      "kind": "serif",
+      "chars": 1276
+    },
+    "532ff1fde9c674766d0a": {
+      "input": "5fbf0dab5ed320b107cca709b7d394722d840f91f0efb7a7ab6e79600532fea9",
+      "language": "hin",
+      "kind": "faded_sans",
+      "chars": 1217
+    },
+    "e7f7c6a6f6ad39347da2": {
+      "input": "40cbb6b1b2f8ca6e7e5d3553b9ebd9f62a52b657b1933a0df5c9137e5391c75e",
+      "language": "hin",
+      "kind": "faded_serif",
+      "chars": 1306
+    },
+    "337b544d0a1852304c51": {
+      "input": "2191e33c0e295f10fa37290d6b88db86b269085b99402b325170e986adab28c2",
+      "language": "arb",
+      "kind": "sans",
+      "chars": 963
+    },
+    "d949b6b6238921e42828": {
+      "input": "a01d6162a5479350d73457648ab388538eabf227c2d4cc9e33f5aac0ee23718a",
+      "language": "arb",
+      "kind": "serif",
+      "chars": 1116
+    },
+    "d824f20888edf585a7a3": {
+      "input": "b9d1a5df4b17d5a762fe7cec4bf8c98265aa371fe5e542ac9585022da15716a9",
+      "language": "arb",
+      "kind": "faded_sans",
+      "chars": 1103
+    },
+    "9f636a8d99dab145f8f6": {
+      "input": "8c1c860f8d863b43174206843d9cace357633b6c2951be5688a2c31d2887c857",
+      "language": "arb",
+      "kind": "faded_serif",
+      "chars": 1236
+    },
+    "b0f99c855559d63faadf": {
+      "input": "cb2b9eb4158a95318df1fb14310269f8b595c91b5946ea4e27219d8845fabf17",
+      "language": "tha",
+      "kind": "sans",
+      "chars": 1248
+    },
+    "ae147c004ec5ded25317": {
+      "input": "0ca5f11abd86bd74bc34dd8c2876956768463790f4a21e7e30f51cab118ea9d7",
+      "language": "tha",
+      "kind": "serif",
+      "chars": 1232
+    },
+    "3aea80a19a5ea829ce35": {
+      "input": "5b245462d329a09991aedf2916d202de0831f8c34b0f39f99ea096b5c4ec79b6",
+      "language": "tha",
+      "kind": "faded_sans",
+      "chars": 1278
+    },
+    "4e64e41d52b7fa43699a": {
+      "input": "340ef451714475792302ee8f2c4b5d4bb3122c2bc779136021733e3240dd2776",
+      "language": "tha",
+      "kind": "faded_serif",
+      "chars": 1224
+    },
+    "d243d15e535f1979e4c2": {
+      "input": "46e9061ea265684686e3f5675829b2c01e3e7025261faf388f45b3176d5066b8",
+      "language": "eng",
+      "kind": "sans",
+      "chars": 988
+    },
+    "6414951d3a154fa6306d": {
+      "input": "b527b22b6c35cf6664b3cb24b8f01f0c9ec86c85f6ced3844dd48e80b19f77d9",
+      "language": "eng",
+      "kind": "serif",
+      "chars": 980
+    },
+    "a24f6d4cc3ef18392ebc": {
+      "input": "a9eecad354063fd7308c6f82449acff1cfaa855685465ef896c797f640129d2a",
+      "language": "eng",
+      "kind": "faded_sans",
+      "chars": 994
+    },
+    "35cfd1d6502d6fa48bc6": {
+      "input": "5238881938096a7840f0d8c84dfa5c90587e1da1b74062b304a5a81586974d39",
+      "language": "eng",
+      "kind": "faded_serif",
+      "chars": 969
+    }
+  },
+  "sources": {
+    "ben": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_ben.xml",
+      "sha256": "3494562845f5fc55580cb029336c744e2bfb9babcff0b04925b61f4da6549ae6",
+      "fonts": {
+        "NotoSansBengali-Regular.ttf": "9bb35b3547829ecc42041b6017e87fd4c5f1da1edcd00f59171777050f346018",
+        "NotoSerifBengali-Regular.ttf": "32b4aeb731e3819d7a31216c885208a96e402ceeebb30fc39723b99220708fef"
+      }
+    },
+    "sin": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_sin.xml",
+      "sha256": "d293b6baaf3cecd8b5e3a2764ff4723786ff2987ca0487c66ee3d1439b831517",
+      "fonts": {
+        "NotoSansSinhala-Regular.ttf": "31f83eec724a27779d1434afc84beabee239c0ff77dc8d04bee9f49c60b23fdd",
+        "NotoSerifSinhala-Regular.ttf": "c124f62c75ab6829e49ff46fb56ceda7ee18f99b8f90740fab5e27b605eeb193"
+      }
+    },
+    "kan": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_kan.xml",
+      "sha256": "08bd03ac8318f7ad58da67260f3c2e1b82e4f10cbeb4b9c5c768495eb111054f",
+      "fonts": {
+        "NotoSansKannada-Regular.ttf": "892b841b0b87ca3c2702bdc78d3031c8220f53e8f5f496ec5e37ccf0ca03ddf7",
+        "NotoSerifKannada-Regular.ttf": "ced7b7899a1c20cc17ec4e6bc9209c911ccf4f469ee5fd6bc4cb4bf0335bd88e"
+      }
+    },
+    "tam": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_tam.xml",
+      "sha256": "21066b8453169598c498f73707daa1ef2fa9de1ee16c7a50789b8c9aa882237b",
+      "fonts": {
+        "NotoSansTamil-Regular.ttf": "a7bb7f92f165479af2f0556c4fd669b74c5959f464f603e18389b532f4d07a71",
+        "NotoSerifTamil-Regular.ttf": "f9c887e6c0b61f474b1916fdadd64d495321208efc0ecd1335e6526ca3d05488"
+      }
+    },
+    "tel": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_tel.xml",
+      "sha256": "b9c3cca02119d55dec1aaaac2c80b85cc02ffabd5d28f61a369b55b76766e297",
+      "fonts": {
+        "NotoSansTelugu-Regular.ttf": "cb3165071121b1e80c55a041d0c1f79b3bbc68e4b0eab37b0d881958dfc3ed7a",
+        "NotoSerifTelugu-Regular.ttf": "c5ac5a077a35eb18288fad9be81f55dec392d0ddb134a366a0d3a9b615c3df3a"
+      }
+    },
+    "hin": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_hin.xml",
+      "sha256": "281c094420709de0166af8e25be8193f5e3b8a4d0649a77ba51e8d6ed16f1438",
+      "fonts": {
+        "NotoSansDevanagari-Regular.ttf": "79a470365ccb210fa3c7d8d8ff2e005ef9d983cfd067f735a0caf7e15070ca9f",
+        "NotoSerifDevanagari-Regular.ttf": "662c3cd6e17dd0561f53fe28ce6c32d7d64e650119f4bb0428fc50206bbc46fe"
+      }
+    },
+    "arb": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_arb.xml",
+      "sha256": "a04e769170f8acaf9afe84b723e0a9865950cca9ec35e47b08da831a7e86dcec",
+      "fonts": {
+        "NotoSansArabic-Regular.ttf": "504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e",
+        "NotoNaskhArabic-Regular.ttf": "8c67eaa2f0086872628fc3f7f760386f83c8be5c5e9a1ba3a38891237b2ac7cb"
+      }
+    },
+    "tha": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_tha.xml",
+      "sha256": "4794405502643a3f60568df3d7e841465650c374d02ad3af9fde952e984200b1",
+      "fonts": {
+        "NotoSansThai-Regular.ttf": "dfbd5ed0f1e68c3cbc51aa08f646d1ab0e68e7c4ceab70a69e465225ff701f93",
+        "NotoSerifThai-Regular.ttf": "8e1bcaa4fef346b247092cf4327c4744eda2fa72afed96e2145dc30a3b04fdd1"
+      }
+    },
+    "eng": {
+      "url": "https://raw.githubusercontent.com/unicode-org/udhr/e6a1b6f8cb048fba115d6b81bab47875a4eca0d8/data/udhr/udhr_eng.xml",
+      "sha256": "df73275821449df4db2b164e59bda812c834d80cacc8792a6f41d6fc331ce204",
+      "fonts": {
+        "NotoSans-Regular.ttf": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d",
+        "NotoSerif-Regular.ttf": "9d7583b7dc9e812afd32a14280c5cac3160012efe50c8d08938f4fea266ff67f"
+      }
+    }
+  },
+  "truth": "0be36b3eb34fedbc676831a54beeb7ad75111dd4d0035f8cd57eff8e030b70ed"
+}

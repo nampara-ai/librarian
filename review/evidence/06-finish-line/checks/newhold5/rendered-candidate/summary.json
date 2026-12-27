@@ -1,0 +1,176 @@
+{
+  "affinity": [
+    4,
+    5
+  ],
+  "all": {
+    "counts": {
+      "bold_marked": 53,
+      "bold_targets": 64,
+      "bold_visible": 59,
+      "italic_marked": 33,
+      "italic_targets": 50,
+      "italic_visible": 47,
+      "matches": 52,
+      "negative_with_any_prediction": 3,
+      "pages": 33,
+      "plain_marked": 74,
+      "plain_targets": 658,
+      "plain_visible": 651,
+      "positive_pages": 25,
+      "positive_with_any_prediction": 25,
+      "predicted": 71,
+      "references": 61,
+      "references_seen_in_text": 61
+    },
+    "metrics": {
+      "bold_marked_rate": 0.828125,
+      "bold_visibility": 0.921875,
+      "f1": 0.7878787878787878,
+      "italic_marked_rate": 0.66,
+      "italic_visibility": 0.94,
+      "negative_page_alarm_rate": 0.375,
+      "plain_marked_rate": 0.11246200607902736,
+      "plain_visibility": 0.9893617021276596,
+      "positive_page_detection": 1.0,
+      "precision": 0.7323943661971831,
+      "recall": 0.8524590163934426,
+      "title_in_output": 1.0
+    }
+  },
+  "binary": "e90456193bf00dbe0b5d17daccb55b521b03f138f790c7383ce6cc2e87e8a53b",
+  "elapsed_s": 65.26134139799979,
+  "failed": 0,
+  "groups_min5": {
+    "arXiv": {
+      "counts": {
+        "bold_marked": 53,
+        "bold_targets": 64,
+        "bold_visible": 59,
+        "italic_marked": 33,
+        "italic_targets": 50,
+        "italic_visible": 47,
+        "matches": 52,
+        "negative_with_any_prediction": 3,
+        "pages": 33,
+        "plain_marked": 74,
+        "plain_targets": 658,
+        "plain_visible": 651,
+        "positive_pages": 25,
+        "positive_with_any_prediction": 25,
+        "predicted": 71,
+        "references": 61,
+        "references_seen_in_text": 61
+      },
+      "metrics": {
+        "bold_marked_rate": 0.828125,
+        "bold_visibility": 0.921875,
+        "f1": 0.7878787878787878,
+        "italic_marked_rate": 0.66,
+        "italic_visibility": 0.94,
+        "negative_page_alarm_rate": 0.375,
+        "plain_marked_rate": 0.11246200607902736,
+        "plain_visibility": 0.9893617021276596,
+        "positive_page_detection": 1.0,
+        "precision": 0.7323943661971831,
+        "recall": 0.8524590163934426,
+        "title_in_output": 1.0
+      }
+    }
+  },
+  "lock": "93126dc1932b03e436abcf412be81177a37a09f7eb2082740124b4ebab04dadc",
+  "missing": 0,
+  "ocr": 33,
+  "output_digest": "2ed7e42d2f91308bbd2dc098dad5496fe205bba417b0e805036e28bd0236415b",
+  "paired": {
+    "clusters": 9,
+    "metrics": {
+      "bold_marked_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "bold_visibility": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "f1": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "italic_marked_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "italic_visibility": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "negative_page_alarm_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "plain_marked_rate": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "plain_visibility": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "positive_page_detection": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "precision": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "recall": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "title_in_output": {
+        "change": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "rc": 0,
+  "reported": 33
+}

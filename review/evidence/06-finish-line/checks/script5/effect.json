@@ -1,0 +1,40 @@
+{
+  "script4": {
+    "automatic_binary": "b3fb5a5ebd409a206fb8ad700624e799995629e2bd0b4ad1e24906cc8e3deba2",
+    "declared_binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "pages": 32,
+    "operator_acceptance_projection": {
+      "automatic": {
+        "CER": 0.14263563031952267,
+        "trigram_F1": 0.8571881230336296
+      },
+      "all_declared": {
+        "CER": 0.0634805357228312,
+        "trigram_F1": 0.9253582588701021
+      },
+      "if_reviewed_suggestions_accepted": {
+        "CER": 0.016216580932769318,
+        "trigram_F1": 0.9790175882255037
+      }
+    }
+  },
+  "bilingual4": {
+    "automatic_binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "declared_binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "pages": 16,
+    "operator_acceptance_projection": {
+      "automatic": {
+        "CER": 0.27166246967760027,
+        "trigram_F1": 0.7279348512371189
+      },
+      "all_declared": {
+        "CER": 0.02242993138083239,
+        "trigram_F1": 0.9725264232272693
+      },
+      "if_reviewed_suggestions_accepted": {
+        "CER": 0.022129422352336198,
+        "trigram_F1": 0.9703284435248857
+      }
+    }
+  }
+}

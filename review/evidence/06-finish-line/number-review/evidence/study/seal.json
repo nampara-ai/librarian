@@ -1,0 +1,23 @@
+{
+  "affinity": [
+    8
+  ],
+  "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "comparison_seconds": {
+    "legacy_process": 0.1711850489999991,
+    "legacy_wall": 0.1713026979850838,
+    "recheck_process": 0.1648912100000013,
+    "recheck_wall": 0.16508366599373403,
+    "regular_process": 0.171323168999999,
+    "regular_wall": 0.17167600001266692,
+    "strict_process": 0.24287498199999913,
+    "strict_wall": 0.24321808599779615
+  },
+  "cpu_seconds": 19.023791000000003,
+  "largest_child_max_rss_kib": 359752,
+  "lock": "b765b9762f24f49ca8c5c94ab3d13d772f5eba81997581fe252312ec9c4a9924",
+  "observed_seconds": 21.238400492999062,
+  "outputs": "878eab493fd4cf5d414bbeb8c8f87c5506f82b8f85dc931ba38485cfa45d4c3a",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "tesseract": "74b76a5b994adcc18be362bf64ed5118082b2401d5d9a35242e92fc4c62e2b4b"
+}

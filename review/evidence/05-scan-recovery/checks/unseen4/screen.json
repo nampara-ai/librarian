@@ -1,0 +1,11 @@
+{
+  "pools": {
+    "prior": 1271,
+    "fresh-text/inputs": 122,
+    "fresh-table/bare": 64,
+    "fresh-blind/bare": 48
+  },
+  "excluded": 0,
+  "max_similarity": 0.773253321647644,
+  "prior": "29ba10de4d426fa9da264fda98875cdb703d025eebba2209ff1d397c9ddc700b"
+}

@@ -1,0 +1,184 @@
+LIBRARIAN  /  Release candidate baf1bad
+Regression review for Nampara
+December 26, 2026
+
+Local branch codex/heading-reliability
+Source baf1bad26018a0b0efe565a8586e04bf98192f0e
+Comparison 10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68
+Git patch applied in a separate index. Rebuilt tree matches the committed tree.
+
+RELEASE DECISION
+
+Use baf1bad for an internal trial with selective OCR on a four-core CPU. Four scores increased and three held. No scored case declined on the seven primary measures against the previous release. After optimization the median time for 200 PDFs with selective OCR fell 8.77%. The 95th percentile of document time fell 15.31%. The largest remaining accuracy weakness is headings on unfamiliar scanned documents.
+
+I would hold the broad speed claim. With OCR disabled, the ordinary 20-pair run measured 19 milliseconds longer for 200 PDFs. The 48-pair memory-backed run measured 14 milliseconds shorter. Both uncertainty intervals include zero. The 8 GB Mac mini still needs a local run. The language and numeric review tools are optional and carry separate costs. A full-set lead over archived and published competitor numbers warrants independent replication on new files.
+
+WHAT MOVED
+
+Four selected full-set scores improved and three tied the last delivery. The two OpenDataLoader pages that moved improved both reading order and heading structure, which also lifted overall. Seven ParseBench formatting cases improved. The other 449 scorable formatting cases tied. No measured case on those seven primary metrics declined against 10efe32. The metrics overlap. The evidence supports a small improvement in the tested document mix.
+
+All seven selected full-set scores remain ahead of the Nutrient references using local selective OCR, plain OpenDataLoader output and visible hyperlink labels on ParseBench. The OCR-off profile leads on five of the seven. The comparison includes development pages. The archived and published Nutrient results come from different configurations. No Nutrient software ran here. The ParseBench row is marked unverified. This comparison covers the seven named metrics and gives no product-wide ranking or hardware comparison to Nutrient.
+
+OPENDATALOADER  /  DP-BENCH
+
+Full set with selective local OCR. The order of scores is previous, current, archived Nutrient rescored by the same evaluator.
+
+Overall on 200 pages. 0.92055, 0.92270, 0.88507. Change versus prior +0.00216. The paired 95% interval for the gap to Nutrient is +0.01952 to +0.05676.
+
+Reading order on 200 pages. 0.94681, 0.94728, 0.92501. Change versus prior +0.00047. The paired 95% interval for the gap to Nutrient is +0.01015 to +0.03651.
+
+Tables on 42 pages. 0.84116, 0.84116, 0.70805. Change versus prior +0.00000. The paired 95% interval for the gap to Nutrient is +0.05346 to +0.22361.
+
+Heading structure on 107 pages. 0.87356, 0.88075, 0.81902. Change versus prior +0.00719. The paired 95% interval for the gap to Nutrient is +0.01404 to +0.11053.
+
+Reserved even-numbered pages with selective local OCR. The order of scores is previous, current, archived Nutrient rescored by the same evaluator.
+
+Overall on 100 pages. 0.89675, 0.89675, 0.89390. Change versus prior +0.00000. The paired 95% interval for the gap to Nutrient is -0.01776 to +0.02163.
+
+Reading order on 100 pages. 0.93657, 0.93657, 0.92722. Change versus prior +0.00000. The paired 95% interval for the gap to Nutrient is -0.00388 to +0.02192.
+
+Tables on 25 pages. 0.74547, 0.74547, 0.70151. Change versus prior +0.00000. The paired 95% interval for the gap to Nutrient is -0.02646 to +0.11647.
+
+Heading structure on 44 pages. 0.81822, 0.81822, 0.84827. Change versus prior +0.00000. The paired 95% interval for the gap to Nutrient is -0.09915 to +0.03134.
+
+Both improved pages belonged to the development split. All four reserved intervals include zero. The 44 reserved heading pages remain a specific weakness. The public full-set lead coexists with uncertainty on unfamiliar files. Repeated checks of reserved averages also limit their value as independent evidence.
+
+OCR disabled full set, in the same metric order. 0.91398, 0.93526, 0.84116, 0.87547.
+
+Optional multilingual full set, in the same metric order. 0.92270, 0.94728, 0.84116, 0.88075.
+
+PARSEBENCH
+
+Scores below are table composite, semantic formatting and content faithfulness. Eligible counts are 503 tables, 456 formatting cases and 506 content cases. Twenty of 476 formatting inputs carry no score. The vendor reference is the pinned DWS Agentic row in the v1 leaderboard.
+
+Published Nutrient reference. 0.72130, 0.64660, 0.84450.
+
+Previous delivery with selective local OCR and visible labels. 0.741905, 0.711856, 0.847001.
+
+Selective local OCR and visible labels. 0.741905, 0.714989, 0.847001.
+
+OCR disabled and visible labels. 0.735244, 0.577434, 0.741268.
+
+Selective with clickable Markdown. 0.741905, 0.714838, 0.842604.
+
+Multilingual with visible labels. 0.741905, 0.714989, 0.847777.
+
+Reserved tables on 292 cases. 0.683987 to 0.683987. 0 improved, 0 declined.
+
+Reserved formatting on 226 cases. 0.685142 to 0.688882. 6 improved, 0 declined.
+
+Reserved content on 253 cases. 0.836982 to 0.836982. 0 improved, 0 declined.
+
+Using 20,000 paired source resamples, the 95% interval on the formatting improvement versus the previous delivery is +0.00075 to +0.00648 overall and +0.00099 to +0.00716 on reserved cases. A second pass rescored all 476 inputs with both versions and reproduced both averages. Formatting on the reserved half moved from 0.689990 two deliveries ago to 0.685142 last time and 0.688882 now. About 77% of the earlier drop was recovered. This leaves roughly 0.00111 to the earlier high. The source retains hyperlink destinations in JSON. The clickable Markdown score on text remains below the published reference.
+
+WHAT CHANGED IN RUST
+
+Ordinary spaces inside an oversized headline can be wide enough to resemble a column break. The repair requires a continuous run across most of the page, with compatible size, face, line identity and alphabetic content. The parser also checks the geometry of paired labels and summaries, wrapped display lines, and titles over chart annotations. A guard requires numbers spread across a plot before treating the match as a chart.
+
+The first approach bridged spaces between individual words. Two reserved text inputs declined and the full content average fell by 0.00000994. The same change appeared with OCR disabled. Isolating each layout rule identified the cause. Requiring the whole line to qualify restored both outputs byte for byte and preserved the two development page gains. The final controls retained the earlier result of two exact ledger titles out of six. A wider draft of the rule had four correct. The revised version matched the prior delivery on all 36 synthetic controls. All 12 wide panel examples now read in the intended order, up from zero. The 12 narrow configurations retained their earlier row order and missed the intended panel sequence.
+
+Scans now use repeated, aligned section symbols and the size and position of surrounding text to support an opener. A prominent line can retain emphasis without entering the section tree. The optional display field in layout JSON records the projection choice. It leaves the optical font measurement intact. Old JSON reads with display set to false. Rust consumers constructing Element literals need to supply that field. Markdown emphasis is a display approximation. It can mark a large line that was printed in regular weight.
+
+OUTSIDE TESTS
+
+The fresh study locked 33 native pages from nine papers, 46 real annotated page images and image-only versions of those same 33 paper pages. That gives 79 distinct source pages and 112 runs per version. Heading F1 used a one-to-one title match. It measures a different property from heading structure on DP-Bench.
+
+Native papers. F1 0.82258 to 0.82258. Matched 51 of 61 titles. The parser returned 63 headings. Markdown changed on 1 page.
+
+Image-only pages. F1 0.56977 to 0.56977. Matched 49 of 91 titles. The parser returned 81 headings. Markdown changed on 17 pages.
+
+Raster copies of papers. F1 0.78788 to 0.78788. Matched 52 of 61 titles. The parser returned 71 headings. Markdown changed on 10 pages.
+
+All measured external heading and style rates held steady. The two paper groups share content. Some labels can omit genuine titles. The results establish stability on these samples. The same layout replay preserved block text on the earlier 112 scan and form inputs in each of two profiles, 36 script challenges, 18 ledger cases and the three earlier heading checks. The 48-page development scan set improved in title F1 from 0.64390 to 0.66346.
+
+TEXT PRESERVATION
+
+A separate check compared 4,752 Markdown pairs. That includes 600 DP-Bench outputs across three modes, 4,040 overlapping ParseBench outputs across four modes and 112 outside outputs. Of those pairs, 162 changed. Each retained the same counts of normalized letters and digits and the same collection of numeric strings. All ParseBench and outside outputs preserved the sequence of letters and digits. Two DP-Bench pages changed their reading order in each mode. Each of the 200 selective OCR PDFs also had the same extracted word count in both versions, 64,071 words in total.
+
+This check can catch lost digits and alterations to many amounts. It cannot establish that the original reading was correct, that a number appears in the right cell, or that every sign, currency and unit survived. The counts include repeat exports of the same inputs.
+
+LOCAL LANGUAGE HELP
+
+The optional helper checks strips of visible print with Bengali and Sinhala language packs. It requires the sampled pages to agree. It leaves the batch unchanged and asks for a human decision. On two generated test families, all 16 target pages gave the correct vote and the 148 other pages gave none. These include 112 outside controls. In a separate test it withheld a recommendation on each of four mixed-script batches. Sparse or unsampled pages can mislead the check.
+
+Second-source Universal Dependencies pages, all target languages. Character error 27.17% to 2.21%. Trigram F1 0.7279 to 0.9703.
+
+Second-source Universal Dependencies pages, Bengali. Character error 30.97% to 6.75%. Trigram F1 0.6963 to 0.9286.
+
+Second-source Universal Dependencies pages, Sinhala. Character error 76.60% to 1.01%. Trigram F1 0.2346 to 0.9719.
+
+UDHR non-English pages, all target languages. Character error 14.26% to 1.62%. Trigram F1 0.8572 to 0.9790.
+
+UDHR non-English pages, degraded copies. Character error 21.12% to 1.69%. Trigram F1 0.7986 to 0.9834.
+
+These are actual CPU OCR runs on 16 and 36 synthetic pages. The second set contains four English controls outside the 32-page non-English mean. The experiment grouped pages by script, accepted each unanimous suggestion and reused automatic results on abstentions. It tested deliberately homogeneous batches. Earlier work used these documents to study routing. Real handwriting, mixed-language inboxes and new fonts need independent tests. The normal OCR route and the seven-score comparison exclude this optional assistance.
+
+NUMERIC REVIEW
+
+The ordinary parser can trust a plausible hidden value even when the printed digits differ. For consequential documents run the separate two-way checker and keep human review in the workflow. It compares the printed page with hidden values at corresponding locations. Reports omit raw values by default. The checker never repairs the original. It costs another OCR pass.
+
+On an independently generated 48-PDF study with 16 underlying images, default extra warnings on the corrupted group fell from 135 to 6 while retaining all 96 planted discrepancies. Precision on this group moved from 41.6% to 94.1%. One warning remained among 176 clean fields in the clean group. The strict option preserves all earlier alerts. A reverse pass also located 192 of 192 simulated omissions. Fragmented OCR produced 236 box warnings. One separate end-to-end document with an omitted amount and a different wrong number produced both expected warnings. This check also verified redaction and source preservation.
+
+The warning study used the previous parser for its OCR inputs. The current helper reproduced all 780 forward decisions per mode on cached evidence. The final binary ran the two-way smoke test. Coverage notices matter. Rotated text, absent layers, mixed codes, reader agreement on the same wrong value and merged tokens can still defeat the check. Treat a program failure or incomplete report as unverified.
+
+PERFORMANCE ON THE FINAL BUILD
+
+I held back the heading-only build, 31ab541, after a slowdown in the time it took to finish the slowest documents. Commit baf1bad adds a second engineering pass. The benchmark outputs on the primary profiles are identical to the heading build. All comparisons below use 10efe32 as the baseline.
+
+In CPU OCR, batches assigned one worker can process their strips on the same thread. Input conversion reuses exact f32 conversions for each channel value. Full-page reads can use the original raster. When the page lacks two horizontal grid strokes the reader can skip the vertical sweep. To find a long unbroken rule it checks points that any qualifying line must cross and follows dark points back to their exact endpoints.
+
+On 47 cached images, the grid step took a median of 1.902 seconds before and 0.837 seconds after, a reduction of 56.0%. Across eight pairs, every new pass finished sooner. Both implementations returned identical pixels and rule coordinates. This isolates the grid step. The ordinary complete application also spends time decoding, reading the text, reconstructing the page and publishing files.
+
+Selective local OCR. 8 alternating pairs with fresh exports of 200 PDFs. Each run used OCR on 44 pages and reported 64,071 extracted words. Wall time 18.207 to 16.611 seconds (-8.77%). Descriptive paired 95% interval -15.34% to -2.86%. The candidate finished 8 pairs faster and 0 slower.
+
+Median of per-run 95th percentiles for document time from dispatch through publication 1793.4 to 1518.8 milliseconds (-15.31%). Interval -25.42% to -5.18%. The same percentile for opening, extracting and laying out documents together was 1672.2 to 1468.1 milliseconds. These measures include waiting on the shared host.
+
+Median child CPU seconds 66.28 to 63.91. Median child context switches 4,514 to 3,038. Median sum of per-file layout times 642.6 to 589.9 milliseconds. The strict timing check returned supported on sample.
+
+OCR disabled. 20 alternating pairs with fresh exports of 200 PDFs. Each run used OCR on 0 pages and reported 62,473 extracted words. Wall time 0.629 to 0.648 seconds (+3.08%). Descriptive paired 95% interval -3.13% to +84.70%. The candidate finished 8 pairs faster and 12 slower.
+
+Median of per-run 95th percentiles for document time from dispatch through publication 30.3 to 31.9 milliseconds (+5.39%). Interval -4.23% to +190.25%. The same percentile for opening, extracting and laying out documents together was 27.9 to 28.8 milliseconds. These measures include waiting on the shared host.
+
+Median child CPU seconds 2.32 to 2.35. Median child context switches 1,456 to 1,573. Median sum of per-file layout times 529.4 to 536.4 milliseconds. The strict timing check returned unresolved.
+
+Supplementary OCR-off timing. In the 20 primary pairs the elapsed times varied by a factor of two or more within each build. For a fixed second sample of 48 alternating pairs I staged both executables, PDFium and the same 200 PDFs on tmpfs before timing. Median batch time 0.632 to 0.618 seconds (-2.24%, interval -8.78% to +3.35%). Per-file 95th percentile 30.15 to 29.37 milliseconds (-2.61%, interval -11.81% to +5.94%). Strict status unresolved. This test isolates a different input-storage condition. Both tests remain in the report.
+
+The timing checker requires both upper bounds to be at or below zero before marking the sample supported. An interval entirely above zero flags a slower result. Other intervals leave the check unresolved. The same shared Linux virtual machine supplied four logical CPUs and four workers to each build. The final tests omitted memory sampling. Repeat the test on the 8 GB Mac mini. The earlier timings below remain in the record to explain the second pass. The two sets of candidate timings refer to different binaries.
+
+EARLIER BUILD 31ab541  /  RUNTIME INVESTIGATION
+
+OCR disabled, 40 alternating pairs. Median elapsed time for 200 PDFs 1.686 to 1.670 seconds. Relative change -0.95%, descriptive paired bootstrap interval -21.59% to +18.29%. CPU seconds 3.81 to 3.31. Median sampled peak memory 87 to 81 MiB.
+
+Selective local OCR, 8 alternating pairs. Median elapsed time for 200 PDFs 19.466 to 20.177 seconds. Relative change +3.66%, descriptive paired bootstrap interval -3.79% to +7.43%. CPU seconds 64.64 to 66.90. Median sampled peak memory 2357 to 2372 MiB.
+
+The first four selective pairs measured median times of 19.13 seconds for the prior build and 20.01 for this candidate while other checks shared the host. The next four ran after those checks. Medians were 20.23 and 20.27 seconds, a change of +0.2%. The first eight OCR-off pairs were 1.15 and 1.78 seconds. The extended measurements above include every early pair.
+
+Layout and Markdown in isolation, 200 OpenDataLoader pages. Across 32 alternating pairs, median within-pair CPU time change was -4.36%. Paired 95% interval -8.46% to +2.34%. The inputs were already decoded. This experiment times one thread and excludes PDF extraction, OCR and file I/O.
+
+Layout and Markdown in isolation, 253 OCR-off development inputs. Across 32 alternating pairs, median within-pair CPU time change was +0.16%. Paired 95% interval -3.01% to +4.01%. The inputs were already decoded. This experiment times one thread and excludes PDF extraction, OCR and file I/O.
+
+Linux AMD EPYC VM, four logical CPUs, four workers and identical export flags within each pair. Some other checks ran on separate CPU affinities of the same VM. Sampling the process tree about every tenth of a second can miss short spikes. The selective parser sent 44 pages to OCR. These small samples cannot establish identical speed on other machines. The helper costs are separate. A Mac mini trial remains outstanding.
+
+Across all eight pairs the selective median was 3.7% slower. This prompted the extra timing check below.
+
+Independent timing check, eight new alternating pairs on the same four logical processors with memory sampling disabled. Median elapsed time 17.428 to 18.534 seconds, relative change +6.34%, paired interval -5.72% to +14.45%. The updated build completed 3 batches faster and 5 slower. Each run read 200 pages, used OCR on 44 and counted 64,071 words.
+
+Median of each run's 95th percentile of per-document dispatch-to-publication time 1596.0 to 1830.3 milliseconds, relative change +14.68%, interval +0.45% to +51.19%. Strict zero-slowdown status on these pairs in isolation is slower. The interval describes variation on this host. The extra timing runs share the same documents as the earlier test.
+
+RELEASE CHECKS
+
+The final source passed Rust formatting, strict workspace Clippy, 99 core, native and persistence tests and a separate CLI integration test. The number utility passed 23 tests. The hyperlink projection checks passed. The robustness sweep covered 1,470 files. It parsed 1,424 files covering 2,942 pages and refused 25 locked and 21 invalid documents. It recorded zero crashes, accounting failures and timeouts. Word accounting measures preservation of extracted words. Transcription quality needs separate tests.
+
+The 31ab541 executable parsed all 200 OpenDataLoader PDFs in each of three modes. ParseBench was replayed from saved word geometry using the optimized final layout code. The prior replay reproduced archived Markdown and changed outputs were rescored using pinned local rules. Direct PDF checks ran on 503 table cases and 68 text cases on the first integrated candidate. The 31ab541 CLI reran all three files whose output changed after the last fix. All matched. The fresh external study also compared earlier CLI outputs with final reconstruction and found all 112 outputs byte-identical. The checks folder contains the measurements and reproducibility notes.
+
+Final release audit. Commit baf1bad reproduced all 600 OpenDataLoader outputs across the three modes, all 1,010 ParseBench text and table outputs with selective OCR and visible link labels, and all 112 outside exports byte for byte. This covers 1,722 actual CLI outputs, including multiple modes and overlapping inputs. The final executable also reproduced both synthetic language studies. Additional ParseBench variants are reported for 31ab541. The release kit includes both phases of testing and the earlier timing failure.
+
+FINISHING ORDER
+
+First, put discrepancies, omissions and incomplete coverage into one side-by-side review queue. Show the source crop, page, extracted value and alternate reading. Group neighboring OCR fragments, keep originals immutable and record every acceptance. Require review on critical fields.
+
+Second, package the local engines and language packs with verified hashes, an offline setup check and clear mode labels. Give each export a receipt recording the actual reader, flags, warnings, page count and version. Retain a low-memory worker setting.
+
+Third, freeze a customer-like acceptance set chosen by someone outside development. Include court filings, multi-column ledgers, damaged bilingual scans, cropped tables, attachments, deceptive text layers and clean negatives. Run on the actual 8 GB Mac mini with a cold start and a long mixed queue. Measure peak memory, tail latency, missed critical values, review effort and recovery after interruption. Use the untouched results to decide release readiness.
+
+Use checks/lab6/compare-speed.py with the two builds to repeat the timing comparison locally. The harness records per-document tail latency, actual OCR page counts and wall time. The code is committed locally. The kit includes a Git bundle, a two-commit patch, the tracked source, optional helpers and checks. No push, pull request or installer was produced.

@@ -1,0 +1,149 @@
+{
+  "scope": {
+    "odd_development_pages": 100,
+    "zero_ocr_pages": 79
+  },
+  "environment": {
+    "python": "3.12.16",
+    "apted": "1.1.0",
+    "rapidfuzz": "4.0.1"
+  },
+  "input_sha256": {
+    "odd_layouts": "2a558c6dabf3dc8a5d74aea14e3b970b27d773e5f551e63799c633b91b2f22f2",
+    "reference": "a18d6a136f144cd0e7f2d842ad5a70bb8269f45be93fa70ea12e01800157871d",
+    "before": "165f877b2b675ad472ef967ec5546e7c1a2033f980b555b7337a9d05fe641963",
+    "after": "8fcdb95f813569596ea576004d606848b6138caf0025dc83f9142c1b573eb5f7",
+    "evaluator_sources": "6c09eb0da4c440982641a8242f158ee7911767874af9e55152cbf4f1fbd6f12c"
+  },
+  "before": {
+    "title_matching": {
+      "references": 96,
+      "predictions": 99,
+      "matches": 90,
+      "precision": 0.9090909090909091,
+      "recall": 0.9375,
+      "f1": 0.9230769230769231,
+      "predictions_on_reference_empty_pages": 1
+    },
+    "scored_pages": 51,
+    "mhs": 0.9149488112871536,
+    "mhs_s": 0.9604479046520569,
+    "mean_loss": {
+      "total": 0.08505118871284648,
+      "structure": 0.0395520953479431,
+      "heading_text": 0.014704864250717138,
+      "content_text": 0.03079422911418624
+    },
+    "partition": {
+      "all_titles_match": {
+        "pages": 45,
+        "contribution_to_full_mean_loss": {
+          "total": 0.03887839731613739,
+          "structure": 0.012254901960784314,
+          "heading_text": 0.0012740323402088115,
+          "content_text": 0.02534946301514426
+        }
+      },
+      "some_title_mismatch": {
+        "pages": 6,
+        "contribution_to_full_mean_loss": {
+          "total": 0.04617279139670908,
+          "structure": 0.027297193387158785,
+          "heading_text": 0.013430831910508327,
+          "content_text": 0.005444766099041975
+        }
+      }
+    }
+  },
+  "after": {
+    "title_matching": {
+      "references": 96,
+      "predictions": 100,
+      "matches": 95,
+      "precision": 0.95,
+      "recall": 0.9895833333333334,
+      "f1": 0.9693877551020408,
+      "predictions_on_reference_empty_pages": 1
+    },
+    "scored_pages": 51,
+    "mhs": 0.9300301748792417,
+    "mhs_s": 0.967450705772505,
+    "mean_loss": {
+      "total": 0.06996982512075832,
+      "structure": 0.03254929422749492,
+      "heading_text": 0.007857643795428353,
+      "content_text": 0.029562887097835052
+    },
+    "partition": {
+      "all_titles_match": {
+        "pages": 46,
+        "contribution_to_full_mean_loss": {
+          "total": 0.03892523133636969,
+          "structure": 0.012254901960784314,
+          "heading_text": 0.001274032340208811,
+          "content_text": 0.025396297035376558
+        }
+      },
+      "some_title_mismatch": {
+        "pages": 5,
+        "contribution_to_full_mean_loss": {
+          "total": 0.03104459378438864,
+          "structure": 0.020294392266710603,
+          "heading_text": 0.006583611455219543,
+          "content_text": 0.004166590062458493
+        }
+      }
+    }
+  },
+  "candidate_recall": {
+    "classifiable_blocks": {
+      "matches": 90,
+      "word_disjoint_matches": 90,
+      "word_disjoint_exact_normalized": 87,
+      "all_references_recoverable_pages": 48,
+      "distinct_nonempty_candidates_on_scored_pages": 663
+    },
+    "all_formed_blocks": {
+      "matches": 90,
+      "word_disjoint_matches": 90,
+      "word_disjoint_exact_normalized": 87,
+      "all_references_recoverable_pages": 48,
+      "distinct_nonempty_candidates_on_scored_pages": 745
+    },
+    "plus_consecutive_2_or_3": {
+      "matches": 90,
+      "word_disjoint_matches": 90,
+      "word_disjoint_exact_normalized": 87,
+      "all_references_recoverable_pages": 48,
+      "distinct_nonempty_candidates_on_scored_pages": 2092
+    },
+    "plus_lines_within_block": {
+      "matches": 91,
+      "word_disjoint_matches": 91,
+      "word_disjoint_exact_normalized": 89,
+      "all_references_recoverable_pages": 49,
+      "distinct_nonempty_candidates_on_scored_pages": 2151
+    },
+    "plus_wide_horizontal_gaps": {
+      "matches": 93,
+      "word_disjoint_matches": 93,
+      "word_disjoint_exact_normalized": 91,
+      "all_references_recoverable_pages": 50,
+      "distinct_nonempty_candidates_on_scored_pages": 2270
+    },
+    "plus_reassembled_source_lines": {
+      "matches": 96,
+      "word_disjoint_matches": 96,
+      "word_disjoint_exact_normalized": 93,
+      "all_references_recoverable_pages": 51,
+      "distinct_nonempty_candidates_on_scored_pages": 2278
+    },
+    "plus_aligned_two_line_wraps": {
+      "matches": 96,
+      "word_disjoint_matches": 96,
+      "word_disjoint_exact_normalized": 95,
+      "all_references_recoverable_pages": 51,
+      "distinct_nonempty_candidates_on_scored_pages": 3442
+    }
+  }
+}

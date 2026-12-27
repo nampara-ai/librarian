@@ -1,0 +1,1 @@
+overall=0.8851  nid=0.9250  nid_s=0.9280  teds=0.7081  teds_s=0.7546  mhs=0.8190  mhs_s=0.8828

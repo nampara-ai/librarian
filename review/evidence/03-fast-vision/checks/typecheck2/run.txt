@@ -1,0 +1,15 @@
+Synthetic style challenge
+
+Run on Linux with Python 3.12, PyMuPDF 1.26.6, reportlab 4.4.10, PDFIUM set to the PDFium shared library and nine open-source typeface families. The fonts are listed by relative path and SHA-256 in manifest.json. Set TEST_FONTS to the matching font tree. Three further faces come from the standard PDF fonts.
+
+Use a fresh folder containing the two scripts, design.txt and excluded.json. Preserve the original lock and manifest separately for comparison. Use a single permitted CPU, here logical CPU 8. Regenerate the fixtures and seal before any scoring.
+
+    taskset -c 8 python generate.py
+    taskset -c 8 python compare.py --lock
+    taskset -c 8 python compare.py --verify
+
+Compare the resulting lock.json and manifest.json with the supplied versions. Different rasterizers or font versions can produce different hashes. Record changes before running any comparison. The official run for this diagnostic uses a new output folder and the default CLI options for the baseline. Candidate-specific parse options can follow a double hyphen.
+
+    taskset -c 8 python compare.py /absolute/path/to/vision-opt /absolute/path/to/candidate
+
+An optional sequence of candidate flags follows the candidate executable. Record the candidate flags in advance. The script writes the binary hashes, flags and PDFium digest to run-lock.json before opening a fixture with Librarian. The completed comparison goes into results.json. Existing run locks prevent silent replacement of an earlier experiment. The primary group is all. Plain is the negative control. Coverage counts tokens before and after alignment. Undefined precision or recall is reported as null.

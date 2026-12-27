@@ -1,0 +1,430 @@
+{
+  "recover": {
+    "text_formatting": {
+      "dev": {
+        "n": 230,
+        "score": 0.7406428243677783,
+        "delta": 0.002536231884057938,
+        "improved": 1,
+        "lower": 0,
+        "previous": 0.7381065924837203,
+        "cases": 241,
+        "previous_mismatches": 0,
+        "changed": 18
+      },
+      "hold": {
+        "n": 226,
+        "score": 0.6888815535856572,
+        "delta": 0.0037397920417832076,
+        "improved": 6,
+        "lower": 0,
+        "previous": 0.685141761543874,
+        "cases": 235,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.7118564789038841,
+        "score": 0.7149892120941832,
+        "delta": 0.0031327331902989706,
+        "n": 456,
+        "improved": 7,
+        "lower": 0,
+        "cases": 476,
+        "previous_mismatches": 0,
+        "changed": 40
+      }
+    },
+    "text_content": {
+      "dev": {
+        "n": 253,
+        "score": 0.8570211136012202,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8570211136012202,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 20
+      },
+      "hold": {
+        "n": 253,
+        "score": 0.8369817163257436,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8369817163257436,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.8470014149634819,
+        "score": 0.8470014149634819,
+        "delta": 0.0,
+        "n": 506,
+        "improved": 0,
+        "lower": 0,
+        "cases": 506,
+        "previous_mismatches": 0,
+        "changed": 42
+      }
+    },
+    "table": {
+      "dev": {
+        "n": 211,
+        "score": 0.8220581185673571,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8220581185673571,
+        "cases": 211,
+        "previous_mismatches": 0,
+        "changed": 1
+      },
+      "hold": {
+        "n": 292,
+        "score": 0.683986614182504,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.683986614182504,
+        "cases": 292,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.741905277055673,
+        "score": 0.741905277055673,
+        "delta": 0.0,
+        "n": 503,
+        "improved": 0,
+        "lower": 0,
+        "cases": 503,
+        "previous_mismatches": 0,
+        "changed": 1
+      }
+    }
+  },
+  "recoverfast": {
+    "text_formatting": {
+      "dev": {
+        "n": 230,
+        "score": 0.5768022290147984,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.5768022290147984,
+        "cases": 241,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "hold": {
+        "n": 226,
+        "score": 0.5780769885279325,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.5780769885279325,
+        "cases": 235,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.5774340177208693,
+        "score": 0.5774340177208693,
+        "delta": 0.0,
+        "n": 456,
+        "improved": 0,
+        "lower": 0,
+        "cases": 476,
+        "previous_mismatches": 0,
+        "changed": 0
+      }
+    },
+    "text_content": {
+      "dev": {
+        "n": 253,
+        "score": 0.7402369122796235,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.7402369122796235,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "hold": {
+        "n": 253,
+        "score": 0.7422986494023246,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.7422986494023246,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.7412677808409741,
+        "score": 0.7412677808409741,
+        "delta": 0.0,
+        "n": 506,
+        "improved": 0,
+        "lower": 0,
+        "cases": 506,
+        "previous_mismatches": 0,
+        "changed": 0
+      }
+    },
+    "table": {
+      "dev": {
+        "n": 211,
+        "score": 0.8274356292495866,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8274356292495866,
+        "cases": 211,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "hold": {
+        "n": 292,
+        "score": 0.6686267002441783,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.6686267002441783,
+        "cases": 292,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.7352443623120534,
+        "score": 0.7352443623120534,
+        "delta": 0.0,
+        "n": 503,
+        "improved": 0,
+        "lower": 0,
+        "cases": 503,
+        "previous_mismatches": 0,
+        "changed": 0
+      }
+    }
+  },
+  "polyfinal": {
+    "text_formatting": {
+      "dev": {
+        "n": 230,
+        "score": 0.7406428243677783,
+        "delta": 0.002536231884057938,
+        "improved": 1,
+        "lower": 0,
+        "previous": 0.7381065924837203,
+        "cases": 241,
+        "previous_mismatches": 0,
+        "changed": 17
+      },
+      "hold": {
+        "n": 226,
+        "score": 0.6888815535856572,
+        "delta": 0.0037397920417832076,
+        "improved": 6,
+        "lower": 0,
+        "previous": 0.685141761543874,
+        "cases": 235,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.7118564789038841,
+        "score": 0.7149892120941832,
+        "delta": 0.0031327331902989706,
+        "n": 456,
+        "improved": 7,
+        "lower": 0,
+        "cases": 476,
+        "previous_mismatches": 0,
+        "changed": 39
+      }
+    },
+    "text_content": {
+      "dev": {
+        "n": 253,
+        "score": 0.8585585806565,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8585585806565,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 19
+      },
+      "hold": {
+        "n": 253,
+        "score": 0.8369953290721874,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8369953290721874,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.8477769548643437,
+        "score": 0.8477769548643437,
+        "delta": 0.0,
+        "n": 506,
+        "improved": 0,
+        "lower": 0,
+        "cases": 506,
+        "previous_mismatches": 0,
+        "changed": 41
+      }
+    },
+    "table": {
+      "dev": {
+        "n": 211,
+        "score": 0.8220581185673571,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8220581185673571,
+        "cases": 211,
+        "previous_mismatches": 0,
+        "changed": 1
+      },
+      "hold": {
+        "n": 292,
+        "score": 0.683986614182504,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.683986614182504,
+        "cases": 292,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.741905277055673,
+        "score": 0.741905277055673,
+        "delta": 0.0,
+        "n": 503,
+        "improved": 0,
+        "lower": 0,
+        "cases": 503,
+        "previous_mismatches": 0,
+        "changed": 1
+      }
+    }
+  },
+  "recoverrich": {
+    "text_formatting": {
+      "dev": {
+        "n": 230,
+        "score": 0.7403426173284409,
+        "delta": 0.002536231884057938,
+        "improved": 1,
+        "lower": 0,
+        "previous": 0.7378063854443829,
+        "cases": 241,
+        "previous_mismatches": 0,
+        "changed": 18
+      },
+      "hold": {
+        "n": 226,
+        "score": 0.6888815535856572,
+        "delta": 0.0037397920417832076,
+        "improved": 6,
+        "lower": 0,
+        "previous": 0.685141761543874,
+        "cases": 235,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.7117050586866746,
+        "score": 0.7148377918769735,
+        "delta": 0.0031327331902989706,
+        "n": 456,
+        "improved": 7,
+        "lower": 0,
+        "cases": 476,
+        "previous_mismatches": 0,
+        "changed": 40
+      }
+    },
+    "text_content": {
+      "dev": {
+        "n": 253,
+        "score": 0.8526552943065282,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8526552943065282,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 20
+      },
+      "hold": {
+        "n": 253,
+        "score": 0.8325529863441897,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8325529863441897,
+        "cases": 253,
+        "previous_mismatches": 0,
+        "changed": 22
+      },
+      "full": {
+        "previous": 0.842604140325359,
+        "score": 0.842604140325359,
+        "delta": 0.0,
+        "n": 506,
+        "improved": 0,
+        "lower": 0,
+        "cases": 506,
+        "previous_mismatches": 0,
+        "changed": 42
+      }
+    },
+    "table": {
+      "dev": {
+        "n": 211,
+        "score": 0.8220581185673571,
+        "delta": 0.0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.8220581185673571,
+        "cases": 211,
+        "previous_mismatches": 0,
+        "changed": 1
+      },
+      "hold": {
+        "n": 292,
+        "score": 0.683986614182504,
+        "delta": 0,
+        "improved": 0,
+        "lower": 0,
+        "previous": 0.683986614182504,
+        "cases": 292,
+        "previous_mismatches": 0,
+        "changed": 0
+      },
+      "full": {
+        "previous": 0.741905277055673,
+        "score": 0.741905277055673,
+        "delta": 0.0,
+        "n": 503,
+        "improved": 0,
+        "lower": 0,
+        "cases": 503,
+        "previous_mismatches": 0,
+        "changed": 1
+      }
+    }
+  }
+}

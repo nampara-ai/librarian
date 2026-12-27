@@ -1,0 +1,163 @@
+{
+  "binary": "099f99d980b18ac05d2ffdab791df826deffd67408818c483e00bae5b62b1f96",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "protocol_digest": "65bcff37864b4a8549a27a5f52544992dd88c04a45a4e49f3ff4cb4cf2b75aef",
+  "selective": false,
+  "control": "baseline",
+  "jobs": 2,
+  "affinity": [
+    6,
+    7
+  ],
+  "groups": {
+    "forms": {
+      "files": 50,
+      "seconds": 0.3359024010005669,
+      "exitcode": 0,
+      "replies": 50,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 0,
+      "structure_pages": 0,
+      "counts": {
+        "ref": 8726,
+        "pred": 0,
+        "match": 0,
+        "bigrams": 6487,
+        "bigram_matches": 0
+      },
+      "metrics": {
+        "word_precision": 0.0,
+        "word_recall": 0.0,
+        "word_f1": 0.0,
+        "entity_bigram_recall": 0.0,
+        "bag_word_error": 1.0
+      },
+      "source_clusters": 50,
+      "paired_bootstrap": {
+        "word_f1": {
+          "change": -0.7917253197870127,
+          "ci95": [
+            -0.8256259817701805,
+            -0.7522785573426283
+          ]
+        },
+        "bag_word_error": {
+          "change": 0.7319504927801972,
+          "ci95": [
+            0.6748151882505802,
+            0.7822193506805291
+          ]
+        },
+        "entity_bigram_recall": {
+          "change": -0.6383536303375983,
+          "ci95": [
+            -0.695146442171259,
+            -0.5805690043170755
+          ]
+        }
+      }
+    },
+    "old_scans": {
+      "files": 36,
+      "seconds": 0.7579171609995683,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 0,
+      "structure_pages": 0,
+      "counts": {
+        "present": 108,
+        "exact_present_hit": 0,
+        "soft_present_hit": 0,
+        "order": 63,
+        "exact_both": 0,
+        "exact_ordered": 0,
+        "soft_both": 0,
+        "soft_ordered": 0
+      },
+      "metrics": {
+        "exact_phrase_recall": 0.0,
+        "exact_order_end_to_end": 0.0,
+        "exact_pair_coverage": 0.0,
+        "soft_phrase_recall": 0.0,
+        "soft_order_end_to_end": 0.0,
+        "soft_pair_coverage": 0.0
+      },
+      "source_clusters": 36,
+      "paired_bootstrap": {
+        "soft_order_end_to_end": {
+          "change": -0.20634920634920634,
+          "ci95": [
+            -0.3333333333333333,
+            -0.09375
+          ]
+        },
+        "exact_order_end_to_end": {
+          "change": -0.15873015873015872,
+          "ci95": [
+            -0.26785714285714285,
+            -0.06666666666666667
+          ]
+        },
+        "soft_phrase_recall": {
+          "change": -0.2222222222222222,
+          "ci95": [
+            -0.35964912280701755,
+            -0.10091743119266056
+          ]
+        },
+        "exact_phrase_recall": {
+          "change": -0.19444444444444445,
+          "ci95": [
+            -0.3163265306122449,
+            -0.08771929824561403
+          ]
+        }
+      }
+    },
+    "multi_column": {
+      "files": 36,
+      "seconds": 3.5728864630000317,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 0,
+      "structure_pages": 0,
+      "counts": {
+        "order": 140,
+        "exact_both": 97,
+        "exact_ordered": 96,
+        "soft_both": 113,
+        "soft_ordered": 112
+      },
+      "metrics": {
+        "exact_order_end_to_end": 0.6857142857142857,
+        "exact_pair_coverage": 0.6928571428571428,
+        "exact_order_conditional": 0.9896907216494846,
+        "soft_order_end_to_end": 0.8,
+        "soft_pair_coverage": 0.8071428571428572,
+        "soft_order_conditional": 0.9911504424778761
+      },
+      "source_clusters": 28,
+      "paired_bootstrap": {
+        "soft_order_end_to_end": {
+          "change": -0.0357142857142857,
+          "ci95": [
+            -0.09467838196286475,
+            0.0
+          ]
+        },
+        "exact_order_end_to_end": {
+          "change": -0.02857142857142858,
+          "ci95": [
+            -0.0757575757575758,
+            0.0
+          ]
+        }
+      }
+    }
+  }
+}

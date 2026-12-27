@@ -1,0 +1,50 @@
+{
+  "paddle_dev_text_content": {
+    "n": 253,
+    "changed": 0
+  },
+  "paddle_dev_text_formatting": {
+    "n": 241,
+    "changed": 0
+  },
+  "paddle_dev_table": {
+    "n": 211,
+    "changed": 1
+  },
+  "paddle_hold_text_content": {
+    "n": 253,
+    "changed": 0
+  },
+  "paddle_hold_text_formatting": {
+    "n": 235,
+    "changed": 0
+  },
+  "paddle_hold_table": {
+    "n": 292,
+    "changed": 0
+  },
+  "tesseract_dev_text_content": {
+    "n": 253,
+    "changed": 0
+  },
+  "tesseract_dev_text_formatting": {
+    "n": 241,
+    "changed": 0
+  },
+  "tesseract_dev_table": {
+    "n": 211,
+    "changed": 1
+  },
+  "tesseract_hold_text_content": {
+    "n": 253,
+    "changed": 0
+  },
+  "tesseract_hold_text_formatting": {
+    "n": 235,
+    "changed": 0
+  },
+  "tesseract_hold_table": {
+    "n": 292,
+    "changed": 0
+  }
+}

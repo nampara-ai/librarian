@@ -1,0 +1,28 @@
+test_corroborating_labels (test_review.Checks.test_corroborating_labels) ... ok
+test_crop_budget_fails_closed (test_review.Checks.test_crop_budget_fails_closed) ... ok
+test_digit_or_sign_conflict_is_never_demoted (test_review.Checks.test_digit_or_sign_conflict_is_never_demoted) ... ok
+test_duplicate_spellings_cannot_train_the_rule (test_review.Checks.test_duplicate_spellings_cannot_train_the_rule) ... ok
+test_exact_low_confidence_needs_positive_recheck (test_review.Checks.test_exact_low_confidence_needs_positive_recheck) ... ok
+test_low_confidence_label_keeps_warning (test_review.Checks.test_low_confidence_label_keeps_warning) ... ok
+test_pure_digits_id_currency_and_dates_stay (test_review.Checks.test_pure_digits_id_currency_and_dates_stay) ... ok
+test_single_label_and_blank_notice (test_review.Checks.test_single_label_and_blank_notice) ... ok
+test_strict_preserves_all_original_decisions (test_review.Checks.test_strict_preserves_all_original_decisions) ... ok
+test_unicode_digits_and_sign (test_review.Checks.test_unicode_digits_and_sign) ... ok
+test_unwitnessed_glyph_keeps_warning (test_review.Checks.test_unwitnessed_glyph_keeps_warning) ... ok
+test_ambiguous_shared_box (test_omissions.Omissions.test_ambiguous_shared_box) ... ok
+test_document_counts_and_default (test_omissions.Omissions.test_document_counts_and_default) ... ok
+test_explicit_show_values (test_omissions.Omissions.test_explicit_show_values) ... ok
+test_missing_confidence (test_omissions.Omissions.test_missing_confidence) ... ok
+test_missing_in_middle (test_omissions.Omissions.test_missing_in_middle) ... ok
+test_missing_ordinal_and_mismatched_page (test_omissions.Omissions.test_missing_ordinal_and_mismatched_page) ... ok
+test_mixed_identifier_outside_detector (test_omissions.Omissions.test_mixed_identifier_outside_detector) ... ok
+test_no_data (test_omissions.Omissions.test_no_data) ... ok
+test_no_hidden_transcript (test_omissions.Omissions.test_no_hidden_transcript) ... ok
+test_repeated_values_match_by_position (test_omissions.Omissions.test_repeated_values_match_by_position) ... ok
+test_unreadable_print (test_omissions.Omissions.test_unreadable_print) ... ok
+test_wrong_value_is_one_forward_alert (test_omissions.Omissions.test_wrong_value_is_one_forward_alert) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.139s
+
+OK

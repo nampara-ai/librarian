@@ -1,0 +1,189 @@
+{
+  "all": {
+    "count": 177,
+    "grits_trm_composite": {
+      "baseline": 0.667165706985582,
+      "candidate": 0.6689579290170862,
+      "change": 0.0017922220315041981
+    },
+    "grits_con": {
+      "baseline": 0.7645937091114542,
+      "candidate": 0.7647174999962953,
+      "change": 0.0001237908848411573
+    },
+    "table_record_match": {
+      "baseline": 0.5697377048597095,
+      "candidate": 0.573198358037877,
+      "change": 0.003460653178167461
+    },
+    "better": 1,
+    "tie": 176,
+    "worse": 0
+  },
+  "style": {
+    "grid": {
+      "count": 37,
+      "grits_trm_composite": {
+        "baseline": 0.9428560219050819,
+        "candidate": 0.9428560219050819,
+        "change": 0.0
+      },
+      "grits_con": {
+        "baseline": 0.9775768109382572,
+        "candidate": 0.9775768109382572,
+        "change": 0.0
+      },
+      "table_record_match": {
+        "baseline": 0.9081352328719067,
+        "candidate": 0.9081352328719067,
+        "change": 0.0
+      },
+      "better": 0,
+      "tie": 37,
+      "worse": 0
+    },
+    "hairline": {
+      "count": 35,
+      "grits_trm_composite": {
+        "baseline": 0.947035353414345,
+        "candidate": 0.947035353414345,
+        "change": 0.0
+      },
+      "grits_con": {
+        "baseline": 0.9871005192198468,
+        "candidate": 0.9871005192198468,
+        "change": 0.0
+      },
+      "table_record_match": {
+        "baseline": 0.9069701876088431,
+        "candidate": 0.9069701876088431,
+        "change": 0.0
+      },
+      "better": 0,
+      "tie": 35,
+      "worse": 0
+    },
+    "open": {
+      "count": 35,
+      "grits_trm_composite": {
+        "baseline": 0.3475102932989102,
+        "candidate": 0.3475102932989102,
+        "change": 0.0
+      },
+      "grits_con": {
+        "baseline": 0.4627413476295059,
+        "candidate": 0.4627413476295059,
+        "change": 0.0
+      },
+      "table_record_match": {
+        "baseline": 0.23227923896831457,
+        "candidate": 0.23227923896831457,
+        "change": 0.0
+      },
+      "better": 0,
+      "tie": 35,
+      "worse": 0
+    },
+    "partial": {
+      "count": 35,
+      "grits_trm_composite": {
+        "baseline": 0.5311732395711967,
+        "candidate": 0.5311732395711967,
+        "change": 0.0
+      },
+      "grits_con": {
+        "baseline": 0.6474587029060246,
+        "candidate": 0.6474587029060246,
+        "change": 0.0
+      },
+      "table_record_match": {
+        "baseline": 0.41488777623636885,
+        "candidate": 0.41488777623636885,
+        "change": 0.0
+      },
+      "better": 0,
+      "tie": 35,
+      "worse": 0
+    },
+    "shaded": {
+      "count": 35,
+      "grits_trm_composite": {
+        "baseline": 0.5514998944572616,
+        "candidate": 0.5605634173022971,
+        "change": 0.009063522845035532
+      },
+      "grits_con": {
+        "baseline": 0.7359207019021053,
+        "candidate": 0.7365467300911587,
+        "change": 0.0006260281890533292
+      },
+      "table_record_match": {
+        "baseline": 0.36707908701241787,
+        "candidate": 0.3845801045134354,
+        "change": 0.017501017501017513
+      },
+      "better": 1,
+      "tie": 34,
+      "worse": 0
+    }
+  },
+  "kind": {
+    "simple": {
+      "count": 116,
+      "grits_trm_composite": {
+        "baseline": 0.7132665634132292,
+        "candidate": 0.7132665634132292,
+        "change": 0.0
+      },
+      "grits_con": {
+        "baseline": 0.7746076596439038,
+        "candidate": 0.7746076596439038,
+        "change": 0.0
+      },
+      "table_record_match": {
+        "baseline": 0.6519254671825546,
+        "candidate": 0.6519254671825546,
+        "change": 0.0
+      },
+      "better": 0,
+      "tie": 116,
+      "worse": 0
+    },
+    "spanning": {
+      "count": 61,
+      "grits_trm_composite": {
+        "baseline": 0.5794985045985805,
+        "candidate": 0.5846988865588468,
+        "change": 0.005200381960266287
+      },
+      "grits_con": {
+        "baseline": 0.745550786787452,
+        "candidate": 0.7459099832893679,
+        "change": 0.0003591965019158483
+      },
+      "table_record_match": {
+        "baseline": 0.41344622240970913,
+        "candidate": 0.4234877898283257,
+        "change": 0.01004156741861656
+      },
+      "better": 1,
+      "tie": 60,
+      "worse": 0
+    }
+  },
+  "source_images": 106,
+  "cluster_bootstrap_95": [
+    0.0,
+    0.0061796746670696266
+  ],
+  "coverage": {
+    "baseline": {
+      "missing": 0,
+      "empty_including_missing": 0
+    },
+    "candidate": {
+      "missing": 0,
+      "empty_including_missing": 0
+    }
+  }
+}

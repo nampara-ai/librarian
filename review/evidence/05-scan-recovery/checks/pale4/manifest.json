@@ -1,0 +1,1058 @@
+{
+  "89b39f5ea760": {
+    "source": 0,
+    "group": "clean",
+    "truth": [
+      "Orchard operations memorandum",
+      "Supply record 756725",
+      "The driver collected 138 boxes of supply packs.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Thursday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "range",
+    "raw": "c13c825d51d7b3d79fe70b8fa4c30a3fc1be092b0680437d0f423a6261b3efc1",
+    "boost": "c13c825d51d7b3d79fe70b8fa4c30a3fc1be092b0680437d0f423a6261b3efc1"
+  },
+  "eab11ce92734": {
+    "source": 0,
+    "group": "uniform",
+    "truth": [
+      "Orchard operations memorandum",
+      "Supply record 756725",
+      "The driver collected 138 boxes of supply packs.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Thursday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "lift",
+    "raw": "e2c996f2de016fe29a3da92611405765122e935c126342615298ac34a4944e03",
+    "boost": "41651b45910e9590e95e6fff229c0b97a796b024b540e0895c566d7943ab5cbf"
+  },
+  "b6966fac4877": {
+    "source": 0,
+    "group": "gradient",
+    "truth": [
+      "Orchard operations memorandum",
+      "Supply record 756725",
+      "The driver collected 138 boxes of supply packs.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Thursday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "lift",
+    "raw": "d1295c8928142eb7fe90cafe9696a527f08099322a5b4ee0f7a8752ccfcae0ff",
+    "boost": "2a94ee8ca151302566a07c5cbcec2101aca34fd8aa74960dbb1d06c7e3cc0e4c"
+  },
+  "b94529bacde6": {
+    "source": 0,
+    "group": "blur",
+    "truth": [
+      "Orchard operations memorandum",
+      "Supply record 756725",
+      "The driver collected 138 boxes of supply packs.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Thursday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "clutter",
+    "raw": "8aa5c612fc382db170f1426df32a178e34f4f76e34bd28459883868e0c5aa7f2",
+    "boost": "8aa5c612fc382db170f1426df32a178e34f4f76e34bd28459883868e0c5aa7f2"
+  },
+  "6c665d373779": {
+    "source": 0,
+    "group": "stamp",
+    "truth": [
+      "Orchard operations memorandum",
+      "Supply record 756725",
+      "The driver collected 138 boxes of supply packs.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Thursday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "range",
+    "raw": "4a545f642959645ffc6808a49a0efd7cdcb10e9c87a478acd72a08fb6e0450d8",
+    "boost": "4a545f642959645ffc6808a49a0efd7cdcb10e9c87a478acd72a08fb6e0450d8"
+  },
+  "443a07f83dfc": {
+    "source": 1,
+    "group": "clean",
+    "truth": [
+      "Willow distribution office",
+      "Arrival ticket 566905",
+      "Verified by Ruth Ross",
+      "Contents include 189 cartons of wire baskets.",
+      "Unit price 31 dollars",
+      "Invoice total 5859 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "range",
+    "raw": "36f2d58832f56e1b584f579d9df9b6bab18870c309a1b1c90da13e5fe8975ef3",
+    "boost": "36f2d58832f56e1b584f579d9df9b6bab18870c309a1b1c90da13e5fe8975ef3"
+  },
+  "33cbf9eba610": {
+    "source": 1,
+    "group": "uniform",
+    "truth": [
+      "Willow distribution office",
+      "Arrival ticket 566905",
+      "Verified by Ruth Ross",
+      "Contents include 189 cartons of wire baskets.",
+      "Unit price 31 dollars",
+      "Invoice total 5859 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "2a7511205c766a803ee6c350f7e28fdaa6372bf23ec3314e90058792ea4a732d",
+    "boost": "d657f9b96098b0cf15a08e7d86081e4b205af3e80b68c7a18304de90a1c0900e"
+  },
+  "d2fb56c3c5da": {
+    "source": 1,
+    "group": "gradient",
+    "truth": [
+      "Willow distribution office",
+      "Arrival ticket 566905",
+      "Verified by Ruth Ross",
+      "Contents include 189 cartons of wire baskets.",
+      "Unit price 31 dollars",
+      "Invoice total 5859 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "630b4f29517ac7d89391b804401906083d18f4c7f5ab1c388d4dde888a99e8b6",
+    "boost": "065db939d55b0b87bbc4632253b4f91df201b740acd46d600aed1ef47d4b7ac0"
+  },
+  "72fad3b39c36": {
+    "source": 1,
+    "group": "blur",
+    "truth": [
+      "Willow distribution office",
+      "Arrival ticket 566905",
+      "Verified by Ruth Ross",
+      "Contents include 189 cartons of wire baskets.",
+      "Unit price 31 dollars",
+      "Invoice total 5859 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "clutter",
+    "raw": "c016568533e1cb0de85bc1c6c3ca90b2fdf8dd5e0e326c2aa21d5b1a6fda2675",
+    "boost": "c016568533e1cb0de85bc1c6c3ca90b2fdf8dd5e0e326c2aa21d5b1a6fda2675"
+  },
+  "930294591363": {
+    "source": 1,
+    "group": "stamp",
+    "truth": [
+      "Willow distribution office",
+      "Arrival ticket 566905",
+      "Verified by Ruth Ross",
+      "Contents include 189 cartons of wire baskets.",
+      "Unit price 31 dollars",
+      "Invoice total 5859 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "range",
+    "raw": "adc7b8ed0bf221474d40edd094541846c50bc90da011362ad9d4acd7b6c18bde",
+    "boost": "adc7b8ed0bf221474d40edd094541846c50bc90da011362ad9d4acd7b6c18bde"
+  },
+  "993d72480eb2": {
+    "source": 2,
+    "group": "clean",
+    "truth": [
+      "Heather farm service",
+      "File number 884019",
+      "Dear Carla Nguyen,",
+      "We sent your order of 208 green labels on Monday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "6f4ab6679757c22c8073df2942956a24db21ad0ab5b092b2ac931572c99ea155",
+    "boost": "6f4ab6679757c22c8073df2942956a24db21ad0ab5b092b2ac931572c99ea155"
+  },
+  "933d7d918129": {
+    "source": 2,
+    "group": "uniform",
+    "truth": [
+      "Heather farm service",
+      "File number 884019",
+      "Dear Carla Nguyen,",
+      "We sent your order of 208 green labels on Monday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "6d8091bd0e5682c199f3e413d99126110dafa4af514129660952b244b6a0e0c0",
+    "boost": "d27975860c9fb2f8a7890388bd730a0c2bc57c89b2b247aa68c72977647f4306"
+  },
+  "66aa1ded0eb8": {
+    "source": 2,
+    "group": "gradient",
+    "truth": [
+      "Heather farm service",
+      "File number 884019",
+      "Dear Carla Nguyen,",
+      "We sent your order of 208 green labels on Monday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "d12effd3b1628a5e94b649bf6298cd7464f465f3869981533cb59512624bf89f",
+    "boost": "3a46df7f5c9defc2fe7800fd7167e67fe04b96bebc3e081fdc7f8a371fc5916f"
+  },
+  "12317717aa1b": {
+    "source": 2,
+    "group": "blur",
+    "truth": [
+      "Heather farm service",
+      "File number 884019",
+      "Dear Carla Nguyen,",
+      "We sent your order of 208 green labels on Monday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "65bc1f5b97597e7f86a98966b2007fe01faa83e6517acce23dcde43c6084a88c",
+    "boost": "cc6fdd5850e22e992664e16e8f1126f30f74a091aa3f0e0c74f30e06874ebb09"
+  },
+  "b9d95f66670c": {
+    "source": 2,
+    "group": "stamp",
+    "truth": [
+      "Heather farm service",
+      "File number 884019",
+      "Dear Carla Nguyen,",
+      "We sent your order of 208 green labels on Monday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "ca3ce9d9df3facc9e5b6163fb2911b06d146999b6fe6e3d2c7ca13f463b85b05",
+    "boost": "ca3ce9d9df3facc9e5b6163fb2911b06d146999b6fe6e3d2c7ca13f463b85b05"
+  },
+  "a661d665bdb2": {
+    "source": 3,
+    "group": "clean",
+    "truth": [
+      "Creek county archives",
+      "Index entry 185929",
+      "Contact person Taylor Brown",
+      "The county recorded a delivery of 85 supply packs.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for July 2029.",
+      "Please file your reply on Monday."
+    ],
+    "decision": "range",
+    "raw": "9e43f9dd394d9d6285f74a77bfb1614d2a81a12b2bfcc37cb40cf39bc6a4b780",
+    "boost": "9e43f9dd394d9d6285f74a77bfb1614d2a81a12b2bfcc37cb40cf39bc6a4b780"
+  },
+  "96924c3a5891": {
+    "source": 3,
+    "group": "uniform",
+    "truth": [
+      "Creek county archives",
+      "Index entry 185929",
+      "Contact person Taylor Brown",
+      "The county recorded a delivery of 85 supply packs.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for July 2029.",
+      "Please file your reply on Monday."
+    ],
+    "decision": "lift",
+    "raw": "0f95d859e25232771be38652fe6d1574080a0272a2bd0c226c73c91133925491",
+    "boost": "9996490c0b7ceae854a72196f16a4281861bed8700a8ef2ccbbf2b09d1dd736f"
+  },
+  "6c8c811d5d4b": {
+    "source": 3,
+    "group": "gradient",
+    "truth": [
+      "Creek county archives",
+      "Index entry 185929",
+      "Contact person Taylor Brown",
+      "The county recorded a delivery of 85 supply packs.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for July 2029.",
+      "Please file your reply on Monday."
+    ],
+    "decision": "lift",
+    "raw": "ae55b30b066fdc31942f176a1e2d4360b21e214022103e43ee8482412b414568",
+    "boost": "46373b28c87ccbe444b7234c9ab2851c4baa38c7615ec6d03cb5010094634a4a"
+  },
+  "5cee1f50a247": {
+    "source": 3,
+    "group": "blur",
+    "truth": [
+      "Creek county archives",
+      "Index entry 185929",
+      "Contact person Taylor Brown",
+      "The county recorded a delivery of 85 supply packs.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for July 2029.",
+      "Please file your reply on Monday."
+    ],
+    "decision": "clutter",
+    "raw": "d43cc3c366b47ef05e75eb4e023f228233248424c300cfe3dd539280c991d1c0",
+    "boost": "d43cc3c366b47ef05e75eb4e023f228233248424c300cfe3dd539280c991d1c0"
+  },
+  "bd15d963d581": {
+    "source": 3,
+    "group": "stamp",
+    "truth": [
+      "Creek county archives",
+      "Index entry 185929",
+      "Contact person Taylor Brown",
+      "The county recorded a delivery of 85 supply packs.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for July 2029.",
+      "Please file your reply on Monday."
+    ],
+    "decision": "range",
+    "raw": "899319f8ce3c6cee1068f42824539ea087e8e5ae58ae10b486301925e0e2c8c5",
+    "boost": "899319f8ce3c6cee1068f42824539ea087e8e5ae58ae10b486301925e0e2c8c5"
+  },
+  "554bf48f7123": {
+    "source": 4,
+    "group": "clean",
+    "truth": [
+      "Elm operations memorandum",
+      "Supply record 716429",
+      "The driver collected 60 boxes of safety straps.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Monday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "range",
+    "raw": "a98410eaa4f40640df5a521d54d07673aa51147f6a5704f9a32dcab7a96853a9",
+    "boost": "a98410eaa4f40640df5a521d54d07673aa51147f6a5704f9a32dcab7a96853a9"
+  },
+  "26f78502c24f": {
+    "source": 4,
+    "group": "uniform",
+    "truth": [
+      "Elm operations memorandum",
+      "Supply record 716429",
+      "The driver collected 60 boxes of safety straps.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Monday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "lift",
+    "raw": "4b3c1f7ced75ff33d5e3212b7e9694e0b6436734f13cf54cb65c4f38feb52d25",
+    "boost": "ffa425ef4adca43aebbf778bbcf1b346a7803b61c7aa024bdfbe26e9f406a4b5"
+  },
+  "c6d491dd6636": {
+    "source": 4,
+    "group": "gradient",
+    "truth": [
+      "Elm operations memorandum",
+      "Supply record 716429",
+      "The driver collected 60 boxes of safety straps.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Monday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "lift",
+    "raw": "f31a20c09a73f088bc656a8e778c95c59e64fbe2e30c4ad878dbbfd94d5a7764",
+    "boost": "a0dcd24828ae62eaa125c96924cf11e214004c8aea60fe93e4d640f9b205b14e"
+  },
+  "3b1db2b28178": {
+    "source": 4,
+    "group": "blur",
+    "truth": [
+      "Elm operations memorandum",
+      "Supply record 716429",
+      "The driver collected 60 boxes of safety straps.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Monday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "clutter",
+    "raw": "e6f9f1425f7e2a016eca17352860ccee4c2ec234003519e2eb74f8ffb6eb68ab",
+    "boost": "e6f9f1425f7e2a016eca17352860ccee4c2ec234003519e2eb74f8ffb6eb68ab"
+  },
+  "ebbcb812758a": {
+    "source": 4,
+    "group": "stamp",
+    "truth": [
+      "Elm operations memorandum",
+      "Supply record 716429",
+      "The driver collected 60 boxes of safety straps.",
+      "Our receiving office checked the packing list.",
+      "Please notify Ruth Ross before Monday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until April 2028."
+    ],
+    "decision": "range",
+    "raw": "c8e21492cf9d4ac167a779aaf98c53c716805403619b821ffcd88a789e0ae72d",
+    "boost": "c8e21492cf9d4ac167a779aaf98c53c716805403619b821ffcd88a789e0ae72d"
+  },
+  "3b2f0b1f93b5": {
+    "source": 5,
+    "group": "clean",
+    "truth": [
+      "Stone distribution office",
+      "Arrival ticket 229606",
+      "Verified by Jules Gordon",
+      "Contents include 202 cartons of supply packs.",
+      "Unit price 20 dollars",
+      "Invoice total 4040 dollars",
+      "Scheduled departure on Friday."
+    ],
+    "decision": "range",
+    "raw": "9f62274bcff9180e99a7e681bd840ca212388d22a718421e8da943c2b1ed7ef8",
+    "boost": "9f62274bcff9180e99a7e681bd840ca212388d22a718421e8da943c2b1ed7ef8"
+  },
+  "cd41d4755c7a": {
+    "source": 5,
+    "group": "uniform",
+    "truth": [
+      "Stone distribution office",
+      "Arrival ticket 229606",
+      "Verified by Jules Gordon",
+      "Contents include 202 cartons of supply packs.",
+      "Unit price 20 dollars",
+      "Invoice total 4040 dollars",
+      "Scheduled departure on Friday."
+    ],
+    "decision": "lift",
+    "raw": "b5837b947a55bce912df89d0d9d7be845af13960f3c8bc7bdfb89cf9dcc98bb3",
+    "boost": "c467d77e1e61306a2d7335731ef9293062047c0e886d97a46bd9d8f6f9b516c6"
+  },
+  "89acd3d0f192": {
+    "source": 5,
+    "group": "gradient",
+    "truth": [
+      "Stone distribution office",
+      "Arrival ticket 229606",
+      "Verified by Jules Gordon",
+      "Contents include 202 cartons of supply packs.",
+      "Unit price 20 dollars",
+      "Invoice total 4040 dollars",
+      "Scheduled departure on Friday."
+    ],
+    "decision": "lift",
+    "raw": "bc0a93c65cbaae81183ef70abe63eac2f146b56519698163839c7cc30d80fe4d",
+    "boost": "06aceafacb150ce11fbdc08f4bed4d3a48b481fdd99b7b6ae193f4759786d522"
+  },
+  "2d0abbb94e14": {
+    "source": 5,
+    "group": "blur",
+    "truth": [
+      "Stone distribution office",
+      "Arrival ticket 229606",
+      "Verified by Jules Gordon",
+      "Contents include 202 cartons of supply packs.",
+      "Unit price 20 dollars",
+      "Invoice total 4040 dollars",
+      "Scheduled departure on Friday."
+    ],
+    "decision": "lift",
+    "raw": "8ffcdb9156d339debe0cffcdaf7056bf71bf2cf258323867dffff7d573e426eb",
+    "boost": "5cddf52e653f923110099afe3a1833285b02ec92dd2096ff11d9f64e8c312410"
+  },
+  "6440bed89d17": {
+    "source": 5,
+    "group": "stamp",
+    "truth": [
+      "Stone distribution office",
+      "Arrival ticket 229606",
+      "Verified by Jules Gordon",
+      "Contents include 202 cartons of supply packs.",
+      "Unit price 20 dollars",
+      "Invoice total 4040 dollars",
+      "Scheduled departure on Friday."
+    ],
+    "decision": "range",
+    "raw": "85858dc12a85ad18474d52c5e358f7be1efdf7128c185b93c4bd8d2b733639da",
+    "boost": "85858dc12a85ad18474d52c5e358f7be1efdf7128c185b93c4bd8d2b733639da"
+  },
+  "78b6bed74e6a": {
+    "source": 6,
+    "group": "clean",
+    "truth": [
+      "Western farm service",
+      "File number 950165",
+      "Dear Anne Morris,",
+      "We sent your order of 185 safety straps on Wednesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in May 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "29c5f16646c24830040786bcb73c0b10cf4fd20da44a6956ca67119ffca28f58",
+    "boost": "29c5f16646c24830040786bcb73c0b10cf4fd20da44a6956ca67119ffca28f58"
+  },
+  "6963c33c7646": {
+    "source": 6,
+    "group": "uniform",
+    "truth": [
+      "Western farm service",
+      "File number 950165",
+      "Dear Anne Morris,",
+      "We sent your order of 185 safety straps on Wednesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in May 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "e513dfc14bcea030a027d2f211c5d75a06a5bb765821b75c593511ee2b003c47",
+    "boost": "3dbf54ee35b2f7be70bffde8b7e7f0e5ac3a4cb21a9e00c7f4988526c7288ce3"
+  },
+  "7e617ecd0526": {
+    "source": 6,
+    "group": "gradient",
+    "truth": [
+      "Western farm service",
+      "File number 950165",
+      "Dear Anne Morris,",
+      "We sent your order of 185 safety straps on Wednesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in May 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "d9aec3ea54281c7c2f2fc2d898945f20b1ed0d940484a2e1e5e5c0533a1c9b43",
+    "boost": "45649ed8242a1d7ee07360566160eb766d6dc95136e51b699316514e8aa8b2f6"
+  },
+  "230b97173285": {
+    "source": 6,
+    "group": "blur",
+    "truth": [
+      "Western farm service",
+      "File number 950165",
+      "Dear Anne Morris,",
+      "We sent your order of 185 safety straps on Wednesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in May 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "clutter",
+    "raw": "9d303553925faf4d145514316778d29771f4561da63fa3c1495baff3bf844c32",
+    "boost": "9d303553925faf4d145514316778d29771f4561da63fa3c1495baff3bf844c32"
+  },
+  "a1830acd1f76": {
+    "source": 6,
+    "group": "stamp",
+    "truth": [
+      "Western farm service",
+      "File number 950165",
+      "Dear Anne Morris,",
+      "We sent your order of 185 safety straps on Wednesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in May 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "8925ca4fef3564eeeae9df69e30423dd15edb9bc44d1dfd36c6a25ae562f9187",
+    "boost": "8925ca4fef3564eeeae9df69e30423dd15edb9bc44d1dfd36c6a25ae562f9187"
+  },
+  "5a3eeb7a4320": {
+    "source": 7,
+    "group": "clean",
+    "truth": [
+      "South county archives",
+      "Index entry 272668",
+      "Contact person Walter Berry",
+      "The county recorded a delivery of 166 green labels.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for December 2029.",
+      "Please file your reply on Wednesday."
+    ],
+    "decision": "range",
+    "raw": "efeb2d2b12f622a8a891efc50f66b4e6d4e05b45d4ac6f172c494dcc62142332",
+    "boost": "efeb2d2b12f622a8a891efc50f66b4e6d4e05b45d4ac6f172c494dcc62142332"
+  },
+  "45e12796a0a9": {
+    "source": 7,
+    "group": "uniform",
+    "truth": [
+      "South county archives",
+      "Index entry 272668",
+      "Contact person Walter Berry",
+      "The county recorded a delivery of 166 green labels.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for December 2029.",
+      "Please file your reply on Wednesday."
+    ],
+    "decision": "lift",
+    "raw": "0c022a20bfabbf465f526c31df3803b9f18642f698c685333fd5ebfdc329e1cb",
+    "boost": "2591b273a6ecdf76b761c505ec7ac00e956bd825a5c98dfd1e3dd4d7083d254c"
+  },
+  "11f25881061d": {
+    "source": 7,
+    "group": "gradient",
+    "truth": [
+      "South county archives",
+      "Index entry 272668",
+      "Contact person Walter Berry",
+      "The county recorded a delivery of 166 green labels.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for December 2029.",
+      "Please file your reply on Wednesday."
+    ],
+    "decision": "lift",
+    "raw": "7af44b51f6a41a42628817d63895297bef6c0ad2e65c00f21dbfef42a26890b1",
+    "boost": "e5dbfd607f26cf75b640322e621d469279796a15d6da7957d5727412b7c84137"
+  },
+  "f5ead9ba3671": {
+    "source": 7,
+    "group": "blur",
+    "truth": [
+      "South county archives",
+      "Index entry 272668",
+      "Contact person Walter Berry",
+      "The county recorded a delivery of 166 green labels.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for December 2029.",
+      "Please file your reply on Wednesday."
+    ],
+    "decision": "clutter",
+    "raw": "aa9e828cf358820cae0270f7ffd94e6bf2d4c89215d764255e8dbcefd49585fb",
+    "boost": "aa9e828cf358820cae0270f7ffd94e6bf2d4c89215d764255e8dbcefd49585fb"
+  },
+  "41322dc768ff": {
+    "source": 7,
+    "group": "stamp",
+    "truth": [
+      "South county archives",
+      "Index entry 272668",
+      "Contact person Walter Berry",
+      "The county recorded a delivery of 166 green labels.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for December 2029.",
+      "Please file your reply on Wednesday."
+    ],
+    "decision": "range",
+    "raw": "13aae6d2af26bd2441f70a0c9ef9e4a4879cb195c62381826a6004d1319dc56f",
+    "boost": "13aae6d2af26bd2441f70a0c9ef9e4a4879cb195c62381826a6004d1319dc56f"
+  },
+  "eaabd66ef7c7": {
+    "source": 8,
+    "group": "clean",
+    "truth": [
+      "East operations memorandum",
+      "Supply record 622762",
+      "The driver collected 203 boxes of green labels.",
+      "Our receiving office checked the packing list.",
+      "Please notify Carla Nguyen before Tuesday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until August 2028."
+    ],
+    "decision": "range",
+    "raw": "c09db9668ed20de1957a7374428497c2ed586fcd657538b3e9961aa88dfd8aac",
+    "boost": "c09db9668ed20de1957a7374428497c2ed586fcd657538b3e9961aa88dfd8aac"
+  },
+  "7ef3e34249cf": {
+    "source": 8,
+    "group": "uniform",
+    "truth": [
+      "East operations memorandum",
+      "Supply record 622762",
+      "The driver collected 203 boxes of green labels.",
+      "Our receiving office checked the packing list.",
+      "Please notify Carla Nguyen before Tuesday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until August 2028."
+    ],
+    "decision": "lift",
+    "raw": "acfe9cbc25413eb86bc053021a5a35270703b2ce1584f8124d8183f788a71ba5",
+    "boost": "4440fcfd8cc84e1b7cc431b8c08f3f02bdd10512e36bd39d146d6e441292fe42"
+  },
+  "43d91e42187e": {
+    "source": 8,
+    "group": "gradient",
+    "truth": [
+      "East operations memorandum",
+      "Supply record 622762",
+      "The driver collected 203 boxes of green labels.",
+      "Our receiving office checked the packing list.",
+      "Please notify Carla Nguyen before Tuesday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until August 2028."
+    ],
+    "decision": "lift",
+    "raw": "01cf16cf27a089f006a26122764c70f850d09885a53161644feda3d433c3ed4a",
+    "boost": "2ce27819b7beda889c45fc8bb6ef76b79c5e0e459b3e56ecb89c44f5a2cc3295"
+  },
+  "0cd094b43c6d": {
+    "source": 8,
+    "group": "blur",
+    "truth": [
+      "East operations memorandum",
+      "Supply record 622762",
+      "The driver collected 203 boxes of green labels.",
+      "Our receiving office checked the packing list.",
+      "Please notify Carla Nguyen before Tuesday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until August 2028."
+    ],
+    "decision": "lift",
+    "raw": "400b979c4b01aaa08dbbc33fdf738f13caa989d8d201e6d4206bf378315fe0f0",
+    "boost": "a973dbcf039561d71651dbfd29639f0ec83c6c5db3dd870701450a1bee8c7e92"
+  },
+  "df907d93438c": {
+    "source": 8,
+    "group": "stamp",
+    "truth": [
+      "East operations memorandum",
+      "Supply record 622762",
+      "The driver collected 203 boxes of green labels.",
+      "Our receiving office checked the packing list.",
+      "Please notify Carla Nguyen before Tuesday.",
+      "Copy the inventory notice to the west office.",
+      "Keep this receipt until August 2028."
+    ],
+    "decision": "range",
+    "raw": "18dcceddd2b0750e27ace6e4e90cc22e17796ee65d3026695e8946ae9d35013f",
+    "boost": "18dcceddd2b0750e27ace6e4e90cc22e17796ee65d3026695e8946ae9d35013f"
+  },
+  "cfacbfc16c9c": {
+    "source": 9,
+    "group": "clean",
+    "truth": [
+      "River distribution office",
+      "Arrival ticket 424050",
+      "Verified by Taylor Brown",
+      "Contents include 40 cartons of wire baskets.",
+      "Unit price 48 dollars",
+      "Invoice total 1920 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "range",
+    "raw": "79b42f7445e3aafff1f8cef619c77ac09530ca91ddd23c1748be0f11a68b3774",
+    "boost": "79b42f7445e3aafff1f8cef619c77ac09530ca91ddd23c1748be0f11a68b3774"
+  },
+  "89d0fd5faa0e": {
+    "source": 9,
+    "group": "uniform",
+    "truth": [
+      "River distribution office",
+      "Arrival ticket 424050",
+      "Verified by Taylor Brown",
+      "Contents include 40 cartons of wire baskets.",
+      "Unit price 48 dollars",
+      "Invoice total 1920 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "64ef743670d67090a932d3e7d73e885583fb5fb2ebd4e1688569b147303ab440",
+    "boost": "b594b58954799ff909638369f18d22871d4d79e49c1fa506a103ddb3d40f158e"
+  },
+  "39d7ad69a87a": {
+    "source": 9,
+    "group": "gradient",
+    "truth": [
+      "River distribution office",
+      "Arrival ticket 424050",
+      "Verified by Taylor Brown",
+      "Contents include 40 cartons of wire baskets.",
+      "Unit price 48 dollars",
+      "Invoice total 1920 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "d145851d5f5a78cd22193a3c229532528861a921d628189c478c44519073e336",
+    "boost": "82ab3912dbd47cf2924b87c011174388a8d2bce7cd0dd46bc2f6b2930c8186c0"
+  },
+  "d453a274337e": {
+    "source": 9,
+    "group": "blur",
+    "truth": [
+      "River distribution office",
+      "Arrival ticket 424050",
+      "Verified by Taylor Brown",
+      "Contents include 40 cartons of wire baskets.",
+      "Unit price 48 dollars",
+      "Invoice total 1920 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "clutter",
+    "raw": "35084c7be34c93d80e3ba7caa97be9eecf9635a9451d4ef0a2d90a268f5e6c56",
+    "boost": "35084c7be34c93d80e3ba7caa97be9eecf9635a9451d4ef0a2d90a268f5e6c56"
+  },
+  "1678210d7495": {
+    "source": 9,
+    "group": "stamp",
+    "truth": [
+      "River distribution office",
+      "Arrival ticket 424050",
+      "Verified by Taylor Brown",
+      "Contents include 40 cartons of wire baskets.",
+      "Unit price 48 dollars",
+      "Invoice total 1920 dollars",
+      "Scheduled departure on Thursday."
+    ],
+    "decision": "range",
+    "raw": "037d0bf861e4414f9c0cbf700224530da1b826efd1fcd0cf095a8f0917adafbe",
+    "boost": "037d0bf861e4414f9c0cbf700224530da1b826efd1fcd0cf095a8f0917adafbe"
+  },
+  "7b46836fba36": {
+    "source": 10,
+    "group": "clean",
+    "truth": [
+      "Moor farm service",
+      "File number 181550",
+      "Dear Carla Nguyen,",
+      "We sent your order of 140 wire baskets on Tuesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "4a7e5628fc1f710ce0254032c5e6a981648dd450c2df011facb539d13317d75c",
+    "boost": "4a7e5628fc1f710ce0254032c5e6a981648dd450c2df011facb539d13317d75c"
+  },
+  "5174205e9854": {
+    "source": 10,
+    "group": "uniform",
+    "truth": [
+      "Moor farm service",
+      "File number 181550",
+      "Dear Carla Nguyen,",
+      "We sent your order of 140 wire baskets on Tuesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "ffbedf4c94ca4fd0c1768e02cfa6b7a722b0ee153e978be877b318b7a8bf842a",
+    "boost": "ddb06f87b4eb63fa4924f036bd9fa1a6c1fc90bcc6d4a99d75a6799816657c1f"
+  },
+  "1f12c7aa653b": {
+    "source": 10,
+    "group": "gradient",
+    "truth": [
+      "Moor farm service",
+      "File number 181550",
+      "Dear Carla Nguyen,",
+      "We sent your order of 140 wire baskets on Tuesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "lift",
+    "raw": "0f83b55507754fd014f8d3ff774b9f17088a1a82f8362f1cbbc20fc3115bf251",
+    "boost": "9a1045a263117ac9b26cddb2df6b9c257ac30692dc4a079a3052eb7cf00405af"
+  },
+  "ae1e52da4958": {
+    "source": 10,
+    "group": "blur",
+    "truth": [
+      "Moor farm service",
+      "File number 181550",
+      "Dear Carla Nguyen,",
+      "We sent your order of 140 wire baskets on Tuesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "clutter",
+    "raw": "05485cdedb72a2b4fecff035e683f45dfd3ca3670a59dd424573bc9f23d910cf",
+    "boost": "05485cdedb72a2b4fecff035e683f45dfd3ca3670a59dd424573bc9f23d910cf"
+  },
+  "de37aed36382": {
+    "source": 10,
+    "group": "stamp",
+    "truth": [
+      "Moor farm service",
+      "File number 181550",
+      "Dear Carla Nguyen,",
+      "We sent your order of 140 wire baskets on Tuesday.",
+      "You can return any unopened items for credit.",
+      "The return period ends in December 2027.",
+      "Thank you for supporting local suppliers."
+    ],
+    "decision": "range",
+    "raw": "003c56b73ae633fdd239d4d493c4daeaa45c137dce776713b59d9e94ccb2f667",
+    "boost": "003c56b73ae633fdd239d4d493c4daeaa45c137dce776713b59d9e94ccb2f667"
+  },
+  "70858b64827f": {
+    "source": 11,
+    "group": "clean",
+    "truth": [
+      "Ocean county archives",
+      "Index entry 435622",
+      "Contact person Carla Nguyen",
+      "The county recorded a delivery of 30 metal tins.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for May 2029.",
+      "Please file your reply on Thursday."
+    ],
+    "decision": "range",
+    "raw": "3affd7e113893a4a1abf81daf9e4078b8a6b7ac0e7cb5b73e3ecdcd020aa5ae1",
+    "boost": "3affd7e113893a4a1abf81daf9e4078b8a6b7ac0e7cb5b73e3ecdcd020aa5ae1"
+  },
+  "2653516820f3": {
+    "source": 11,
+    "group": "uniform",
+    "truth": [
+      "Ocean county archives",
+      "Index entry 435622",
+      "Contact person Carla Nguyen",
+      "The county recorded a delivery of 30 metal tins.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for May 2029.",
+      "Please file your reply on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "e40d88a5ee1a5d255284c7cd9dc95cc735085fe88c910cb2c4b2c6d10025e02d",
+    "boost": "01326fff6184253bc4856dcec0678675b4746e90408f95983e411014e83feefa"
+  },
+  "6ce200f9a0be": {
+    "source": 11,
+    "group": "gradient",
+    "truth": [
+      "Ocean county archives",
+      "Index entry 435622",
+      "Contact person Carla Nguyen",
+      "The county recorded a delivery of 30 metal tins.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for May 2029.",
+      "Please file your reply on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "c7a9652bd2dd07660f0b85de4610b404c871bf7fc7c87a2043d29b942b790dca",
+    "boost": "1e26c0cbc49d8fb792545b933e157b6881cb9812c13945a6ac4da4e5225be31a"
+  },
+  "0e7fed70a58f": {
+    "source": 11,
+    "group": "blur",
+    "truth": [
+      "Ocean county archives",
+      "Index entry 435622",
+      "Contact person Carla Nguyen",
+      "The county recorded a delivery of 30 metal tins.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for May 2029.",
+      "Please file your reply on Thursday."
+    ],
+    "decision": "lift",
+    "raw": "70e3ba60c8ea7840cdb639487c4f29f21e8f94cec96b1e3f7eb034e4ffc5cd9c",
+    "boost": "bf89ef35c201b034c82cfc643b2237f861f83c34a1013dc20980ad6d0c3641f1"
+  },
+  "34307984f8c0": {
+    "source": 11,
+    "group": "stamp",
+    "truth": [
+      "Ocean county archives",
+      "Index entry 435622",
+      "Contact person Carla Nguyen",
+      "The county recorded a delivery of 30 metal tins.",
+      "A second copy of the record remains in storage.",
+      "An inspection is planned for May 2029.",
+      "Please file your reply on Thursday."
+    ],
+    "decision": "range",
+    "raw": "91e69dd51f1fa23b022e630aa1d8e252e07284c4eb274c66b7cb0c859b1e2477",
+    "boost": "91e69dd51f1fa23b022e630aa1d8e252e07284c4eb274c66b7cb0c859b1e2477"
+  },
+  "4ed749ab8d59": {
+    "source": 12,
+    "group": "blank",
+    "truth": [],
+    "decision": "range",
+    "raw": "c77cd2dae888719ee95f9dd5f47a4f99db61e13d3e25cc9c4124a64b03829b7e",
+    "boost": "c77cd2dae888719ee95f9dd5f47a4f99db61e13d3e25cc9c4124a64b03829b7e"
+  },
+  "cbdf4bb892cd": {
+    "source": 13,
+    "group": "blank",
+    "truth": [],
+    "decision": "range",
+    "raw": "c792c62488317434bf560e7b02ef8b95e07d527160ffcd718d2ea71d05e39077",
+    "boost": "c792c62488317434bf560e7b02ef8b95e07d527160ffcd718d2ea71d05e39077"
+  },
+  "e9f0272c89c9": {
+    "source": 14,
+    "group": "blank",
+    "truth": [],
+    "decision": "range",
+    "raw": "c77cd2dae888719ee95f9dd5f47a4f99db61e13d3e25cc9c4124a64b03829b7e",
+    "boost": "c77cd2dae888719ee95f9dd5f47a4f99db61e13d3e25cc9c4124a64b03829b7e"
+  },
+  "db2680b5d742": {
+    "source": 15,
+    "group": "grain",
+    "truth": [],
+    "decision": "range",
+    "raw": "7603a2684a4e452f5e91758d5500c46243b52fa0f2b1b841beed728c916020d6",
+    "boost": "7603a2684a4e452f5e91758d5500c46243b52fa0f2b1b841beed728c916020d6"
+  },
+  "1b0e72444f26": {
+    "source": 16,
+    "group": "grain",
+    "truth": [],
+    "decision": "clutter",
+    "raw": "e3e90e347e299652442f3ab2a4eba0e79170983efd1802932099a9b7db62763f",
+    "boost": "e3e90e347e299652442f3ab2a4eba0e79170983efd1802932099a9b7db62763f"
+  },
+  "7c34d1f11150": {
+    "source": 17,
+    "group": "grain",
+    "truth": [],
+    "decision": "clutter",
+    "raw": "ea937c60958d7cd8d8a5c7e02c4a3d2dd5e589b2a137573e8b07fe0b0bc1db96",
+    "boost": "ea937c60958d7cd8d8a5c7e02c4a3d2dd5e589b2a137573e8b07fe0b0bc1db96"
+  },
+  "b0dc29929d39": {
+    "source": 18,
+    "group": "ruled",
+    "truth": [],
+    "decision": "components",
+    "raw": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537",
+    "boost": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537"
+  },
+  "3ac245d531e8": {
+    "source": 19,
+    "group": "ruled",
+    "truth": [],
+    "decision": "components",
+    "raw": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537",
+    "boost": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537"
+  },
+  "f08f23790141": {
+    "source": 20,
+    "group": "ruled",
+    "truth": [],
+    "decision": "components",
+    "raw": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537",
+    "boost": "8393a9ba89c8705ae04f1f6cf50ac2a66c0d5a229c93837234f7aa0f3b62d537"
+  },
+  "040f29e439f3": {
+    "source": 21,
+    "group": "shapes",
+    "truth": [],
+    "decision": "components",
+    "raw": "d609f57fd4615c1d02c25d926370fd02110af34d90a11683cb91541868bbc973",
+    "boost": "d609f57fd4615c1d02c25d926370fd02110af34d90a11683cb91541868bbc973"
+  },
+  "dafba8e85b33": {
+    "source": 22,
+    "group": "shapes",
+    "truth": [],
+    "decision": "components",
+    "raw": "11eec5799db4f33c4b30e1f84a05965a5dedd5a825c34603c8fea0c857adc2d5",
+    "boost": "11eec5799db4f33c4b30e1f84a05965a5dedd5a825c34603c8fea0c857adc2d5"
+  },
+  "6a1afe80b3b1": {
+    "source": 23,
+    "group": "shapes",
+    "truth": [],
+    "decision": "components",
+    "raw": "144fa4c501dfc1685a3410be772317c03d3ccb011b36396b3476ec662a5b679a",
+    "boost": "144fa4c501dfc1685a3410be772317c03d3ccb011b36396b3476ec662a5b679a"
+  }
+}

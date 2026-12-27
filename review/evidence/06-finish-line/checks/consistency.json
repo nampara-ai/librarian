@@ -1,0 +1,132 @@
+{
+  "native": {
+    "runs": 33,
+    "early_cli_equal_final": 33,
+    "identical_score": true,
+    "identical_digest": true
+  },
+  "bare": {
+    "runs": 46,
+    "early_cli_equal_final": 46,
+    "identical_score": true,
+    "identical_digest": true
+  },
+  "rendered": {
+    "runs": 33,
+    "early_cli_equal_final": 33,
+    "identical_score": true,
+    "identical_digest": true
+  },
+  "recover-dev-text": {
+    "n": 253,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 253,
+    "new": 0,
+    "changed_from_prior": 20
+  },
+  "recover-dev-table": {
+    "n": 211,
+    "reverted": 1,
+    "identical_to_earlier_candidate": 210,
+    "new": 0,
+    "changed_from_prior": 1
+  },
+  "recover-hold-text": {
+    "n": 254,
+    "reverted": 2,
+    "identical_to_earlier_candidate": 252,
+    "new": 0,
+    "changed_from_prior": 22
+  },
+  "recover-hold-table": {
+    "n": 292,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 292,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "recoverfast-dev-text": {
+    "n": 253,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 253,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "recoverfast-dev-table": {
+    "n": 211,
+    "reverted": 1,
+    "identical_to_earlier_candidate": 210,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "recoverfast-hold-text": {
+    "n": 254,
+    "reverted": 2,
+    "identical_to_earlier_candidate": 252,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "recoverfast-hold-table": {
+    "n": 292,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 292,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "polyfinal-dev-text": {
+    "n": 253,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 253,
+    "new": 0,
+    "changed_from_prior": 19
+  },
+  "polyfinal-dev-table": {
+    "n": 211,
+    "reverted": 1,
+    "identical_to_earlier_candidate": 210,
+    "new": 0,
+    "changed_from_prior": 1
+  },
+  "polyfinal-hold-text": {
+    "n": 254,
+    "reverted": 2,
+    "identical_to_earlier_candidate": 252,
+    "new": 0,
+    "changed_from_prior": 22
+  },
+  "polyfinal-hold-table": {
+    "n": 292,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 292,
+    "new": 0,
+    "changed_from_prior": 0
+  },
+  "recoverrich-dev-text": {
+    "n": 253,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 253,
+    "new": 0,
+    "changed_from_prior": 20
+  },
+  "recoverrich-dev-table": {
+    "n": 211,
+    "reverted": 1,
+    "identical_to_earlier_candidate": 210,
+    "new": 0,
+    "changed_from_prior": 1
+  },
+  "recoverrich-hold-text": {
+    "n": 254,
+    "reverted": 2,
+    "identical_to_earlier_candidate": 252,
+    "new": 0,
+    "changed_from_prior": 22
+  },
+  "recoverrich-hold-table": {
+    "n": 292,
+    "reverted": 0,
+    "identical_to_earlier_candidate": 292,
+    "new": 0,
+    "changed_from_prior": 0
+  }
+}

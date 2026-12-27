@@ -1,0 +1,167 @@
+{
+  "binary": "d59f27891390f5ad7305c6e3bbbb3abce4052579f2f4c9c03c069a243455fa0f",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "protocol_digest": "65bcff37864b4a8549a27a5f52544992dd88c04a45a4e49f3ff4cb4cf2b75aef",
+  "selective": true,
+  "control": "baseline",
+  "jobs": 4,
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "groups": {
+    "forms": {
+      "files": 50,
+      "seconds": 78.40498379900055,
+      "exitcode": 0,
+      "replies": 50,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 50,
+      "structure_pages": 0,
+      "counts": {
+        "ref": 8726,
+        "pred": 8922,
+        "match": 7733,
+        "bigrams": 6487,
+        "bigram_matches": 5083
+      },
+      "metrics": {
+        "word_precision": 0.8667339161622954,
+        "word_recall": 0.8862021544808618,
+        "word_f1": 0.8763599274705349,
+        "entity_bigram_recall": 0.7835671342685371,
+        "bag_word_error": 0.13946825578730232
+      },
+      "source_clusters": 50,
+      "paired_bootstrap": {
+        "word_f1": {
+          "change": 0.08463460768352227,
+          "ci95": [
+            0.05245544177126059,
+            0.12300127772266005
+          ]
+        },
+        "bag_word_error": {
+          "change": -0.12858125143250054,
+          "ci95": [
+            -0.1883089994619235,
+            -0.07807402379723462
+          ]
+        },
+        "entity_bigram_recall": {
+          "change": 0.1452135039309388,
+          "ci95": [
+            0.08954591133305653,
+            0.20429701381804782
+          ]
+        }
+      }
+    },
+    "old_scans": {
+      "files": 36,
+      "seconds": 224.64618169500136,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 36,
+      "structure_pages": 0,
+      "counts": {
+        "present": 108,
+        "exact_present_hit": 20,
+        "soft_present_hit": 27,
+        "order": 63,
+        "exact_both": 11,
+        "exact_ordered": 11,
+        "soft_both": 15,
+        "soft_ordered": 15
+      },
+      "metrics": {
+        "exact_phrase_recall": 0.18518518518518517,
+        "exact_order_end_to_end": 0.1746031746031746,
+        "exact_pair_coverage": 0.1746031746031746,
+        "exact_order_conditional": 1.0,
+        "soft_phrase_recall": 0.25,
+        "soft_order_end_to_end": 0.23809523809523808,
+        "soft_pair_coverage": 0.23809523809523808,
+        "soft_order_conditional": 1.0
+      },
+      "source_clusters": 36,
+      "paired_bootstrap": {
+        "soft_order_end_to_end": {
+          "change": 0.031746031746031744,
+          "ci95": [
+            -0.03225806451612903,
+            0.09230769230769231
+          ]
+        },
+        "exact_order_end_to_end": {
+          "change": 0.015873015873015872,
+          "ci95": [
+            -0.041666666666666685,
+            0.09591250552364086
+          ]
+        },
+        "soft_phrase_recall": {
+          "change": 0.02777777777777779,
+          "ci95": [
+            -0.010101010101010057,
+            0.07766990291262138
+          ]
+        },
+        "exact_phrase_recall": {
+          "change": -0.009259259259259273,
+          "ci95": [
+            -0.05309969873846733,
+            0.028037383177570097
+          ]
+        }
+      }
+    },
+    "multi_column": {
+      "files": 36,
+      "seconds": 17.374088730999574,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 9,
+      "structure_pages": 0,
+      "counts": {
+        "order": 140,
+        "exact_both": 107,
+        "exact_ordered": 106,
+        "soft_both": 130,
+        "soft_ordered": 129
+      },
+      "metrics": {
+        "exact_order_end_to_end": 0.7571428571428571,
+        "exact_pair_coverage": 0.7642857142857142,
+        "exact_order_conditional": 0.9906542056074766,
+        "soft_order_end_to_end": 0.9214285714285714,
+        "soft_pair_coverage": 0.9285714285714286,
+        "soft_order_conditional": 0.9923076923076923
+      },
+      "source_clusters": 28,
+      "paired_bootstrap": {
+        "soft_order_end_to_end": {
+          "change": 0.08571428571428563,
+          "ci95": [
+            0.0,
+            0.1931091954022987
+          ]
+        },
+        "exact_order_end_to_end": {
+          "change": 0.042857142857142816,
+          "ci95": [
+            0.0,
+            0.09160305343511455
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "binary": "7922c420fb53464a858812e6dec2585d017d83c8ef9deebbfb944b114ecbc1f4",
+  "lock": "705412457feff14742360716b4c5fbe22237a7d433fd6dbb821349d2b976a3bf",
+  "elapsed": 162.8998408080006,
+  "affinity": [
+    6,
+    7
+  ],
+  "reported": 92,
+  "missing": 0,
+  "failed": 0,
+  "ocr": 92,
+  "rc": 0,
+  "digest": "8e1d6fc5882486735e4e6668fec109349a716d207fbfe12544fe2d8c5c595705",
+  "all": {
+    "counts": {
+      "pages": 92,
+      "references": 177,
+      "predicted": 568,
+      "matches": 88,
+      "positive_pages": 68,
+      "positive_with_any_prediction": 64,
+      "negative_with_any_prediction": 20,
+      "references_seen_in_text": 156
+    },
+    "metrics": {
+      "f1": 0.23624161073825503,
+      "precision": 0.15492957746478872,
+      "recall": 0.4971751412429379,
+      "negative_page_alarm_rate": 0.8333333333333334,
+      "positive_page_detection": 0.9411764705882353,
+      "title_in_output": 0.8813559322033898
+    }
+  }
+}

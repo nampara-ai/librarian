@@ -1,0 +1,1237 @@
+[
+  {
+    "id": "01030000000001",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000003",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000005",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000007",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000009",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000011",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000013",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000015",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000017",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000019",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000021",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000023",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000025",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000027",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000029",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000031",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000033",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000035",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000037",
+    "native": [
+      [
+        10,
+        7
+      ]
+    ],
+    "candidate": [
+      [
+        10,
+        7
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": true,
+    "truth": []
+  },
+  {
+    "id": "01030000000039",
+    "native": [
+      [
+        11,
+        5
+      ]
+    ],
+    "candidate": [
+      [
+        11,
+        5
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": true,
+    "truth": []
+  },
+  {
+    "id": "01030000000041",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000043",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000045",
+    "native": [
+      [
+        9,
+        3
+      ]
+    ],
+    "candidate": [
+      [
+        9,
+        3
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        9,
+        3
+      ]
+    ]
+  },
+  {
+    "id": "01030000000047",
+    "native": [
+      [
+        10,
+        7
+      ]
+    ],
+    "candidate": [
+      [
+        10,
+        7
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        10,
+        7
+      ]
+    ]
+  },
+  {
+    "id": "01030000000049",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000051",
+    "native": [
+      [
+        9,
+        4
+      ]
+    ],
+    "candidate": [
+      [
+        9,
+        4
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        9,
+        4
+      ]
+    ]
+  },
+  {
+    "id": "01030000000053",
+    "native": [
+      [
+        9,
+        4
+      ]
+    ],
+    "candidate": [
+      [
+        9,
+        4
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        9,
+        4
+      ]
+    ]
+  },
+  {
+    "id": "01030000000055",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000057",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000059",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000061",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000063",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000065",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000067",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000069",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000071",
+    "native": [
+      [
+        12,
+        13
+      ],
+      [
+        1,
+        4
+      ]
+    ],
+    "candidate": [
+      [
+        12,
+        13
+      ],
+      [
+        1,
+        4
+      ]
+    ],
+    "actions": [
+      "keep",
+      "keep"
+    ],
+    "rendered": true,
+    "truth": []
+  },
+  {
+    "id": "01030000000073",
+    "native": [
+      [
+        1,
+        2
+      ]
+    ],
+    "candidate": [
+      [
+        1,
+        2
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000075",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000077",
+    "native": [
+      [
+        13,
+        19
+      ]
+    ],
+    "candidate": [
+      [
+        13,
+        19
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": true,
+    "truth": []
+  },
+  {
+    "id": "01030000000079",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000081",
+    "native": [
+      [
+        3,
+        3
+      ],
+      [
+        7,
+        3
+      ]
+    ],
+    "candidate": [
+      [
+        3,
+        3
+      ],
+      [
+        7,
+        3
+      ]
+    ],
+    "actions": [
+      "keep",
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        3,
+        3
+      ],
+      [
+        7,
+        3
+      ]
+    ]
+  },
+  {
+    "id": "01030000000083",
+    "native": [
+      [
+        8,
+        5
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        6,
+        4
+      ]
+    ],
+    "candidate": [
+      [
+        8,
+        5
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        6,
+        4
+      ]
+    ],
+    "actions": [
+      "keep",
+      "keep",
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        8,
+        5
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        6,
+        4
+      ]
+    ]
+  },
+  {
+    "id": "01030000000085",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000087",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000089",
+    "native": [
+      [
+        9,
+        7
+      ]
+    ],
+    "candidate": [
+      [
+        6,
+        5
+      ]
+    ],
+    "actions": [
+      "refit"
+    ],
+    "rendered": true,
+    "truth": [
+      [
+        6,
+        5
+      ]
+    ]
+  },
+  {
+    "id": "01030000000091",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000093",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000095",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000097",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000099",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000101",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000103",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000105",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000107",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000109",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000111",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000113",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000115",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000117",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": [
+      [
+        4,
+        4
+      ]
+    ]
+  },
+  {
+    "id": "01030000000119",
+    "native": [
+      [
+        13,
+        3
+      ]
+    ],
+    "candidate": [
+      [
+        13,
+        3
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": true,
+    "truth": [
+      [
+        6,
+        3
+      ]
+    ]
+  },
+  {
+    "id": "01030000000121",
+    "native": [
+      [
+        2,
+        2
+      ]
+    ],
+    "candidate": [
+      [
+        2,
+        2
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        2,
+        2
+      ]
+    ]
+  },
+  {
+    "id": "01030000000123",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000125",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000127",
+    "native": [
+      [
+        1,
+        4
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        5
+      ]
+    ],
+    "candidate": [
+      [
+        9,
+        4
+      ],
+      [
+        5,
+        5
+      ],
+      [
+        5,
+        5
+      ]
+    ],
+    "actions": [
+      "extend",
+      "extend",
+      "extend"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        9,
+        4
+      ],
+      [
+        5,
+        5
+      ],
+      [
+        5,
+        5
+      ]
+    ]
+  },
+  {
+    "id": "01030000000129",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000131",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000133",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000135",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000137",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000139",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000141",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000143",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000145",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000147",
+    "native": [
+      [
+        4,
+        4
+      ]
+    ],
+    "candidate": [
+      [
+        4,
+        4
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": false,
+    "truth": [
+      [
+        4,
+        4
+      ]
+    ]
+  },
+  {
+    "id": "01030000000149",
+    "native": [
+      [
+        24,
+        3
+      ]
+    ],
+    "candidate": [
+      [
+        24,
+        3
+      ]
+    ],
+    "actions": [
+      "keep"
+    ],
+    "rendered": true,
+    "truth": [
+      [
+        8,
+        1
+      ]
+    ]
+  },
+  {
+    "id": "01030000000151",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000153",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000155",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000157",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000159",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000161",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000163",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000165",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": [
+      [
+        6,
+        2
+      ]
+    ]
+  },
+  {
+    "id": "01030000000167",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000169",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000171",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000173",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000175",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000177",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000179",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000181",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000183",
+    "native": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "candidate": [
+      [
+        1,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "actions": [
+      "keep",
+      "keep"
+    ],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000185",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000187",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": [
+      [
+        6,
+        7
+      ]
+    ]
+  },
+  {
+    "id": "01030000000189",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": [
+      [
+        6,
+        11
+      ],
+      [
+        4,
+        10
+      ],
+      [
+        3,
+        9
+      ]
+    ]
+  },
+  {
+    "id": "01030000000191",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000193",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000195",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": []
+  },
+  {
+    "id": "01030000000197",
+    "native": [],
+    "candidate": [],
+    "actions": [],
+    "rendered": false,
+    "truth": [
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        6
+      ]
+    ]
+  },
+  {
+    "id": "01030000000199",
+    "native": [
+      [
+        2,
+        9
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "candidate": [
+      [
+        2,
+        9
+      ],
+      [
+        2,
+        2
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "actions": [
+      "keep",
+      "keep",
+      "keep",
+      "keep"
+    ],
+    "rendered": true,
+    "truth": []
+  }
+]

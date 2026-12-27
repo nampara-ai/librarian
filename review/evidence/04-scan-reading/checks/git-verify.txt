@@ -1,0 +1,7 @@
+/workspace/scratch/dbff0e4de158/deliver3/Librarian-Scan-Reading.bundle is okay
+The bundle contains this ref:
+903197c06ba38055b88f220b42950bb384ba4a96 refs/heads/codex/scan-reading
+The bundle requires this ref:
+240a0e8a12d4dc698b61496cd825f9e2f1d0ce62 
+The bundle uses this hash algorithm: sha1
+Patch matches the full Git tree.

@@ -1,0 +1,51 @@
+{
+  "unseen4/candidate": {
+    "inputs": 112,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 41,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "unseen4/multilingual": {
+    "inputs": 112,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 41,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "script4/candidate": {
+    "inputs": 36,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 0,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "ledger4/final": {
+    "inputs": 18,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 0,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "headset4/bare-candidate": {
+    "inputs": 92,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 24,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "headset4/native-candidate": {
+    "inputs": 103,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 0,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  },
+  "headset4/searchable-candidate": {
+    "inputs": 92,
+    "prior_markdown_mismatches": 0,
+    "changed_markdown": 0,
+    "changed_letters_or_numbers": 0,
+    "changed_block_text": 0
+  }
+}

@@ -1,0 +1,1366 @@
+{
+  "os": "Linux",
+  "machine": "x86_64",
+  "workers": 4,
+  "ocr": "off",
+  "files": 200,
+  "sha256": {
+    "before": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+    "after": "4dfc0135cae417114e05143ed942a0da22de4a574eebcc01fefe1a73718c655f"
+  },
+  "median_s": {
+    "before": 0.6321394549995603,
+    "after": 0.6180069649999496
+  },
+  "relative_change": -0.022356601676793764,
+  "descriptive_95": [
+    -0.0877875789515209,
+    0.03349440850108265
+  ],
+  "pairs": [
+    {
+      "before": {
+        "seconds": 0.7075399090026622,
+        "cpu_seconds": 2.6040710000000002,
+        "stage_ms_p95": 28.242156,
+        "other_ms_p95": 3.797993999999999,
+        "layout_ms_sum": 576.40059,
+        "context_switches": 1482,
+        "major_faults": 0,
+        "parser_ms_p95": 42.163547,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 1.0407421929994598,
+        "cpu_seconds": 3.5565059999999997,
+        "stage_ms_p95": 71.389752,
+        "other_ms_p95": 21.091928999999993,
+        "layout_ms_sum": 873.396885,
+        "context_switches": 1429,
+        "major_faults": 0,
+        "parser_ms_p95": 94.828599,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6550718140024401,
+        "cpu_seconds": 2.313556,
+        "stage_ms_p95": 30.00939,
+        "other_ms_p95": 5.141196000000001,
+        "layout_ms_sum": 529.744917,
+        "context_switches": 1350,
+        "major_faults": 0,
+        "parser_ms_p95": 31.648492,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5976288259989815,
+        "cpu_seconds": 2.1860829999999982,
+        "stage_ms_p95": 26.611538000000003,
+        "other_ms_p95": 4.491988,
+        "layout_ms_sum": 503.826886,
+        "context_switches": 1337,
+        "major_faults": 0,
+        "parser_ms_p95": 29.264494,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6141662059999362,
+        "cpu_seconds": 2.1776690000000016,
+        "stage_ms_p95": 26.187115000000002,
+        "other_ms_p95": 4.647244000000002,
+        "layout_ms_sum": 501.900032,
+        "context_switches": 1309,
+        "major_faults": 0,
+        "parser_ms_p95": 28.819560000000003,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.774455617996864,
+        "cpu_seconds": 2.6857930000000003,
+        "stage_ms_p95": 37.768088999999996,
+        "other_ms_p95": 8.055253,
+        "layout_ms_sum": 606.968596,
+        "context_switches": 1446,
+        "major_faults": 0,
+        "parser_ms_p95": 43.247676999999996,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5824647900008131,
+        "cpu_seconds": 2.157851000000001,
+        "stage_ms_p95": 28.432298000000003,
+        "other_ms_p95": 4.306077,
+        "layout_ms_sum": 496.90245,
+        "context_switches": 1353,
+        "major_faults": 0,
+        "parser_ms_p95": 29.248798999999998,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.566466093998315,
+        "cpu_seconds": 2.038136999999999,
+        "stage_ms_p95": 25.443470999999995,
+        "other_ms_p95": 4.470536999999999,
+        "layout_ms_sum": 511.062672,
+        "context_switches": 1373,
+        "major_faults": 0,
+        "parser_ms_p95": 28.487248,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.964510974001314,
+        "cpu_seconds": 3.3640469999999993,
+        "stage_ms_p95": 59.860302,
+        "other_ms_p95": 21.650019,
+        "layout_ms_sum": 811.486024,
+        "context_switches": 1473,
+        "major_faults": 0,
+        "parser_ms_p95": 73.54570100000001,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6295020670004305,
+        "cpu_seconds": 2.251659,
+        "stage_ms_p95": 27.004132,
+        "other_ms_p95": 6.848867999999996,
+        "layout_ms_sum": 526.505625,
+        "context_switches": 1355,
+        "major_faults": 0,
+        "parser_ms_p95": 28.754927,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.4977050390007207,
+        "cpu_seconds": 1.8200439999999993,
+        "stage_ms_p95": 20.915210000000002,
+        "other_ms_p95": 4.020746000000001,
+        "layout_ms_sum": 436.150885,
+        "context_switches": 1279,
+        "major_faults": 0,
+        "parser_ms_p95": 21.864778,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5301571389973105,
+        "cpu_seconds": 1.9409409999999987,
+        "stage_ms_p95": 22.191973,
+        "other_ms_p95": 4.322313,
+        "layout_ms_sum": 463.542061,
+        "context_switches": 1424,
+        "major_faults": 0,
+        "parser_ms_p95": 23.011944,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.7328470110005583,
+        "cpu_seconds": 2.6966680000000025,
+        "stage_ms_p95": 40.431724,
+        "other_ms_p95": 7.56001400000001,
+        "layout_ms_sum": 637.970332,
+        "context_switches": 1547,
+        "major_faults": 0,
+        "parser_ms_p95": 43.927966,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.5750294680001389,
+        "cpu_seconds": 2.0885370000000023,
+        "stage_ms_p95": 23.900579,
+        "other_ms_p95": 5.047452000000007,
+        "layout_ms_sum": 498.574531,
+        "context_switches": 1328,
+        "major_faults": 0,
+        "parser_ms_p95": 25.192505,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5622549030013033,
+        "cpu_seconds": 2.012956999999993,
+        "stage_ms_p95": 25.772562999999998,
+        "other_ms_p95": 5.405802999999999,
+        "layout_ms_sum": 472.739262,
+        "context_switches": 1295,
+        "major_faults": 0,
+        "parser_ms_p95": 29.173502,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5113545910026005,
+        "cpu_seconds": 1.9145770000000013,
+        "stage_ms_p95": 22.666482,
+        "other_ms_p95": 3.604469999999999,
+        "layout_ms_sum": 446.004734,
+        "context_switches": 1381,
+        "major_faults": 0,
+        "parser_ms_p95": 24.30407,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6313112159987213,
+        "cpu_seconds": 2.3428520000000077,
+        "stage_ms_p95": 25.668776,
+        "other_ms_p95": 4.320149000000001,
+        "layout_ms_sum": 518.300162,
+        "context_switches": 1513,
+        "major_faults": 0,
+        "parser_ms_p95": 30.516413999999997,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.558174533998681,
+        "cpu_seconds": 2.066248999999999,
+        "stage_ms_p95": 24.48234,
+        "other_ms_p95": 4.642017999999998,
+        "layout_ms_sum": 478.780139,
+        "context_switches": 1365,
+        "major_faults": 0,
+        "parser_ms_p95": 26.142693,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5855178300007537,
+        "cpu_seconds": 2.2151529999999937,
+        "stage_ms_p95": 24.00028,
+        "other_ms_p95": 3.694433,
+        "layout_ms_sum": 507.605865,
+        "context_switches": 1563,
+        "major_faults": 0,
+        "parser_ms_p95": 25.274449,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6075308929976018,
+        "cpu_seconds": 2.2282690000000045,
+        "stage_ms_p95": 24.794663,
+        "other_ms_p95": 4.469326000000002,
+        "layout_ms_sum": 541.086218,
+        "context_switches": 1487,
+        "major_faults": 0,
+        "parser_ms_p95": 27.75273,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6946347709999827,
+        "cpu_seconds": 2.4257539999999977,
+        "stage_ms_p95": 26.893259999999998,
+        "other_ms_p95": 6.204872999999999,
+        "layout_ms_sum": 550.180922,
+        "context_switches": 1432,
+        "major_faults": 0,
+        "parser_ms_p95": 36.437473,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.5808086610013561,
+        "cpu_seconds": 2.1369729999999976,
+        "stage_ms_p95": 22.451024999999998,
+        "other_ms_p95": 4.076430999999992,
+        "layout_ms_sum": 489.703705,
+        "context_switches": 1381,
+        "major_faults": 0,
+        "parser_ms_p95": 24.088344000000003,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5721973770014301,
+        "cpu_seconds": 2.1365200000000044,
+        "stage_ms_p95": 24.697288999999998,
+        "other_ms_p95": 4.756384000000001,
+        "layout_ms_sum": 487.675233,
+        "context_switches": 1417,
+        "major_faults": 0,
+        "parser_ms_p95": 29.201871,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7059164240017708,
+        "cpu_seconds": 2.6264050000000054,
+        "stage_ms_p95": 41.370991000000004,
+        "other_ms_p95": 6.142452,
+        "layout_ms_sum": 592.156145,
+        "context_switches": 1767,
+        "major_faults": 0,
+        "parser_ms_p95": 48.846581,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5874529190004978,
+        "cpu_seconds": 2.153645999999995,
+        "stage_ms_p95": 25.203647999999998,
+        "other_ms_p95": 4.414320000000001,
+        "layout_ms_sum": 482.249432,
+        "context_switches": 1340,
+        "major_faults": 0,
+        "parser_ms_p95": 26.233165999999997,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.5570541410015721,
+        "cpu_seconds": 2.0167889999999957,
+        "stage_ms_p95": 22.130163,
+        "other_ms_p95": 4.860881999999997,
+        "layout_ms_sum": 473.591359,
+        "context_switches": 1401,
+        "major_faults": 0,
+        "parser_ms_p95": 27.969085,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5824273699981859,
+        "cpu_seconds": 2.115117000000005,
+        "stage_ms_p95": 24.288351000000002,
+        "other_ms_p95": 4.866219999999998,
+        "layout_ms_sum": 509.426575,
+        "context_switches": 1402,
+        "major_faults": 0,
+        "parser_ms_p95": 26.163951,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6329676940003992,
+        "cpu_seconds": 2.1111489999999975,
+        "stage_ms_p95": 25.178649,
+        "other_ms_p95": 4.240231000000001,
+        "layout_ms_sum": 470.354536,
+        "context_switches": 1355,
+        "major_faults": 0,
+        "parser_ms_p95": 29.229443,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5427370399993379,
+        "cpu_seconds": 1.9793090000000007,
+        "stage_ms_p95": 20.666136,
+        "other_ms_p95": 4.284148,
+        "layout_ms_sum": 469.33986799999997,
+        "context_switches": 1484,
+        "major_faults": 0,
+        "parser_ms_p95": 21.472447,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.606823718000669,
+        "cpu_seconds": 2.2743799999999936,
+        "stage_ms_p95": 24.335472,
+        "other_ms_p95": 4.433734000000001,
+        "layout_ms_sum": 534.188928,
+        "context_switches": 1406,
+        "major_faults": 0,
+        "parser_ms_p95": 25.8793,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.7630853980008396,
+        "cpu_seconds": 2.8081400000000087,
+        "stage_ms_p95": 35.99335,
+        "other_ms_p95": 7.202266000000002,
+        "layout_ms_sum": 713.716233,
+        "context_switches": 1629,
+        "major_faults": 0,
+        "parser_ms_p95": 39.681771999999995,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6608104840015585,
+        "cpu_seconds": 2.452260999999993,
+        "stage_ms_p95": 30.770536999999997,
+        "other_ms_p95": 4.795030000000001,
+        "layout_ms_sum": 519.906775,
+        "context_switches": 1471,
+        "major_faults": 0,
+        "parser_ms_p95": 40.84386,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5471762999986822,
+        "cpu_seconds": 1.9878060000000062,
+        "stage_ms_p95": 23.171635,
+        "other_ms_p95": 5.773513000000001,
+        "layout_ms_sum": 477.035547,
+        "context_switches": 1309,
+        "major_faults": 0,
+        "parser_ms_p95": 23.990554,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.5751701590015728,
+        "cpu_seconds": 2.041314,
+        "stage_ms_p95": 27.189335999999997,
+        "other_ms_p95": 5.332593000000003,
+        "layout_ms_sum": 485.607879,
+        "context_switches": 1417,
+        "major_faults": 0,
+        "parser_ms_p95": 27.943378000000003,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.7247564509998483,
+        "cpu_seconds": 2.509764000000004,
+        "stage_ms_p95": 32.847222,
+        "other_ms_p95": 5.4284110000000005,
+        "layout_ms_sum": 550.977112,
+        "context_switches": 2186,
+        "major_faults": 0,
+        "parser_ms_p95": 40.016793,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6190319730012561,
+        "cpu_seconds": 2.235859999999988,
+        "stage_ms_p95": 23.997658999999995,
+        "other_ms_p95": 5.460810000000002,
+        "layout_ms_sum": 538.393742,
+        "context_switches": 1400,
+        "major_faults": 0,
+        "parser_ms_p95": 27.878012000000002,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6995166560009238,
+        "cpu_seconds": 2.513130000000004,
+        "stage_ms_p95": 26.924599,
+        "other_ms_p95": 5.853638999999999,
+        "layout_ms_sum": 583.441685,
+        "context_switches": 1402,
+        "major_faults": 0,
+        "parser_ms_p95": 31.617716999999995,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 1.092853163001564,
+        "cpu_seconds": 3.944055000000006,
+        "stage_ms_p95": 50.614372,
+        "other_ms_p95": 6.6203999999999965,
+        "layout_ms_sum": 933.62101,
+        "context_switches": 1535,
+        "major_faults": 0,
+        "parser_ms_p95": 55.184037,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6751657540007727,
+        "cpu_seconds": 2.5095790000000022,
+        "stage_ms_p95": 29.901474,
+        "other_ms_p95": 5.132448,
+        "layout_ms_sum": 577.92981,
+        "context_switches": 1489,
+        "major_faults": 0,
+        "parser_ms_p95": 31.353352,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7012446620028641,
+        "cpu_seconds": 2.5969209999999947,
+        "stage_ms_p95": 26.908123999999997,
+        "other_ms_p95": 5.139829000000001,
+        "layout_ms_sum": 581.971731,
+        "context_switches": 1477,
+        "major_faults": 0,
+        "parser_ms_p95": 34.137905,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.929321642001014,
+        "cpu_seconds": 3.338677000000004,
+        "stage_ms_p95": 38.644947,
+        "other_ms_p95": 7.611941000000002,
+        "layout_ms_sum": 702.625399,
+        "context_switches": 1474,
+        "major_faults": 0,
+        "parser_ms_p95": 50.373798,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6864079180013505,
+        "cpu_seconds": 2.4688609999999898,
+        "stage_ms_p95": 27.181729,
+        "other_ms_p95": 5.555348,
+        "layout_ms_sum": 564.627679,
+        "context_switches": 1370,
+        "major_faults": 0,
+        "parser_ms_p95": 31.599304,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.61974101099986,
+        "cpu_seconds": 2.3014810000000097,
+        "stage_ms_p95": 28.340812,
+        "other_ms_p95": 4.705062000000001,
+        "layout_ms_sum": 527.841372,
+        "context_switches": 1430,
+        "major_faults": 0,
+        "parser_ms_p95": 29.485589,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6678896070006886,
+        "cpu_seconds": 2.4040609999999987,
+        "stage_ms_p95": 27.35425,
+        "other_ms_p95": 5.012976,
+        "layout_ms_sum": 561.541409,
+        "context_switches": 1464,
+        "major_faults": 0,
+        "parser_ms_p95": 33.298424,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6277331159981259,
+        "cpu_seconds": 2.407006999999993,
+        "stage_ms_p95": 28.550660000000004,
+        "other_ms_p95": 2.4343249999999994,
+        "layout_ms_sum": 549.303536,
+        "context_switches": 1623,
+        "major_faults": 0,
+        "parser_ms_p95": 29.812990000000003,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.635761702000309,
+        "cpu_seconds": 2.318160000000006,
+        "stage_ms_p95": 26.437518,
+        "other_ms_p95": 6.076183,
+        "layout_ms_sum": 537.120779,
+        "context_switches": 1495,
+        "major_faults": 0,
+        "parser_ms_p95": 30.899915,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6467004990008718,
+        "cpu_seconds": 2.2866679999999917,
+        "stage_ms_p95": 29.924229,
+        "other_ms_p95": 5.860007000000003,
+        "layout_ms_sum": 537.602206,
+        "context_switches": 1375,
+        "major_faults": 0,
+        "parser_ms_p95": 31.068980999999997,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7701213389991608,
+        "cpu_seconds": 2.831634000000008,
+        "stage_ms_p95": 32.89205,
+        "other_ms_p95": 6.242418999999996,
+        "layout_ms_sum": 651.675933,
+        "context_switches": 1382,
+        "major_faults": 0,
+        "parser_ms_p95": 36.017338,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5697075440002664,
+        "cpu_seconds": 2.1700349999999986,
+        "stage_ms_p95": 21.858464,
+        "other_ms_p95": 3.8719189999999983,
+        "layout_ms_sum": 498.201403,
+        "context_switches": 1388,
+        "major_faults": 0,
+        "parser_ms_p95": 25.730383,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6539669849989878,
+        "cpu_seconds": 2.404233999999988,
+        "stage_ms_p95": 32.299273,
+        "other_ms_p95": 5.796681000000001,
+        "layout_ms_sum": 559.533336,
+        "context_switches": 1597,
+        "major_faults": 0,
+        "parser_ms_p95": 39.275458,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6162729190000391,
+        "cpu_seconds": 2.127153000000007,
+        "stage_ms_p95": 27.563447,
+        "other_ms_p95": 5.5953659999999985,
+        "layout_ms_sum": 505.842727,
+        "context_switches": 1428,
+        "major_faults": 0,
+        "parser_ms_p95": 31.199178,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5259248510010366,
+        "cpu_seconds": 2.0071390000000093,
+        "stage_ms_p95": 22.244028,
+        "other_ms_p95": 3.4824839999999995,
+        "layout_ms_sum": 484.247216,
+        "context_switches": 1546,
+        "major_faults": 0,
+        "parser_ms_p95": 23.385224,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5386753089987906,
+        "cpu_seconds": 2.0168309999999963,
+        "stage_ms_p95": 20.830278999999997,
+        "other_ms_p95": 3.2513489999999994,
+        "layout_ms_sum": 475.292861,
+        "context_switches": 1544,
+        "major_faults": 0,
+        "parser_ms_p95": 23.739631,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6771144239974092,
+        "cpu_seconds": 2.3356910000000113,
+        "stage_ms_p95": 41.156204,
+        "other_ms_p95": 6.339082000000001,
+        "layout_ms_sum": 582.73125,
+        "context_switches": 1444,
+        "major_faults": 0,
+        "parser_ms_p95": 47.760217,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5495476899995992,
+        "cpu_seconds": 2.0445109999999858,
+        "stage_ms_p95": 26.165170999999997,
+        "other_ms_p95": 4.295760000000001,
+        "layout_ms_sum": 471.135477,
+        "context_switches": 1450,
+        "major_faults": 0,
+        "parser_ms_p95": 27.790309999999998,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5195028839989391,
+        "cpu_seconds": 1.8847540000000151,
+        "stage_ms_p95": 25.719977,
+        "other_ms_p95": 4.551497000000001,
+        "layout_ms_sum": 435.496235,
+        "context_switches": 1325,
+        "major_faults": 0,
+        "parser_ms_p95": 28.656451,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.46590478899815935,
+        "cpu_seconds": 1.7596409999999878,
+        "stage_ms_p95": 20.507731,
+        "other_ms_p95": 3.2198960000000008,
+        "layout_ms_sum": 421.091002,
+        "context_switches": 1464,
+        "major_faults": 0,
+        "parser_ms_p95": 22.236016,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6361826829997881,
+        "cpu_seconds": 2.1815599999999904,
+        "stage_ms_p95": 29.513277,
+        "other_ms_p95": 5.359659999999998,
+        "layout_ms_sum": 527.438525,
+        "context_switches": 1377,
+        "major_faults": 0,
+        "parser_ms_p95": 33.694214,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5917256710017682,
+        "cpu_seconds": 2.2388990000000035,
+        "stage_ms_p95": 22.187829,
+        "other_ms_p95": 4.196797,
+        "layout_ms_sum": 507.747266,
+        "context_switches": 1332,
+        "major_faults": 0,
+        "parser_ms_p95": 24.090708999999997,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5892995699978201,
+        "cpu_seconds": 2.2376840000000016,
+        "stage_ms_p95": 25.190364,
+        "other_ms_p95": 3.287566,
+        "layout_ms_sum": 500.14965,
+        "context_switches": 1514,
+        "major_faults": 0,
+        "parser_ms_p95": 27.990972,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6671712819988898,
+        "cpu_seconds": 2.3420700000000068,
+        "stage_ms_p95": 30.177341000000002,
+        "other_ms_p95": 6.0932819999999985,
+        "layout_ms_sum": 571.236143,
+        "context_switches": 1362,
+        "major_faults": 0,
+        "parser_ms_p95": 31.611803000000002,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.5763708740014408,
+        "cpu_seconds": 2.1173149999999907,
+        "stage_ms_p95": 25.402665,
+        "other_ms_p95": 5.380111000000001,
+        "layout_ms_sum": 497.875995,
+        "context_switches": 1340,
+        "major_faults": 0,
+        "parser_ms_p95": 29.13252,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5947437540016836,
+        "cpu_seconds": 2.1047080000000165,
+        "stage_ms_p95": 23.953861999999997,
+        "other_ms_p95": 5.205347999999999,
+        "layout_ms_sum": 500.4347,
+        "context_switches": 1379,
+        "major_faults": 0,
+        "parser_ms_p95": 26.554809,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5710527289993479,
+        "cpu_seconds": 2.046576999999985,
+        "stage_ms_p95": 22.179257,
+        "other_ms_p95": 4.682386000000008,
+        "layout_ms_sum": 475.497308,
+        "context_switches": 1405,
+        "major_faults": 0,
+        "parser_ms_p95": 24.583875000000003,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.8400724659986736,
+        "cpu_seconds": 2.9772079999999903,
+        "stage_ms_p95": 36.167567,
+        "other_ms_p95": 6.264351000000001,
+        "layout_ms_sum": 678.141972,
+        "context_switches": 1347,
+        "major_faults": 0,
+        "parser_ms_p95": 44.252462,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6766104480011563,
+        "cpu_seconds": 2.5198930000000246,
+        "stage_ms_p95": 31.767888,
+        "other_ms_p95": 4.624989000000001,
+        "layout_ms_sum": 573.754035,
+        "context_switches": 1469,
+        "major_faults": 0,
+        "parser_ms_p95": 33.224904,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.8644526030002453,
+        "cpu_seconds": 3.038476000000003,
+        "stage_ms_p95": 37.829983,
+        "other_ms_p95": 6.7529810000000055,
+        "layout_ms_sum": 684.103122,
+        "context_switches": 1488,
+        "major_faults": 0,
+        "parser_ms_p95": 46.835902,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7193667100000312,
+        "cpu_seconds": 2.6728899999999953,
+        "stage_ms_p95": 29.101073000000003,
+        "other_ms_p95": 4.8524639999999994,
+        "layout_ms_sum": 604.313872,
+        "context_switches": 1453,
+        "major_faults": 0,
+        "parser_ms_p95": 34.096392,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6041116009982943,
+        "cpu_seconds": 2.2117429999999842,
+        "stage_ms_p95": 27.987643,
+        "other_ms_p95": 6.540698,
+        "layout_ms_sum": 503.616145,
+        "context_switches": 1451,
+        "major_faults": 0,
+        "parser_ms_p95": 30.55321,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6342130399971211,
+        "cpu_seconds": 2.171030000000002,
+        "stage_ms_p95": 24.358605,
+        "other_ms_p95": 6.567798999999999,
+        "layout_ms_sum": 517.712845,
+        "context_switches": 1383,
+        "major_faults": 0,
+        "parser_ms_p95": 30.428861,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6017858019986306,
+        "cpu_seconds": 2.086890000000011,
+        "stage_ms_p95": 21.355207999999998,
+        "other_ms_p95": 5.872038000000002,
+        "layout_ms_sum": 487.967872,
+        "context_switches": 1298,
+        "major_faults": 0,
+        "parser_ms_p95": 24.683173999999998,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6165558710017649,
+        "cpu_seconds": 2.226491999999979,
+        "stage_ms_p95": 25.27048,
+        "other_ms_p95": 5.022086,
+        "layout_ms_sum": 520.583365,
+        "context_switches": 1395,
+        "major_faults": 0,
+        "parser_ms_p95": 28.950347,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6036917549972713,
+        "cpu_seconds": 2.239323000000013,
+        "stage_ms_p95": 26.48139,
+        "other_ms_p95": 4.698234000000001,
+        "layout_ms_sum": 517.817873,
+        "context_switches": 1433,
+        "major_faults": 0,
+        "parser_ms_p95": 27.642653,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6396045720030088,
+        "cpu_seconds": 2.1751090000000204,
+        "stage_ms_p95": 24.291502,
+        "other_ms_p95": 5.516270999999999,
+        "layout_ms_sum": 521.972147,
+        "context_switches": 1509,
+        "major_faults": 0,
+        "parser_ms_p95": 27.272524,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.6267964780017792,
+        "cpu_seconds": 2.368343999999979,
+        "stage_ms_p95": 28.20299,
+        "other_ms_p95": 3.8162750000000045,
+        "layout_ms_sum": 525.384957,
+        "context_switches": 1436,
+        "major_faults": 0,
+        "parser_ms_p95": 29.529242,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.5066245999987586,
+        "cpu_seconds": 1.8823229999999853,
+        "stage_ms_p95": 20.772055,
+        "other_ms_p95": 4.593420999999992,
+        "layout_ms_sum": 447.348361,
+        "context_switches": 1515,
+        "major_faults": 0,
+        "parser_ms_p95": 25.358726,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6739725400002499,
+        "cpu_seconds": 2.4309200000000146,
+        "stage_ms_p95": 30.730436,
+        "other_ms_p95": 5.051985,
+        "layout_ms_sum": 539.283408,
+        "context_switches": 1473,
+        "major_faults": 0,
+        "parser_ms_p95": 36.503327,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.6012669130032009,
+        "cpu_seconds": 2.154559000000006,
+        "stage_ms_p95": 22.514572,
+        "other_ms_p95": 5.384539999999999,
+        "layout_ms_sum": 506.618576,
+        "context_switches": 1300,
+        "major_faults": 0,
+        "parser_ms_p95": 27.691435000000002,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.615650039002503,
+        "cpu_seconds": 2.282096999999993,
+        "stage_ms_p95": 28.056462,
+        "other_ms_p95": 4.929398,
+        "layout_ms_sum": 540.320593,
+        "context_switches": 1420,
+        "major_faults": 0,
+        "parser_ms_p95": 30.22244,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7961221559999103,
+        "cpu_seconds": 2.862501000000009,
+        "stage_ms_p95": 40.829668000000005,
+        "other_ms_p95": 6.986954000000001,
+        "layout_ms_sum": 655.719967,
+        "context_switches": 1535,
+        "major_faults": 0,
+        "parser_ms_p95": 43.048075,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.5884936839975126,
+        "cpu_seconds": 2.168723,
+        "stage_ms_p95": 24.121052,
+        "other_ms_p95": 4.897521999999999,
+        "layout_ms_sum": 495.166103,
+        "context_switches": 1511,
+        "major_faults": 0,
+        "parser_ms_p95": 27.188224,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.61282265599948,
+        "cpu_seconds": 2.2746899999999926,
+        "stage_ms_p95": 26.328684000000003,
+        "other_ms_p95": 5.508146,
+        "layout_ms_sum": 532.956205,
+        "context_switches": 1514,
+        "major_faults": 0,
+        "parser_ms_p95": 27.886291,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.5435062350006774,
+        "cpu_seconds": 1.9734470000000215,
+        "stage_ms_p95": 23.063783,
+        "other_ms_p95": 4.638952999999999,
+        "layout_ms_sum": 471.257415,
+        "context_switches": 1372,
+        "major_faults": 0,
+        "parser_ms_p95": 27.944339,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.702179192998301,
+        "cpu_seconds": 2.5737189999999828,
+        "stage_ms_p95": 34.98932,
+        "other_ms_p95": 4.853476000000001,
+        "layout_ms_sum": 560.6179,
+        "context_switches": 1523,
+        "major_faults": 0,
+        "parser_ms_p95": 37.51582,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6594147850009904,
+        "cpu_seconds": 2.385257999999993,
+        "stage_ms_p95": 29.763491000000002,
+        "other_ms_p95": 5.267973000000005,
+        "layout_ms_sum": 536.894664,
+        "context_switches": 1429,
+        "major_faults": 0,
+        "parser_ms_p95": 33.579379,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.576287683998089,
+        "cpu_seconds": 2.1293780000000027,
+        "stage_ms_p95": 23.134,
+        "other_ms_p95": 4.4574890000000025,
+        "layout_ms_sum": 498.563503,
+        "context_switches": 1383,
+        "major_faults": 0,
+        "parser_ms_p95": 24.552444,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.595447563999187,
+        "cpu_seconds": 2.1057109999999852,
+        "stage_ms_p95": 25.266463,
+        "other_ms_p95": 5.133451,
+        "layout_ms_sum": 487.453857,
+        "context_switches": 1512,
+        "major_faults": 0,
+        "parser_ms_p95": 28.824452,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6363623670004017,
+        "cpu_seconds": 2.427392000000026,
+        "stage_ms_p95": 29.133948999999998,
+        "other_ms_p95": 3.4622530000000005,
+        "layout_ms_sum": 559.360629,
+        "context_switches": 1471,
+        "major_faults": 0,
+        "parser_ms_p95": 30.492813,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.6986431680015812,
+        "cpu_seconds": 2.585222999999985,
+        "stage_ms_p95": 30.773548,
+        "other_ms_p95": 4.690991,
+        "layout_ms_sum": 602.966756,
+        "context_switches": 1360,
+        "major_faults": 0,
+        "parser_ms_p95": 34.393390000000004,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 0.7263402429998678,
+        "cpu_seconds": 2.6036009999999976,
+        "stage_ms_p95": 35.804412,
+        "other_ms_p95": 6.780169000000008,
+        "layout_ms_sum": 634.108043,
+        "context_switches": 1480,
+        "major_faults": 0,
+        "parser_ms_p95": 41.316891,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.7006736929979525,
+        "cpu_seconds": 2.6412620000000118,
+        "stage_ms_p95": 34.522375000000004,
+        "other_ms_p95": 5.743609999999997,
+        "layout_ms_sum": 586.555134,
+        "context_switches": 1576,
+        "major_faults": 0,
+        "parser_ms_p95": 36.403247,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.7139591090017348,
+        "cpu_seconds": 2.627016999999995,
+        "stage_ms_p95": 33.479838,
+        "other_ms_p95": 5.6580200000000005,
+        "layout_ms_sum": 596.944206,
+        "context_switches": 1369,
+        "major_faults": 0,
+        "parser_ms_p95": 34.536457,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "before": {
+        "seconds": 0.7757926400008728,
+        "cpu_seconds": 2.7716080000000147,
+        "stage_ms_p95": 30.791451,
+        "other_ms_p95": 6.235405000000002,
+        "layout_ms_sum": 647.03469,
+        "context_switches": 1401,
+        "major_faults": 0,
+        "parser_ms_p95": 34.983364,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "after": {
+        "seconds": 1.1312890059998608,
+        "cpu_seconds": 4.106252999999981,
+        "stage_ms_p95": 46.669056000000005,
+        "other_ms_p95": 8.386519000000002,
+        "layout_ms_sum": 1001.04356,
+        "context_switches": 1599,
+        "major_faults": 0,
+        "parser_ms_p95": 54.613025,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    },
+    {
+      "after": {
+        "seconds": 0.7997353089995158,
+        "cpu_seconds": 2.7647269999999935,
+        "stage_ms_p95": 34.2576,
+        "other_ms_p95": 6.632649000000001,
+        "layout_ms_sum": 626.766358,
+        "context_switches": 1571,
+        "major_faults": 0,
+        "parser_ms_p95": 39.546003000000006,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      },
+      "before": {
+        "seconds": 0.6650899039996148,
+        "cpu_seconds": 2.471199000000013,
+        "stage_ms_p95": 26.384386,
+        "other_ms_p95": 4.663385000000002,
+        "layout_ms_sum": 581.035854,
+        "context_switches": 1501,
+        "major_faults": 0,
+        "parser_ms_p95": 29.171436,
+        "pages": 200,
+        "ocr_pages": 0,
+        "words": 62473
+      }
+    }
+  ]
+}

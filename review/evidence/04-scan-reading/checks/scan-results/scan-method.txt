@@ -1,0 +1,28 @@
+Trace the external scan issue with the same OmniDocBench image group used in the previous release candidate. Treat this as diagnostic material. It informed the cell patch. These 48 images include 24 pages with a scored table. The structured cell comparison reads every serialized field of each predicted table cell except inline spans, preserving their original order. It then compares the rendered table markup and computes TEDS on the original, unmodified Markdown whenever that markup changed. Identical markup contributes zero to the paired difference. Reported gains use the full 24-page denominator.
+
+Use the experiment directory with librarian/, omni/ground.json and exams/<profile>/md/ containing both Markdown and layout JSON from the CLI run with --words. The following command reproduces final.json.
+
+    python report.py before-searchable weight-searchable
+
+Each run used the same Tesseract-generated searchable copies. The profiles before-searchable and weight-searchable correspond to 388df9c and d77d3cc respectively. The audit found 2,357 predicted cell records across 41 predicted tables. Every field except spans matched on all 24 eligible pages. Sixteen pages had different table markup, with two improvements, two ties and twelve losses in TEDS. This accounts for the entire 0.01299 mean drop. A change in structural TEDS can also come from inline HTML tags, which produce tree nodes.
+
+The table correction keeps inferred weight and slant available per word in the layout JSON. The cell projection omits those two uncertain font properties for OCR words and hidden overlays. Native PDF font styling remains available, as do links, scripts, underlines, highlighting and deletions. Inline emphasis for prose uses the previous path.
+
+rawcells.py compares the page-local multiset of nonempty cell strings, allowing one match per occurrence, without regard to cell coordinates. It normalizes Unicode compatibility forms and whitespace. The numeric filter requires at least one digit and excludes letters. This auxiliary diagnostic gives no credit for correct column or row assignment. Use the separate synthetic challenge for that check.
+
+For the optional ruling study, compare a build containing only scan-fix.patch against d77d3cc with both scan-fix.patch and scan-rules.patch applied. The study used the optimized cells-opt and a debug rules-dbg with Rust 1.96.0. Do not compare their run times. The two builds use the same PDFium. Both ran on one pinned CPU with the text layer and no separate OCR reader.
+
+The optional code reuses the horizontal dark-stroke mask already measured for the hidden transcript. It needs three coextensive strokes, a populated heading band and multiple separated numeric rows with overlapping white space. The original coverage tests bound this work to 4,096 hidden words and 512 candidate strokes. Existing vectors have priority. It passes measured segments to the layout engine. The positions of projected gaps merely establish evidence for the presence of a table.
+
+Run both builds on omni/searchable with --words --furniture, and compare using the externalcheck.py study. Name the outputs exams/cells-searchable and exams/rules-searchable. The following commands compute cell matches and activation counts after both generated challenges are complete.
+
+    python rawcells.py before-searchable weight-searchable cells-searchable rules-searchable
+    python activation.py
+
+For the synthetic regression tests follow README.txt in each directory, preserving the existing lock and results separately. The first challenge is a set of clean generated statements. The second uses multiline row labels and was designed after the first test hit ceiling. The same two frozen binaries were used. The source PDFs, images, decoded text and individual benchmark case data are excluded. All score files here are aggregate diagnostics only.
+
+To reproduce the optional comparison, run the following command beside the experiment folders containing the inputs and aggregate stats.json files.
+
+    python paired.py cells-searchable rules-searchable
+
+The 95 percent interval resamples all 24 pages with replacement in 20,000 paired draws using seed 20261226. Its endpoint check asserts that the measured difference matches the archived run summaries. The leave-one-out range removes a whole page per draw. The original 48 pages informed this work, so these sensitivity checks describe the diagnostic sample.

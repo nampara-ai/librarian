@@ -1,0 +1,122 @@
+[
+  {
+    "gap": 5,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 5,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 5,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 5,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 5,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Helvetica",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 5,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 20,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 54,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  },
+  {
+    "gap": 113,
+    "face": "Times-Roman",
+    "expected": "Rapid status Pending Other status Current"
+  }
+]

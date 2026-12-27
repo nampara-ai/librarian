@@ -1,0 +1,6 @@
+    Checking librarian-core v0.1.0 ($WORK/librarian/crates/librarian-core)
+    Checking librarian-app v0.1.0 ($WORK/librarian/crates/librarian-app)
+    Checking librarian-native v0.1.0 ($WORK/librarian/crates/librarian-native)
+    Checking librarian-wasm v0.1.0 ($WORK/librarian/crates/librarian-wasm)
+    Checking librarian-cli v0.1.0 ($WORK/librarian/crates/librarian-cli)
+    Finished `dev` profile [unoptimized] target(s) in 2m 33s

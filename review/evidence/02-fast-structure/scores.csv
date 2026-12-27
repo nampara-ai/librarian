@@ -1,0 +1,31 @@
+Dataset,Measure,Split,Scored,Baseline,Candidate,Delta
+OpenDataLoader,overall,all,200,0.90388646,0.90657413,+0.00268768
+OpenDataLoader,overall,development,100,0.91680501,0.92177272,+0.00496771
+OpenDataLoader,overall,holdout,100,0.89096790,0.89137555,+0.00040764
+OpenDataLoader,nid,all,200,0.93426656,0.93475968,+0.00049311
+OpenDataLoader,nid,development,100,0.93928551,0.94008776,+0.00080224
+OpenDataLoader,nid,holdout,100,0.92924761,0.92943160,+0.00018398
+OpenDataLoader,teds,all,42,0.81004470,0.84115627,+0.03111158
+OpenDataLoader,teds,development,17,0.90872089,0.98187124,+0.07315035
+OpenDataLoader,teds,holdout,25,0.74294488,0.74547010,+0.00252522
+OpenDataLoader,mhs,all,107,0.84612925,0.84721347,+0.00108422
+OpenDataLoader,mhs,development,63,0.86491240,0.86675385,+0.00184144
+OpenDataLoader,mhs,holdout,44,0.81923520,0.81923520,+0.00000000
+ParseBench tables,grits_trm_composite,all,503,0.69198089,0.71660155,+0.02462066
+ParseBench tables,grits_trm_composite,development,211,0.76850083,0.79491883,+0.02641801
+ParseBench tables,grits_trm_composite,holdout,292,0.63668737,0.66000927,+0.02332190
+ParseBench tables,grits_con,all,503,0.79176937,0.79369888,+0.00192951
+ParseBench tables,grits_con,development,211,0.84725981,0.86154761,+0.01428781
+ParseBench tables,grits_con,holdout,292,0.75167182,0.74467120,-0.00700062
+ParseBench tables,table_record_match,all,503,0.56741282,0.61607642,+0.04866360
+ParseBench tables,table_record_match,development,211,0.66622406,0.70885646,+0.04263240
+ParseBench tables,table_record_match,holdout,292,0.49601155,0.54903330,+0.05302175
+ParseBench formatting,semantic_formatting,all,456,0.53042195,0.55118706,+0.02076511
+ParseBench formatting,semantic_formatting,development,230,0.50988409,0.53965295,+0.02976886
+ParseBench formatting,semantic_formatting,holdout,226,0.55132330,0.56292531,+0.01160201
+ParseBench formatting,normalized_title_accuracy,all,401,0.50890061,0.51824185,+0.00934124
+ParseBench formatting,normalized_title_accuracy,development,200,0.49261079,0.51658400,+0.02397321
+ParseBench formatting,normalized_title_accuracy,holdout,201,0.52510939,0.51989145,-0.00521794
+ParseBench formatting,normalized_text_styling,all,363,0.58019674,0.60452495,+0.02432821
+ParseBench formatting,normalized_text_styling,development,180,0.58271194,0.60811720,+0.02540526
+ParseBench formatting,normalized_text_styling,holdout,183,0.57772277,0.60099159,+0.02326882

@@ -1,0 +1,479 @@
+{
+  "groups": {
+    "clean": {
+      "legacy": {
+        "all_caught_sheets": 0,
+        "caught": 0,
+        "changed": 0,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 1,
+        "fields": 176,
+        "kinds": {},
+        "labels": 0,
+        "located": 176,
+        "missed": 0,
+        "precision": 0.0,
+        "reasons": {
+          "different_symbols": 1
+        },
+        "recall": null,
+        "sheets": 16,
+        "unchanged": 176,
+        "warnings": 1
+      },
+      "recheck": {
+        "all_caught_sheets": 0,
+        "caught": 0,
+        "changed": 0,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 1,
+        "fields": 176,
+        "kinds": {},
+        "labels": 0,
+        "located": 176,
+        "missed": 0,
+        "precision": 0.0,
+        "reasons": {
+          "different_symbols": 1
+        },
+        "recall": null,
+        "sheets": 16,
+        "unchanged": 176,
+        "warnings": 1
+      },
+      "regular": {
+        "all_caught_sheets": 0,
+        "caught": 0,
+        "changed": 0,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 1,
+        "fields": 176,
+        "kinds": {},
+        "labels": 0,
+        "located": 176,
+        "missed": 0,
+        "precision": 0.0,
+        "reasons": {
+          "different_symbols": 1
+        },
+        "recall": null,
+        "sheets": 16,
+        "unchanged": 176,
+        "warnings": 1
+      },
+      "strict": {
+        "all_caught_sheets": 0,
+        "caught": 0,
+        "changed": 0,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 1,
+        "fields": 176,
+        "kinds": {},
+        "labels": 0,
+        "located": 176,
+        "missed": 0,
+        "precision": 0.0,
+        "reasons": {
+          "different_symbols": 1
+        },
+        "recall": null,
+        "sheets": 16,
+        "unchanged": 176,
+        "warnings": 1
+      }
+    },
+    "conflicts": {
+      "legacy": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 0,
+        "located": 192,
+        "missed": 0,
+        "precision": 1.0,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 16
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 96
+      },
+      "recheck": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 0,
+        "located": 192,
+        "missed": 0,
+        "precision": 1.0,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 16
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 96
+      },
+      "regular": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 0,
+        "located": 192,
+        "missed": 0,
+        "precision": 1.0,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 16
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 96
+      },
+      "strict": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 0,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 0,
+        "located": 192,
+        "missed": 0,
+        "precision": 1.0,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 16
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 96
+      }
+    },
+    "degraded": {
+      "legacy": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 135,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 0,
+        "located": 192,
+        "missed": 0,
+        "precision": 0.4155844155844156,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 151
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 231
+      },
+      "recheck": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 6,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 129,
+        "located": 192,
+        "missed": 0,
+        "precision": 0.9411764705882353,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 22
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 102
+      },
+      "regular": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 6,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 129,
+        "located": 192,
+        "missed": 0,
+        "precision": 0.9411764705882353,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 22
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 102
+      },
+      "strict": {
+        "all_caught_sheets": 16,
+        "caught": 96,
+        "changed": 96,
+        "corroborated": 0,
+        "extra": 135,
+        "false": 0,
+        "fields": 192,
+        "kinds": {
+          "date": {
+            "caught": 16,
+            "n": 16
+          },
+          "missing": {
+            "caught": 16,
+            "n": 16
+          },
+          "punctuation": {
+            "caught": 16,
+            "n": 16
+          },
+          "sign": {
+            "caught": 16,
+            "n": 16
+          },
+          "suffix": {
+            "caught": 16,
+            "n": 16
+          },
+          "sum": {
+            "caught": 16,
+            "n": 16
+          }
+        },
+        "labels": 129,
+        "located": 192,
+        "missed": 0,
+        "precision": 0.4155844155844156,
+        "reasons": {
+          "different_digits": 48,
+          "different_symbols": 32,
+          "missing_print_digits": 151
+        },
+        "recall": 1.0,
+        "sheets": 16,
+        "unchanged": 96,
+        "warnings": 231
+      }
+    }
+  },
+  "seal": "ec95629b031f768e5795d52f1af5786320ce69dad886ced1a9a05ac5b223091c"
+}

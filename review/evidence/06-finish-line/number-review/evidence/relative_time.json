@@ -1,0 +1,11 @@
+{
+  "n": 12,
+  "observed_ratio_minus_one": -0.0554836047109627,
+  "paired95": [
+    -0.13583571932907745,
+    0.03101254278404375
+  ],
+  "faster": 7,
+  "slower": 5,
+  "note": "This 12-file synthetic check is descriptive. It does not measure interference by concurrent processes."
+}

@@ -1,0 +1,26 @@
+{
+  "table": {
+    "dev": 211,
+    "hold": 292,
+    "ids_in_both": 0,
+    "identical_pdfs_in_hold": 0,
+    "hold_with_at_least_40_tokens": 279,
+    "hold_similar_after_masking_numbers": 0
+  },
+  "text_formatting": {
+    "dev": 241,
+    "hold": 235,
+    "ids_in_both": 0,
+    "identical_pdfs_in_hold": 0,
+    "hold_with_at_least_40_tokens": 187,
+    "hold_similar_after_masking_numbers": 0
+  },
+  "text_content": {
+    "dev": 253,
+    "hold": 253,
+    "ids_in_both": 0,
+    "identical_pdfs_in_hold": 0,
+    "hold_with_at_least_40_tokens": 196,
+    "hold_similar_after_masking_numbers": 0
+  }
+}

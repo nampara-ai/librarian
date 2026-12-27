@@ -1,0 +1,158 @@
+--- a/crates/librarian-native/src/parse/ink.rs
++++ b/crates/librarian-native/src/parse/ink.rs
+@@ -275,7 +275,87 @@
+     for (word, before) in page.words.iter_mut().zip(struck) {
+         word.marks.strikeout &= before || !word.text.chars().any(barred);
+     }
+-    page.rules = drawn;
++    let sampled = std::mem::replace(&mut page.rules, drawn);
++    if page.rules.is_empty() && matches!(boxes, stroke::Boxes::Transcript) {
++        page.rules = transcript_rules(&page.words, &sampled);
++    }
++}
++
++// Three matching horizontal rules can bound a header and its records.
++// A page frame, underlines and separators in running text need independent
++// support from the transcript before they become layout evidence.
++fn transcript_rules(words: &[Word], lines: &[Rect]) -> Vec<Rect> {
++    // Same minimum width and endpoint tolerance as the open-sided tables
++    // in the layout lattice. runs() bounds the source list to 512 strokes.
++    let mut sets: Vec<Vec<Rect>> = Vec::new();
++    for &line in lines.iter().filter(|r| r.finite() && r.w >= 40.) {
++        if let Some(group) = sets
++            .iter_mut()
++            .find(|g| (g[0].x - line.x).abs() <= 3. && (g[0].right() - line.right()).abs() <= 3.)
++        {
++            group.push(line);
++        } else {
++            sets.push(vec![line]);
++        }
++    }
++    let mut rules = Vec::new();
++    for mut group in sets {
++        if group.len() < 3 {
++            continue;
++        }
++        group.sort_by(|a, b| a.y.total_cmp(&b.y));
++        group.dedup_by(|a, b| (a.y - b.y).abs() <= 2.5);
++        if group.len() < 3 {
++            continue;
++        }
++        let first = group[0];
++        let end = group[group.len() - 1].y;
++        let mut inside: Vec<_> = words
++            .iter()
++            .filter(|w| {
++                (first.x..first.right()).contains(&w.bbox.cx())
++                    && (first.y..end).contains(&w.bbox.cy())
++                    && w.text.contains(char::is_alphanumeric)
++            })
++            .collect();
++        inside.sort_by(|a, b| a.bbox.cy().total_cmp(&b.bbox.cy()));
++        let mut lines = 0;
++        let mut header = false;
++        let mut gutters = [0_usize; 64];
++        let mut rest = &mut inside[..];
++        while let Some(first_word) = rest.first() {
++            let level = first_word.bbox.cy();
++            let height = first_word.bbox.h;
++            let count = rest.partition_point(|w| w.bbox.cy() <= level + 0.5 * height);
++            let (row, remaining) = rest.split_at_mut(count.max(1));
++            rest = remaining;
++            if level < group[1].y {
++                header = true;
++            }
++            lines += 1;
++            if row.len() < 2 || !row.iter().any(|w| w.text.contains(char::is_numeric)) {
++                continue;
++            }
++            row.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
++            // A gutter must be wider than ordinary interword spacing on
++            // several rows. The bins count support only. No synthetic rule
++            // is inserted at the estimated column position.
++            let mut edge = row[0].bbox.right();
++            for w in &row[1..] {
++                if w.bbox.x - edge >= height.max(w.bbox.h) {
++                    for (i, support) in gutters.iter_mut().enumerate() {
++                        let x = first.x + (i as f32 + 0.5) * first.w / 64.;
++                        *support += usize::from((edge..w.bbox.x).contains(&x));
++                    }
++                }
++                edge = edge.max(w.bbox.right());
++            }
++        }
++        if header && gutters.iter().any(|&n| n >= 3 && 2 * n >= lines) {
++            rules.extend(group);
++        }
++    }
++    rules
+ }
+ 
+ fn eligible(word: &Word) -> bool {
+@@ -310,7 +390,7 @@
+ }
+ 
+ // Treat the hidden transcript as coordinates on a disposable copy. Copy
+-// back style evidence only. Never validate or expose a hidden word here.
++// back style evidence and supported rules. Word visibility stays unchanged.
+ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
+     let mut sample = PageInput {
+         width: page.width,
+@@ -323,6 +403,9 @@
+         word.font = first;
+     }
+     measure(&mut sample, image, first, stroke::Boxes::Transcript);
++    if page.rules.is_empty() {
++        page.rules = sample.rules;
++    }
+     for (word, found) in page
+         .words
+         .iter_mut()
+@@ -377,6 +460,47 @@
+ mod tests {
+     use super::*;
+     use image::{Rgb, RgbImage};
++
++    #[test]
++    fn scanned_rules_need_aligned_records_inside_the_frame() {
++        let rules = [20., 40., 120.].map(|y| Rect::new(10., y, 200., 0.));
++        let mut words = Vec::new();
++        for y in [24., 48., 68., 88.] {
++            for (x, text) in [(20., "Batch"), (130., "48.15")] {
++                words.push(Word {
++                    text: text.into(),
++                    bbox: Rect::new(x, y, 40., 10.),
++                    hidden: true,
++                    size: 10.,
++                    ..Default::default()
++                });
++            }
++        }
++        let image = DynamicImage::ImageRgb8(RgbImage::from_fn(225, 140, |x, y| {
++            if (10..210).contains(&x) && matches!(y, 20 | 40 | 120) {
++                Rgb([0; 3])
++            } else {
++                Rgb([255; 3])
++            }
++        }));
++        let mut page = PageInput {
++            width: 225.,
++            height: 140.,
++            words: words.clone(),
++            ..Default::default()
++        };
++        layer(&mut page, &image, 2);
++        assert_eq!(page.rules.len(), 3);
++        let vector = Rect::new(12., 118., 80., 0.);
++        page.rules = vec![vector];
++        layer(&mut page, &image, 2);
++        assert_eq!(page.rules, [vector]);
++        assert!(transcript_rules(&words, &rules[1..]).is_empty());
++        for word in words.iter_mut().skip(1).step_by(2) {
++            word.bbox.x = 62.;
++        }
++        assert!(transcript_rules(&words, &rules).is_empty());
++    }
+ 
+     #[test]
+     fn marker_needs_text_and_local_colour() {

@@ -1,0 +1,220 @@
+From d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Sat, 26 Dec 2026 13:47:10 -0500
+Subject: [PATCH] Require stronger stroke contrast on searchable scans and
+ preserve the fresh OCR calibration
+
+---
+ README.md                                     |  2 +-
+ crates/librarian-native/src/parse/ink.rs      |  8 +-
+ .../librarian-native/src/parse/ink/stroke.rs  | 83 ++++++++++++++++---
+ docs/PARSING_FOUNDATION.md                    |  2 +-
+ docs/RUST_FOUNDATION.md                       |  2 +-
+ 5 files changed, 82 insertions(+), 15 deletions(-)
+
+diff --git a/README.md b/README.md
+index 0c426feed5f4d4a58d98b4e61f5db3c4165999df..63ab9f77ded1afe9b0c8db5072ec7edca1797e9d 100644
+--- a/README.md
++++ b/README.md
+@@ -246,7 +246,7 @@ librarian doctor --load-engines
+ librarian --help
+ ```
+ 
+-**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+diff --git a/crates/librarian-native/src/parse/ink.rs b/crates/librarian-native/src/parse/ink.rs
+index c3259f079b0b0edb775a39814247d551a401468d..6e84d708fc739885795fc26066e6e8af71ce8d65 100644
+--- a/crates/librarian-native/src/parse/ink.rs
++++ b/crates/librarian-native/src/parse/ink.rs
+@@ -203,6 +203,10 @@ fn barred(c: char) -> bool {
+ }
+ 
+ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
++    measure(page, image, first, stroke::Boxes::Recognized);
++}
++
++fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke::Boxes) {
+     let gray = image.to_luma8();
+     let (sx, sy) = (
+         gray.width() as f32 / page.width,
+@@ -252,7 +256,7 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+                 .total_cmp(&page.words[b.word].bbox.x)
+         });
+     }
+-    if let Some(bold) = stroke::bold(&lines) {
++    if let Some(bold) = stroke::bold(&lines, boxes) {
+         for (looks, bold) in lines.iter().zip(bold) {
+             let italic = spread(looks, |look| look.slant, 1.03, 0.97);
+             for ((look, bold), italic) in looks.iter().zip(bold).zip(italic) {
+@@ -318,7 +322,7 @@ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
+         word.origin = Origin::OcrLayer;
+         word.font = first;
+     }
+-    style(&mut sample, image, first);
++    measure(&mut sample, image, first, stroke::Boxes::Transcript);
+     for (word, found) in page
+         .words
+         .iter_mut()
+diff --git a/crates/librarian-native/src/parse/ink/stroke.rs b/crates/librarian-native/src/parse/ink/stroke.rs
+index ff7d1d04f07fca751fcd09e8acff99e404fb85d7..9448aa0fd982294f90ee82c5069252bf622b8fca 100644
+--- a/crates/librarian-native/src/parse/ink/stroke.rs
++++ b/crates/librarian-native/src/parse/ink/stroke.rs
+@@ -2,7 +2,30 @@ use super::Look;
+ 
+ const LEAST: usize = 20;
+ const LETTERS: usize = 3;
+-const HALO: f32 = 1.1;
++// An embedded text layer reports advance boxes in a substitute face.
++// A wider margin for evidence avoids classifying normal strokes as bold
++// when the boxes do not follow the actual outlines.
++#[derive(Clone, Copy)]
++pub(super) enum Boxes {
++    Recognized,
++    Transcript,
++}
++
++impl Boxes {
++    fn halo(self) -> f32 {
++        match self {
++            Self::Recognized => 1.1,
++            Self::Transcript => 0.5,
++        }
++    }
++    fn contrast(self) -> f32 {
++        match self {
++            Self::Recognized => 0.18,
++            Self::Transcript => 0.34,
++        }
++    }
++}
++
+ const THINNEST: f32 = 0.012;
+ const STEP: f32 = 0.02;
+ const WIDTH: f32 = 0.04;
+@@ -20,8 +43,8 @@ struct Regular {
+ }
+ 
+ impl Regular {
+-    fn threshold(self) -> f32 {
+-        self.middle + (2.1 * self.spread).clamp(0.18, 0.5)
++    fn threshold(self, boxes: Boxes) -> f32 {
++        self.middle + (2.1 * self.spread).clamp(boxes.contrast(), 0.5)
+     }
+ }
+ 
+@@ -67,17 +90,20 @@ fn regular(values: &[f32]) -> Option<Regular> {
+     })
+ }
+ 
+-fn weight(look: &Look) -> f32 {
+-    ((look.stroke - HALO) / look.size).max(THINNEST).ln()
++fn weight(look: &Look, boxes: Boxes) -> f32 {
++    ((look.stroke - boxes.halo()) / look.size)
++        .max(THINNEST)
++        .ln()
+ }
+ 
+-fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
++fn trace(looks: &[Look], boxes: Boxes, regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
+     let mut totals = [0.0f32; 2];
+     let mut came: Vec<[usize; 2]> = Vec::with_capacity(looks.len());
+     for look in looks {
+         let usual = regular(look);
+         let extra = if look.dense { DENSE } else { 0.0 };
+-        let lead = ((weight(look) - usual.threshold() - extra) / usual.spread).clamp(-2.5, 2.5)
++        let lead = ((weight(look, boxes) - usual.threshold(boxes) - extra) / usual.spread)
++            .clamp(-2.5, 2.5)
+             * (look.letters as f32 / 4.0).min(1.0)
+             / 2.0;
+         let from: [usize; 2] = std::array::from_fn(|state| {
+@@ -102,12 +128,12 @@ fn trace(looks: &[Look], regular: impl Fn(&Look) -> Regular) -> Vec<bool> {
+     bold
+ }
+ 
+-pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
++pub(super) fn bold(lines: &[Vec<Look>], boxes: Boxes) -> Option<Vec<Vec<bool>>> {
+     let words: Vec<(f32, f32)> = lines
+         .iter()
+         .flatten()
+         .filter(|look| look.letters >= LETTERS)
+-        .map(|look| (look.size.ln(), weight(look)))
++        .map(|look| (look.size.ln(), weight(look, boxes)))
+         .collect();
+     if words.len() < LEAST {
+         return None;
+@@ -152,5 +178,42 @@ pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
+             .find(|(at, _)| (size - at).abs() < 0.07 && (size - body).abs() > 0.1)
+             .map_or(main, |found| found.1)
+     };
+-    Some(lines.iter().map(|looks| trace(looks, usual)).collect())
++    Some(
++        lines
++            .iter()
++            .map(|looks| trace(looks, boxes, usual))
++            .collect(),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn line(stroke: f32) -> Vec<Look> {
++        (0..8)
++            .map(|i| Look {
++                word: i,
++                size: 24.,
++                stroke,
++                slant: 1.,
++                letters: 5,
++                dense: false,
++            })
++            .collect()
++    }
++
++    #[test]
++    fn transcript_needs_visible_weight_change() {
++        let rows = [
++            line(1.8),
++            line(1.8),
++            line(1.8),
++            line(1.8),
++            line(2.05),
++            line(2.8),
++        ];
++        let got = bold(&rows, Boxes::Transcript).unwrap();
++        assert!(got[..5].iter().flatten().all(|&v| !v));
++        assert!(got[5].iter().all(|&v| v));
++    }
+ }
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 6b6ff421246478a0668510d942cc0772e8a19f12..48ecd8b1390b62c8dd0f2ba94f2d6c5917884eda 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -280,7 +280,7 @@ The bundled engine works in these steps:
+ 
+ Tesseract supplies a word box for size and stroke measurements. A separate line-height box supports matching with native words.
+ 
+-**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index e2739939f5ea59dc81920b198a04e6536f5c39af..4990ff09dad187ce3c3225e5fc2fbf87ede6a1fc 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -884,7 +884,7 @@ A repeated parse without the record reuses matching outputs and completes a miss
+ 
+ Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+ 
+-**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
++**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+ Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,60 @@
+{
+ "package": "Librarian-Fast-Structure.zip",
+ "order": [
+  "path",
+  "size",
+  "sha256"
+ ],
+ "members": [
+  [
+   "Librarian-Fast-Mode.png",
+   1822329,
+   "56bc90950f93227c3ec8b85f8add6e3b0cbc494a456f0fde603236c8b1cd561d"
+  ],
+  [
+   "Librarian-Fast-Structure.bundle",
+   18044,
+   "119c7bd79ffe1786fc1662c3cdacbab88cf8aa944b7fededb1d2827811cd0c81"
+  ],
+  [
+   "Librarian-Fast-Structure.patch",
+   74100,
+   "896eb8f02b06a72d316ed8437827b55464529819997bffe865e75159cba0c5b7"
+  ],
+  [
+   "REPORT.txt",
+   8495,
+   "9d10f354d9b82fed9af8d58023d948311a44f5cf3f37a6e10b5fa8ecb94be11c"
+  ],
+  [
+   "SHA256SUMS",
+   776,
+   "dc1bdbfb2cdcb84c74dfa5725344b0f8759cf35558b49d4c4230a80a780d6331"
+  ],
+  [
+   "START-HERE.txt",
+   3401,
+   "aeb6f21399ade6ba4af41b1156984cdcfe0282d4d8a680e5f448692834839db8"
+  ],
+  [
+   "librarian-source.tar.gz",
+   3639605,
+   "5781149ddcd8be5a189675fb9f2354ecb84f3523ff42c811091e49dc0bf0df2f"
+  ],
+  [
+   "measurements.json",
+   17667,
+   "945e0ee719ae39c1cb64acc1a78f711759827d614250ff33e19b0da4d733163e"
+  ],
+  [
+   "scores.csv",
+   2389,
+   "a403629a3fd4037af5e94dad8b6769e59af253768d459c39c5f9620c574a83c7"
+  ],
+  [
+   "verify-local.sh",
+   1665,
+   "4b013b7293205f151a0ad2ae8f23094fdd31cb9369cb71301c76bb112691dc6d"
+  ]
+ ]
+}

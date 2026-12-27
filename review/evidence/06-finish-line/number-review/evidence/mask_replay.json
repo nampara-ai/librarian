@@ -1,0 +1,17 @@
+{
+  "design": "One hidden candidate withheld in memory per replay. Real cached OCR of synthetic print. Variants share a source. No PDF was rewritten.",
+  "script": "970cb47414d90113b9c339d485d4b6909160cf144abfb2dade2df9e5326eadc2",
+  "method": "6e48392f135d77a83a8f1c14d52da19ad562b894fcad3c803947fefdc5b71f4b",
+  "manifest": "2f0656443bee20a054d63edca5239a90aa964610e376288af5cb8bfeda6baee4",
+  "binary": "70763651ea179f0f97cb0db432b8a815e57d0a8e7100e6672e4bfac385225025",
+  "counts": {
+    "clean_sheets": 16,
+    "existing_alerts": 0,
+    "masked_runs": 192,
+    "detected": 192,
+    "no_alert": 0,
+    "off_target_alerts": 0,
+    "masked_runs_with_extra_fragments": 28,
+    "new_alerts": 236
+  }
+}

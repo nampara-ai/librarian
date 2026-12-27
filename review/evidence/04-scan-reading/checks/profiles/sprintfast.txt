@@ -1,0 +1,19 @@
+sprintfast dev text_formatting 241 changed 3
+text_formatting/dev pages 241/241 scored 3 primary-n/a=11 3.82s semantic_formatting=0.576802(230) normalized_title_accuracy=0.572643(200) normalized_text_styling=0.632971(180) normalized_latex=0.055556(18) normalized_code_block=0.000000(4)
+
+sprintfast dev text_content 253 changed 4
+text_content/dev pages 253/253 scored 4 primary-n/a=0 14.22s content_faithfulness=0.735905(253)
+
+sprintfast dev table {'b': 'track', 'lib': 'no', 'n': 211, 'elapsed': 5.209487284000716, 'pages': 211, 'ocr': 0, 'structure': 0, 'affinity': [4, 5, 6, 7], 'sha': '099f99d980b18ac05d2ffdab791df826deffd67408818c483e00bae5b62b1f96'}
+sprintfast dev table 211 changed 0
+sprintfast hold text {'b': 'track', 'lib': 'no', 'n': 254, 'elapsed': 5.5391505070001585, 'pages': 254, 'ocr': 0, 'structure': 0, 'affinity': [4, 5, 6, 7], 'sha': '099f99d980b18ac05d2ffdab791df826deffd67408818c483e00bae5b62b1f96'}
+sprintfast hold text_formatting 235 changed 5
+text_formatting/hold pages 235/235 scored 235 primary-n/a=9 12.65s semantic_formatting=0.578077(226) normalized_title_accuracy=0.529382(201) normalized_text_styling=0.621101(183) normalized_latex=0.000000(14) normalized_code_block=0.000000(1)
+
+sprintfast hold text_content 253 changed 5
+text_content/hold pages 253/253 scored 253 primary-n/a=0 45.75s content_faithfulness=0.738055(253)
+
+sprintfast hold table {'b': 'track', 'lib': 'no', 'n': 292, 'elapsed': 3.1269105279989162, 'pages': 292, 'ocr': 0, 'structure': 0, 'affinity': [4, 5, 6, 7], 'sha': '099f99d980b18ac05d2ffdab791df826deffd67408818c483e00bae5b62b1f96'}
+sprintfast hold table 292 changed 1
+table/hold pages 292/292 scored 292 primary-n/a=0 49.43s grits_trm_composite=0.668627(292) grits_con=0.748567(292) table_record_match=0.562371(292)
+

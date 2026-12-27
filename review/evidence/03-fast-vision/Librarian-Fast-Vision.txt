@@ -1,0 +1,94 @@
+LIBRARIAN   /   FAST VISION
+Engineering results for Jake Lundahl, Nampara
+December 26, 2026   •   local build d77d3cc
+
+THE CALL
+
+Fast mode cleared Nutrient's published ParseBench table score with OCR off. The previous build scored 0.71660. This build scored 0.73524. Nutrient DWS (Agentic) is listed at 0.72130. That moves Librarian from 0.00470 behind to 0.01394 ahead on the full table set.
+
+Formatting crossed the reference with selective local OCR enabled. That option scored 0.67322 against 0.64660. With OCR off, the score was 0.57903. The selective text score of 0.81003 leaves a 0.03447 gap to 0.84450. An across-the-board fast-mode win remains open.
+
+The most encouraging result for deployment came from a direct comparison of the two settings on the same held-out formatting cases. Switching on selective OCR improved 29, tied 197 and hurt zero. For text, it helped 50, tied 190 and hurt 13. The extra work buys real coverage. A workflow involving evidence or client documents should retain the source, record OCR provenance and surface uncertain passages for review.
+
+WHAT CHANGED
+
+A table can look like a set of unrelated paragraphs when the PDF stores each label, amount and rule separately. Librarian now uses the printed geometry to identify populated grids, separate neighboring panels, resolve highlighted cells and amount columns, and assign repeated subheadings under a shared header. The parser can follow strong evidence from a populated grid when the existing classifier misses a table. Heading and inline style logic also handles stacked headings, bilingual labels and spacing in East Asian text.
+
+Some searchable scans already contain every word in a hidden layer. The software that created the layer may have assigned the same font to all of them. Librarian reuses the words and measures the ink in their locations on qualifying pages. It looks for changes in stroke weight, slant, lines and color. The raster is bounded to 1,800 by 2,400 pixels. A separate ink_font field preserves the distinction between inferred appearance and the original font. The original text, positions and visibility stay available. Workers can skip optional drawing on a retry.
+
+A page made entirely of pixels requires a reader to recover words. The experimental command-line option --ocr=selective uses a local OCR engine on sparse pages and substantial regions with missing text. An eight-by-eight coverage check suppresses redundant reading where selectable text already covers a large image. A few typed form answers leave the underlying scan eligible. Small graphics on text-rich pages can be skipped. Use regular --ocr where reading those regions is essential.
+
+The default uses the existing compiled decision trees and deterministic geometry and pixel measurements. It needs no separately installed recognition or structure model. The optional reader in these trials was Tesseract 5.5.0 with trained English data. Both paths ran locally on CPU. No GPU, remote inference service or optional layout or table model participated. The results say little about other OCR languages or backends.
+
+HOW TO READ THE NUMBERS
+
+These are internal runs on public benchmarks. Nutrient's ParseBench entry is marked unverified in the pinned leaderboard. We used its published scores. We did not run Nutrient software. No matched per-page Nutrient outputs were available for ParseBench. The comparison cannot establish statistical superiority over that provider. The pinned references and reproduction instructions are in checks/README.txt in the engineering archive.
+
+For each ParseBench measure below, the numbers follow the same order. Previous fast build, final fast build, final build with selective OCR, then the published Nutrient reference.
+
+Tables, 503 examples. 0.71660, 0.73524, 0.74228, 0.72130.
+Semantic formatting, 456 scored examples. 0.55119, 0.57903, 0.67322, 0.64660.
+Content faithfulness, 506 examples. 0.73696, 0.73698, 0.81003, 0.84450.
+
+The table score combines cell content and record matching. Fast record matching rose from 0.61608 to 0.64221. The cell content component rose from 0.79370 to 0.80485. Fast heading accuracy rose from 0.51824 to 0.55096 and reached 0.63133 with selective OCR. The corresponding text styling scores were 0.60452, 0.63101 and 0.74556. Math and code formatting remain weak on small subsets. Charts and visual grounding were outside this evaluation.
+
+The upstream ParseBench command independently reproduced the final default table and formatting scores to four decimals with zero missing outputs. The official metric emitted a formatting value for 456 of 476 inputs. All 476 were processed. The other 20 had no applicable headline metric. We weighted both halves by their applicable counts. Summaries use the upstream evaluator with the repository's Markdown-to-HTML table adapter and LLM normalization disabled. On text, caching identical normalizations reproduced every development baseline score in a separate uncached run.
+
+WHAT SURVIVED OUTSIDE DEVELOPMENT
+
+ParseBench reserves groups by hashing a normalized source name. The development and reserved counts were 211 and 292 for tables, 230 and 226 for scored formatting, and 253 and 253 for content. Across each split the audit found no common source IDs, identical PDF hashes or high-similarity masked text matches among renderings with at least 40 tokens. Short or unreadable pages limit the last check. Common templates and prior training overlap remain possible.
+
+Development pages guided the work. The reserved pages were scored in aggregate across multiple builds. The full set includes development. Treat the reserved scores as regression evidence. Repeated aggregate checks limit their value as a fresh blind test. The intervals below resample document groups 20,000 times and describe uncertainty in changes between Librarian builds. They do not correct for repeated experiments.
+
+Tables. The previous, default and selective development scores were 0.79492, 0.82744 and 0.82642. The reserved scores were 0.66001, 0.66863 and 0.68148. Default improved six examples and tied 286. The 292 examples represent 48 source groups. The estimated 95 percent interval for the default gain was 0.00000 to 0.01519. Selective improved 15 and hurt three versus the previous build. Its interval ran from negative 0.00375 to positive 0.04829. Gains are concentrated.
+
+Formatting. Development scored 0.53965, 0.57753 and 0.68273. Reserved cases scored 0.56293, 0.58057 and 0.66355. Default improved 13 and hurt one versus the previous build. Selective improved 42 and hurt one. The estimated interval for the selective gain over the previous build ran from 0.06921 to 0.13486. Over the new default, the interval ran from 0.05390 to 0.11481.
+
+Content. Development scored 0.73584, 0.73591 and 0.81185. Reserved cases scored 0.73809, 0.73806 and 0.80821. The default change was essentially zero. Selective improved 54 and hurt 21 versus the previous build. The estimated interval for that gain ran from 0.05063 to 0.09099.
+
+THE OUTSIDE TESTS
+
+We froze a separate challenge of 177 generated PDFs using real table contents from 106 OmniDocBench source images, including 61 tables with spanning cells, across five layouts. This tests native table reconstruction in isolation. The score rose from 0.66717 to 0.66896. One table improved, 176 tied and zero declined. The source-cluster interval ran from zero to 0.00618. The final build produced byte-identical Markdown to the first vision build on all 177. Evidence for broad table improvement remains limited.
+
+A separate set used 48 real English page images from OmniDocBench. We tested the same images as bare scans and as PDFs with a Tesseract-generated searchable layer. On searchable copies the default heading F1 rose from 0.5731 to 0.6196. Page-level table TEDS fell from 0.3084 to 0.2954 across 24 eligible pages. The drop merits investigation before enabling this path for scan-heavy tabular work.
+
+On bare image PDFs the default had no text layer to read. Selective OCR ran on all 48 pages. It matched 67 of 101 title labels and proposed 273 titles in total. Title F1 was 0.3583 and table TEDS was 0.2774. False headings on these images are a particular concern. The searchable version sent one of the 48 pages to OCR under the selective policy. These are lab diagnostics using external material. They have different protocols from an official OmniDocBench leaderboard.
+
+In a small Tabula cross-check, the three files with CSV references had 295 reference cells. Both fast builds matched 292 of those cells and emitted 685 candidate cells. The CSVs can cover part of the page. Treat this as a regression check with limited coverage.
+
+THE DECISION TO GIVE UP A LITTLE BENCHMARK SCORE
+
+The first vision commit, a545311, applied its existing OCR stroke calibration to hidden transcripts. In an outside test on 60 rerendered pages it marked 261 of 2,114 plain control words bold. That set became calibration material. We changed the handling of substituted text boxes and required a stronger contrast before declaring a word bold. Newly recognized OCR words kept the original calibration.
+
+A second test was frozen before the two candidates ran. It used 72 synthetic searchable pages across 12 font families at 144 and 200 DPI. Of 20,962 words, 2,134 were genuinely bold. False bold markings fell from 2,363 to 188. Precision rose from 43.1 to 88.8 percent, recall fell from 83.8 to 69.8 percent, and F1 rose from 0.569 to 0.781. The revised rule missed 645 genuinely bold words. It recognized 82.3 percent of bold words in longer runs and 23.7 percent of isolated bold words. Clean transcripts gave this test favorable geometry.
+
+The first build had scored 0.58068 on formatting with OCR off and 0.67487 with selective OCR. We kept the correction in d77d3cc because it substantially reduced invented emphasis on the separate challenge. The earlier commit remains available for review.
+
+OPEN DATA LOADER
+
+We rescored stored Nutrient Markdown using the same local DP-Bench scorer as Librarian. Of 200 pages, 42 contributed a table score and 107 contributed a heading score. In the following lines the scores are final default, final selective, then stored Nutrient.
+
+Overall. 0.90679, 0.90855, 0.88507.
+Reading order. 0.93477, 0.94086, 0.92501.
+Table TEDS. 0.84116, 0.84116, 0.70805.
+Headings. 0.84779, 0.83904, 0.81902.
+
+On the 42 eligible table pages, the default led 22 times, tied 13 and trailed seven. The 95 percent paired page bootstrap interval for the mean gain ran from 0.05302 to 0.22315. The previous fast build already scored 0.84116 on these tables.
+
+The 100 reserved pages tell a more cautious story. Overall scores were 0.89112, 0.89509 and 0.89390. Reading order scored 0.92943, 0.93586 and 0.92722. Table scores on 25 eligible pages were 0.74547, 0.74547 and 0.70151. Heading scores on 44 eligible pages were 0.81750, 0.81384 and 0.84827. Every reserved paired interval against the stored reference included zero. Treat these as benchmark-specific comparisons.
+
+COST ON FOUR LOGICAL CPUS
+
+We restricted the parser to four logical CPUs on a shared Linux host with an AMD EPYC 9V74. Each of three builds or settings got a warmup followed by six rotating runs. We timed CLI startup, parsing, and output to a new directory on the 200 OpenDataLoader PDFs. File caches were warm. Worker and library initialization were included. These are lab measurements. Your Mac mini and real intake mix need separate timings.
+
+In a separate run after the other benchmark jobs finished, median times were 1.50 seconds for the previous fast build, 1.73 seconds for final fast, and 7.28 seconds for selective. That is about 115.8 pages per second for final fast and 27.5 for selective. The reader ran on 44 of 200 pages. The first round, with other activity on the host, measured 2.02, 1.71 and 9.59 seconds respectively. The raw observations are in measurements.json.
+
+Scan density drives cost. The ParseBench formatting jobs contained 480 actual pages in 476 inputs. The selective reader ran on 146 pages. The combined parse times under concurrent lab load were 14.82 seconds for the default and 99.79 seconds for selective. The table jobs used the reader on 22 of 503 pages and took 12.59 and 23.92 seconds respectively. These single passes are workload illustrations. They exclude scoring. Different groups share source files.
+
+RELIABILITY AND RELEASE
+
+The default stress sweep covered 1,470 files. It parsed 1,424 files containing 2,942 pages and refused 25 protected and 21 damaged or invalid files. The sweep reported zero accounting failures or process crashes. Seventy-four targeted Rust tests passed, along with workspace formatting and strict Clippy checks. The sweep covers the default mode. It gives no equivalent reliability estimate for selective OCR.
+
+The local Git branch is codex/scan-weight. Its final commit is d77d3cc9668d3de98fb3a3d518b8828b5f0ba0a3. The archive includes a Git bundle from Claude's 240a0e8, two patches from the previous 388df9c build, a complete source archive, the full score ledger and the check scripts. The branch remains local. No changes were pushed to GitHub.
+
+I would pilot the default on born-digital records. I would offer selective OCR for mixed packets with explicit review of uncertain text and table structure. For the next evaluation, freeze the build, draw a fresh collection of entire document packets from new sources, and have independent reviewers label them before seeing output. Measure numbers assigned to the wrong row or column, omitted lines, invented emphasis, spurious headings and review minutes per hundred pages. Reserve the new collection for one release decision. The highest priority is reading order and line recovery on sparse scans, followed by table structure on searchable scans.

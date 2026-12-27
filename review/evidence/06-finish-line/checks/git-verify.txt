@@ -1,0 +1,8 @@
+$WORK/deliver5/Librarian-Finish-Line.bundle is okay
+The bundle contains this ref:
+baf1bad26018a0b0efe565a8586e04bf98192f0e refs/heads/codex/heading-reliability
+The bundle requires this ref:
+240a0e8a12d4dc698b61496cd825f9e2f1d0ce62 
+The bundle uses this hash algorithm: sha1
+Patch matches the full Git tree.
+Applied both commits in fresh checkout with git am. The resulting tree matched baf1bad.

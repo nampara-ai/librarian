@@ -1,0 +1,217 @@
+{
+  "largest_child_rss_kib": 345640,
+  "logical_CPUs": [
+    8
+  ],
+  "pairs": [
+    {
+      "input": "13df5cd6f0563caee6",
+      "legacy": {
+        "cpu": 2.184158,
+        "wall": 2.1849819640010537
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 2.364184,
+        "wall": 2.3660723350003536
+      }
+    },
+    {
+      "input": "87f47ea39eefaa4165",
+      "legacy": {
+        "cpu": 2.059991,
+        "wall": 2.0604797340020014
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 1.9063369999999988,
+        "wall": 1.9067402250002488
+      }
+    },
+    {
+      "input": "52c86b627b5370103c",
+      "legacy": {
+        "cpu": 1.9575949999999995,
+        "wall": 1.9596878720003588
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 2.060187000000001,
+        "wall": 2.0609016960006556
+      }
+    },
+    {
+      "input": "9b6b220b3ccd754f67",
+      "legacy": {
+        "cpu": 2.3863640000000004,
+        "wall": 2.3867372530003195
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 2.0134210000000046,
+        "wall": 2.014641660000052
+      }
+    },
+    {
+      "input": "1df6158d3e13194a0b",
+      "legacy": {
+        "cpu": 2.124637,
+        "wall": 2.1258901209985197
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 1.894880999999998,
+        "wall": 1.8954173419988365
+      }
+    },
+    {
+      "input": "91cd0acd233f61ff9c",
+      "legacy": {
+        "cpu": 2.0453199999999967,
+        "wall": 2.0473746269999538
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 2.135947999999999,
+        "wall": 2.1395593140005076
+      }
+    },
+    {
+      "input": "5d2af34e184080bd08",
+      "legacy": {
+        "cpu": 2.0799379999999985,
+        "wall": 2.0804081309979665
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 2.045300000000001,
+        "wall": 2.046736961998249
+      }
+    },
+    {
+      "input": "940e5f27d742fd85a4",
+      "legacy": {
+        "cpu": 2.5911279999999977,
+        "wall": 2.592023495999456
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 1.9074189999999973,
+        "wall": 1.9082428379988414
+      }
+    },
+    {
+      "input": "dd22b6857d088a3eb8",
+      "legacy": {
+        "cpu": 2.089978000000002,
+        "wall": 2.091838705000555
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 2.577863999999998,
+        "wall": 2.579308950000268
+      }
+    },
+    {
+      "input": "f0f991c30df504c967",
+      "legacy": {
+        "cpu": 2.1770420000000072,
+        "wall": 2.177544512996974
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 2.309035999999999,
+        "wall": 2.3095180169984815
+      }
+    },
+    {
+      "input": "8ddc01845795498cff",
+      "legacy": {
+        "cpu": 2.214936999999999,
+        "wall": 2.567385074999038
+      },
+      "order": [
+        "regular",
+        "legacy"
+      ],
+      "regular": {
+        "cpu": 2.228853000000001,
+        "wall": 2.2295019869998214
+      }
+    },
+    {
+      "input": "1cd526f1adb46085be",
+      "legacy": {
+        "cpu": 2.4702290000000033,
+        "wall": 2.4768903529984527
+      },
+      "order": [
+        "legacy",
+        "regular"
+      ],
+      "regular": {
+        "cpu": 1.8082510000000056,
+        "wall": 1.8103451899987704
+      }
+    }
+  ],
+  "script": "2c344c8a68c1180c5f7fa76fb16b41ff302a09cc1399a8cf0325ae31a3a2a04b",
+  "seal": "ec95629b031f768e5795d52f1af5786320ce69dad886ced1a9a05ac5b223091c",
+  "setup": "12 matched synthetic pairs. Two unscored warmup calls. Alternating order. Includes CLI startup, rasterization, local OCR, comparison, JSON writing. Shared Linux host.",
+  "summary": {
+    "cpu": {
+      "mean_paired_change": -0.09413633333333345,
+      "median": {
+        "legacy": 2.1508395000000036,
+        "regular": 2.052743500000001
+      },
+      "median_paired_change": -0.010360999999997844,
+      "total": {
+        "legacy": 26.381317000000003,
+        "regular": 25.251681000000005
+      }
+    },
+    "wall": {
+      "mean_paired_change": -0.12368794399996356,
+      "median": {
+        "legacy": 2.151717316997747,
+        "regular": 2.0538193289994524
+      },
+      "median_paired_change": -0.09370533900073497,
+      "total": {
+        "legacy": 26.75124184399465,
+        "regular": 25.266986515995086
+      }
+    }
+  }
+}

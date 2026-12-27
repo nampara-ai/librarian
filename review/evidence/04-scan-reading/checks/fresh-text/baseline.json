@@ -1,0 +1,92 @@
+{
+  "binary": "10e18757d8f85c2d8358e49e3016140dbb73cea721d5f209bf3eb83f4f3a4140",
+  "pdfium": "224f8ece41f7e35891f11c10073b7b7062d7a18e9ef870586162a85c46130f7d",
+  "protocol_digest": "65bcff37864b4a8549a27a5f52544992dd88c04a45a4e49f3ff4cb4cf2b75aef",
+  "selective": true,
+  "control": null,
+  "jobs": 1,
+  "affinity": [
+    7
+  ],
+  "groups": {
+    "forms": {
+      "files": 50,
+      "seconds": 71.46626236999873,
+      "exitcode": 0,
+      "replies": 50,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 50,
+      "structure_pages": 0,
+      "counts": {
+        "ref": 8726,
+        "pred": 7613,
+        "match": 6468,
+        "bigrams": 6487,
+        "bigram_matches": 4141
+      },
+      "metrics": {
+        "word_precision": 0.8495993694995403,
+        "word_recall": 0.7412330964932387,
+        "word_f1": 0.7917253197870127,
+        "entity_bigram_recall": 0.6383536303375983,
+        "bag_word_error": 0.26804950721980286
+      }
+    },
+    "old_scans": {
+      "files": 36,
+      "seconds": 116.3448908499995,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 36,
+      "structure_pages": 0,
+      "counts": {
+        "present": 108,
+        "exact_present_hit": 21,
+        "soft_present_hit": 24,
+        "order": 63,
+        "exact_both": 10,
+        "exact_ordered": 10,
+        "soft_both": 13,
+        "soft_ordered": 13
+      },
+      "metrics": {
+        "exact_phrase_recall": 0.19444444444444445,
+        "exact_order_end_to_end": 0.15873015873015872,
+        "exact_pair_coverage": 0.15873015873015872,
+        "exact_order_conditional": 1.0,
+        "soft_phrase_recall": 0.2222222222222222,
+        "soft_order_end_to_end": 0.20634920634920634,
+        "soft_pair_coverage": 0.20634920634920634,
+        "soft_order_conditional": 1.0
+      }
+    },
+    "multi_column": {
+      "files": 36,
+      "seconds": 16.965576386000976,
+      "exitcode": 0,
+      "replies": 36,
+      "failed": 0,
+      "missing": 0,
+      "ocr_pages": 7,
+      "structure_pages": 0,
+      "counts": {
+        "order": 140,
+        "exact_both": 102,
+        "exact_ordered": 100,
+        "soft_both": 119,
+        "soft_ordered": 117
+      },
+      "metrics": {
+        "exact_order_end_to_end": 0.7142857142857143,
+        "exact_pair_coverage": 0.7285714285714285,
+        "exact_order_conditional": 0.9803921568627451,
+        "soft_order_end_to_end": 0.8357142857142857,
+        "soft_pair_coverage": 0.85,
+        "soft_order_conditional": 0.9831932773109243
+      }
+    }
+  }
+}

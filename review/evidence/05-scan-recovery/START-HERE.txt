@@ -1,0 +1,56 @@
+LIBRARIAN    /    Scan recovery
+December 26, 2026
+
+The engineering report and scores.csv explain the results. The headline CPU profile is selective local Paddle OCR. For ParseBench the reader-facing version uses --link-labels. For OpenDataLoader the standard benchmark projects plain Markdown. measurements.json includes the other profiles and the independent checks. Keep the numeric safeguards and the evaluation caveats with any performance claim.
+
+Local branch   codex/scan-recovery
+Current head   10efe327c5b42fdbaca23f3aa4fdde3f87fbfc68
+Previous kit   903197c06ba38055b88f220b42950bb384ba4a96
+Base commit    240a0e8a12d4dc698b61496cd825f9e2f1d0ce62
+
+CHOOSE ONE INSTALLATION PATH
+
+From a Librarian checkout containing the base commit, use the bundle to create a new local branch and worktree. Replace /path/to/kit with this unpacked directory.
+
+git bundle verify /path/to/kit/Librarian-Scan-Recovery.bundle
+git fetch /path/to/kit/Librarian-Scan-Recovery.bundle refs/heads/codex/scan-recovery
+git worktree add -b review/scan-recovery ../librarian-review FETCH_HEAD
+cd ../librarian-review
+git rev-parse HEAD
+
+The hash should equal the current head above. The remote stays untouched.
+
+If you already have the previous kit's commit, the incremental patch contains the two additional commits.
+
+git worktree add -b review/scan-recovery ../librarian-review 903197c06ba38055b88f220b42950bb384ba4a96
+cd ../librarian-review
+git am /path/to/kit/Scan-Recovery.patch
+
+If no local history is available, extract the complete tracked source tree.
+
+tar -xzf librarian-source.tar.gz
+cd librarian
+
+BUILD AND RUN
+
+Use the repository README for system dependencies, engine installation and license details. This package contains source and research scripts. Supply PDFium, OCR assets and optional Tesseract data separately. The tuning runs used Linux x86-64, Rust 1.96.0 and an optimized release build. Run from a source directory.
+
+cargo build --locked --release -p librarian-cli --bin librarian
+target/release/librarian parse --help
+
+Use a fresh output folder for each run. Supply --library as a global option pointing at your installed engine workspace. The selective profile falls back to Tesseract when the Paddle reader is absent. Verify the installed engines before comparing numbers.
+
+target/release/librarian --library /path/to/library parse scans.pdf --ocr=selective --link-labels --words -o result --create-output
+target/release/librarian --library /path/to/library parse scans.pdf --ocr=multilingual --link-labels --words -o result-multi --create-output
+
+Omit --link-labels for conventional clickable links. The visible-label projection keeps printed addresses, leaves Markdown labels as styled text and retains extracted link destinations in the JSON. The optional multilingual mode needs Tesseract, its osd data and a supported language pack in addition to Paddle. Run tesseract --list-langs before trying it. The checks directory includes the precise inventory and model hashes. For four-worker directory runs add --jobs 4. The tests used a path to a local PDFium shared library via --pdfium.
+
+REVIEW
+
+Keep the old deployment available until the new binary has passed checks on your own material. Review money, dates, exhibit numbers, footnotes, OCR conflicts, headings and layout-sensitive clauses against the actual page. Exact source accounting can coexist with incorrect text. For example, a mistaken amount in the invisible text layer can survive a new reading. Neither OCR confidence nor benchmark averages establish the accuracy of a specific filing.
+
+The supplied scripts and benchmark manifests are in checks/. Benchmarks and third-party models stay outside the application source tree. This is an engineering handoff. No GitHub push or pull request was made.
+
+OPTIONAL HELPERS
+
+For an image-only batch with a known language, see known-language/README.txt and read-batch.sh. For a read-only screen of hidden numeric disagreements see checks/number-review/README.md and review.py. They run separately, at your direction. The first helper uses a temporary Tesseract-only library. The second deliberately incurs another OCR pass. The multilingual graphic reports the automatic multilingual profile, with four synthetic pages per language.
