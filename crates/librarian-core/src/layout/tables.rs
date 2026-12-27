@@ -3,6 +3,7 @@
 mod framed;
 pub(super) mod grouped;
 pub(super) mod paint;
+mod series;
 use super::Rect;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
@@ -735,6 +736,9 @@ fn sectioned(
     inside: &[u32],
     band_lines: &[Vec<Line>],
 ) -> Option<TableNode> {
+    if let Some(table) = series::read(ctx, grid, band_lines) {
+        return Some(table);
+    }
     let lines: Vec<&Line> = band_lines.iter().flatten().collect();
     if lines.len() < 2 || lines.len() > 90 {
         return None;
