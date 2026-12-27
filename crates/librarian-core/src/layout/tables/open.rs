@@ -1,6 +1,7 @@
 use super::super::Rect;
 use super::super::finder::{Field, Sheet};
 use super::super::geom::{merge_intervals, quantile, union_all};
+use super::super::stripes;
 use super::super::text::{Ctx, Line, word_baseline};
 use super::refine::{Piece, figure, pieces};
 use super::{TableCell, TableNode, drop_empty_tracks};
@@ -871,7 +872,43 @@ impl Plan {
             .iter()
             .map(super::super::judge::crown)
             .collect();
-        depth(&crowns)
+        let depth = depth(&crowns);
+        let print = |part: &Part| {
+            let text: String = part
+                .words
+                .iter()
+                .flat_map(|&id| ctx.word(id).text.chars())
+                .collect();
+            let places = text.rfind('.').map_or(0, |at| {
+                let after = text[at + 1..].chars();
+                after.take_while(char::is_ascii_digit).count()
+            });
+            (
+                text.contains(['$', '€', '£', '¥']),
+                text.contains('%'),
+                places,
+            )
+        };
+        let alike = |course: &Course, next: &Course| {
+            let amounts = course.parts.iter().filter(|part| {
+                let own = print(part);
+                let below = next
+                    .parts
+                    .iter()
+                    .find(|other| other.from == part.from && other.to == part.to);
+                part.figure
+                    && !part.year
+                    && own != (false, false, 0)
+                    && below.is_some_and(|below| below.figure && print(below) == own)
+            });
+            amounts.count()
+        };
+        (1..depth.min(self.courses.len().saturating_sub(1)))
+            .find(|&at| {
+                let count = alike(&self.courses[at], &self.courses[at + 1]);
+                count >= 3 && 2 * count >= self.courses[at].parts.len()
+            })
+            .unwrap_or(depth)
     }
 
     fn stacked(self, ctx: &Ctx) -> Vec<Self> {
@@ -1029,13 +1066,28 @@ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
 
 fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
     let cols = plan.tracks.len();
-    let seams: Vec<f32> = plan
+    let zones = stripes::zones(ctx.page, &[], ctx.stats.body);
+    let mut seams: Vec<f32> = plan
         .seams(ctx)
         .iter()
         .map(super::super::judge::seam)
         .collect();
     let head = plan.head(ctx);
     let head = if head == plan.courses.len() { 1 } else { head };
+    for (at, (seam, pair)) in seams.iter_mut().zip(plan.courses.windows(2)).enumerate() {
+        let stacked = pair[1].parts.iter().filter(|part| {
+            let above = pair[0]
+                .parts
+                .iter()
+                .find(|other| other.from == part.from && other.to == part.to);
+            part.figure && above.is_some_and(|above| above.figure)
+        });
+        if at >= head && stacked.count() >= 2
+            || stripes::parted(&zones, &pair[0].bbox, &pair[1].bbox)
+        {
+            *seam = 0.0;
+        }
+    }
     for course in &mut plan.courses[..head] {
         let inks: Vec<(f32, f32)> = course
             .parts

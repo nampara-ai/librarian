@@ -1,5 +1,6 @@
 use super::geom::union_all;
 use super::lattice::Grid;
+use super::stripes::{self, Zone};
 use super::text::{Ctx, leader, sentence_end, word_baseline, word_size};
 use super::{PageInput, Rect};
 use std::ops::Range;
@@ -426,6 +427,11 @@ pub struct Side {
     pub traits: [f32; SIDE],
 }
 const HOT: f32 = 0.45;
+const VOTERS: usize = 6;
+const WORDY: usize = 25;
+const CERTAIN: f32 = 0.95;
+const NAMED: f32 = 0.7;
+const RUN: usize = 4;
 
 pub struct Band {
     pub bbox: Rect,
@@ -804,14 +810,114 @@ impl Sheet {
     }
 
     pub fn likely(&self, first: &[[f32; FIRST]]) -> Vec<f32> {
-        let hints: Vec<f32> = first.iter().map(super::judge::cell).collect();
-        if hints.iter().all(|hint| *hint < 0.05) {
-            return hints;
-        }
-        self.second(first, &hints)
+        self.weighed(first, &[])
+    }
+
+    fn striped(&self, page: &PageInput) -> Vec<Zone> {
+        let lone: Vec<Rect> = self
+            .lines
             .iter()
-            .map(super::judge::tabular)
-            .collect()
+            .filter(|line| line.pieces.len() == 1)
+            .map(|line| line.bbox)
+            .collect();
+        let mut zones = stripes::zones(page, &lone, self.body);
+        zones.retain(|zone| {
+            let mut count = (0, 0);
+            for line in &self.lines {
+                let inside = line
+                    .pieces
+                    .clone()
+                    .filter(|&at| zone.bbox.contains_center(&self.pieces[at].bbox))
+                    .count();
+                count.0 += usize::from(inside > 0);
+                count.1 += usize::from(inside > 1);
+            }
+            count.1 >= 3 && 2 * count.1 >= count.0
+        });
+        zones
+    }
+
+    fn weighed(&self, first: &[[f32; FIRST]], zones: &[Zone]) -> Vec<f32> {
+        let mut hints: Vec<f32> = first.iter().map(super::judge::cell).collect();
+        let judge = |hints: &[f32]| -> Vec<f32> {
+            if hints.iter().all(|hint| *hint < 0.05) {
+                return hints.to_vec();
+            }
+            let traits = self.second(first, hints);
+            traits.iter().map(super::judge::tabular).collect()
+        };
+        let mut likely = judge(&hints);
+        let striped = |piece: &Piece| zones.iter().any(|z| z.bbox.contains_center(&piece.bbox));
+        let sure: Vec<bool> = self.pieces.iter().map(striped).collect();
+        if !sure.contains(&true) {
+            return likely;
+        }
+        for (hint, _) in hints.iter_mut().zip(&sure).filter(|(_, sure)| **sure) {
+            *hint = hint.max(CERTAIN);
+        }
+        let raised = judge(&hints);
+        for (at, piece) in self.pieces.iter().enumerate() {
+            if sure[at] {
+                likely[at] = likely[at].max(CERTAIN);
+            } else if zones.iter().any(|zone| {
+                self.lines[piece.line].pieces.clone().all(|other| {
+                    let bbox = &self.pieces[other].bbox;
+                    bbox.overlap_x(&zone.bbox) <= 0.0 || bbox.w < 0.4 * zone.bbox.w
+                }) && zone.bbox.overlap_x(&piece.bbox) > 0.5 * piece.bbox.w
+            }) {
+                likely[at] = likely[at].max(raised[at]);
+            }
+        }
+        for zone in zones {
+            self.crested(zone, &mut likely);
+        }
+        likely
+    }
+
+    fn crested(&self, zone: &Zone, likely: &mut [f32]) {
+        let mut top = zone.bbox.y;
+        let mut below: Vec<usize> = Vec::new();
+        let mut found: Vec<usize> = Vec::new();
+        let start = self.lines.partition_point(|line| line.bbox.cy() < top);
+        for line in self.lines[..start].iter().rev().take(6) {
+            let own: Vec<usize> = line
+                .pieces
+                .clone()
+                .filter(|&at| self.pieces[at].bbox.overlap_x(&zone.bbox) > 0.0)
+                .collect();
+            let slack = if found.is_empty() { 1.0 } else { 0.5 };
+            let bottom = own
+                .iter()
+                .map(|&at| self.pieces[at].bbox.bottom())
+                .fold(f32::MIN, f32::max);
+            if own.is_empty() {
+                continue;
+            }
+            let over = |at: usize| {
+                let shared = |other: &&usize| {
+                    self.pieces[**other].bbox.overlap_x(&self.pieces[at].bbox) > 0.0
+                };
+                below.iter().filter(shared).count()
+            };
+            let narrow = own
+                .iter()
+                .all(|&at| self.pieces[at].bbox.w < 0.4 * zone.bbox.w);
+            let hot = own.iter().all(|&at| likely[at] > HOT);
+            if top - bottom > slack * line.size
+                || !hot && !(narrow && (own.len() > 1 || over(own[0]) == 1))
+            {
+                break;
+            }
+            top = own
+                .iter()
+                .map(|&at| self.pieces[at].bbox.y)
+                .fold(top, f32::min);
+            found.extend(&own);
+            below = own;
+        }
+        for at in found {
+            likely[at] = likely[at].max(NAMED);
+        }
     }
 
     pub(crate) fn judged(
@@ -820,15 +926,158 @@ impl Sheet {
         grids: &[Grid],
         captions: &[(Rect, bool)],
     ) -> (Vec<f32>, Vec<Field>) {
-        let likely = self.likely(&self.first(page, grids, captions));
+        let zones = self.striped(page);
+        let likely = self.weighed(&self.first(page, grids, captions), &zones);
+        let mut agreed = self.agreed(page, &likely).into_iter();
         let fields = self.fields(
             page,
             grids,
             &likely,
-            |side| super::judge::side(&side.traits) > 0.5,
+            |_| agreed.next().unwrap_or_default(),
             |joint| super::judge::joint(&joint.traits) > 0.5,
         );
         (likely, fields)
+    }
+
+    fn gutters(&self, page: &PageInput, likely: &[f32]) -> Vec<Rect> {
+        let prose: Vec<&Rect> = self
+            .pieces
+            .iter()
+            .zip(likely)
+            .filter(|(piece, sure)| **sure < HOT && piece.tally.chars >= WORDY)
+            .map(|(piece, _)| &piece.bbox)
+            .collect();
+        let em = self.body;
+        let mut edges: Vec<f32> = prose.iter().map(|bbox| bbox.x).collect();
+        edges.sort_by(f32::total_cmp);
+        let mut found: Vec<Rect> = Vec::new();
+        for (at, &edge) in edges.iter().enumerate() {
+            let aligned = edges[at..].iter().take_while(|x| **x - edge < 0.3 * em);
+            if aligned.count() < RUN
+                || edges[..at].iter().any(|x| edge - x < 0.3 * em)
+                || edge < 0.15 * self.width
+            {
+                continue;
+            }
+            let crossing =
+                |bbox: &Rect, slack: f32| bbox.x < edge - slack && bbox.right() > edge + slack;
+            let drawn = page.rules.iter().chain(&page.fills).filter(|r| {
+                r.h < 0.3 * self.height && r.w < 0.95 * self.width && crossing(r, 2.0 * em)
+            });
+            let written = self.pieces.iter().map(|piece| &piece.bbox);
+            let mut bounds: Vec<(f32, f32)> = written
+                .filter(|bbox| crossing(bbox, 0.5 * em))
+                .chain(drawn)
+                .map(|bbox| (bbox.y, bbox.bottom()))
+                .collect();
+            bounds.sort_by(|a, b| a.0.total_cmp(&b.0));
+            bounds.push((self.height, self.height));
+            let mut top = 0.0f32;
+            for (y, bottom) in bounds {
+                let region =
+                    |bbox: &&&Rect| bbox.y >= top - 0.2 * em && bbox.bottom() <= y + 0.2 * em;
+                let left = prose
+                    .iter()
+                    .filter(region)
+                    .filter(|bbox| bbox.right() < edge && bbox.right() > 0.6 * edge)
+                    .count();
+                let right = prose
+                    .iter()
+                    .filter(region)
+                    .filter(|bbox| (bbox.x - edge).abs() < 0.3 * em)
+                    .count();
+                if left >= RUN && right >= RUN {
+                    found.push(Rect::from_edges(edge - em, top, edge, y));
+                }
+                top = top.max(bottom);
+            }
+        }
+        found
+    }
+
+    fn echoed(&self, page: &PageInput) -> Vec<Rect> {
+        let em = self.body;
+        let wording = |at: usize| {
+            let words = self.pieces[at].words.iter();
+            words.map(|&id| page.words[id as usize].text.as_str())
+        };
+        let mut found = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            let own: Vec<usize> = line.pieces.clone().collect();
+            let unit = (2..=own.len() / 2).find(|unit| {
+                own.len().is_multiple_of(*unit)
+                    && (*unit..own.len()).all(|at| wording(own[at]).eq(wording(own[at - unit])))
+            });
+            let Some(unit) = unit.filter(|unit| {
+                let lettered = own[..*unit]
+                    .iter()
+                    .filter(|&&at| self.pieces[at].tally.letters >= 2);
+                lettered.count() >= 2 && !wording(own[0]).eq(wording(own[1]))
+            }) else {
+                continue;
+            };
+            let first = self.pieces[own[0]].bbox.x;
+            for &start in own.iter().step_by(unit).skip(1) {
+                let edge = self.pieces[start].bbox.x;
+                let centre = edge - 0.5 * em;
+                let mut bottom = line.bbox.bottom();
+                let mut keyed = (0, 0);
+                for next in &self.lines[index + 1..] {
+                    let boxes = || next.pieces.clone().map(|at| &self.pieces[at].bbox);
+                    if boxes().any(|b| {
+                        b.x < centre && b.right() > centre || b.x < first - em && b.right() > first
+                    }) || boxes().any(|b| b.right() > first - 6.0 * em && b.right() < first)
+                    {
+                        break;
+                    }
+                    bottom = next.bbox.bottom();
+                    keyed.0 += usize::from(boxes().any(|b| (b.x - first).abs() < 2.0 * em));
+                    keyed.1 += usize::from(boxes().any(|b| (b.x - edge).abs() < 2.0 * em));
+                }
+                if keyed.0 >= RUN && keyed.1 >= RUN {
+                    found.push(Rect::from_edges(edge - em, line.bbox.y - em, edge, bottom));
+                }
+            }
+        }
+        found
+    }
+
+    fn agreed(&self, page: &PageInput, likely: &[f32]) -> Vec<bool> {
+        let mut gutters = self.gutters(page, likely);
+        gutters.extend(self.echoed(page));
+        let mut gaps: Vec<(usize, f32, f32, f32)> = Vec::new();
+        for (line, own) in self.lines.iter().enumerate() {
+            let hot: Vec<usize> = own.pieces.clone().filter(|&at| likely[at] > HOT).collect();
+            for pair in hot.windows(2) {
+                let (left, right) = (self.pieces[pair[0]].bbox, self.pieces[pair[1]].bbox);
+                let joined = super::judge::side(&self.side(likely, pair[0], pair[1]));
+                gaps.push((line, left.right(), right.x, joined));
+            }
+        }
+        gaps.iter()
+            .map(|&(line, from, to, _)| {
+                let level = self.lines[line].bbox.cy();
+                if gutters.iter().any(|gutter| {
+                    from < gutter.cx()
+                        && to > gutter.cx()
+                        && level > gutter.y
+                        && level < gutter.bottom()
+                }) {
+                    return false;
+                }
+                let (mut sum, mut weight) = (0.0, 0.0);
+                for &(other, start, end, joined) in &gaps {
+                    let far = line.abs_diff(other);
+                    let shared = to.min(end) - from.max(start);
+                    if far <= VOTERS && shared >= 0.5 * (to - from).max(end - start) {
+                        let share = 1.0 / (1.0 + far as f32);
+                        sum += share * joined;
+                        weight += share;
+                    }
+                }
+                sum > 0.5 * weight
+            })
+            .collect()
     }
 
     fn gather(&self, groups: &[Group], held: &mut [Vec<usize>]) {
@@ -909,6 +1158,16 @@ impl Sheet {
                 .filter(|(_, group)| group.bbox.overlap_x(&band.bbox) > 0.0)
                 .max_by(|a, b| a.1.bbox.bottom().total_cmp(&b.1.bbox.bottom()))
                 .map(|(at, _)| at);
+            let home = home.map(|at| {
+                let heir = groups.iter().rposition(|group| {
+                    let old = &groups[at].bbox;
+                    group.bbox.y > old.bottom()
+                        && group.bbox.bottom() < band.bbox.y
+                        && group.bbox.x >= old.x
+                        && group.bbox.right() <= old.right()
+                });
+                heir.unwrap_or(at)
+            });
             if let Some(at) = home {
                 let group = &groups[at];
                 let last = &bands[*group.bands.last().expect("a group holds a band")];

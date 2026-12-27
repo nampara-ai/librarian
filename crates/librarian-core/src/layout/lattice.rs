@@ -21,6 +21,7 @@ pub(crate) struct Grid {
     /// The grid has no interior vertical lines: columns must come from text.
     pub rows_only: bool,
     pub ambiguous: bool,
+    pub boxed: bool,
     pub row_edges: Vec<f32>,
 }
 
@@ -34,6 +35,8 @@ struct Stroke {
 }
 
 const SNAP: f32 = 2.5;
+const STUB: f32 = 6.0;
+const THICK: f32 = 4.0;
 
 /// Merged strokes plus the interior points where they were drawn in separate
 /// pieces. Borders drawn one cell at a time break exactly at cell corners.
@@ -76,7 +79,7 @@ fn strokes(rules: &[Rect], horizontal: bool) -> (Vec<Stroke>, Vec<(f32, f32)>) {
             raw[start..end].iter().map(|s| (s.from, s.to)).collect(),
             SNAP,
         ) {
-            if to - from < 6.0 {
+            if to - from < STUB {
                 continue;
             }
             merged.push(Stroke {
@@ -93,8 +96,8 @@ fn strokes(rules: &[Rect], horizontal: bool) -> (Vec<Stroke>, Vec<(f32, f32)>) {
             for point in [piece.from, piece.to] {
                 let i = spans.partition_point(|s| s.to <= point);
                 if let Some(s) = spans.get(i)
-                    && point > s.from + 2.0
-                    && point < s.to - 2.0
+                    && point > s.from + STUB
+                    && point < s.to - STUB
                 {
                     breaks.push((at, point));
                 }
@@ -376,9 +379,63 @@ fn open_ends(
     ]
 }
 
+fn crossing((hs, vs): &(Vec<Stroke>, Vec<Stroke>)) -> Option<Rect> {
+    let tracks = |strokes: &[Stroke]| edges(strokes.iter().map(|s| s.at).collect());
+    let (xs, ys) = (tracks(vs), tracks(hs));
+    (xs.len() >= 3 && ys.len() >= 3)
+        .then(|| Rect::from_edges(xs[0], ys[0], xs[xs.len() - 1], ys[ys.len() - 1]))
+}
+
+fn abreast((hs, vs): (Vec<Stroke>, Vec<Stroke>)) -> Vec<(Vec<Stroke>, Vec<Stroke>)> {
+    let drawn = hs.iter().filter(|s| s.drawn).map(|s| (s.from, s.to));
+    let spans = merge_intervals(drawn.collect(), STUB);
+    let tracks = |span: &(f32, f32)| {
+        let own = vs
+            .iter()
+            .filter(|v| v.drawn && v.at >= span.0 - SNAP && v.at <= span.1 + SNAP);
+        edges(own.map(|v| v.at).collect()).len()
+    };
+    if spans.len() < 2 || spans.iter().any(|span| tracks(span) < 3) {
+        return vec![(hs, vs)];
+    }
+    let parts = spans.iter().map(|&(from, to)| {
+        let rows = hs.iter().filter_map(|s| {
+            let part = Stroke {
+                from: s.from.max(from),
+                to: s.to.min(to),
+                ..*s
+            };
+            (part.to - part.from > STUB).then_some(part)
+        });
+        let columns = vs
+            .iter()
+            .filter(|v| v.at >= from - SNAP && v.at <= to + SNAP)
+            .copied();
+        (rows.collect(), columns.collect())
+    });
+    parts.collect()
+}
+
+fn parted(inner: &[Rect], above: &Stroke, below: &Stroke) -> bool {
+    inner.iter().any(|grid| {
+        grid.y > above.at
+            && grid.bottom() < below.at
+            && grid.cx() > above.from
+            && grid.cx() < above.to
+            && grid.w > 0.5 * (above.to - above.from)
+    })
+}
+
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
-    let (mut horizontal, h_breaks) = strokes(&page.rules, true);
-    let (mut vertical, v_breaks) = strokes(&page.rules, false);
+    let rules: Vec<Rect> = page
+        .rules
+        .iter()
+        .copied()
+        .chain(page.fills.iter().filter_map(bar))
+        .filter_map(|rule| within(&rule, page.width, page.height))
+        .collect();
+    let (mut horizontal, h_breaks) = strokes(&rules, true);
+    let (mut vertical, v_breaks) = strokes(&rules, false);
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
@@ -483,31 +540,53 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         groups.entry(root).or_default().1.push(*stroke);
     }
     let mut out = Vec::new();
-    for (hs, vs) in groups.into_values().flat_map(|(mut hs, vs)| {
-        if !vs.is_empty() || hs.len() < 4 || captions.is_empty() {
-            return vec![(hs, vs)];
-        }
-        hs.sort_by(|a, b| a.at.total_cmp(&b.at));
-        let mut groups = Vec::new();
-        let mut start = 0;
-        for i in 2..hs.len() - 1 {
-            let line = hs[i];
-            if i - start >= 2
-                && captions.iter().any(|(rect, figure)| {
-                    !figure
-                        && rect.y > hs[i - 1].at
-                        && rect.bottom() < line.at
-                        && rect.x <= line.to
-                        && rect.right() >= line.from - (line.to - line.from) * 0.5
-                })
-            {
-                groups.push((hs[start..i].to_vec(), Vec::new()));
-                start = i;
+    let inner: Vec<Rect> = groups.values().filter_map(crossing).collect();
+    for (hs, vs) in groups
+        .into_values()
+        .flat_map(abreast)
+        .flat_map(|(mut hs, vs)| {
+            if !vs.is_empty() || hs.len() < 2 {
+                return vec![(hs, vs)];
             }
-        }
-        groups.push((hs[start..].to_vec(), vs));
-        groups
-    }) {
+            hs.sort_by(|a, b| a.at.total_cmp(&b.at));
+            let mut parts: Vec<(Vec<Stroke>, Vec<Stroke>)> = Vec::new();
+            for line in hs {
+                match parts.last_mut() {
+                    Some((part, _))
+                        if !part.last().is_some_and(|last| parted(&inner, last, &line)) =>
+                    {
+                        part.push(line);
+                    }
+                    _ => parts.push((vec![line], Vec::new())),
+                }
+            }
+            parts
+        })
+        .flat_map(|(hs, vs)| {
+            if !vs.is_empty() || hs.len() < 4 || captions.is_empty() {
+                return vec![(hs, vs)];
+            }
+            let mut groups = Vec::new();
+            let mut start = 0;
+            for i in 2..hs.len() - 1 {
+                let line = hs[i];
+                if i - start >= 2
+                    && captions.iter().any(|(rect, figure)| {
+                        !figure
+                            && rect.y > hs[i - 1].at
+                            && rect.bottom() < line.at
+                            && rect.x <= line.to
+                            && rect.right() >= line.from - (line.to - line.from) * 0.5
+                    })
+                {
+                    groups.push((hs[start..i].to_vec(), Vec::new()));
+                    start = i;
+                }
+            }
+            groups.push((hs[start..].to_vec(), vs));
+            groups
+        })
+    {
         if hs.len() < 2 {
             continue;
         }
@@ -626,6 +705,16 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             continue;
         }
         let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+        let framed = |tracks: &[f32], strokes: &[Stroke], length: f32| {
+            let solid = tracks.iter().filter(|at| {
+                let own = strokes
+                    .iter()
+                    .filter(|s| s.drawn && (s.at - **at).abs() <= SNAP + 0.5);
+                own.map(|s| s.to - s.from).sum::<f32>() >= 0.5 * length
+            });
+            solid.count() * 3 >= tracks.len() * 2
+        };
+        let boxed = framed(&xs, &vs, bottom - top) && framed(&ys, &hs, right - left);
         let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
         let rows_only = cols > 1
             && cells
@@ -639,11 +728,46 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
             cells,
             rows_only,
             ambiguous,
+            boxed: boxed && !rows_only && !ambiguous,
             row_edges: ys,
         });
     }
+    let proper: Vec<Rect> = out
+        .iter()
+        .filter(|grid| !grid.rows_only && grid.rows >= 2 && grid.cols >= 2)
+        .map(|grid| grid.bbox)
+        .collect();
+    out.retain(|grid| {
+        !grid.rows_only
+            || !proper.iter().any(|inner| {
+                grid.bbox.contains_center(inner)
+                    && inner.w > 0.5 * grid.bbox.w
+                    && inner.h < 0.9 * grid.bbox.h
+                    && inner.intersection_area(&grid.bbox) > 0.9 * inner.area()
+            })
+    });
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out
+}
+
+fn bar(fill: &Rect) -> Option<Rect> {
+    if fill.h <= THICK && fill.w >= 12.0 * fill.h {
+        Some(Rect::new(fill.x, fill.cy(), fill.w, 0.0))
+    } else if fill.w <= THICK && fill.h >= 12.0 * fill.w {
+        Some(Rect::new(fill.cx(), fill.y, 0.0, fill.h))
+    } else {
+        None
+    }
+}
+
+fn within(rule: &Rect, width: f32, height: f32) -> Option<Rect> {
+    let part = Rect::from_edges(
+        rule.x.max(0.0),
+        rule.y.max(0.0),
+        rule.right().min(width),
+        rule.bottom().min(height),
+    );
+    (part.w >= 0.0 && part.h >= 0.0).then_some(part)
 }
 
 fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<GridCell>, bool) {

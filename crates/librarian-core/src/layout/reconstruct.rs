@@ -20,6 +20,8 @@ const RULED: f32 = 0.1;
 const UNRULED: f32 = 0.3;
 const WIDER: f32 = 1.03;
 const COVERED: f32 = 0.9;
+const HEADED: f32 = 0.3;
+const PROSE: usize = 6;
 
 fn element(page: u32, role: Role, bbox: Rect) -> Element {
     Element {
@@ -577,6 +579,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
         }
     }
+    let mut settled = vec![false; fields.len()];
+    if learned {
+        let mut explained = vec![false; total];
+        for grid in grids.iter().filter(|grid| grid.boxed && grid.cols >= 3) {
+            if let Some(mut table) =
+                from_grid(ctx, grid, &available).filter(|table| !table.crowded(ctx))
+            {
+                super::tables::crest::adopt(ctx, &mut table, |id| {
+                    available[id as usize] && expected[id as usize] >= HEADED
+                });
+                table.words().for_each(|id| explained[id as usize] = true);
+            }
+        }
+        for (at, field) in fields.iter().enumerate() {
+            let known = (0..total).filter(|&i| owner[i] == Some(at) && explained[i]);
+            settled[at] = known.count() as f32 >= field.words as f32 * COVERED;
+        }
+    }
     for (index, grid) in grids.iter().enumerate() {
         if table_boxes
             .iter()
@@ -589,24 +609,68 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
                 .collect();
             let mean = held.iter().map(|&i| expected[i]).sum::<f32>() / held.len().max(1) as f32;
-            if mean < if grid.rows_only { UNRULED } else { RULED } {
+            let boxed = grid.boxed
+                && grid.rows >= 3
+                && grid.cols >= 3
+                && grid
+                    .cells
+                    .iter()
+                    .filter(|cell| {
+                        held.iter()
+                            .any(|&i| cell.rect.contains_center(&page.words[i].bbox))
+                    })
+                    .count()
+                    * 2
+                    >= grid.cells.len();
+            if !boxed && mean < if grid.rows_only { UNRULED } else { RULED } {
                 continue;
             }
             let mut inside = vec![0usize; fields.len()];
             for field in held.iter().filter_map(|&i| owner[i]) {
                 inside[field] += 1;
             }
-            let (mut gathered, mut covered) = (0, 0);
+            let mut gathered = 0;
             for (field, &inside) in fields.iter().zip(&inside) {
                 if 2 * inside > held.len().min(field.words) {
                     gathered += field.words;
-                    covered += inside;
                 }
             }
-            if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
+            let owned = held.iter().filter(|&&i| owner[i].is_some()).count();
+            if grid.rows_only && owned as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
-            if gathered as f32 >= held.len() as f32 * WIDER {
+            let bounds: Vec<Rect> = fields
+                .iter()
+                .zip(&inside)
+                .filter(|(field, inside)| 2 * **inside > field.words)
+                .map(|(field, _)| field.bbox)
+                .collect();
+            let parting = bounds.iter().any(|above| {
+                bounds.iter().any(|below| {
+                    below.y > above.bottom()
+                        && held
+                            .iter()
+                            .filter(|&&i| {
+                                let bbox = &page.words[i].bbox;
+                                owner[i].is_none()
+                                    && bbox.cy() > above.bottom()
+                                    && bbox.cy() < below.y
+                                    && bbox.overlap_x(above) > 0.0
+                                    && bbox.overlap_x(below) > 0.0
+                            })
+                            .count()
+                            >= PROSE
+                })
+            });
+            if parting {
+                continue;
+            }
+            let settled = grid.boxed
+                && inside
+                    .iter()
+                    .zip(&settled)
+                    .all(|(inside, settled)| *inside == 0 || *settled);
+            if !settled && gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
         }
@@ -667,6 +731,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     }))
             })
         {
+            if learned && grid.boxed {
+                super::tables::crest::adopt(ctx, &mut table, |id| {
+                    usable[id as usize] && expected[id as usize] >= HEADED
+                });
+            }
             split_columns(ctx, &mut table);
             if finer(page, &table) {
                 split_rows(ctx, &mut table);

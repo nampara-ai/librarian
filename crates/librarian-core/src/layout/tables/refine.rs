@@ -33,7 +33,35 @@ impl TableNode {
         let abreast = filled.iter().filter(|c| separate(ctx, &c.words)).count();
         (packed >= 2 && packed * 3 >= filled.len())
             || (abreast >= 2 && abreast * 2 >= self.rows as usize)
+            || filled.iter().any(|cell| divided(ctx, &cell.words))
     }
+}
+
+fn divided(ctx: &Ctx, words: &[u32]) -> bool {
+    let lines = lines_from(ctx, words);
+    if lines.len() < 4 {
+        return false;
+    }
+    let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+    let size = median(&mut sizes).max(1.0);
+    let extents = words.iter().map(|id| ctx.word(*id).bbox);
+    let ink = merge_intervals(extents.map(|r| (r.x, r.right())).collect(), 1.5 * size);
+    ink.windows(2)
+        .map(|pair| (pair[0].1, pair[1].0))
+        .any(|gap| {
+            let both = lines.iter().filter(|line| {
+                let written = |left: bool| {
+                    line.words
+                        .iter()
+                        .map(|id| ctx.word(*id))
+                        .filter(|word| (word.bbox.cx() < gap.0) == left)
+                        .map(|word| word.text.chars().filter(|c| c.is_alphanumeric()).count())
+                        .sum::<usize>()
+                };
+                written(true) >= 2 && written(false) >= 2
+            });
+            both.count() >= 4
+        })
 }
 
 pub(super) struct Piece {

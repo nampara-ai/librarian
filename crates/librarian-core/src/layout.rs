@@ -22,6 +22,7 @@ mod outline;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
+mod stripes;
 pub mod tables;
 #[cfg(test)]
 mod tests;
