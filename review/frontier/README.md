@@ -40,6 +40,27 @@ The published figures cover the whole collections, ours one half.
 * 32 of 165 development pages of ParseBench 2 financial tables score 0.03 because of the letters, not the tables. Digits with glyph names such as `two.tnum` come out as punctuation, and one filing producer writes subset fonts whose character map belongs to another numbering, so that "The Security" is read as "IWT HTRdaXch". Nothing looks missing, and the text is printed with confidence.
 * A score cache wrote false zeros when only part of the pages was scored again. Fixed on 2026-12-27; a partly cached run now equals a fresh one.
 
+## Scanned pages: is a router worth it? 2026-12-27
+
+99 scanned pages of the development half of ParseBench text, 91 of its formatting part. Ours is `--ocr --structure=all`, without careful reading. The others are published outputs scored with the same scorer (`tools/bench/rivals.py`).
+
+| Engine | Text | of it correctness | of it order | Formatting |
+| --- | --- | --- | --- | --- |
+| Ours | 0.772 | 0.817 | 0.601 | 0.575 |
+| LightOnOCR-3-0.8B | 0.826 | 0.848 | 0.713 | 0.552 |
+| MinerU2.5-Pro-1.2B | 0.819 | 0.850 | 0.686 | 0.378 |
+| OvisOCR2 | 0.826 | 0.861 | 0.673 | 0.249 |
+| OCRia-1 | 0.863 | 0.878 | 0.756 | 0.778 |
+| LlamaParse Agentic Plus | 0.859 | 0.876 | 0.751 | 0.717 |
+| Perfect choice for each page, ours or LightOnOCR | 0.861 | 0.882 | 0.743 | 0.691 |
+| Perfect choice for each page, ours or any of the three small ones | 0.877 | 0.896 | 0.762 | 0.709 |
+
+* The two local readers complement each other: a perfect choice between them equals the best published engines in text.
+* A perfect choice is a ceiling, not a result.
+* The careful reading of section 4.1 already is a judge: the vision model proposes and the letter probabilities of the recognizer decide word by word. Its cost is the trouble, 87 seconds for a page on four cores against less than one.
+* It changes words only. The widest gap in text is the order of reading (0.601 against 0.751), and the wider one is formatting. Neither is touched by it.
+* What follows: order and roles on scans from the new layout model, and careful reading of the doubtful regions instead of the whole page.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
