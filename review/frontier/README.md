@@ -54,3 +54,21 @@ The published figures cover the whole collections, ours one half.
 * **A judge between readings.** MiniCPM-OCR-Jev (2B, Apache-2.0) scores how likely a reading of a region is to be correct. First measure the ceiling with `tools/bench/rivals.py` and `tools/bench/oracle.py`.
 * **Schemas by pointing.** A decision model chooses, for each field of a schema, among the exact values found in the document. Nothing is generated, so nothing is invented. Candidates: Laya (149M encoder, Apache-2.0), TinyJev 0.6B (MIT).
 * **A router on page geometry**, only if the ceiling measurement shows that one engine per page is worth it.
+* **Heads learned from corrections.** One small frozen encoder with a head of about 1 MB for each question, fitted locally in seconds from the values an owner corrects.
+* **Document classification and splitting.** Owner-supplied classes, page by page, so that a bundle of scanned papers is divided into its documents. Static embeddings with layout features first.
+
+## Survey of small models, 2026-12-27
+
+Sizes and licences are those of the model pages. Accuracy claims of the vendors are not repeated here, because none has been checked on our task.
+
+| Model | Size | Licence | Possible use | State |
+| --- | --- | --- | --- | --- |
+| PP-LCNet_x0_25_textline_ori | 1.0 MB, ONNX | Apache-2.0 | Upside-down lines | Low priority. The direction of a page is already decided by reading up to five lines both ways |
+| Magika standard v3.3 | 0.8 MB | Apache-2.0 | File type from bytes, 214 types | Not tested |
+| DocumentFigureClassifier v2.5 | 17 MB, ONNX | MIT | Figure kind, 26 classes, among them line, bar, pie, scatter and box charts | For charts that are pictures |
+| PP-LCNet_x1_0_table_cls | 6.8 MB, ONNX | Apache-2.0 | Ruled or unruled table | Native lines already say this; for scans only |
+| image-script-identification | 3.7 MB, ONNX | Apache-2.0 | Script of a scan without Tesseract | Not tested; the page has no description |
+| potion-base-2M | 7.6 MB | MIT | Static word embeddings for schema keys and captions | With the schema work |
+| Laya multilingual | 322M parameters | Apache-2.0 | One-pass choice among options | With the schema work |
+| TinyJev 0.6B | 1.2 GB | MIT | The same | With the schema work |
+| MiniCPM-OCR-Jev | 2B parameters, 4.4 GB | Apache-2.0 | Judge between readings of a region | After the ceiling measurement |
