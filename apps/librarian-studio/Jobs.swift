@@ -34,15 +34,18 @@ final class StudioJob {
         process.environment = environment
     }
 
-    func start(progress: @escaping (String) -> Void, completion: @escaping ([String: Any]) -> Void) {
-        guard !started else { return }
+    func start(image: FileHandle? = nil, progress: @escaping (String) -> Void,
+               completion: @escaping ([String: Any]) -> Void) {
+        guard !started else { try? image?.close(); return }
         started = true
         self.progress = progress
         self.completion = completion
         let skip = cancelled
         worker.async {
+            // The child owns its duplicate once run() returns. Also close on every early exit.
+            defer { try? image?.close() }
             if skip { self.finish("Cancelled before launch.") }
-            else { self.launch() }
+            else { self.launch(image: image) }
         }
     }
 
@@ -78,7 +81,7 @@ final class StudioJob {
         hostWriter = nil
     }
 
-    private func launch() {
+    private func launch(image: FileHandle?) {
         let out = Pipe(), err = Pipe()
         defer {
             try? out.fileHandleForWriting.close()
@@ -89,7 +92,7 @@ final class StudioJob {
             return
         }
         // Keep only the parent writer. A forced exit produces the same EOF as
-        // Cancel, even during model startup. Other CLI calls retain null stdin.
+        // Cancel, even during model startup. Only image jobs have a separate input file.
         let control = watchHost ? Pipe() : nil
         defer { try? control?.fileHandleForReading.close() }
         if let control {
@@ -102,7 +105,7 @@ final class StudioJob {
             }
             hostWriter = writer
         }
-        process.standardInput = control?.fileHandleForReading ?? FileHandle.nullDevice
+        process.standardInput = control?.fileHandleForReading ?? image ?? FileHandle.nullDevice
         process.standardOutput = out.fileHandleForWriting
         process.standardError = err.fileHandleForWriting
         process.terminationHandler = { [weak self] child in

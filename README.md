@@ -4,6 +4,10 @@ Librarian turns documents into searchable Markdown editions on your computer. Op
 
 The experimental branch documents its [CPU benchmarks and limits](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/cpu-recheck/README.md) and [supervised review protocol](https://github.com/nampara-ai/librarian/blob/5e01991435a0a44d0c903a0efd57cceac7e8bd2b/review/teacher-trial/PILOT.md). Those measurements cover the standalone parser on the hardware named in that report. Studio and packaged builds need their own checks.
 
+See the [December 2026 parser comparison](docs/PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
+
+Use the [archived comparison guide](tools/bench/comparison/README.md) to run `dp_pair.py` against published Nutrient Markdown or `trial_parsebench.py` against Nutrient DWS Agentic on three ParseBench v1 tasks. Stage the public inputs separately. Only aggregate holdout results are for reporting.
+
 ## Functions
 
 | Function | Description |
@@ -73,6 +77,8 @@ Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Mark
 
 In `studio review`, press `m` to group occurrences with the same current and proposed text. Check each occurrence separately. On Mac, select a table cell directly or enter a row and column. An illustrated cell shows the printed symbol until you replace it with edited text.
 
+For printable PDF widgets that the form survey skips, the parser records the count in the page’s routing reasons and raises the route to at least review. This identifies a possible omission. It does not reconstruct the missing appearance. The positioned page record includes `omitted_printable_widgets` when the count is positive. Library extraction also records a finding for that page, even if it has other OCR reminders. Reimport the original to use the revised survey. Studio inventories overlays separately. Pixel-only reading does not run the survey.
+
 Use `studio forms PROJECT [--page N] [--revision REV]` for the original PDF widget inventory. `studio forms-schema` prints the report schema. Only `studio forms PROJECT --page N --include-values` requests stored data. Keep this private output separate from exports. Compare each value with the page image. Studio does not edit PDF form fields or verify signatures.
 
 In [Librarian Studio for Mac](docs/STUDIO_MAC.md), choose **Reread** and **Review plan…**. Inspect listed pages in the original before saving a new copy. Selective reads likely text in unread images. Structure requires local layout models and runs without OCR. Choose **Open page in copy** to inspect a listed result. **System check** reports the installed helpers.
@@ -102,7 +108,7 @@ Replace the quoted paths and choose output folders that do not yet exist. Use `s
 ./librarian studio verify "reviewed-edition" --project "draft.librarian"
 ```
 
-Optional local AI compares alternative readings. It cannot recover text absent from all readings. For inference on this computer, supply a local GGUF model. The bundled `librarian-rank` scores the two candidates without generating text. Builds with chat support also accept a local `llama-server` executable or an approved private service. This path does not use the saved provider. It writes a separate edition and a proposed patch without applying the patch to the project.
+Optional local AI compares alternative readings. It cannot recover text absent from all readings. For inference on this computer, supply a local GGUF model. The bundled `librarian-rank` scores the two candidates without generating text. Builds with chat support also accept a local `llama-server` executable or an approved private service. This path does not use the saved provider. Choosing a service token disables reuse and storage of model decisions in the project cache. It writes a separate edition and a proposed patch without applying the patch to the project.
 
 ```sh
 ./librarian studio clean "draft.librarian" --model-file "/path/to/model.gguf" --profile likelihood --output "ai-edition"
@@ -281,6 +287,8 @@ librarian print 12
 librarian changes 12
 librarian search 'a phrase'
 librarian search 'a phrase' --limit 100
+librarian review 12
+librarian --json review 12
 librarian passage 12 0 --json
 librarian passage 12 0 --find 17.5 --cell-image 0 --open-image
 librarian passage 12 0 --cell 1,2,3 --cell-image 0
@@ -330,6 +338,16 @@ Selective OCR can read a noisy hidden transcript again on a page with one large 
 The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
 
 **Export this edition** in the document menu writes the same three formats as `export`. Markdown uses the current presentation settings. Plain text reads the accepted body, labels table values, and includes linked notes at first reference. An Open Knowledge Format (OKF) v0.1 directory contains a linked index, a concept with edition metadata and the images it references. Repeating the same export reuses the matching result. Export uses the existing job and makes no model requests.
+
+Library publication checks each distinct referenced image and installs images before the document. On macOS it stages up to 16 images at once on the destination volume. It syncs each temporary file and requests a drive flush before installing a batch. Publication preserves conflicting files. A stopped export may leave unreferenced images. On retry, identical images can be reused. If a file is incomplete or differs, use another output folder or preserve and move that file aside. A hard stop can leave hidden temporary files starting with `.librarian-image-` or `.librarian-document-`. The next run leaves those private files alone. After installing the last batch, the writer rechecks the linked files. Keep the output folder private while exporting. Changes to the folder and its files can still race publication. Repeating an OKF export compares the existing bundle with the edition and its images before making another set of image copies.
+
+Markdown and OKF export copy only figures and linked images retained for that edition. The writer resolves references across the assembled Markdown. A source Markdown file with image URLs under `assets/` keeps those URLs and gets a review note on new import. Supply the linked files separately. A matching filename in another job does not authorize a copy. The writer also checks image evidence kept for passages that could not be resolved. When importing a saved web page, keep the supporting pictures beside the page or in a companion folder outside any Librarian workspace.
+
+Use `librarian review JOB` for a finished library job. In the terminal, choose **Review notes** on the document menu or result screen for a job marked **Needs review**. The list puts specific findings first. General OCR reminders share one line per reading method. A block can contain both kinds of OCR or have additional findings. Only blocks without a specific finding count toward the general-only total. The list leaves the job status and saved findings intact. `clean --body-only` and `output.review_notes = false` omit the list from Markdown. Both keep the record in the library.
+
+`librarian --json review JOB` returns `librarian-review-v1` with block counts, a summary and ordered entries for flagged blocks. Each entry has a one-based `number` for the list, the zero-based `block` for `librarian passage JOB BLOCK`, source `pages` when known and every original message with its category. A finding has a page only when the stored layout confirms that specific notice. For other messages, consult the entry’s pages and the original wording. The CLI opens the database read-only. This command is separate from `studio review`.
+
+The library reads saved paragraphs in Word content controls in order. It uses stored field results and skips field instructions, deleted text and move sources within those controls. It does not update fields or reproduce the original layout. The review list groups matching consecutive content-control notices. Reimport the original to use the revised Word reader.
 
 Search reports the job and zero-based block for each hit. An entry includes its title and passage. All terms must occur in the entry. Enclose the whole query in straight double quotes for a token phrase. The reader checks a consecutive string. A search candidate for `17` can contain `17.50`, but the reader only marks a separate `17`. `search` returns 20 hits unless `--limit` sets another number. In the terminal, press Enter on a hit to read the passage, **s** for its source, **f** to locate another quotation or value in the passage and **o** to open the retained original. On the source screen, **i** opens a recorded page, region or matching table cell. On the command line, `passage JOB BLOCK --source-image N` produces the image of source N. `--find TEXT` looks for literal text in the source excerpts and table cells. `--cell LINE,ROW,COLUMN` selects one table cell by the first table line within the block, the display row and the cell in that row, each counted from one. `--cell-image N` produces an image of matching cell N and needs `--find` or `--cell`. Add `--open-image` to view the image, or use `--open-original` to open the complete original. A passage with no recorded source coordinates gives the retained file path. Before opening a retained original, Librarian checks its BLAKE3 digest. If the recorded copy is damaged, re-importing the intact source keeps the damaged file and supplies a verified replacement for earlier editions.
 

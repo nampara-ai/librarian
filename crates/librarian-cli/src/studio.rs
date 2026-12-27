@@ -609,7 +609,17 @@ pub enum Action {
     /// Stage a replacement image locally and return its asset digest.
     Image {
         project: PathBuf,
-        image: PathBuf,
+        #[arg(long, hide = true)]
+        project_binding: Option<String>,
+        #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+        image: Option<PathBuf>,
+        /// Read up to 64 MiB of image data from standard input.
+        #[arg(long)]
+        stdin: bool,
+        // Studio records the open file's metadata when the picker returns.
+        #[cfg(unix)]
+        #[arg(long, requires = "stdin", hide = true)]
+        stdin_stamp: Option<String>,
         /// Refuse to import the image if this revision is no longer current.
         #[arg(long)]
         revision: Option<String>,
@@ -641,6 +651,8 @@ pub enum Action {
     /// Use studio audit --against to compare original input words with an optical reading.
     Export {
         project: PathBuf,
+        #[arg(long, hide = true)]
+        project_binding: Option<String>,
         /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
         #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
         audit_workers: u8,
@@ -695,6 +707,44 @@ fn read_patch(source: &Path) -> Result<Patch> {
     );
     serde_json::from_slice(&bytes)
         .context("Invalid patch. Use studio schema for the current edit contract")
+}
+
+#[cfg(unix)]
+fn check_image_stamp(expected: &str, read: usize) -> Result<()> {
+    use std::os::{fd::AsFd, unix::fs::MetadataExt};
+
+    let file = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let info = file.metadata()?;
+    let stamp = format!(
+        "{}:{}:{}:{}:{}:{}",
+        info.ino(),
+        info.len(),
+        info.mtime(),
+        info.mtime_nsec(),
+        info.ctime(),
+        info.ctime_nsec()
+    );
+    ensure!(
+        info.is_file() && info.len() == read as u64 && stamp == expected,
+        "The selected image changed. Choose it again."
+    );
+    Ok(())
+}
+
+/// A host can pass its resident binding to a separate job. Pin the same
+/// Project used by the job rather than doing a disposable preflight open.
+pub(crate) fn open_bound(
+    path: &std::path::Path,
+    expected: Option<&str>,
+) -> anyhow::Result<Project> {
+    let project = Project::open(path)?;
+    if let Some(expected) = expected {
+        ensure!(
+            project.session_binding()?.as_deref() == Some(expected),
+            librarian_native::studio::ProjectError::Moved
+        );
+    }
+    Ok(project)
 }
 
 fn summary(p: &Project) -> serde_json::Value {
@@ -1015,17 +1065,45 @@ impl Action {
             Self::Redo { project, revision } => Project::redo(&project, &revision)?,
             Self::Image {
                 project,
+                project_binding,
                 image,
+                stdin,
+                #[cfg(unix)]
+                stdin_stamp,
                 revision,
             } => {
-                let p = Project::open(&project)?;
+                // Freeze stdin before the potentially slow project open. Never reread it to decode.
+                let input = if stdin {
+                    let mut bytes = Vec::new();
+                    io::stdin()
+                        .lock()
+                        .take(Project::IMAGE_LIMIT + 1)
+                        .read_to_end(&mut bytes)?;
+                    ensure!(
+                        bytes.len() as u64 <= Project::IMAGE_LIMIT,
+                        "Choose an image smaller than 64 MiB"
+                    );
+                    #[cfg(unix)]
+                    if let Some(stamp) = stdin_stamp {
+                        check_image_stamp(&stamp, bytes.len())?;
+                    }
+                    Some(bytes)
+                } else {
+                    None
+                };
+                let p = open_bound(&project, project_binding.as_deref())?;
                 ensure!(
                     revision
                         .as_deref()
                         .is_none_or(|rev| rev == p.version.revision),
                     librarian_native::studio::ProjectError::Stale
                 );
-                emit(&json!({"asset":p.import_image(&image)?,"version":p.version}))?;
+                let asset = match (image, input) {
+                    (Some(path), None) => p.import_image(&path)?,
+                    (None, Some(bytes)) => p.import_image_bytes(bytes)?,
+                    _ => anyhow::bail!("Choose either an image file or --stdin"),
+                };
+                emit(&json!({"asset":asset,"version":p.version}))?;
                 return Ok(0);
             }
             Self::Preview {
@@ -1057,6 +1135,7 @@ impl Action {
             }
             Self::Export {
                 project,
+                project_binding,
                 audit_workers,
                 revision,
                 output,
@@ -1067,7 +1146,8 @@ impl Action {
                 no_cache,
                 sensitive_copy,
             } => {
-                let p = Project::open(&project)?.with_audit_workers(audit_workers)?;
+                let p = open_bound(&project, project_binding.as_deref())?
+                    .with_audit_workers(audit_workers)?;
                 ensure!(
                     revision
                         .as_deref()

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import UniformTypeIdentifiers
 
 enum ItemKind: String {
@@ -20,6 +21,7 @@ struct Location {
     var edition: URL?
     let reread: OCRRequest.Child?
     let revealOnly: Bool
+    let binding: String?
     var ticket = UUID().uuidString
     var brief: Object {
         ["ticket": ticket, "kind": kind.rawValue, "name": url.lastPathComponent,
@@ -35,7 +37,7 @@ enum Panels {
         panel.prompt = kind == .model ? "Use model" : "Open"
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.resolvesAliases = true
+        panel.resolvesAliases = kind != .image
         panel.canChooseDirectories = kind == .project || kind == .edition
         panel.canChooseFiles = kind != .edition
         switch kind {
@@ -52,6 +54,22 @@ enum Panels {
         }
     }
 
+    // Pin the selection before returning to the event loop. Only the child reads the bytes.
+    static func openImage(_ url: URL) -> (file: FileHandle, stamp: String)? {
+        guard url.isFileURL else { return nil }
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size >= 0, info.st_size <= 64 * 1024 * 1024 else {
+            Darwin.close(fd)
+            return nil
+        }
+        let m = info.st_mtimespec, c = info.st_ctimespec
+        let stamp = "\(info.st_ino):\(info.st_size):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+        return (FileHandle(fileDescriptor: fd, closeOnDealloc: true), stamp)
+    }
+
     static func destination(for url: URL, suffix: String, title: String, in window: NSWindow,
                             then: @escaping (URL?, String?) -> Void) {
         let panel = NSSavePanel()
@@ -59,12 +77,22 @@ enum Panels {
         panel.prompt = "Create"
         panel.nameFieldLabel = "New folder"
         panel.nameFieldStringValue = stem(url) + suffix
-        panel.message = "Choose a new name. Studio never replaces an existing file or folder."
+        let project = suffix.hasSuffix(".librarian")
+        if project {
+            panel.allowedContentTypes = [UTType(exportedAs:"com.nampara.librarian.studio.project", conformingTo:.package)]
+            panel.allowsOtherFileTypes = false
+        }
+        panel.message = project
+            ? "Save a new .librarian project. The original stays unchanged."
+            : "Choose a new name. Studio never replaces an existing file or folder."
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.canSelectHiddenExtension = false
         panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let output = panel.url else { return then(nil, nil) }
+            guard response == .OK, var output = panel.url else { return then(nil, nil) }
+            if project && output.pathExtension.lowercased() != "librarian" {
+                output = output.appendingPathExtension("librarian")
+            }
             guard output.isFileURL, !FileManager.default.fileExists(atPath: output.path) else {
                 return then(nil, "Choose a new name. The existing item was left in place.")
             }

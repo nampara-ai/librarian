@@ -29,8 +29,9 @@ pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: &Path
         anchor: None,
         query: String::new(),
     };
+    let mut next = Project::open(project);
     loop {
-        let snapshot = match Project::open(project) {
+        let snapshot = match next {
             Ok(p) => p,
             Err(err) => return report(terminal, "Cannot open Studio project", err),
         };
@@ -38,6 +39,7 @@ pub(super) fn run(terminal: &mut DefaultTerminal, library: &Path, project: &Path
         if !view(terminal, library, &snapshot, &mut cursor)? {
             return Ok(());
         }
+        next = snapshot.refresh();
     }
 }
 
@@ -262,8 +264,8 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                     }
                     continue;
                 }
-                KeyCode::Char('u') => Project::undo(p.path(), &p.version.revision),
-                KeyCode::Char('r') => Project::redo(p.path(), &p.version.revision),
+                KeyCode::Char('u') => p.undo_edit().map(|next| next.version),
+                KeyCode::Char('r') => p.redo_edit().map(|next| next.version),
                 code if ui::activate(code) => {
                     let Some(b) = selected else { continue };
                     match action(t, library, p, &page, cursor.index, b, search.active()) {
@@ -282,7 +284,7 @@ fn view(t: &mut DefaultTerminal, library: &Path, p: &Project, cursor: &mut Curso
                             };
                             let mut patch = p.template();
                             patch.changes.push(change);
-                            let applied = Project::apply(p.path(), patch);
+                            let applied = p.save_patch(patch).map(|next| next.version);
                             if let (Err(err), Some(text)) = (&applied, draft) {
                                 draft_notice(
                                     t,

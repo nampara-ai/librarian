@@ -130,6 +130,7 @@
   background: var(--raised);
 }
 .ins-footer span { margin-right: auto; }
+.ins-root[inert] .ins-footer button { opacity: .41; }
 @container (width < 300px) {
   .ins-body { padding-inline: 10px; }
   .ins-row, .ins-footer { gap: 5px; }

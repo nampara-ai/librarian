@@ -119,7 +119,9 @@
       if (current) return null;
       const pin=api.pins();
       const result=await execute('image',pin);
-      if (!result) return null;
+      // A successful staging reply can race a click on Stop. A staged
+      // asset is never permission to insert after cancellation.
+      if (stopping || !result || result.cancelled) return null;
       if (!result.ok) { error(result.message); return null; }
       const now=api.pins();
       if (!pin.revision || now.project!==pin.project || now.revision!==pin.revision ||
@@ -243,7 +245,7 @@
           ['GGUF scorer',present(r.ranker_present)],['GGUF generation engine',present(r.server_present)]];
       }
       if (!result.ok) return [];
-      const copy=[['Sensitive copy',r.sensitive_copy?'Yes':'No'],['Affected pages',r.sensitive_page_count]];
+      const copy=[['Sensitive copy',r.sensitive_copy?'Yes':'No'],['Sensitive pages',r.sensitive_page_count]];
       switch(result.kind) {
         case 'import': return [['Pages',r.pages],['Words',r.words],['Blocks',r.blocks],['Findings',r.findings]];
         case 'reread':

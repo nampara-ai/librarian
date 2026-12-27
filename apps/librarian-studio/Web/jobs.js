@@ -277,13 +277,19 @@
     const reader = field(more, 'Apple Vision', [
       ['vision', 'Accurate'], ['vision-fast', 'Fast — may miss detail']
     ]);
-    const usesCache = () => mode.value !== 'structure' && mode.value !== 'selective';
+    const ocrCacheOnly = () => clean && model()?.kind === 'service' && model().cacheDecisions !== true;
+    const usesCache = () => mode.value !== 'structure' && mode.value !== 'selective' &&
+      !(mode.value === 'off' && ocrCacheOnly());
+    function updateCache() {
+      cache.disabled = !usesCache();
+      cache.parentElement.hidden = cache.disabled;
+      cache.parentElement.firstChild.textContent = ocrCacheOnly() ? 'OCR cache' : 'Results cache';
+    }
     function updateReader() {
       const structure = mode.value === 'structure';
       reader.disabled = structure || mode.value === 'off';
       more.hidden = structure;
-      cache.disabled = !usesCache();
-      cache.parentElement.hidden = cache.disabled;
+      updateCache();
       if (clean) {
         const eligible = focusedPages == null ? 'OCR plan unavailable.' :
           focusedPages ? window.studioUI.quantity(focusedPages, 'page') + ' eligible for focused OCR.' :
@@ -313,6 +319,7 @@
     mode.addEventListener('change', updateReader);
     return {
       updateProfile() {
+        updateCache();
         if (profile) profile.parentElement.hidden = model()?.kind !== 'standalone';
       },
       options() {
@@ -324,7 +331,11 @@
         if (selectedPages === null) return null;
         // Keep the user's advanced choices when returning from a plan that cannot use them.
         if (previous) Object.assign(previous, { mode: mode.value, reader: reader.value, cache: cache.value });
-        const result = { mode: mode.value, cache: usesCache() ? cache.value : 'off' };
+        const result = { mode: mode.value };
+        // With no OCR and a bearer token there is no persistent cache to
+        // configure. Keep the in-memory page reuse used by the exporter.
+        if (usesCache()) result.cache = cache.value;
+        else if (!clean) result.cache = 'off';
         if (mode.value !== 'structure') result.reader = reader.value;
         if (selectedPages !== undefined) result.pages = selectedPages;
         if (clean) result.profile = model().kind === 'service' ? model().profile : profile ? profile.value : profiles[0];
@@ -515,6 +526,9 @@
             status.append(name);
           }
           if (hosted) status.append(node('p', 'notice', `Cleaning sends text excerpts to this service using the ${selected.profile || 'portable'} profile.`));
+          if (hosted && selected.cacheDecisions !== true) {
+            status.append(node('p', 'hint', 'The service uses a token. Studio saves the edition and review, and skips the model decision cache.'));
+          }
           clear.hidden = !selected;
           submit.disabled = clean && !selected;
           ocr?.updateProfile();
@@ -531,7 +545,10 @@
             if (action === 'forget' && reply === true) selected = null;
             else if (action !== 'forget' && reply.kind === action && typeof reply.name === 'string' && reply.name.trim()) {
               const choice = { kind: action, name: reply.name };
-              if (action === 'service' && typeof reply.profile === 'string') choice.profile = reply.profile;
+              if (action === 'service') {
+                if (typeof reply.profile === 'string') choice.profile = reply.profile;
+                choice.cacheDecisions = reply.cacheDecisions === true;
+              }
               selected = Object.freeze(choice);
             } else {
               selected = null;

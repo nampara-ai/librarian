@@ -1,5 +1,7 @@
 # Studio on DP-Bench
 
+See the [December 2026 parser comparison](PARSER_COMPARISON.md) for local timings, scores, coverage and known omissions.
+
 The ordinary export run on 24 December 2026 produced 198 of 200 editions. Studio stopped publication on two PDFs with covered text. The benchmark recorded both refusals and gave that run no score. A second run on the public set allowed two explicitly labeled internal copies, one per half. Both Markdown files matched byte for byte for each of the other 198 PDFs.
 
 ## What ordinary publication delivered

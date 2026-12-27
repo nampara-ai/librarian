@@ -43,6 +43,8 @@ impl Protocol {
 pub struct Clean {
     /// Existing project. Local OCR or decision caches may be written here.
     project: PathBuf,
+    #[arg(long, hide = true)]
+    project_binding: Option<String>,
     /// Maximum ink renderers (1 or 2). A second requires multiple embedded pages and a PDF up to 32 MiB.
     #[arg(long,default_value_t=1,value_parser=clap::value_parser!(u8).range(1..=2))]
     audit_workers: u8,
@@ -103,6 +105,7 @@ pub struct Clean {
     ca: Option<PathBuf>,
     #[cfg(not(feature = "rank-only"))]
     /// Use the LIBRARIAN_LOCAL_TOKEN environment variable for this service.
+    /// Disables decision caching. OCR keeps its requested cache mode.
     #[arg(long, requires = "endpoint")]
     use_local_token: bool,
     #[cfg(not(feature = "rank-only"))]
@@ -197,6 +200,8 @@ pub(crate) fn likelihood(
 pub struct CleanOutput {
     #[serde(flatten)]
     report: CleanReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ocr_cache: Option<CacheMode>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     detached_pages: Vec<u32>,
 }
@@ -213,7 +218,8 @@ impl Clean {
                 self.threads.unwrap_or(3),
             )?,
         };
-        let project = Project::open(&self.project)?.with_audit_workers(self.audit_workers)?;
+        let project = crate::studio::open_bound(&self.project, self.project_binding.as_deref())?
+            .with_audit_workers(self.audit_workers)?;
         anyhow::ensure!(
             self.revision
                 .as_deref()
@@ -295,8 +301,10 @@ impl Clean {
                 None
             };
             let bearer = if self.use_local_token {
+                // VarError::NotUnicode contains the original token bytes.
                 Some(
                     std::env::var("LIBRARIAN_LOCAL_TOKEN")
+                        .ok()
                         .context("Set LIBRARIAN_LOCAL_TOKEN for this local server")?,
                 )
             } else {
@@ -314,6 +322,12 @@ impl Clean {
             )
         };
         let cache = self.cache.mode();
+        let decision_cache = backend.decision_cache_mode(cache);
+        if decision_cache != cache && !self.progress && std::io::stderr().is_terminal() {
+            eprintln!(
+                "\nDecision caching is off for authenticated services. OCR caching is unchanged."
+            );
+        }
         let mut shutdown = std::pin::pin!(shutdown_signal());
         let (project, parent, detached_pages) = if let Some(mode) = self.reread {
             ensure!(
@@ -374,7 +388,7 @@ impl Clean {
         );
         let result = tokio::select! {
             biased;
-            signal=shutdown.as_mut()=>signal.and_then(|()| match cache {
+            signal=shutdown.as_mut()=>signal.and_then(|()| match decision_cache {
                 CacheMode::Off=>Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into()),
                 _=>Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse completed decisions.").into()),
             }),
@@ -395,6 +409,7 @@ impl Clean {
         }?;
         Ok(CleanOutput {
             report,
+            ocr_cache: self.reread.map(|_| cache),
             detached_pages,
         })
     }

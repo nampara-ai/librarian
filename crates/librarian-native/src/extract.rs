@@ -15,6 +15,20 @@ mod html;
 mod pdf;
 mod structured;
 
+// Stored verbatim in existing workspaces. Keep these stable for review indexing.
+pub(crate) mod notices {
+    pub const UNREAD: &str = "Image region awaits local OCR";
+    pub const RULED_TABLE: &str =
+        "Verify the ruled table and its values against the retained source image";
+    pub const NO_TEXT: &str = "Local OCR found no text in this image; inspect the retained source";
+    pub const NATIVE_OVERLAP: &str =
+        "OCR matched existing words; verify remaining content against the retained source image";
+    pub const LOCAL_OCR: &str = "Verify the local OCR reading against the retained source image";
+    pub const UNCERTAIN_TABLE: &str =
+        "Verify the uncertain table rows and cells against the original page";
+    pub const EMBEDDED_OCR: &str = "Verify the embedded OCR reading against the original page";
+}
+
 pub const EXTRACT_VERSION: &str = "extract-v2";
 pub const WINDOW_BYTES: usize = 256 * 1024;
 
@@ -413,7 +427,7 @@ fn persist_layout(
     input: &librarian_core::layout::DocumentInput,
     parsed: &librarian_core::layout::Document,
 ) -> Result<()> {
-    use librarian_core::layout::{self, Origin, RasterStatus, Role, Route, Tier};
+    use librarian_core::layout::{self, Origin, RasterStatus, Role, Tier};
     #[derive(Serialize)]
     struct SourceLayout<'a> {
         schema: &'static str,
@@ -512,24 +526,16 @@ fn persist_layout(
                 region.filter(|_| e.role == Role::Picture || e.origin == Origin::Ocr)
             {
                 match (r.status, r.ruled, e.role) {
-                    (RasterStatus::Unread, _, _) => Some("Image region awaits local OCR"),
-                    (_, true, Role::Picture | Role::Table) => Some(
-                        "Verify the ruled table and its values against the retained source image",
-                    ),
-                    (RasterStatus::NoText, _, _) => {
-                        Some("Local OCR found no text in this image; inspect the retained source")
-                    }
-                    (RasterStatus::NativeCovered, _, _) => Some(
-                        "OCR matched existing words; verify remaining content against the retained source image",
-                    ),
-                    (RasterStatus::Recognized, _, _) => {
-                        Some("Verify the local OCR reading against the retained source image")
-                    }
+                    (RasterStatus::Unread, _, _) => Some(notices::UNREAD),
+                    (_, true, Role::Picture | Role::Table) => Some(notices::RULED_TABLE),
+                    (RasterStatus::NoText, _, _) => Some(notices::NO_TEXT),
+                    (RasterStatus::NativeCovered, _, _) => Some(notices::NATIVE_OVERLAP),
+                    (RasterStatus::Recognized, _, _) => Some(notices::LOCAL_OCR),
                 }
             } else if e.role == Role::Table && e.confidence < 0.6 {
-                Some("Verify the uncertain table rows and cells against the original page")
+                Some(notices::UNCERTAIN_TABLE)
             } else if e.origin == Origin::OcrLayer {
-                Some("Verify the embedded OCR reading against the original page")
+                Some(notices::EMBEDDED_OCR)
             } else {
                 None
             };
@@ -547,17 +553,32 @@ fn persist_layout(
     if blocks.is_empty() {
         bail!("No content could be read from this document; the original is retained");
     }
-    // A page with no published element still needs a visible diagnostic.
-    let missing = |number| input.pages.iter().any(|p| p.number == number && p.unopened);
-    let unread = |route: &&Route| route.tier == Tier::Ocr || missing(route.page);
-    for route in parsed.routing.iter().filter(unread) {
-        if !blocks
-            .iter()
-            .any(|b| !b.findings.is_empty() && b.evidence.iter().any(|e| e.page == route.page))
-        {
+    // A skipped widget can occur on an otherwise clean page. Keep a single
+    // notice with its first block, independently of routine OCR reminders.
+    // If no block owns the page, retain its page number on the first block.
+    let mut locations = BTreeMap::new();
+    for (index, block) in blocks.iter().enumerate() {
+        for evidence in &block.evidence {
+            let (_, flagged) = locations.entry(evidence.page).or_insert((index, false));
+            *flagged |= !block.findings.is_empty();
+        }
+    }
+    for route in &parsed.routing {
+        let page = input
+            .pages
+            .get(route.page.saturating_sub(1) as usize)
+            .filter(|p| p.number == route.page);
+        let (first, flagged) = locations.get(&route.page).copied().unwrap_or_default();
+        let unread = route.tier == Tier::Ocr || page.is_some_and(|p| p.unopened);
+        if unread && !flagged {
+            // This already includes the widget notice, if any.
             blocks[0]
                 .findings
                 .push(format!("Page {}: {}", route.page, route.reasons.join(", ")));
+        } else if let Some(notice) = page.and_then(|p| p.widget_notice()) {
+            blocks[first]
+                .findings
+                .push(format!("Page {}: {notice}", route.page));
         }
     }
     let raster_page = (input.format != "pdf").then(|| &input.pages[0]);
@@ -644,7 +665,20 @@ pub fn extract_file(
         "gif" => structured::gif(library, job, document, path),
         "md" | "markdown" => {
             let text = bounded_read(path, 64 * 1024 * 1024)?;
-            let blocks = markdown_blocks(&text, "markdown", 0);
+            let mut blocks = markdown_blocks(&text, "markdown", 0);
+            if text.contains('!')
+                && let Some(first) = blocks.first_mut()
+            {
+                let count = crate::export::edition::markdown_assets(&text).len();
+                if count != 0 {
+                    let links = if count == 1 {
+                        "local image link"
+                    } else {
+                        "local image links"
+                    };
+                    first.findings.push(format!("Check {count} {links} in the source Markdown. Import kept the links without copying the linked files."));
+                }
+            }
             persist(
                 library,
                 job,
