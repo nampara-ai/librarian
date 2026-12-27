@@ -73,6 +73,8 @@ pub struct Plot {
     pub track: bool,
     /// Position of the series that holds the sums of the stacks.
     pub total: Option<usize>,
+    /// Names of the series that every category prints anew beside its bars.
+    pub tags: Vec<Option<band::Name>>,
 }
 
 impl Plot {
@@ -497,7 +499,8 @@ impl Context<'_> {
             return (set.clone(), None);
         };
         let colours = set.columns.iter().flat_map(|c| &c.bars).any(|&b| !grey(all[b].ink));
-        let common = ends.iter().all(|(e, i)| (e - end).abs() < 0.8 && *i == ink);
+        let slack = (0.015 * (end - set.base).abs()).max(0.8);
+        let common = ends.iter().all(|(e, i)| (e - end).abs() < slack && *i == ink);
         if set.columns.len() < 2 || !common || !colours || ends.len() * 10 < set.columns.len() * 8 {
             return (set.clone(), None);
         }
@@ -524,7 +527,7 @@ impl Context<'_> {
         }
         let mut out = set.clone();
         for column in &mut out.columns {
-            column.bars.retain(|&b| all[b].ink != ink || (far(b) - end).abs() > 0.8);
+            column.bars.retain(|&b| all[b].ink != ink || (far(b) - end).abs() > slack);
         }
         out.columns.retain(|c| !c.bars.is_empty());
         if out.columns.is_empty() {
@@ -580,7 +583,11 @@ impl Context<'_> {
     fn attempt(&self, region: &Region, bars: bool) -> Result<Plot, &'static str> {
         let view = self.view;
         let mut main = self.scales[region.main].clone();
-        let mut other = region.other.map(|o| self.scales[o].clone());
+        // The axis of the chart above, or labels repeated on the other side.
+        let mut other = region
+            .other
+            .map(|o| self.scales[o].clone())
+            .filter(|o| !main.same(o));
         let pitch = main.pitch();
         let open = Frame::new(
             region.frame.x0,
@@ -735,6 +742,7 @@ impl Context<'_> {
             label: None,
             track,
             total: None,
+            tags: Vec::new(),
         };
         if let Some(block) = block {
             plot.slots = block.slots;
@@ -782,10 +790,13 @@ impl Context<'_> {
         plot.scale = Some(main);
         plot.second = other;
         self.sides(&mut plot, &free, &pool);
+        self.gauge(&mut plot, &free, &pool);
         // Printed numbers.
         for strand in &mut plot.strands {
             confirm(view, strand, &mut free, &pool);
         }
+        self.prefer(&mut plot, &mut free, &pool);
+        self.constants(&mut plot, &mut free);
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         self.shares(&mut plot, &mut free, &pool);
@@ -798,11 +809,122 @@ impl Context<'_> {
                 return Err("dots without rows");
             }
         }
+        self.tags(&mut plot, &taken);
         plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
         if plot.points() == 0 {
             return Err("no values");
         }
         Ok(plot)
+    }
+
+    /// Corrects the axes by the numbers printed at the marks.
+    fn gauge(&self, plot: &mut Plot, free: &[bool], pool: &[usize]) {
+        for second in [false, true] {
+            let slot = if second { &plot.second } else { &plot.scale };
+            let Some(scale) = slot else { continue };
+            let on = |s: &&Strand| s.second == second;
+            let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar);
+            let base = plot
+                .base
+                .filter(|_| plot.strands.iter().filter(on).any(barred));
+            let mut readings = Vec::new();
+            let mut mark = 0;
+            for strand in plot.strands.iter().filter(on) {
+                for point in strand.points.iter().flatten() {
+                    mark += 1;
+                    if (point.rod.start - point.rod.end).abs() > 0.01
+                        && base.is_none_or(|b| (b - point.rod.start).abs() > 0.8)
+                    {
+                        continue;
+                    }
+                    readings.extend(printed::readings(self.view, &point.rod, free, pool, mark));
+                }
+            }
+            let Some(new) = scale.gauge(&readings, base) else { continue };
+            for strand in plot.strands.iter_mut().filter(|s| s.second == second) {
+                rescale(strand, &new);
+            }
+            if second {
+                plot.second = Some(new);
+            } else {
+                plot.scale = Some(new);
+            }
+        }
+    }
+
+    /// Bars that agree with their numbers but not with the axis: the labels of
+    /// the axis were placed by hand.
+    fn prefer(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
+        let view = self.view;
+        let (Some(base), Some(scale)) = (plot.base, &plot.scale) else { return };
+        let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar) && !s.second;
+        if scale.log || scale.ticks.len() < 3 || !plot.strands.iter().all(barred) || (scale.at(0.0) - base).abs() > 1.5 {
+            return;
+        }
+        let (hits, points) = (plot.hits(), plot.points());
+        if points < 6 || hits * 10 > points * 7 {
+            return;
+        }
+        let mut left = free.to_vec();
+        for hit in plot.strands.iter().flat_map(|s| s.points.iter().flatten()).filter_map(|p| p.hit) {
+            left[hit.number] = true;
+        }
+        let rods: Vec<Rod> = plot
+            .strands
+            .iter()
+            .flat_map(|s| s.points.iter().flatten().map(|p| p.rod.clone()))
+            .collect();
+        let Some((slope, count)) = printed::calibrate(view, &rods, &left, pool) else {
+            return;
+        };
+        if count * 10 < points * 9 || count < hits + 3 {
+            return;
+        }
+        let new = scale.through(base, slope);
+        for strand in &mut plot.strands {
+            rescale(strand, &new);
+            for point in strand.points.iter_mut().flatten() {
+                point.hit = None;
+            }
+            confirm(view, strand, &mut left, pool);
+        }
+        plot.scale = Some(new);
+        free.copy_from_slice(&left);
+    }
+
+    /// A level line has one number for all categories.
+    fn constants(&self, plot: &mut Plot, free: &mut [bool]) {
+        let view = self.view;
+        let region = plot.region.grow(20.0);
+        for strand in plot.strands.iter_mut().filter(|s| s.kind == Kind::Line) {
+            let points: Vec<&Point> = strand.points.iter().flatten().collect();
+            let Some(first) = points.first() else { continue };
+            let (y, grain, value) = (first.rod.end, first.grain, first.value);
+            if points.len() < 2 || points.iter().any(|p| (p.rod.end - y).abs() > 0.3) {
+                continue;
+            }
+            let own = points.iter().find_map(|p| p.hit);
+            let hit = own.or_else(|| {
+                (0..view.numbers.len())
+                    .filter(|&n| {
+                        let f = &view.numbers[n].frame;
+                        free[n] && region.touches(f) && (f.y0 - y).max(y - f.y1) < 1.5 * view.numbers[n].size
+                    })
+                    .flat_map(|n| view.numbers[n].nums.iter().map(move |num| (n, num)))
+                    .filter(|(_, num)| (num.value - value).abs() <= num.slack() + 1.3 * grain)
+                    .min_by(|a, b| (a.1.value - value).abs().total_cmp(&(b.1.value - value).abs()))
+                    .map(|(number, num)| Hit {
+                        number,
+                        value: num.value,
+                        decimals: num.decimals,
+                    })
+            });
+            let Some(hit) = hit else { continue };
+            free[hit.number] = false;
+            for point in strand.points.iter_mut().flatten() {
+                point.hit = Some(hit);
+            }
+        }
     }
 
     /// Values of zero have no bar, only their number on the line where the bar
@@ -1026,7 +1148,11 @@ impl Context<'_> {
                 && hits(s) == 0
                 && !self.named(s.ink)
                 && ends.len() >= 2
-                && ends.iter().all(|e| (e - ends[0]).abs() < 0.8)
+                && {
+                    let long = s.points.iter().flatten().map(|p| (p.rod.end - plot.base.unwrap_or(p.rod.end)).abs());
+                    let slack = (0.015 * long.fold(0.0, f32::max)).max(0.8);
+                    ends.iter().all(|e| (e - ends[0]).abs() < slack)
+                }
         });
         if let Some(at) = at {
             plot.track = true;
@@ -1328,6 +1454,66 @@ impl Context<'_> {
     }
 
     /// Names for the slots from the labels beside the axis.
+    /// Bars of a group that each have a name of their own, the same in every
+    /// group: they name the series, and what stands beyond names the groups.
+    fn tags(&self, plot: &mut Plot, taken: &[bool]) {
+        let view = self.view;
+        let Some(base) = plot.base else { return };
+        if plot.strands.len() < 2
+            || plot.slots.len() < 2
+            || plot.total.is_some()
+            || plot.strands.iter().any(|s| s.kind != Kind::Bar)
+        {
+            return;
+        }
+        let edge = plot
+            .bars
+            .iter()
+            .map(|&b| &view.marks.bars[b].frame)
+            .map(|f| if view.flip { f.y0 } else { f.y1 })
+            .fold(base, if view.flip { f32::min } else { f32::max });
+        let mut busy = taken.to_vec();
+        let mut tags: Vec<Option<band::Name>> = Vec::new();
+        for strand in &plot.strands {
+            let mut tag = band::Name::default();
+            let mut count = 0;
+            for point in strand.points.iter().flatten() {
+                let (at, half) = (point.rod.frame.cx(), point.rod.half);
+                let gap = |p: &crate::text::Phrase| {
+                    if view.flip { edge - p.frame.y1 } else { p.frame.y0 - edge }
+                };
+                let found = view
+                    .phrases
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, p)| {
+                        let middle = if view.flip { p.mid } else { p.frame.cx() };
+                        !taken[*i]
+                            && p.upright()
+                            && (middle - at).abs() < 0.7 * half
+                            && (-1.5..60.0).contains(&gap(p))
+                            && p.text.chars().any(char::is_alphabetic)
+                    })
+                    .min_by(|a, b| gap(a.1).total_cmp(&gap(b.1)));
+                let Some((i, p)) = found else { return };
+                if count == 0 {
+                    tag.text = p.text.clone();
+                } else if tag.text != p.text {
+                    return;
+                }
+                count += 1;
+                busy[i] = true;
+                tag.words.extend(&p.words);
+            }
+            if count < 2 || tags.iter().flatten().any(|t| t.text == tag.text) {
+                return;
+            }
+            tags.push(Some(tag));
+        }
+        plot.tags = tags;
+        self.name(plot, &busy);
+    }
+
     fn name(&self, plot: &mut Plot, taken: &[bool]) {
         let view = self.view;
         let mut band;
@@ -1568,6 +1754,7 @@ impl Context<'_> {
             label: None,
             track: end.is_some(),
             total: None,
+            tags: Vec::new(),
         };
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
@@ -1579,6 +1766,7 @@ impl Context<'_> {
             }
         }
         self.name(&mut plot, &taken);
+        self.tags(&mut plot, &taken);
         Ok(plot)
     }
 }
@@ -1599,7 +1787,21 @@ impl Context<'_> {
                     let f = &view.numbers[n].frame;
                     free[n] && area.holds(f.cx(), f.cy())
                 });
-                let (number, other) = (inside.next()?, inside.next());
+                let (number, other) = (inside.next(), inside.next());
+                // A part too thin for its number has it beyond the end.
+                let rod = &point.rod;
+                let thin = (rod.end - rod.start).abs();
+                let number = number.or_else(|| {
+                    pool.iter().copied().find(|&n| {
+                        let (f, size) = (&view.numbers[n].frame, view.numbers[n].size);
+                        let gap = if rod.end < rod.start { rod.end - f.y1 } else { f.y0 - rod.end };
+                        let beside = (f.cy() - rod.frame.cy()).abs() < 0.8 * size;
+                        free[n]
+                            && thin < 1.5 * size
+                            && ((-0.5..1.2 * size).contains(&gap) || beside)
+                            && (f.cx() - rod.frame.cx()).abs() < rod.half.min(size)
+                    })
+                })?;
                 let num = view.numbers[number].nums.first()?;
                 if other.is_some() || !(0.0..=100.0).contains(&num.value) {
                     return None;
@@ -1615,7 +1817,7 @@ impl Context<'_> {
                 length += (point.rod.end - point.rod.start).abs();
                 parts += 1;
             }
-            if parts < 2 || (sum - 100.0).abs() > 1.6 {
+            if parts < 2 || (sum - 100.0).abs() > 0.6 + 0.5 * f64::from(parts) {
                 return None;
             }
             lengths.push(length);
@@ -1654,6 +1856,7 @@ impl Context<'_> {
             label: None,
             track: false,
             total: None,
+            tags: Vec::new(),
         };
         plot.score = 0.8 * plot.points() as f32;
         let mut taken = self.ticks(&[], &plot.inks(), &plot.bars);

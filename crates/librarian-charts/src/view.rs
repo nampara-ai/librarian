@@ -1,7 +1,7 @@
 //! A page seen so that values grow along y and categories follow along x.
 //! For charts with horizontal bars this is the page mirrored on its diagonal.
 use crate::{
-    legend::Entry,
+    legend::{Entry, Sample},
     marks::Marks,
     num::Num,
     scale::{self, Token},
@@ -96,11 +96,15 @@ impl<'a> View<'a> {
                 None => keys.push(mark),
             }
         }
+        let samples = samples(entries);
         for (bar, ground) in marks.bars.iter().zip(&mut grounds) {
             let f = turn(&bar.frame);
-            *ground |= keys.iter().any(|k| {
-                (f.y0 - k.y0).abs() < 0.5 && (f.y1 - k.y1).abs() < 0.5 && k.grow(4.0).touches(&f)
-            });
+            *ground |= samples.contains(&f)
+                || keys.iter().any(|k| {
+                    (f.y0 - k.y0).abs() < 0.5
+                        && (f.y1 - k.y1).abs() < 0.5
+                        && k.grow(4.0).touches(&f)
+                });
         }
         Self {
             scene,
@@ -171,6 +175,29 @@ impl<'a> View<'a> {
             )
         }
     }
+}
+
+/// The boxes of legends whose samples are all alike but for their colour.
+fn samples(entries: &[Entry]) -> Vec<Frame> {
+    let square = |e: &Entry| {
+        let (w, h) = (e.mark.w(), e.mark.h());
+        !e.inner && e.sample == Sample::Box && w < 3.0 * h && h < 3.0 * w
+    };
+    let alike = |a: &Entry, b: &Entry| {
+        (a.mark.w() - b.mark.w()).abs() < 0.3 && (a.mark.h() - b.mark.h()).abs() < 0.3
+    };
+    entries
+        .iter()
+        .filter(|e| {
+            square(e)
+                && entries
+                    .iter()
+                    .filter(|o| o.block == e.block)
+                    .all(|o| square(o) && alike(o, e) && (o.mark == e.mark || o.inks != e.inks))
+                && entries.iter().filter(|o| o.block == e.block).count() > 1
+        })
+        .map(|e| e.mark)
+        .collect()
 }
 
 fn grounds(marks: &Marks, phrases: &[Phrase], scene: &Scene) -> Vec<bool> {

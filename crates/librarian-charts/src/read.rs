@@ -413,6 +413,8 @@ fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
     }
     let names = if plot.label.is_some() || plot.strands.iter().any(|s| s.kind == Kind::Pie) {
         vec![plot.label.clone()]
+    } else if !plot.tags.is_empty() {
+        plot.tags.clone()
     } else if let Some(at) = plot.total {
         let mut parts = plot.clone();
         parts.strands.remove(at);

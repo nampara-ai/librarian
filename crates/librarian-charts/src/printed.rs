@@ -1,6 +1,10 @@
 //! Numbers printed beside the marks. They are taken instead of the measured
 //! value when both agree, and they calibrate a chart that has no axis.
-use crate::{scene::Frame, view::View};
+use crate::{
+    scale::Reading,
+    scene::Frame,
+    view::View,
+};
 
 /// A bar, a part of one or a point of a line that may have a printed value.
 #[derive(Debug, Clone)]
@@ -51,6 +55,27 @@ fn near(view: &View<'_>, rod: &Rod, free: &[bool], pool: &[usize]) -> Vec<(usize
         out.push((i, miss));
     }
     out
+}
+
+/// The printed numbers near a mark as readings of its position.
+pub fn readings(
+    view: &View<'_>,
+    rod: &Rod,
+    free: &[bool],
+    pool: &[usize],
+    mark: usize,
+) -> Vec<Reading> {
+    near(view, rod, free, pool)
+        .into_iter()
+        .flat_map(|(i, _)| view.numbers[i].nums.iter().map(move |num| (i, num)))
+        .map(|(number, num)| Reading {
+            mark,
+            number,
+            at: rod.end,
+            value: num.value,
+            slack: num.slack(),
+        })
+        .collect()
 }
 
 pub fn pool(view: &View<'_>, region: &Frame, free: &[bool]) -> Vec<usize> {

@@ -200,5 +200,41 @@ pub fn sets(view: &View<'_>) -> Vec<Set> {
             });
         }
     }
-    out
+    joined(out)
+}
+
+/// Joins sets whose bars were drawn slightly thicker or thinner but stand on one
+/// line between each other.
+fn joined(mut sets: Vec<Set>) -> Vec<Set> {
+    let width = |s: &Set| s.columns.iter().map(Column::w).sum::<f32>() / s.columns.len() as f32;
+    let mut at = 0;
+    while at < sets.len() {
+        let (w, base) = (width(&sets[at]), sets[at].base);
+        let found = (at + 1..sets.len()).find(|&o| {
+            let other = &sets[o];
+            let v = width(other);
+            if (other.base - base).abs() > 0.6 || (v - w).abs() > 0.1 * w.max(v) || w.min(v) < 4.0 {
+                return false;
+            }
+            let mut spans: Vec<(f32, f32)> = sets[at]
+                .columns
+                .iter()
+                .chain(&other.columns)
+                .map(|c| (c.x0, c.x1))
+                .collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let gaps: Vec<f32> = spans.windows(2).map(|p| p[1].0 - p[0].1).collect();
+            gaps.iter().all(|g| (0.1 * w..2.0 * w).contains(g))
+                && gaps.iter().all(|g| (g - gaps[0]).abs() < 0.2 * w)
+        });
+        match found {
+            Some(o) => {
+                let other = sets.remove(o);
+                sets[at].columns.extend(other.columns);
+                sets[at].columns.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            }
+            None => at += 1,
+        }
+    }
+    sets
 }

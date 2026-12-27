@@ -33,7 +33,7 @@ pub fn find(
         if own.is_empty() {
             continue;
         }
-        let pairs = matching(view.entries, &own, &plot.strands);
+        let pairs = matching(view.entries, &own, &plot.strands, &page);
         if pairs.is_empty() {
             continue;
         }
@@ -104,6 +104,19 @@ pub fn find(
             };
             pairs.push((cost, s, i));
         }
+    }
+    // Texts beside a stack name its parts only if most parts have one.
+    let stacked = |s: usize| plot.strands[s].kind == Kind::StackedBar;
+    let mut level: Vec<usize> = pairs
+        .iter()
+        .filter(|(cost, s, _)| stacked(*s) && *cost < 3.0)
+        .map(|(_, s, _)| *s)
+        .collect();
+    level.sort_unstable();
+    level.dedup();
+    let parts = (0..names.len()).filter(|&s| stacked(s)).count();
+    if level.len() * 3 < parts * 2 || level.len() < 2 {
+        pairs.retain(|(cost, s, _)| !stacked(*s) || !(1.5..3.0).contains(cost));
     }
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (_, s, i) in pairs {
@@ -261,7 +274,12 @@ fn tints(
 }
 
 /// Pairs strands with entries by their look, the most alike first.
-fn matching(entries: &[Entry], own: &[usize], strands: &[Strand]) -> Vec<(usize, usize)> {
+fn matching(
+    entries: &[Entry],
+    own: &[usize],
+    strands: &[Strand],
+    region: &Frame,
+) -> Vec<(usize, usize)> {
     let mut costs: Vec<(u32, usize, usize)> = Vec::new();
     for (s, strand) in strands.iter().enumerate() {
         for (at, &e) in own.iter().enumerate() {
@@ -273,8 +291,18 @@ fn matching(entries: &[Entry], own: &[usize], strands: &[Strand]) -> Vec<(usize,
                 })
                 .min();
             if let Some(far) = far {
-                // Among equals the order of the legend is that of the chart.
-                costs.push((far * 16 + (s.abs_diff(at) as u32).min(15), s, e));
+                // Of two legends side by side the nearer one counts. Among
+                // equals the order of the legend is that of the chart.
+                let twin = own.iter().any(|&o| {
+                    let (a, b) = (&entries[o], &entries[e]);
+                    o != e && a.sample == b.sample && a.inks == b.inks && a.dashed == b.dashed
+                });
+                let away = if twin { gap(region, &entries[e].frame).max(0.0) as u32 } else { 0 };
+                costs.push((
+                    far * 4096 + away.min(255) * 16 + (s.abs_diff(at) as u32).min(15),
+                    s,
+                    e,
+                ));
             }
         }
     }

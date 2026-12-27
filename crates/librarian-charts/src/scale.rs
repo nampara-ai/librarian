@@ -105,6 +105,158 @@ impl Scale {
     }
 }
 
+/// A number printed at a mark: the position of the mark, the value and how far
+/// rounding may have moved it.
+#[derive(Debug, Clone, Copy)]
+pub struct Reading {
+    pub mark: usize,
+    pub number: usize,
+    pub at: f32,
+    pub value: f64,
+    pub slack: f64,
+}
+
+impl Scale {
+    /// Fits the scale to numbers printed at the marks. The labels of an axis
+    /// without lines tell positions only to within a part of their height.
+    pub fn gauge(&self, readings: &[Reading], base: Option<f32>) -> Option<Scale> {
+        if self.ticks.iter().filter(|t| t.drawn).count() >= 2 {
+            return None;
+        }
+        let form = |v: f64| if self.log { v.log10() } else { v };
+        let reach = 1.4 * self.size;
+        let near: Vec<&Reading> = readings
+            .iter()
+            .filter(|r| {
+                (!self.log || r.value > 0.0) && {
+                    let slack = r.slack / self.grain(r.at).max(1e-12);
+                    f64::from((self.at(r.value) - r.at).abs()) <= f64::from(reach) + slack
+                }
+            })
+            .collect();
+        let shifts: Vec<f32> = match base {
+            Some(_) => vec![0.0],
+            None => near.iter().map(|r| r.at - self.at(r.value)).collect(),
+        };
+        // Marks with a number, each number counted once.
+        let marks = |list: &[&Reading]| {
+            [|r: &Reading| r.mark, |r: &Reading| r.number]
+                .map(|key| {
+                    let mut out: Vec<usize> = list.iter().map(|r| key(r)).collect();
+                    out.sort_unstable();
+                    out.dedup();
+                    out.len()
+                })
+                .into_iter()
+                .min()
+                .unwrap_or(0)
+        };
+        let mut best: Option<(usize, f32, Vec<&Reading>)> = None;
+        for &shift in &shifts {
+            let hits: Vec<&Reading> = near
+                .iter()
+                .copied()
+                .filter(|r| {
+                    let off = f64::from((self.at(r.value) + shift - r.at).abs());
+                    // The slope is known to a few per cent of the length.
+                    let far = base.map_or(0.0, |b| 0.03 * f64::from((r.at - b).abs()));
+                    off <= 0.7 + far + r.slack / self.grain(r.at).max(1e-12)
+                })
+                .collect();
+            let count = marks(&hits);
+            if best
+                .as_ref()
+                .is_none_or(|(n, s, _)| count > *n || count == *n && shift.abs() < s.abs())
+            {
+                best = Some((count, shift, hits));
+            }
+        }
+        let (count, shift, mut hits) = best?;
+        // One reading for each mark, the nearest.
+        let off = |r: &Reading| (self.at(r.value) + shift - r.at).abs();
+        hits.sort_by(|a, b| a.mark.cmp(&b.mark).then(off(a).total_cmp(&off(b))));
+        hits.dedup_by_key(|r| r.mark);
+        hits.sort_by(|a, b| a.number.cmp(&b.number).then(off(a).total_cmp(&off(b))));
+        hits.dedup_by_key(|r| r.number);
+        if count < 3 || count * 10 < marks(&near) * 7 {
+            return None;
+        }
+        let mut points: Vec<(f64, f64)> = hits
+            .iter()
+            .map(|r| (f64::from(r.at), form(r.value)))
+            .collect();
+        let far = |list: &[(f64, f64)]| {
+            let low = list.iter().map(|p| p.0).fold(f64::MAX, f64::min);
+            let high = list.iter().map(|p| p.0).fold(f64::MIN, f64::max);
+            high - low
+        };
+        let mut out = self.clone();
+        let length = f64::from(self.high() - self.low());
+        if let Some(b) = base {
+            // The bars stand on a known value, which holds.
+            let foot = self.base + self.slope * f64::from(b);
+            let (mut top, mut bottom) = (0.0, 0.0);
+            for (x, y) in &points {
+                let run = x - f64::from(b);
+                top += run * (y - foot);
+                bottom += run * run;
+            }
+            points.push((f64::from(b), foot));
+            if bottom <= 0.0 || far(&points) < 0.25 * length {
+                return None;
+            }
+            out.slope = top / bottom;
+            out.base = foot - out.slope * f64::from(b);
+        } else if far(&points) > 0.4 * length && points.len() >= 4 {
+            let (b, slope) = line(&points)?;
+            (out.base, out.slope) = (b, slope);
+        } else {
+            let mean = points.iter().map(|(x, y)| y - self.slope * x).sum::<f64>() / points.len() as f64;
+            out.base = mean;
+        }
+        if out.slope * self.slope <= 0.0 || (out.slope / self.slope - 1.0).abs() > 0.05 {
+            return None;
+        }
+        let fits = hits.iter().all(|r| {
+            let off = f64::from((out.at(r.value) - r.at).abs());
+            off <= 0.7 + r.slack / out.grain(r.at).max(1e-12)
+        });
+        if !fits {
+            return None;
+        }
+        for tick in &mut out.ticks {
+            let v = form(tick.value);
+            tick.at = ((v - out.base) / out.slope) as f32;
+        }
+        out.exact = true;
+        Some(out)
+    }
+}
+
+impl Scale {
+    /// The scale with zero at a position and another value per point, where
+    /// the bars say that the labels are not in their place.
+    pub fn through(&self, zero: f32, slope: f64) -> Scale {
+        let mut out = self.clone();
+        out.slope = slope.abs() * self.slope.signum();
+        out.base = -out.slope * f64::from(zero);
+        out.log = false;
+        for tick in &mut out.ticks {
+            tick.at = ((tick.value - out.base) / out.slope) as f32;
+        }
+        out
+    }
+
+    /// Whether another scale has the same values in the same places.
+    pub fn same(&self, other: &Scale) -> bool {
+        self.log == other.log
+            && other
+                .ticks
+                .iter()
+                .all(|t| (self.at(t.value) - other.at(t.value)).abs() < 1.2 * self.size)
+    }
+}
+
 /// Least squares of value against position.
 fn line(points: &[(f64, f64)]) -> Option<(f64, f64)> {
     let n = points.len() as f64;

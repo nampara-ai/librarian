@@ -683,6 +683,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
         label: middle,
         track: false,
         total: None,
+        tags: Vec::new(),
     };
     Some(plot)
 }

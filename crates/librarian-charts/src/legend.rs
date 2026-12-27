@@ -1,6 +1,6 @@
 //! Legends: small samples of a colour, a line or a marker with a name beside.
 use crate::{
-    marks::{Marks, apart},
+    marks::{Bar, Marks, apart},
     num,
     scene::{Frame, Ink},
     text::{Phrase, join},
@@ -45,8 +45,23 @@ struct Swatch {
 fn swatches(marks: &Marks) -> Vec<Swatch> {
     let mut out: Vec<Swatch> = Vec::new();
     let small = |f: &Frame| f.w() <= 60.0 && f.h() <= 22.0 && f.w() >= 1.5;
+    // The last part of a stacked bar is no sample.
+    let stacked = |b: &Bar| {
+        marks.bars.iter().any(|o| {
+            (o.frame.x1 - b.frame.x0).abs() < 0.4
+                && (o.frame.y0 - b.frame.y0).abs() < 0.3
+                && (o.frame.y1 - b.frame.y1).abs() < 0.3
+                && o.ink != b.ink
+                && !o.hollow
+                && !b.hollow
+        })
+    };
     for b in &marks.bars {
-        if small(&b.frame) && b.frame.h() >= 1.2 && !(crate::marks::white(b.ink) && !b.hollow) {
+        if small(&b.frame)
+            && b.frame.h() >= 1.2
+            && !(crate::marks::white(b.ink) && !b.hollow)
+            && !stacked(b)
+        {
             let line = b.frame.h() <= 3.0 && b.frame.w() >= 3.0 * b.frame.h();
             out.push(Swatch {
                 frame: b.frame,
