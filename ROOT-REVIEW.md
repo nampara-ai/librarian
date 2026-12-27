@@ -1,5 +1,15 @@
 # Librarian review for Root
 
+## Update for the careful table reader
+
+The table vision pass is advisory. Two real model replies corrupted previously correct grids during offline testing. The final reader retains the earlier extraction on every page. Detailed evidence and remaining failures appear in the [teacher report](review/teacher-trial/README.md). Use the [supervised pilot protocol](review/teacher-trial/PILOT.md) before relying on any extracted amounts.
+
+Start with the [integration and independent checks](review/teacher-trial/README.md). The Agentic reference uses normalized outputs submitted in [ParseBench PR 250](https://github.com/run-llama/ParseBench/pull/250), rescored on the same 1,010 PDF inputs as Librarian. The earlier scorecards below preserve historical comparisons. Use the new run for current claims. The earlier graphics cannot substantiate a sweep.
+
+The integration follows the archive at `9cf08872`. Review the [engine comparison](https://github.com/nampara-ai/librarian/compare/9cf08872b6106e8a3a979f1ce091a8f443cb1839...c6b3febdd6e01e25ec2393ad20423e70df6c57a5), [replay procedure](review/teacher-trial/REPRODUCE.md) and [decision rules](review/teacher-trial/PLAN.md). Inspect the row and column associations of financial figures and the failure path for a missing vision service before authorizing a legal pilot.
+
+## Earlier finish-line archive
+
 This branch starts at Claude's [240a0e8](https://github.com/nampara-ai/librarian/commit/240a0e8a12d4dc698b61496cd825f9e2f1d0ce62). The ten engine commits end at [a697872](https://github.com/nampara-ai/librarian/commit/a697872de2a0a0db036f87bad3d9f30da06e0a92). The remaining commits add the review files. The source and scores describe the December 26, 2026 candidate.
 
 [Engine changes only](https://github.com/nampara-ai/librarian/compare/240a0e8a12d4dc698b61496cd825f9e2f1d0ce62...a697872de2a0a0db036f87bad3d9f30da06e0a92) · [Engineering report](review/reports/Librarian-Finish-Line.txt) · [Scorecard and sources](review/scorecard/) · [All six original packages](review/packages/) · [Commit correspondence](review/source-map.json)

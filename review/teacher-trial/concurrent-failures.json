@@ -1,0 +1,26 @@
+[
+  {
+    "attempt": "ship",
+    "binary_sha256": "24d6a4c2e69d5c6eb61e3bc4a61a0d5c1722cecec91f0fbf1be031ec4e16c925",
+    "exit_status": 1,
+    "stderr_bytes": 0,
+    "complete_receipt": false,
+    "stdout_available": false
+  },
+  {
+    "attempt": "stable",
+    "binary_sha256": "b000d475860d0c58a33e9f4a27701d9fb1eedf2b5df7144d3b0c8a56e50967e4",
+    "exit_status": 1,
+    "stderr_bytes": 0,
+    "complete_receipt": false,
+    "stdout_available": false
+  },
+  {
+    "attempt": "interim-repeat",
+    "binary_sha256": "24d6a4c2e69d5c6eb61e3bc4a61a0d5c1722cecec91f0fbf1be031ec4e16c925",
+    "exit_status": 1,
+    "stderr_bytes": 0,
+    "complete_receipt": false,
+    "stdout_available": false
+  }
+]

@@ -102,6 +102,15 @@ def md_fingerprint(directory, pages):
     return h.hexdigest()
 
 
+def private_diagnostics(run, result):
+    """A failed JSON-mode parser can emit all file errors on stdout."""
+    for name, binary in (("private-errors.log", result.stderr),
+                         ("private-status.jsonl", result.stdout)):
+        fd = os.open(run / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as log:
+            log.write(binary)
+
+
 def parse(args, pages):
     run = args.out
     binary, pdfium, library = args.binary.resolve(), args.pdfium.resolve(), args.library.resolve()
@@ -136,11 +145,7 @@ def parse(args, pages):
         result = subprocess.run(cmd, capture_output=True, env={**os.environ, "PATH": str(run / "no-tools")})
         wall = time.monotonic() - start
         if result.returncode:
-            # File-level failures in --json mode are on stdout. Keep this
-            # diagnostic private and never include per-file data in receipts.
-            (run / "private-errors.log").write_bytes(result.stderr)
-            with (run / "private-status.jsonl").open("xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as status:
-                status.write(result.stdout)
+            private_diagnostics(run, result)
             raise ValueError(f"Parser exited with status {result.returncode}")
         rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         if len(rows) != len(pages):
