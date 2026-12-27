@@ -452,6 +452,9 @@ fn crown(page: &PageInput, region: &mut ModelRegion, free: &mut [bool]) {
                 _ => break,
             }
         }
+        if home.len() < line.len() {
+            break;
+        }
         let mut words = line.iter().flat_map(|part| &part.words);
         let fits = words.all(|id| match place(page, *id) {
             Place::Outside | Place::Cell => true,
@@ -461,7 +464,7 @@ fn crown(page: &PageInput, region: &mut ModelRegion, free: &mut [bool]) {
             }
             Place::Other => false,
         });
-        if home.len() < line.len() || !fits {
+        if !fits {
             break;
         }
         top = bbox.y;

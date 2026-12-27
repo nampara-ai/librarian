@@ -62,6 +62,11 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
     }
     // This page is internal. Only original pages get a viewer transform.
     view.pdf_to_view = None;
+    for chart in &mut view.charts {
+        let f = chart.frame;
+        let r = unrotate(Rect::new(f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0));
+        chart.frame = librarian_charts::Frame::new(r.x, r.y, r.right(), r.bottom());
+    }
     for word in &mut view.words {
         word.bbox = unrotate(word.bbox);
         word.baseline = 0.;

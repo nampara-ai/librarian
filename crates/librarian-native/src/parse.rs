@@ -19,6 +19,7 @@ mod refinement;
 mod residue;
 mod rows;
 mod scans;
+pub mod scene;
 mod shapes;
 mod sheets;
 mod spacing;
@@ -735,6 +736,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         mined
     };
     let mut tilts: HashMap<usize, f32> = HashMap::new();
+    let counts: Vec<usize> = input.pages.iter().map(|page| page.words.len()).collect();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
@@ -866,6 +868,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
+    scene::again(&mut input.pages, &input.fonts, &counts);
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
@@ -1123,6 +1126,8 @@ struct Pending {
     clipped: bool,
     rotated: bool,
     quarter_turns: u32,
+    angle: f32,
+    ink: Option<[u8; 3]>,
     runs: Vec<(u32, f32, f32)>,
 }
 
@@ -1399,6 +1404,7 @@ struct Drawn {
     outlined: Vec<Rect>,
     tints: Vec<Rect>,
     paths: usize,
+    sketch: scene::Sketch,
 }
 
 fn tint(object: &PdfPageObject<'_>) -> bool {
@@ -1484,6 +1490,9 @@ fn walk<'a>(
                 if !stroked && !filled {
                     continue; // A clipping or invisible path draws nothing.
                 }
+                drawn
+                    .sketch
+                    .add(&object, path, filled, stroked, chain, display);
                 if rect.h <= 1.5 && rect.w >= 4.0 {
                     drawn.rules.push(Rect::new(rect.x, rect.cy(), rect.w, 0.0));
                     continue;
@@ -2021,6 +2030,11 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false, None)
 }
 
+/// The same with the shapes of every page, for work on the chart reader.
+pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
+    mine_with(pdf, false, None, scene::Hold::All)
+}
+
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
     let mut links = Vec::new();
     for link in page.links().iter().take(2000) {
@@ -2150,6 +2164,15 @@ fn declared(
 }
 
 fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Result<DocumentInput> {
+    mine_with(pdf, studio, tagged, scene::Hold::default())
+}
+
+fn mine_with(
+    pdf: &PdfDocument<'_>,
+    studio: bool,
+    tagged: Option<&Tagged>,
+    mut hold: scene::Hold,
+) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
@@ -2232,6 +2255,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Res
                     confidence: 1.0,
                     reread: false,
                     tag: None,
+                    ink: p.ink,
+                    angle: p.angle,
                 });
             }
         };
@@ -2435,11 +2460,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Res
                     p.hyphen = soft;
                 }
                 None => {
-                    if !hidden
-                        && character
-                            .fill_color()
-                            .is_ok_and(|c| c.red().min(c.green()).min(c.blue()) >= 252)
-                    {
+                    let ink = character
+                        .fill_color()
+                        .ok()
+                        .map(|c| [c.red(), c.green(), c.blue()]);
+                    if !hidden && ink.is_some_and(|c| c.into_iter().all(|v| v >= 252)) {
                         pale.push(words.len());
                     }
                     let font = font_of(&character);
@@ -2468,6 +2493,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Res
                         clipped: !hidden && clip::away(&character),
                         rotated,
                         quarter_turns,
+                        angle: if rotated { angle } else { 0.0 },
+                        ink,
                         runs: vec![(0, size, foot)],
                     });
                 }
@@ -2570,6 +2597,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Res
             fills: drawn.fills,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
+            shapes: drawn.sketch.finish(studio),
+            charts: Vec::new(),
             residue: None,
             frames: added.fills,
             unopened: false,
@@ -2598,6 +2627,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool, tagged: Option<&Tagged>) -> Res
                 word.superscript_start = None;
             }
         }
+        scene::chart(&mut input, &fonts, &mut hold);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

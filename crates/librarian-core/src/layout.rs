@@ -11,6 +11,7 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod charts;
 pub mod finder;
 mod geom;
 mod guide;
@@ -139,6 +140,12 @@ pub struct Word {
     /// Index into [`PageInput::tags`] of the innermost element that holds the word.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<u32>,
+    /// Colour of the first glyph.
+    #[serde(skip)]
+    pub ink: Option<[u8; 3]>,
+    /// Text direction in degrees clockwise from upright.
+    #[serde(skip)]
+    pub angle: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -394,6 +401,13 @@ pub struct PageInput {
     pub drawings: Vec<Rect>,
     #[serde(skip)]
     pub outlined: Vec<Rect>,
+    /// Everything painted on the page, for the chart reader. `None` when the
+    /// page has no charts to look for or too many shapes.
+    #[serde(skip)]
+    pub shapes: Option<Vec<librarian_charts::Shape>>,
+    /// Charts read from the drawing, with word indices of this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<librarian_charts::Chart>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residue: Option<Vec<Rect>>,
     #[serde(skip)]
@@ -686,6 +700,8 @@ pub enum Evidence {
     Ruling,
     /// Declared by the author in the file's bookmarks or structure tags.
     Declared,
+    /// Worked out from the drawing of a chart.
+    Geometry,
     Model,
 }
 
@@ -718,6 +734,9 @@ pub struct Element {
     pub rows: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cols: u32,
+    /// The data of a drawn chart. `text` keeps the printed words of the drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Box<librarian_charts::Chart>>,
     /// The element continues in the next body element (often across a page break).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues: bool,
@@ -887,6 +906,9 @@ impl Document {
             element.words.clear();
             for cell in &mut element.cells {
                 cell.words.clear();
+            }
+            if let Some(chart) = &mut element.chart {
+                chart.revise(Vec::clear);
             }
         }
         self
