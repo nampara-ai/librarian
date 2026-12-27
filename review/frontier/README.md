@@ -31,6 +31,25 @@ Development half, measured with `tools/bench/frontier.py` on commit 69833fa of t
 
 The published figures cover the whole collections, ours one half.
 
+## Warning: our table rules are fitted to the development half, 2026-12-27
+
+ParseBench 1 tables, native text, no models. The held-out half was read as a total, once.
+
+| Engine | Development, 211 pages | Held out, 292 pages | Change |
+| --- | --- | --- | --- |
+| Ours at ad489e2 | 0.827 | 0.669 | -0.158 |
+| Nutrient, 6 November run | 0.880 | 0.848 | -0.032 |
+| LlamaParse Agentic Plus | 0.936 | 0.930 | -0.006 |
+| LightOnOCR-3-0.8B | not taken | 0.853 | |
+
+The held-out half is a little harder for others and much harder for us. Pages under 0.5: 14 % of the development half, 32 % of the held-out half. Averaged over documents instead of pages, ours falls from 0.79 to 0.68. opendataloader-bench shows the same: tables 0.972 on the odd documents, 0.725 on the even ones. Formatting shows no such gap (0.586 held out).
+
+So every table figure of the development half in this log and in the reference overstates what a new document gets. The gains came from rules written while looking at those pages. What follows:
+
+* A table change is judged first on 371 tagged tables of random web files that nobody looked at (rules today: 42.9 % whole tables right), then on the held-out total at milestones. The development half only checks that nothing broke.
+* No new table rule is written from a development page.
+* The first learned table reader failed that web test too, 30.7 % against 42.9 %, although it had won clearly on annual reports, its training material. It was not merged.
+
 ## Findings
 
 * Nearly all benchmark pages carry native text, and most charts are vector drawings. The words and lines are given. What is missing is structure and roles.
