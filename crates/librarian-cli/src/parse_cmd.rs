@@ -51,6 +51,12 @@ pub struct Careful {
 
 pub const PATIENCE: u64 = 300;
 
+impl Request<'_> {
+    fn stopping(&self) -> bool {
+        self.stop.is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+}
+
 fn shown<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(&path.display())
 }
@@ -74,6 +80,8 @@ pub struct Parsed {
     pub json: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_blake3: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +117,7 @@ impl Parsed {
         if let Some(line) = line.as_object_mut() {
             line.insert("format".into(), self.format.clone().into());
             line.insert("attempts".into(), self.attempts.into());
+            line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
             line.insert("note".into(), self.note.clone().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
@@ -251,22 +260,6 @@ impl Report<'_> {
     }
 }
 
-fn same_result(existing: &Path, made: &Path) -> Result<bool> {
-    let (existing, made) = (std::fs::read(existing)?, std::fs::read(made)?);
-    if existing == made {
-        return Ok(true);
-    }
-    let without_timing = |bytes: &[u8]| -> Option<serde_json::Value> {
-        let mut body: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-        body.get_mut("summary")?
-            .as_object_mut()?
-            .remove("timing_ms");
-        Some(body)
-    };
-    let comparable = without_timing(&existing);
-    Ok(comparable.is_some() && comparable == without_timing(&made))
-}
-
 pub fn execute(
     request: &Request<'_>,
     progress: impl FnMut(&str),
@@ -328,19 +321,55 @@ pub(crate) fn execute_selected(
     Ok(outcome)
 }
 
-// A replacement at the same path can change careful output. Hash each
-// explicitly selected binary once per resumable batch, never per document.
+// Changes in output semantics can precede a package or schema version bump.
+const PARSE_REVISION: u32 = 1;
+
+// Stamp the files the parser can actually select. Include optional readers and
+// missing assets. Do this once per resumable batch, never per document.
 fn runtime_digest(path: &Path) -> Result<String> {
     anyhow::ensure!(
         path.is_file(),
         "Expected a runtime file at {}",
         path.display()
     );
-    let file =
-        std::fs::File::open(path).with_context(|| format!("Cannot read {}", path.display()))?;
-    let mut hash = blake3::Hasher::new();
-    hash.update_reader(file)?;
-    Ok(hash.finalize().to_hex().to_string())
+    librarian_native::export::file_digest(path)
+}
+
+fn visual_runtimes(request: &Request<'_>) -> Result<BTreeMap<String, Option<String>>> {
+    use librarian_native::assets;
+    let mut values = BTreeMap::new();
+    let library = request
+        .pdfium
+        .map(Path::to_owned)
+        .or_else(|| parse::pdfium_engine(request.root).ok());
+    values.insert(
+        "pdfium".into(),
+        library.as_deref().map(runtime_digest).transpose()?,
+    );
+    let root = request.root.join("engines");
+    let mut add = |folder: &str, name: &str| -> Result<()> {
+        let path = assets::locate(&root, folder, name).ok();
+        let digest = path.as_deref().map(runtime_digest).transpose()?;
+        values.insert(format!("{folder}/{name}"), digest);
+        Ok(())
+    };
+    if request.structure.is_some() || request.ocr.is_some() {
+        add("onnxruntime", assets::runtime_name())?;
+    }
+    if request.ocr.is_some() {
+        for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
+            add(folder, "inference.onnx")?;
+            add(folder, "inference.yml")?;
+        }
+    }
+    if request.structure.is_some() {
+        for folder in assets::STRUCTURE {
+            if *folder != "onnxruntime" {
+                add(folder, "model.onnx")?;
+            }
+        }
+    }
+    Ok(values)
 }
 
 fn work(
@@ -352,6 +381,12 @@ fn work(
 ) -> Result<(Outcome, Option<String>)> {
     let started = Instant::now();
     let mut settings = vec![
+        serde_json::json!({
+            "parser": PARSE_REVISION,
+            "layout": layout::SCHEMA,
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+        }),
         serde_json::to_value(request.options)?,
         serde_json::to_value(request.words)?,
         serde_json::to_value(request.ocr)?,
@@ -369,22 +404,20 @@ fn work(
     if request.careful.tables {
         settings.push("careful tables".into());
     }
+    let resumable = request.output.is_some() && sources.iter().any(|path| parse::drawn(path));
+    if resumable {
+        settings.push(serde_json::to_value(visual_runtimes(request)?)?);
+    }
     let mut selected_server = None;
     if request.careful.lines || request.careful.tables {
         use librarian_native::assets;
-        if request.output.is_some() && sources.iter().any(|path| parse::drawn(path)) {
+        if resumable {
             selected_server = request
                 .server
                 .map(Path::to_path_buf)
                 .or_else(librarian_native::studio::standalone_binary);
             if let Some(binary) = selected_server.as_deref() {
                 settings.push(serde_json::json!({"server":runtime_digest(binary)?}));
-            }
-            if let Some(binary) = request
-                .pdfium
-                .filter(|_| sources.iter().any(|p| parse::supported(p)))
-            {
-                settings.push(serde_json::json!({"pdfium":runtime_digest(binary)?}));
             }
         }
         settings.push("vision source checks v6".into());
@@ -401,9 +434,16 @@ fn work(
         }
     }
     let settings = serde_json::Value::Array(settings);
-    let settings = blake3::hash(settings.to_string().as_bytes()).to_hex()[..16].to_owned();
+    let settings = blake3::hash(settings.to_string().as_bytes())
+        .to_hex()
+        .to_string();
     let ledger = ledger::Ledger::open(request.output, settings)?;
     let items = plan::named(sources, base, &ledger);
+    if let Some(folder) = request.output {
+        for item in &items {
+            plan::check_output(folder, &item.name)?;
+        }
+    }
     let outputs = request.output.map(Outputs::open).transpose()?;
     let scratch = match outputs {
         Some(_) => None,
@@ -447,10 +487,19 @@ fn work(
     .run(progress, each)?;
     outcome.destination = request.output.map(Path::to_owned);
     outcome.seconds = started.elapsed().as_secs_f64();
-    let text = scratch
-        .map(|folder| std::fs::read_to_string(folder.path().join("0.md")))
-        .transpose()
-        .unwrap_or_default();
+    // Read only the successful attempt, never an interrupted predecessor.
+    let text = if let (Some(folder), Some(file)) = (scratch, outcome.files.first()) {
+        let path = folder.path().join(format!("0.{}.md", file.attempts));
+        let text = std::fs::read_to_string(path).context("Cannot retrieve parsed Markdown")?;
+        anyhow::ensure!(
+            file.markdown_blake3.as_deref()
+                == Some(blake3::hash(text.as_bytes()).to_hex().as_str()),
+            "Staged Markdown changed before delivery"
+        );
+        Some(text)
+    } else {
+        None
+    };
     Ok((outcome, text))
 }
 
@@ -506,7 +555,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             eprintln!("Note: {note}");
         }
         eprintln!("{}", serde_json::to_string(&parsed.summary())?);
-        return Ok(0);
+        return Ok(u8::from(request.stopping()));
     }
     let json = request.json;
     let folder_input = request.source.is_dir();
@@ -567,7 +616,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         }
     }
     Ok(u8::from(
-        !outcome.failures.is_empty() || outcome.skipped > 0,
+        request.stopping() || !outcome.failures.is_empty() || outcome.skipped > 0,
     ))
 }
 

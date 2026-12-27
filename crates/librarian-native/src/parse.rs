@@ -64,7 +64,8 @@ pub struct Parsed {
     pub timing: Timing,
 }
 
-pub(crate) fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
+/// Resolve the same PDFium file for loading and checkpoint identity.
+pub fn pdfium_engine(library_root: &Path) -> Result<PathBuf> {
     crate::studio::bundled_asset(
         &crate::studio::engines_path(library_root)?,
         "pdfium",

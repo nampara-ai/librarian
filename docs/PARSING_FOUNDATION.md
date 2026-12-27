@@ -119,7 +119,7 @@ The PDF engine is PDFium. A Mac release candidate uses its own bundled PDFium, O
 
 ### 3.1 Files
 
-For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. Section 6.1 of the Librarian reference gives the names used when two sources share one, and describes the record `librarian-parse.jsonl` that the parser keeps in the results folder. On retry a matching member is reused and a missing member is written. A different existing file is reported as a conflict and preserved, unless `--replace` is given. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints the Markdown of one document.
+For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. Section 6.1 of the Librarian reference gives the names used when two sources share one, and describes the record `librarian-parse.jsonl` that the parser keeps in the results folder. On retry a matching member is reused and a missing member is written. An intact pair recorded as limited can be upgraded when the source and settings still match. Other conflicting files are preserved unless `--replace` is given. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints the Markdown of one document.
 
 #### Inspect a PDF in the graphical interface
 
@@ -136,7 +136,17 @@ The graphical reader verifies the output paths, layout source and page count and
 
 A library keeps one active page index. Page data above a 12 MiB memory budget can spill into an unnamed temporary file. The first request reads and verifies the layout. Later page requests reuse the index and retrieve the selected page. On Unix the host checks device, inode, length and high-resolution modification and change times. If both timestamps lack fractional seconds it also checks a digest. Other targets use content hashes. The host reopens the paths and rechecks file identity before reuse. A replacement or a detected change requires fresh verification. Each published-book table lookup has a separate, bounded projection cache. These indexes are disposable. Neither changes the original PDF or the edition.
 
-The standalone parser stages output in a folder named `.librarian-parse-` with a suffix inside the destination. The folder is removed at the end of the run. One left by a process that was ended is removed by the next run. Results finished at the same time are published together. Each file is synchronized before publication. On macOS a final full sync covers the group before installation. On Unix the folder is synchronized after installation. A crash or a concurrent writer can leave one member of a pair. Retry into the same folder to supply a missing member if the surviving one matches. Resolve a conflict by choosing an empty destination and comparing both outputs.
+In the CLI, Ctrl+C requests a stop after the files in hand. It returns status 1 even when the last file completes. A second Ctrl+C stops immediately.
+
+Use one writer per parse folder. The parser locks its ledger before assigning names. It refuses links and special files at output locations, and it stops on an invalid complete ledger record. On restart it can finish a missing final line break or discard a truncated JSON tail. Leave the ledger in place.
+
+The parser checks the source and both result digests before skipping a file. Checkpoint identity includes the parser revision, package, layout schema, platform, settings and applicable runtime files. A different engine, a missing optional recognizer or an earlier warning can require a new pass. System Tesseract installations can change outside the project, so those readings run again.
+
+Each attempt writes into a private staging folder. The parser gathers up to 16 finished pairs or 64 MiB at a time and starts flushing after 200 ms even if replies continue. A single larger pair goes alone. Each file is synchronized before publication. On macOS a final full sync covers the group before installation. Unix synchronizes the affected output directories. The parser checks the delivered bytes and synchronizes the ledger before reporting success.
+
+A limited retry cannot automatically replace existing results. For a complete retry of a limited result, the recorded source, program and settings must still match. A file that already matches the new reading stays in place. The check ignores parser timings in the layout. Each file to replace must match its old digest. This lets the parser complete an interrupted upgrade.
+
+A crash can leave just one member of a pair. Retry into the same folder to supply a missing member when the survivor still matches. Compare conflicting results in a separate folder. Use `--replace` only when deliberately replacing existing work. A stopped process may leave a private `.librarian-parse-*` directory. A new run leaves it alone. Inspect it before removing it yourself.
 
 
 #### Inspect an imported edition

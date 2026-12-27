@@ -98,6 +98,7 @@ impl Spread {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Known {
     pub source: String,
+    pub reader: Option<String>,
     pub files: Vec<(Spot, String)>,
 }
 
@@ -246,6 +247,17 @@ impl Bench {
         Ok(())
     }
 
+    fn reader_for(&self, source: &Path) -> Option<&'static str> {
+        if !parse::drawn(source) {
+            return None;
+        }
+        Some(match self.reader.as_ref()?.as_ref()? {
+            parse::Reader::Paddle(_) if self.settings.multilingual => "paddle+tesseract",
+            parse::Reader::Paddle(_) => "paddle",
+            parse::Reader::Tesseract(_) => "tesseract",
+        })
+    }
+
     fn take(&mut self, job: Job) -> Result<()> {
         let source = PathBuf::from(job.source.clone());
         if parse::drawn(&source) {
@@ -253,7 +265,11 @@ impl Bench {
         }
         let done = parse::settled(&source, |digest| {
             let kept = job.known.as_ref().is_some_and(|known| {
+                // System dictionaries and binaries can change independently.
+                let reader = self.reader_for(&source);
                 known.source == digest
+                    && known.reader.as_deref() == reader
+                    && matches!(reader, None | Some("paddle"))
                     && known.files.iter().all(|(path, digest)| {
                         export::file_digest(&PathBuf::from(path.clone()))
                             .is_ok_and(|found| found == *digest)
@@ -324,6 +340,11 @@ impl Bench {
             open_ms: parsed.timing.open_ms,
             extract_ms: parsed.timing.extract_ms,
             layout_ms: parsed.timing.layout_ms,
+            reader: if job.reduced {
+                None
+            } else {
+                self.reader_for(source).map(str::to_owned)
+            },
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
@@ -356,7 +377,6 @@ impl Bench {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let _ = std::fs::remove_file(path);
     let mut file = parse_outputs::create(path)?;
     file.write_all(bytes)?;
     parse_outputs::sync(&file)?;

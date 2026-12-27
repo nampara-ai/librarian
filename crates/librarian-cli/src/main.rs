@@ -299,7 +299,8 @@ enum Command {
     Parse {
         /// Document file, or a folder of documents.
         source: PathBuf,
-        /// Folder for <name>.md and <name>.layout.json; omit to print Markdown.
+        /// Folder for <name>.md and <name>.layout.json. Use one writer per
+        /// folder. Repeat the command to resume. Omit to print Markdown.
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Create the output folder if it does not exist.
@@ -346,7 +347,7 @@ enum Command {
         /// Stop reading a file after this many seconds without progress
         #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
         timeout: u64,
-        /// Replace results in the output folder that differ from the new ones
+        /// Allow replacing conflicting outputs. Verified results can still be reused.
         #[arg(long)]
         replace: bool,
         /// Use this PDFium library instead of the installed engine.
