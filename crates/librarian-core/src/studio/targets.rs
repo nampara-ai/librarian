@@ -55,7 +55,9 @@ pub fn targets_for(map: &SourceMap, selected: impl Fn(u32) -> bool) -> BTreeMap<
         let mut spare = MAX_FIRM
             .saturating_sub(out.values().map(Vec::len).sum())
             .min(4 * MAX_GROUPS);
-        for line in super::contents::locators::lines(map) {
+        for line in super::contents::locators::lines(map)
+            .chain(super::contents::locators::index_lines(map).map(|(line, _)| line))
+        {
             if spare == 0 {
                 break;
             }

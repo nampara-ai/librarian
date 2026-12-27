@@ -89,6 +89,8 @@ The `librarian.held.v1` report carries the revision, plan ID and mark revision. 
 
 In a plan, `pages` lists the selected pages. In a completed run, it lists the pages scanned. The reader is null if there was no OCR. Each page is read once, with no project cache or separate output. A difference carries zero-based original and temporary scan slots. The temporary slot cannot address the project. Add `--include-reading` to retain the private `reading.text` and `reading.bbox` on each difference, including a third reading. The box uses displayed PDF page coordinates. Treat the result as sensitive. No status guarantees that covered material was detected. The same OCR engine can repeat an earlier mistake. Inspect the word in the source before accepting anything. This command never marks, selects, edits or publishes. The separate `--against` workflow still requires a full optical project.
 
+In an index, check the number beside the entry and the punctuation around it. A second reading can suggest a digit in a range or a comma-separated list. Use the printed page to decide. A nearby page number alone is insufficient evidence. Keep and Later stay in effect when a previously uncertain match confirms the exact same index choice. A different number needs fresh review.
+
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged.
 
 For example, `librarian --json --job-errors studio reread "$p" --revision "$rev" --plan-only` can return the following response with a nonzero exit status if another editor has changed the project.

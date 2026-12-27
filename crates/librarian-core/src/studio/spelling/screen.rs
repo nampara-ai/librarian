@@ -1291,7 +1291,7 @@ fn index_tail(page: u32, words: &[Word], slots: &[u32]) -> Option<IndexTail> {
     Some(tail)
 }
 
-fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
+pub(in crate::studio) fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>) {
     let mut counts = HashMap::<u32, u32>::new();
     let mut pending = Vec::<(u32, Recovery, bool)>::new();
     let mut last = 0u32;
