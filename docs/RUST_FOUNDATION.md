@@ -760,6 +760,8 @@ The ruled table reader checks for repeated numbers in the drawn columns before e
 
 After expanding tall bands, the table reader can recover repeated numeric positions across stacked panels on the same page. It requires complete rows in every panel, keeps the original ruled cuts and rejects overlapping or ambiguous assignments. The editable map and both Markdown projections share the result.
 
+In the horizontal-rule reader, a short band needs additional column evidence and an aligned heading for every measure. Exclude catalogue identifiers with repeated dashes when identifying measurements and preserve numeric label suffixes across a clear shared gutter. Retain a standalone `x` only with numeric support for its slot.
+
 Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
 
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.

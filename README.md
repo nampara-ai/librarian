@@ -29,6 +29,8 @@ Studio can read a series of figures even when its column dividers stop before th
 
 On a page with stacked tables, Studio can separate columns even where one group lacks internal dividers. Every panel must confirm the same positions. A short row keeps its empty cells.
 
+Studio keeps dates together in the row label when a clear gap separates them from the figures. A printed `x` among aligned measurements stays visible as `x`.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).

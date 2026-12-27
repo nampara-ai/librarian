@@ -13,13 +13,21 @@ pub(super) fn field(s: &str) -> bool {
             }))
 }
 
+// Some publishers put a literal x in place of a withheld number. It
+// can keep its position in a measured series, but cannot prove a column.
+fn entry(text: &str) -> bool {
+    // A run of catalogue identifiers can be right aligned, too.
+    // An internal sequence of dashes is not a signed measurement.
+    text == "x" || (field(text) && text.matches(['-', '−']).count() < 2)
+}
+
 fn width(ctx: &Ctx, line: &Line) -> usize {
     // Reserve at least one word for a label, which can itself be a year.
     line.words
         .iter()
         .skip(1)
         .rev()
-        .take_while(|&&id| field(&ctx.word(id).text))
+        .take_while(|&&id| entry(&ctx.word(id).text))
         .count()
 }
 
@@ -139,22 +147,44 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
                 .iter()
                 .skip(1)
                 .rev()
-                .take_while(|&&id| field(&ctx.word(id).text))
+                .take_while(|&&id| entry(&ctx.word(id).text))
                 .any(|&id| ctx.word(id).text.chars().any(char::is_numeric))
     };
-    let mut candidates = bands.iter().enumerate().filter(|(_, lines)| {
-        lines.len() >= 6 && lines.iter().filter(|l| observation(l)).count() >= 6
-    });
-    let (i, body) = candidates.next()?;
+    // A short final band has little vertical evidence. Require several
+    // separate figures per row and independently aligned leaf headings.
+    // A pair of well populated lines above a long body can be a
+    // numeric heading. Never let a short band displace a long one.
+    let mut long = None;
+    let mut brief = None;
+    let mut ambiguous = false;
+    for (i, lines) in bands.iter().enumerate() {
+        let mut count = 0;
+        let mut wide = 0;
+        for line in lines {
+            if observation(line) {
+                count += 1;
+                wide += usize::from(width(ctx, line) >= 6);
+            }
+        }
+        if count >= 6 {
+            if long.replace(i).is_some() {
+                return None;
+            }
+        } else if count >= 2 && count == wide && lines.len() <= count + 2 {
+            ambiguous |= brief.replace(i).is_some();
+        }
+    }
+    let i = long.or(if ambiguous { None } else { brief })?;
+    let body = &bands[i];
     let header = bands.get(i.checked_sub(1)?)?;
-    if candidates.next().is_some() || !(1..=6).contains(&header.len()) || body.len() > 400 {
+    if !(1..=6).contains(&header.len()) || body.len() > 400 {
         return None;
     }
     let first = body.iter().position(observation)?;
     let sample = &body[first];
     let em = sample.size.max(1.);
     let slack = 0.28 * em;
-    let n = body
+    let mut n = body
         .iter()
         .filter(|l| observation(l))
         .map(|l| width(ctx, l))
@@ -162,18 +192,45 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
     if !(1..=59).contains(&n) || first > 6 {
         return None;
     }
+    // A numeric suffix can be part of the row label ("July 2025").
+    // Keep it only when every record puts it close to the preceding word
+    // and well to the left of all headings and measurements.
+    let left = header
+        .iter()
+        .map(|line| line.bbox.x)
+        .fold(f32::INFINITY, f32::min);
+    if n > 1
+        && body.iter().filter(|line| observation(line)).all(|line| {
+            let i = line.words.len() - n;
+            if i == 0 {
+                return false;
+            }
+            let current = ctx.word(line.words[i]);
+            current.text.chars().all(|c| c.is_ascii_digit())
+                && current.bbox.x - ctx.word(line.words[i - 1]).bbox.right() < em
+                && current.bbox.right() + 2. * em < left
+                && ctx.word(line.words[i + 1]).bbox.x - current.bbox.right() >= 2. * em
+        })
+    {
+        n -= 1;
+    }
     let mut edges = vec![f32::NEG_INFINITY; n];
+    let mut witnesses = vec![0usize; n];
     let mut start = f32::INFINITY;
     let mut records = 0;
     for line in body.iter().filter(|l| observation(l)) {
         let fields = &line.words[line.words.len() - n..];
         start = start.min(ctx.word(fields[0]).bbox.x);
-        for (&id, x) in fields.iter().zip(&mut edges) {
+        for (k, (&id, x)) in fields.iter().zip(&mut edges).enumerate() {
+            let token = &ctx.word(id).text;
+            witnesses[k] += usize::from(token.chars().any(char::is_numeric));
             *x = x.max(ctx.word(id).bbox.right());
         }
         records += 1;
     }
-    if 2 * records < body.len()
+    let short = records < 6;
+    if (short && n < 6)
+        || 2 * records < body.len()
         || (n < 3 && records < 10)
         || edges.windows(2).any(|pair| pair[1] - pair[0] < 2. * em)
     {
@@ -230,7 +287,58 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
     }
     // A short band can be a second panel, a totals line or another
     // header tier. Do not crop the table across a possible column break.
+    // A second frame inside the outside border may enclose a list
+    // unrelated to this table. Stop only after a band of prose and
+    // another full rule. Check the prose itself for competing columns.
+    let notes_end = short
+        .then(|| {
+            ctx.page
+                .rules
+                .iter()
+                .filter(|r| {
+                    r.h <= 1.5
+                        && r.overlap_x(&grid.bbox) >= 0.97 * grid.bbox.w
+                        && r.cy() > bottom + slack
+                })
+                .map(|r| r.cy())
+                .min_by(f32::total_cmp)
+        })
+        .flatten()
+        .filter(|&y| {
+            bands.get(i + 1).is_some_and(|notes| {
+                notes
+                    .iter()
+                    .filter(|line| {
+                        line.bbox.bottom() < y
+                            && line.bbox.x < start - slack
+                            && line.bbox.right() > start + grid.bbox.w * 0.25
+                            && line
+                                .words
+                                .iter()
+                                .filter(|&&id| ctx.word(id).text.chars().any(char::is_alphabetic))
+                                .take(6)
+                                .count()
+                                >= 6
+                    })
+                    .take(2)
+                    .count()
+                    == 2
+            })
+        });
     for line in bands[..i - 1].iter().chain(&bands[i + 1..]).flatten() {
+        if notes_end.is_some_and(|y| line.bbox.y > y) {
+            // Prose above a rule can also introduce a second panel.
+            // Rows of figures below it still veto a partial table.
+            // Two isolated numbers joined by prose do not make a row.
+            if line.words.windows(2).any(|pair| {
+                let a = ctx.word(pair[0]);
+                let b = ctx.word(pair[1]);
+                a.bbox.right() >= start - slack && entry(&a.text) && entry(&b.text)
+            }) {
+                return None;
+            }
+            continue;
+        }
         if line.bbox.x >= start - slack
             || line.words.windows(2).any(|pair| {
                 let left = ctx.word(pair[0]).bbox;
@@ -282,7 +390,10 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
             let mut words = vec![];
             if let Some(&id) = values.get(k) {
                 let w = ctx.word(id);
-                if !field(&w.text)
+                // Check every row here. An all-x row doesn't vote for
+                // the column edges and still needs numeric support.
+                if !entry(&w.text)
+                    || (w.text == "x" && witnesses[k] < 3)
                     || (right - w.bbox.right()).abs() > slack
                     || (k > 0 && w.bbox.x < edges[k - 1] + slack)
                 {
