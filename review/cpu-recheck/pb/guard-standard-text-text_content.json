@@ -1,0 +1,79 @@
+{
+  "scoring": {
+    "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+    "labels_sha256": "cb16f70704fce569ee6f9ddff471735b17e3337d56e3958deaa4ebd6f93b5b37",
+    "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+    "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+    "version": "2.4.0",
+    "python": "3.12.16",
+    "packages": {
+      "markdown2": "2.5.6",
+      "rapidfuzz": "4.0.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "lxml": "6.2.1",
+      "beautifulsoup4": "4.15.0",
+      "Levenshtein": "0.28.0"
+    },
+    "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+    "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+    "metric": "content_faithfulness",
+    "normalization": "off"
+  },
+  "markdown_sha256": "90bf8c16a270457c09a8035f3720da1f8f8c68ab559b8eb8c4e08ec1ad050b6e",
+  "agentic": {
+    "revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
+    "sha256": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612",
+    "pipeline": "nutrient_dws_agentic",
+    "metrics": {
+      "content_faithfulness": {
+        "n": 506,
+        "candidate": 0.852883173006779,
+        "published": 0.8872648935163772
+      },
+      "normalized_order": {
+        "n": 490,
+        "candidate": 0.7971197311360202,
+        "published": 0.8524367791412627
+      },
+      "normalized_text_correctness": {
+        "n": 506,
+        "candidate": 0.8795203551341405,
+        "published": 0.9046498460365456
+      }
+    },
+    "unpaired_diagnostics": {},
+    "target": "content_faithfulness",
+    "source_groups": 506,
+    "wins": 158,
+    "losses": 290,
+    "ties": 58,
+    "difference": -0.03438172050959827,
+    "draws": 10000,
+    "interval95": [
+      -0.04296371660732119,
+      -0.02606187725753151
+    ]
+  },
+  "dev": {
+    "inputs": 253,
+    "n": 253,
+    "total": 217.42923099974954,
+    "score": 0.8594040750978242,
+    "evaluated": 253
+  },
+  "hold": {
+    "inputs": 253,
+    "n": 253,
+    "total": 214.12965454168054,
+    "score": 0.8463622709157334,
+    "evaluated": 253
+  },
+  "full": {
+    "inputs": 506,
+    "n": 506,
+    "total": 431.5588855414301,
+    "evaluated": 506,
+    "score": 0.8528831730067788
+  }
+}

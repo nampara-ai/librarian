@@ -85,3 +85,20 @@ taskset -c "$CPUS" python3 -B "$REPO/tools/bench/sweep.py" --jobs 1 --librarian 
 ```
 
 Keep the paired DP results for the complete set, the odd development split and the even reserved split. The pinned OpenDataLoader predictions and DWS Agentic submission are different comparators. The robustness sweep runs the native PDF parser. It checks crashes, refusals and accounting. It cannot certify OCR fidelity or verify semantic placement.
+
+## Separate retry diagnostic
+
+The CLI records attempt counts. A successful full retry can omit the underlying worker fault. To observe a new run, use a disposable instrumented checkout. The probe logs a category and process status at the existing worker recovery site. It publishes counts and a Markdown fingerprint. A separate retry on different scheduling cannot establish the cause of an earlier event. Keep this trace separate from the benchmark scores.
+
+Run from the prepared DP scratch directory. Use the same Cargo profile overrides as above, a separate absolute CARGO_TARGET_DIR, and the production report as reference.
+
+```sh
+set -eu
+mkdir diagrepo
+git -C "$REPO" archive 7bd7995572cde60e1bf0f4c1037cf00cc99ed037 | tar -x -C diagrepo
+env/bin/python -B "$B/retry_probe.py" instrument diagrepo
+cargo build --manifest-path diagrepo/Cargo.toml -j1 --release --locked --bin librarian
+taskset -c "$CPUS" env/bin/python -B "$B/retry_probe.py" run \
+  --binary "$CARGO_TARGET_DIR/release/librarian" --pdfs "$PWD/bench/pdfs" --pdfium "$PDFIUM" \
+  --library "$LIB" --reference guard-standard/report.json > retry.json
+```

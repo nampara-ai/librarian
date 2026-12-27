@@ -1,0 +1,47 @@
+{
+  "mode": "fast",
+  "part": "table",
+  "inputs": 503,
+  "jobs": 3,
+  "staging": "independent copies",
+  "retried_files": 0,
+  "accounting": {
+    "failed_documents": 0,
+    "unassigned_words": 0,
+    "duplicated_words": 0,
+    "chars_in": 1036684,
+    "chars_out": 1036617,
+    "hyphens_removed": 67,
+    "words": 209834
+  },
+  "runner_sha256": "277b1a0dc3d5fd5bfb25005ab8c1d56fde9ee2c2a5f1e35a92e55fac042d2d0d",
+  "logical_cpus": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "elapsed_s": 13.545727478000117,
+  "flags": [
+    "--create-output",
+    "--words",
+    "--furniture",
+    "--json",
+    "--jobs",
+    "3",
+    "--link-labels"
+  ],
+  "input_sha256": "f293098a03815801bb5672cc4a90d6b7bdfc249359d93e34f5b7cf2ca14bde20",
+  "verified_assets": {
+    "./pdfium/lib/libpdfium.so": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+  },
+  "tesseract": "hidden",
+  "binary_sha256": "a450b6a779ce71cdf7b6f73a48fd303e71da6db6acc5b129bac3512ed5fad181",
+  "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+  "markdown_sha256": "e1b10380b48e8317567731db4ae0d5df7c2374f72c70ab4f0a80be85938e3dec",
+  "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+  "pages": 503,
+  "ocr_pages": 0,
+  "structure_pages": 0,
+  "words": 209834
+}

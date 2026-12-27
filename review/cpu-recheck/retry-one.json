@@ -1,0 +1,24 @@
+{
+  "binary_sha256": "ac6cceecee79b04dfde11705cf4883f35356f8d82652aa22515adef6d4fb1b31",
+  "inputs": 200,
+  "jobs": 3,
+  "logical_cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "markdown_sha256": "8493e6f8c1b3520c36618c1fd364c25b69a684161cf97dc0aac870ea9e492197",
+  "reference_match": true,
+  "accounting": {
+    "failed_documents": 0,
+    "unassigned_words": 0,
+    "duplicated_words": 0,
+    "chars_in": 337424,
+    "chars_out": 337087,
+    "hyphens_removed": 337,
+    "words": 65099
+  },
+  "retries": 0,
+  "causes": {}
+}

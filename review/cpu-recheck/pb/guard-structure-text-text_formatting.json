@@ -1,0 +1,89 @@
+{
+  "scoring": {
+    "dataset_revision": "c09a5adbece6786e5c09eb7d9c012b22e83cadaa",
+    "labels_sha256": "4f00200322cfe0bb7199f7a0a85e04e9df3964e06882e3703faf40bb1103098d",
+    "scorer_revision": "565cf06b5c89250e128308a3c10a682da076f2ae",
+    "scorer_sha256": "8ef05b0de760d0948336a360b4b14c13b4beebaf2e5c454dc0444dd409aec394",
+    "version": "2.4.0",
+    "python": "3.12.16",
+    "packages": {
+      "markdown2": "2.5.6",
+      "rapidfuzz": "4.0.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "lxml": "6.2.1",
+      "beautifulsoup4": "4.15.0",
+      "Levenshtein": "0.28.0"
+    },
+    "harness_sha256": "9d3bbe0fd6e300d96aa26fd423cddfb2a670e4281fd29a9d6c21c3209e17b69f",
+    "adapter_sha256": "fe07bd795eb3aca7d78863f2428e35c95b15010c0b538016c85dc5f8f71040e1",
+    "metric": "semantic_formatting",
+    "normalization": "off"
+  },
+  "markdown_sha256": "ea243c94b8f5ffaf5c4c0668458f3be667cf1eb3c13f221b722522407456f118",
+  "agentic": {
+    "revision": "201e7101eea84c7f04e5d71076c1e7b989a7a589",
+    "sha256": "638182b8a84b9fe7f62356963646c58bf065fb800d0ddb28c4114ba95064c612",
+    "pipeline": "nutrient_dws_agentic",
+    "metrics": {
+      "semantic_formatting": {
+        "n": 456,
+        "candidate": 0.7401741696791897,
+        "published": 0.7775060873122485
+      },
+      "normalized_title_accuracy": {
+        "n": 401,
+        "candidate": 0.7063043652251505,
+        "published": 0.7534448981829905
+      },
+      "normalized_text_styling": {
+        "n": 363,
+        "candidate": 0.8036814950705367,
+        "published": 0.8245189818005634
+      },
+      "normalized_latex": {
+        "n": 32,
+        "candidate": 0.0625,
+        "published": 0.0625
+      },
+      "normalized_code_block": {
+        "n": 5,
+        "candidate": 0.0,
+        "published": 0.3
+      }
+    },
+    "unpaired_diagnostics": {},
+    "target": "semantic_formatting",
+    "source_groups": 456,
+    "wins": 110,
+    "losses": 118,
+    "ties": 228,
+    "difference": -0.03733191763305885,
+    "draws": 10000,
+    "interval95": [
+      -0.06288843817539008,
+      -0.01191060356707784
+    ]
+  },
+  "dev": {
+    "inputs": 241,
+    "n": 230,
+    "total": 173.24584624724716,
+    "score": 0.7532428097706398,
+    "evaluated": 241
+  },
+  "hold": {
+    "inputs": 235,
+    "n": 226,
+    "total": 164.27357512646327,
+    "score": 0.7268742262232888,
+    "evaluated": 235
+  },
+  "full": {
+    "inputs": 476,
+    "n": 456,
+    "total": 337.51942137371043,
+    "evaluated": 476,
+    "score": 0.7401741696791896
+  }
+}
