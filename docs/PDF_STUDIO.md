@@ -224,6 +224,14 @@ A regular set of horizontal bars, an axis and aligned labels can look like a two
 
 A vertical column chart can look like a table full of empty cells. Studio checks the printed scale, numeric labels and the column shapes together. When they agree, select the picture to see the whole panel. The text edition lists scale ticks first, then the printed values in groups from left to right. Within a stack, read from top to bottom. Category and legend text follows. Studio joins wrapped categories only when their position and the original word order agree. Check the picture for which series belongs to each colour. Studio keeps the original table and other source blocks as evidence. It does not infer missing numbers from heights.
 
+### Check a table cell
+
+**Trace a saved cell.** Use `librarian studio trace-cell PROJECT --revision REV --page PAGE --block ID --row R --col C` to inspect a single table in a Studio project. Read `REV` from `version.revision` and `ID` from the table block in `studio inspect`. Pages start at one. Rows and columns start at zero. For a merged cell, use its upper-left address. The private JSON contains the saved text, source boxes, possible row label, section rows and local headings. A sign and its digits may occupy separate cells. Edits can change these associations. Check the source before relying on a value. The command leaves the project unchanged.
+
+The `trace.target` address identifies the cell. Each item in `trace.links` points to a related cell in that same table. The decimal in `trace.amount`, when present, leaves units as printed. For instance, a heading may specify thousands. Trace does not multiply the decimal. The table can have missing headings, an uncertain section or a unit on an earlier page. Inspect neighboring pages when a statement continues. Save a draft before tracing the new text.
+
+The session form and response limits are documented in [Studio session](STUDIO_SESSION.md#inspect-one-cell).
+
 ### Check forms and covered text
 
 `inspect --page N` can include an `overlays` survey. Each item records the annotation index, kind, hidden flag and optional page rectangle. Links are read separately. The survey records widget and annotation presence without copying field values or note contents into the survey. A signature field can be empty. Studio does not verify signatures or establish that a redaction was applied.
