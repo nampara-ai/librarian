@@ -1,0 +1,38 @@
+# Public benchmarking data, restricted to these historical commits, rules and lines.
+# 2d21e76 pins the public ledger label file by SHA-256.
+# 89be63d records Tesseract configs/api_config checksums and hashed PDF identifiers.
+2d21e763c87e90ff52e45e948f2d05b19923bc8e:tools/bench/comparison/public_ledgers.py:generic-api-key:29
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/bilingual4/summary.json:generic-api-key:15
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/native-select.json:generic-api-key:532
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/native-select.json:generic-api-key:739
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/native-select.json:generic-api-key:974
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:202
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:226
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:707
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:853
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:88
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/headset4/scan-select.json:generic-api-key:963
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/script4/candidate/summary.json:generic-api-key:13
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/script4/declared.json:generic-api-key:14
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/checks/unseen4/multilingual/summary.json:generic-api-key:13
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/measurements.json:generic-api-key:4281
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/measurements.json:generic-api-key:4718
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/measurements.json:generic-api-key:6832
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/05-scan-recovery/measurements.json:generic-api-key:7841
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/lab6/packtest.json:generic-api-key:16
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/lab6/packtest36.json:generic-api-key:16
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:119
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:142
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:254
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:305
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:359
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:395
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/bare.json:generic-api-key:530
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/native.json:generic-api-key:1343
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/native.json:generic-api-key:451
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/native.json:generic-api-key:703
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/rendered.json:generic-api-key:1374
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/rendered.json:generic-api-key:461
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/rendered.json:generic-api-key:719
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/packtest.json:generic-api-key:16
+89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/packtest36.json:generic-api-key:16
