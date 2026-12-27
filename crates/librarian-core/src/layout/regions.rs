@@ -968,6 +968,7 @@ impl Segmenter<'_, '_> {
                 if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
                     && self.expects(&table)
+                    && !super::tags::prose(ctx.page, table.words())
                 {
                     return Kind::Table(table);
                 }

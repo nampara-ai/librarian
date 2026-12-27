@@ -23,6 +23,7 @@ mod reconstruct;
 mod regions;
 pub(crate) mod render;
 pub mod tables;
+pub mod tags;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -135,6 +136,9 @@ pub struct Word {
     pub origin: Origin,
     #[serde(default = "full_confidence")]
     pub confidence: f32,
+    /// Index into [`PageInput::tags`] of the innermost element that holds the word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -341,6 +345,19 @@ pub struct Overlays {
     pub items: Vec<PageOverlay>,
 }
 
+/// One element of a PDF structure tree. A parent comes before its children.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Tag {
+    /// Standard structure type, for example `P`, `H1`, `LI` or `TD`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u32>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rowspan: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub colspan: u32,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PageInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -360,6 +377,9 @@ pub struct PageInput {
     pub raster_regions: Vec<RasterRegion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regions: Option<Vec<ModelRegion>>,
+    /// Structure that the author of a tagged PDF declared for this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Tag>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list_markers: Vec<ListMarker>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -664,7 +684,7 @@ pub enum Evidence {
     Layout,
     /// Lines drawn in the file (table grids).
     Ruling,
-    /// Declared by the author in the file's bookmarks.
+    /// Declared by the author in the file's bookmarks or structure tags.
     Declared,
     Model,
 }

@@ -25,7 +25,7 @@ function importDialog(mode="extract",sourcePath=null,retry=null,previous=null) {
   method.setAttribute("aria-label","Processing");
   const explainer=div("method");
   const switches=parse?[
-    ["ocr","Use local OCR for pages without text"],["words","Include positioned words in JSON"],["page_markers","Mark page boundaries"],["furniture","Keep running headers, footers and page numbers"],["plain","Plain text in Markdown"]
+    ["ocr","Read small pictures too, with local OCR"],["words","Include positioned words in JSON"],["page_markers","Mark page boundaries"],["furniture","Keep running headers, footers and page numbers"],["plain","Plain text in Markdown"]
   ]:[["body_only","Body only"],["no_vision","Do not send page images"],["transcript","Transcript editing"]];
   const fields=switches.map(([key,title])=>({key,...flag(title,previous?.[key])}));
   const block=h("details","options",h("summary",null,"Options"),!retry && recursive.label,...fields.map(x=>x.label));

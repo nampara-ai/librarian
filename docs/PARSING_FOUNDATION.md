@@ -130,7 +130,7 @@ The parser accepts files with these extensions, in any letter case.
 
 For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
 
-An image is read as a scanned page, and its text only with `--ocr`. The orientation recorded in a JPEG or TIFF file is applied. A TIFF file gives one page for each image it holds, except reduced previews, and the ratio of its two resolutions is applied, because fax pages are often stored at half height. Group 3 and Group 4 fax, LZW, Deflate, PackBits and JPEG compression are read. A TIFF page that cannot be read is left blank and named in the routing reasons of the page. Of an animated image the first picture is read. An image may be at most 16,000 pixels on a side.
+An image is read as a scanned page, and its text only when a local OCR engine is installed and `--ocr=off` is not given. The orientation recorded in a JPEG or TIFF file is applied. A TIFF file gives one page for each image it holds, except reduced previews, and the ratio of its two resolutions is applied, because fax pages are often stored at half height. Group 3 and Group 4 fax, LZW, Deflate, PackBits and JPEG compression are read. A TIFF page that cannot be read is left blank and named in the routing reasons of the page. Of an animated image the first picture is read. An image may be at most 16,000 pixels on a side.
 
 A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason. The other formats are refused when they are password-protected, damaged, or not of a kind listed above.
 
@@ -295,6 +295,7 @@ For each page the first stage records:
 - every image position;
 - every straight horizontal or vertical line segment, every filled rectangle, and the bounds of all other drawings, including those inside nested forms;
 - every link;
+- in a tagged PDF, on a page with a tagged table, the elements of the structure tree and the element that each word belongs to;
 - the number of characters that could not be decoded.
 
 Positions are corrected for a page whose visible area is an offset or rotated window on its coordinate space. Words are separated where the file has no space characters but leaves a gap between letters. A word that its spacing broke into letters is joined again. This applies to a line or a typeface with many single letters, where the gaps inside words and between words fall into two clearly separate groups, or where the file has real space characters and the gaps between the letters are even. The joined text must look like ordinary words, a real space is never removed, and pieces divided by punctuation or an operator stay apart. A letter that stands more than one type size above or below the word before it begins a new word, so a word divided at the foot of a column is not joined to its remainder at the head of the next. A fraction slash between small, raised numerator digits and lowered denominator digits is transcribed as a fraction with a plain slash. A preceding whole number is separated by a space, as in `12 5/8`. The document's bookmarks are recorded.
@@ -316,14 +317,14 @@ A page on which a quarter or more of these words also hold letters of a more dis
 
 **Fonts that the file does not contain.** PDFium replaces such a font by one of the computer's fonts or by an adjustable font of its own. The adjustable font keeps the shape last given to it. The parser sets it to one shape before each file, so that the result does not depend on the files read before.
 
-**Scanned and mixed pages.** `parse --ocr`, the Parse form's local OCR option and the fast cleaner can read raster placements inside a PDF. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
+**Scanned and mixed pages.** `parse`, the Parse form and the fast cleaner can read raster placements inside a PDF. By default `parse` and the form read those of scanned pages and large ones whose text the file does not hold; `parse --ocr` and the box of the form read small ones as well. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
 
 | Request | Engine |
 | --- | --- |
-| `parse --ocr`, the Parse form, and the fast pipeline with `processing.ocr` set to `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
+| `parse`, the Parse form, and the fast pipeline with `processing.ocr` set to `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
 | The fast pipeline with `processing.ocr` set to `tesseract` | Tesseract |
 
-With no engine found, the step is left out; `parse` and the form say so in one line. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region. Each Tesseract process runs on one thread, so that several can run at once without delaying each other.
+With no engine found, the step is left out; `parse` and the form say so in one line if a file has regions that need it. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region. Each Tesseract process runs on one thread, so that several can run at once without delaying each other.
 
 Crossing horizontal and vertical grid lines are removed from the OCR input and supplied to the table reconstruction. The source crop retains the lines. A visible native reading takes precedence at the same position. Matching a phrase can compensate for a shifted OCR box. A conflicting invisible reading can survive in the positioned words as an excluded alternative. The page then requires review. Additional words are added to the page with the origin `ocr` and the engine's score as their confidence. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others, except that text read inside a picture on a page of native text does not become a heading. An engine that fails on a page fails the file. A page that the PDF engine cannot draw keeps the text stored in the file and is read neither by OCR nor by the models.
 
@@ -341,7 +342,7 @@ Tesseract supplies a word box for size and stroke measurements. A separate line-
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The measures and decision trees described under Levelling below judge bold and italic type on that layer as on recognized words. Raised digits are not looked for there. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 
 For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
 
@@ -427,6 +428,24 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
 11. **Bookmarks.** A block whose text matches a bookmark on its page is a heading at the bookmark's level. Where a document has at least eight such headings and its bookmarks have more than one level, a line that typography alone made a heading is returned to a paragraph if it is of body size, smaller than every bookmarked heading, not numbered as a section, and named by no bookmark.
 12. **Heading levels and title.** The first estimate assigns the same level to headings with the same style. The styles are ranked by type size, then by a division word such as "Part" or "Item" in the order in which these words first appear, then by the kind of number in the order of first appearance, the depth of a decimal number, capitals, bold type, italic type and underlining. Sizes within 4 percent of each other count as one, or within 14 percent for text read by OCR. Each style takes the level below the style ranked above it, to a limit of 6. A style that holds bookmarked headings takes their level. In a document of four or more pages a style used once does not lower the styles ranked below it. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
 13. **Continuation.** A paragraph or list item of at least 40 characters that ends without closing punctuation at the foot of a column or page is marked as continuing in the next paragraph, when the two are of the same type size and either the second begins with a lower-case letter or the first ends with a comma or a hyphen. A table whose columns match the table that opens the next page is marked as continuing.
+
+#### Tables declared by the author
+
+A tagged PDF states which words belong to which cell and row of a table. Office programs write such tags by default. The parser takes a table from the tags before it looks for ruled lines or white gaps, if the page confirms it. The element in the JSON then has the evidence `declared`.
+
+1. **Rows and cells.** The rows are those of the tree. The column of a cell follows from the order of the cells and from the stated spans.
+2. **Unstated spans.** Microsoft Office states no spans. A cell that another cell covers is missing from its row, and Excel also leaves out empty cells. If the rows of a table without stated spans have different numbers of cells, the rows with the most cells show the columns. The cells of every other row are laid over these columns in their order, so that they stick out of their columns, miss their alignment and leave columns out as little as possible. A cell whose words are centered on several rows that leave its column out covers these rows.
+3. **Several records in one row.** If all cells of a row have the same number of lines, three or more, at the same heights, and one of the cells lists figures, each line becomes a row.
+4. **Signs in columns of their own.** A column that holds only opening brackets or currency signs is joined to the column on its right. A column that holds only closing brackets, percent signs or note marks is joined to the column on its left. Dotted leaders do not count toward the width of a cell.
+5. **Titles and notes.** Leading and trailing rows that consist of one cell across all columns are taken out of the table and read as text, unless a ruled line encloses them or a similar row farther down heads another section.
+6. **Check against the page.** The columns must follow each other from left to right and the rows from top to bottom, and at most one cell side in 50 may reach into a neighboring row or column. Otherwise the table is not taken.
+7. **Tables that arrange the page.** A table is not taken if it contains another table, if one of its cells holds several rows of the same three or more columns, if more than half of its words run across all columns, or if at least 20 words, and one for every five of its own, stand between its cells without being part of it. A table of two columns whose first column holds only list numbers or bullets is read as a list.
+8. **Tables in pieces.** Excel can write one table as many small ones, down to one for each cell. A table is a piece if it has a single row or column with text, if other words stand beside at least half of its rows and at the same heights, or if two other tagged tables touch it on one side. Three or more pieces that stand side by side, or at most three type sizes below each other, are put together: cells at the same height form a row, and the columns follow as in rule 2. A cell in larger type that stands alone in its row starts a new table. A small table above, below or among the rows joins if the columns stay the same. The result is taken only if it is complete by the same tests and passes rule 6. Otherwise the page is read by its lines and gaps.
+9. **Header rows and continuation.** A row of labels directly above a table without a header is taken in if each label stands over a column of its own. A second table directly below with the same columns and no header continues the first.
+
+A table found by white gaps on such a page is dropped if the author marked at least nine tenths of its words as one paragraph. Justified text can look like columns.
+
+Headings, lists, reading order and descriptions of pictures are not taken from the tags.
 
 #### Checks against neighboring blocks
 
@@ -537,7 +556,7 @@ Use the [archived comparison guide](../tools/bench/comparison/README.md) to run 
 
 The first measurements below date from 2026-11-10. Subsequent runs are dated separately. Keep test documents and third-party outputs outside the repository.
 
-Use a Python 3.12 or later virtual environment with `tools/bench/requirements.txt`. Install the dependencies in that environment. The isolated scorer skips user site packages. The three drivers accept `--pdfium FILE` to select a library. Otherwise Librarian uses its normal engine lookup. `tagged.py` also needs Poppler's `pdfinfo` on PATH. `sweep.py` accepts `--jobs` (default 4) and `--timeout` in seconds (default 60).
+Use a Python 3.12 or later virtual environment with `tools/bench/requirements.txt`. Install the dependencies in that environment. The isolated scorer skips user site packages. The three drivers accept `--pdfium FILE` to select a library. Otherwise Librarian uses its normal engine lookup. `tagged.py` also needs Poppler's `pdfinfo` on PATH. `sweep.py` accepts `--jobs` (default 4), `--timeout` in seconds (default 60), and `--ocr` with a value for the option of `librarian parse`. Without `--ocr` it reads scans if a local engine is installed.
 
 Give `benchmark.py` and `tagged.py` a new or empty `--out` directory outside the input trees. The drivers refuse a link as the destination and claim the directory with an exclusive `.run-guard` file. Keep each run in its own directory. An unsuccessful run may leave diagnostic files. Neither command clears the directory for a retry. Each reads regular PDFs at the top level, rejects ambiguous output names, checks the parser exit status and requires one matching Markdown file per input.
 
@@ -599,7 +618,7 @@ To score an existing pair without conversion, use `python3 tools/bench/score.py 
 
 Nine tagged PDFs, 432 pages. Each file's own structure tags are read with Poppler and serve as the reference. On the Apple Style Guide (244 pages): list items, precision 0.99 and recall 1.00; headings, precision 0.82 and recall 1.00; text similarity 0.999. That file has 91 heading tags that carry text. An earlier note in this project gave 203; the other 112 are empty tags.
 
-This comparison uses Poppler's structure tree. The parser itself does not read these tags. `tagged.py` stores the extracted references in `truth/` and the predictions in `md/`. `python3 tools/bench/tags2md.py INPUT.pdf NEW.md` extracts a single reference. A failed Poppler invocation or a tree with no usable blocks stops the comparison. A PDF can declare itself tagged while returning an empty tree.
+This comparison uses Poppler's structure tree. The parser itself reads only the tables of the tree, as section 4.2 describes. `tagged.py` stores the extracted references in `truth/` and the predictions in `md/`. `python3 tools/bench/tags2md.py INPUT.pdf NEW.md` extracts a single reference. A failed Poppler invocation or a tree with no usable blocks stops the comparison. A PDF can declare itself tagged while returning an empty tree.
 
 ```sh
 python3 tools/bench/tagged.py --librarian target/release/librarian \
@@ -733,7 +752,7 @@ The parser now reads files in worker processes. On the same computer the 200 pag
 
 ### 7.12 Decision trees, 2026-12-26
 
-These figures are for `parse` without `--ocr` and without `--structure`. The collection, split and scorer of the first table are those of section 7.1.
+These figures are for `parse` without OCR and without `--structure`. The collection, split and scorer of the first table are those of section 7.1.
 
 | Holdout half (100) | Overall | NID | TEDS | MHS |
 | --- | --- | --- | --- | --- |
@@ -854,6 +873,19 @@ The 36 pages took 52 minutes on four processor cores without a graphics processo
 
 `tools/bench/parsebench.py --group text_content --group text_formatting --structure all --ocr careful --llama-server /path/to/llama-server` repeats the first measurement.
 
+### 7.16 Scans read by default, and tables from tags, 2026-12-27
+
+ParseBench, development half, on Linux with four processor cores. The first column is `parse --ocr=off`, the second is `parse` without an option and with the bundled engine and the page structure models installed.
+
+| Part | `--ocr=off` | Default |
+| --- | --- | --- |
+| Text, 253 pages: correctness | 0.802 | 0.877 |
+| Text: reading order | 0.599 | 0.804 |
+| Text: faithfulness, the combined score | 0.736 | 0.854 |
+| Formatting, 241 pages | 0.579 | 0.754 |
+
+Tables from structure tags cannot be measured with these collections, because their single pages were taken out of the original files and have mostly lost the tags. In 602 PDF files drawn from Common Crawl, 37 percent had a structure tree that could be used and 17 percent had tagged tables. The rules of section 4.2 were developed on 253 further files with tagged tables. Of 150 of these, read for the first time with an earlier state of the rules, 36 changed pages were looked at: about 25 were better than without the tags, 7 were no different and 4 were worse. This is a judgment by eye of an earlier state and not a score.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -870,7 +902,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.
-- **Structure tags.** They are not read.
+- **Structure tags.** Only tables are read from the tags of a tagged PDF. Its headings, lists, reading order and descriptions of pictures are not used.
 - **List boxes.** A list box on a form is read with all the options it shows. The selected option is not marked.
 - **Ruled headers over numeric rows.** A grid with complete lower column dividers can govern the following aligned table. Printed boundaries and the spacing of labels distinguish group headings from pieces of the same line. When the PDF also paints a complete set of cell backgrounds, the parser can place the words in those cells before searching for free headings. A record must include its row label and a value or printed dash in every numeric column. Conflicting boundaries or missing values leave the ordinary segmentation in place.
 
@@ -899,7 +931,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Binding shadows.** An unconfirmed opening bracket attached to a word near the left edge can request a small crop. Skip rows containing a closing bracket. Use spare positions after text, references and spelling checks. Other words in the crop supply optical context only. A person must decide whether the bracket belongs in the text.
 
 - **A printed table of contents.** The base parser identifies the list. During projection, Studio can check the levels of existing layout headings from an OCR layer. It requires an exact title, a unique printed page offset supported by at least three distinct folios and an indentation tied to a printed division. An unlabelled continuation also needs matching inner column starts on a page with that division type two PDF pages earlier. The transcript keeps the original leader dots. The reading edition can shorten them. A missing page number stays missing.
-- **Images.** An image file gives no text without `--ocr`. HEIC, JPEG 2000 and camera raw files are not read.
+- **Images.** An image file gives no text without a local OCR engine. HEIC, JPEG 2000 and camera raw files are not read.
 - **Other formats.** Section 4.4 states what is left out. The pipelines of `clean` read office files with their own extraction, and not with this parser.
 - **The pipelines of `clean`.** The fast pipeline reads scanned pages as described in section 4.1. Its Markdown edition uses actual figure crops and combines grouped column labels into one Markdown header when the table body is a regular grid. Parse output and the source layout retain merged cells. The background image of a searchable page stays in the source record. A captioned scan can be included when a separate figure crop is unavailable. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
 

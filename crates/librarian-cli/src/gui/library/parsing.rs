@@ -211,11 +211,9 @@ fn execute(
         options,
         words: plan.options.words,
         pdfium: None,
-        ocr: plan
-            .options
-            .ocr
-            .then_some(&plan.config.processing.ocr_language),
+        ocr: Some(&plan.config.processing.ocr_language),
         selective: false,
+        automatic: !plan.options.ocr,
         multilingual: false,
         server: None,
         careful: Default::default(),

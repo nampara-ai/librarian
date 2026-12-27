@@ -167,7 +167,9 @@ pub struct Crew<'a> {
 
 fn need(request: &Request<'_>, items: &[Item]) -> u64 {
     let pdf = items.iter().any(|item| parse::drawn(&item.source));
-    match (pdf, request.ocr.is_some(), request.structure.is_some()) {
+    // An automatic run may load the page models as well for a scan.
+    let models = request.structure.is_some() || request.automatic;
+    match (pdf, request.ocr.is_some(), models) {
         (true, _, true) => 9 * GIB / 4,
         (true, true, false) => 5 * GIB / 4,
         _ => GIB / 2,
@@ -229,7 +231,8 @@ impl<'a> Crew<'a> {
                 options: request.options,
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
-                selective: request.selective,
+                selective: request.selective || request.automatic,
+                automatic: request.automatic,
                 multilingual: request.multilingual,
                 vision: None,
                 structure: request.structure,

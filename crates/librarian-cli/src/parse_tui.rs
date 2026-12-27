@@ -246,7 +246,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 "   {} Include word positions in the JSON",
                 check(draft.words)
             ),
-            format!("   {} Read scanned pages with local OCR", check(draft.ocr)),
+            format!(
+                "   {} Read small pictures too, with local OCR",
+                check(draft.ocr)
+            ),
             format!(
                 "   {} Find tables and headings with local models (slower)",
                 check(draft.structure)
@@ -356,11 +359,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
                 let (attachments, redlines) = (draft.attachments, draft.redlines);
                 // The Tesseract language is the configured one.
-                let language = draft.ocr.then(|| {
-                    librarian_native::config::Config::load(&root.join("config.toml"))
-                        .map(|c| c.processing.ocr_language)
-                        .unwrap_or_else(|_| "en".into())
-                });
+                let language = librarian_native::config::Config::load(&root.join("config.toml"))
+                    .map_or_else(|_| "en".into(), |c| c.processing.ocr_language);
+                let every = draft.ocr;
                 let structure = draft
                     .structure
                     .then_some(librarian_native::parse::Scope::Every);
@@ -378,8 +379,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             recursive,
                             options,
                             words,
-                            ocr: language.as_deref(),
+                            ocr: Some(&language),
                             selective: false,
+                            automatic: !every,
                             multilingual: false,
                             server: None,
                             careful: Default::default(),

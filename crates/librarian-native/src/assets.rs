@@ -333,7 +333,15 @@ fn copy_entry(
     Ok(())
 }
 
-pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
+/// The pinned asset that an installed engine comes from. The files themselves
+/// are verified when `locate` hands them out.
+pub fn pinned(root: &Path, folder: &str) -> Result<String> {
+    let (_, manifest) = manifest(root, folder)?;
+    let asset = manifest["asset"]["sha256"].as_str();
+    Ok(asset.unwrap_or_default().to_owned())
+}
+
+fn manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Value)> {
     let managed = root.join(folder);
     let bundled = std::env::current_exe()?
         .parent()
@@ -364,6 +372,11 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
         );
     }
+    Ok((base, manifest))
+}
+
+pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
+    let (base, manifest) = manifest(root, folder)?;
     let files = manifest["files"]
         .as_array()
         .context("Invalid engine manifest")?;

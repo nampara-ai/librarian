@@ -75,6 +75,8 @@ pub struct Settings {
     pub words: bool,
     pub ocr: Option<String>,
     pub selective: bool,
+    /// Read scans when an engine is installed, and say nothing of it when no page needed one.
+    pub automatic: bool,
     #[serde(default)]
     pub multilingual: bool,
     pub vision: Option<String>,
@@ -197,7 +199,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
 struct Bench {
     settings: Settings,
     root: PathBuf,
-    reader: Option<Option<parse::Reader>>,
+    reader: Option<Option<parse::Standby>>,
     modelled: Option<parse::Modelled>,
 }
 
@@ -229,7 +231,7 @@ impl Bench {
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
-            let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            let mut reader = parse::Standby::find(&self.root, language);
             if self.settings.multilingual {
                 reader
                     .as_mut()
@@ -241,7 +243,7 @@ impl Bench {
             {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
-            if reader.is_none() {
+            if reader.is_none() && !self.settings.automatic {
                 reply(&Reply::Note(
                     "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
                         .into(),
@@ -249,18 +251,19 @@ impl Bench {
             }
             self.reader = Some(reader);
         }
-        if let Some(scope) = self.settings.structure
-            && self.modelled.is_none()
-        {
-            let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
-                "The page structure models could not be loaded. Run `librarian engines install --structure`",
-            )?;
-            if let Some(endpoint) = &self.settings.vision
-                && self.settings.careful.tables
-            {
-                modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
+        if self.modelled.is_none() {
+            let engines = self.root.join("engines");
+            if let Some(scope) = self.settings.structure {
+                let mut modelled = parse::Modelled::find(engines, scope)?;
+                if let Some(endpoint) = &self.settings.vision
+                    && self.settings.careful.tables
+                {
+                    modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
+                }
+                self.modelled = Some(modelled);
+            } else if self.settings.automatic && matches!(self.reader, Some(Some(_))) {
+                self.modelled = parse::Modelled::find(engines, parse::Scope::Scanned).ok();
             }
-            self.modelled = Some(modelled);
         }
         Ok(())
     }
@@ -269,11 +272,7 @@ impl Bench {
         if !parse::drawn(source) {
             return None;
         }
-        Some(match self.reader.as_ref()?.as_ref()? {
-            parse::Reader::Paddle(_) if self.settings.multilingual => "paddle+tesseract",
-            parse::Reader::Paddle(_) => "paddle",
-            parse::Reader::Tesseract(_) => "tesseract",
-        })
+        Some(self.reader.as_ref()?.as_ref()?.name())
     }
 
     fn take(&mut self, job: Job) -> Result<()> {
@@ -315,6 +314,7 @@ impl Bench {
             parse::Engines::default()
         } else {
             if self.settings.ocr.is_some()
+                && !self.settings.automatic
                 && parse::drawn(source)
                 && !matches!(self.reader, Some(Some(_)))
             {
@@ -376,6 +376,15 @@ impl Bench {
                 Ok(())
             },
         )?;
+        if self.settings.automatic && matches!(self.reader, Some(None)) {
+            let left = parsed.document.routing.iter();
+            let left = left.filter(|page| page.tier == layout::Tier::Ocr).count();
+            if left > 0 {
+                note = Some(format!(
+                    "{left} page(s) hold pictures that can contain text and were not read, because no local OCR engine is installed. Run `librarian engines install`"
+                ));
+            }
+        }
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
