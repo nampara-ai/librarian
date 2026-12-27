@@ -34,6 +34,8 @@ pub struct Strand {
     pub dashed: bool,
     pub width: f32,
     pub second: bool,
+    /// Values are per cent of the stack, not on the axis.
+    pub share: bool,
     pub points: Vec<Option<Point>>,
     pub order: usize,
     /// All colours of the marks.
@@ -68,6 +70,8 @@ pub struct Plot {
     pub label: Option<band::Name>,
     /// The bars lie on grey tracks of one length.
     pub track: bool,
+    /// Position of the series that holds the sums of the stacks.
+    pub total: Option<usize>,
 }
 
 impl Plot {
@@ -150,6 +154,9 @@ fn blocks(
         .iter()
         .map(|c| {
             let mut inks: Vec<Ink> = c.bars.iter().map(|&b| all[b].ink).collect();
+            // Outlines of different weight are different series.
+            let heavy = |b: &usize| (all[*b].line * 8.0).round().min(250.0) as u8;
+            inks.extend(c.bars.iter().filter(|b| all[**b].hollow).map(|b| [255, 255, heavy(b)]));
             inks.sort_unstable();
             inks.dedup();
             Post {
@@ -221,7 +228,7 @@ fn blocks(
     inks.sort_unstable();
     inks.dedup();
     let known = inks.iter().filter(|i| named(**i)).count();
-    let single = lattice.places == 1 && !multi && (known < inks.len() || known < 2);
+    let single = lattice.places == 1 && !multi && known < 2;
     // Within a group, a category may be painted in other colours.
     let varied = |place: usize| {
         let mut own: Vec<Ink> = items
@@ -231,7 +238,7 @@ fn blocks(
             .collect();
         own.sort_unstable();
         own.dedup();
-        own.len() > 1 && !own.iter().all(|i| named(*i))
+        own.len() > 1 && own.iter().filter(|i| named(**i)).count() < 2
     };
     let by_place: Vec<bool> = (0..lattice.places)
         .map(|p| !multi && (single || lattice.places > 1 && varied(p)))
@@ -299,6 +306,7 @@ fn blocks(
             dashed: false,
             width: 0.0,
             second: false,
+            share: false,
             points: vec![None; lattice.slots.len()],
             order: bar.shape,
             inks: Vec::new(),
@@ -593,7 +601,7 @@ impl Context<'_> {
                 frame.y1 = frame.y1.max(region.frame.y1);
             }
         }
-        let mut curves: Vec<Curve> = Vec::new();
+        let mut curves: Vec<Curve>;
         if !view.flip {
             let mut wide = frame;
             wide.y0 -= 0.5 * pitch;
@@ -605,6 +613,8 @@ impl Context<'_> {
             curves.extend(curves::areas(view, &wide));
             let dots = curves::dots(view, &wide, &mut curves);
             curves.extend(dots);
+        } else {
+            curves = curves::dots(view, &frame.grow(1.0), &mut []);
         }
         if !curves.is_empty() || block.is_some() {
             let ticks: Vec<f32> = main.ticks.iter().map(|t| main.at(t.value)).collect();
@@ -658,6 +668,7 @@ impl Context<'_> {
             missed: 0,
             label: None,
             track,
+            total: None,
         };
         if let Some(block) = block {
             plot.slots = block.slots;
@@ -697,6 +708,16 @@ impl Context<'_> {
         }
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
+        self.shares(&mut plot, &mut free, &pool);
+        self.totals(&mut plot, &mut free, &pool);
+        if view.flip && plot.base.is_none() {
+            // Dots on rows need rows with names.
+            let words = |n: &band::Name| n.text.chars().filter(|c| c.is_alphabetic()).count() > 1;
+            let named = plot.names.iter().flatten().filter(|n| words(n)).count();
+            if named < 3 || named * 10 < plot.slots.len() * 8 {
+                return Err("dots without rows");
+            }
+        }
         plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
         if plot.points() == 0 {
             return Err("no values");
@@ -766,6 +787,146 @@ impl Context<'_> {
                     }),
                 });
             }
+        }
+    }
+
+    /// Parts of a stack are often labelled with their share of the whole, while
+    /// the axis measures the whole itself.
+    fn shares(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
+        let stacked = |s: &Strand| s.kind == Kind::StackedBar && !s.second;
+        if plot.strands.iter().filter(|s| stacked(s)).count() < 2 {
+            return;
+        }
+        let whole: Vec<f64> = (0..plot.slots.len())
+            .map(|i| {
+                let parts = plot.strands.iter().filter(|s| stacked(s));
+                parts.filter_map(|s| s.points[i].as_ref()).map(|p| p.value.abs()).sum()
+            })
+            .collect();
+        let mut trial = plot.strands.clone();
+        let (mut hits, mut all, mut before) = (0, 0, 0);
+        let mut left = free.to_vec();
+        for strand in trial.iter_mut().filter(|s| stacked(s)) {
+            for (i, point) in strand.points.iter_mut().enumerate() {
+                let Some(point) = point else { continue };
+                if let Some(hit) = &point.hit {
+                    before += 1;
+                    left[hit.number] = true;
+                }
+                if whole[i] <= 0.0 {
+                    continue;
+                }
+                let k = 100.0 / whole[i];
+                point.value *= k;
+                point.grain *= k;
+                point.rod.value = Some((point.value, point.grain));
+            }
+            strand.share = true;
+            confirm(self.view, strand, &mut left, pool);
+            all += strand.points.iter().flatten().count();
+            hits += strand.points.iter().flatten().filter(|p| p.hit.is_some()).count();
+        }
+        let percent = trial
+            .iter()
+            .filter(|s| stacked(s))
+            .flat_map(|s| s.points.iter().flatten())
+            .filter_map(|p| p.hit)
+            .filter(|h| self.view.numbers[h.number].text.contains('%'))
+            .count();
+        if hits >= 4 && hits * 10 >= all * 6 && percent * 2 >= hits && hits > before + all / 4 {
+            plot.strands = trial;
+            free.copy_from_slice(&left);
+        }
+    }
+
+    /// The sum printed beyond the end of a stack.
+    fn totals(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
+        let stacked = |s: &Strand| s.kind == Kind::StackedBar;
+        let Some(first) = plot.strands.iter().find(|s| stacked(s)) else {
+            return;
+        };
+        let (second, half) = (
+            first.second,
+            first.points.iter().flatten().map(|p| p.rod.half).fold(0.0, f32::max),
+        );
+        let view = self.view;
+        let Some(base) = plot.base else { return };
+        let scale = if second { plot.second.as_ref() } else { plot.scale.as_ref() };
+        // Value of one point of length where no axis tells it.
+        let slope = |points: &[&Point]| -> f64 {
+            let length: f32 = points.iter().map(|p| (p.rod.end - p.rod.start).abs()).sum();
+            let sum: f64 = points.iter().map(|p| p.value.abs()).sum();
+            sum / f64::from(length.max(0.1))
+        };
+        let mut strand = Strand {
+            kind: Kind::Bar,
+            points: vec![None; plot.slots.len()],
+            order: usize::MAX,
+            inks: Vec::new(),
+            ink: [0, 0, 0],
+            ..first.clone()
+        };
+        let mut parts = 0;
+        for i in 0..plot.slots.len() {
+            let points: Vec<&Point> = plot
+                .strands
+                .iter()
+                .filter(|s| stacked(s))
+                .filter_map(|s| s.points[i].as_ref())
+                .collect();
+            if points.is_empty() {
+                continue;
+            }
+            parts = parts.max(points.len());
+            for far in [f32::min, f32::max] {
+                let end = points.iter().map(|p| p.rod.end).fold(base, far);
+                if (end - base).abs() < 0.5 || strand.points[i].is_some() {
+                    continue;
+                }
+                let (value, grain) = match scale {
+                    Some(scale) => (scale.value(end) - scale.value(base), scale.grain(end)),
+                    None => {
+                        let k = slope(&points);
+                        let sign = points[0].value.signum();
+                        (sign * k * f64::from((end - base).abs()), k)
+                    }
+                };
+                let at = points[0].rod.frame.cx();
+                let found = pool.iter().copied().find_map(|n| {
+                    let number = &view.numbers[n];
+                    let f = &number.frame;
+                    let gap = if end < base { end - f.y1 } else { f.y0 - end };
+                    let near = gap > -0.4 * number.size && gap < 2.6 * number.size;
+                    if !free[n] || !near || (f.cx() - at).abs() > half.max(0.55 * number.size) {
+                        return None;
+                    }
+                    let fits = |v: f64, slack: f64| (v - value).abs() <= slack + 1.6 * grain + 0.012 * value.abs();
+                    let num = number.nums.iter().find(|v| fits(v.value, v.slack()))?;
+                    Some((n, num.value, num.decimals))
+                });
+                let Some((number, value, decimals)) = found else { continue };
+                free[number] = false;
+                strand.points[i] = Some(Point {
+                    value,
+                    grain,
+                    rod: Rod {
+                        frame: Frame::new(at, end, at, end),
+                        end,
+                        start: base,
+                        half,
+                        value: Some((value, grain)),
+                    },
+                    hit: Some(Hit { number, value, decimals }),
+                });
+            }
+        }
+        let count = strand.points.iter().flatten().count();
+        let filled = (0..plot.slots.len())
+            .filter(|&i| plot.strands.iter().any(|s| stacked(s) && s.points[i].is_some()))
+            .count();
+        if parts >= 2 && count >= 2 && count * 10 >= filled * 6 {
+            plot.total = Some(plot.strands.len());
+            plot.strands.push(strand);
         }
     }
 
@@ -1105,6 +1266,18 @@ impl Context<'_> {
                     band = inner;
                 }
             }
+            let half = 0.5
+                * plot
+                    .bars
+                    .iter()
+                    .map(|&b| view.marks.bars[b].frame.w())
+                    .fold(0.0, f32::max);
+            if half > 0.0
+                && band.named() * 10 < plot.slots.len() * 8
+                && let Some(over) = band::over(view, &plot.slots, plot.pitch, base, half, taken)
+            {
+                band = over;
+            }
             if band.named() * 2 < plot.slots.len() {
                 // Bars that grow towards the left have their names behind them.
                 let other = band::beside(view, &plot.slots, plot.pitch, base, Side::After, taken);
@@ -1259,6 +1432,7 @@ impl Context<'_> {
             dashed: curve.dashed,
             width: curve.width,
             second: false,
+            share: false,
             points,
             order: curve.order,
             inks: vec![curve.ink],
@@ -1281,8 +1455,9 @@ impl Context<'_> {
         let frame = set.frame(&view.marks.bars).ok_or("no bars")?;
         let mut free = self.free.clone();
         let pool = printed::pool(view, &frame, &free);
-        let (slope, count) =
-            printed::calibrate(view, &rods, &free, &pool).ok_or("numbers do not fit the bars")?;
+        let Some((slope, count)) = printed::calibrate(view, &rods, &free, &pool) else {
+            return self.wholes(first, set.base, frame, &pool).ok_or("numbers do not fit the bars");
+        };
         let mut block = blocks(view, &set.columns, set.base, &Measure::Slope(slope), &|i| {
             self.named(i)
         });
@@ -1312,9 +1487,11 @@ impl Context<'_> {
             missed: 0,
             label: None,
             track: end.is_some(),
+            total: None,
         };
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
+        self.totals(&mut plot, &mut free, &pool);
         let mut taken = self.ticks(&[]);
         for strand in &plot.strands {
             for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
@@ -1323,6 +1500,90 @@ impl Context<'_> {
         }
         self.name(&mut plot, &taken);
         Ok(plot)
+    }
+}
+
+impl Context<'_> {
+    /// Stacks of one length whose parts carry shares that add up to a hundred,
+    /// drawn by hand and only roughly to scale.
+    fn wholes(&self, mut block: Block, base: f32, frame: Frame, pool: &[usize]) -> Option<Plot> {
+        let view = self.view;
+        let mut free = self.free.clone();
+        let mut lengths: Vec<f32> = Vec::new();
+        for slot in 0..block.slots.len() {
+            let (mut sum, mut length, mut parts) = (0.0, 0.0f32, 0);
+            for strand in &mut block.strands {
+                let Some(point) = &mut strand.points[slot] else { continue };
+                let area = point.rod.frame.grow(0.5);
+                let mut inside = pool.iter().copied().filter(|&n| {
+                    let f = &view.numbers[n].frame;
+                    free[n] && area.holds(f.cx(), f.cy())
+                });
+                let (number, other) = (inside.next()?, inside.next());
+                let num = view.numbers[number].nums.first()?;
+                if other.is_some() || !(0.0..=100.0).contains(&num.value) {
+                    return None;
+                }
+                free[number] = false;
+                point.value = num.value;
+                point.hit = Some(Hit {
+                    number,
+                    value: num.value,
+                    decimals: num.decimals,
+                });
+                sum += num.value;
+                length += (point.rod.end - point.rod.start).abs();
+                parts += 1;
+            }
+            if parts < 2 || (sum - 100.0).abs() > 1.6 {
+                return None;
+            }
+            lengths.push(length);
+            let grain = 100.0 / f64::from(length.max(1.0));
+            for point in block.strands.iter_mut().filter_map(|s| s.points[slot].as_mut()) {
+                let drawn = f64::from((point.rod.end - point.rod.start).abs()) * grain;
+                if (drawn - point.value).abs() > 8.0 {
+                    return None;
+                }
+                point.grain = grain;
+                point.rod.value = Some((point.value, grain));
+            }
+        }
+        let longest = lengths.iter().copied().fold(0.0, f32::max);
+        if lengths.len() < 2 || lengths.iter().any(|l| (l - longest).abs() > 0.03 * longest) {
+            return None;
+        }
+        let mut plot = Plot {
+            flip: view.flip,
+            region: frame,
+            scale: None,
+            second: None,
+            across: None,
+            slots: block.slots,
+            pitch: block.pitch,
+            names: Vec::new(),
+            band: Band::default(),
+            side: Side::After,
+            strands: block.strands,
+            base: Some(base),
+            bars: block.bars,
+            score: 0.0,
+            confidence: 0.8,
+            sampled: false,
+            missed: 0,
+            label: None,
+            track: false,
+            total: None,
+        };
+        plot.score = 0.8 * plot.points() as f32;
+        let mut taken = self.ticks(&[]);
+        for strand in &plot.strands {
+            for hit in strand.points.iter().flatten().filter_map(|p| p.hit) {
+                taken[view.numbers[hit.number].phrase] = true;
+            }
+        }
+        self.name(&mut plot, &taken);
+        Some(plot)
     }
 }
 

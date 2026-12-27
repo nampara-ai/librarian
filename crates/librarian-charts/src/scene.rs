@@ -148,3 +148,11 @@ pub struct Scene {
     #[serde(default)]
     pub images: Vec<Frame>,
 }
+
+impl Scene {
+    /// Points of all shapes, a measure of their size in memory.
+    pub fn points(&self) -> usize {
+        let runs = self.shapes.iter().flat_map(|s| &s.runs);
+        runs.map(|r| r.dots.len()).sum()
+    }
+}

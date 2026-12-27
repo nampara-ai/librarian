@@ -30,7 +30,7 @@ fn main() -> Result<()> {
                 continue;
             }
         };
-        let mut input = parse::pdf_input(&pdf)?;
+        let mut input = parse::pdf_drawing(&pdf)?;
         for page in &mut input.pages {
             let Some(shapes) = page.shapes.take() else {
                 eprintln!("{} page {}: too many shapes", file.display(), page.number);

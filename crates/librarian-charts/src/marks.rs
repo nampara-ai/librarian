@@ -8,7 +8,8 @@ pub struct Bar {
     pub ink: Ink,
     /// Drawn as an outline without a filling.
     pub hollow: bool,
-    pub edge: Option<Ink>,
+    /// Weight of the outline.
+    pub line: f32,
     pub shape: usize,
 }
 
@@ -198,6 +199,7 @@ pub fn collect(scene: &Scene) -> Marks {
     }
     dotted(&mut marks);
     markers(&mut marks);
+    strokes(&mut marks);
     marks
 }
 
@@ -276,6 +278,74 @@ fn markers(marks: &mut Marks) {
     }
     let mut at = 0;
     marks.traces.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
+}
+
+/// Short strokes of one length that are scattered in both directions mark
+/// values. Those of an axis or a grid stand on one line.
+fn strokes(marks: &mut Marks) {
+    let long = |s: &Seg| s.frame.w().max(s.frame.h());
+    let mut kinds: Vec<Vec<usize>> = Vec::new();
+    for (i, s) in marks.segs.iter().enumerate() {
+        if s.dashed || !(3.0..=22.0).contains(&long(s)) {
+            continue;
+        }
+        let same = |k: &Vec<usize>| {
+            let o = &marks.segs[k[0]];
+            o.ink == s.ink && o.flat() == s.flat() && (long(o) - long(s)).abs() < 0.03 * long(s) + 0.05
+        };
+        match kinds.iter().position(same) {
+            Some(at) => kinds[at].push(i),
+            None if kinds.len() < 64 => kinds.push(vec![i]),
+            None => return,
+        }
+    }
+    let mut gone = vec![false; marks.segs.len()];
+    for all in kinds.iter().filter(|k| k.len() >= 4 && k.len() < 3000) {
+        let distinct = |of: &dyn Fn(&Frame) -> f32| {
+            let mut at: Vec<f32> = all.iter().map(|&i| of(&marks.segs[i].frame)).collect();
+            at.sort_by(f32::total_cmp);
+            at.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            at.len()
+        };
+        let (x, y) = (distinct(&Frame::cx), distinct(&Frame::cy));
+        let most = all.len();
+        // Marks of one kind take a place of their own in one direction and many
+        // in the other. The caps of error bars touch a stem.
+        if x.max(y) * 10 < most * 8 || x.min(y) * 2 < most || x.min(y) < 4 {
+            continue;
+        }
+        let stem = all
+            .iter()
+            .filter(|&&i| {
+                let f = &marks.segs[i].frame;
+                marks.segs.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && o.flat() != marks.segs[i].flat()
+                        && o.frame.grow(0.4).holds(f.cx(), f.cy())
+                        && long(o) < 200.0
+                })
+            })
+            .count();
+        if stem * 2 > most {
+            continue;
+        }
+        for &i in all {
+            let s = &marks.segs[i];
+            gone[i] = true;
+            marks.spots.push(Spot {
+                frame: s.frame,
+                ink: s.ink,
+                hollow: false,
+                form: 10,
+                shape: s.shape,
+            });
+        }
+    }
+    let mut at = 0;
+    marks.segs.retain(|_| {
         at += 1;
         !gone[at - 1]
     });
@@ -463,7 +533,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
                 frame: seen,
                 ink,
                 hollow,
-                edge,
+                line: shape.width,
                 shape: index,
             });
         } else if full.w().max(full.h()) <= SPOT {
@@ -498,7 +568,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
                 frame: frame.meet(window),
                 ink,
                 hollow: false,
-                edge: None,
+                line: 0.0,
                 shape: index,
             });
         }
@@ -516,7 +586,7 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
             frame: seen,
             ink,
             hollow: true,
-            edge: Some(ink),
+            line: shape.width,
             shape: index,
         });
         return;

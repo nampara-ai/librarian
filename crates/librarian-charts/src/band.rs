@@ -71,7 +71,8 @@ pub fn rows(view: &View<'_>, region: &Frame, side: Side, taken: &[bool], reach: 
             Side::Before => p.frame.y1,
         };
         let gap = (near - edge) * sign;
-        if gap < -1.1 * p.size || gap > reach {
+        // Text inside the region belongs to the marks.
+        if gap < -1.1 * p.size || gap > reach || p.upright() && (p.frame.cy() - edge) * sign < 0.0 {
             continue;
         }
         let at = if p.upright() {
@@ -601,6 +602,84 @@ pub fn beside(
         band.groups = groups;
     }
     band
+}
+
+/// Names written above their bars, near where the bars begin. `half` is half the
+/// thickness of a bar.
+pub fn over(
+    view: &View<'_>,
+    slots: &[f32],
+    pitch: f32,
+    base: f32,
+    half: f32,
+    taken: &[bool],
+) -> Option<Band> {
+    let mut band = Band {
+        names: vec![None; slots.len()],
+        groups: vec![None; slots.len()],
+        frame: None,
+    };
+    if slots.len() < 2 {
+        return None;
+    }
+    let mut offs: Vec<f32> = Vec::new();
+    for (slot, &at) in slots.iter().enumerate() {
+        // Texts between this bar and the one before, nearest first.
+        let mut near: Vec<usize> = (0..view.phrases.len())
+            .filter(|&i| {
+                let p = &view.phrases[i];
+                !taken[i]
+                    && p.upright()
+                    && p.mid < at - half
+                    && p.mid > at - pitch + half
+                    && p.frame.y0 > base - 1.5 * p.size
+                    && p.frame.y0 < base + 90.0
+            })
+            .collect();
+        near.sort_by(|&a, &b| {
+            let (a, b) = (&view.phrases[a], &view.phrases[b]);
+            b.mid.total_cmp(&a.mid).then(a.frame.y0.total_cmp(&b.frame.y0))
+        });
+        let Some(&first) = near.first() else { continue };
+        let start = &view.phrases[first];
+        let mut lines: Vec<Vec<usize>> = vec![Vec::new()];
+        let (mut mid, mut end) = (start.mid, f32::MIN);
+        for &i in &near {
+            let p = &view.phrases[i];
+            if (p.mid - mid).abs() < 0.35 * start.size {
+                // A number at the far end of the line is no part of the name.
+                if end > f32::MIN && p.frame.y0 - end > 1.6 * start.size {
+                    continue;
+                }
+            } else {
+                let left = &view.phrases[lines[lines.len() - 1][0]].frame;
+                if mid - p.mid > 1.5 * start.size || (left.y0 - p.frame.y0).abs() > 0.6 * start.size {
+                    break;
+                }
+                lines.push(Vec::new());
+                mid = p.mid;
+            }
+            end = p.frame.y1;
+            if let Some(line) = lines.last_mut() {
+                line.push(i);
+            }
+        }
+        lines.reverse();
+        let words: Vec<usize> = lines.concat();
+        let name = title(view, &words);
+        if !name.text.chars().any(char::is_alphabetic) && num::read(&name.text).is_some() {
+            continue;
+        }
+        for &i in &words {
+            let f = view.phrases[i].frame;
+            band.frame = Some(band.frame.map_or(f, |b| b.union(&f)));
+        }
+        offs.push(at - start.mid);
+        band.names[slot] = Some(name);
+    }
+    offs.sort_by(f32::total_cmp);
+    let spread = offs.last()? - offs.first()?;
+    (band.named() * 10 >= slots.len() * 8 && spread < 0.25 * pitch).then_some(band)
 }
 
 fn title(view: &View<'_>, phrases: &[usize]) -> Name {

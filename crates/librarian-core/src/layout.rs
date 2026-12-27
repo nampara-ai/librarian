@@ -11,6 +11,7 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod charts;
 pub mod finder;
 mod geom;
 mod guide;
@@ -679,6 +680,8 @@ pub enum Evidence {
     Ruling,
     /// Declared by the author in the file's bookmarks.
     Declared,
+    /// Worked out from the drawing of a chart.
+    Geometry,
     Model,
 }
 
@@ -711,6 +714,9 @@ pub struct Element {
     pub rows: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cols: u32,
+    /// The data of a drawn chart. `text` keeps the printed words of the drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<Box<librarian_charts::Chart>>,
     /// The element continues in the next body element (often across a page break).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues: bool,
@@ -880,6 +886,9 @@ impl Document {
             element.words.clear();
             for cell in &mut element.cells {
                 cell.words.clear();
+            }
+            if let Some(chart) = &mut element.chart {
+                chart.revise(Vec::clear);
             }
         }
         self

@@ -597,6 +597,55 @@ pub(crate) fn table(
     out.trim_end().to_owned()
 }
 
+/// A chart as its title, the data it shows and the remarks printed in it.
+fn chart_table(chart: &librarian_charts::Chart, headed: bool) -> String {
+    use std::fmt::Write as _;
+    let lines = |labels: &mut dyn Iterator<Item = &librarian_charts::Label>| -> Vec<String> {
+        labels.map(|l| escape_html(&l.text)).collect()
+    };
+    let rows = chart.table();
+    let shown = |label: &&librarian_charts::Label| {
+        !rows.iter().flatten().any(|c| c.text == label.text)
+    };
+    let mut out = String::new();
+    let names = lines(&mut chart.axes.iter().filter_map(|a| a.title.as_ref()).filter(shown));
+    if !names.is_empty() {
+        out.push_str(&names.join("  \n"));
+        out.push_str("\n\n");
+    }
+    out.push_str("<table>\n");
+    if let Some(title) = chart.title.as_ref().filter(|_| !headed) {
+        let _ = writeln!(out, "<caption>{}</caption>", escape_html(&title.text));
+    }
+    for row in &rows {
+        out.push_str("<tr>");
+        for cell in row {
+            let tag = if cell.header { "th" } else { "td" };
+            let _ = write!(out, "<{tag}");
+            if cell.rows > 1 {
+                let _ = write!(out, " rowspan=\"{}\"", cell.rows);
+            }
+            if cell.columns > 1 {
+                let _ = write!(out, " colspan=\"{}\"", cell.columns);
+            }
+            let _ = write!(out, ">{}</{tag}>", escape_html(&cell.text));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>");
+    out.push_str(match chart.sources() {
+        (_, 0) => "",
+        (0, _) => "\n\nValues measured from the drawing.",
+        _ => "\n\nValues without a printed label measured from the drawing.",
+    });
+    let notes = lines(&mut chart.notes.iter());
+    if !notes.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&notes.join("  \n"));
+    }
+    out
+}
+
 /// Reader Markdown. Every body element appears exactly once, in reading order.
 pub fn markdown(document: &Document, options: RenderOptions) -> String {
     markdown_with_sources(document, options, |_, _| {})
@@ -677,6 +726,10 @@ pub fn markdown_with_locations(
             || element.role == Role::Hidden
             || (element.role.furniture() && !options.furniture)
         {
+            continue;
+        }
+        // The title of a chart is written into the table of its data.
+        if super::charts::titles(element, sequence.get(index + 1).copied()) {
             continue;
         }
         // Stitch a table that continues over following pages into one.
@@ -851,7 +904,27 @@ pub fn markdown_with_locations(
                         element.bbox.h
                     );
                 }
-                if !text.trim().is_empty() {
+                if let Some(chart) = &element.chart {
+                    if !piece.is_empty() {
+                        piece.push_str("\n\n");
+                    }
+                    let page = sequence[..index]
+                        .iter()
+                        .rev()
+                        .take_while(|e| e.page == element.page)
+                        .copied();
+                    let mut page = page.enumerate();
+                    // The element in front was left out above.
+                    let headed = super::charts::headed(
+                        chart,
+                        page.by_ref()
+                            .filter(|(at, e)| {
+                                *at > 0 || !super::charts::titles(e, Some(element))
+                            })
+                            .map(|(_, e)| e),
+                    );
+                    piece.push_str(&chart_table(chart, headed));
+                } else if !text.trim().is_empty() {
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }
@@ -897,6 +970,11 @@ pub fn markdown_with_locations(
             if source.id == sequence[index].id || source.role == Role::Table {
                 record(start..out.len(), source);
             }
+        }
+        if let Some(title) = index.checked_sub(1).map(|at| sequence[at])
+            && super::charts::titles(title, Some(sequence[index]))
+        {
+            record(start..out.len(), title);
         }
         joining = element.continues && element.role != Role::Table;
         tight = element.tight;

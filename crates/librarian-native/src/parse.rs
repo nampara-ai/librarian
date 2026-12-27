@@ -692,6 +692,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         mined
     };
     let mut tilts: HashMap<usize, f32> = HashMap::new();
+    let counts: Vec<usize> = input.pages.iter().map(|page| page.words.len()).collect();
     let read = if pass == RasterPass::Pixels {
         let scanner = reader.context("Scan requires an OCR reader")?;
         scans::read(&pdf, &mut input, scanner, &mut progress)?
@@ -823,6 +824,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         tilts.extend(done.iter().filter_map(|r| Some((r.index, r.tilt?))));
         done.iter().filter_map(|r| r.read).collect()
     };
+    scene::again(&mut input.pages, &input.fonts, &counts);
     let extracted = started.elapsed();
     let mut document = reconstruct(&input)?;
     let mut structure_pages = Vec::new();
@@ -1984,6 +1986,11 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false)
 }
 
+/// The same with the shapes of every page, for work on the chart reader.
+pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
+    mine_with(pdf, false, scene::Hold::All)
+}
+
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
     let mut links = Vec::new();
     for link in page.links().iter().take(2000) {
@@ -2072,6 +2079,14 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
 }
 
 fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+    mine_with(pdf, studio, scene::Hold::default())
+}
+
+fn mine_with(
+    pdf: &PdfDocument<'_>,
+    studio: bool,
+    mut hold: scene::Hold,
+) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
@@ -2492,7 +2507,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             fills: drawn.fills,
             drawings: drawn.drawings,
             outlined: drawn.outlined,
-            shapes: (!studio && !drawn.sketch.overflow).then_some(drawn.sketch.shapes),
+            shapes: drawn.sketch.finish(studio),
             charts: Vec::new(),
             residue: None,
             frames: added.fills,
@@ -2522,6 +2537,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 word.superscript_start = None;
             }
         }
+        scene::chart(&mut input, &fonts, &mut hold);
         pages.push(input);
     }
     let mut usage = vec![0; fonts.len()];

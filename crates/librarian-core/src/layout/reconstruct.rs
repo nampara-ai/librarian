@@ -38,6 +38,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         cells: Vec::new(),
         rows: 0,
         cols: 0,
+        chart: None,
         continues: false,
         tight: false,
         stacked: false,
@@ -555,6 +556,34 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let mut atoms: Vec<Node> = Vec::new();
     let mut uncertain_tables: Vec<Rect> = Vec::new();
 
+    // 0. Charts whose data was read from the drawing.
+    let open: Vec<bool> = page
+        .words
+        .iter()
+        .zip(available.iter().zip(&taken))
+        .map(|(w, (&free, &taken))| {
+            free || (w.rotated
+                && !taken
+                && w.bbox.finite()
+                && visible.contains_center(&w.bbox)
+                && page.readable(w, ocr_layer))
+        })
+        .collect();
+    let drawn = super::charts::claim(ctx, &open);
+    for (at, chart) in drawn.iter().enumerate() {
+        for &id in chart.title.iter().chain(&chart.words) {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        atoms.push(Node::Chart(chart.whole(ctx), at));
+    }
+    // Rules, shades and shapes of a chart are not those of a table or a figure.
+    let charted = |r: &Rect| {
+        drawn
+            .iter()
+            .any(|d| d.rect.intersection_area(&r.grow(0.5)) > 0.5 * r.grow(0.5).area())
+    };
+
     // 1. Pictures: raster images first, since they bound what a grid can be.
     let mut figures: Vec<Rect> = Vec::new();
     let mut backgrounds: Vec<Rect> = Vec::new();
@@ -627,7 +656,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
     for region in merge_rects(&images, 1.0) {
-        if region.area() < 0.0015 * page_area {
+        if region.area() < 0.0015 * page_area || charted(&region) {
             continue;
         }
         if region.area() >= 0.6 * page_area
@@ -725,6 +754,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         if table_boxes[..proposed]
             .iter()
             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+            || charted(&grid.bbox)
         {
             continue;
         }
@@ -997,6 +1027,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let shapes: Vec<Rect> = page
         .drawings
         .iter()
+        .filter(|d| !charted(d))
         .filter(|d| {
             d.area() < 0.02 * page_area
                 || (0..total)
@@ -1040,6 +1071,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         let bbox = region.bbox;
         if bbox.area() < 0.0015 * page_area
             || bbox.area() >= 0.6 * page_area
+            || charted(&bbox)
             || table_boxes
                 .iter()
                 .any(|t| t.intersection_area(&bbox) > 0.5 * bbox.area())
@@ -1180,6 +1212,34 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 elements.push(from_table(ctx, number, table, tally));
                 flows.push(flow as u32);
             }
+            Node::Chart(_, at) => {
+                let chart = &drawn[at];
+                let mut lines = vec![(Role::Caption, None, &chart.title)];
+                lines.push((Role::Picture, Some(chart.rect), &chart.words));
+                for (role, rect, words) in lines {
+                    if rect.is_none() && words.is_empty() {
+                        continue;
+                    }
+                    let composed = figure_text(ctx, words);
+                    tally.hyphens_kept += composed.hyphens_kept;
+                    tally.hyphens_removed += composed.hyphens_removed;
+                    let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+                    let area = union_all(words.iter().map(|id| ctx.word(*id).bbox));
+                    let mut e = element(number, role, rect.unwrap_or(area));
+                    e.text = composed.text;
+                    e.spans = composed.spans;
+                    e.font_size = super::geom::median(&mut sizes);
+                    e.words = words.clone();
+                    if role == Role::Picture {
+                        let data = super::charts::noted(ctx, chart);
+                        e.evidence = Evidence::Geometry;
+                        e.confidence = data.confidence;
+                        e.chart = Some(Box::new(data));
+                    }
+                    elements.push(e);
+                    flows.push(flow as u32);
+                }
+            }
             Node::Figure(rect, words) => {
                 let mut e = element(number, Role::Picture, rect);
                 let composed = figure_text(ctx, &words);
@@ -1225,7 +1285,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     );
     for draft in super::aside::blocks(ctx, &sideways) {
         let label = draft.bbox.grow(2.0 * draft.size);
-        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) {
+        if figures.iter().any(|f| f.intersection_area(&label) > 0.0) || charted(&draft.bbox) {
             continue;
         }
         for &id in &draft.words {
@@ -2336,6 +2396,10 @@ pub fn observe(
             element.bbox = view(element.bbox);
             for cell in &mut element.cells {
                 cell.bbox = view(cell.bbox);
+            }
+            if let Some(chart) = &mut element.chart {
+                let r = element.bbox;
+                chart.frame = librarian_charts::Frame::new(r.x, r.y, r.right(), r.bottom());
             }
         }
         for (i, route) in routing.iter_mut().enumerate() {

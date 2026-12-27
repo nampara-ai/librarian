@@ -185,6 +185,15 @@ pub fn find(view: &View<'_>, scales: &[Scale]) -> Vec<Region> {
             .filter(|_| region.drawn);
         out.push(region);
     }
+    // The axis on the left or at the foot is the main one.
+    for region in &mut out {
+        let Some(other) = region.other else { continue };
+        let (a, b) = (scales[region.main].lane.cx(), scales[other].lane.cx());
+        if (b < a) != view.flip {
+            region.other = Some(region.main);
+            region.main = other;
+        }
+    }
     out
 }
 

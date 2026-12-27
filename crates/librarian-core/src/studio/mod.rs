@@ -308,6 +308,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
         cells: vec![],
         rows: 0,
         cols: 0,
+        chart: None,
         continues: false,
         tight: false,
         stacked: false,

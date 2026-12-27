@@ -76,10 +76,14 @@ pub struct Axis {
     pub high: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub log: bool,
+    /// Words of the numbers along the axis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Chart {
+    /// The drawing with its labels, without the title.
     pub frame: Frame,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Label>,
@@ -91,10 +95,10 @@ pub struct Chart {
     pub categories: Vec<Category>,
     pub series: Vec<Series>,
     pub confidence: f32,
-    /// All words inside the chart, in reading order.
+    /// All words the chart was read from, those of the title included.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<u32>,
-    /// Words inside the chart that the table does not show, apart from the
-    /// numbers of the axes.
+    /// Lines inside the chart that neither the table nor the axes show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Label>,
 }
@@ -106,6 +110,48 @@ impl Chart {
             .flat_map(|s| &s.values)
             .filter(|v| v.is_some())
             .count()
+    }
+
+    /// How many values are printed in the source, and how many were measured.
+    pub fn sources(&self) -> (usize, usize) {
+        let values = self.series.iter().flat_map(|s| s.values.iter().flatten());
+        let (printed, measured): (Vec<_>, Vec<_>) =
+            values.partition(|v| v.source == Source::Printed);
+        (printed.len(), measured.len())
+    }
+
+    /// Changes every list of words: those of the title, the axes, the table
+    /// and the notes.
+    pub fn revise(&mut self, mut change: impl FnMut(&mut Vec<u32>)) {
+        change(&mut self.words);
+        let labels = self
+            .title
+            .iter_mut()
+            .chain(&mut self.corner)
+            .chain(&mut self.notes)
+            .chain(self.axes.iter_mut().flat_map(|a| &mut a.title))
+            .chain(
+                self.categories
+                    .iter_mut()
+                    .flat_map(|c| std::iter::once(&mut c.label).chain(&mut c.group)),
+            )
+            .chain(
+                self.series
+                    .iter_mut()
+                    .flat_map(|s| s.name.iter_mut().chain(&mut s.group)),
+            );
+        // The borrows end before the axes and the series are visited again.
+        for label in labels {
+            change(&mut label.words);
+        }
+        for axis in &mut self.axes {
+            change(&mut axis.words);
+        }
+        for value in self.series.iter_mut().flat_map(|s| s.values.iter_mut()) {
+            if let Some(value) = value {
+                change(&mut value.words);
+            }
+        }
     }
 }
 

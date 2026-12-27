@@ -28,6 +28,8 @@ pub struct Entry {
     pub phrases: Vec<usize>,
     /// Entries of one legend share a number.
     pub block: usize,
+    /// The name stands inside the sample.
+    pub inner: bool,
 }
 
 struct Swatch {
@@ -182,6 +184,7 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
             words: phrase.words.clone(),
             phrases: vec![index],
             block: 0,
+            inner: false,
         });
     }
     // A bar with its value beside it looks like a sample with a name. Samples
@@ -238,7 +241,95 @@ pub fn find(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
     }
     let mut out = single;
     wrap(&mut out, phrases);
+    out.extend(keys(marks, phrases));
     blocks(&mut out);
+    out
+}
+
+/// A row of touching samples that carry their names inside.
+fn keys(marks: &Marks, phrases: &[Phrase]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    let bars = &marks.bars;
+    // The only text of a bar, which must be a name rather than a value.
+    let label = |f: &Frame| {
+        let mut inside = (0..phrases.len()).filter(|&i| {
+            let p = &phrases[i];
+            p.upright() && f.holds(p.frame.cx(), p.frame.cy())
+        });
+        let first = inside.next()?;
+        inside.next().is_none().then_some(first)
+    };
+    let mut order: Vec<usize> = (0..bars.len())
+        .filter(|&i| {
+            let f = &bars[i].frame;
+            !bars[i].hollow && (6.0..=34.0).contains(&f.h()) && f.w() >= 8.0
+        })
+        .collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (&bars[a].frame, &bars[b].frame);
+        a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0))
+    });
+    let mut start = 0;
+    for at in 1..=order.len() {
+        let joined = at < order.len() && {
+            let (a, b) = (&bars[order[at - 1]].frame, &bars[order[at]].frame);
+            (a.y0 - b.y0).abs() < 0.5 && (a.y1 - b.y1).abs() < 0.5 && (-0.5..=4.0).contains(&(b.x0 - a.x1))
+        };
+        if joined {
+            continue;
+        }
+        let row = &order[start..at];
+        start = at;
+        if !(2..=12).contains(&row.len()) {
+            continue;
+        }
+        let elsewhere = |i: usize| {
+            bars.iter().enumerate().any(|(j, b)| {
+                !row.contains(&j) && b.ink == bars[i].ink && (b.frame.y0 - bars[i].frame.y0).abs() > 1.0
+            })
+        };
+        let named: Vec<(usize, usize)> = row
+            .iter()
+            .filter(|&&i| elsewhere(i))
+            .filter_map(|&i| label(&bars[i].frame).map(|p| (i, p)))
+            .collect();
+        let mut inks: Vec<Ink> = named.iter().map(|(i, _)| bars[*i].ink).collect();
+        inks.sort_unstable();
+        inks.dedup();
+        let words = named
+            .iter()
+            .filter(|(_, p)| phrases[*p].text.chars().filter(|c| c.is_alphabetic()).count() > 1)
+            .count();
+        // Values would fit the sizes; samples are all alike or as wide as
+        // their names.
+        let wide = |i: usize| bars[i].frame.w();
+        let alike = named.windows(2).all(|w| (wide(w[0].0) - wide(w[1].0)).abs() < 0.1 * wide(w[0].0));
+        if named.len() < 2
+            || named.len() + 1 < row.len()
+            || inks.len() < named.len()
+            || words == 0
+            || words < named.len() && !alike
+        {
+            continue;
+        }
+        for (i, p) in named {
+            out.push(Entry {
+                inks: vec![bars[i].ink],
+                sample: Sample::Box,
+                hollow: false,
+                dashed: false,
+                width: bars[i].frame.h(),
+                form: 10,
+                mark: bars[i].frame,
+                frame: bars[i].frame,
+                text: phrases[p].text.clone(),
+                words: phrases[p].words.clone(),
+                phrases: vec![p],
+                block: 0,
+                inner: true,
+            });
+        }
+    }
     out
 }
 

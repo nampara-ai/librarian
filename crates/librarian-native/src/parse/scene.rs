@@ -25,6 +25,11 @@ fn ink(color: PdfColor) -> Option<[u8; 3]> {
 }
 
 impl Sketch {
+    /// The shapes, if the page is one on which charts are looked for.
+    pub fn finish(self, skip: bool) -> Option<Vec<Shape>> {
+        (!skip && !self.overflow && !self.shapes.is_empty()).then_some(self.shapes)
+    }
+
     /// The window of a clip path in page points. The outer `None` means that
     /// nothing of the object can be seen.
     fn window(
@@ -55,7 +60,7 @@ impl Sketch {
 
     /// `chain` ends with the matrices of the parents, `own` is the matrix of
     /// the path itself.
-    pub fn add(
+    pub(super) fn add(
         &mut self,
         object: &PdfPageObject<'_>,
         path: &PdfPagePathObject<'_>,
@@ -173,6 +178,62 @@ impl Sketch {
             }
         }
         runs
+    }
+}
+
+/// Which shapes stay in memory after the charts of a page were read.
+pub enum Hold {
+    All,
+    /// Those of pages on which local OCR may still find or replace words, up to
+    /// this number of points over all pages.
+    Points(usize),
+}
+
+impl Default for Hold {
+    fn default() -> Self {
+        Hold::Points(4_000_000)
+    }
+}
+
+impl Hold {
+    fn keeps(&mut self, page: &PageInput, size: usize) -> bool {
+        match self {
+            Hold::All => true,
+            Hold::Points(_) if page.images.is_empty() && page.outlined.is_empty() => false,
+            Hold::Points(left) if *left < size => false,
+            Hold::Points(left) => {
+                *left -= size;
+                true
+            }
+        }
+    }
+}
+
+/// Reads the charts of a page.
+pub fn chart(page: &mut PageInput, fonts: &[Font], hold: &mut Hold) {
+    let Some(shapes) = page.shapes.take() else {
+        return;
+    };
+    let scene = describe(page, fonts, shapes);
+    page.charts = librarian_charts::charts(&scene);
+    if hold.keeps(page, scene.points()) {
+        page.shapes = Some(scene.shapes);
+    }
+}
+
+/// Reads the charts again where local OCR has changed the words. `counts` holds
+/// the number of words each page had before.
+pub fn again(pages: &mut [PageInput], fonts: &[Font], counts: &[usize]) {
+    for (page, count) in pages.iter_mut().zip(counts) {
+        if page.words.len() == *count {
+            page.shapes = None;
+            continue;
+        }
+        // Word numbers of the first reading no longer hold.
+        page.charts.clear();
+        if let Some(shapes) = page.shapes.take() {
+            page.charts = librarian_charts::charts(&describe(page, fonts, shapes));
+        }
     }
 }
 

@@ -669,6 +669,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
             dashed: false,
             width: 0.0,
             second: false,
+        share: false,
             points,
             order: wedges[0].shape,
             inks: wedges.iter().map(|w| w.ink).collect(),
@@ -681,6 +682,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
         missed: 0,
         label: middle,
         track: false,
+        total: None,
     };
     Some(plot)
 }

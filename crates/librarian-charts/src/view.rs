@@ -85,7 +85,20 @@ impl<'a> View<'a> {
         } else {
             phrases.to_vec()
         };
-        let grounds = grounds(&marks, &phrases, scene);
+        let mut grounds = grounds(&marks, &phrases, scene);
+        for entry in entries.iter().filter(|e| e.inner) {
+            // The samples of a legend with the names inside look like a bar.
+            let mark = turn(&entry.mark);
+            for (bar, ground) in marks.bars.iter().zip(&mut grounds) {
+                *ground |= (bar.frame.y0 - mark.y0).abs() < 0.5
+                    && (bar.frame.y1 - mark.y1).abs() < 0.5
+                    && bar.frame.meet(&mark).w() > 0.0
+                    || !flip
+                        && (bar.frame.x0 - mark.x0).abs() < 0.5
+                        && (bar.frame.x1 - mark.x1).abs() < 0.5
+                        && bar.frame.meet(&mark).h() > 0.0;
+            }
+        }
         Self {
             scene,
             flip,

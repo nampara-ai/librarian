@@ -213,9 +213,6 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
             chart.title = Some(label(scene, &name));
             chart.words.extend(name.words.iter().map(|&w| scene.words[w].id));
             chart.words.sort_unstable();
-            for &w in &name.words {
-                chart.frame = chart.frame.union(&scene.words[w].frame);
-            }
         }
     }
     out
@@ -411,6 +408,18 @@ fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
     }
     let names = if plot.label.is_some() || plot.strands.iter().any(|s| s.kind == Kind::Pie) {
         vec![plot.label.clone()]
+    } else if let Some(at) = plot.total {
+        let mut parts = plot.clone();
+        parts.strands.remove(at);
+        let mut names = names::find(view, &parts, taken).0;
+        names.insert(
+            at,
+            Some(Name {
+                text: "Total".to_owned(),
+                words: Vec::new(),
+            }),
+        );
+        names
     } else {
         names::find(view, plot, taken).0
     };
@@ -548,7 +557,7 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         names[0] = dress.axes[0].clone();
     }
     let title = whole(&dress.titles);
-    for name in dress.axes.iter().chain([&title]).flatten() {
+    for name in dress.axes.iter().flatten() {
         own.extend(&name.words);
     }
     let like = plot
@@ -594,7 +603,9 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         .iter()
         .zip(names)
         .map(|(strand, name)| {
-            let scale = if strand.second {
+            let scale = if strand.share {
+                None
+            } else if strand.second {
                 plot.second.as_ref()
             } else {
                 plot.scale.as_ref()
@@ -633,6 +644,7 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
     for &w in &own {
         frame = frame.union(&scene.words[w].frame);
     }
+    own.extend(title.iter().flat_map(|t| &t.words));
     let axis = |side: &str, scale: &Scale, name: &Option<Name>| Axis {
         side: side.to_owned(),
         title: name.as_ref().map(|n| label(scene, n)),
@@ -640,6 +652,12 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         low: scale.min(),
         high: scale.max(),
         log: scale.log,
+        words: scale
+            .ticks
+            .iter()
+            .flat_map(|t| &view.numbers[t.phrase].words)
+            .map(|&w| scene.words[w].id)
+            .collect(),
     };
     let mut axes = Vec::new();
     if let Some(scale) = &plot.scale {
