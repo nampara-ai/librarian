@@ -166,6 +166,7 @@ impl<'a> Crew<'a> {
                 words: request.words,
                 ocr: request.ocr.map(str::to_owned),
                 selective: request.selective,
+                multilingual: request.multilingual,
                 vision: None,
                 structure: request.structure,
                 spread: spread(request, items, room, crowd),

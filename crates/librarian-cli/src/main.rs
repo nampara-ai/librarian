@@ -317,13 +317,18 @@ enum Command {
         /// Text only: no bold/italic/link markup or picture markers.
         #[arg(long)]
         plain: bool,
+        /// Keep visible hyperlink text in Markdown for speech and indexing.
+        /// Destinations stay in the layout JSON when writing files.
+        #[arg(long)]
+        link_labels: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
-        /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
+        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
         /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
@@ -384,6 +389,7 @@ enum ConfigCommand {
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
     Selective,
+    Multilingual,
     Standard,
     Careful,
 }
@@ -551,6 +557,7 @@ async fn run(cli: Cli) -> Result<u8> {
             furniture,
             page_markers,
             plain,
+            link_labels,
             words,
             ocr,
             ref llama_server,
@@ -571,6 +578,7 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             options.furniture |= furniture;
             options.page_markers = page_markers;
+            options.link_labels = link_labels;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
                 source,
@@ -580,7 +588,8 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: ocr.map(|_| language.as_str()),
-                selective: ocr == Some(OcrEffort::Selective),
+                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
+                multilingual: ocr == Some(OcrEffort::Multilingual),
                 careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
                     server: llama_server.as_deref(),
                 }),

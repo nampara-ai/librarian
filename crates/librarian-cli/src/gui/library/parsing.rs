@@ -216,6 +216,7 @@ fn execute(
             .ocr
             .then_some(&plan.config.processing.ocr_language),
         selective: false,
+        multilingual: false,
         careful: None,
         structure: None,
         json: false,

@@ -10,6 +10,9 @@ pub struct RenderOptions {
     pub page_markers: bool,
     /// Emit bold, italic, code and link markup inside text.
     pub styles: bool,
+    /// Use printed link labels only in Markdown. Source destinations stay in the layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link_labels: bool,
     /// Mark the position of pictures with an HTML comment.
     pub pictures: bool,
     /// Project grouped column headings and retained illustrations for portable reading.
@@ -21,6 +24,7 @@ impl Default for RenderOptions {
         Self {
             furniture: false,
             page_markers: false,
+            link_labels: false,
             styles: true,
             pictures: true,
             reading_edition: false,
@@ -34,6 +38,7 @@ impl RenderOptions {
         Self {
             furniture: false,
             page_markers: false,
+            link_labels: false,
             styles: false,
             pictures: false,
             reading_edition: false,
@@ -238,6 +243,28 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
     out
 }
 
+// For search and speech, a destination that was never printed should not
+// be read aloud or indexed as body text. Keep all source spans untouched.
+fn projected(
+    text: &str,
+    spans: &[Span],
+    from: usize,
+    setting: Setting,
+    options: RenderOptions,
+) -> String {
+    if options.link_labels && spans.iter().any(|s| s.link.is_some()) {
+        let mut labels = spans.to_vec();
+        for span in &mut labels {
+            if span.link.take().is_some() {
+                // Link underlines are suppressed in the ordinary projection too.
+                span.underline = false;
+            }
+        }
+        return dressed(text, &labels, from, setting);
+    }
+    dressed(text, spans, from, setting)
+}
+
 fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     let text = element.text.as_str();
     // Letter-spaced headings can arrive as one source word per
@@ -276,8 +303,20 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         && body.starts_with(' ')
         && body.trim_start().starts_with(char::is_uppercase)
     {
-        let head = dressed(title, std::slice::from_ref(span), 0, Setting::Prose);
-        let rest = dressed(text, &element.spans[1..], title.len(), Setting::Prose);
+        let head = projected(
+            title,
+            std::slice::from_ref(span),
+            0,
+            Setting::Prose,
+            options,
+        );
+        let rest = projected(
+            text,
+            &element.spans[1..],
+            title.len(),
+            Setting::Prose,
+            options,
+        );
         return format!("{head}\n{}", rest.trim_start());
     }
     let setting = if matches!(element.role, Role::Title | Role::Heading) {
@@ -300,9 +339,9 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
             code: false,
             ..span.clone()
         };
-        return dressed(text, &[prose], from, setting);
+        return projected(text, &[prose], from, setting, options);
     }
-    dressed(text, &element.spans, from, setting)
+    projected(text, &element.spans, from, setting, options)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -343,7 +382,7 @@ pub(crate) fn table(
         // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
         let spans = if options.styles { &cell.spans[..] } else { &[] };
-        dressed(&cell.text, spans, 0, setting)
+        projected(&cell.text, spans, 0, setting, options)
     };
     let project_headers = options.reading_edition
         && header_rows > 0
@@ -750,6 +789,38 @@ pub fn markdown_with_locations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_links_keep_emphasis_and_uri_in_the_source() {
+        let span = Span {
+            start: 0,
+            end: 4,
+            bold: true,
+            underline: true,
+            link: Some("https://example.org/invoice/42".into()),
+            ..Span::default()
+        };
+        let opts = RenderOptions {
+            link_labels: true,
+            ..Default::default()
+        };
+        let text = "Bill https://example.org";
+        for (setting, expected) in [
+            (Setting::Prose, "**Bill** https://example.org"),
+            (Setting::Cell, "**Bill** https://example.org"),
+            (Setting::Html, "<b>Bill</b> https://example.org"),
+        ] {
+            assert_eq!(
+                projected(text, std::slice::from_ref(&span), 0, setting, opts),
+                expected
+            );
+        }
+        assert_eq!(span.link.as_deref(), Some("https://example.org/invoice/42"));
+        assert!(
+            projected(text, &[span], 0, Setting::Prose, RenderOptions::default())
+                .contains("](https://example.org/invoice/42)")
+        );
+    }
 
     #[test]
     fn a_struck_code_price_keeps_its_deletion_and_link() {

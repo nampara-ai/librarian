@@ -35,6 +35,20 @@ fn damaged(text: &str) -> bool {
     false
 }
 
+// Broken Latin transcripts can lose accents and substitute lookalike capitals
+// in the middle of lowercase words. Require distinct examples. One proper name,
+// even when repeated throughout the page, supplies just one observation.
+fn anomaly(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let broken = matches!(bytes.first(), Some(b'[' | b'{'))
+        && bytes.get(1).is_some_and(u8::is_ascii_lowercase)
+        && !text.contains([']', '}']);
+    broken
+        || bytes.windows(3).any(|c| {
+            c[0].is_ascii_lowercase() && c[1].is_ascii_uppercase() && c[2].is_ascii_lowercase()
+        })
+}
+
 pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
     let [(rect, false)] = regions else {
         return false;
@@ -46,11 +60,19 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
         return false;
     }
     let (mut count, mut noise, mut debris) = (0usize, 0usize, 0usize);
+    let mut fragments = 0;
+    let mut anomalies = std::collections::BTreeSet::new();
     for w in page.words.iter().filter(|w| w.excluded.is_none()) {
         if !w.hidden || w.rotated || !rect.contains_center(&w.bbox) {
             return false;
         }
         let n = letters(&w.text);
+        if n <= 1 && w.text.is_ascii() {
+            fragments += 1;
+        }
+        if anomaly(&w.text) {
+            anomalies.insert(w.text.as_str());
+        }
         if n == 0
             || (n == 1
                 && w.text.len() == 1
@@ -65,9 +87,12 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
     }
     // A full-page scan may contain just a few stray letter fragments.
     // Require a second reading to pass the same evidence checks as usual.
-    (debris >= 6 && debris > count)
+    let slots = page.words.iter().filter(|w| w.excluded.is_none()).count();
+    (fragments >= 6 && fragments * 3 >= slots * 2 && debris >= 3)
+        || (debris >= 6 && debris > count)
         || count >= 16
             && ((noise >= 2 && 30 * noise >= count)
+                || (anomalies.len() >= 2 && 300 * anomalies.len() >= count)
                 || (debris >= 6 && 10 * debris >= count && noise >= 1)
                 || (debris >= 12 && 5 * debris >= count))
 }
@@ -81,12 +106,18 @@ fn align(page: &mut PageInput, first: usize) -> bool {
     let (old, new) = page.words.split_at_mut(first);
     let mut trust = 0.;
     let mut recognized = 0;
+    let mut word_trust = 0.;
+    let mut words = 0;
     for w in new
         .iter()
         .filter(|w| w.excluded.is_none() && w.origin == Origin::Ocr)
     {
         let n = letters(&w.text);
         recognized += n;
+        if n > 0 {
+            word_trust += w.confidence;
+            words += 1;
+        }
         trust += n as f32 * w.confidence;
     }
     if recognized < 24
@@ -144,7 +175,13 @@ fn align(page: &mut PageInput, first: usize) -> bool {
             trust += letters(&new[j].text) as f32 * (1. - new[j].confidence);
         }
     }
-    if trust < 0.75 * recognized as f32 {
+    // The bundled reader assigns each word its weakest character score.
+    // Weighting that minimum by length a second time can veto an otherwise
+    // reliable page of long words. Use the mean per word as a second vote
+    // only with near-complete positional support and a substantial sample.
+    let corroborated =
+        supported * 10 >= total * 9 && words >= 32 && word_trust >= 0.75 * words as f32;
+    if trust < 0.75 * recognized as f32 && !corroborated {
         return false;
     }
     // One reading may span two amounts or disagree with an existing number.
@@ -335,5 +372,62 @@ mod tests {
         assert_eq!(p.words[7].excluded, Some(Exclusion::OcrConflict(4)));
         assert_eq!(p.words[5].excluded, Some(Exclusion::OcrConflict(8)));
         assert_eq!(p.words[8].text, "total");
+    }
+    #[test]
+    fn distinct_signs_of_corruption_are_needed_for_a_second_reading() {
+        let region = Rect::new(0., 0., 300., 450.);
+        let mut p = PageInput {
+            width: 300.,
+            height: 450.,
+            images: vec![region],
+            words: (0..20)
+                .map(|i| Word {
+                    text: "McDonald".into(),
+                    hidden: true,
+                    size: 10.,
+                    origin: Origin::Native,
+                    bbox: Rect::new(30., 15. * i as f32, 45., 10.),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert!(!suspect(&p, &[(region, false)]));
+        p.words[0].text = "[ranse".into();
+        assert!(suspect(&p, &[(region, false)]));
+        p.words[0].hidden = false;
+        assert!(!suspect(&p, &[(region, false)]));
+        assert!(!anomaly("[alpha]"));
+    }
+
+    #[test]
+    fn long_weak_words_need_nearly_complete_spatial_support() {
+        let mut p = PageInput::default();
+        for fresh in [false, true] {
+            for i in 0..40 {
+                let long = i % 4 == 0;
+                p.words.push(Word {
+                    text: if !fresh {
+                        "original"
+                    } else if long {
+                        "independently"
+                    } else {
+                        "other"
+                    }
+                    .into(),
+                    origin: if fresh { Origin::Ocr } else { Origin::Native },
+                    hidden: !fresh,
+                    confidence: if long { 0.5 } else { 0.9 },
+                    bbox: Rect::new(0., 20. * i as f32, 90., 12.),
+                    ..Default::default()
+                });
+            }
+        }
+        let mut partial = p.clone();
+        for w in &mut partial.words[40..48] {
+            w.bbox.x += 150.;
+        }
+        assert!(!align(&mut partial, 40));
+        assert!(align(&mut p, 40));
     }
 }

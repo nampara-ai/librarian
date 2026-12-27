@@ -74,6 +74,8 @@ pub struct Settings {
     pub words: bool,
     pub ocr: Option<String>,
     pub selective: bool,
+    #[serde(default)]
+    pub multilingual: bool,
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub spread: Spread,
@@ -205,6 +207,12 @@ impl Bench {
             && self.reader.is_none()
         {
             let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            if self.settings.multilingual {
+                reader
+                    .as_mut()
+                    .context("Multilingual OCR requires Paddle and Tesseract")?
+                    .enable_multilingual()?;
+            }
             if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision) {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }

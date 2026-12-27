@@ -28,6 +28,7 @@ pub struct Request<'a> {
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
     pub selective: bool,
+    pub multilingual: bool,
     pub careful: Option<Careful<'a>>,
     pub structure: Option<parse::Scope>,
     pub json: bool,
@@ -338,6 +339,9 @@ fn work(
     ];
     if request.selective {
         settings.push("selective".into());
+    }
+    if request.multilingual {
+        settings.push("multilingual".into());
     }
     if request.careful.is_some() {
         settings.push("careful".into());

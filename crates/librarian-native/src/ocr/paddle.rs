@@ -58,6 +58,7 @@ pub struct Paddle {
     recent: Option<usize>,
     workers: usize,
     vision: Option<Vision>,
+    pub(crate) multilingual: bool,
 }
 
 struct Script {
@@ -504,6 +505,7 @@ impl Paddle {
             workers,
             environment,
             vision: None,
+            multilingual: false,
         })
     }
 

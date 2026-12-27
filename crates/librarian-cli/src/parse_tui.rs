@@ -358,6 +358,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             words,
                             ocr: language.as_deref(),
                             selective: false,
+                            multilingual: false,
                             careful: None,
                             structure,
                             pdfium: None,

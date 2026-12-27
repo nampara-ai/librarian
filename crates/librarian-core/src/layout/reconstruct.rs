@@ -1755,6 +1755,56 @@ fn normalized(text: &str) -> String {
         .collect()
 }
 
+// OCR estimates type size from ink boxes. A tall line in an equation or
+// table can look like a heading on size alone. Use the same block judge
+// as searchable scans, keeping independent section and display cues.
+fn retain_ocr_role(line: &Element, body: f32) -> bool {
+    let text = line.text.trim();
+    // The heading judge uses capitalisation. Preserve the rules for
+    // scripts where those features are unavailable.
+    if text
+        .chars()
+        .any(|c| c.is_alphabetic() && !c.is_uppercase() && !c.is_lowercase())
+    {
+        return true;
+    }
+    if line.role != Role::Heading || text::leader(text) || text::caption_like(text) {
+        return false;
+    }
+    let numbered = text::section_number(text)
+        && text
+            .split_once(char::is_whitespace)
+            .is_some_and(|(_, title)| title.trim_start().starts_with(char::is_uppercase));
+    let display = line.font_size >= 1.5 * body.max(1.0)
+        && text.starts_with(char::is_uppercase)
+        && !text::sentence_end(text)
+        && text
+            .split_whitespace()
+            .filter(|w| w.chars().all(char::is_alphabetic))
+            .take(3)
+            .count()
+            == 3;
+    numbered || display
+}
+
+#[test]
+fn scan_headings_need_support_beyond_ink_height() {
+    let mut line = element(1, Role::Heading, Rect::new(10.0, 20.0, 250.0, 21.0));
+    line.origin = Origin::Ocr;
+    line.font_size = 18.0;
+    line.text = "US$ 1445 332 10".into();
+    assert!(!retain_ocr_role(&line, 10.0));
+    line.text = "County election results".into();
+    assert!(retain_ocr_role(&line, 10.0));
+    line.font_size = 10.0;
+    line.text = "2.6 Results".into();
+    assert!(retain_ocr_role(&line, 10.0));
+    line.role = Role::Paragraph;
+    assert!(!retain_ocr_role(&line, 10.0));
+    line.text = "فصل جديد".into();
+    assert!(retain_ocr_role(&line, 10.0));
+}
+
 pub fn reconstruct(input: &DocumentInput) -> Document {
     observe(input, |_, _| {})
 }
@@ -1865,7 +1915,9 @@ pub fn observe(
     for (index, traits) in super::traits::measure(&elements, &sheets, &faces, body, |_| true) {
         let element = &mut elements[index];
         record(element, &traits);
-        if guided.contains(&element.page) || element.origin == Origin::Ocr {
+        if guided.contains(&element.page)
+            || (element.origin == Origin::Ocr && retain_ocr_role(element, body))
+        {
             continue;
         }
         let likely = super::judge::heading(&traits);
@@ -1879,6 +1931,19 @@ pub fn observe(
                 Role::Paragraph
             };
         }
+    }
+
+    let mut start = 0;
+    for page in &reading {
+        let end = start
+            + elements[start..]
+                .iter()
+                .take_while(|e| e.page == page.number)
+                .count();
+        if page.regions.is_none() {
+            super::outline::reconcile(&mut elements[start..end], &faces[start..end], &page.rules);
+        }
+        start = end;
     }
 
     // Headings the author declared in the bookmarks outrank typography.

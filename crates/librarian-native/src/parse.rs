@@ -108,6 +108,14 @@ impl Reader {
             _ => None,
         }
     }
+    pub fn enable_multilingual(&mut self) -> Result<()> {
+        let Reader::Paddle(engine) = self else {
+            anyhow::bail!("Multilingual OCR requires the bundled Paddle engine")
+        };
+        crate::ocr::recovery::check()?;
+        engine.multilingual = true;
+        Ok(())
+    }
     pub fn consult(&mut self, vision: crate::ocr::Vision) -> Result<()> {
         match self {
             Reader::Paddle(engine) => engine.consult(vision),
@@ -166,11 +174,13 @@ impl ReadRaster for Reader {
     fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
         let recruit: Recruit = match self {
             Reader::Paddle(engine) => {
+                let multilingual = engine.multilingual;
                 let engines = engine.engines().to_owned();
                 let vision = engine.vision().map(crate::ocr::Vision::again);
                 let vision = vision.and_then(Result::ok);
                 Box::new(move |threads| {
                     let mut engine = crate::ocr::Paddle::staffed(&engines, threads)?;
+                    engine.multilingual = multilingual;
                     if let Some(vision) = &vision {
                         engine.consult(vision.again()?);
                     }
@@ -187,7 +197,15 @@ impl ReadRaster for Reader {
 
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         match self {
-            Reader::Paddle(engine) => Ok(engine.recognize_with_words(image, || Ok(()))?.1),
+            Reader::Paddle(engine) => {
+                let primary = engine.recognize_with_words(image, || Ok(()))?.1;
+                if engine.multilingual
+                    && let Some(words) = crate::ocr::recovery::read(image, &primary)
+                {
+                    return Ok(words);
+                }
+                Ok(primary)
+            }
             Reader::Tesseract(language) => {
                 let file = tempfile::Builder::new().suffix(".png").tempfile()?;
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
