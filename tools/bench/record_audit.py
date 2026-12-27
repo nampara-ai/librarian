@@ -41,6 +41,7 @@ def verify_figures(record, originals, columns, stats):
             used.add(col)
             source = originals[record["row"], col]
             require(figure["header"] == columns[col]["header_cells"][-1])
+            require(columns[col]["header_cells"] == columns[figure["col"]]["header_cells"])
             pieces.append(source["text"].strip())
             if re.search("[0-9]", pieces[-1]):
                 digits.append(col)
@@ -62,8 +63,11 @@ def verify_totals(table):
         terms = table["records"][check["first_row"] : check["total_row"] + 1]
         require(len(terms) >= 3 and terms[-1]["row"] == check["total_row"])
         sums = [0] * len(check["headers"])
+        columns = table["columns"]
+        paths = [columns[f["col"]]["header_cells"] for f in terms[-1]["figures"]]
         for record in terms:
             require([f["header"] for f in record["figures"]] == check["headers"])
+            require([columns[f["col"]]["header_cells"] for f in record["figures"]] == paths)
             sign = -1 if record["row"] == check["total_row"] else 1
             for i, figure in enumerate(record["figures"]):
                 sums[i] += sign * int(Decimal(figure["decimal"]) * 100)
@@ -88,6 +92,14 @@ def compare(layout, result, stats):
         originals = {(cell["row"], cell["col"]): cell for cell in cells}
         require(len(originals) == len(cells))
         seen = set()
+        captions = set(table.get("caption_rows", []))
+        require(len(captions) == len(table.get("caption_rows", [])))
+        require(bool(captions) == ("inferred_caption" in table["review"]))
+        for row in captions:
+            require(0 <= row < table["header_rows"] and records[row]["role"] == "header")
+            occupied = [c for c in records[row]["cells"] if c["text"].strip()]
+            require(len(occupied) == 1 and occupied[0]["col"] == 0)
+            stats["caption_rows"] += 1
         for row, record in enumerate(records):
             require(record["row"] == row)
             if record["label_col"] is not None:
@@ -108,7 +120,7 @@ def compare(layout, result, stats):
             for text, addr in zip(column["path"], column["header_cells"], strict=True):
                 cell = originals[tuple(addr)]
                 require(text == cell["text"].strip())
-                require(cell["row"] < table["header_rows"])
+                require(cell["row"] < table["header_rows"] and cell["row"] not in captions)
                 if not cell["col"] <= col < cell["col"] + cell.get("colspan", 1):
                     require("inferred_group" in table["review"])
                     inferred.append(addr)

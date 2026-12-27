@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import record_external as primary
+import record_external_archive as archive
 import record_external_fresh as fresh
 import record_external_peer as peer
 import record_external_retro as retro
@@ -106,7 +107,9 @@ def verified(root, names):
 
 def run(args, temp):
     peer.verify(args.peer)
-    next(module for module in (fresh, scale, retro) if args.group in module.GROUPS).register()
+    next(
+        module for module in (fresh, scale, retro, archive) if args.group in module.GROUPS
+    ).register()
     root = args.work / args.group
     names = sorted(primary.checked(root, args.group))
     stats = Counter(regions=len(names))
@@ -175,7 +178,9 @@ def run(args, temp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=fresh.GROUPS | scale.GROUPS | retro.GROUPS)
+    parser.add_argument(
+        "group", choices=fresh.GROUPS | scale.GROUPS | retro.GROUPS | archive.GROUPS
+    )
     parser.add_argument("--work", type=Path, default=Path("."))
     for name in ["app", "pdfium", "peer", "reader"]:
         parser.add_argument("--" + name, type=Path, required=True)

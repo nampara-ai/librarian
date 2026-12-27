@@ -17,6 +17,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import record_external as primary
+import record_external_archive as archive
 import record_external_fresh as fresh
 import record_external_retro as retro
 import record_external_scale as scale
@@ -162,9 +163,10 @@ def audit(args):
             by_cells[key].append(table)
             counts["physical_tables"] += 1
             counts["physical_cells"] += len(flat)
-        # Each Fir excerpt has a distinct physical cell array within its report.
-        # Reject collisions in the reference. Match by content rather than year or label.
-        seen = set()
+        # Never choose between repeated tables using their values or order.
+        # Ambiguity on either side costs all affected fields in this audit.
+        regions = {}
+        seen = Counter()
         ids = []
         order = {t["element"]: i for i, t in enumerate(projection["tables"])}
         if len(order) != len(projection["tables"]):
@@ -175,14 +177,19 @@ def audit(args):
             (excerpt,) = tables(region / "raw" / (name + ".layout.json"))
             cells = excerpt["cells"]
             key = stamp(cells)
-            if key in seen:
-                raise ValueError("Duplicate reference table")
-            seen.add(key)
+            seen[key] += 1
+            regions[name] = (key, cells)
+        for name, (key, cells) in regions.items():
             candidates = by_cells.get(key, [])
             counts["eligible"] += 1
             counts["expected_cells"] += len(cells)
             counts["missing"] += int(len(candidates) == 0)
             counts["duplicate_matches"] += max(0, len(candidates) - 1)
+            counts["reference_collisions"] += int(seen[key] > 1)
+            if seen[key] > 1:
+                candidates = []
+            if len(candidates) != 1:
+                counts["uncertain_fields"] += len(truth[name])
             if len(candidates) == 1:
                 flat = [c for row in candidates[0]["records"] for c in row["cells"]]
                 if flat != cells:
@@ -234,7 +241,7 @@ def audit(args):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    sources = {g:s for s in (fresh, scale, retro) for g in s.GROUPS}
+    sources = {g:s for s in (fresh, scale, retro, archive) for g in s.GROUPS}
     parser.add_argument("--group",choices=sources, default="fir")
     parser.add_argument("work", type=Path)
     parser.add_argument("--fresh", required=True, type=Path)
