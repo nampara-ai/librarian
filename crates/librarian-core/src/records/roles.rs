@@ -27,6 +27,17 @@ fn number(s: &str) -> bool {
 
 fn period(s: &str) -> bool {
     let s = s.trim();
+    // Annotated years may carry a short footnote such as (a) or (2).
+    // Keep the full printed string in the path.
+    let s = s
+        .strip_suffix(')')
+        .and_then(|v| v.rsplit_once('('))
+        .filter(|(year, note)| {
+            year.trim_end().len() == 4
+                && (1..=3).contains(&note.len())
+                && note.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+        .map_or(s, |(year, _)| year.trim_end());
     s.len() <= 64
         && (s.len() == 4 || s.contains([' ', '/', '-']) || s.starts_with("FY"))
         && s.split(|c: char| !c.is_ascii_digit())
@@ -95,6 +106,47 @@ fn repeated_measures(periods: &Row, lower: &Row) -> bool {
         groups += 1;
     }
     groups >= 2 && leaves.next().is_none()
+}
+
+// A right-aligned block above the periods may be the first line of a
+// stacked heading. Require a separately supported sequence of printed
+// periods below it and numeric body rows below those. Do not interpret
+// a title over the stub as part of such a stack.
+fn stacked_periods(rows: &[Row]) -> Option<usize> {
+    let first = written(rows.first()?).next()?;
+    if first.col == 0 {
+        return None;
+    }
+    let mut prior_text = false;
+    for (i, row) in rows.iter().take(8).enumerate() {
+        let cells = written(row).collect::<Vec<_>>();
+        if cells.is_empty() {
+            continue;
+        }
+        if cells
+            .iter()
+            .any(|c| number(c.text.trim()) && !period(&c.text))
+        {
+            return None;
+        }
+        let periods = cells
+            .iter()
+            .filter(|c| period(&c.text))
+            .map(|c| c.text.trim())
+            .collect::<BTreeSet<_>>();
+        if periods.len() >= 2 && prior_text {
+            return Some(i + 1);
+        }
+        if cells[0].col == 0
+            || cells.iter().any(|c| {
+                !c.text.chars().any(char::is_alphabetic) || c.text.trim_end().ends_with(':')
+            })
+        {
+            return None;
+        }
+        prior_text = true;
+    }
+    None
 }
 
 // The ordinary financial case has dates or measures above repeated numeric
@@ -172,6 +224,12 @@ fn header(rows: &[Row]) -> (usize, &'static str) {
             }
             break;
         }
+    }
+    if marked == 0
+        && candidate == 0
+        && let Some(end) = stacked_periods(rows)
+    {
+        candidate = end;
     }
     if candidate > marked
         && rows[candidate..]

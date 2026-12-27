@@ -166,3 +166,23 @@ fn an_off_baseline_amount_stays_unresolved() {
             .is_none()
     );
 }
+
+#[test]
+fn stack_requires_independent_periods_and_numeric_body() {
+    let mut v = fixture(&[
+        ["", "", "Closing"],
+        ["Unit", "2025(a)", "2024(b)"],
+        ["A", "120", "410"],
+        ["B", "230", "329"],
+    ]);
+    let cells = &mut v["document"]["elements"][0]["cells"];
+    for cell in cells.as_array_mut().unwrap() {
+        cell["header"] = json!(false);
+    }
+    let t = read(&v);
+    assert_eq!(t.header_rows, 2);
+    assert_eq!(t.columns[2].path, ["Closing", "2024(b)"]);
+    assert_eq!(t.columns[2].header_cells, [[0, 2], [1, 2]]);
+    v["document"]["elements"][0]["cells"][5]["text"] = json!("(212)");
+    assert_eq!(read(&v).header_rows, 0);
+}
