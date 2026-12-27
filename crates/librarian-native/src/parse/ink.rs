@@ -203,6 +203,10 @@ fn barred(c: char) -> bool {
 }
 
 pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
+    measure(page, image, first, stroke::Boxes::Recognized);
+}
+
+fn measure(page: &mut PageInput, image: &DynamicImage, first: u32, boxes: stroke::Boxes) {
     let gray = image.to_luma8();
     let (sx, sy) = (
         gray.width() as f32 / page.width,
@@ -252,7 +256,7 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
                 .total_cmp(&page.words[b.word].bbox.x)
         });
     }
-    if let Some(bold) = stroke::bold(&lines) {
+    if let Some(bold) = stroke::bold(&lines, boxes) {
         for (looks, bold) in lines.iter().zip(bold) {
             let italic = spread(looks, |look| look.slant, 1.03, 0.97);
             for ((look, bold), italic) in looks.iter().zip(bold).zip(italic) {
@@ -318,7 +322,7 @@ pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
         word.origin = Origin::OcrLayer;
         word.font = first;
     }
-    style(&mut sample, image, first);
+    measure(&mut sample, image, first, stroke::Boxes::Transcript);
     for (word, found) in page
         .words
         .iter_mut()
