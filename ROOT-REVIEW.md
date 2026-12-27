@@ -1,5 +1,31 @@
 # Librarian review for Root
 
+## December 27 integration handoff
+
+**Pin the inputs before consolidation.** [PR 117](https://github.com/nampara-ai/librarian/pull/117) is on main at `6b097f9`. The tested engine is `7bd7995`. The measurement and tooling snapshot is `6ba86b0`. Claude's reviewed tip is `ddc5758`. Preserve the unpublished Studio changes separately and recheck overlap after applying them. This review covers GitHub objects only.
+
+Git 2.56.1 produced a clean dry merge of main and this snapshot, with four overlapping paths including Studio spelling. The two experimental branches share nineteen commits through `240a0e8`. A direct dry merge of those branches returned 19 conflicting paths, including the worker, parser, table placement and Studio supervisor. Review deltas individually. Portions of the first two subsequent vision changes already have local counterparts. Check ruled-table proposals (`dac3033`) and partial replies (`98d6394`) against the advisory safeguard. Treat a closing HTML tag as syntax evidence only. Isolate image export (`ddc5758`) and test cancellation, stale assets and repeat export. These commands leave the working tree and branch tips unchanged. The final command should return status 1.
+
+```sh
+git merge-base 6ba86b0 ddc5758
+git merge-tree --write-tree 6b097f9 6ba86b0
+git merge-tree --write-tree 6ba86b0 ddc5758
+```
+
+**Establish the product baseline before merging.** Run the [independent-copy harness](review/cpu-recheck/REPRODUCE.md) first. Save a paired CLI and Studio result on identical, privately staged PDFs before and after each parser change. The [CLI worker](crates/librarian-cli/src/parse_cmd/worker.rs) loads the configured structure models. [Studio import](crates/librarian-native/src/studio/mod.rs) passes `modelled: None` and `drawing: None`. [PDF parsing](crates/librarian-native/src/parse.rs) separately gates form survey and markup on the Studio flag. Enabling the models alone leaves the form difference in place.
+
+Use a fresh form with actual widget values, a table with repeated amounts under a spanning header, a two-column scan and a deliberately unreadable page. Import, save, reopen, edit, undo, publish and reopen the exported evidence. Check each field's source page, region and word mapping, project revision, row label, complete header path, sign, unit and value. Equal word counts can hide a swap. Include cancellations, missing models, explicit refusals and unresolved regions in the delivery denominator. Repeat on the installed 8 GB machine with networking blocked and one heavy job at a time. Capture peak memory, swap, time to first usable page and time to publish.
+
+**Decide where to spend compute.** The [latest full comparison](review/cpu-recheck/README.md) measures Standard with all structure models. The reserved splits deserve their own line. These are repeated regression checks.
+
+| Reserved cases | Standard + structure | [DWS Agentic](review/teacher-trial/agentic.json) | Gap in points |
+| --- | ---: | ---: | ---: |
+| [Tables, 292](review/cpu-recheck/pb/guard-standard-table-table.json) | 79.42 | 84.77 | 5.35 |
+| [Formatting, 226](review/cpu-recheck/pb/guard-standard-text-text_formatting.json) | 73.91 | 79.08 | 5.18 |
+| [Text, 253](review/cpu-recheck/pb/guard-standard-text-text_content.json) | 84.64 | 89.18 | 4.54 |
+
+Gaps use unrounded scores. Even an offline selector given the answers and allowed to pick one of the four complete Markdown outputs separately per task reaches at most 85.50, 76.10 and 85.96 on the full suites. That calculation bounds whole-document switching among these four outputs. Use routing to save time. Generate new region-level candidates for row ownership, reading order and heading hierarchy. Keep complete document families separate for evaluation. Count both recovered fields and newly damaged fields. Hold every consequential disagreement for inspection.
+
 ## December 27 CPU recheck
 
 Start with the [guarded build and paired benchmark results](review/cpu-recheck/README.md). See the [reproduction steps](review/cpu-recheck/REPRODUCE.md) and run `python3 -B review/cpu-recheck/verify.py` to cross-check the aggregate receipts. Standard OCR with the local structure models improves the measured ParseBench profile. Nutrient DWS Agentic still leads on all three measures. Fast is the native baseline. Verify financial fields, names and dates on source pages. Earlier comparison graphics use other reference versions.
