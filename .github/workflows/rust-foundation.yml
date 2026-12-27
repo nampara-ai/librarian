@@ -205,7 +205,9 @@ jobs:
         # for a push to a working branch.
         include: ${{ fromJSON(needs.changes.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # A cold Intel Mac release plus persistence checks can leave under
+    # five minutes to verify and transfer the offline package.
+    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 65 || 45 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
