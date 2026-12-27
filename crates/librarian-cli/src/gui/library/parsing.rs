@@ -219,6 +219,7 @@ fn execute(
         careful: Default::default(),
         structure: None,
         attachments: false,
+        redlines: false,
         json: false,
         jobs: None,
         patience: parse_cmd::PATIENCE,

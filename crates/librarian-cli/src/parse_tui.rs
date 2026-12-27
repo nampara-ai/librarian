@@ -18,6 +18,7 @@ struct Draft {
     plain: bool,
     images: bool,
     attachments: bool,
+    redlines: bool,
     words: bool,
     ocr: bool,
     structure: bool,
@@ -238,6 +239,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.attachments)
             ),
             format!(
+                "   {} Show tracked changes and comments of Word files",
+                check(draft.redlines)
+            ),
+            format!(
                 "   {} Include word positions in the JSON",
                 check(draft.words)
             ),
@@ -318,10 +323,11 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             4 => draft.plain = !draft.plain,
             5 => draft.images = !draft.images,
             6 => draft.attachments = !draft.attachments,
-            7 => draft.words = !draft.words,
-            8 => draft.ocr = !draft.ocr,
-            9 => draft.structure = !draft.structure,
-            10 => {
+            7 => draft.redlines = !draft.redlines,
+            8 => draft.words = !draft.words,
+            9 => draft.ocr = !draft.ocr,
+            10 => draft.structure = !draft.structure,
+            11 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
                     ui::notice(
                         terminal,
@@ -348,7 +354,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 options.furniture = draft.furniture;
                 options.linked = draft.images;
                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
-                let attachments = draft.attachments;
+                let (attachments, redlines) = (draft.attachments, draft.redlines);
                 // The Tesseract language is the configured one.
                 let language = draft.ocr.then(|| {
                     librarian_native::config::Config::load(&root.join("config.toml"))
@@ -377,6 +383,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             careful: Default::default(),
                             structure,
                             attachments,
+                            redlines,
                             pdfium: None,
                             json: false,
                             jobs: None,
@@ -421,7 +428,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     Next::Home | Next::Back => return Ok(message),
                 }
             }
-            11 => {
+            12 => {
                 if past.is_empty() {
                     ui::notice(
                         terminal,

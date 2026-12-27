@@ -386,7 +386,7 @@ fn write(letter: Letter, out: &mut Builder, attach: &mut Option<Attach<'_>>) -> 
     out.add(Role::Title, Rich::plain(letter.subject));
     out.add(Role::Paragraph, rich);
     let blank = |text: &String| text.trim().is_empty();
-    let formatted = letter.rtf.and_then(|data| rtf::read(&data).ok());
+    let formatted = letter.rtf.and_then(|data| rtf::read(&data, false).ok());
     match (letter.html, formatted, letter.plain) {
         (Some(body), _, _) if !blank(&body) => count += html::write(&body, out),
         (_, Some(body), _) => {

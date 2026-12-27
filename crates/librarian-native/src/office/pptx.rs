@@ -553,8 +553,8 @@ impl Reader {
                         highlight: properties.is_some_and(|n| n.part("highlight").is_some()),
                         superscript: raised > 0.0,
                         subscript: raised < 0.0,
-                        code: false,
                         link,
+                        ..Style::default()
                     };
                     let font = properties
                         .and_then(|n| n.part("sym").or_else(|| n.part("latin")))

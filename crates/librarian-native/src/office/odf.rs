@@ -770,6 +770,7 @@ impl<'a> Reader<'a> {
             subscript: raised < 0,
             code,
             link: link.filter(|link| !link.is_empty()).map(str::to_owned),
+            change: None,
         };
         for child in node.children() {
             if child.is_text() {

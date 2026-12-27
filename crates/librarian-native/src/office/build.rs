@@ -1,6 +1,6 @@
 use librarian_core::layout::{
-    Cell, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route, Span, Stats,
-    Tier, apparent_headings,
+    Cell, Change, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route,
+    Span, Stats, Tier, apparent_headings,
 };
 use std::collections::BTreeMap;
 
@@ -15,6 +15,7 @@ pub struct Style {
     pub subscript: bool,
     pub code: bool,
     pub link: Option<String>,
+    pub change: Option<Change>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -71,6 +72,7 @@ impl Rich {
             strikeout: style.strikeout,
             highlight: style.highlight,
             link: style.link.clone(),
+            change: style.change.clone(),
         };
         match self.spans.last_mut() {
             Some(last)
@@ -83,7 +85,8 @@ impl Rich {
                     && last.underline == span.underline
                     && last.strikeout == span.strikeout
                     && last.highlight == span.highlight
-                    && last.link == span.link =>
+                    && last.link == span.link
+                    && last.change == span.change =>
             {
                 last.end = end;
             }

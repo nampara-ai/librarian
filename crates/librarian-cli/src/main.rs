@@ -323,6 +323,9 @@ enum Command {
         /// Save files held in other files to <name>.attachments and parse those of a kind that can be parsed: mail attachments, files embedded in PDF and Office files, and the contents of ZIP archives and mbox mailboxes.
         #[arg(long, requires = "output")]
         attachments: bool,
+        /// Show the tracked changes and comments of Word and RTF documents: inserted text in <ins>, deleted text in <del>, and each comment as a note with its author, date and the text it refers to. Otherwise changes are shown as accepted and comments are left out.
+        #[arg(long)]
+        redlines: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
@@ -559,6 +562,7 @@ async fn run(cli: Cli) -> Result<u8> {
             plain,
             images,
             attachments,
+            redlines,
             words,
             ocr,
             ref llama_server,
@@ -602,6 +606,7 @@ async fn run(cli: Cli) -> Result<u8> {
                 }),
                 pdfium: pdfium.as_deref(),
                 attachments,
+                redlines,
                 json: cli.json,
                 jobs: jobs.map(usize::from),
                 patience: timeout,

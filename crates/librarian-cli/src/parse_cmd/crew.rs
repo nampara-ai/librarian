@@ -177,6 +177,7 @@ impl<'a> Crew<'a> {
                 vision: None,
                 structure: request.structure,
                 careful: request.careful,
+                redlines: request.redlines,
                 spread: spread(request, items, room, crowd),
             },
             workers: Vec::new(),

@@ -90,11 +90,51 @@ pub fn shape(shape: &Shape) -> String {
     out
 }
 
-pub fn text(out: &mut String, held: &mut String, properties: &str) {
+#[derive(Clone, Default)]
+pub struct Revision {
+    pub gone: bool,
+    pub author: String,
+    pub date: String,
+}
+
+pub fn moment(stamp: u32) -> String {
+    let part = |from: u32, size: u32| stamp >> from & ((1 << size) - 1);
+    let (year, month, day) = (1900 + part(20, 9), part(16, 4), part(11, 5));
+    if !(1..=12).contains(&month) || day == 0 {
+        return String::new();
+    }
+    let (hour, minute) = (part(6, 5), part(0, 6));
+    format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:00")
+}
+
+pub fn run(out: &mut String, revision: Option<&Revision>, inner: &str) {
+    let Some(revision) = revision else {
+        let _ = write!(out, "<r>{inner}</r>");
+        return;
+    };
+    let name = if revision.gone { "del" } else { "ins" };
+    let _ = write!(
+        out,
+        "<{name} author=\"{}\" date=\"{}\"><r>{inner}</r></{name}>",
+        escaped(&revision.author),
+        revision.date
+    );
+}
+
+pub fn text(out: &mut String, held: &mut String, properties: &str, revision: Option<&Revision>) {
     if !held.is_empty() {
-        let _ = write!(out, "<r>{properties}<t>{}</t></r>", escaped(held));
+        let inner = format!("{properties}<t>{}</t>", escaped(held));
+        run(out, revision, &inner);
         held.clear();
     }
+}
+
+pub fn comment(id: &str, author: &str, date: &str, story: &str) -> String {
+    format!(
+        "<comment id=\"{}\" author=\"{}\" date=\"{date}\">{story}</comment>",
+        escaped(id),
+        escaped(author)
+    )
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -269,7 +309,7 @@ pub struct Draft {
     pub settings: String,
     pub notes: Vec<String>,
     pub end_notes: Vec<String>,
-    pub comments: usize,
+    pub comments: Vec<String>,
     pub headers: Vec<String>,
     pub footers: Vec<String>,
     pub expected: Option<u64>,
@@ -297,7 +337,13 @@ fn whole(name: &str, body: &str) -> Vec<u8> {
 impl Draft {
     pub fn doubt(&self) -> Option<String> {
         self.expected.and_then(|expected| {
-            let stories = [&self.headers, &self.footers, &self.notes, &self.end_notes];
+            let stories = [
+                &self.headers,
+                &self.footers,
+                &self.notes,
+                &self.end_notes,
+                &self.comments,
+            ];
             let count = held(&self.body)
                 + stories
                     .into_iter()
@@ -351,7 +397,7 @@ impl Draft {
         put(
             "comments".into(),
             "comments",
-            whole("comments", &"<comment/>".repeat(self.comments)),
+            whole("comments", &self.comments.concat()),
         );
         let body = format!("<body>{}<sectPr>{section}</sectPr></body>", self.body);
         parts.insert("word/document.xml".to_owned(), whole("document", &body));

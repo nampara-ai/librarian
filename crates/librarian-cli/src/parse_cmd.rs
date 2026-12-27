@@ -35,6 +35,7 @@ pub struct Request<'a> {
     pub careful: Careful,
     pub structure: Option<parse::Scope>,
     pub attachments: bool,
+    pub redlines: bool,
     pub json: bool,
     pub jobs: Option<usize>,
     pub patience: u64,
@@ -423,6 +424,9 @@ fn work(
     }
     if request.attachments {
         settings.push("attachments".into());
+    }
+    if request.redlines {
+        settings.push("redlines".into());
     }
     let settings = serde_json::Value::Array(settings);
     let settings = blake3::hash(settings.to_string().as_bytes()).to_hex()[..16].to_owned();

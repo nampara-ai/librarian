@@ -403,6 +403,7 @@ pub struct Engines<'a, R = Reader> {
     pub drawing: Option<&'a mut dyn FnMut(bool)>,
     pub keep: Option<Keep<'a>>,
     pub attach: Option<Attach<'a>>,
+    pub redlines: bool,
 }
 
 impl<R> Default for Engines<'_, R> {
@@ -413,6 +414,7 @@ impl<R> Default for Engines<'_, R> {
             drawing: None,
             keep: None,
             attach: None,
+            redlines: false,
         }
     }
 }
@@ -437,9 +439,14 @@ pub fn collection(path: &Path) -> bool {
     crate::office::COLLECTIONS.contains(&crate::extract::format(path).as_str())
 }
 
-fn office(path: &Path, keep: Option<Keep<'_>>, attach: Option<Attach<'_>>) -> Result<Parsed> {
+fn office(
+    path: &Path,
+    keep: Option<Keep<'_>>,
+    attach: Option<Attach<'_>>,
+    redlines: bool,
+) -> Result<Parsed> {
     let started = Instant::now();
-    let mut document = crate::office::parse(path, attach)
+    let mut document = crate::office::parse(path, attach, redlines)
         .with_context(|| format!("Cannot open {}", path.display()))?;
     crate::office::pictures(path, &mut document, keep)?;
     Ok(Parsed {
@@ -490,7 +497,7 @@ pub fn parse_file(
         }
         Ok(parsed)
     } else {
-        office(path, engines.keep, engines.attach)
+        office(path, engines.keep, engines.attach, engines.redlines)
     }
 }
 
@@ -604,6 +611,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
         drawing,
         keep,
         attach,
+        redlines: _,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);

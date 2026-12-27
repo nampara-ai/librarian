@@ -8,12 +8,16 @@ use super::{
 };
 use crate::parse::symbols;
 use anyhow::{Context, Result};
-use librarian_core::layout::{Document, Role};
-use std::collections::{HashMap, HashSet};
+use librarian_core::layout::{Change, Document, Edit, Role};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 const NESTING: u32 = 40;
 const BULLET: &str = "•";
 const ICON: u64 = 200_000;
+const QUOTE: usize = 200;
 
 #[derive(Default)]
 struct Field {
@@ -71,6 +75,23 @@ struct Reader {
     removed: usize,
     added: usize,
     embedded: usize,
+    marked: bool,
+    change: Option<Change>,
+    quoted: Vec<Quoted>,
+    remarks: Vec<Remark>,
+}
+
+#[derive(Default)]
+struct Quoted {
+    id: String,
+    kept: String,
+    gone: String,
+}
+
+struct Remark {
+    id: String,
+    quote: String,
+    page: u32,
 }
 
 fn wrapper(node: &Xml<'_>) -> bool {
@@ -112,15 +133,15 @@ fn mathematical(node: &Xml<'_>) -> bool {
     matches!(node.tag_name().name(), "oMath" | "oMathPara")
 }
 
-fn visible(node: Xml<'_>) -> u64 {
+fn visible(node: Xml<'_>, marked: bool) -> u64 {
     let mut count = 0;
     let mut waiting = vec![node];
     while let Some(node) = waiting.pop() {
         match node.tag_name().name() {
-            "del" | "moveFrom" => {}
+            "del" | "moveFrom" if !marked => {}
             _ if mathematical(&node) || aside(&node) => {}
             "AlternateContent" => waiting.extend(drawing::chosen(node)),
-            "t" => count += letters(node.text().unwrap_or_default()),
+            "t" | "delText" => count += letters(node.text().unwrap_or_default()),
             _ => waiting.extend(node.parts()),
         }
     }
@@ -177,7 +198,7 @@ fn sentence(text: &str) -> bool {
     words > 30 || (words > 12 && text.trim_end().ends_with(['.', ';', ',', ':']))
 }
 
-pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> {
+pub fn read(mut package: Package, main: &str, format: &str, marked: bool) -> Result<Document> {
     let xml = package
         .text(main)?
         .context("The file holds no Word document")?;
@@ -223,6 +244,7 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
                 .filter(|n| n.is("comment"))
                 .count()
         });
+    let remarks_part = part("comments");
     let footnotes = load(&mut package, "footnotes");
     let endnotes = load(&mut package, "endnotes");
     let (foot_part, end_part) = (part("footnotes"), part("endnotes"));
@@ -249,15 +271,20 @@ pub fn read(mut package: Package, main: &str, format: &str) -> Result<Document> 
         removed: 0,
         added: 0,
         embedded: 0,
+        marked,
+        change: None,
+        quoted: Vec::new(),
+        remarks: Vec::new(),
     };
     let sections: Vec<Xml<'_>> = body.descendants().filter(|n| n.is("sectPr")).collect();
     let mut source = reader.margins(&sections, "headerReference", Role::Header)?;
-    source += visible(body);
+    source += visible(body, marked);
     reader.walk(body)?;
     reader.flush();
     source += reader.margins(&sections, "footerReference", Role::Footer)?;
     source += reader.annotations(&footnotes, foot_part, false)?;
     source += reader.annotations(&endnotes, end_part, true)?;
+    source += reader.comments(&remarks, remarks_part)?;
     reader.report(comments);
     reader.out.source = Some(source.saturating_sub(reader.hidden + reader.folded));
     Ok(reader.out.finish(format))
@@ -267,13 +294,13 @@ impl Reader {
     fn report(&mut self, comments: usize) {
         self.out.page = 1;
         self.package.report(&mut self.out);
-        if self.added + self.removed > 0 {
+        if self.added + self.removed > 0 && !self.marked {
             self.out.finding(format!(
                 "tracked changes are shown as accepted: {} insertion(s) kept, {} deletion(s) left out",
                 self.added, self.removed
             ));
         }
-        if comments > 0 {
+        if comments > 0 && !self.marked {
             self.out
                 .finding(format!("{comments} comment(s) are not part of the text"));
         }
@@ -313,7 +340,7 @@ impl Reader {
                 let page = self.out.page;
                 self.furniture = Some(role);
                 let closed = std::mem::replace(&mut self.loose, loose(tree.root_element()));
-                count += visible(tree.root_element());
+                count += visible(tree.root_element(), self.marked);
                 self.walk(tree.root_element())?;
                 self.flush();
                 self.furniture = None;
@@ -353,7 +380,7 @@ impl Reader {
                 continue;
             };
             let (label, page) = (format!("[^{}]:", note.label), note.page);
-            count += visible(*body);
+            count += visible(*body, self.marked);
             let content = self.cell(*body)?;
             let now = std::mem::replace(&mut self.out.page, page);
             self.out
@@ -363,10 +390,83 @@ impl Reader {
         Ok(count)
     }
 
+    fn remark(&mut self, id: &str) -> String {
+        let at = self.remarks.iter().position(|remark| remark.id == id);
+        let at = at.unwrap_or_else(|| {
+            self.remarks.push(Remark {
+                id: id.to_owned(),
+                quote: String::new(),
+                page: self.out.page,
+            });
+            self.remarks.len() - 1
+        });
+        format!("c{}", at + 1)
+    }
+
+    fn comments(&mut self, xml: &str, part: Option<String>) -> Result<u64> {
+        let Some(part) = part.filter(|_| self.marked) else {
+            return Ok(0);
+        };
+        let Some(tree) = self.package.tree(xml, &part) else {
+            return Ok(0);
+        };
+        self.relations = self.package.related(&part);
+        self.fields.clear();
+        self.loose = loose(tree.root_element());
+        let bodies: Vec<(&str, Xml<'_>)> = tree
+            .root_element()
+            .parts()
+            .filter(|n| n.is("comment"))
+            .filter_map(|n| Some((n.value("id")?, n)))
+            .collect();
+        for (id, _) in &bodies {
+            self.remark(id);
+        }
+        let mut count = 0;
+        for (at, remark) in std::mem::take(&mut self.remarks).into_iter().enumerate() {
+            let Some((_, body)) = bodies.iter().find(|(id, _)| *id == remark.id) else {
+                continue;
+            };
+            let mut lead = format!("[^c{}]:", at + 1);
+            for name in ["author", "date"] {
+                let value = body.value(name).unwrap_or_default().trim();
+                let value = value
+                    .split('T')
+                    .next()
+                    .filter(|_| name == "date")
+                    .unwrap_or(value);
+                if !value.is_empty() {
+                    let gap = if lead.ends_with(':') { " " } else { ", " };
+                    let _ = write!(lead, "{gap}{value}");
+                }
+            }
+            let quote = remark
+                .quote
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !quote.is_empty() {
+                let short: String = quote.chars().take(QUOTE).collect();
+                let rest = if short.len() < quote.len() { "…" } else { "" };
+                let _ = write!(lead, " on \"{short}{rest}\"");
+            }
+            if !lead.ends_with(':') {
+                lead.push(':');
+            }
+            count += visible(*body, self.marked);
+            let content = self.cell(*body)?;
+            let now = std::mem::replace(&mut self.out.page, remark.page);
+            self.out
+                .add(Role::Footnote, content.trimmed().labelled(&lead));
+            self.out.page = now;
+        }
+        Ok(count)
+    }
+
     fn walk(&mut self, node: Xml<'_>) -> Result<()> {
         if self.nesting > NESTING {
             self.embedded += 1;
-            self.folded += visible(node);
+            self.folded += visible(node, self.marked);
             return Ok(());
         }
         self.nesting += 1;
@@ -380,6 +480,17 @@ impl Reader {
                     }
                 }
                 "altChunk" => self.embedded += 1,
+                "commentRangeStart" | "commentRangeEnd" => self.quote(child),
+                "ins" | "moveTo" if self.marked => {
+                    let outer = self.altered(child, Edit::Inserted);
+                    self.walk(child)?;
+                    self.change = outer;
+                }
+                "del" | "moveFrom" if self.marked => {
+                    let outer = self.altered(child, Edit::Deleted);
+                    self.walk(child)?;
+                    self.change = outer;
+                }
                 _ if wrapper(&child) => self.walk(child)?,
                 _ if mathematical(&child) => {
                     let mut inline = Inline::default();
@@ -438,8 +549,10 @@ impl Reader {
         }
         let mut inline = Inline::default();
         self.inline(node, &named.look, &mut inline);
+        self.parted();
         let mark = properties.and_then(|n| n.part("rPr"));
-        let struck = mark.is_some_and(|n| n.part("del").is_some() || n.part("moveFrom").is_some());
+        let struck = !self.marked
+            && mark.is_some_and(|n| n.part("del").is_some() || n.part("moveFrom").is_some());
         let dropped = properties
             .and_then(|n| n.part("framePr"))
             .and_then(|n| n.value("dropCap"))
@@ -499,7 +612,9 @@ impl Reader {
         let caption = is(&["caption"]);
         let element = if let Some(role) = self.furniture {
             self.out.add(role, rich)
-        } else if is(&["source code", "html preformatted", "code", "macro text"]) {
+        } else if is(&["source code", "html preformatted", "code", "macro text"])
+            && rich.spans.iter().all(|span| span.change.is_none())
+        {
             self.code(rich);
             None
         } else if level.is_some() && !run_in && !sentence(&rich.text) {
@@ -609,7 +724,13 @@ impl Reader {
                     self.inline(child, base, into);
                     self.fields.pop();
                 }
+                "del" | "moveFrom" if self.marked => {
+                    let outer = self.altered(child, Edit::Deleted);
+                    self.inline(child, base, into);
+                    self.change = outer;
+                }
                 "del" | "moveFrom" => self.removed += 1,
+                "commentRangeStart" | "commentRangeEnd" => self.quote(child),
                 "br" | "cr" => self.broken(child, into),
                 "AlternateContent" => {
                     if let Some(chosen) = drawing::chosen(child) {
@@ -617,8 +738,15 @@ impl Reader {
                     }
                 }
                 name if wrapper(&child) => {
-                    self.added += usize::from(matches!(name, "ins" | "moveTo"));
-                    self.inline(child, base, into);
+                    let inserted = matches!(name, "ins" | "moveTo");
+                    self.added += usize::from(inserted);
+                    if inserted && self.marked {
+                        let outer = self.altered(child, Edit::Inserted);
+                        self.inline(child, base, into);
+                        self.change = outer;
+                    } else {
+                        self.inline(child, base, into);
+                    }
                 }
                 _ if mathematical(&child) => self.formula(child, into),
                 _ => {}
@@ -626,10 +754,52 @@ impl Reader {
         }
     }
 
+    fn altered(&mut self, node: Xml<'_>, edit: Edit) -> Option<Change> {
+        let of = |name: &str| node.value(name).unwrap_or_default().trim().to_owned();
+        self.change.replace(Change {
+            edit,
+            author: of("author"),
+            date: of("date"),
+        })
+    }
+
+    fn parted(&mut self) {
+        for quoted in &mut self.quoted {
+            quoted.kept.push(' ');
+            quoted.gone.push(' ');
+        }
+    }
+
+    fn quote(&mut self, node: Xml<'_>) {
+        let Some(id) = node.value("id").filter(|_| self.marked) else {
+            return;
+        };
+        if node.is("commentRangeStart") {
+            self.quoted.push(Quoted {
+                id: id.to_owned(),
+                ..Quoted::default()
+            });
+        } else if let Some(at) = self.quoted.iter().position(|quoted| quoted.id == id) {
+            let Quoted { id, kept, gone } = self.quoted.remove(at);
+            self.remarks.push(Remark {
+                id,
+                quote: if kept.trim().is_empty() { gone } else { kept },
+                page: self.out.page,
+            });
+        }
+    }
+
     fn broken(&mut self, node: Xml<'_>, into: &mut Inline<'_>) {
         let page = node.value("type") == Some("page");
         self.out.page += u32::from(page && !self.paged && self.furniture.is_none());
-        into.rich.push("\n", &Style::default());
+        into.rich.push("\n", &self.gap());
+    }
+
+    fn gap(&self) -> Style {
+        Style {
+            change: self.change.clone(),
+            ..Style::default()
+        }
     }
 
     fn formula(&mut self, node: Xml<'_>, into: &mut Inline<'_>) {
@@ -676,6 +846,7 @@ impl Reader {
             subscript: raised < 0,
             code: matches!(named, "verbatim char" | "html code" | "code" | "code char"),
             link: link.filter(|link| !link.is_empty()),
+            change: self.change.clone(),
         };
         self.pieces(node, &look, &style, into);
     }
@@ -685,7 +856,7 @@ impl Reader {
         for child in node.parts() {
             let shown = !hidden && self.fields.iter().all(|field| field.shown);
             match child.tag_name().name() {
-                "t" => {
+                "t" | "delText" => {
                     let text = child.text().unwrap_or_default();
                     let count = letters(text);
                     if hidden {
@@ -698,11 +869,21 @@ impl Reader {
                             *into.sizes.entry(look.size.unwrap_or(20)).or_default() += count;
                             into.bold += if style.bold { count } else { 0 };
                         }
-                        into.rich.push(&self.spelled(text, look), style);
+                        let text = self.spelled(text, look);
+                        let gone = matches!(&style.change, Some(c) if c.edit == Edit::Deleted);
+                        for quoted in &mut self.quoted {
+                            let part = if gone {
+                                &mut quoted.gone
+                            } else {
+                                &mut quoted.kept
+                            };
+                            part.push_str(&text);
+                        }
+                        into.rich.push(&text, style);
                     }
                 }
                 "fldChar" => self.field(child, style, hidden, into),
-                "instrText" => {
+                "instrText" | "delInstrText" => {
                     if let Some(field) = self.fields.last_mut().filter(|field| !field.shown) {
                         field.code.push_str(child.text().unwrap_or_default());
                     }
@@ -715,7 +896,7 @@ impl Reader {
                 }
                 "drawing" | "pict" | "object" => self.graphic(child, into),
                 _ if !shown => {}
-                "tab" | "ptab" => into.rich.push("\t", &Style::default()),
+                "tab" | "ptab" => into.rich.push("\t", &self.gap()),
                 "br" | "cr" => self.broken(child, into),
                 "noBreakHyphen" => into.rich.mark("-", style),
                 "sym" => {
@@ -734,6 +915,13 @@ impl Reader {
                     let end = child.is("endnoteReference");
                     if let Some(id) = child.value("id") {
                         let label = self.note(id, end);
+                        into.page.get_or_insert(self.out.page);
+                        into.rich.mark(&format!("[^{label}]"), &Style::default());
+                    }
+                }
+                "commentReference" if self.marked => {
+                    if let Some(id) = child.value("id") {
+                        let label = self.remark(id);
                         into.page.get_or_insert(self.out.page);
                         into.rich.mark(&format!("[^{label}]"), &Style::default());
                     }
@@ -922,7 +1110,7 @@ impl Reader {
         let mut whole = Rich::default();
         if self.nesting > NESTING {
             self.embedded += 1;
-            self.folded += visible(node);
+            self.folded += visible(node, self.marked);
             return Ok(whole);
         }
         self.nesting += 1;
@@ -949,6 +1137,7 @@ impl Reader {
                         .over(named.shape.clone());
                     let mut inline = Inline::default();
                     self.inline(child, &named.look, &mut inline);
+                    self.parted();
                     let label = self.numbered(&shape, &named.ids);
                     let mut part = inline.rich;
                     if let Some((_, label)) =
@@ -1013,7 +1202,10 @@ impl Reader {
             let mut found = Vec::new();
             flat(*cell, "p", &mut found);
             flat(*cell, "tbl", &mut found);
-            found.iter().filter(|n| visible(**n) > 0).count()
+            found
+                .iter()
+                .filter(|n| visible(**n, self.marked) > 0)
+                .count()
         };
         let single = held.len() == rows.len()
             && (rows.len() == 1 || held.iter().any(|cell| blocks(cell) > 1));
@@ -1021,8 +1213,8 @@ impl Reader {
         for cell in &held {
             flat(*cell, "tbl", &mut inner);
         }
-        let nested: u64 = inner.iter().map(|table| visible(*table)).sum();
-        let nests = nested * 2 > visible(node);
+        let nested: u64 = inner.iter().map(|table| visible(*table, self.marked)).sum();
+        let nests = nested * 2 > visible(node, self.marked);
         if single || nests || self.furniture.is_some() {
             for cell in held {
                 self.walk(cell)?;
@@ -1042,10 +1234,10 @@ impl Reader {
         let mut rows = Vec::new();
         flat(node, "tr", &mut rows);
         rows.retain(|row| {
-            let gone = row.part("trPr").is_some_and(|n| n.part("del").is_some());
+            let gone = !self.marked && row.part("trPr").is_some_and(|n| n.part("del").is_some());
             if gone {
                 self.removed += 1;
-                self.folded += visible(*row);
+                self.folded += visible(*row, self.marked);
             }
             !gone
         });

@@ -167,6 +167,8 @@ In paragraphs, captions, footnotes and list items, bold, italic and monospaced r
 
 The plain option omits inline marks and picture comments.
 
+With the redlines option inserted text is written between `<ins>` and `</ins>` and deleted text between `<del>` and `</del>`. The plain option keeps these marks.
+
 With the images option each picture is saved in the folder `NAME.images` as `page-P-N`, where P is the page and N counts the pictures of the document, and the Markdown links to it. For a PDF or an image file the picture is cut from the page as it is drawn at 200 dots per inch, with the labels that belong to it, and written as PNG. A page is drawn at least 900 and at most 2,600 pixels wide. A picture that covers 60 percent or more of a page that also has text is the paper of a scan, or a background, and is not saved. For Word, PowerPoint, Excel, OpenDocument and EPUB files the stored picture is copied unchanged, once for each file, so it can be of a kind that a browser does not show, such as EMF. Pictures inside table cells of these files, and the pictures of older binary Office files, RTF, web pages and mail, are not saved.
 
 ### 3.3 JSON
@@ -209,7 +211,7 @@ Each element:
 | `bbox` | `x`, `y`, `w`, `h` |
 | `order` | Position in the reading order of the document |
 | `font_size`, `bold` | Dominant size and weight |
-| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight` or `link` |
+| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight`, `link` or `change`. A `change` has `edit`, which is `inserted` or `deleted`, and the `author` and `date` that the file records |
 | `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
 | `image_asset` | For a picture saved with the images option, its path relative to the Markdown file |
 | `continues` | The element is completed by the next body element |
@@ -401,7 +403,9 @@ If more than three fifths of the paragraphs qualify, none is taken. The levels f
 
 **Formulas, charts and diagrams.** Word and OpenDocument formulas are written in LaTeX between `$` signs. The values of a chart are written as a table under its title, except in a workbook that already shows them in a sheet. The texts of a diagram are written as a list.
 
-**What is left out.** Comments and tracked deletions are left out, and tracked insertions are kept. Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these is reported in the routing reasons of the page. Embedded documents are read only with the attachments option. Without it their number is reported on the first page.
+**Tracked changes and comments.** Tracked insertions are kept, and tracked deletions and comments are left out. In Word and RTF files the redlines option shows all three. Inserted and deleted text receive the span member `change`. Text that one author inserted and another deleted counts as deleted. A move is a deletion at the old place and an insertion at the new one. Paragraphs joined by a tracked deletion stay apart, and deleted table rows are shown. A change of formatting is not shown. Each comment becomes a footnote with the label `c` and a number, in the order in which the commented passages end. The note gives the author, the date, up to 200 characters of the passage and the comment. The passage is quoted without its deletions, unless nothing else is left. The changes and comments of OpenDocument files and the comments of workbooks and presentations are only counted.
+
+**What is left out.** Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these, and the number of changes and comments not shown, is reported in the routing reasons of the page. Embedded documents are read only with the attachments option. Without it their number is reported on the first page.
 
 **Accounting.** The letters and digits of the text parts of the file are counted separately from the reading. The count must equal the number written. A difference is reported as a finding with the tier `review`.
 

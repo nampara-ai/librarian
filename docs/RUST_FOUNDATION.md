@@ -567,6 +567,7 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Save pictures and link them in the Markdown | Writes the pictures of a document to the folder `NAME.images`, as `parse --images` does (section 6.1) |
 | Save and read attached and embedded files | Saves the files held in other files to the folder `NAME.attachments` and parses them, as `parse --attachments` does (section 6.1) |
+| Show tracked changes and comments of Word files | Marks inserted and deleted text and adds the comments as notes, as `parse --redlines` does (section 6.1) |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
 | Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1) |
 | Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
@@ -864,6 +865,7 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
 | `--images` | Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to the folder `NAME.images` and link them in the Markdown. Needs `-o`. Section 3.2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states which pictures are saved |
 | `--attachments` | Save the files held in other files to the folder `NAME.attachments` and parse those of a kind that can be parsed. Needs `-o`. See below |
+| `--redlines` | Show the tracked changes and comments of Word and RTF documents. See below |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
 | `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
 | `--llama-server PATH` | The `llama-server` program that careful reading starts |
@@ -875,6 +877,8 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 The formats read are listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). A folder holding no such file is an error. Files whose name begins with `.` or `~$` are passed over, and files of other kinds are counted at the end of the run by extension.
 
 **Names.** The results of `NAME.EXT` are `NAME.md` and `NAME.layout.json`, and with `--images` the folder `NAME.images` when the document has pictures. Where two sources in one folder have the same name before the extension, the results of both keep the extension, as in `NAME.pdf.md` and `NAME.docx.md`. A name longer than 200 bytes is shortened and ends in eight characters of its digest.
+
+**Redlines.** With `--redlines` inserted text is written between `<ins>` and `</ins>` and deleted text between `<del>` and `</del>`, also with `--plain`. Moved text is shown as deleted at its old place and inserted at its new one. A comment is marked `[^c1]`, `[^c2]` and so on, and a note at the end gives its author, its date, the text it refers to and what it says. Without the option changes are shown as accepted and comments are left out, and the routing reasons give their numbers. The option applies to Word files, including the older `.doc` format, and to RTF.
 
 **Attached files.** With `--attachments` the files attached to a mail message, embedded in a PDF or Office file, or held in a ZIP archive or an mbox mailbox are saved in the folder `NAME.attachments` beside the results. ZIP and mbox files are accepted as sources only with this option. Each saved file of a kind that can be parsed is then parsed like any other source. Its results are written beside it and keep its extension, as in `NAME.attachments/contract.docx.md`. Files held in those files follow in the same way, up to six files deep. A file that lies deeper is saved and reported as a failure. Saved files of other kinds are counted at the end of the run. A saved file keeps the last part of its name. Characters that a file system does not accept are replaced, and a second file of the same name receives a number, as in `contract-2.docx`. Section 3.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states which files are found. Without the option a file that holds others is routed `review`, with their number.
 

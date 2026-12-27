@@ -1,7 +1,7 @@
 use super::{
     build::letters,
     charset, docx,
-    draft::{self, Draft, Merge, Row, Story, escaped},
+    draft::{self, Draft, Merge, Revision, Row, Story, escaped},
     styles::{Look, Shape},
 };
 use anyhow::Result;
@@ -27,6 +27,7 @@ enum Place {
     Label,
     Entry,
     Formula,
+    Gather,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -44,6 +45,9 @@ struct Ink {
     font: Option<i32>,
     style: Option<i32>,
     deleted: bool,
+    revised: bool,
+    editors: [i32; 2],
+    edited: [i32; 2],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -87,6 +91,12 @@ enum End {
     Form,
     Formula,
     Element(bool),
+    Editors,
+    Author,
+    Date,
+    Number,
+    Edge(bool),
+    Remark,
 }
 
 #[derive(Default)]
@@ -159,8 +169,10 @@ struct Reader<'a> {
     names: Vec<String>,
     draft: Draft,
     fresh: bool,
-    comments: usize,
-    removed: u64,
+    editors: Vec<String>,
+    author: String,
+    date: String,
+    number: String,
     count: u64,
 }
 
@@ -222,7 +234,7 @@ pub fn is(head: &[u8]) -> bool {
     head[start..].starts_with(b"{\\rtf") || head[start..].starts_with(b"{\\urtf")
 }
 
-pub fn read(data: &[u8]) -> Result<Document> {
+pub fn read(data: &[u8], marked: bool) -> Result<Document> {
     let usual = charset::page(1252);
     let mut reader = Reader {
         data,
@@ -261,16 +273,18 @@ pub fn read(data: &[u8]) -> Result<Document> {
         names: Vec::new(),
         draft: Draft::default(),
         fresh: true,
-        comments: 0,
-        removed: 0,
+        editors: Vec::new(),
+        author: String::new(),
+        date: String::new(),
+        number: String::new(),
         count: 0,
     };
     reader.walk();
-    reader.finish()
+    reader.finish(marked)
 }
 
 impl Reader<'_> {
-    fn finish(mut self) -> Result<Document> {
+    fn finish(mut self, marked: bool) -> Result<Document> {
         self.settle();
         while !self.states.is_empty() {
             self.close();
@@ -319,17 +333,9 @@ impl Reader<'_> {
         draft.body = std::mem::take(&mut self.sheet.story).finish();
         draft.styles = self.styles;
         draft.numbering = numbering;
-        draft.comments = self.comments;
         draft.expected = Some(self.count);
         let question = draft.doubt();
-        let mut document = docx::read(draft.package(), "word/document.xml", "rtf")?;
-        if self.removed > 0 {
-            let text = format!(
-                "tracked changes are shown as accepted: {} deleted characters left out",
-                self.removed
-            );
-            document.doubt(0, text);
-        }
+        let mut document = docx::read(draft.package(), "word/document.xml", "rtf", marked)?;
         if let Some(text) = question {
             document.doubt(0, text);
         }
@@ -449,6 +455,42 @@ impl Reader<'_> {
                     );
                 }
             }
+            End::Editors => {
+                let names = std::mem::take(&mut self.buffer);
+                self.editors = names
+                    .split(';')
+                    .map(|name| name.trim().to_owned())
+                    .collect();
+            }
+            End::Author => self.author = std::mem::take(&mut self.buffer).trim().to_owned(),
+            End::Date => {
+                let stamp = std::mem::take(&mut self.buffer);
+                let stamp = stamp.trim().parse::<i32>().unwrap_or(0);
+                self.date = draft::moment(stamp as u32);
+            }
+            End::Number => self.number = std::mem::take(&mut self.buffer).trim().to_owned(),
+            End::Edge(end) => {
+                self.pour();
+                let name = if end { "End" } else { "Start" };
+                let id = std::mem::take(&mut self.buffer);
+                let id = escaped(id.trim());
+                let _ = write!(self.sheet.line, "<commentRange{name} id=\"{id}\"/>");
+            }
+            End::Remark => {
+                let inner = self.leave();
+                let mut id = std::mem::take(&mut self.number);
+                if id.is_empty() {
+                    id = format!("n{}", self.draft.comments.len());
+                }
+                let (author, date) = (&self.author, &self.date);
+                self.draft
+                    .comments
+                    .push(draft::comment(&id, author, date, &inner));
+                self.author.clear();
+                self.date.clear();
+                let mark = format!("<commentReference id=\"{}\"/>", escaped(&id));
+                draft::run(&mut self.sheet.line, None, &mark);
+            }
             End::Font => {
                 let name = std::mem::take(&mut self.buffer);
                 let name = name.trim().trim_end_matches(';').to_owned();
@@ -514,7 +556,7 @@ impl Reader<'_> {
     }
 
     fn text_like(&self) -> bool {
-        matches!(self.now.outer, Place::Text) && !self.now.ink.deleted
+        matches!(self.now.outer, Place::Text)
     }
 
     fn formed(&mut self) {
@@ -636,10 +678,6 @@ impl Reader<'_> {
         match self.now.place {
             Place::Text => {
                 let count = letters(text);
-                if self.now.ink.deleted {
-                    self.removed += count;
-                    return;
-                }
                 if self.now.ink != self.sheet.ink {
                     self.pour();
                     self.sheet.ink = self.now.ink;
@@ -671,7 +709,7 @@ impl Reader<'_> {
                     let _ = write!(self.formula, "<t>{}</t>", escaped(text));
                 }
             }
-            Place::Fonts | Place::Styles | Place::Label | Place::LevelText => {
+            Place::Fonts | Place::Styles | Place::Label | Place::LevelText | Place::Gather => {
                 self.buffer.push_str(text);
             }
             _ => {}
@@ -701,15 +739,41 @@ impl Reader<'_> {
         };
         let style = ink.style.map(|id| format!("c{id}"));
         let properties = draft::look(&look, style.as_deref());
-        draft::text(&mut self.sheet.line, &mut self.sheet.held, &properties);
+        let revision = self.revision(ink);
+        draft::text(
+            &mut self.sheet.line,
+            &mut self.sheet.held,
+            &properties,
+            revision.as_ref(),
+        );
     }
 
     fn mark(&mut self, xml: &str) {
-        if self.now.place != Place::Text || self.now.ink.deleted {
+        if self.now.place != Place::Text {
             return;
         }
         self.pour();
-        let _ = write!(self.sheet.line, "<r>{xml}</r>");
+        let revision = self.revision(self.now.ink);
+        draft::run(&mut self.sheet.line, revision.as_ref(), xml);
+    }
+
+    fn revision(&self, ink: Ink) -> Option<Revision> {
+        let side = usize::from(ink.deleted);
+        (ink.deleted || ink.revised).then(|| Revision {
+            gone: ink.deleted,
+            author: usize::try_from(ink.editors[side])
+                .ok()
+                .and_then(|at| self.editors.get(at))
+                .cloned()
+                .unwrap_or_default(),
+            date: draft::moment(ink.edited[side] as u32),
+        })
+    }
+
+    fn gather(&mut self, end: End) {
+        self.now.place = Place::Gather;
+        self.buffer.clear();
+        self.end = end;
     }
 
     fn deep(&self) -> usize {
@@ -760,6 +824,9 @@ impl Reader<'_> {
             properties.push_str("<framePr dropCap=\"drop\"/>");
         }
         properties.push_str(extra);
+        if self.now.ink.deleted && extra.is_empty() {
+            properties.push_str("<rPr><del/></rPr>");
+        }
         let line = std::mem::take(&mut self.sheet.line);
         self.sheet.begun.clear();
         self.sheet.story.paragraph(depth, &properties, &line);
@@ -987,13 +1054,17 @@ impl Reader<'_> {
             "colortbl" | "info" | "filetbl" | "nonshppict" | "nonesttables" | "objdata"
             | "shprslt" | "levelnumbers" | "listname" | "liststylename" | "panose" | "falt"
             | "datafield" | "bkmkstart" | "bkmkend" | "xe" | "tc" | "rxe" | "txe"
-            | "listpicture" | "atnid" | "atnauthor" | "atndate" | "atnref" | "atnparent"
-            | "atntime" | "pn" | "ftnsep" | "ftnsepc" | "ftncn" | "aftnsep" | "aftnsepc"
-            | "aftncn" | "mmathPict" | "generator" => self.now.place = Place::Skip,
-            "annotation" => {
-                self.comments += 1;
-                self.now.place = Place::Skip;
+            | "listpicture" | "atnid" | "atnparent" | "atntime" | "pn" | "ftnsep" | "ftnsepc"
+            | "ftncn" | "aftnsep" | "aftnsepc" | "aftncn" | "mmathPict" | "generator" => {
+                self.now.place = Place::Skip
             }
+            "revtbl" => self.gather(End::Editors),
+            "atnauthor" => self.gather(End::Author),
+            "atndate" => self.gather(End::Date),
+            "atnref" => self.gather(End::Number),
+            "atrfstart" => self.gather(End::Edge(false)),
+            "atrfend" => self.gather(End::Edge(true)),
+            "annotation" => self.enter(End::Remark),
             "listtext" => {
                 self.now.place = Place::Label;
                 self.buffer.clear();
@@ -1156,6 +1227,11 @@ impl Reader<'_> {
             "fs" => ink.size = number.and_then(|size| u32::try_from(size).ok()),
             "cs" => ink.style = number,
             "deleted" => ink.deleted = on,
+            "revised" => ink.revised = on,
+            "revauth" => ink.editors[0] = number.unwrap_or(0),
+            "revauthdel" => ink.editors[1] = number.unwrap_or(0),
+            "revdttm" => ink.edited[0] = number.unwrap_or(0),
+            "revdttmdel" => ink.edited[1] = number.unwrap_or(0),
             "f" => {
                 ink.font = number;
                 let charset = number

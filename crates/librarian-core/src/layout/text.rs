@@ -719,6 +719,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 strikeout: style.marks.strikeout,
                 highlight: style.marks.highlight,
                 link: style.link,
+                change: None,
             });
         }
     };

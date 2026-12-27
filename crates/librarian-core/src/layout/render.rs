@@ -219,12 +219,66 @@ fn anchor<'a>(text: &'a str, uri: Option<&str>) -> &'a str {
     }
 }
 
+fn same_edit(spans: &[Span]) -> usize {
+    let edit = |span: &Span| span.change.as_ref().map(|change| change.edit);
+    1 + spans
+        .windows(2)
+        .take_while(|pair| pair[0].end == pair[1].start && edit(&pair[0]) == edit(&pair[1]))
+        .count()
+}
+
+fn edited(text: &str, spans: &[Span], start: usize, end: usize, setting: Setting) -> String {
+    let inner: Vec<Span> = spans
+        .iter()
+        .map(|span| Span {
+            change: None,
+            ..span.clone()
+        })
+        .collect();
+    let piece = dressed(&text[..end], &inner, start, setting);
+    let tag = match spans[0].change.as_ref().map(|change| change.edit) {
+        Some(Edit::Deleted) => "del",
+        _ => "ins",
+    };
+    if text[start..end].trim().is_empty() {
+        piece
+    } else {
+        format!("<{tag}>{piece}</{tag}>")
+    }
+}
+
+fn changes(spans: &[Span]) -> Vec<Span> {
+    spans
+        .iter()
+        .filter(|span| span.change.is_some())
+        .map(|span| Span {
+            start: span.start,
+            end: span.end,
+            change: span.change.clone(),
+            ..Span::default()
+        })
+        .collect()
+}
+
 fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
     let mut out = String::with_capacity(text.len() - from + spans.len() * 4);
     let mut cursor = from;
     let mut at = 0;
     while at < spans.len() {
         let span = &spans[at];
+        if span.change.is_some() {
+            let count = same_edit(&spans[at..]);
+            let run = &spans[at..at + count];
+            at += count;
+            let start = (span.start as usize).max(from);
+            let end = (run[count - 1].end as usize).min(text.len());
+            if start < end && start >= cursor && text.get(start..end).is_some() {
+                out.push_str(&setting.write(&text[cursor..start]));
+                out.push_str(&edited(text, run, start, end, setting));
+                cursor = end;
+            }
+            continue;
+        }
         let joined = same_link(text, &spans[at..]);
         let last = &spans[at + joined - 1];
         at += joined;
@@ -284,7 +338,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
 fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     let text = element.text.as_str();
     if !options.styles {
-        return text[from..].to_owned();
+        return dressed(text, &changes(&element.spans), from, Setting::Prose);
     }
     let setting = if matches!(element.role, Role::Title | Role::Heading) {
         Setting::Heading
@@ -334,8 +388,11 @@ pub(crate) fn table(
             (false, true) => Setting::HeaderCell,
             (false, false) => Setting::Cell,
         };
-        let spans = if options.styles { &cell.spans[..] } else { &[] };
-        dressed(&cell.text, spans, 0, setting)
+        if options.styles {
+            dressed(&cell.text, &cell.spans, 0, setting)
+        } else {
+            dressed(&cell.text, &changes(&cell.spans), 0, setting)
+        }
     };
     let project_headers = options.reading_edition
         && header_rows > 0

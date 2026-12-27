@@ -77,6 +77,7 @@ pub struct Settings {
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub careful: Careful,
+    pub redlines: bool,
     pub spread: Spread,
 }
 
@@ -289,6 +290,7 @@ impl Bench {
                 drawing,
                 keep: None,
                 attach: None,
+                redlines: self.settings.redlines,
             }
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
