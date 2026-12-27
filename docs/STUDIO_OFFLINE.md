@@ -21,7 +21,9 @@ Obtain the approved SHA-256 values for `Studio/SHA256SUMS`, the GGUF and the mod
 
 ## Copy and verify
 
-On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+Use `--progress` with `studio export` to follow the source checks, candidate image regions and final save. Consume stderr and stdout concurrently. The [progress fields](PDF_STUDIO.md) distinguish a source page from a count of prepared images. Wait for the receipt before using the result.
+
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Once the host pipe closes, Studio suppresses error text on stderr. Add `--job-errors` to receive a failure code on stdout. Ordinary shell jobs and `studio session` keep their original stdin behavior.
 
 In Terminal, run each step separately. Stop on any error or mismatch. Start with a new folder. Keep this Terminal open for the remaining examples.
 

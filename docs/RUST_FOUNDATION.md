@@ -768,6 +768,8 @@ The import checks word boxes against pixels under filled shapes, including late 
 
 Studio benchmark reports carry the internal copy setting and document and page counts for each split. A scorer reading a report without the setting requires a fresh run.
 
+Studio reports detailed source, model and publication work through `Project::check_publication_with_progress`, `clean_with_progress` and `publish_with_progress`. The original `clean` callback still receives the same `Progress` counters. New callers can use `JobProgress` for choice counts with an optional `PublicationStep`. The callback can stop publication before commit by returning an error.
+
 Studio checks printed contents against headings in scans. It requires an exact title, at least three distinct page numbers supporting the same offset and a reliable indentation level before changing an existing layout heading. Edited, numbered, declared and top-level headings keep their levels. Long dotted leaders can appear as an ellipsis in the reading edition. The transcript keeps the dots.
 
 The session summary reports `pending_ocr_pages` using the same placement test as Export and a nullable `reading_hold` for unsupported source references. A reading hold blocks derivative Markdown, review plans, accepted selections, cleanup, publication and reread of the affected view. Reread also checks the unedited base. Inspect pages and restore history locally. Import `source.pdf` again to obtain a fresh map. A sensitive-copy override cannot bypass this check. Existing Markdown files remain unchanged.

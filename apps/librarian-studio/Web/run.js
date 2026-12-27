@@ -6,9 +6,10 @@
   const labels={doctor:'Checking local tools',import:'Preparing import',reread:'Planning reread',clean:'Preparing proposal',
     'check-held':'Reading held words from the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
   const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
-    connect:'Preparing model',compare:'Comparing readings',publish:'Writing edition'};
+    connect:'Preparing model',compare:'Comparing readings',publish:'Preparing edition'};
+  const checks={check_paint:'Checking for covered text',check_ink:'Checking OCR against print'};
   window.studioRuns=function (api) {
-    let current=null, last=null, started=0, interval=0, stopping=false;
+    let current=null, last=null, started=0, interval=0, stopping=false, showingPage=false;
     const setup=window.studioSetup({call});
     function time(ms) {return (ms/1000).toFixed(ms<1000?2:1)+' s';}
     function paintModel() {
@@ -32,25 +33,42 @@
       }
       let record;
       try { record=JSON.parse(e.record); } catch {return;}
-      const {phase,done,total,pages,page}=record;
-      const max=total??pages, value=done??page;
-      $('phase').textContent=phases[phase]||labels[current];
-      if (Number.isFinite(value) && max>0) {
-        $('jobMeter').max=max; $('jobMeter').value=value;
-        $('step').textContent=value+' / '+max;
-      } else $('jobMeter').removeAttribute('value');
+      const {phase,step,done,total,pages,page,region,regions}=record;
+      const checking=step==='check_paint'||step==='check_ink';
+      showingPage=checking;
+      const model=step==='checking_model';
+      const images=step==='images';
+      const saving=step==='saving';
+      const label=checking?checks[step]:model?'Verifying local model':images?'Preparing images':
+        saving?'Saving and verifying edition':phases[phase]||labels[current];
+      $('phase').textContent=label;
+      const meter=$('jobMeter');
+      meter.setAttribute('aria-label',label);
+      // A sparse source check reports the current page, not a completion percentage.
+      const max=images?regions:total??pages, value=images?region:done??page;
+      if (checking) {
+        meter.removeAttribute('value');
+        $('step').textContent='Page '+page+' / '+pages;
+      } else if (model||saving||(phase==='publish'&&!images)||!Number.isFinite(value)||!(max>0)) {
+        meter.removeAttribute('value');
+        $('step').textContent=time(performance.now()-started);
+      } else {
+        meter.max=max; meter.value=images?value-1:value;
+        $('step').textContent=(images?'Region ':'')+value+' / '+max;
+      }
     }
     function start(kind) {
-      current=kind; stopping=false; started=performance.now();
+      current=kind; stopping=false; showingPage=false; started=performance.now();
       $('step').textContent='';
       $('phase').textContent=labels[kind];
       $('jobMeter').removeAttribute('value');
+      $('jobMeter').setAttribute('aria-label',labels[kind]);
       // Native confirmation and save panels run before the helper starts.
       $('progress').hidden=true;
       const stop=$('progress').querySelector('button');
       stop.disabled=false;
       interval=setInterval(()=>{
-        if (!$('jobMeter').hasAttribute('value')) $('step').textContent=time(performance.now()-started);
+        if (!$('jobMeter').hasAttribute('value') && !showingPage) $('step').textContent=time(performance.now()-started);
       },400);
     }
     function done() {

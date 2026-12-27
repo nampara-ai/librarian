@@ -156,6 +156,8 @@ Each card keeps the model preference separate from the new comparison. A third r
 
 The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
 
+While Studio checks the source, the counter shows the PDF page under inspection. Pages without relevant text can be skipped. Verifying a local model can take a moment even when all answers are cached. During export the count tracks candidate regions, including ones that turn out to be blank. Wait for the saved edition report before opening the result.
+
 ## Memory during export and cleaning
 
 At the start of Export or Clean, the app can request a second local renderer for the embedded OCR check. This requires at least four active CPU cores, 8 GiB of physical memory, Low Power Mode off, a nominal or fair thermal state and no reported memory pressure. The worker uses one renderer for PDFs over 32 MiB or fewer than two pages to check. To limit renderer memory, run the same command in Terminal with `--audit-workers 1`.

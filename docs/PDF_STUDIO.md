@@ -61,7 +61,18 @@ Folder JSON adds ordered `outcomes`. Each item gives `source`, `target` and `sta
 
 The `stop_reason` is null on a normal return. Interrupts produce `discovery_interrupted` or `cancelled` and status 130. A progress write failure stops the batch with `progress_failed` and status 1. A single success retains its report. A stopped single import also uses the batch envelope. A validation error may exit before any report.
 
-For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread` and `studio clean` writes JSON lines to stderr. Allow other diagnostics there. Check the final result and output before continuing.
+For automation, pass paths as separate arguments and capture stdout, stderr and exit status independently. Global `--json` replaces the `rip` summary with one JSON value. A single import reports the project, revision fields, counts, local OCR pages, reader and timings. Noninteractive `studio` commands already emit JSON. `studio session PROJECT [--edition DIR]` reads one request and writes one reply per line. Send only complete newline-terminated messages. `desk` and `review` stay interactive with `--json`. `--progress` on `rip`, `studio reread`, `studio check-held`, `studio clean` and `studio export` writes JSON lines to stderr. Allow other diagnostics there. Drain both pipes concurrently. Check the final result and output before continuing.
+
+For Clean and Export, `phase` identifies the operation. The `done`, `total` and `cached` fields count choices. They are zero for plain Export and for the initial source check before a service or reread. Ignore any unfamiliar progress fields. Some records include a `step`.
+
+| Step | Meaning |
+| --- | --- |
+| `check_paint`, `check_ink` | `page` is the current PDF page out of `pages`. Pages can be skipped. The checks look for covered native text and compare OCR to the printed page. |
+| `checking_model` | Preparing the local model identity for the decision cache. |
+| `images` | Preparing candidate `region` out of `regions`. Some regions yield no image. |
+| `saving` | Preparing the final commit. Wait for the result before using the edition. |
+
+On Unix, Studio can stop a `studio` job when its progress pipe stays full for ten seconds. With `--job-errors`, a stalled or broken progress pipe produces `progress_failed` on stdout. Closing the watched host pipe requests cancellation. Import keeps its own interrupt handling.
 
 The Mac client requests a revision-bound plan before a selected OCR job. It shows protected pages and requires an explicit selection for replacement scans. The Focused plan also tells Clean with AI when to offer existing readings by default. See [the Mac guide](STUDIO_MAC.md) for the selection limits, system check and stop behavior.
 
@@ -186,6 +197,8 @@ In a repeated phrase, check both the word and its punctuation against the PDF. S
 If Studio reports a reading obscured by a later fill, inspect the source page and import the original PDF into a new project. The internal copy option cannot override that finding on the old reading. The local PDFium engine must be available even for text-only output containing native readings. Keep the old project if you need its edit history. Check any earlier Markdown, decision files and shared copies separately. The source PDF and evidence in a project retain original content, including hidden words. Studio cannot certify a redaction.
 
 The public comparison records publication refusals. See [Studio on DP-Bench](STUDIO_BENCHMARK.md) for the separate working-copy experiment and its limits. Keep private material out of the benchmark directories.
+
+During export, Studio checks source readings before writing the edition. Add `--progress` to follow the checks on stderr. Only the final successful response and receipt confirm publication.
 
 A regular set of horizontal bars, an axis and aligned labels can look like a two-column table. Where the geometry agrees, Studio keeps a picture of the plot and separate editable labels. It retains the original grid in the evidence layer. It does not calculate values from bar lengths. Check both the picture and labels before relying on a figure. Ambiguous layouts can remain separate blocks or a table.
 
@@ -421,7 +434,7 @@ If no in-scope reading is eligible, cleanup skips the weight digest, vote cache 
 
 ## Stop and resume
 
-On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Ordinary shell jobs and `studio session` keep their original stdin behavior.
+On macOS the restricted executable also accepts `--watch-host` before `rip`, `studio reread`, `studio check-held`, `studio clean` or `studio export`. The host gives the process the read end of a dedicated stdin pipe and keeps the only writer open without sending data. Close the writer to request cancellation. Do not inherit it in other children. An input byte, EOF or pipe failure stops work at a checkpoint. A running native call may finish first. Once publication has started, check the destination and receipt even if no reply arrived. A completed reread is a separate project and survives a stopped comparison. Once the host pipe closes, Studio suppresses error text on stderr. Add `--job-errors` to receive a failure code on stdout. Ordinary shell jobs and `studio session` keep their original stdin behavior.
 
 During desk import, reread or clean, press Esc to request a stop. Wait for the current operation to return. Completed projects remain available. Esc after completion keeps the result. During desk export, Esc does not request a stop. Wait for publication to finish. In the CLI, Ctrl+C requests a stop during `rip`, `studio reread`, `studio check-held` and `studio clean`. The desk waits for the Studio worker, then reports finished and remaining imports. A stop during publication may still leave a completed project. Unix also handles termination and hangup signals for these jobs. Reread checks at progress boundaries. Inspect the destination after interruption, including any completed batch projects.
 

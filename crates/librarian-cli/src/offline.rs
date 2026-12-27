@@ -155,8 +155,10 @@ async fn cli_main() -> ExitCode {
                 studio::job::emit(studio::job::code(&error));
                 return ExitCode::FAILURE;
             }
-            use std::io::Write;
-            let _ = writeln!(io::stderr().lock(), "error: {error:#}");
+            if !studio::job::stderr_unavailable(&error) {
+                use std::io::Write;
+                let _ = writeln!(io::stderr().lock(), "error: {error:#}");
+            }
             ExitCode::FAILURE
         }
     }

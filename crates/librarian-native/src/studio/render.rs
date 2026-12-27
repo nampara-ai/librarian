@@ -13,6 +13,43 @@ use librarian_core::{
 use pdfium_render::prelude::*;
 use std::{collections::HashMap, fs, io::Seek, path::Path};
 
+pub struct ExportOptions {
+    pub edition: Edition,
+    pub reuse_page: bool,
+    pub sensitive_copy: bool,
+    pub text_only: bool,
+}
+
+/// Current source page, local model verification or image region. A region may be blank.
+/// Saving starts before the commit. Only the final receipt confirms success.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum PublicationStep {
+    CheckPaint { page: u32, pages: usize },
+    CheckInk { page: u32, pages: usize },
+    CheckingModel,
+    Images { region: usize, regions: usize },
+    Saving,
+}
+
+impl std::fmt::Display for PublicationStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CheckPaint { page, pages } => {
+                write!(f, "Checking for covered text · page {page}/{pages}")
+            }
+            Self::CheckInk { page, pages } => {
+                write!(f, "Checking OCR against print · page {page}/{pages}")
+            }
+            Self::CheckingModel => f.write_str("Verifying local model"),
+            Self::Images { region, regions } => {
+                write!(f, "Preparing image region {region}/{regions}")
+            }
+            Self::Saving => f.write_str("Saving and verifying edition"),
+        }
+    }
+}
+
 /// One serial session's last PDF block frame. Never stored in a Project.
 #[derive(Default)]
 pub struct PreviewCache(Option<CachedFrame>);
@@ -555,6 +592,17 @@ impl Project {
         self.check_layers(library, tick)
     }
 
+    /// Apply the same checks as publication before requesting a service or reread.
+    pub fn check_publication_with_progress(
+        &self,
+        library: Option<&Path>,
+        sensitive_copy: bool,
+        progress: impl FnMut(PublicationStep) -> Result<()>,
+    ) -> Result<()> {
+        self.check_publication_policy(sensitive_copy)?;
+        self.publication_checks(library, progress)
+    }
+
     pub(super) fn check_publication_policy(&self, sensitive_copy: bool) -> Result<()> {
         self.check_readings()?;
         if !sensitive_copy {
@@ -578,7 +626,29 @@ impl Project {
         reuse_page: bool,
         sensitive_copy: bool,
     ) -> Result<usize> {
-        self.export_with(library, out, edition, reuse_page, sensitive_copy, None)
+        self.export_with(
+            library,
+            out,
+            ExportOptions {
+                edition,
+                reuse_page,
+                sensitive_copy,
+                text_only: library.is_none(),
+            },
+            None,
+            |_| Ok(()),
+        )
+    }
+
+    /// Use the supplied PDF engine for source checks even for a text-only edition.
+    pub fn publish_with_progress(
+        &self,
+        library: &Path,
+        out: &Path,
+        options: ExportOptions,
+        progress: impl FnMut(PublicationStep) -> Result<()>,
+    ) -> Result<usize> {
+        self.export_with(Some(library), out, options, None, progress)
     }
 
     pub fn export(&self, library: &Path, out: &Path, edition: Edition) -> Result<usize> {
@@ -592,12 +662,12 @@ impl Project {
         edition: Edition,
         reuse_page: bool,
     ) -> Result<usize> {
-        self.export_with(Some(library), out, edition, reuse_page, false, None)
+        self.publish(Some(library), out, edition, reuse_page, false)
     }
 
     /// Structural Markdown, without image assets. Embedded OCR still requires PDFium.
     pub fn export_text(&self, out: &Path, edition: Edition) -> Result<()> {
-        self.export_with(None, out, edition, false, false, None)?;
+        self.publish(None, out, edition, false, false)?;
         Ok(())
     }
 
@@ -605,12 +675,18 @@ impl Project {
         &self,
         library: Option<&Path>,
         out: &Path,
-        edition: Edition,
-        reuse_page: bool,
-        sensitive_copy: bool,
+        options: ExportOptions,
         proof: Option<ReviewFiles<'_>>,
+        mut progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<usize> {
-        self.check_publication_at(library, sensitive_copy, |_| Ok(()))?;
+        let ExportOptions {
+            edition,
+            reuse_page,
+            sensitive_copy,
+            text_only,
+        } = options;
+        self.check_publication_with_progress(library, sensitive_copy, &mut progress)?;
+        let library = library.filter(|_| !text_only);
         let stage = storage::stage(out)?;
         let dir = stage.path();
         let assets = dir.join("assets");
@@ -651,6 +727,7 @@ impl Project {
             fs::create_dir(&assets)?;
             let engine = std::cell::OnceCell::new();
             let mut crop_counts = HashMap::<u32, usize>::new();
+            let mut regions = 0;
             for b in pictures.clone() {
                 super::host::check()?;
                 let e = &b.element;
@@ -658,6 +735,7 @@ impl Project {
                     .get(e.id.as_str())
                     .map_or(usize::from(e.image_asset.is_none()), Vec::len);
                 *crop_counts.entry(e.page).or_default() += count;
+                regions += symbols.get(e.id.as_str()).map_or(1, Vec::len);
             }
             let mut pages = Pages {
                 crop_counts,
@@ -667,11 +745,17 @@ impl Project {
                 current: None,
                 reuse_page,
             };
-            for b in pictures {
+            let mut region = 0;
+            let mut next_region = || -> Result<()> {
                 super::host::check()?;
+                region += 1;
+                progress(PublicationStep::Images { region, regions })
+            };
+            for b in pictures {
                 let e = &b.element;
                 if let Some(cells) = symbols.get(e.id.as_str()) {
                     for &studio::table_art::Symbol { row, col, crop } in cells {
+                        next_region()?;
                         let plate = Render {
                             trim: false,
                             inspect: true,
@@ -688,6 +772,7 @@ impl Project {
                     }
                     continue;
                 }
+                next_region()?;
                 let bytes = if let Some(hash) = &e.image_asset {
                     self.asset_bytes(hash)?
                 } else {
@@ -716,6 +801,8 @@ impl Project {
                 paths.insert(e.id.as_str(), format!("assets/{name}"));
             }
         }
+        super::host::check()?;
+        progress(PublicationStep::Saving)?;
         let include = |b: &studio::Block| !blank.contains(b.element.id.as_str());
         let text = studio::text_markdown(&self.map, edition, include);
         storage::member(&stage, &dir.join("text.md"), text.as_bytes())?;

@@ -326,7 +326,6 @@ impl Project {
             return Ok(report);
         };
         host::check()?;
-        tick(first)?;
         let key = self.reading_key(&slots);
         if let Some((seen, cached)) = self.layer_audit.get()
             && key == *seen
@@ -334,6 +333,7 @@ impl Project {
             self.verified_source()?;
             return Ok(cached.clone());
         }
+        tick(first)?;
         let snapshot = if self.parallel_audit && slots.len() > 1 {
             self.ink_snapshot()?
         } else {
@@ -458,6 +458,39 @@ impl Project {
         library: Option<&Path>,
         mut tick: impl FnMut(u32) -> Result<()>,
     ) -> Result<()> {
+        self.walk_layers(library, |page, _| tick(page))
+    }
+
+    pub(super) fn publication_checks(
+        &self,
+        library: Option<&Path>,
+        mut report: impl FnMut(super::PublicationStep) -> Result<()>,
+    ) -> Result<()> {
+        use super::PublicationStep;
+        let pages = self.map.input.pages.len();
+        let mut previous = None;
+        self.walk_layers(library, |page, embedded| {
+            let step = if embedded {
+                PublicationStep::CheckInk { page, pages }
+            } else {
+                PublicationStep::CheckPaint { page, pages }
+            };
+            // Detail passes and worker polls can revisit the current page.
+            // Keep host cancellation live without filling the progress pipe.
+            host::check()?;
+            if previous != Some(step) {
+                report(step)?;
+                previous = Some(step);
+            }
+            Ok(())
+        })
+    }
+
+    fn walk_layers(
+        &self,
+        library: Option<&Path>,
+        mut tick: impl FnMut(u32, bool) -> Result<()>,
+    ) -> Result<()> {
         let fallback;
         let root = match library {
             Some(root) => root,
@@ -468,8 +501,8 @@ impl Project {
                     .context("Cannot locate the local PDF engine")?
             }
         };
-        self.check_native_paint(root, &mut tick)?;
-        let audit = self.audit_layers(root, tick)?;
+        self.check_native_paint(root, &mut |n| tick(n, false))?;
+        let audit = self.audit_layers(root, |n| tick(n, true))?;
         audit.require_support()
     }
 }

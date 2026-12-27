@@ -914,7 +914,7 @@ impl std::error::Error for StudioStopped {}
 
 pub(crate) fn studio_publish(
     t: &mut ratatui::DefaultTerminal,
-    work: impl FnOnce() -> Result<String> + Send + 'static,
+    work: impl FnOnce(&StudioProgress) -> Result<String> + Send + 'static,
 ) -> Result<()> {
     let updates = StudioProgress::default();
     let messages = updates.clone();
@@ -923,7 +923,7 @@ pub(crate) fn studio_publish(
         "PDF Studio · Export",
         "Export cannot be interrupted. Wait for the destination and coverage report.",
         move |_| {
-            messages.send(work()?)?;
+            messages.send(work(&messages)?)?;
             Ok(())
         },
         || updates.take(),

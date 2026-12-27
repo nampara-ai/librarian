@@ -1,7 +1,7 @@
 //! Clean a derivative without changing the saved project. A responder sees
 //! only two recorded readings and the local context around their source slot.
 use super::{
-    JobIssue, Project,
+    ExportOptions, JobIssue, Project, PublicationStep,
     cache::Cache,
     inference::{LocalClient, Request},
     rank::{Ranker, Score},
@@ -80,6 +80,29 @@ pub struct Progress {
     pub done: usize,
     pub total: usize,
     pub cached: usize,
+}
+
+/// Additional detail for observers that also want source and publication steps.
+/// The original choice counters remain at the top level of the JSON record.
+#[derive(Serialize)]
+pub struct JobProgress {
+    #[serde(flatten)]
+    pub choices: Progress,
+    #[serde(flatten)]
+    pub step: Option<PublicationStep>,
+}
+
+impl std::fmt::Display for JobProgress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(step) = self.step {
+            return write!(f, "{step}");
+        }
+        write!(
+            f,
+            "{} · {}/{} choices · {} cached",
+            self.choices.phase, self.choices.done, self.choices.total, self.choices.cached
+        )
+    }
 }
 
 /// Counts questions, not HTTP requests or individual candidate scores.
@@ -251,14 +274,22 @@ impl Backend {
         project: &Project,
         library: &Path,
         needed: bool,
+        mut progress: impl FnMut(PublicationStep) -> Result<()>,
     ) -> Result<(String, Option<FileStamps>)> {
-        let audit = || project.check_layers(Some(library), |_| Ok(()));
         if !needed {
-            audit()?;
+            project.publication_checks(Some(library), &mut progress)?;
             return Ok((String::from("unused"), None));
         }
         let files = self.local_files()?;
         let before = files.as_ref().and_then(stamps);
+        let local = files.is_some();
+        let mut audit = || -> Result<()> {
+            project.publication_checks(Some(library), &mut progress)?;
+            if local {
+                progress(PublicationStep::CheckingModel)?;
+            }
+            Ok(())
+        };
         let stop = AtomicBool::new(false);
         let digest = || self.fingerprint(files, &stop);
         let identity = if project.parallel_audit && before.is_some() {
@@ -553,10 +584,26 @@ async fn compare_ranked(
 
 impl Project {
     pub async fn clean(
-        mut self,
+        self,
         library: &Path,
         options: CleanOptions,
         mut progress: impl FnMut(Progress) -> Result<()>,
+    ) -> Result<CleanReport> {
+        self.clean_with_progress(library, options, |event| {
+            if event.step.is_none() {
+                progress(event.choices)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Report both the choice counters and operations outside model comparison.
+    pub async fn clean_with_progress(
+        mut self,
+        library: &Path,
+        options: CleanOptions,
+        mut progress: impl FnMut(JobProgress) -> Result<()>,
     ) -> Result<CleanReport> {
         // Enforce the distribution policy before looking up a single saved
         // score. A fully cached job must obey the same rules as a cold run.
@@ -604,6 +651,17 @@ impl Project {
         plan.unresolved
             .retain(|u| options.page.is_none_or(|p| p == u.page));
         let total = plan.questions.len();
+        let mut update = |phase, done, cached, step| {
+            progress(JobProgress {
+                choices: Progress {
+                    phase,
+                    done,
+                    total,
+                    cached,
+                },
+                step,
+            })
+        };
         let (marks, mark_revision) = self.marks_for(&plan.questions)?;
         ensure!(
             mark_revision == options.mark_revision,
@@ -611,14 +669,14 @@ impl Project {
         );
         let eligible = |(i, q): (usize, &Question)| !q.review && marks[i].is_none();
         let needs_backend = plan.questions.iter().enumerate().any(eligible);
-        progress(Progress {
-            phase: "prepare",
-            done: 0,
-            total,
-            cached: 0,
-        })?;
+        update("prepare", 0, 0, None)?;
         super::host::check()?;
-        let (fingerprint, files) = options.backend.prepare(&self, library, needs_backend)?;
+        let (fingerprint, files) =
+            options
+                .backend
+                .prepare(&self, library, needs_backend, |step| {
+                    update("prepare", 0, 0, Some(step))
+                })?;
         // Give an interrupted CLI job a cancellation point before cache use.
         tokio::task::yield_now().await;
         super::host::check()?;
@@ -710,12 +768,7 @@ impl Project {
             {
                 let cached = report.cached;
                 let start = || {
-                    progress(Progress {
-                        phase: "connect",
-                        done: i,
-                        total,
-                        cached,
-                    })?;
+                    update("connect", i, cached, None)?;
                     super::host::check()?;
                     check_files()?;
                     Ranker::start(executable, model, *threads).context(JobIssue::Runtime)
@@ -746,12 +799,7 @@ impl Project {
                     Some(saved)
                 } else {
                     if client.is_none() {
-                        progress(Progress {
-                            phase: "connect",
-                            done: i,
-                            total,
-                            cached: report.cached,
-                        })?;
+                        update("connect", i, report.cached, None)?;
                         super::host::check()?;
                         check_files()?;
                         let (service, guard) = options
@@ -878,12 +926,7 @@ impl Project {
                 held,
                 decision,
             });
-            progress(Progress {
-                phase: "compare",
-                done: i + 1,
-                total,
-                cached: report.cached,
-            })?;
+            update("compare", i + 1, report.cached, None)?;
         }
         if let Some(worker) = ranker {
             worker.shutdown().await.context(JobIssue::Runtime)?;
@@ -896,12 +939,7 @@ impl Project {
             attempted == 0 || report.invalid_answers < attempted,
             JobIssue::Replies
         );
-        progress(Progress {
-            phase: "publish",
-            done: total,
-            total,
-            cached: report.cached,
-        })?;
+        update("publish", total, report.cached, None)?;
         let mut patch = self.template();
         patch.mark_revision = Some(mark_revision.clone());
         patch.changes = clean::changes(&self.map, selected)?;
@@ -957,9 +995,12 @@ impl Project {
         report.images = self.export_with(
             Some(library),
             &options.output,
-            Edition::Reading,
-            options.cache != super::CacheMode::Off,
-            options.sensitive_copy,
+            ExportOptions {
+                edition: Edition::Reading,
+                reuse_page: options.cache != super::CacheMode::Off,
+                sensitive_copy: options.sensitive_copy,
+                text_only: false,
+            },
             Some(super::render::ReviewFiles {
                 parent: options.parent.as_ref(),
                 audit: &audit,
@@ -968,6 +1009,7 @@ impl Project {
                 recommended: report.recommended,
                 mark_revision: &mark_revision,
             }),
+            |step| update("publish", total, report.cached, Some(step)),
         )?;
         report.elapsed_ms = started.elapsed().as_millis();
         Ok(report)

@@ -37,6 +37,8 @@ Studio checks for native text hidden behind a later page fill. If an older proje
 
 See the [Studio benchmark](docs/STUDIO_BENCHMARK.md) for separate counts of ordinary exports and internal working copies, scores by document split and instructions to repeat both runs.
 
+Use `studio export PROJECT -o FOLDER --progress` to follow source checks, image preparation and saving. Read the final JSON on stdout and drain progress on stderr while the job runs.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).
