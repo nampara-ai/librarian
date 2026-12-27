@@ -1,0 +1,42 @@
+{
+  "group": "notices",
+  "series": 0,
+  "flags": [
+    "--json",
+    "--words",
+    "--furniture",
+    "--link-labels",
+    "--create-output",
+    "--jobs",
+    "2",
+    "--ocr=selective"
+  ],
+  "pymupdf": "1.26.6",
+  "binary_sha256": "1118916dc162b9af07e968b8cd89dc7d664ed95bb018bf400a60d1f5d584b7b1",
+  "input_sha256": "00c8a8b09cb8a98429912372e936a3a33282ed84774f54efcf7ef170132b0cd6",
+  "pages": 24,
+  "elapsed_s": 37.175812239999914,
+  "ocr_pages": 24,
+  "results": {
+    "blank_graphics": {
+      "pages": 6,
+      "exact_tokens": 6,
+      "unexpected_visible_mark": 1,
+      "empty": 5,
+      "matched_words": 0,
+      "expected_words": 0,
+      "extra_words": 0,
+      "exact_digit_sequences": 6
+    },
+    "short_notice": {
+      "pages": 18,
+      "exact_tokens": 13,
+      "unexpected_visible_mark": 0,
+      "empty": 1,
+      "matched_words": 109,
+      "expected_words": 126,
+      "extra_words": 1,
+      "exact_digit_sequences": 17
+    }
+  }
+}

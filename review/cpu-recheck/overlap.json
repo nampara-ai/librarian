@@ -1,0 +1,19 @@
+{
+  "pages": 80,
+  "cutoff": 0.92,
+  "internal_pairs": 0,
+  "dp": {
+    "documents": 200,
+    "pages": 200,
+    "blank_thumbnails": 0,
+    "flagged_pairs": 0,
+    "peak_correlation": 0.6477813110023634
+  },
+  "pb": {
+    "documents": 1010,
+    "pages": 1012,
+    "blank_thumbnails": 1,
+    "flagged_pairs": 0,
+    "peak_correlation": 0.7441601292416669
+  }
+}

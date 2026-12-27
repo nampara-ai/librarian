@@ -1,0 +1,204 @@
+{
+  "0-notices-selective": {
+    "group": "notices",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "1",
+      "--ocr=selective"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "00c8a8b09cb8a98429912372e936a3a33282ed84774f54efcf7ef170132b0cd6",
+    "pages": 24,
+    "elapsed_s": 42.05750383600025,
+    "ocr_pages": 24,
+    "results": {
+      "blank_graphics": {
+        "pages": 6,
+        "exact_tokens": 6,
+        "unexpected_visible_mark": 1,
+        "empty": 5,
+        "matched_words": 0,
+        "expected_words": 0,
+        "extra_words": 0,
+        "exact_digit_sequences": 6
+      },
+      "short_notice": {
+        "pages": 18,
+        "exact_tokens": 13,
+        "unexpected_visible_mark": 0,
+        "empty": 1,
+        "matched_words": 109,
+        "expected_words": 126,
+        "extra_words": 1,
+        "exact_digit_sequences": 17
+      }
+    }
+  },
+  "0-scans-structure": {
+    "group": "scans",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "1",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "77d1bd0a7aff176c8c926f81600d2d0e84be10f0c955aeaf4fbad60ca053dc33",
+    "pages": 12,
+    "elapsed_s": 117.63220732400009,
+    "ocr_pages": 12,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 10,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "1-native-fast": {
+    "group": "native",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "1"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "08489346706e39c0c611aead813caf653abf50a4d961f4f1756615a0913eed24",
+    "pages": 12,
+    "elapsed_s": 0.5694677709998359,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "1-native-structure": {
+    "group": "native",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "1",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "08489346706e39c0c611aead813caf653abf50a4d961f4f1756615a0913eed24",
+    "pages": 12,
+    "elapsed_s": 60.51317435499959,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "1-notices-selective": {
+    "group": "notices",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "959ce86296539ce088d23d37e728c1fe3949fe18dba48b58f2131dd147776175",
+    "pages": 24,
+    "elapsed_s": 22.73419142900002,
+    "ocr_pages": 24,
+    "results": {
+      "blank_graphics": {
+        "pages": 6,
+        "exact_tokens": 6,
+        "unexpected_visible_mark": 1,
+        "empty": 5,
+        "matched_words": 0,
+        "expected_words": 0,
+        "extra_words": 0,
+        "exact_digit_sequences": 6
+      },
+      "short_notice": {
+        "pages": 18,
+        "exact_tokens": 14,
+        "unexpected_visible_mark": 0,
+        "empty": 1,
+        "matched_words": 112,
+        "expected_words": 144,
+        "extra_words": 3,
+        "exact_digit_sequences": 14
+      }
+    }
+  },
+  "1-scans-structure": {
+    "group": "scans",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "1",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919",
+    "input_sha256": "90c27b335ff70c3a5b29544fcdaf98b50e003ba86525db13e2c335485f129daf",
+    "pages": 12,
+    "elapsed_s": 77.29657419200021,
+    "ocr_pages": 12,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 4,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 579,
+        "incorrect_nonempty": 21
+      }
+    }
+  }
+}

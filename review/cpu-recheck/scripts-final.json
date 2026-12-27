@@ -1,0 +1,336 @@
+{
+  "mixed": {
+    "faded": false,
+    "manifest_sha256": "7f0435cf1572dbc2c26aa23f78adcdf7df107541e1c0b359504cf6f3c5d6c973",
+    "pages": 16,
+    "results": {
+      "mixed_prefix": {
+        "cer": 0.019143707153020308,
+        "chars": 15462,
+        "edits": 296,
+        "empty": 3,
+        "exact": 582,
+        "rows": 600
+      },
+      "mixed_prefix_ar": {
+        "cer": 0.03619909502262444,
+        "chars": 2652,
+        "edits": 96,
+        "empty": 3,
+        "exact": 144,
+        "rows": 150
+      },
+      "mixed_prefix_el": {
+        "cer": 0.011692036179130819,
+        "chars": 4533,
+        "edits": 53,
+        "empty": 0,
+        "exact": 144,
+        "rows": 150
+      },
+      "mixed_prefix_en": {
+        "cer": 0.0,
+        "chars": 4527,
+        "edits": 0,
+        "empty": 0,
+        "exact": 150,
+        "rows": 150
+      },
+      "mixed_prefix_ru": {
+        "cer": 0.0392,
+        "chars": 3750,
+        "edits": 147,
+        "empty": 0,
+        "exact": 144,
+        "rows": 150
+      },
+      "mixed_suffix": {
+        "cer": 0.03639313861845155,
+        "chars": 4314,
+        "edits": 157,
+        "empty": 0,
+        "exact": 161,
+        "rows": 168
+      },
+      "mixed_suffix_ar": {
+        "cer": 0.0,
+        "chars": 756,
+        "edits": 0,
+        "empty": 0,
+        "exact": 42,
+        "rows": 42
+      },
+      "mixed_suffix_el": {
+        "cer": 0.0,
+        "chars": 1275,
+        "edits": 0,
+        "empty": 0,
+        "exact": 42,
+        "rows": 42
+      },
+      "mixed_suffix_en": {
+        "cer": 0.0008110300081103001,
+        "chars": 1233,
+        "edits": 1,
+        "empty": 0,
+        "exact": 41,
+        "rows": 42
+      },
+      "mixed_suffix_ru": {
+        "cer": 0.14857142857142858,
+        "chars": 1050,
+        "edits": 156,
+        "empty": 0,
+        "exact": 36,
+        "rows": 42
+      },
+      "single_prefix": {
+        "cer": 0.0,
+        "chars": 5154,
+        "edits": 0,
+        "empty": 0,
+        "exact": 200,
+        "rows": 200
+      },
+      "single_prefix_ar": {
+        "cer": 0.0,
+        "chars": 884,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_prefix_el": {
+        "cer": 0.0,
+        "chars": 1511,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_prefix_en": {
+        "cer": 0.0,
+        "chars": 1509,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_prefix_ru": {
+        "cer": 0.0,
+        "chars": 1250,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_suffix": {
+        "cer": 0.019471488178025034,
+        "chars": 1438,
+        "edits": 28,
+        "empty": 0,
+        "exact": 55,
+        "rows": 56
+      },
+      "single_suffix_ar": {
+        "cer": 0.0,
+        "chars": 252,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_el": {
+        "cer": 0.0,
+        "chars": 425,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_en": {
+        "cer": 0.0,
+        "chars": 411,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_ru": {
+        "cer": 0.08,
+        "chars": 350,
+        "edits": 28,
+        "empty": 0,
+        "exact": 13,
+        "rows": 14
+      }
+    }
+  },
+  "mixed-faded": {
+    "faded": true,
+    "manifest_sha256": "500f7cd7d7e6525272a9d7e078b17d2a6445e0f461a74a4532ed0a815bdb6504",
+    "pages": 16,
+    "results": {
+      "mixed_prefix": {
+        "cer": 0.047535894450911914,
+        "chars": 15462,
+        "edits": 735,
+        "empty": 0,
+        "exact": 524,
+        "rows": 600
+      },
+      "mixed_prefix_ar": {
+        "cer": 0.05542986425339366,
+        "chars": 2652,
+        "edits": 147,
+        "empty": 0,
+        "exact": 103,
+        "rows": 150
+      },
+      "mixed_prefix_el": {
+        "cer": 0.011250827266710787,
+        "chars": 4533,
+        "edits": 51,
+        "empty": 0,
+        "exact": 144,
+        "rows": 150
+      },
+      "mixed_prefix_en": {
+        "cer": 0.0002208968411751712,
+        "chars": 4527,
+        "edits": 1,
+        "empty": 0,
+        "exact": 149,
+        "rows": 150
+      },
+      "mixed_prefix_ru": {
+        "cer": 0.14293333333333333,
+        "chars": 3750,
+        "edits": 536,
+        "empty": 0,
+        "exact": 128,
+        "rows": 150
+      },
+      "mixed_suffix": {
+        "cer": 0.025034770514603615,
+        "chars": 4314,
+        "edits": 108,
+        "empty": 0,
+        "exact": 164,
+        "rows": 168
+      },
+      "mixed_suffix_ar": {
+        "cer": 0.0,
+        "chars": 756,
+        "edits": 0,
+        "empty": 0,
+        "exact": 42,
+        "rows": 42
+      },
+      "mixed_suffix_el": {
+        "cer": 0.0,
+        "chars": 1275,
+        "edits": 0,
+        "empty": 0,
+        "exact": 42,
+        "rows": 42
+      },
+      "mixed_suffix_en": {
+        "cer": 0.0,
+        "chars": 1233,
+        "edits": 0,
+        "empty": 0,
+        "exact": 42,
+        "rows": 42
+      },
+      "mixed_suffix_ru": {
+        "cer": 0.10285714285714286,
+        "chars": 1050,
+        "edits": 108,
+        "empty": 0,
+        "exact": 38,
+        "rows": 42
+      },
+      "single_prefix": {
+        "cer": 0.03181994567326348,
+        "chars": 5154,
+        "edits": 164,
+        "empty": 0,
+        "exact": 181,
+        "rows": 200
+      },
+      "single_prefix_ar": {
+        "cer": 0.01809954751131222,
+        "chars": 884,
+        "edits": 16,
+        "empty": 0,
+        "exact": 37,
+        "rows": 50
+      },
+      "single_prefix_el": {
+        "cer": 0.0,
+        "chars": 1511,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_prefix_en": {
+        "cer": 0.0,
+        "chars": 1509,
+        "edits": 0,
+        "empty": 0,
+        "exact": 50,
+        "rows": 50
+      },
+      "single_prefix_ru": {
+        "cer": 0.1184,
+        "chars": 1250,
+        "edits": 148,
+        "empty": 0,
+        "exact": 44,
+        "rows": 50
+      },
+      "single_suffix": {
+        "cer": 0.0,
+        "chars": 1438,
+        "edits": 0,
+        "empty": 0,
+        "exact": 56,
+        "rows": 56
+      },
+      "single_suffix_ar": {
+        "cer": 0.0,
+        "chars": 252,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_el": {
+        "cer": 0.0,
+        "chars": 425,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_en": {
+        "cer": 0.0,
+        "chars": 411,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      },
+      "single_suffix_ru": {
+        "cer": 0.0,
+        "chars": 350,
+        "edits": 0,
+        "empty": 0,
+        "exact": 14,
+        "rows": 14
+      }
+    }
+  }
+}

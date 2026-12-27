@@ -1,0 +1,262 @@
+{
+  "0-native-fast": {
+    "group": "native",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "005863cab9082ea0c33836b7231e14d4b665f8b1d61d91dc4a498691b81cdbdd",
+    "pages": 12,
+    "elapsed_s": 1.0282443160000412,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "0-native-structure": {
+    "group": "native",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "005863cab9082ea0c33836b7231e14d4b665f8b1d61d91dc4a498691b81cdbdd",
+    "pages": 12,
+    "elapsed_s": 56.35865280500002,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "0-notices-selective": {
+    "group": "notices",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "00c8a8b09cb8a98429912372e936a3a33282ed84774f54efcf7ef170132b0cd6",
+    "pages": 24,
+    "elapsed_s": 29.06558906700002,
+    "ocr_pages": 24,
+    "results": {
+      "blank_graphics": {
+        "pages": 6,
+        "exact_tokens": 6,
+        "unexpected_visible_mark": 1,
+        "empty": 5,
+        "matched_words": 0,
+        "expected_words": 0,
+        "extra_words": 0,
+        "exact_digit_sequences": 6
+      },
+      "short_notice": {
+        "pages": 18,
+        "exact_tokens": 13,
+        "unexpected_visible_mark": 0,
+        "empty": 1,
+        "matched_words": 109,
+        "expected_words": 126,
+        "extra_words": 1,
+        "exact_digit_sequences": 17
+      }
+    }
+  },
+  "0-scans-structure": {
+    "group": "scans",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "77d1bd0a7aff176c8c926f81600d2d0e84be10f0c955aeaf4fbad60ca053dc33",
+    "pages": 12,
+    "elapsed_s": 99.56355960300004,
+    "ocr_pages": 12,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 5,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 592,
+        "incorrect_nonempty": 8
+      }
+    }
+  },
+  "1-native-fast": {
+    "group": "native",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "08489346706e39c0c611aead813caf653abf50a4d961f4f1756615a0913eed24",
+    "pages": 12,
+    "elapsed_s": 0.5428518629998962,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "1-native-structure": {
+    "group": "native",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "08489346706e39c0c611aead813caf653abf50a4d961f4f1756615a0913eed24",
+    "pages": 12,
+    "elapsed_s": 37.35888668000007,
+    "ocr_pages": 0,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 12,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  },
+  "1-notices-selective": {
+    "group": "notices",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "959ce86296539ce088d23d37e728c1fe3949fe18dba48b58f2131dd147776175",
+    "pages": 24,
+    "elapsed_s": 29.335413322000022,
+    "ocr_pages": 24,
+    "results": {
+      "blank_graphics": {
+        "pages": 6,
+        "exact_tokens": 6,
+        "unexpected_visible_mark": 1,
+        "empty": 5,
+        "matched_words": 0,
+        "expected_words": 0,
+        "extra_words": 0,
+        "exact_digit_sequences": 6
+      },
+      "short_notice": {
+        "pages": 18,
+        "exact_tokens": 14,
+        "unexpected_visible_mark": 0,
+        "empty": 1,
+        "matched_words": 112,
+        "expected_words": 144,
+        "extra_words": 3,
+        "exact_digit_sequences": 14
+      }
+    }
+  },
+  "1-scans-structure": {
+    "group": "scans",
+    "series": 1,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70",
+    "input_sha256": "90c27b335ff70c3a5b29544fcdaf98b50e003ba86525db13e2c335485f129daf",
+    "pages": 12,
+    "elapsed_s": 57.589586241000006,
+    "ocr_pages": 12,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 4,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 579,
+        "incorrect_nonempty": 21
+      }
+    }
+  }
+}

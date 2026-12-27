@@ -1,0 +1,87 @@
+{
+  "archive_units": "pages",
+  "fonts": {
+    "NotoSansCJK-Regular.ttc": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
+    "NotoSansDevanagari-Regular.ttf": "79a470365ccb210fa3c7d8d8ff2e005ef9d983cfd067f735a0caf7e15070ca9f",
+    "NotoSansTamil-Regular.ttf": "a7bb7f92f165479af2f0556c4fd669b74c5959f464f603e18389b532f4d07a71",
+    "NotoSansTelugu-Regular.ttf": "cb3165071121b1e80c55a041d0c1f79b3bbc68e4b0eab37b0d881958dfc3ed7a",
+    "NotoSansThai-Regular.ttf": "dfbd5ed0f1e68c3cbc51aa08f646d1ab0e68e7c4ceab70a69e465225ff701f93",
+    "NotoSerifCJK-Regular.ttc": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d",
+    "NotoSerifDevanagari-Regular.ttf": "662c3cd6e17dd0561f53fe28ce6c32d7d64e650119f4bb0428fc50206bbc46fe",
+    "NotoSerifTamil-Regular.ttf": "f9c887e6c0b61f474b1916fdadd64d495321208efc0ecd1335e6526ca3d05488",
+    "NotoSerifTelugu-Regular.ttf": "c5ac5a077a35eb18288fad9be81f55dec392d0ddb134a366a0d3a9b615c3df3a",
+    "NotoSerifThai-Regular.ttf": "8e1bcaa4fef346b247092cf4327c4744eda2fa72afed96e2145dc30a3b04fdd1"
+  },
+  "manifest_sha256": "385d6d31a5558b85496717ce6c2b34da30bcb5b963c3c91984297fbfc6a40f26",
+  "pages": 15,
+  "pillow": "13.0.0",
+  "pymupdf": "1.26.6",
+  "rendered_units": "rows",
+  "results": {
+    "archive_markdown": {
+      "cer_excluding_whitespace": 0.2286652078774617,
+      "chars": 914,
+      "edits": 209,
+      "empty": 0,
+      "exact": 0,
+      "units": 5
+    },
+    "mixed_prefix": {
+      "cer_excluding_whitespace": 0.04045429962141698,
+      "chars": 9245,
+      "edits": 374,
+      "empty": 0,
+      "exact": 163,
+      "units": 257
+    },
+    "mixed_suffix": {
+      "cer_excluding_whitespace": 0.033366045142296366,
+      "chars": 2038,
+      "edits": 68,
+      "empty": 0,
+      "exact": 36,
+      "units": 55
+    },
+    "rendered_prefix": {
+      "cer_excluding_whitespace": 0.03401838831800973,
+      "chars": 18490,
+      "edits": 629,
+      "empty": 0,
+      "exact": 328,
+      "units": 514
+    },
+    "rendered_suffix": {
+      "cer_excluding_whitespace": 0.02453385672227674,
+      "chars": 4076,
+      "edits": 100,
+      "empty": 0,
+      "exact": 71,
+      "units": 110
+    },
+    "single_prefix": {
+      "cer_excluding_whitespace": 0.027582477014602487,
+      "chars": 9245,
+      "edits": 255,
+      "empty": 0,
+      "exact": 165,
+      "units": 257
+    },
+    "single_suffix": {
+      "cer_excluding_whitespace": 0.015701668302257114,
+      "chars": 2038,
+      "edits": 32,
+      "empty": 0,
+      "exact": 35,
+      "units": 55
+    }
+  },
+  "sources": {
+    "https://registry.npmjs.org/udhr/-/udhr-6.0.0.tgz": "132b50c2d16a68d485289b81aab9e04855af0795463d9bcd471ab47024181c9d",
+    "https://research.ics.aalto.fi/cog/data/udhr/pdf/hnd.pdf": "317e976c158f8d538fbe394746e52488b847f48f42c1af81780835fccc462f86",
+    "https://research.ics.aalto.fi/cog/data/udhr/pdf/kkn.pdf": "99fe0be5b551f2e190486ceb6ed63224064156da17bd8635b83304707e18ba3b",
+    "https://research.ics.aalto.fi/cog/data/udhr/pdf/tcv.pdf": "6496dff2522c1d003d24e7ecbd01aa80dc8f1d89fab6d7123a3ff03c36d29b1e",
+    "https://research.ics.aalto.fi/cog/data/udhr/pdf/tcw.pdf": "4c8278a11d4368fcb60995c9512ca9716b8430570ab36e16c672cd5558966c67",
+    "https://research.ics.aalto.fi/cog/data/udhr/pdf/thj.pdf": "100b93699314e461e55e9dfe5fbe2eabdc70ce00d5cde314bef6a79d0e84c084",
+    "https://research.ics.aalto.fi/cog/data/udhr/txt/kkn.txt": "b9c4b2093e8ecc9cad3bbf6fe56c0cc2725c4d1343c83ceff38e81526cb1fb6d"
+  }
+}

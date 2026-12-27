@@ -1,0 +1,74 @@
+{
+  "0-notices-selective": {
+    "group": "notices",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "552787360a2355927a740d4d71b026b358ebb3eef9f8e998357fa50dbcfdb6ff",
+    "input_sha256": "00c8a8b09cb8a98429912372e936a3a33282ed84774f54efcf7ef170132b0cd6",
+    "pages": 24,
+    "elapsed_s": 26.147750430000087,
+    "ocr_pages": 24,
+    "results": {
+      "blank_graphics": {
+        "pages": 6,
+        "exact_tokens": 6,
+        "unexpected_visible_mark": 1,
+        "empty": 5,
+        "matched_words": 0,
+        "expected_words": 0,
+        "extra_words": 0,
+        "exact_digit_sequences": 6
+      },
+      "short_notice": {
+        "pages": 18,
+        "exact_tokens": 13,
+        "unexpected_visible_mark": 0,
+        "empty": 1,
+        "matched_words": 109,
+        "expected_words": 126,
+        "extra_words": 1,
+        "exact_digit_sequences": 17
+      }
+    }
+  },
+  "0-scans-structure": {
+    "group": "scans",
+    "series": 0,
+    "flags": [
+      "--json",
+      "--words",
+      "--furniture",
+      "--link-labels",
+      "--create-output",
+      "--jobs",
+      "2",
+      "--ocr=selective",
+      "--structure=all"
+    ],
+    "pymupdf": "1.26.6",
+    "binary_sha256": "552787360a2355927a740d4d71b026b358ebb3eef9f8e998357fa50dbcfdb6ff",
+    "input_sha256": "77d1bd0a7aff176c8c926f81600d2d0e84be10f0c955aeaf4fbad60ca053dc33",
+    "pages": 12,
+    "elapsed_s": 39.057010282999954,
+    "ocr_pages": 12,
+    "results": {
+      "register": {
+        "pages": 12,
+        "exact_grids": 10,
+        "numeric_cells": 600,
+        "exact_numeric_cells": 600,
+        "incorrect_nonempty": 0
+      }
+    }
+  }
+}

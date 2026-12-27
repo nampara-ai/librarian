@@ -1,0 +1,31 @@
+{
+  "input_sha256": "8efa2288f9a322464eac5857a4265de1b51fcdff675f27ae5ca7a4b6ac8189b0",
+  "groups": {
+    "band": {
+      "cases": 12,
+      "markdown_changed": 12,
+      "cell_map_changed": 12,
+      "exact_tables": 12,
+      "amounts": 110,
+      "exact_amounts_at_anchor": 110
+    },
+    "grid": {
+      "cases": 12,
+      "markdown_changed": 0,
+      "cell_map_changed": 0,
+      "exact_tables": 12,
+      "amounts": 110,
+      "exact_amounts_at_anchor": 110
+    },
+    "offset": {
+      "cases": 12,
+      "markdown_changed": 0,
+      "cell_map_changed": 0
+    },
+    "orphan": {
+      "cases": 12,
+      "markdown_changed": 0,
+      "cell_map_changed": 0
+    }
+  }
+}

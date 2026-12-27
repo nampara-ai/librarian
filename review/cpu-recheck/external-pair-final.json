@@ -1,0 +1,78 @@
+{
+  "source": "SoMarkAI/DocParsingBench",
+  "revision": "907ca67e0dce06cf2bfcc51b3335b0b3b1f3e3f7",
+  "manifest_sha256": "e707509582ab0234ee56172da0f5e08512da520fc28ca889034017d029eff6cf",
+  "scorer_sha256": "46444cc387777d4a1950b3cc6e1e078c79b88aca3737b8a8fd7d007d630e75ef",
+  "markdown_parser_sha256": "d7b3688d004bc288e9d379325cf5435c1e594df2123b5f1c9e75535c66c1764d",
+  "after": {
+    "markdown_sha256": "acadc391fa90b525a41a0db607290c82c26664a4df442c5fbe443e379bbd8c78",
+    "pages": 80,
+    "text_similarity": 0.8252798873480126,
+    "numbers": {
+      "reference": 3754,
+      "predicted": 4602,
+      "matched": 3393,
+      "f1": 0.812111057922451
+    },
+    "headings": {
+      "reference": 161,
+      "predicted": 229,
+      "matched": 106,
+      "f1": 0.5435897435897435
+    },
+    "table_cells": {
+      "reference": 3013,
+      "predicted": 3021,
+      "matched": 2151,
+      "f1": 0.7129598939343719
+    },
+    "table_rows": {
+      "reference": 728,
+      "predicted": 738,
+      "matched": 239,
+      "f1": 0.32605729877216916
+    },
+    "table_pages": {
+      "reference": 32,
+      "predicted": 37,
+      "matched": 30,
+      "f1": 0.8695652173913043
+    }
+  },
+  "before": {
+    "markdown_sha256": "acadc391fa90b525a41a0db607290c82c26664a4df442c5fbe443e379bbd8c78",
+    "pages": 80,
+    "text_similarity": 0.8252798873480126,
+    "numbers": {
+      "reference": 3754,
+      "predicted": 4602,
+      "matched": 3393,
+      "f1": 0.812111057922451
+    },
+    "headings": {
+      "reference": 161,
+      "predicted": 229,
+      "matched": 106,
+      "f1": 0.5435897435897435
+    },
+    "table_cells": {
+      "reference": 3013,
+      "predicted": 3021,
+      "matched": 2151,
+      "f1": 0.7129598939343719
+    },
+    "table_rows": {
+      "reference": 728,
+      "predicted": 738,
+      "matched": 239,
+      "f1": 0.32605729877216916
+    },
+    "table_pages": {
+      "reference": 32,
+      "predicted": 37,
+      "matched": 30,
+      "f1": 0.8695652173913043
+    }
+  },
+  "markdown_changed": 0
+}

@@ -1,0 +1,18 @@
+{
+  "baseline": {
+    "commit": "4e461c3dc149bab0bae6269ed7dee02319ac92a4",
+    "binary": "ea22babf55b649efee34d6ae9459ccb2cdf7f1f6f01e08514dd9cd2ed099fa70"
+  },
+  "switch": {
+    "commit": "46f7467ef7460f9b3ad28f345aa4368165151591",
+    "binary": "552787360a2355927a740d4d71b026b358ebb3eef9f8e998357fa50dbcfdb6ff"
+  },
+  "final": {
+    "commit": "c64a876b163fcd59348f55f55f092a0c5d8473a1",
+    "binary": "a04e7078ad842945029ceed54e21b0ee21415ab237c3b88bd24b085bc37ac919"
+  },
+  "guard": {
+    "commit": "7bd7995572cde60e1bf0f4c1037cf00cc99ed037",
+    "binary": "a450b6a779ce71cdf7b6f73a48fd303e71da6db6acc5b129bac3512ed5fad181"
+  }
+}

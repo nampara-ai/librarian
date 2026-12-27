@@ -1,0 +1,32 @@
+{
+  "groups": {
+    "ruled": {
+      "pages": 3,
+      "named_rows": 42,
+      "unique_label_in_three_cells": 25,
+      "exact_row": 25,
+      "amounts": 43,
+      "exact_amount_on_named_side": 26,
+      "same_amount_on_wrong_side_only": 0
+    },
+    "blank_row": {
+      "pages": 1,
+      "named_rows": 9,
+      "unique_label_in_three_cells": 9,
+      "exact_row": 9,
+      "amounts": 8,
+      "exact_amount_on_named_side": 8,
+      "same_amount_on_wrong_side_only": 0
+    },
+    "borderless": {
+      "pages": 2,
+      "named_rows": 97,
+      "unique_label_in_three_cells": 97,
+      "exact_row": 96,
+      "amounts": 96,
+      "exact_amount_on_named_side": 95,
+      "same_amount_on_wrong_side_only": 0
+    }
+  },
+  "labels_sha256": "695a1e674a6dd75313ad4dd8699e9f75f958e7eef2c99f4c0f50d4d1326a03ac"
+}

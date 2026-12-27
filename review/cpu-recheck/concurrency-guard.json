@@ -1,0 +1,91 @@
+{
+  "passed": true,
+  "binary_sha256": "a450b6a779ce71cdf7b6f73a48fd303e71da6db6acc5b129bac3512ed5fad181",
+  "pdfium_sha256": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+  "pillow": "13.0.0",
+  "input_sha256": "873eb4d7e4248c60177a9e849401265d291cb71d6690b020b3e6519a661dd66b",
+  "local_ocr_assets_sha256": "2bb8acc769fdfd6a63f359bfc232dae23e012fff1ac49d2ee2d4b0afcca6969c",
+  "files": 6,
+  "jobs_per_parser": 2,
+  "cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "quiet_links": {
+    "status": 0,
+    "stderr_bytes": 0,
+    "errors": {},
+    "seconds": 11.689,
+    "sibling_cycles": 0,
+    "rows": 6,
+    "ctime_changes": 0,
+    "stable_file_and_mtime": true,
+    "same_bytes": true,
+    "complete_accounting": true,
+    "ocr_successes": 6,
+    "markdown_sha256": "a9f1d657c7c4f14b15e2bdb322fcf6d29d8aed75b4fe89bf6c06813a80b5bd2c"
+  },
+  "stressed_links": {
+    "status": 1,
+    "stderr_bytes": 0,
+    "errors": {
+      "source_changed": 6
+    },
+    "seconds": 9.01,
+    "sibling_cycles": 193,
+    "rows": 6,
+    "ctime_changes": 6,
+    "stable_file_and_mtime": true,
+    "same_bytes": true,
+    "complete_accounting": true,
+    "ocr_successes": 0,
+    "markdown_sha256": null
+  },
+  "stressed_copies": {
+    "status": 0,
+    "stderr_bytes": 0,
+    "errors": {},
+    "seconds": 10.951,
+    "sibling_cycles": 243,
+    "rows": 6,
+    "ctime_changes": 0,
+    "stable_file_and_mtime": true,
+    "same_bytes": true,
+    "complete_accounting": true,
+    "ocr_successes": 6,
+    "markdown_sha256": "a9f1d657c7c4f14b15e2bdb322fcf6d29d8aed75b4fe89bf6c06813a80b5bd2c"
+  },
+  "concurrent_copies": [
+    {
+      "status": 0,
+      "stderr_bytes": 0,
+      "errors": {},
+      "seconds": 15.67,
+      "sibling_cycles": 0,
+      "rows": 6,
+      "ctime_changes": 0,
+      "stable_file_and_mtime": true,
+      "same_bytes": true,
+      "complete_accounting": true,
+      "ocr_successes": 6,
+      "markdown_sha256": "a9f1d657c7c4f14b15e2bdb322fcf6d29d8aed75b4fe89bf6c06813a80b5bd2c"
+    },
+    {
+      "status": 0,
+      "stderr_bytes": 0,
+      "errors": {},
+      "seconds": 15.774,
+      "sibling_cycles": 0,
+      "rows": 6,
+      "ctime_changes": 0,
+      "stable_file_and_mtime": true,
+      "same_bytes": true,
+      "complete_accounting": true,
+      "ocr_successes": 6,
+      "markdown_sha256": "a9f1d657c7c4f14b15e2bdb322fcf6d29d8aed75b4fe89bf6c06813a80b5bd2c"
+    }
+  ],
+  "overlap_seconds": 15.663
+}
