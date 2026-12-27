@@ -130,6 +130,8 @@ Each item has `{index,kind,bbox,hidden}`. `index` is the zero-based PDF annotati
 
 Overlap alone does not exclude a word. A signature field does not establish that anyone signed the PDF or that a signature is valid. Neither the survey nor the pixel check establishes that sensitive text was removed. `words:true` can expose the original text.
 
+The separate `studio forms` command reads the original PDF. It does not add form values to session responses. Use `--revision` to pin the open revision and `--page` to select a single PDF page before requesting private value evidence. See [form inspection](PDF_STUDIO.md#inspect-original-form-fields).
+
 Overlay items carry no field values, note bodies, signature payloads or attachment contents. Studio can represent non-hidden fields with usable boxes in one `picture` block with nearby context. A larger picture can already cover the fields. An incomplete survey calls for a full-page picture. These pictures assign no words to widgets. Previews and exported images can disclose field values and surrounding text.
 
 ### Preview geometry

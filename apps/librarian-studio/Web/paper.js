@@ -564,8 +564,8 @@
         finally {
           pending=false;
           if (cropEditor===editor) {
-            if (onInsert) endTool();
-            else { validate(crop); focus(); }
+            // A cancelled confirmation leaves the same coordinates editable.
+            validate(crop); focus();
           }
         }
       }
@@ -755,7 +755,7 @@
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
     return {load,hide,select,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,
-      draw:startDraw,pan(value){ hold=value; updateTool(); },
+      draw:startDraw,editingCrop:()=>!!cropEditor,pan(value){ hold=value; updateTool(); },
       cancel(){ const on=!!(crop||draw||drag); if(on) endTool(); return on; }};
   };
 })();

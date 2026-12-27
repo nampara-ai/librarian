@@ -92,7 +92,7 @@
     const i = all.indexOf(document.activeElement);
     all[(i+(e.key==='ArrowDown'?1:-1)+all.length)%all.length]?.focus();
   });
-  function dialog(title,body,actions,extra) {
+  function dialog(title,body,actions,extra,prepare) {
     dismiss();
     const d=tag('dialog','panel');
     const section=tag('section');
@@ -109,9 +109,10 @@
         foot.append(button(label,null,()=>close(id),cls));
       }
       d.addEventListener('cancel',e=>{e.preventDefault();close(null);});
+      const focus=prepare?.(d,close) || d.querySelector('textarea, input');
       document.body.append(d);
       d.showModal();
-      d.querySelector('textarea, input')?.focus();
+      focus?.focus();
     });
   }
   async function confirm(title,body,yes='Continue',danger=false) {
