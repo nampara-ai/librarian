@@ -195,14 +195,33 @@ impl Vision {
             }
             Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
         })?;
-        let text = reply["choices"][0]["message"]["content"]
+        let choice = &reply["choices"][0];
+        let text = choice["message"]["content"]
             .as_str()
             .context("The careful reader returned no text")?;
-        Ok(text
-            .lines()
-            .map(plain)
-            .filter(|line| !line.is_empty())
-            .collect())
+        if choice["finish_reason"].as_str() != Some("stop") {
+            return Ok(Vec::new());
+        }
+        let mut lines = Vec::new();
+        let mut depth = 0usize;
+        for line in text.lines() {
+            if depth == 0
+                && let Some(candidate) = plain(line)
+            {
+                lines.push(candidate);
+                continue;
+            }
+            // A rejected display can span several lines. Its interior is not
+            // a set of independent readings of the other strips on the sheet.
+            for command in line.split('\\').skip(1) {
+                match command.chars().next() {
+                    Some('(' | '[') => depth += 1,
+                    Some(')' | ']') => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+        }
+        Ok(lines)
     }
 }
 
@@ -274,41 +293,110 @@ const SYMBOLS: [(&str, &str); 22] = [
     ("quad", " "),
 ];
 
-fn plain(line: &str) -> String {
+fn symbol(input: &str, raised: bool) -> Option<(&'static str, &str)> {
+    let end = input
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(input.len());
+    let (name, rest) = input.split_at(end);
+    // A raised circle denotes degrees. A baseline circle can mean composition.
+    if (raised && !matches!(name, "circ" | "degree" | "dagger" | "ddagger"))
+        || (!raised && name == "circ")
+    {
+        return None;
+    }
+    let (_, sign) = SYMBOLS.iter().find(|(known, _)| *known == name)?;
+    Some((*sign, rest.trim_start_matches(' ')))
+}
+
+// Paddle can skip an entire candidate. A partial one can still score well
+// against the strip, even when dropping a fraction bar has joined two numbers.
+fn plain(line: &str) -> Option<String> {
     let mut text = String::with_capacity(line.len());
     let mut rest = line;
-    let mut formula = false;
+    let mut formula = None;
+    let mut dollar = None;
     while let Some(letter) = rest.chars().next() {
         let after = &rest[letter.len_utf8()..];
         rest = match letter {
+            '\\' if after.starts_with(|c: char| c.is_ascii_alphabetic()) => {
+                let (sign, tail) = symbol(after, false)?;
+                text.push_str(sign);
+                tail
+            }
             '\\' => {
-                let name: &str = &after[..after
-                    .find(|c: char| !c.is_ascii_alphabetic())
-                    .unwrap_or(after.len())];
-                if name.is_empty() {
-                    let mark = after.chars().next();
-                    match mark {
-                        Some('(' | '[') => formula = true,
-                        Some(')' | ']') => formula = false,
-                        Some(mark @ ('%' | '$' | '&' | '#' | '_' | '{' | '}')) => text.push(mark),
-                        Some(',' | ';' | ' ') => text.push(' '),
-                        Some(mark) => text.extend(['\\', mark]),
-                        None => text.push('\\'),
+                let mark = after.chars().next()?;
+                let tail = &after[mark.len_utf8()..];
+                match mark {
+                    '(' | '[' if formula.is_none() => {
+                        formula = Some((if mark == '(' { ')' } else { ']' }, text.len()));
                     }
-                    &after[mark.map_or(0, char::len_utf8)..]
+                    ')' | ']' => {
+                        let (end, start) = formula.take()?;
+                        let (before, body) = text.split_at(start);
+                        let joins = |a: &str, b: &str| {
+                            a.ends_with(char::is_alphanumeric)
+                                && b.starts_with(char::is_alphanumeric)
+                        };
+                        if mark != end
+                            || body.trim().is_empty()
+                            || joins(before, body)
+                            || joins(body, tail)
+                        {
+                            return None;
+                        }
+                    }
+                    '%' | '$' | '&' | '#' | '_' | '{' | '}' => text.push(mark),
+                    ',' | ';' | ' ' => text.push(' '),
+                    _ => return None,
+                }
+                tail
+            }
+            '^' if formula.is_some() || after.starts_with('\\') || after.starts_with("{\\") => {
+                let braced = after.strip_prefix('{');
+                let (sign, tail) = symbol(braced.unwrap_or(after).strip_prefix('\\')?, true)?;
+                text.push_str(sign);
+                if braced.is_some() {
+                    tail.strip_prefix('}')?
                 } else {
-                    if let Some((_, symbol)) = SYMBOLS.iter().find(|(known, _)| *known == name) {
-                        text.push_str(symbol);
-                    }
-                    after[name.len()..].trim_start_matches(' ')
+                    tail
                 }
             }
-            '^' | '_' | '{' | '}' if formula => after,
+            '^' | '_' if after.starts_with('{') => return None,
+            '$' if formula.is_none() => {
+                // A truncated formula may have no closing dollar at all.
+                let token = after
+                    .split(|c: char| c == '$' || c.is_whitespace())
+                    .next()?;
+                if token.contains(['^', '_', '{', '}'])
+                    || token
+                        .strip_prefix('\\')
+                        .is_some_and(|s| s.starts_with(char::is_alphabetic))
+                {
+                    return None;
+                }
+                // A second price isn't a closing delimiter. Decline apparent
+                // dollar math without removing either sign from ordinary text.
+                if let Some(start) = dollar {
+                    let body = &line[start..line.len() - rest.len()];
+                    if !after.starts_with(char::is_alphanumeric)
+                        && (body.contains(['\\', '^', '_', '{', '}'])
+                            || (body.starts_with(char::is_alphanumeric)
+                                && body.ends_with(char::is_alphanumeric)))
+                    {
+                        return None;
+                    }
+                }
+                text.push('$');
+                dollar = Some(line.len() - after.len());
+                after
+            }
+            '_' | '{' | '}' | '$' | '%' | '&' | '#' | '~' if formula.is_some() => return None,
             _ => {
                 text.push(letter);
                 after
             }
         };
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (formula.is_none() && !text.is_empty()).then_some(text)
 }

@@ -138,7 +138,7 @@ impl Line {
             || words.any(|word| word.len() >= 3 && word.iter().any(|run| run.score < WEAK))
     }
 
-    fn adopt(&mut self, support: &Support, text: &[String]) {
+    fn adopt(&mut self, support: &Support, text: &[String]) -> bool {
         let width = (self.strip.image.width() as usize).max(NARROWEST);
         let stride = width.next_multiple_of(32) as f32 / support.steps as f32;
         for word in self.letters.split_mut(|letter| letter == " ") {
@@ -156,20 +156,18 @@ impl Line {
             })
             .zip(&self.letters)
             .collect();
+        // Omitted words never reach the evidence check. Keep every earlier
+        // word until a single supported replacement accounts for it.
+        let words: Vec<_> = earlier
+            .split(|(_, letter)| *letter == " ")
+            .filter_map(|runs| Some((runs.first()?.0.start, runs.last()?.0.end, runs)))
+            .collect();
         let mut merged: Vec<(Run, String)> = Vec::new();
-        let mut open = None;
+        let mut cursor = 0;
         let restore = |merged: &mut Vec<(Run, String)>, from: usize, to: usize| {
-            let within = |run: &Run| (2 * from..=2 * to).contains(&(run.start + run.end));
-            let mut runs: Vec<_> = earlier
-                .iter()
-                .filter(|(run, _)| within(run))
-                .skip_while(|(_, letter)| *letter == " ")
-                .map(|(run, letter)| (*run, (*letter).clone()))
-                .collect();
-            while runs.pop_if(|(_, letter)| letter == " ").is_some() {}
-            if !runs.is_empty() {
-                merged.append(&mut runs);
-                merged.push(blank(to));
+            for &(_, end, runs) in &words[from..to] {
+                merged.extend(runs.iter().map(|&(run, letter)| (run, letter.clone())));
+                merged.push(blank(end));
             }
         };
         let mut at = 0;
@@ -180,25 +178,35 @@ impl Line {
                 continue;
             };
             let evidence = support::evidence(places);
-            let certain = earlier
-                .iter()
-                .filter(|(run, letter)| {
-                    let middle = run.start + run.end;
-                    (2 * first.start..=2 * last.end).contains(&middle) && *letter != " "
+            if evidence <= BORNE_OUT
+                || places.iter().zip(word).any(|(place, letter)| {
+                    !letter.chars().all(char::is_alphabetic) && place.score < WEAK
                 })
-                .map(|(run, _)| run.score)
-                .reduce(f32::min)
-                .is_some_and(|least| least >= CERTAIN);
-            if certain || evidence <= BORNE_OUT {
-                open = open.or(Some(merged.last().map_or(0, |(run, _)| run.end)));
+            {
                 continue;
             }
-            if let Some(from) = open.take() {
-                restore(&mut merged, from, first.start);
+            // A run rounded to zero width still occupies its starting step.
+            let from =
+                words.partition_point(|&(start, end, _)| start < first.start && end <= first.start);
+            let to = words.partition_point(|&(start, _, _)| start < last.end);
+            if from < cursor {
+                continue;
             }
+            match &words[from..to] {
+                // A proposed addition needs evidence for every glyph.
+                [] if places.iter().all(|p| p.score >= SURE) => {}
+                [(start, end, old)]
+                    if first.start <= *start && *end <= last.end && covers(old, places, word) => {}
+                _ => continue,
+            }
+            restore(&mut merged, cursor, from);
+            cursor = to;
             merged.extend(places.iter().zip(word).map(|(place, letter)| {
-                let figure = letter.chars().any(char::is_numeric);
-                let seen = if figure { place.score } else { 1.0 };
+                let seen = if letter.chars().all(char::is_alphabetic) {
+                    1.0
+                } else {
+                    place.score
+                };
                 let run = Run {
                     letter: 0,
                     start: place.start,
@@ -210,17 +218,60 @@ impl Line {
             }));
             merged.push(blank(last.end));
         }
-        if let Some(from) = open {
-            restore(&mut merged, from, support.steps);
+        let accepted = !merged.is_empty();
+        if accepted {
+            restore(&mut merged, cursor, words.len());
+            merged.pop();
+            self.reading.stride = stride;
+            self.reading.score = trust(support.evidence);
+            (self.reading.runs, self.letters) = merged.into_iter().unzip();
         }
-        merged.pop();
-        self.reading.stride = stride;
-        self.reading.score = trust(support.evidence);
-        (self.reading.runs, self.letters) = merged.into_iter().unzip();
         for word in self.letters.split_mut(|letter| letter == " ") {
             logical(word);
         }
+        accepted
     }
+}
+
+fn covers(old: &[(Run, &String)], places: &[support::Place], word: &[String]) -> bool {
+    if old.iter().all(|(run, _)| run.score >= CERTAIN) {
+        return false;
+    }
+    // A word's span can bridge missing glyphs. Require distinct aligned
+    // places for credible letters and for digits, separators and signs.
+    // An extra decimal, sign or digit without an earlier aligned match
+    // needs the same support as an insertion into an empty gap.
+    let mut unconfirmed = places
+        .iter()
+        .zip(word)
+        .filter(|(place, letter)| place.score < SURE && !letter.chars().all(char::is_alphabetic))
+        .count();
+    let mut proposed = places.iter().zip(word);
+    for &(run, letter) in old {
+        let alphabetic = letter.chars().all(char::is_alphabetic);
+        if alphabetic && run.score < WEAK {
+            continue;
+        }
+        let middle = run.start + run.end;
+        let Some((place, next)) = proposed.find(|(place, _)| 2 * place.end > middle) else {
+            return false;
+        };
+        if 2 * place.start > middle {
+            return false;
+        }
+        if !alphabetic && letter == next && place.score < SURE {
+            unconfirmed -= 1;
+        }
+        let protected = if alphabetic { SURE } else { WEAK };
+        if letter != next
+            && (run.score >= protected
+                || place.score <= run.score
+                || (!alphabetic && place.score < SURE))
+        {
+            return false;
+        }
+    }
+    unconfirmed == 0
 }
 
 fn blank(at: usize) -> (Run, String) {
@@ -788,8 +839,9 @@ impl Paddle {
                 let Some(support) = found[row][column].take_if(|s| s.evidence > BORNE_OUT) else {
                     continue;
                 };
-                accepted += 1;
-                line.adopt(&support, &texts[column]);
+                // A matched line can have no admissible words. It should not
+                // keep the vision reader working through an unproductive page.
+                accepted += usize::from(line.adopt(&support, &texts[column]));
             }
         }
         Ok(())

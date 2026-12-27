@@ -420,7 +420,7 @@ fn work(
                 settings.push(serde_json::json!({"server":runtime_digest(binary)?}));
             }
         }
-        settings.push("vision source checks v6".into());
+        settings.push("vision source checks v7".into());
         for asset in assets::defaults()? {
             if assets::CAREFUL.contains(&asset.folder.as_str()) {
                 settings.push(asset.sha256.into());
