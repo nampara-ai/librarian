@@ -240,8 +240,45 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
 
 fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     let text = element.text.as_str();
+    // Letter-spaced headings can arrive as one source word per
+    // capital. Keep those source words and their positions intact.
+    if element.role == Role::Heading
+        && from == 0
+        && element.spans.is_empty()
+        && text.split_whitespace().take(5).count() == 5
+        && text
+            .split_whitespace()
+            .all(|s| s.len() == 1 && s.starts_with(char::is_uppercase))
+    {
+        let joined: String = text.split_whitespace().collect();
+        if crate::lexicon::recognized(&joined.to_ascii_lowercase()) {
+            return joined;
+        }
+    }
     if !options.styles {
         return text[from..].to_owned();
+    }
+    // Some academic styles set a numbered subsection title in bold on
+    // the same line as its opening sentence. Preserve the title boundary.
+    if element.role == Role::Paragraph
+        && from == 0
+        && let Some(span) = element
+            .spans
+            .first()
+            .filter(|s| s.bold && s.start == 0 && !s.code && !s.strikeout && s.link.is_none())
+        && let Some((title, body)) = text.split_at_checked(span.end as usize)
+        && title.ends_with('.')
+        && super::text::section_number(title)
+        && title
+            .split_whitespace()
+            .next()
+            .is_some_and(|n| n.trim_end_matches('.').contains('.'))
+        && body.starts_with(' ')
+        && body.trim_start().starts_with(char::is_uppercase)
+    {
+        let head = dressed(title, std::slice::from_ref(span), 0, Setting::Prose);
+        let rest = dressed(text, &element.spans[1..], title.len(), Setting::Prose);
+        return format!("{head}\n{}", rest.trim_start());
     }
     let setting = if matches!(element.role, Role::Title | Role::Heading) {
         Setting::Heading
@@ -659,7 +696,7 @@ pub fn markdown_with_locations(
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }
-                    piece.push_str(&text.replace('\n', "  \n"));
+                    piece.push_str(&body(0).replace('\n', "  \n"));
                 }
                 if piece.is_empty() {
                     continue;

@@ -1006,6 +1006,95 @@ impl Plan {
     }
 }
 
+/// A gutter between two sets of row rules separates the tables even when
+/// the rows line up and the field detector has gathered them together.
+pub(in crate::layout) fn parallel(
+    ctx: &Ctx,
+    sheet: &Sheet,
+    field: &Field,
+    grids: &[super::Grid],
+    available: &[bool],
+) -> Option<Vec<TableNode>> {
+    if grids.len() < 2 {
+        return None;
+    }
+    let mut panels: Vec<_> = grids
+        .iter()
+        .filter(|g| {
+            g.rows >= 3
+                && !g.ambiguous
+                && g.bbox.w <= 0.65 * field.bbox.w
+                && g.bbox.intersection_area(&field.bbox) >= 0.65 * g.bbox.area()
+        })
+        .collect();
+    if !(2..=8).contains(&panels.len()) {
+        return None;
+    }
+    panels.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+    if panels.windows(2).any(|p| {
+        p[0].bbox.right() + 1. > p[1].bbox.x
+            || p[0].rows != p[1].rows
+            || p[0]
+                .row_edges
+                .iter()
+                .zip(&p[1].row_edges)
+                .any(|(a, b)| (a - b).abs() > 2.)
+    }) {
+        return None;
+    }
+    // No part of the body may fall in the gutter between panels.
+    if field.pieces.iter().any(|&i| {
+        let piece = sheet.pieces[i].bbox;
+        let first = panels[0].bbox;
+        piece.cy() >= first.y
+            && piece.cy() <= first.bottom()
+            && !panels.iter().any(|g| g.bbox.contains_center(&piece))
+    }) {
+        return None;
+    }
+    let mut tables = vec![];
+    for panel in panels {
+        let bbox = panel.bbox;
+        let indices: Vec<_> = field
+            .pieces
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let p = sheet.pieces[i].bbox;
+                bbox.contains_center(&p)
+                    || (panel.rows_only
+                        && p.cx() >= bbox.x
+                        && p.cx() <= bbox.right()
+                        && p.cy() < bbox.y
+                        && p.cy() > bbox.y - 4. * ctx.stats.body)
+            })
+            .collect();
+        if indices.len() < 4 {
+            return None;
+        }
+        let region = union_all(indices.iter().map(|&i| sheet.pieces[i].bbox));
+        let plan = Plan::new(ctx, sheet, &indices, region)?;
+        let table = assemble_bands(ctx, plan, field.likely, Some(panel))?;
+        let words: usize = indices.iter().map(|&i| sheet.pieces[i].words.len()).sum();
+        if table.rows < 3
+            || table.cols < 2
+            || table.words().count() != words
+            || table.words().any(|i| !available[i as usize])
+        {
+            return None;
+        }
+        tables.push(table);
+    }
+    // Allow an external heading and footnotes to return to the text flow.
+    // Refuse a split that would strand the main body of the field.
+    if tables.iter().map(|t| t.words().count()).sum::<usize>() * 5 < field.words * 4
+        || tables.windows(2).any(|p| p[0].rows != p[1].rows)
+    {
+        return None;
+    }
+    Some(tables)
+}
+
 // A second set of period labels can be isolated inside a field that
 // spans two statements. Recompute both column layouts independently.
 // A failed split leaves the original reading intact.
@@ -1104,7 +1193,16 @@ pub(crate) fn rebuilt(ctx: &Ctx, table: &TableNode) -> Vec<TableNode> {
         .unwrap_or_default()
 }
 
-fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
+fn assemble(ctx: &Ctx, plan: Plan, likely: f32) -> Option<TableNode> {
+    assemble_bands(ctx, plan, likely, None)
+}
+
+fn assemble_bands(
+    ctx: &Ctx,
+    mut plan: Plan,
+    likely: f32,
+    grid: Option<&super::Grid>,
+) -> Option<TableNode> {
     let cols = plan.tracks.len();
     let seams: Vec<f32> = plan
         .seams(ctx)
@@ -1112,7 +1210,26 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
         .map(super::super::judge::seam)
         .collect();
     let head = plan.head(ctx);
-    let head = if head == plan.courses.len() { 1 } else { head };
+    // Parallel grids with a blank corner can lose the first named
+    // record to the heading. Require two complete numeric rows below
+    // the printed column names, one text line per physical band.
+    let first_body = grid.is_some_and(|g| !g.rows_only && plan.courses.len() == g.rows as usize)
+        && plan.courses.len() >= 3
+        && plan.courses[0].parts.len() + 1 == cols
+        && plan.courses[0]
+            .parts
+            .iter()
+            .all(|p| p.from > 0 && !p.figure)
+        && plan.courses[1..3].iter().all(|row| {
+            row.parts.len() == cols
+                && row.parts[0].from == 0
+                && row.parts[1..].iter().filter(|p| p.figure).count() * 2 >= cols - 1
+        });
+    let head = if head == plan.courses.len() || first_body {
+        1
+    } else {
+        head
+    };
     for course in &mut plan.courses[..head] {
         let inks: Vec<(f32, f32)> = course
             .parts
@@ -1129,6 +1246,11 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
         let joined = at > 0
             && at != head
             && seams[at - 1] > 0.5
+            && !grid.is_some_and(|g| {
+                g.row_edges
+                    .iter()
+                    .any(|y| *y > plan.courses[at - 1].bbox.cy() && *y < course.bbox.cy())
+            })
             && rows.last().is_some_and(|row| {
                 let spans: Vec<(usize, usize)> = row.iter().map(|c| (c.0, c.1)).collect();
                 fits(&spans, course)

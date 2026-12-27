@@ -208,17 +208,25 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
         gray.width() as f32 / page.width,
         gray.height() as f32 / page.height,
     );
+    let mut marks = Vec::new();
     let mut lines: BTreeMap<u32, Vec<Look>> = BTreeMap::new();
     for (index, word) in page.words.iter().enumerate().filter(|(_, w)| read(w)) {
         let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
         let area = [
             ((word.bbox.x * sx) as u32).saturating_sub(1),
             ((word.bbox.y * sy) as u32).saturating_sub(1),
-            ((word.bbox.right() * sx).ceil() as u32 + 1).min(gray.width()),
-            ((word.bbox.bottom() * sy).ceil() as u32 + 1).min(gray.height()),
+            ((word.bbox.right() * sx).ceil() as u32)
+                .saturating_add(1)
+                .min(gray.width()),
+            ((word.bbox.bottom() * sy).ceil() as u32)
+                .saturating_add(1)
+                .min(gray.height()),
         ];
         if letters == 0 || area[0] >= area[2] || area[1] >= area[3] {
             continue;
+        }
+        if highlighted(image, area) {
+            marks.push(index);
         }
         let size = (word.size * sy).max(1.0);
         if let Some((stroke, slant)) = look(&gray, area) {
@@ -231,6 +239,9 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
                 dense: word.text.chars().any(dense),
             });
         }
+    }
+    for index in marks {
+        page.words[index].marks.highlight = true;
     }
     let mut lines: Vec<Vec<Look>> = lines.into_values().collect();
     for looks in &mut lines {
@@ -261,4 +272,163 @@ pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
         word.marks.strikeout &= before || !word.text.chars().any(barred);
     }
     page.rules = drawn;
+}
+
+fn eligible(word: &Word) -> bool {
+    word.hidden
+        && word.size.is_finite()
+        && word.size > 0.
+        && word.bbox.w > 0.
+        && word.bbox.h > 0.
+        && word.excluded.is_none()
+        && !word.rotated
+        && word.bbox.finite()
+        && word.origin == Origin::Native
+}
+
+pub(super) fn flat_layer(page: &PageInput) -> bool {
+    if !(6..=4096).contains(&page.words.len()) || page.images.is_empty() {
+        return false;
+    }
+    let area = page.width * page.height;
+    if !area.is_finite() || area <= 0.0 || !page.images.iter().any(|r| r.w * r.h >= area * 0.5) {
+        return false;
+    }
+    let count = page.words.iter().filter(|w| eligible(w)).count();
+    count * 2 > page.words.len()
+        && page
+            .words
+            .iter()
+            .filter(|w| eligible(w))
+            .map(|w| w.bbox.w * w.bbox.h)
+            .sum::<f32>()
+            < area * 1.5
+}
+
+// Treat the hidden transcript as coordinates on a disposable copy. Copy
+// back style evidence only. Never validate or expose a hidden word here.
+pub(super) fn layer(page: &mut PageInput, image: &DynamicImage, first: u32) {
+    let mut sample = PageInput {
+        width: page.width,
+        height: page.height,
+        words: page.words.iter().filter(|w| eligible(w)).cloned().collect(),
+        ..Default::default()
+    };
+    for word in &mut sample.words {
+        word.origin = Origin::OcrLayer;
+        word.font = first;
+    }
+    style(&mut sample, image, first);
+    for (word, found) in page
+        .words
+        .iter_mut()
+        .filter(|w| eligible(w))
+        .zip(sample.words)
+    {
+        word.marks.highlight |= found.marks.highlight;
+        word.marks.underline |= found.marks.underline;
+        word.marks.strikeout |= found.marks.strikeout;
+        if found.font != first {
+            word.ink_font = Some(found.font);
+        }
+    }
+}
+
+// Sample across the full word. A marker leaves a bright, chromatic band
+// behind dark strokes. Reject tinted paper and broad coloured panels by
+// requiring clear paper on both sides of the line.
+fn highlighted(image: &DynamicImage, [left, top, right, bottom]: [u32; 4]) -> bool {
+    use image::GenericImageView;
+    let height = bottom - top;
+    let width = right - left;
+    if height < 6 || width < 8 || top < height || bottom.saturating_add(height) >= image.height() {
+        return false;
+    }
+    let sample = |x, y| {
+        let [r, g, b, _] = image.get_pixel(x, y).0;
+        let high = r.max(g).max(b);
+        let low = r.min(g).min(b);
+        (
+            high >= 180 && high - low >= 70 && u16::from(r) + u16::from(g) + u16::from(b) >= 355,
+            high < 135,
+        )
+    };
+    let mut ink = 0;
+    let mut tint = 0;
+    let mut outside = 0;
+    for col in 0..12 {
+        let x = left + (2 * col + 1) * width / 24;
+        for row in 0..6 {
+            let y = top + (2 * row + 1) * height / 12;
+            let (band, dark) = sample(x, y);
+            ink += i32::from(dark);
+            tint += i32::from(band);
+        }
+        outside += i32::from(sample(x, top - height).0) + i32::from(sample(x, bottom + height).0);
+    }
+    tint >= 36 && ink >= 3 && outside <= 3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Rgb, RgbImage};
+
+    #[test]
+    fn marker_needs_text_and_local_colour() {
+        let paper = Rgb([248, 248, 248]);
+        let colour = Rgb([245, 238, 53]);
+        let page = |background, letters| {
+            DynamicImage::ImageRgb8(RgbImage::from_fn(64, 64, |x, y| {
+                if !(20..40).contains(&y) {
+                    background
+                } else if letters && x % 5 == 0 {
+                    Rgb([33, 33, 33])
+                } else {
+                    colour
+                }
+            }))
+        };
+        let area = [4, 21, 60, 39];
+        assert!(highlighted(&page(paper, true), area));
+        assert!(!highlighted(&page(paper, false), area));
+        assert!(!highlighted(&page(colour, true), area));
+    }
+
+    #[test]
+    fn recovered_styles_cannot_change_visibility_or_replace_source_words() {
+        let mut page = PageInput {
+            width: 64.,
+            height: 64.,
+            images: vec![Rect::new(0., 0., 64., 64.)],
+            words: (0..8)
+                .map(|n| Word {
+                    text: format!("unit{n}"),
+                    bbox: Rect::new(4., 4. + n as f32 * 7., 18., 6.),
+                    size: 7.,
+                    hidden: n != 0,
+                    rotated: n == 1,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert!(flat_layer(&page));
+        let original = page.words.clone();
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(64, 64, Rgb([250; 3])));
+        layer(&mut page, &image, 1);
+        assert_eq!(page.words.len(), original.len());
+        for (was, now) in original.iter().zip(&page.words) {
+            assert_eq!(was.text, now.text);
+            assert_eq!(was.origin, now.origin);
+            assert_eq!(was.hidden, now.hidden);
+            assert_eq!(was.bbox, now.bbox);
+            assert_eq!(was.font, now.font);
+            assert_eq!(was.marks, now.marks);
+        }
+        for word in &mut page.words {
+            word.hidden = false;
+        }
+        assert!(!flat_layer(&page));
+    }
 }

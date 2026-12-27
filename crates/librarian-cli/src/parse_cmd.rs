@@ -27,6 +27,7 @@ pub struct Request<'a> {
     pub words: bool,
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
+    pub selective: bool,
     pub careful: Option<Careful<'a>>,
     pub structure: Option<parse::Scope>,
     pub json: bool,
@@ -335,6 +336,9 @@ fn work(
         serde_json::to_value(request.ocr)?,
         serde_json::to_value(request.structure)?,
     ];
+    if request.selective {
+        settings.push("selective".into());
+    }
     if request.careful.is_some() {
         settings.push("careful".into());
     }

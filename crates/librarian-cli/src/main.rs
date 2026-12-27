@@ -322,7 +322,8 @@ enum Command {
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// `careful` also reads doubtful lines with a local vision model, which is much slower
+        /// `selective` reads uncovered scans and large image regions, skipping small
+        /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
         /// The llama-server program that `--ocr=careful` starts. The default is the one beside this program or an installed one
@@ -382,6 +383,7 @@ enum ConfigCommand {
 }
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
+    Selective,
     Standard,
     Careful,
 }
@@ -578,6 +580,7 @@ async fn run(cli: Cli) -> Result<u8> {
                 options,
                 words,
                 ocr: ocr.map(|_| language.as_str()),
+                selective: ocr == Some(OcrEffort::Selective),
                 careful: (ocr == Some(OcrEffort::Careful)).then_some(parse_cmd::Careful {
                     server: llama_server.as_deref(),
                 }),

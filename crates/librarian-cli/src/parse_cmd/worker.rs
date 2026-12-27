@@ -73,6 +73,7 @@ pub struct Settings {
     pub options: RenderOptions,
     pub words: bool,
     pub ocr: Option<String>,
+    pub selective: bool,
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub spread: Spread,
@@ -274,10 +275,11 @@ impl Bench {
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         let mut told = Instant::now();
-        let parsed = parse::parse_file(
+        let parsed = parse::parse_file_with_routing(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
             engines,
+            self.settings.selective,
             |at, of| {
                 if told.elapsed().as_millis() >= 200 {
                     told = Instant::now();

@@ -88,6 +88,10 @@ pub struct Word {
     pub bbox: Rect,
     /// Index into [`DocumentInput::fonts`].
     pub font: u32,
+    /// Face inferred from visible strokes behind a hidden transcript.
+    /// The source font index remains unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_font: Option<u32>,
     /// Effective font size in points.
     pub size: f32,
     /// Source line identifier from the miner; used only to break ties.

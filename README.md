@@ -220,6 +220,7 @@ librarian parse folder -o results --create-output --recursive
 librarian parse folder -o results --recursive --jobs 8 --timeout 120
 librarian parse folder -o results --recursive --replace
 librarian parse scan.pdf -o results --ocr
+librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
@@ -244,6 +245,12 @@ librarian doctor
 librarian doctor --load-engines
 librarian --help
 ```
+
+**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+
+Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+
+The table reader checks repeated column groups, aligned amount columns, parallel panels and drawn or shaded grids. The heading reader uses spacing and adjacent text as evidence for stacked labels and section breaks.
 
 **Export this edition** in the document menu writes the same three formats as `export`. Markdown uses the current presentation settings. Plain text reads the accepted body, labels table values, and includes linked notes at first reference. An Open Knowledge Format (OKF) v0.1 directory contains a linked index, a concept with edition metadata and the images it references. Repeating the same export reuses the matching result. Export uses the existing job and makes no model requests.
 

@@ -47,6 +47,52 @@ fn outlined_text(page: &PageInput) -> bool {
     lines >= 4
 }
 
+// Keep scan coverage on sparse pages (including forms with a few typed
+// answers). On a text-rich page, leave small illustrations in the review
+// queue. A substantial pre-existing OCR layer can supply the words.
+pub(super) fn select(page: &PageInput, region: Rect) -> bool {
+    let substantial = region.area() >= 0.15 * page.width * page.height;
+    let sparse = || {
+        page.words
+            .iter()
+            .filter(|w| w.excluded.is_none() && w.text.contains(char::is_alphanumeric))
+            .take(24)
+            .count()
+            < 24
+    };
+    if !substantial && !sparse() || !page.needs_reading(region) {
+        return false;
+    }
+    // A full-page picture can sit behind selectable text. Count occupied
+    // areas as well as words so a few typed answers, a masthead or a
+    // single narrow column cannot suppress the reading of a form.
+    if !substantial || page.words.len() < 120 {
+        return true;
+    }
+    let mut mask = 0_u64;
+    let mut count = 0;
+    for word in &page.words {
+        if word.hidden
+            || word.excluded.is_some()
+            || word.rotated
+            || !word.bbox.finite()
+            || !region.contains_center(&word.bbox)
+            || word.text.contains('\u{fffd}')
+            || !word.text.contains(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let x = (8. * (word.bbox.cx() - region.x) / region.w) as u32;
+        let y = (8. * (word.bbox.cy() - region.y) / region.h) as u32;
+        mask |= 1 << (8 * y.min(7) + x.min(7));
+        count += 1;
+        if count >= 120 && mask.count_ones() >= 40 {
+            return false;
+        }
+    }
+    true
+}
+
 fn sizable(page: &PageInput, region: &Rect) -> bool {
     region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
 }
@@ -759,4 +805,44 @@ pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod selection {
+    use super::*;
+
+    #[test]
+    fn spare_answers_cannot_mask_an_unread_scan() {
+        let full = Rect::new(0., 0., 600., 800.);
+        let logo = Rect::new(530., 740., 60., 50.);
+        let mut page = PageInput {
+            width: 600.,
+            height: 800.,
+            images: vec![full],
+            ..Default::default()
+        };
+        let word = |i: usize| Word {
+            text: "sample".into(),
+            size: 11.,
+            bbox: Rect::new(
+                12. + (i % 8) as f32 * 70.,
+                16. + (i / 8) as f32 * 26.,
+                32.,
+                10.,
+            ),
+            ..Default::default()
+        };
+        assert!(select(&page, full));
+        page.words.extend((0..8).map(word));
+        assert!(select(&page, full));
+        page.words.extend((8..128).map(|_| word(0)));
+        assert!(select(&page, full));
+        assert!(!select(&page, logo));
+        page.words = (0..224).map(word).collect();
+        assert!(!select(&page, full));
+        for w in &mut page.words {
+            w.text = "\u{fffd}".into();
+        }
+        assert!(select(&page, full));
+    }
 }

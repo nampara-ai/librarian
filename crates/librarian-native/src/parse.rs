@@ -391,6 +391,17 @@ pub fn parse_file(
     engines: Engines<'_>,
     progress: impl FnMut(usize, usize) -> Result<()>,
 ) -> Result<Parsed> {
+    parse_file_with_routing(pdfium, path, engines, false, progress)
+}
+
+/// Selective OCR leaves small illustrations on text-rich sheets for review.
+pub fn parse_file_with_routing(
+    pdfium: impl FnOnce() -> Result<Pdfium>,
+    path: &Path,
+    engines: Engines<'_>,
+    selective: bool,
+    progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<Parsed> {
     if drawn(path) {
         let pdf = supported(path);
         let (file, lost) = if pdf {
@@ -407,7 +418,11 @@ pub fn parse_file(
             engines,
             None,
             progress,
-            RasterPass::Legacy,
+            if selective {
+                RasterPass::Selective
+            } else {
+                RasterPass::Legacy
+            },
         )?;
         if !pdf {
             parsed.input.format = crate::extract::format(path);
@@ -475,6 +490,7 @@ pub(crate) fn parse_retaining(
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum RasterPass {
     Legacy,
+    Selective,
     Studio { only_missing: bool },
     Pixels,
 }
@@ -532,7 +548,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let Engines {
         mut reader,
         modelled,
-        drawing,
+        mut drawing,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -554,12 +570,14 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let opened = started.elapsed();
     let pages = pdf.pages().len() as usize;
     progress(0, pages)?;
+    let selective = pass == RasterPass::Selective;
+    let pass = if selective { RasterPass::Legacy } else { pass };
     let mut input = if pass == RasterPass::Pixels {
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
         let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy)?;
-        if let Some(drawing) = drawing {
+        if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
         mined
@@ -595,9 +613,40 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 .into_iter()
                 .map(|rect| {
                     let missing = pass == RasterPass::Studio { only_missing: true };
-                    (rect, reading && (!missing || page.needs_reading(rect)))
+                    let selected = if selective {
+                        raster::select(page, rect)
+                    } else {
+                        !missing || page.needs_reading(rect)
+                    };
+                    (rect, reading && selected)
                 })
                 .collect();
+            // Workers disable optional drawing on retry. A bad appearance
+            // stream must not prevent recovery of the original transcript.
+            if legacy
+                && !cropping
+                && (!reading || selective)
+                && unreadable.is_empty()
+                && !regions.iter().any(|(_, selected)| *selected)
+                && let Some(tell) = drawing.as_deref_mut()
+                && ink::flat_layer(page)
+            {
+                tell(true);
+                let drawn = pdf.pages().get(index as i32).and_then(|source| {
+                    let bitmap = source.render_with_config(
+                        &PdfRenderConfig::new()
+                            .set_target_width(((page.width * 200. / 72.) as i32).clamp(900, 1800))
+                            .set_maximum_height(2400)
+                            .limit_render_image_cache_size(true),
+                    )?;
+                    bitmap.as_image()
+                });
+                tell(false);
+                if let Ok(image) = drawn {
+                    let first = *font.get_or_insert_with(|| ocr_faces(fonts));
+                    ink::layer(page, &image, first);
+                }
+            }
             if unreadable.is_empty() && regions.is_empty() {
                 return Ok(None);
             }
@@ -1832,6 +1881,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     (p.size, p.baseline) = p.base();
                 }
                 words.push(Word {
+                    ink_font: None,
                     superscript_start: raised_digits(&p, &chars, display),
                     scripts: if studio { Vec::new() } else { p.scripts() },
                     marks: Marks::default(),

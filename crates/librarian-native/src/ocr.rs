@@ -190,6 +190,9 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
         .map(|(mut word, key)| {
             let (line, top, bottom) = bounds[&key];
             word.line = line;
+            // Keep the original glyph extent for stroke and size measurements.
+            // The expanded line box remains available for matching native text.
+            word.ink = Some(word.rect);
             word.rect[1] = top;
             word.rect[3] = bottom - top;
             word

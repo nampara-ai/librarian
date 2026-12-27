@@ -1,6 +1,7 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
-mod framed;
+pub(super) mod columns;
+pub(super) mod framed;
 pub(super) mod grouped;
 pub mod open;
 pub(super) mod paint;

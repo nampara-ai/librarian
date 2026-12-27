@@ -76,6 +76,7 @@ fn settle_body_boundary(table: &mut Element) {
         stub: bool,
         values: usize,
         amounts: usize,
+        dashes: usize,
         numbers: usize,
         unsuitable: bool,
     }
@@ -116,6 +117,7 @@ fn settle_body_boundary(table: &mut Element) {
             band.stub = letters;
         } else {
             band.values += 1;
+            band.dashes += usize::from(matches!(s, "-" | "–" | "—" | "−"));
             band.numbers += usize::from(number);
             band.amounts += usize::from(number && s.contains(|c: char| "$€£¥₹%,.".contains(c)));
         }
@@ -123,7 +125,15 @@ fn settle_body_boundary(table: &mut Element) {
     let mut end = (1..head)
         .find(|&i| {
             let b = bands[i];
-            b.stub && b.values >= 2 && 2 * b.amounts > b.values
+            let next = bands[i + 1];
+            // A run of measurements interspersed with printed dashes
+            // can be a record whose left label spans several rows.
+            (b.stub && b.values >= 2 && 2 * b.amounts > b.values)
+                || (b.amounts >= 2
+                    && b.dashes > 0
+                    && b.amounts + b.dashes + 1 >= b.values
+                    && next.amounts >= 2
+                    && next.values == b.values)
         })
         .unwrap_or(head);
     if end == head {
@@ -683,6 +693,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
     for (index, grid) in grids.iter().enumerate() {
+        let mut check_occupancy = false;
         let caption = figure_caption(&grid.bbox);
         if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
@@ -694,7 +705,18 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             // framed() verify the header gaps and repeated row alignment.
             let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
             if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
-                continue;
+                // Multiline text in a drawn matrix can score as prose. Require
+                // two physical axes and enough occupied rows before trusting it.
+                if grid.rows_only
+                    || grid.ambiguous
+                    || grid.cols < 3
+                    || grid.rows < 3
+                    || grid.cells.len() < 12
+                    || held.len() * 3 < 2 * grid.cells.len()
+                {
+                    continue;
+                }
+                check_occupancy = true;
             }
             let mut inside = vec![0usize; fields.len()];
             for field in held.iter().filter_map(|&i| owner[i]) {
@@ -793,6 +815,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         if let Some(mut table) = from_grid(ctx, grid, &usable)
             .filter(|table| (!pictured || table.filled()) && !(rivalled && table.crowded(ctx)))
             .filter(|table| {
+                !check_occupancy
+                    || (table.filled()
+                        && table
+                            .cells
+                            .iter()
+                            .filter(|cell| !cell.words.is_empty())
+                            .count()
+                            * 3
+                            >= table.cells.len() * 2)
+            })
+            .filter(|table| {
                 !(learned
                     && table.crowded(ctx)
                     && fields.iter().any(|field| {
@@ -855,7 +888,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if !eligible_field(field, &table_boxes, &figures) {
                 continue;
             }
-            for table in super::tables::open::statements(ctx, sheet, field, &fields, &available) {
+            let tables = super::tables::open::parallel(ctx, sheet, field, &grids, &available)
+                .unwrap_or_else(|| {
+                    super::tables::open::statements(ctx, sheet, field, &fields, &available)
+                });
+            for table in tables {
                 if !table.words().all(|id| available[id as usize]) {
                     continue;
                 }
@@ -869,6 +906,22 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
 
+    // A page made entirely of labels may yield no text field.
+    if learned
+        && table_boxes.is_empty()
+        && let Some(table) = super::tables::paint::standalone(ctx, &available)
+            .or_else(|| super::tables::framed::schedule(ctx, &available))
+        && !figures
+            .iter()
+            .any(|r| r.intersection_area(&table.bbox) > 0.)
+    {
+        for id in table.words() {
+            available[id as usize] = false;
+            taken[id as usize] = true;
+        }
+        table_boxes.push(table.bbox);
+        atoms.push(Node::Table(table));
+    }
     // Vector figures, with the words drawn inside them. A single shape that
     // holds running text is a panel or frame around content, not a figure:
     // left in, it would glue everything it surrounds into one picture.
@@ -1042,7 +1095,16 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     flows.push(flow as u32);
                 }
             }
-            Node::Table(table) => {
+            Node::Table(mut table) => {
+                if !table.modelled {
+                    if let Some(label) = elements.last()
+                        && super::tables::columns::attach(ctx, &mut table, label)
+                    {
+                        elements.pop();
+                        flows.pop();
+                    }
+                    super::tables::columns::regroup(ctx, &mut table);
+                }
                 if table.confidence < 0.6 {
                     uncertain_tables.push(table.bbox);
                 }
@@ -1055,6 +1117,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 tally.hyphens_kept += composed.hyphens_kept;
                 tally.hyphens_removed += composed.hyphens_removed;
                 e.text = composed.text;
+                e.spans = composed.spans;
                 let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
                 e.font_size = super::geom::median(&mut sizes);
                 e.words = words;

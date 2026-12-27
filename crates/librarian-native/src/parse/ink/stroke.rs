@@ -127,11 +127,15 @@ pub fn bold(lines: &[Vec<Look>]) -> Option<Vec<Vec<bool>>> {
         .collect();
     while left.len() >= PARAGRAPHS {
         let near = |size: f32| left.iter().filter(move |w| (w.0 - size).abs() < 0.07);
-        let Some(size) = left
-            .iter()
-            .map(|w| w.0)
-            .max_by_key(|&size| near(size).count())
-        else {
+        // Compare against a sorted copy. Keep original order for ties.
+        let mut sizes: Vec<_> = left.iter().map(|w| w.0).collect();
+        sizes.sort_unstable_by(f32::total_cmp);
+        let count = |size: f32| {
+            let lo = sizes.partition_point(|&x| x - size <= -0.07);
+            let hi = sizes.partition_point(|&x| x - size < 0.07);
+            hi.saturating_sub(lo)
+        };
+        let Some(size) = left.iter().map(|w| w.0).max_by_key(|&size| count(size)) else {
             break;
         };
         let group: Vec<f32> = near(size).map(|w| w.1).collect();

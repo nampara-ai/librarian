@@ -34,7 +34,8 @@ impl Ctx<'_> {
         let word = self.word(id);
         // OCR overlay fonts position searchable text over a scan. Their style
         // (commonly Courier) says nothing about the type on the printed page.
-        let font = self.fonts.get(word.font as usize)?;
+        let face = word.ink_font.filter(|_| word.hidden).unwrap_or(word.font);
+        let font = self.fonts.get(face as usize)?;
         (!word.ocr_typography() || font.name.starts_with("ocr-")).then_some(font)
     }
 }
@@ -75,6 +76,32 @@ fn unspaced(c: char) -> bool {
         | 0xF900..=0xFAFF
         | 0xFF01..=0xFF9F
         | 0x20000..=0x3FFFF)
+}
+
+// A switch to a Latin font can put a CJK ordinal into three PDF
+// words. Rejoin only if both physical gaps support a single label.
+fn cjk_ordinal(ctx: &Ctx, line: &Line, at: usize) -> bool {
+    let start = if ctx.word(line.words[at - 1]).text.ends_with('第') {
+        at - 1
+    } else if at >= 2 && ctx.word(line.words[at]).text.starts_with(wide) {
+        at - 2
+    } else {
+        return false;
+    };
+    let Some([a, number, c]) = line.words.get(start..start + 3) else {
+        return false;
+    };
+    let (prefix, digits, suffix) = (ctx.word(*a), ctx.word(*number), ctx.word(*c));
+    let near = |a: &Word, b: &Word| {
+        let gap = (b.bbox.x - a.bbox.right()).max(a.bbox.x - b.bbox.right());
+        gap < 0.45 * word_size(b)
+    };
+    prefix.text.ends_with('第')
+        && suffix.text.starts_with(wide)
+        && !digits.text.is_empty()
+        && digits.text.bytes().all(|b| b.is_ascii_digit())
+        && near(prefix, digits)
+        && near(digits, suffix)
 }
 
 fn one_address(uri: Option<&str>, left: &str, right: &str) -> bool {
@@ -196,7 +223,7 @@ pub(crate) struct Line {
     pub tokens: usize,
 }
 
-fn wide(c: char) -> bool {
+pub(super) fn wide(c: char) -> bool {
     matches!(u32::from(c), 0x3040..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF)
 }
 
@@ -773,7 +800,17 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         && !word.text.contains(char::is_alphanumeric)
                         && !word.text.starts_with("..")
                         && left.text.ends_with(char::is_alphanumeric);
-                    separator = if stretched || trailing { "" } else { " " };
+                    // A label and its colon are often separate PDF spans.
+                    let label = word.text == ":"
+                        && left.text.ends_with(char::is_alphabetic)
+                        && ctx.font(before).is_some_and(|f| f.bold && !f.mono)
+                        && gap < 0.4 * word_size(word);
+                    separator =
+                        if stretched || trailing || label || cjk_ordinal(ctx, line, word_index) {
+                            ""
+                        } else {
+                            " "
+                        };
                 } else if join == Join::Lines {
                     separator = "\n";
                 } else {

@@ -81,6 +81,126 @@ fn numbered_line(text: &str) -> Option<u16> {
     first.parse().ok()
 }
 
+// A short caption-like phrase set off in the same type as the body
+// needs both whitespace and evidence from the following content.
+fn paragraph_intro(
+    before: &Element,
+    line: &Element,
+    following: &[Element],
+    above: f32,
+    below: f32,
+) -> bool {
+    let after = &following[0];
+    let text = line.text.trim();
+    let size = line.font_size;
+    if line.role != Role::Paragraph || line.bbox.h > 1.5 * size || !(0.0..=3.0).contains(&below) {
+        return false;
+    }
+    if after.role == Role::Heading {
+        return after.bbox.x > line.bbox.x + size
+            && after.bbox.right() < line.bbox.right() - size
+            && covered(after, |s| s.underline)
+            && capitals(&after.text)
+            && text.split_whitespace().take(2).all(capitals);
+    }
+    if above < 0.75 || below < 0.5 {
+        return false;
+    }
+    let aligned = (line.bbox.x - after.bbox.x).abs() <= 1.5 * size;
+    if after.role == Role::ListItem
+        && aligned
+        && text.ends_with(['?', ':', '？', '：'])
+        && (line.bold || covered(line, |s| s.italic))
+        && following
+            .get(1)
+            .is_some_and(|e| e.page == line.page && e.role == Role::ListItem)
+    {
+        return true;
+    }
+    let label = text.trim_end_matches([':', '：']);
+    let count = label.chars().count();
+    if !(2..=60).contains(&count)
+        || !label
+            .chars()
+            .all(|c| c.is_alphabetic() || c.is_whitespace())
+    {
+        return false;
+    }
+    let named = label
+        .split_whitespace()
+        .filter(|w| w.starts_with(char::is_uppercase))
+        .count()
+        >= 2
+        && label
+            .split_whitespace()
+            .all(|w| w.starts_with(char::is_uppercase) || w.chars().count() <= 3);
+    // On searchable scans the overlay's font size varies by word.
+    // Look for a short isolated label introducing body text or a list.
+    let isolated = above >= 1.5 && below >= 1.25;
+    if matches!(before.role, Role::Paragraph | Role::Heading)
+        && after.text.chars().nth(count).is_some()
+    {
+        if isolated && after.role == Role::ListItem && named && after.bbox.x > line.bbox.x {
+            return true;
+        }
+        if capitals(label)
+            && count >= 4
+            && after.role == Role::Paragraph
+            && (isolated
+                || (label.len() < text.len() && above >= 1.5 && after.bbox.x > line.bbox.x))
+        {
+            return true;
+        }
+    }
+    after.role == Role::Paragraph
+        && aligned
+        && below >= 0.75
+        && after.text.chars().nth((2 * count).max(35)).is_some()
+        && (named || (count <= 16 && text.chars().all(super::text::wide)))
+}
+
+fn title_groups(elements: &mut [Element]) {
+    // Three or more short centered lines of capitals at a shared
+    // pitch form a title stack. Preserve their separate printed labels.
+    for group in elements.chunk_by_mut(|a, b| {
+        a.page == b.page
+            && a.evidence == Evidence::Layout
+            && b.evidence == Evidence::Layout
+            && a.origin == Origin::Native
+            && b.origin == Origin::Native
+            && (a.bbox.cx() - b.bbox.cx()).abs() < 0.5 * a.font_size
+            && (a.font_size - b.font_size).abs() < 0.1 * a.font_size
+            && (0.0..a.font_size).contains(&(b.bbox.y - a.bbox.bottom()))
+            && matches!(a.role, Role::Paragraph | Role::ListItem | Role::Heading)
+            && matches!(b.role, Role::Paragraph | Role::ListItem | Role::Heading)
+            && capitals(&a.text)
+            && capitals(&b.text)
+    }) {
+        if group.len() >= 3
+            && group.iter().any(|e| e.role == Role::Paragraph)
+            && group.iter().all(|e| {
+                !e.text
+                    .trim_start()
+                    .starts_with(['•', '☑', '☐', '▪', '◦', '-'])
+            })
+            && group.iter().all(|e| {
+                e.bbox.h <= 1.25 * e.font_size
+                    && !e.text.ends_with(['.', ','])
+                    && e.role != Role::Heading
+                    && !e.text.contains('\u{fffd}')
+            })
+            && group
+                .iter()
+                .any(|e| (e.bbox.w - group[0].bbox.w).abs() > 2.0 * e.font_size)
+        {
+            for e in group {
+                e.role = Role::Heading;
+                e.level = None;
+            }
+        }
+    }
+}
+
 fn display_lines(elements: &mut [Element]) {
     for i in 1..elements.len().saturating_sub(1) {
         let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
@@ -100,6 +220,11 @@ fn display_lines(elements: &mut [Element]) {
         let above = (line.bbox.y - before.bbox.bottom()) / size;
         let below = (after.bbox.y - line.bbox.bottom()) / size;
         let text = line.text.trim();
+        if paragraph_intro(before, line, &elements[i + 1..], above, below) {
+            elements[i].role = Role::Heading;
+            elements[i].level = None;
+            continue;
+        }
         let chars = text.chars().count();
         if !(0.0..=3.0).contains(&below)
             || !(3..=100).contains(&chars)
@@ -283,6 +408,7 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     if pages == 1 {
         section_at_margin(elements);
     }
+    title_groups(elements);
     display_lines(elements);
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
