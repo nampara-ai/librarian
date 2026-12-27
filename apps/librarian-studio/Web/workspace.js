@@ -212,8 +212,11 @@
     if (!booted) return;
     embeddedStatus();
     const dirty=inspector.dirty();
+    cmd('refresh').hidden=!blocked || !summary;
+    cmd('recover').hidden=blocked || !drafts.count();
+    cmd('refresh').disabled=cmd('recover').disabled=busy();
     $('statusText').classList.toggle('warning',blocked||dirty);
-    $('statusText').textContent=blocked?'Refresh required · check saved changes':saving?'Saving…':
+    $('statusText').textContent=blocked?'Check the last save':saving?'Saving…':
       dirty?'Unsaved changes · ⌘S to save':summary?
       (summary.damaged_images?.length?quantity(summary.damaged_images.length,'damaged image'):
       summary.sensitive_pages?.length?quantity(summary.sensitive_pages.length,'page')+' flagged for publication':
@@ -966,7 +969,10 @@
       if (document.querySelector('dialog[open]')) return;
       if (name==='cancel') return await setup.cancel();
       if (name==='help') return help();
-      if (name==='recover' && !busy()) return await drafts.recover();
+      if (name==='recover' && !busy()) {
+        try { return await drafts.recover(); }
+        finally { status(); }
+      }
       if (name==='reveal' && project) return await call('reveal',{ticket:project.ticket});
       if ((name==='models'||name==='doctor') && !busy()) return await setup.run(name);
       if (!busy()) {

@@ -66,6 +66,8 @@ kbd{font:inherit;color:var(--muted);font-size:12px;letter-spacing:.075em}
 #context{border-left:1px solid var(--line);padding-left:14px}
 #statusText{max-width:54%;font-size:11px}
 #statusText.warning{color:var(--amber)}
+#status .rescue{flex:none;height:22px;font-size:11px;color:var(--amber);white-space:nowrap}
+#status .rescue[data-cmd="recover"]{color:var(--blue)}
 #embeddedOcr{flex:none;height:22px;padding:0 6px;font-size:11px;color:var(--amber)}
 #resultLink{font-size:11px;color:var(--blue);height:22px}
 #start,#surface{background-color:#11161c;background-image:radial-gradient(#93b4d81c .82px,transparent .96px);background-position:center;background-size:20px 20px}
