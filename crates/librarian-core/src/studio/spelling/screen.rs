@@ -753,7 +753,7 @@ fn survey<'a>(input: &'a DocumentInput, runs: &[Run]) -> Option<Survey<'a>> {
             }
             // Keep a boundary so words on opposite sides cannot form a phrase.
             // Neither punctuation nor a line-break mark is evidence here.
-            if w.excluded == Some(crate::layout::Exclusion::Invisible) {
+            if w.lacks_visible_support() {
                 tokens.push(Token {
                     text: "",
                     slot,
@@ -1359,7 +1359,7 @@ pub(in crate::studio) fn index_recovery(map: &SourceMap, out: &mut Vec<Recovery>
         if e.words.iter().any(|&id| {
             page.words
                 .get(id as usize)
-                .is_some_and(|w| w.excluded == Some(crate::layout::Exclusion::Invisible))
+                .is_some_and(crate::layout::Word::lacks_visible_support)
         }) {
             continue;
         }
@@ -1563,7 +1563,7 @@ fn isbn_field(page: u32, words: &[Word], slots: &[u32]) -> Option<IsbnField> {
     let word = |id: u32| {
         words
             .get(id as usize)
-            .filter(|w| w.excluded != Some(crate::layout::Exclusion::Invisible))
+            .filter(|w| !w.lacks_visible_support())
     };
     let (&first, rest) = slots.split_first()?;
     let label = word(first)?;

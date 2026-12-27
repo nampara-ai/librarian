@@ -108,6 +108,15 @@ pub struct Word {
 }
 
 impl Word {
+    /// Exclusion for lack of visible support is different from a competing
+    /// optical observation, which may still be useful for comparison.
+    pub fn lacks_visible_support(&self) -> bool {
+        matches!(
+            self.excluded,
+            Some(Exclusion::Invisible | Exclusion::NoContrast | Exclusion::Covered)
+        )
+    }
+
     fn ocr_typography(&self) -> bool {
         self.hidden || matches!(self.origin, Origin::OcrLayer | Origin::Ocr)
     }
