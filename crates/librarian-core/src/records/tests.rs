@@ -186,3 +186,63 @@ fn stack_requires_independent_periods_and_numeric_body() {
     v["document"]["elements"][0]["cells"][5]["text"] = json!("(212)");
     assert_eq!(read(&v).header_rows, 0);
 }
+
+#[test]
+fn shared_unit_line_preserves_the_year_and_exact_decimal() {
+    let mut v = fixture(&[
+        ["In millions", "", ""],
+        ["Fiscal year", "2024", "2023"],
+        ["", "(in millions)", ""],
+        ["A", "2.1", "(3.7)"],
+        ["B", "1.0", "4.5"],
+        ["Total", "3.1", "0.8"],
+    ]);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells.remove(8);
+    cells[7]["colspan"] = json!(2);
+    for c in cells {
+        c["header"] = json!(false);
+    }
+    let t = read(&v);
+    assert_eq!(t.columns[1].path, ["2024", "(in millions)"]);
+    assert_eq!(t.columns[2].header_cells, [[1, 2], [2, 1]]);
+    assert_eq!(json!(&t.records[3].figures[1])["decimal"], "-3.70");
+    assert_eq!(t.checks[0].residuals, ["0", "0"]);
+    // The shared note cannot make a missing year interchangeable.
+    v["document"]["elements"][0]["cells"][10]["text"] = json!("");
+    assert!(read(&v).checks.is_empty());
+}
+
+#[test]
+fn orphans_and_year_shaped_data_cannot_create_financial_evidence() {
+    let mut v = fixture(&[
+        ["Account", "", "FY2025"],
+        ["Fees", "−$", "100"],
+        ["Tax", "$", "18"],
+    ]);
+    let t = read(&v);
+    assert!(t.records[1].figures.is_empty());
+    assert!(t.review.contains("unbound_marker"));
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells.remove(2);
+    cells[1]["text"] = json!("FY2025");
+    cells[1]["colspan"] = json!(2);
+    let t = read(&v);
+    assert_eq!(json!(&t.records[1].figures[0])["decimal"], "-100.00");
+    let mut v = fixture(&[
+        ["East", "2003", "2014"],
+        ["West", "2013", "2016"],
+        ["North", "2000", "2001"],
+    ]);
+    for c in v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap()
+    {
+        c["header"] = json!(false);
+    }
+    assert_eq!(read(&v).header_rows, 0);
+}
