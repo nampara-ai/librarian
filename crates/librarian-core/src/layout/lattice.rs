@@ -774,9 +774,17 @@ fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<Grid
     let (rows, cols) = (ys.len() - 1, xs.len() - 1);
     // Cells without a separating line between them are one spanning cell.
     let mut cell_parent: Vec<usize> = (0..rows * cols).collect();
+    let real: Vec<Stroke> = vs.iter().filter(|stroke| stroke.drawn).copied().collect();
+    let drawn = |x: f32, band: &[f32]| covered(&real, x, band[0], band[1]);
+    let traced: Vec<bool> = xs
+        .iter()
+        .map(|x| ys.windows(2).any(|band| drawn(*x, band)))
+        .collect();
     for (r, band) in ys.windows(2).enumerate() {
+        let framed = drawn(xs[0], band) && drawn(xs[cols], band);
         for (c, x) in xs.iter().enumerate().take(cols).skip(1) {
-            if !covered(vs, *x, band[0], band[1]) {
+            let omitted = framed && traced[c] && !drawn(*x, band);
+            if omitted || !covered(vs, *x, band[0], band[1]) {
                 let (a, b) = (
                     find(&mut cell_parent, r * cols + c - 1),
                     find(&mut cell_parent, r * cols + c),
@@ -785,9 +793,14 @@ fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<Grid
             }
         }
     }
+    let real: Vec<Stroke> = hs.iter().filter(|stroke| stroke.drawn).copied().collect();
+    let drawn = |y: f32, track: &[f32]| covered(&real, y, track[0], track[1]);
     for (r, y) in ys.iter().enumerate().take(rows).skip(1) {
+        let traced = xs.windows(2).any(|track| drawn(*y, track));
         for (c, track) in xs.windows(2).enumerate() {
-            if !covered(hs, *y, track[0], track[1]) {
+            let framed = drawn(ys[0], track) && drawn(ys[rows], track);
+            let omitted = framed && traced && !drawn(*y, track);
+            if omitted || !covered(hs, *y, track[0], track[1]) {
                 let (a, b) = (
                     find(&mut cell_parent, (r - 1) * cols + c),
                     find(&mut cell_parent, r * cols + c),

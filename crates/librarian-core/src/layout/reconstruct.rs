@@ -549,10 +549,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let grids = grids(page, &captions);
     let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
-    let (likely, fields) = sheet
+    let (likely, mut fields) = sheet
         .as_ref()
         .map(|sheet| sheet.judged(page, &grids, &captions))
         .unwrap_or_default();
+    fields.retain(|field| field.likely >= 0.5);
     let mut expected = vec![1.0f32; total];
     if let Some(sheet) = &sheet {
         for (piece, likely) in sheet.pieces.iter().zip(&likely) {
@@ -635,7 +636,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
             let mut gathered = 0;
             for (field, &inside) in fields.iter().zip(&inside) {
-                if 2 * inside > held.len().min(field.words) {
+                if 2 * inside > held.len().min(field.words) || 4 * inside > field.words {
                     gathered += field.words;
                 }
             }
@@ -795,10 +796,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     if let Some(sheet) = &sheet {
         for field in &fields {
             let smaller = |t: &Rect| 0.5 * t.area().min(field.bbox.area());
-            if field.likely < 0.5
-                || table_boxes
-                    .iter()
-                    .any(|t| t.intersection_area(&field.bbox) > smaller(t))
+            if table_boxes
+                .iter()
+                .any(|t| t.intersection_area(&field.bbox) > smaller(t))
                 || figures
                     .iter()
                     .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())

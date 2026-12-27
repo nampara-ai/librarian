@@ -1063,6 +1063,62 @@ impl Plan {
         }
     }
 
+    fn fenced(&mut self, ctx: &Ctx, head: usize) {
+        let area = self.bbox.grow(2.0 * self.size);
+        for at in 1..head.min(self.courses.len()) {
+            let (upper, lower) = self.courses.split_at_mut(at);
+            let (upper, lower) = (&mut upper[at - 1], &lower[0]);
+            let mut fences: Vec<f32> = ctx
+                .page
+                .rules
+                .iter()
+                .filter(|r| r.w <= 1.5 && r.y < upper.bbox.cy() && r.bottom() > lower.bbox.cy())
+                .map(|r| r.cx())
+                .filter(|x| *x > area.x && *x < area.right())
+                .collect();
+            fences.sort_by(f32::total_cmp);
+            let inner = |x: &&f32| **x > self.bbox.x && **x < self.bbox.right();
+            if !fences.iter().any(|x| inner(&x)) {
+                continue;
+            }
+            for pair in fences.windows(2) {
+                let within = |bbox: &Rect| bbox.x > pair[0] && bbox.right() < pair[1];
+                let boxes = upper.parts.iter().map(|part| part.bbox);
+                let inside: Vec<Rect> = boxes.filter(within).collect();
+                let held = inside.len();
+                let apart = |pair: &[Rect]| pair[1].x - pair[0].right() > 1.5 * self.size;
+                let under: Vec<&Part> = lower
+                    .parts
+                    .iter()
+                    .filter(|part| within(&part.bbox))
+                    .collect();
+                let (Some(first), Some(last)) = (under.first(), under.last()) else {
+                    continue;
+                };
+                if held == 0 || under.len() <= held || inside.windows(2).any(apart) {
+                    continue;
+                }
+                let (from, to) = (first.from, last.to);
+                let start = upper.parts.iter().position(|part| within(&part.bbox));
+                let start = start.unwrap_or_default();
+                let joined: Vec<Part> = upper.parts.drain(start..start + held).collect();
+                let bbox = union_all(joined.iter().map(|part| part.bbox));
+                let words: Vec<u32> = joined.into_iter().flat_map(|part| part.words).collect();
+                upper.parts.insert(
+                    start,
+                    Part {
+                        bbox,
+                        from,
+                        to,
+                        figure: false,
+                        year: year(ctx, &words),
+                        words,
+                    },
+                );
+            }
+        }
+    }
+
     fn unwrap(&mut self, ctx: &Ctx, mut head: usize, seams: &mut Vec<f32>) -> usize {
         let size = self.size;
         for at in (0..head.saturating_sub(1)).rev() {
@@ -1160,7 +1216,10 @@ impl Plan {
         let head = self.head(ctx);
         let width = self.courses[..head.min(self.courses.len())]
             .iter()
-            .filter(|c| c.parts.len() == cols)
+            .filter(|c| {
+                let own = |(at, part): (usize, &Part)| part.from == at && part.to == at;
+                c.parts.len() == cols && c.parts.iter().enumerate().all(own)
+            })
             .find_map(|course| {
                 let labels = course.labels(ctx);
                 (2..=cols / 2)
@@ -1305,6 +1364,7 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
             (part.from, part.to) = reach(ctx, &part.bbox, plan.size, &inks, &plan.tracks);
         }
     }
+    plan.fenced(ctx, head);
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
     let mut heading = 0;
     for (at, course) in plan.courses.iter().enumerate() {

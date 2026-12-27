@@ -582,7 +582,10 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
         let mut distinct = homes.clone();
         distinct.sort_unstable();
         distinct.dedup();
-        if homes.len() < parts.len() || distinct.len() < 2 {
+        if homes.len() < parts.len()
+            || distinct.len() < 2
+            || 2 * distinct.len() < cell.colspan as usize
+        {
             continue;
         }
         let whole = cell.clone();
@@ -651,7 +654,60 @@ pub(super) fn settle_edges(edges: &mut [f32], extents: &[(f32, f32)]) {
     }
 }
 
+fn figures(ctx: &Ctx, table: &TableNode) -> Vec<(usize, usize, usize)> {
+    let mut rows = vec![(0, 0, 0); table.rows as usize];
+    for cell in table.cells.iter().filter(|c| !c.words.is_empty()) {
+        let text = content(ctx, &cell.words);
+        let year = text.len() == 4 && (text.starts_with("19") || text.starts_with("20"));
+        let figure = usize::from(value(&text) && !year);
+        let row = &mut rows[cell.row as usize];
+        row.0 += figure;
+        row.1 += usize::from(cell.col > 0) * figure;
+        row.2 += usize::from(cell.col > 0);
+    }
+    rows
+}
+
+fn worded(ctx: &Ctx, table: &TableNode, heading: u32) -> Option<u32> {
+    let rows = figures(ctx, table);
+    let valued = |row: &(usize, usize, usize)| row.1 >= 2 && 2 * row.1 >= row.2;
+    let start = (heading as usize..rows.len()).find(|&at| {
+        let next = &rows[at..rows.len().min(at + 4)];
+        valued(&next[0]) && next.iter().filter(|row| valued(row)).count() * 4 >= 3 * next.len()
+    })?;
+    let between = &rows[heading as usize..start];
+    let last = table
+        .cells
+        .iter()
+        .filter(|c| c.row as usize + 1 == start && !c.words.is_empty());
+    let filled: u32 = last.clone().map(|c| c.colspan).sum();
+    let mut texts: Vec<String> = last
+        .filter(|c| c.col > 0)
+        .map(|c| content(ctx, &c.words))
+        .collect();
+    let count = texts.len();
+    let lettered = texts.iter().all(|text| {
+        let letters = text.chars().filter(|c| c.is_alphabetic());
+        letters.count() >= 2
+    });
+    texts.sort_unstable();
+    texts.dedup();
+    (!between.is_empty()
+        && between.len() <= 6
+        && between.iter().all(|row| row.0 == 0)
+        && lettered
+        && texts.len() >= 2
+        && 2 * texts.len() >= count
+        && 2 * filled >= table.cols)
+        .then_some(start as u32)
+}
+
 pub(super) fn layered(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
+    let heading = spanned(ctx, table, heading);
+    worded(ctx, table, heading).unwrap_or(heading)
+}
+
+fn spanned(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
     let top = || {
         table
             .cells
