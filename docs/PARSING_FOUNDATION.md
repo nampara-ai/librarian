@@ -44,7 +44,7 @@ In `studio check-held` reports, a `no_distinct_match` result can carry a `reason
 
 When using the bundled likelihood scorer, each reading has its own 256-token window including context. If either side cannot fit, the pair goes to review. The original text remains intact.
 
-The Mac review panel runs `studio check-held` on request with the current project, attached edition, plan ID and mark revision. The host checks the result before passing a limited view to the panel. A third word can be shown privately. No mark or edit depends on the output.
+Under **Held for review**, **macOS Vision** and **Paddle OCR** each run `studio check-held` with the chosen local reader. The host validates the source digest, project revision, plan ID, marks and actual reader before showing the result. A second check can be compared with the first on each card. A third reading can be shown privately. A check without eligible pages runs neither reader. The optional Paddle action requires `ocr.paddle.assets_present` from the bundled CLI. No check applies an edit or saves a mark.
 
 After prose and contents, focused OCR uses the remaining crop allowance for suspected page numbers in scanned index entries. A number needs support from other entries in the same index run. The crop includes complete words on the same line. A second reading must agree with the proposed digit while preserving all other digits, separators and range marks. A clipped number, merged word or ambiguous match cannot qualify this way. Entries with two suspect characters stay outside this check.
 

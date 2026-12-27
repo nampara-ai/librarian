@@ -158,9 +158,11 @@ Without an attached edition, Studio can update just the marks after a confirmed 
 
 ### Compare a held word with fresh OCR
 
-With a clean edition attached, select **Held for review** and then **Check held words in PDF**. Studio asks Vision to reread the eligible PDF pages on this Mac. A status line shows the number of pages read. You can stop the check. No new project or edition is created.
+Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf.
 
-Each card shows whether OCR matched the proposed word or the current word, found a third reading, could not locate the word, or found ambiguous evidence. A third reading appears when it fits the detail limit. The model preference stays separate. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly when the first pass also used Vision. Select **Inspect** to see the printed word before deciding.
+Select **System check** to see which files are present. A missing Paddle reader leaves Vision available. Studio shows the number of pages each reader checked. You can stop the check. If no pages qualify, Studio skips OCR. The check creates no new project or edition.
+
+Each card shows whether OCR matched the proposed word or the current word, found a third reading, could not locate the word, or found ambiguous evidence. A third reading appears when it fits the detail limit. The model preference stays separate. A missing or ambiguous comparison cannot confirm either choice. Fresh OCR may repeat the same error, particularly if you choose the same reader twice. Two matching readings can still be wrong. Select **Inspect** to see the printed word before deciding.
 
 The check leaves marks, checked choices and text unchanged. A changed project, edition or mark can invalidate the check. Refresh the review before retrying. The comparison disappears when you reload the sheet or save a decision.
 

@@ -11,8 +11,9 @@ final class Workspace {
     var current: Location?
     var worker: SessionWorker?
     var active: StudioJob?
-    // Only a validated CLI inventory can enable a structure request.
+    // Only a validated CLI inventory can enable optional bundled engines.
     var structureInstalled: Bool?
+    var paddleAssetsPresent = false
     private let pressure = DispatchSource.makeMemoryPressureSource(
         eventMask: [.normal, .warning, .critical], queue: .main)
     private var memoryPressure = false

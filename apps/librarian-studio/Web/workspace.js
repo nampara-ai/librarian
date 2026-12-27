@@ -170,12 +170,14 @@
       if (!await go({page:q.page,id:q.block,markers:q,reviewing:true})) return false;
       return paper.located(q);
     },
-    checkHeld:async sheet=>{
+    heldReaders:setup.heldReaders,
+    paddleAssets:setup.paddleAssets,
+    checkHeld:async (sheet,reader)=>{
       if (busy() || selecting || blocked || !project?.attached || sheet!==plan) return null;
       const before=pin();
       jobsBusy=true; paint();
       try {
-        const evidence=await setup.checkHeld(sheet);
+        const evidence=await setup.checkHeld(sheet,reader);
         if (!sameTarget(before) || sheet!==plan) throw new Error('Refresh the review before using these results.');
         return evidence;
       } finally { jobsBusy=false; paint(); }
@@ -974,7 +976,11 @@
         finally { status(); }
       }
       if (name==='reveal' && project) return await call('reveal',{ticket:project.ticket});
-      if ((name==='models'||name==='doctor') && !busy()) return await setup.run(name);
+      if (name==='models' && !busy()) return await setup.run(name);
+      if (name==='doctor' && !busy()) {
+        try { return await setup.run(name); }
+        finally { review.updateReaders(); }
+      }
       if (!busy()) {
         if (name==='open') return await pick('pdf');
         if (name==='importTo'||name==='scanPdf') return await pick('pdf',{custom:true,scan:name==='scanPdf'});
