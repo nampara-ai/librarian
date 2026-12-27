@@ -4,6 +4,7 @@ use image::DynamicImage;
 use librarian_core::layout::{self, PageInput, Rect};
 
 pub(super) struct Sheet<'p> {
+    pub retry: bool,
     pub index: usize,
     pub page: &'p mut PageInput,
     pub image: Option<DynamicImage>,
@@ -26,6 +27,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     mut save_crop: Option<SaveCrop<'_>>,
 ) -> Result<Reading> {
     let Sheet {
+        retry,
         index,
         page,
         image,
@@ -49,6 +51,16 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
     }
     if regions.is_empty() {
         return Ok(done);
+    }
+    if retry && let (Some(image), Some(engine)) = (&image, reader.as_deref_mut()) {
+        done.read = Some(page.number);
+        if let super::transcript::Decision::Read { tilt } =
+            super::transcript::retry(page, regions[0].0, image, engine, font)?
+        {
+            done.tilt = tilt;
+            return Ok(done);
+        }
+        ink::layer(page, image, font);
     }
     let needs_ocr = regions.iter().any(|(_, selected)| *selected);
     let (first, drawn) = (page.next_line(), page.rules.len());

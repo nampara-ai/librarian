@@ -545,6 +545,8 @@ pub(crate) struct Composed {
 pub(crate) enum Join {
     /// Flowing prose: lines join with a space, broken words are repaired.
     Flow,
+    /// Flowing cell value with source typography and explicit marks.
+    Cell,
     /// Lines stay on separate lines (code, stacked cell items).
     Lines,
 }
@@ -721,7 +723,13 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
     let mut run: Option<(Style, u32)> = None;
     let style_of = |id: u32| -> Style {
         let word = ctx.word(id);
-        let font = ctx.font(id);
+        // A table often uses a different weight from the surrounding prose.
+        // Page-wide OCR estimates can mark entire numeric columns as bold.
+        // Keep that estimate on the word. Cell values retain native styling,
+        // links and visible marks such as a strike through a deleted amount.
+        let font = ctx
+            .font(id)
+            .filter(|_| join != Join::Cell || !word.ocr_typography());
         let link = ctx
             .page
             .links
@@ -864,7 +872,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 && word.excluded.is_none()
                 && !word.rotated
                 && word.quarter_turns == 0
-                && join == Join::Flow
+                && join != Join::Lines
                 && !line.mono
                 && let Some((style, _)) = &run
                 && !style.code

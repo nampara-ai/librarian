@@ -530,6 +530,9 @@ impl Paddle {
         mut checkpoint: impl FnMut() -> Result<()>,
     ) -> Result<(OcrResult, Vec<OcrWord>)> {
         checkpoint()?;
+        // A worker can receive unrelated documents in any order. Reuse the
+        // script choice only among batches from the current raster.
+        self.recent = None;
         let page = image.to_rgb8();
         let mut quads = self.locate(&page)?;
         quads.sort_by(|a, b| {

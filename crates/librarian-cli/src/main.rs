@@ -322,7 +322,7 @@ enum Command {
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// `selective` reads uncovered scans and large image regions, skipping small
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `careful` checks doubtful lines with a local vision model.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,

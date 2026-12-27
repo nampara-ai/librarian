@@ -876,7 +876,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
 pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
     let lines = lines_from(ctx, words);
     let refs: Vec<&Line> = lines.iter().collect();
-    compose(ctx, &refs, Join::Flow)
+    compose(ctx, &refs, Join::Cell)
 }
 
 pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {

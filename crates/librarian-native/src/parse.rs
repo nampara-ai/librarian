@@ -22,6 +22,7 @@ mod shapes;
 mod sheets;
 mod spacing;
 pub(crate) mod symbols;
+mod transcript;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
@@ -621,11 +622,17 @@ pub(crate) fn parse_open<R: ReadRaster>(
                     (rect, reading && selected)
                 })
                 .collect();
+            let retry = selective
+                && reading
+                && !cropping
+                && unreadable.is_empty()
+                && transcript::suspect(page, &regions);
             // Workers disable optional drawing on retry. A bad appearance
             // stream must not prevent recovery of the original transcript.
             if legacy
                 && !cropping
                 && (!reading || selective)
+                && !retry
                 && unreadable.is_empty()
                 && !regions.iter().any(|(_, selected)| *selected)
                 && let Some(tell) = drawing.as_deref_mut()
@@ -650,7 +657,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
             if unreadable.is_empty() && regions.is_empty() {
                 return Ok(None);
             }
-            let read = !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
+            let read =
+                retry || !unreadable.is_empty() || regions.iter().any(|(_, selected)| *selected);
             let image = if read || cropping {
                 let source = pdf.pages().get(index as i32);
                 let drawn = source
@@ -672,6 +680,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
                 0
             };
             Ok(Some(sheets::Sheet {
+                retry,
                 index,
                 page,
                 image,

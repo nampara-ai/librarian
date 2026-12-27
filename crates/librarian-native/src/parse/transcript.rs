@@ -1,0 +1,270 @@
+//! A searchable scan can have good text coverage and a damaged transcript.
+//! Ask the reader for independent evidence only on a noisy image-backed layer.
+use super::{ReadRaster, ink, level, raster, rows};
+use anyhow::Result;
+use image::DynamicImage;
+use librarian_core::layout::{Exclusion, Origin, PageInput, Rect};
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
+fn damaged(text: &str) -> bool {
+    // Interior punctuation and digits in a run of letters are common
+    // recognition faults. Currency, ordinary punctuation, abbreviations,
+    // and apostrophes should not on their own send a page to the reader.
+    if text.contains(char::REPLACEMENT_CHARACTER) {
+        return true;
+    }
+    let text = text.trim_matches(|c: char| !c.is_alphanumeric());
+    let mut previous = false;
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_alphabetic() {
+            if gap {
+                return true;
+            }
+            previous = true;
+        } else if previous && (c.is_ascii_digit() || "|!%$^~<>?/\\;:=[]{}*+".contains(c)) {
+            gap = true;
+        } else {
+            previous = false;
+            gap = false;
+        }
+    }
+    false
+}
+
+pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
+    let [(rect, false)] = regions else {
+        return false;
+    };
+    if rect.area() < 0.7 * page.width * page.height
+        || !ink::flat_layer(page)
+        || !page.has_hidden_ocr_layer()
+    {
+        return false;
+    }
+    let (mut count, mut noise, mut debris) = (0usize, 0usize, 0usize);
+    for w in page.words.iter().filter(|w| w.excluded.is_none()) {
+        if !w.hidden || w.rotated || !rect.contains_center(&w.bbox) {
+            return false;
+        }
+        let n = letters(&w.text);
+        if n == 0
+            || (n == 1
+                && w.text.len() == 1
+                && w.text.as_bytes()[0].is_ascii_alphabetic()
+                && !matches!(w.text.as_str(), "a" | "A" | "I"))
+        {
+            debris += 1;
+        } else if w.text.chars().any(char::is_alphabetic) {
+            count += 1;
+            noise += usize::from(damaged(&w.text));
+        }
+    }
+    count >= 16
+        && ((noise >= 2 && 30 * noise >= count)
+            || (debris >= 6 && 10 * debris >= count && noise >= 1)
+            || (debris >= 12 && 5 * debris >= count))
+}
+
+fn align(page: &mut PageInput, first: usize) -> bool {
+    let (old, new) = page.words.split_at_mut(first);
+    let mut trust = 0.;
+    let mut recognized = 0;
+    for w in new
+        .iter()
+        .filter(|w| w.excluded.is_none() && w.origin == Origin::Ocr)
+    {
+        let n = letters(&w.text);
+        recognized += n;
+        trust += n as f32 * w.confidence;
+    }
+    if recognized < 24
+        || trust < 0.75 * recognized as f32
+        || first.saturating_mul(new.len()) > 8_000_000
+    {
+        return false;
+    }
+    let (mut total, mut supported) = (0, 0);
+    let mut paired = vec![None; old.len()];
+    for (i, w) in old.iter().enumerate().filter(|(_, w)| w.excluded.is_none()) {
+        let n = letters(&w.text);
+        total += n;
+        let r = w.bbox;
+        let mut best = None;
+        let mut area = 0.;
+        for (j, other) in new.iter().enumerate() {
+            if other.excluded.is_some() || other.origin != Origin::Ocr {
+                continue;
+            }
+            let b = other.bbox;
+            let overlap = r.intersection_area(&b);
+            if overlap > area
+                && r.overlap_y(&b) >= 0.4 * r.h.min(b.h)
+                && r.overlap_x(&b) >= 0.45 * r.w.min(b.w)
+            {
+                area = overlap;
+                best = Some(j);
+            }
+        }
+        if let Some(j) = best {
+            paired[i] = Some(j);
+            supported += n;
+        }
+    }
+    // Unmatched original words stay in the reading. The candidate must
+    // account spatially for most of the old ink and recover similar volume.
+    if total == 0 || 4 * supported < 3 * total || 5 * recognized < 4 * total {
+        return false;
+    }
+    // Reuse the original slot on exact agreement. A new box may span several
+    // originals. Assign its final index before attaching any conflict edges.
+    let mut same = vec![None; new.len()];
+    for (i, j) in paired.iter().enumerate() {
+        if let Some(j) = *j
+            && old[i].text == new[j].text
+            && same[j].is_none()
+        {
+            same[j] = Some(i);
+        }
+    }
+    let mut next = first;
+    let slots: Vec<usize> = same
+        .iter()
+        .map(|&s| {
+            s.unwrap_or_else(|| {
+                next += 1;
+                next - 1
+            })
+        })
+        .collect();
+    for (i, j) in paired.into_iter().enumerate() {
+        let Some(j) = j else { continue };
+        if slots[j] == i {
+            let original = &mut old[i];
+            let seen = &new[j];
+            original.origin = Origin::OcrLayer;
+            original.corroborated = true;
+            original.confidence = seen.confidence;
+            original.bbox = seen.bbox;
+            original.font = seen.font;
+            original.size = seen.size;
+            original.line = seen.line;
+            original.baseline = 0.;
+            original.rotated = seen.rotated;
+            original.quarter_turns = seen.quarter_turns;
+        } else {
+            old[i].excluded = Some(Exclusion::OcrConflict(slots[j] as u32));
+        }
+    }
+    let mut i = 0;
+    page.words.retain(|_| {
+        let keep = i < first || same[i - first].is_none();
+        i += 1;
+        keep
+    });
+    true
+}
+
+pub(super) enum Decision {
+    Original,
+    Read { tilt: Option<f32> },
+}
+
+pub(super) fn retry<R: ReadRaster + ?Sized>(
+    page: &mut PageInput,
+    bbox: Rect,
+    image: &DynamicImage,
+    reader: &mut R,
+    font: u32,
+) -> Result<Decision> {
+    let mut candidate = page.clone();
+    let before = page.words.len();
+    let line = page.next_line();
+    let drawn = page.rules.len();
+    let straight = level::straighten(image);
+    if let Some((_, angle)) = &straight {
+        level::follow(&mut candidate, *angle)
+    }
+    let viewed = straight.as_ref().map_or(image, |(i, _)| i);
+    // Keep all source indices stable and avoid merging a new line with
+    // fragments from the old layer before the coverage check.
+    for w in &mut candidate.words {
+        if w.excluded.is_none() {
+            w.excluded = Some(Exclusion::Invisible);
+        }
+    }
+    raster::read_region(
+        &mut candidate,
+        bbox,
+        Some(viewed),
+        Some(reader),
+        font,
+        true,
+        |_| Ok(None),
+    )?;
+    for (old, w) in page.words.iter().zip(&mut candidate.words) {
+        w.excluded = old.excluded;
+    }
+    if !align(&mut candidate, before) {
+        return Ok(Decision::Original);
+    }
+    ink::settle(&mut candidate.words, line);
+    ink::style(&mut candidate, viewed, font);
+    rows::level(&mut candidate, line, drawn);
+    *page = candidate;
+    Ok(Decision::Read {
+        tilt: straight.map(|(_, angle)| angle),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::Word;
+
+    #[test]
+    fn alignment_requires_coverage_and_keeps_evidence_indices() {
+        let token = |n: usize, text: &str, fresh: bool| Word {
+            origin: if fresh { Origin::Ocr } else { Origin::Native },
+            hidden: !fresh,
+            confidence: 0.95,
+            text: text.to_string(),
+            bbox: Rect::new(n as f32 * 80., 30., 70., 12.),
+            ..Word::default()
+        };
+        let mut p = PageInput {
+            words: vec![
+                token(0, "General", false),
+                token(1, "l0cation", false),
+                token(2, "reference", false),
+                token(3, "A", false),
+                token(0, "General", true),
+                token(1, "location", true),
+                token(2, "reference", true),
+                token(4, "ABC", true),
+            ],
+            ..Default::default()
+        };
+        let mut displaced = p.clone();
+        for w in &mut displaced.words[4..] {
+            w.bbox.y += 60.;
+        }
+        assert!(!align(&mut displaced, 4));
+        assert!(displaced.words.iter().all(|w| w.excluded.is_none()));
+        let mut weak = p.clone();
+        for w in &mut weak.words[4..] {
+            w.confidence = 0.3;
+        }
+        assert!(!align(&mut weak, 4));
+        assert!(align(&mut p, 4));
+        assert_eq!(p.words.len(), 6);
+        assert!(p.words[0].corroborated && p.words[2].corroborated);
+        assert_eq!(p.words[1].excluded, Some(Exclusion::OcrConflict(4)));
+        assert_eq!(p.words[1].text, "l0cation");
+        assert_eq!(p.words[4].text, "location");
+        assert_eq!(p.words[3].excluded, None);
+    }
+}

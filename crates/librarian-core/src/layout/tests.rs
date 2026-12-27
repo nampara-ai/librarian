@@ -88,6 +88,59 @@ fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
 }
 
 #[test]
+fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
+    let mut words = Vec::new();
+    line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);
+    words[0].font = 1;
+    words[1].hidden = true;
+    words[1].ink_font = Some(2);
+    words[1].marks.strikeout = true;
+    words[2].origin = Origin::Ocr;
+    words[2].font = 2;
+    let input = page(1, words);
+    let fonts = [
+        Font::default(),
+        Font {
+            bold: true,
+            ..Default::default()
+        },
+        Font {
+            name: "ocr-bold-italic".into(),
+            bold: true,
+            italic: true,
+            mono: false,
+        },
+    ];
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &fonts,
+        stats: &stats,
+    };
+    let ids = [0, 1, 2];
+    let cell = blocks::cell_text(&ctx, &ids);
+    assert_eq!(cell.text, "Net 945.30 1,125.40");
+    let [label, deleted] = cell.spans.as_slice() else {
+        panic!("unexpected cell spans")
+    };
+    assert!(label.bold && label.end == 3);
+    assert!(deleted.strikeout && !deleted.bold && !deleted.italic);
+    assert_eq!(
+        &cell.text[deleted.start as usize..deleted.end as usize],
+        "945.30"
+    );
+    let line = text::Line::build(&ctx, ids.to_vec());
+    let prose = text::compose(&ctx, &[&line], text::Join::Flow);
+    assert!(
+        prose
+            .spans
+            .iter()
+            .any(|s| s.strikeout && s.bold && s.italic)
+    );
+    assert!(prose.spans.last().unwrap().italic);
+}
+
+#[test]
 fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
     let mut words = vec![];
     line(&mut words, &["第", "12", "章"], 72., 80., 10.);
