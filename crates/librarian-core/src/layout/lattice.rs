@@ -666,7 +666,13 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 return None;
             }
             let (rows, cols) = (ys.len() - 1, xs.len() - 1);
-            let (cells, ambiguous) = grid_cells(&hs, &vs, &xs, &ys);
+            let (cells, ambiguous) = grid_cells(
+                &hs,
+                &vs,
+                &xs,
+                &ys,
+                (!include_implied).then_some(page.words.as_slice()),
+            );
             let rows_only = cols > 1
                 && cells
                     .iter()
@@ -701,13 +707,108 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     out
 }
 
-fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<GridCell>, bool) {
+/// A border drawn in pieces can imply a divider across a merged cell. Inside
+/// a closed frame, a gap in a physically traced divider takes precedence.
+/// Retain inference on open sides, wholly implied dividers and partial strokes.
+/// Group by position once so a large grid need not rescan all rules per cell.
+fn separators(
+    strokes: &[Stroke],
+    edges: &[f32],
+    tracks: &[f32],
+    prefer_gaps: bool,
+    distinct: impl Fn(usize, usize) -> bool,
+) -> Vec<bool> {
+    let n = tracks.len() - 1;
+    let mut keep = vec![false; edges.len() * n];
+    let mut framed = vec![true; n];
+    let mut ink = vec![0.0f32; n];
+    let mut total = vec![0.0f32; n];
+    let last = edges.len() - 1;
+    for i in [0, last].into_iter().chain(1..last) {
+        ink.fill(0.0);
+        total.fill(0.0);
+        for s in strokes
+            .iter()
+            .filter(|s| (s.at - edges[i]).abs() <= SNAP + 0.5)
+        {
+            for (j, t) in tracks.windows(2).enumerate() {
+                let length = (s.to.min(t[1]) - s.from.max(t[0])).max(0.0);
+                total[j] += length;
+                if s.drawn {
+                    ink[j] += length;
+                }
+            }
+        }
+        let need = |j: usize| (tracks[j + 1] - tracks[j]) * 0.6;
+        if i == 0 || i == last {
+            for j in 0..n {
+                framed[j] &= ink[j] >= need(j);
+            }
+            continue;
+        }
+        let traced = prefer_gaps && (0..n).any(|j| ink[j] >= need(j));
+        for j in 0..n {
+            let omitted = traced
+                && framed[j]
+                && ink[j] < need(j)
+                && ink[j] <= SNAP
+                && total[j] >= need(j)
+                && !distinct(i, j);
+            keep[i * n + j] = total[j] >= need(j) && !omitted;
+        }
+    }
+    keep
+}
+
+fn grid_cells(
+    hs: &[Stroke],
+    vs: &[Stroke],
+    xs: &[f32],
+    ys: &[f32],
+    words: Option<&[super::Word]>,
+) -> (Vec<GridCell>, bool) {
+    let prefer_gaps = words.is_some();
     let (rows, cols) = (ys.len() - 1, xs.len() - 1);
+    // At a disputed seam two independent amounts are evidence of distinct
+    // records. Index the words once, only if a framed gap needs adjudication.
+    let amounts = std::cell::OnceCell::new();
+    let numbered = |r: usize, c: usize| {
+        let slots = amounts.get_or_init(|| {
+            let mut slots = vec![false; rows * cols];
+            for w in words.unwrap_or_default() {
+                let b = w.bbox;
+                if b.x < xs[0]
+                    || b.right() > xs[cols]
+                    || b.y < ys[0]
+                    || b.bottom() > ys[rows]
+                    || !w.text.contains(char::is_numeric)
+                    || w.text.contains(char::is_alphabetic)
+                {
+                    continue;
+                }
+                let x = xs[1..cols].partition_point(|&v| v <= b.cx());
+                let y = ys[1..rows].partition_point(|&v| v <= b.cy());
+                if b.x >= xs[x] && b.right() <= xs[x + 1] && b.y >= ys[y] && b.bottom() <= ys[y + 1]
+                {
+                    slots[y * cols + x] = true;
+                }
+            }
+            slots
+        });
+        slots[r * cols + c]
+    };
     // Cells without a separating line between them are one spanning cell.
     let mut cell_parent: Vec<usize> = (0..rows * cols).collect();
-    for (r, band) in ys.windows(2).enumerate() {
-        for (c, x) in xs.iter().enumerate().take(cols).skip(1) {
-            if !covered(vs, *x, band[0], band[1]) {
+    // Column recovery already assigns a row's separate amounts to their
+    // own tracks in unspan(). A partial cut there could strand a value
+    // in a wide span. Protect adjacent records on the row axis here.
+    let vertical = separators(vs, xs, ys, prefer_gaps, |_, _| false);
+    let horizontal = separators(hs, ys, xs, prefer_gaps, |r, c| {
+        numbered(r - 1, c) && numbered(r, c)
+    });
+    for r in 0..rows {
+        for c in 1..cols {
+            if !vertical[c * rows + r] {
                 let (a, b) = (
                     find(&mut cell_parent, r * cols + c - 1),
                     find(&mut cell_parent, r * cols + c),
@@ -716,9 +817,9 @@ fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<Grid
             }
         }
     }
-    for (r, y) in ys.iter().enumerate().take(rows).skip(1) {
-        for (c, track) in xs.windows(2).enumerate() {
-            if !covered(hs, *y, track[0], track[1]) {
+    for r in 1..rows {
+        for c in 0..cols {
+            if !horizontal[r * cols + c] {
                 let (a, b) = (
                     find(&mut cell_parent, (r - 1) * cols + c),
                     find(&mut cell_parent, r * cols + c),
@@ -747,6 +848,13 @@ fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<Grid
         for c in 0..cols {
             let root = find(&mut cell_parent, r * cols + c);
             let (r0, c0, r1, c1) = spans[&root];
+            // An alternate path around a broken corner can cross a kept
+            // divider even when the entire component is rectangular.
+            if prefer_gaps
+                && ((r > r0 && horizontal[r * cols + c]) || (c > c0 && vertical[c * rows + r]))
+            {
+                return grid_cells(hs, vs, xs, ys, None);
+            }
             let (h, w) = if counts[root] == (r1 + 1 - r0) * (c1 + 1 - c0) {
                 if r != r0 || c != c0 {
                     continue;
@@ -766,6 +874,11 @@ fn grid_cells(hs: &[Stroke], vs: &[Stroke], xs: &[f32], ys: &[f32]) -> (Vec<Grid
         }
     }
 
+    // A missing segment can indicate a damaged border. Reject a proposed
+    // nonrectangular union and retry with the full inferred mesh.
+    if ambiguous && prefer_gaps {
+        return grid_cells(hs, vs, xs, ys, None);
+    }
     (cells, ambiguous)
 }
 
@@ -838,6 +951,42 @@ pub(super) fn drawn_headers(
             }
         }
     }
-    let (cells, ambiguous) = grid_cells(&hs, &vs, xs, ys);
+    let (cells, ambiguous) = grid_cells(&hs, &vs, xs, ys, None);
     (!ambiguous).then_some(cells)
+}
+
+#[test]
+fn inferred_edges_yield_to_framed_gaps_and_rescue_broken_corners() {
+    let edges = [0., 30., 60.];
+    let edge = |at, from, drawn| Stroke {
+        drawn,
+        at,
+        from,
+        to: 60.,
+    };
+    let complete = [edge(0., 0., true), edge(30., 0., true), edge(60., 0., true)];
+    let broken = [
+        complete[0],
+        edge(30., 30., true),
+        complete[2],
+        edge(30., 0., false),
+    ];
+    let read = |hs: &[Stroke], vs: &[Stroke]| {
+        let (cells, ambiguous) = grid_cells(hs, vs, &edges, &edges, Some(&[]));
+        assert!(!ambiguous);
+        cells
+    };
+    assert_eq!(read(&complete, &broken)[0].colspan, 2);
+    assert_eq!(read(&broken, &complete)[0].rowspan, 2);
+    // Two gaps meeting at a corner would create an L-shaped cell.
+    assert_eq!(read(&broken, &broken).len(), 4);
+    assert_eq!(read(&complete, &broken[1..]).len(), 4);
+    let mut partial = broken;
+    partial[1].from = 20.;
+    assert_eq!(read(&complete, &partial).len(), 4);
+    // A separately painted boundary is authoritative in drawn_headers().
+    assert_eq!(
+        grid_cells(&complete, &broken, &edges, &edges, None).0.len(),
+        4
+    );
 }

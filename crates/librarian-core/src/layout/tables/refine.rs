@@ -553,6 +553,27 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
         if homes.len() < parts.len() || distinct.len() < 2 {
             continue;
         }
+        // A centred group title can straddle two tracks in a wide span.
+        // Preserve it only when its words form one compact, lettered phrase.
+        // Sparse amounts in the body still need their individual columns.
+        if (cell.row == 0 || cell.header)
+            && 2 * distinct.len() < cell.colspan as usize
+            && distinct.windows(2).all(|pair| pair[0] + 1 == pair[1])
+            && parts.iter().all(|p| {
+                let text = content(ctx, &p.words);
+                text.contains(char::is_alphabetic) && !value(&text)
+            })
+        {
+            let ink = union_all(parts.iter().map(|p| p.anchor));
+            if (ink.cx() - cell.rect.cx()).abs() <= 0.18 * cell.rect.w
+                && parts.windows(2).all(|p| {
+                    p[1].anchor.overlap_y(&p[0].anchor) > 0.
+                        && p[1].anchor.x - p[0].anchor.right() < p[0].size
+                })
+            {
+                continue;
+            }
+        }
         let whole = cell.clone();
         cell.words.clear();
         cell.colspan = 1;
@@ -635,11 +656,65 @@ pub(super) fn layered(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
         .unwrap_or(heading)
         .max(heading);
     let limit = first_amounts(ctx, table).unwrap_or(table.rows);
-    if reach < table.rows && reach <= limit {
+    let depth = if reach < table.rows && reach <= limit {
         reach
     } else {
         heading
+    };
+    if depth < limit && group_labels(ctx, table, depth) {
+        depth + 1
+    } else {
+        depth
     }
+}
+
+/// A plain-font band below a group title qualifies its columns when
+/// distinct labels line up with figures in both following records.
+fn group_labels(ctx: &Ctx, table: &TableNode, depth: u32) -> bool {
+    if depth + 2 >= table.rows {
+        return false;
+    }
+    let row = |r: u32| {
+        table
+            .cells
+            .iter()
+            .filter(move |c| c.row == r && !c.words.is_empty())
+    };
+    let mut labels = vec![None; table.cols as usize];
+    for c in row(depth) {
+        let text = content(ctx, &c.words);
+        if c.rowspan != 1 || c.colspan != 1 || value(&text) || !text.contains(char::is_alphabetic) {
+            return false;
+        }
+        if c.col > 0 {
+            labels[c.col as usize] = Some(text);
+        }
+    }
+    if labels.iter().flatten().count() < 2 {
+        return false;
+    }
+    let mut support = vec![0u8; labels.len()];
+    for r in [depth + 1, depth + 2] {
+        for c in row(r).filter(|c| c.colspan == 1 && c.rowspan == 1) {
+            let col = c.col as usize;
+            if labels[col].is_some() {
+                let text = content(ctx, &c.words);
+                if value(&text) && text.contains(|ch: char| ch.is_ascii_digit()) {
+                    support[col] |= 1 << (r - depth - 1);
+                }
+            }
+        }
+    }
+    row(depth - 1)
+        .filter(|c| c.colspan > 1 && c.rowspan == 1)
+        .any(|group| {
+            let mut confirmed = (group.col as usize..(group.col + group.colspan) as usize)
+                .filter(|&col| support[col] == 3)
+                .filter_map(|col| labels[col].as_ref());
+            confirmed
+                .next()
+                .is_some_and(|first| confirmed.any(|other| first != other))
+        })
 }
 
 pub(super) fn settle_headers(ctx: &Ctx, table: &mut TableNode) {

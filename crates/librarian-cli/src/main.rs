@@ -55,7 +55,7 @@ struct Cli {
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
     Rip(studio::Rip),
-    /// Print source-addressed table records, inferred captions, headings and warnings about sections, signs, identifiers or totals.
+    /// Print source-addressed table records, inferred captions, headings and warnings about sections, dates, signs, identifiers or totals.
     Records {
         /// Input .layout.json from parse. Keep the output private.
         #[arg(required_unless_present = "schema")]

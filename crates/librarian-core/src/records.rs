@@ -2,6 +2,7 @@
 //! replace a cell. A cell address is scoped to the exact layout artifact.
 mod amounts;
 mod bands;
+mod calendar;
 mod roles;
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
@@ -274,16 +275,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             review.insert("inferred_group".into());
         }
     }
-    let mut seen = BTreeMap::new();
-    for col in &columns {
-        if !col.path.is_empty()
-            && seen
-                .insert(&col.path, &col.header_cells)
-                .is_some_and(|previous| previous != &col.header_cells)
-        {
-            review.insert("duplicate_header_path".into());
-        }
-    }
+    review_paths(&columns, &mut review);
     let checks = amounts::check(&mut records, &columns, &mut review);
     Ok(Table {
         element: e.id,
@@ -300,6 +292,42 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         band: None,
         review,
     })
+}
+
+// Keep literal paths and cell references even if two displayed dates
+// could mean the same day. Match under a common date order and parent.
+// A spanning header repeated by expansion is still one printed cell.
+fn review_paths(columns: &[Column], review: &mut BTreeSet<String>) {
+    let mut dates = BTreeMap::new();
+    let mut seen = BTreeMap::new();
+    for col in columns {
+        if !col.path.is_empty()
+            && seen
+                .insert(&col.path, &col.header_cells)
+                .is_some_and(|previous| previous != &col.header_cells)
+        {
+            review.insert("duplicate_header_path".into());
+        }
+
+        let Some((leaf, parents)) = col.path.split_last() else {
+            continue;
+        };
+        match calendar::readings(leaf) {
+            Ok(None) => (),
+            Err(()) => {
+                review.insert("invalid_header_date".into());
+            }
+            Ok(Some(pair)) => {
+                for (order, day) in pair.into_iter().enumerate() {
+                    if let Some(previous) = dates.insert((parents, order, day), leaf)
+                        && previous != leaf
+                    {
+                        review.insert("possible_date_alias".into());
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

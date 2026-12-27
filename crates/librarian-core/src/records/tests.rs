@@ -515,3 +515,86 @@ fn dates_beside_a_merged_stub_keep_both_anchors() {
         assert_eq!(read(&case).header_rows, expected, "{a} {b}");
     }
 }
+
+#[test]
+fn printed_date_conflicts_are_visible_without_moving_money() {
+    for (first, second, warning) in [
+        ("2024-02-29", "29 février 2024", Some("possible_date_alias")),
+        ("03/04/2023", "2023-04-03", Some("possible_date_alias")),
+        ("03/04/2023", "04/03/2023", None),
+        ("Sep 31 2024", "2024-09-30", Some("invalid_header_date")),
+        ("2024-09-30", "2024-09-30", Some("duplicate_header_path")),
+        ("Phase 1 2025", "Phase 2 2025", None),
+    ] {
+        let t = read(&fixture(&[
+            ["Account", first, second],
+            ["Cash", "120", "130"],
+            ["Debt", "(30)", "(60)"],
+            ["Total", "90", "70"],
+        ]));
+        for reason in [
+            "possible_date_alias",
+            "invalid_header_date",
+            "duplicate_header_path",
+        ] {
+            assert_eq!(
+                t.review.contains(reason),
+                warning == Some(reason),
+                "{first} {second}"
+            );
+        }
+        assert_eq!(t.columns[1].path, [first]);
+        assert_eq!(t.columns[2].header_cells, [[0, 2]]);
+        assert_eq!(json!(t.records[2].figures[1])["decimal"], "-60.00");
+        assert_eq!(t.checks[0].residuals, ["0", "0"]);
+    }
+    let cols = ["Credit", "Debit"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, parent)| Column {
+            col: i as u32,
+            path: vec![
+                parent.to_owned(),
+                ["2024-03-31", "31 marzo 2024"][i].to_owned(),
+            ],
+            header_cells: vec![[0, i as u32], [1, i as u32]],
+            inferred_cells: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let mut review = BTreeSet::new();
+    review_paths(&cols, &mut review);
+    assert!(review.is_empty());
+}
+
+#[test]
+fn repeated_parents_require_the_same_complete_period_cycle() {
+    let mut v = fixture(&[
+        ["Region", "Gross", "Gross"],
+        ["Year", "2023", "2022"],
+        ["Fees", "130", "100"],
+        ["Costs", "30", "10"],
+    ]);
+    let t = &mut v["document"]["elements"][0];
+    t["cols"] = json!(5);
+    let cells = t["cells"].as_array_mut().unwrap();
+    for (i, text) in ["Net", "Net", "2023", "2022", "90", "80", "15", "8"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut cell = cells[3 * (i / 2) + 1].clone();
+        cell["col"] = json!(3 + i % 2);
+        cell["text"] = json!(text);
+        cells.push(cell);
+    }
+    cells.sort_by_key(|c| (c["row"].as_u64(), c["col"].as_u64()));
+    let t = read(&v);
+    assert_eq!(t.header_rows, 2);
+    assert_eq!(t.columns[4].path, ["Net", "2022"]);
+    assert_eq!(t.columns[4].header_cells, [[0, 4], [1, 4]]);
+    assert!(t.columns[4].inferred_cells.is_empty());
+    for (idx, value) in [(5, "Capital"), (8, "2021"), (4, "Sales"), (9, "2023")] {
+        let mut case = v.clone();
+        case["document"]["elements"][0]["cells"][idx]["text"] = json!(value);
+        assert_eq!(read(&case).header_rows, 1, "{idx} {value}");
+    }
+}

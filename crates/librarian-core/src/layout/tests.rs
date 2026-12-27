@@ -992,3 +992,141 @@ fn display_emphasis_preserves_source_weight_and_plain_output() {
     doc.elements[0].origin = Origin::Native;
     assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
 }
+
+#[test]
+fn closed_grid_uses_real_gaps_in_piecewise_rules_on_both_axes() {
+    // The PDF draws the outer sides in pieces. Their joins would
+    // fabricate a vertical split in the title and a horizontal one in
+    // the left label. A wholly inferred divider remains in the body.
+    let mut input = page(1, vec![]);
+    for y in [100., 140., 180.] {
+        for x in [100., 150., 200.] {
+            input.rules.push(Rect::new(x, y, 50., 0.));
+        }
+    }
+    for x in [100., 150., 250.] {
+        for y in [100., 120., 140., 160.] {
+            input.rules.push(Rect::new(x, y, 0., 20.));
+        }
+    }
+    input.rules.push(Rect::new(200., 120., 0., 60.));
+    input.rules.push(Rect::new(150., 120., 100., 0.));
+    let grids = lattice::grids(&input, &[]);
+    assert_eq!(grids.len(), 1);
+    let grid = &grids[0];
+    assert!(!grid.ambiguous);
+    assert_eq!((grid.rows, grid.cols), (4, 3));
+    assert_eq!(grid.cells.len(), 10);
+    assert_eq!(grid.cells[0].rowspan, 2);
+    assert_eq!(grid.cells[1].colspan, 2);
+    assert!(
+        grid.cells[2..]
+            .iter()
+            .all(|c| c.colspan == 1 && c.rowspan == 1)
+    );
+}
+
+#[test]
+fn plain_group_labels_require_two_aligned_records_and_a_common_title() {
+    let read = |title: [&str; 2], labels: [&str; 6], rows: usize| {
+        let mut input = page(1, vec![]);
+        for r in 0..=rows {
+            let y = 100. + r as f32 * 20.;
+            for c in 0..7 {
+                input
+                    .rules
+                    .push(Rect::new(100. + c as f32 * 50., y, 50., 0.));
+            }
+        }
+        for c in 0..=7 {
+            let y = if c > 1 && c < 7 { 120. } else { 100. };
+            input.rules.push(Rect::new(
+                100. + c as f32 * 50.,
+                y,
+                0.,
+                100. + rows as f32 * 20. - y,
+            ));
+        }
+        input.words.push(word(title[0], 267., 114., 10.));
+        input.words.push(word(title[1], 304., 114., 10.));
+        for r in 1..rows {
+            let y = 114. + r as f32 * 20.;
+            input
+                .words
+                .push(word(["", "Area", "North", "South"][r], 105., y, 10.));
+            for (c, label) in labels.iter().enumerate() {
+                let text = if r == 1 { label } else { "123" };
+                input.words.push(word(text, 155. + c as f32 * 50., y, 10.));
+            }
+        }
+        layout_context(&input, |ctx, available| {
+            let grids = lattice::grids(&input, &[]);
+            let table = tables::from_grid(ctx, &grids[0], available).unwrap();
+            let mut ids: Vec<_> = table.words().collect();
+            ids.sort_unstable();
+            assert_eq!(ids, (0..input.words.len() as u32).collect::<Vec<_>>());
+            table
+        })
+    };
+    let names = ["Fees", "Tax", "Cost", "Rate", "Cash", "Total"];
+    let title = ["Claims", "paid"];
+    let table = read(title, names, 4);
+    assert_eq!(table.cells[1].colspan, 6);
+    assert_eq!(table.cells[1].words, [0, 1]);
+    assert!(table.cells.iter().all(|c| c.header == (c.row < 2)));
+    for table in [
+        read(title, names, 3),
+        read(title, ["Open"; 6], 4),
+        read(title, ["Fees", "Tax", "20", "Rate", "Cash", "Total"], 4),
+        read(["245", "750"], names, 4),
+    ] {
+        assert!(table.cells.iter().filter(|c| c.row > 0).all(|c| !c.header));
+    }
+    let sparse = read(["245", "750"], names, 4);
+    assert!(
+        sparse
+            .cells
+            .iter()
+            .filter(|c| c.row == 0)
+            .all(|c| c.colspan == 1)
+    );
+}
+
+#[test]
+fn a_missing_partial_rule_preserves_values_in_each_record() {
+    let mut input = page(1, vec![]);
+    for y in [100., 120., 160.] {
+        input.rules.push(Rect::new(100., y, 240., 0.));
+    }
+    input.rules.push(Rect::new(100., 140., 160., 0.));
+    for x in [100., 180., 260., 340.] {
+        for y in [100., 120., 140.] {
+            input.rules.push(Rect::new(x, y, 0., 20.));
+        }
+    }
+    for (texts, y) in [
+        (["Item", "Fee", "Total"], 114.),
+        (["East", "12.50", "25.00"], 134.),
+        (["West", "62.50", "75.00"], 154.),
+    ] {
+        for (col, text) in texts.iter().enumerate() {
+            input
+                .words
+                .push(word(text, 105. + col as f32 * 80., y, 10.));
+        }
+    }
+    layout_context(&input, |ctx, available| {
+        let grids = lattice::grids(&input, &[]);
+        let table = tables::from_grid(ctx, &grids[0], available).unwrap();
+        let totals: Vec<_> = table
+            .cells
+            .iter()
+            .filter(|c| c.col == 2)
+            .map(|c| (c.row, c.rowspan, c.words.as_slice()))
+            .collect();
+        assert_eq!(
+            totals,
+            [(0, 1, &[2][..]), (1, 1, &[5][..]), (2, 1, &[8][..])]
+        );
+    });
+}

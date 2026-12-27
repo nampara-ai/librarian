@@ -152,6 +152,56 @@ fn stacked_periods(rows: &[Row]) -> Option<usize> {
     None
 }
 
+// A rectangular export can repeat each parent in every physical column.
+// Admit the next row only with an explicit period stub and a complete,
+// repeated sequence. Preserve every independent printed parent address.
+fn tiled_periods(top: &Row, lower: &Row) -> bool {
+    let ([_, parents @ ..], [stub, leaves @ ..]) = (&top.cells[..], &lower.cells[..]) else {
+        return false;
+    };
+    if parents.len() != leaves.len()
+        || parents.len() < 4
+        || !descriptor(stub.text.trim())
+        || top
+            .cells
+            .iter()
+            .chain(&lower.cells)
+            .enumerate()
+            .any(|(i, c)| c.rowspan != 1 || c.colspan != 1 || c.col as usize != i % top.cells.len())
+    {
+        return false;
+    }
+    let name = parents[0].text.trim();
+    let Some(n) = parents.iter().position(|p| p.text.trim() != name) else {
+        return false;
+    };
+    if n < 2 || !parents.len().is_multiple_of(n) {
+        return false;
+    }
+    let cycle = &leaves[..n];
+    let mut periods = BTreeSet::new();
+    if !cycle.iter().all(|c| {
+        let s = c.text.trim();
+        period(s) && periods.insert(s)
+    }) {
+        return false;
+    }
+    let mut titles = BTreeSet::new();
+    parents
+        .chunks_exact(n)
+        .zip(leaves.chunks_exact(n))
+        .all(|(block, dates)| {
+            let title = block[0].text.trim();
+            title.chars().any(char::is_alphabetic)
+                && titles.insert(title)
+                && block.iter().all(|c| c.text.trim() == title)
+                && dates
+                    .iter()
+                    .zip(cycle)
+                    .all(|(c, expected)| c.text.trim() == expected.text.trim())
+        })
+}
+
 // The ordinary financial case has dates or measures above repeated numeric
 // rows. A lone label above a group of blank columns can also be a section.
 // Leave it in the body unless a lower header supplies the missing evidence.
@@ -197,6 +247,7 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
             && (!more
                 || (candidate == marked
                     && first.col == 0
+                    && !tiled_periods(&rows[candidate - 1], row)
                     && repeated_groups(&rows[candidate - 1..], row.cells.len() as u32).is_none()))
             && !rows[candidate - 1]
                 .cells
@@ -271,21 +322,6 @@ pub(super) fn scale(text: &str) -> bool {
         })
 }
 
-const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
-
 fn descriptor(text: &str) -> bool {
     text.len() <= 160
         && (scale(text)
@@ -294,8 +330,8 @@ fn descriptor(text: &str) -> bool {
                     "year", "years", "ended", "ending", "fiscal", "quarter", "months", "period",
                 ]
                 .iter()
-                .chain(MONTHS.iter())
                 .any(|u| w.eq_ignore_ascii_case(u))
+                    || super::calendar::english_month(w)
             }))
 }
 
@@ -464,32 +500,6 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
     None
 }
 
-// Recognize the shape of a printed calendar date. The raw string stays the
-// key. No interpretation of day/month order or validity is implied.
-fn calendar_leaf(text: &str) -> bool {
-    if !period(text) {
-        return false;
-    }
-    let mut parts = text
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|s| !s.is_empty());
-    let (Some(a), Some(b), Some(c), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    let year = |v: &str| v.len() == 4 && matches!(v.parse::<u16>(), Ok(1800..=2199));
-    let day = |v: &str| v.len() <= 2 && matches!(v.parse::<u8>(), Ok(1..=31));
-    let month = |v: &str| {
-        (v.len() <= 2 && matches!(v.parse::<u8>(), Ok(1..=12)))
-            || MONTHS
-                .iter()
-                .any(|m| v.eq_ignore_ascii_case(m) || v.eq_ignore_ascii_case(&m[..3]))
-            || v.eq_ignore_ascii_case("sept")
-    };
-    (year(a) && month(b) && day(c)) || (year(c) && ((day(a) && month(b)) || (month(a) && day(b))))
-}
-
 // A vertically merged stub can sit beside a horizontal duration heading.
 // Require an uninterrupted strip of calendar leaves. Year-sized balances
 // and a two-line description next to a single amount are insufficient.
@@ -515,18 +525,14 @@ fn calendar_corner(rows: &[Row], width: u32) -> bool {
         return false;
     }
     let mut edge = stub.colspan;
-    let mut first = None;
-    let mut distinct = false;
     for c in written(&rows[1]) {
-        let text = c.text.trim();
-        if c.col != edge || c.colspan != 1 || c.rowspan != 1 || !calendar_leaf(text) {
+        if c.col != edge || c.colspan != 1 || c.rowspan != 1 {
             return false;
         }
-        distinct |= *first.get_or_insert(text) != text;
         edge += 1;
     }
-    distinct
-        && edge == width
+    edge == width
+        && super::calendar::distinct(written(&rows[1]).map(|c| c.text.trim()))
         && rows[2..]
             .iter()
             .take(16)
