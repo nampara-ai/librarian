@@ -28,42 +28,8 @@ index d2180ad..6143d04 100644
  ## Functions
  
  | Function | Description |
-diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
-index 2ff1ec5..a8e7104 100644
---- a/crates/librarian-cli/src/parse_cmd/crew.rs
-+++ b/crates/librarian-cli/src/parse_cmd/crew.rs
-@@ -20,6 +20,9 @@ const BATCH_ITEMS: usize = 16;
- const BATCH_BYTES: u64 = 64 << 20;
- const BATCH_AGE: Duration = Duration::from_millis(200);
- const PASSED: &[&str] = &[
-+    "EXP_HEADS",
-+    "EXP_OCR",
-+    "EXP_PIC",
-     "PATH",
-     "HOME",
-     "TMPDIR",
-diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..3a54611 100644
---- a/crates/librarian-core/src/layout/reconstruct.rs
-+++ b/crates/librarian-core/src/layout/reconstruct.rs
-@@ -688,7 +688,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
-     // 2. Tables whose grid was drawn.
-     let mut table_boxes: Vec<Rect> = Vec::new();
-     let grids = grids(page, &captions);
--    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
-+    // A few words read in a logo or a chart do not make the page a scan.
-+    let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
-+    let scanned = if std::env::var_os("EXP_OCR").is_some() {
-+        2 * read.count() > total
-+    } else {
-+        ocr_read
-+    };
-+    let learned = page.regions.is_none() && !ocr_layer && !scanned;
-     let sheet = learned.then(|| Sheet::cut(ctx, &available));
-     let (likely, fields) = sheet
-         .as_ref()
 diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
-index 4bd7937..beeb8e3 100644
+index 4bd7937..0a02ac6 100644
 --- a/crates/librarian-core/src/layout/render.rs
 +++ b/crates/librarian-core/src/layout/render.rs
 @@ -1,6 +1,7 @@
@@ -169,11 +135,11 @@ index 4bd7937..beeb8e3 100644
 +        }))
 +        .unwrap();
 +        let text = table(&element, RenderOptions::default(), |_, _, _| {});
-+        assert!(
-+            text.contains("Net sales") && !text.contains("**Net"),
-+            "{text}"
-+        );
-+        for kept in ["**EUR**", "**Total**", "**17**"] {
++        for kept in [
++            "<th>Net sales</th><th>2026</th>",
++            "<th>Unit</th><th><b>EUR</b></th>",
++            "<td><b>Total</b></td><td><b>17</b></td>",
++        ] {
 +            assert!(text.contains(kept), "{text}");
 +        }
 +    }
@@ -181,36 +147,6 @@ index 4bd7937..beeb8e3 100644
      #[test]
      fn visible_links_keep_emphasis_and_uri_in_the_source() {
          let span = Span {
-diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
-index b3764b2..924ed70 100644
---- a/crates/librarian-native/src/structure.rs
-+++ b/crates/librarian-native/src/structure.rs
-@@ -164,6 +164,15 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
-     area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
- }
- 
-+// Labels and values inside a chart line up like cells.
-+fn drawn(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
-+    surer.iter().any(|r| {
-+        r.kind == RegionKind::Picture
-+            && r.score >= table.score + 0.3
-+            && r.bbox.intersection_area(&table.bbox) > 0.6 * table.bbox.area()
-+    })
-+}
-+
- impl Structure {
-     pub fn load(engines: &Path, threads: usize) -> Result<Self> {
-         let environment = crate::inference::environment(engines)?;
-@@ -210,7 +219,8 @@ impl Structure {
-                 score: MIN_SCORE,
-                 table: None,
-             };
--            if !known && !written_out(&table, &regions) {
-+            let drawn = std::env::var_os("EXP_PIC").is_some() && drawn(&table, &regions);
-+            if !known && !drawn && !written_out(&table, &regions) {
-                 regions.push(table);
-             }
-         }
 diff --git a/docs/PARSER_COMPARISON.md b/docs/PARSER_COMPARISON.md
 new file mode 100644
 index 0000000..2640ee1

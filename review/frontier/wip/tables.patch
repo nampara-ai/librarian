@@ -276,10 +276,10 @@ index bf013be..34f9632 100644
  pub(crate) mod render;
 diff --git a/crates/librarian-core/src/layout/reader.rs b/crates/librarian-core/src/layout/reader.rs
 new file mode 100644
-index 0000000..6671976
+index 0000000..ca701fb
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader.rs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,144 @@
 +//! The table reader: a small network over the words of a page, their positions
 +//! and the lines drawn around them. It uses no pixels.
 +pub mod grid;
@@ -289,9 +289,10 @@ index 0000000..6671976
 +mod tests;
 +pub mod tokens;
 +
++use super::geom::{median, merge_intervals};
 +use super::tables::TableNode;
 +use super::text::Ctx;
-+use super::{DocumentInput, Element, Rect, Role, turns};
++use super::{DocumentInput, Element, Font, PageInput, Rect, Role, turns};
 +use tokens::Tokens;
 +
 +/// The words of every page as the reader sees them, in reading direction, with
@@ -303,17 +304,52 @@ index 0000000..6671976
 +        .map(|page| {
 +            let page = turns::reading(page, turns::direction(page));
 +            let page = page.as_ref();
-+            (page.width, page.height, look(page, &input.fonts))
++            (
++                page.width,
++                page.height,
++                look(page, &input.fonts, &[(f32::MIN, f32::MAX)]),
++            )
 +        })
 +        .collect()
 +}
 +
-+pub(super) fn look(page: &super::PageInput, fonts: &[super::Font]) -> Tokens {
++fn look(page: &PageInput, fonts: &[Font], bands: &[(f32, f32)]) -> Tokens {
 +    let layer = page.has_hidden_ocr_layer();
 +    let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
 +    Tokens::cut(page, fonts, |word| {
-+        page.readable(word, layer) && visible.contains_center(&word.bbox) && !dots(&word.text)
++        let at = word.bbox.cy();
++        page.readable(word, layer)
++            && visible.contains_center(&word.bbox)
++            && bands.iter().any(|band| band.0 <= at && at <= band.1)
++            && !dots(&word.text)
 +    })
++}
++
++/// How likely the finder must hold a word to be part of a table for the
++/// reader to look there, and how many type sizes above and below it looks.
++const LIKELY: f32 = 0.2;
++const AROUND: f32 = 5.0;
++
++/// The heights of a page between which there may be tables.
++fn bands(ctx: &Ctx, likely: &[f32], elements: &[Element]) -> Vec<(f32, f32)> {
++    let mut held: Vec<(f32, f32)> = Vec::new();
++    let mut sizes = Vec::new();
++    for (word, likely) in ctx.page.words.iter().zip(likely) {
++        if *likely > LIKELY {
++            held.push((word.bbox.y, word.bbox.bottom()));
++            sizes.push(word.size);
++        }
++    }
++    if held.len() < 4 {
++        held.clear();
++    }
++    for table in elements.iter().filter(|e| e.role == Role::Table) {
++        held.push((table.bbox.y, table.bbox.bottom()));
++    }
++    let around = AROUND * median(&mut sizes).max(6.0);
++    held.iter_mut()
++        .for_each(|band| *band = (band.0 - around, band.1 + around));
++    merge_intervals(held, 0.0)
 +}
 +
 +/// A piece of the dotted line that leads from a label to its value. The reader
@@ -336,11 +372,17 @@ index 0000000..6671976
 +    .as_ref()
 +}
 +
-+/// Look over the tables the rules found on a page. Returns the tables the page
-+/// should have instead, or nothing when the reader sees the same ones.
-+pub(super) fn review(ctx: &Ctx, elements: &[Element]) -> Option<Vec<TableNode>> {
++/// Look over the tables the rules found on a page. `likely` tells how likely
++/// the finder holds each word to be part of a table; a page without such words
++/// is not read. Returns the tables the page should have instead, or nothing
++/// when the reader sees the same ones.
++pub(super) fn review(ctx: &Ctx, elements: &[Element], likely: &[f32]) -> Option<Vec<TableNode>> {
++    let bands = bands(ctx, likely, elements);
++    if bands.is_empty() {
++        return None;
++    }
 +    let net = net()?;
-+    let mut tokens = look(ctx.page, ctx.fonts);
++    let mut tokens = look(ctx.page, ctx.fonts, &bands);
 +    if tokens.len() < 4 {
 +        return None;
 +    }
@@ -384,10 +426,10 @@ index 0000000..6671976
 +}
 diff --git a/crates/librarian-core/src/layout/reader/grid.rs b/crates/librarian-core/src/layout/reader/grid.rs
 new file mode 100644
-index 0000000..86d5305
+index 0000000..22ab7cc
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader/grid.rs
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,567 @@
 +//! From what the network says about pairs of words to whole tables. Rows and
 +//! columns are the division of the page that agrees best with all pairs
 +//! together, not a chain of local decisions.
@@ -665,9 +707,16 @@ index 0000000..86d5305
 +        (runs, homes)
 +    };
 +    let (rows, row_of) = axis(ROW, TALL, &|b| b.cy(), 0.12 * size);
-+    let (cols, col_of) = axis(COLUMN, WIDE, &|b| b.cx(), 0.2 * size);
++    let (cols, mut col_of) = axis(COLUMN, WIDE, &|b| b.cx(), 0.2 * size);
 +    if rows.is_empty() || cols.is_empty() {
 +        return None;
++    }
++    for (bracket, number) in &tokens.opens {
++        if let (Some(a), Some(b)) = (place.get(bracket), place.get(number))
++            && row_of[*a] == row_of[*b]
++        {
++            col_of[*a] = col_of[*b];
++        }
 +    }
 +    // 2. Cells: words of one slot, and slots that hold parts of one text.
 +    let mut slots: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
@@ -1731,10 +1780,10 @@ index 0000000..7823923
 +}
 diff --git a/crates/librarian-core/src/layout/reader/tokens.rs b/crates/librarian-core/src/layout/reader/tokens.rs
 new file mode 100644
-index 0000000..1b8446d
+index 0000000..2de5d84
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/reader/tokens.rs
-@@ -0,0 +1,524 @@
+@@ -0,0 +1,535 @@
 +//! Words of a page as the table reader sees them: what each word looks like,
 +//! and which words stand beside, above and below it.
 +use super::super::geom::{Rect, median};
@@ -1777,6 +1826,9 @@ index 0000000..1b8446d
 +    pub drawn: Vec<u8>,
 +    /// Where the rules of the parser put each word.
 +    pub told: Vec<Told>,
++    /// Opening brackets that stand by themselves, each with the number that
++    /// follows. In accounts the two can be far apart, but are one value.
++    pub opens: Vec<(usize, usize)>,
 +}
 +
 +/// A place in a table that was found without the reader. Table 0 is none.
@@ -1996,6 +2048,14 @@ index 0000000..1b8446d
 +        let fills = out.fills(page);
 +        out.draw(&rules, &fills);
 +        out.describe(page, fonts, &rules, &fills, &ids);
++        out.opens = (0..count)
++            .filter(|at| {
++                let text = word(*at).text.trim();
++                text.contains('(') && text.chars().all(|c| "($€£-−–".contains(c))
++            })
++            .filter_map(|at| Some((at, out.near(at, RIGHT)?)))
++            .filter(|(_, next)| word(*next).text.chars().any(char::is_numeric))
++            .collect();
 +        out.ids = ids;
 +        out
 +    }
@@ -2260,10 +2320,19 @@ index 0000000..1b8446d
 +    }
 +}
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..3f175b8 100644
+index a849f05..8d87182 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
-@@ -532,7 +532,9 @@ pub fn plans(
+@@ -294,6 +294,8 @@ struct PageResult {
+     /// Flow identity per element; elements of one column share a flow.
+     flows: Vec<u32>,
+     route: Route,
++    /// How likely each word is to be part of a table.
++    likely: Vec<f32>,
+ }
+ 
+ /// A numbered illustration interrupts the surrounding columns. Keep its
+@@ -532,7 +534,9 @@ pub fn plans(
      }
  }
  
@@ -2274,7 +2343,20 @@ index a849f05..3f175b8 100644
      let page = ctx.page;
      let number = page.number;
      let page_area = (page.width * page.height).max(1.0);
-@@ -720,8 +722,20 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -695,10 +699,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         .map(|sheet| sheet.judged(page, &grids, &captions))
+         .unwrap_or_default();
+     let mut expected = vec![1.0f32; total];
++    let mut tabular = vec![0.0f32; total];
+     if let Some(sheet) = &sheet {
+         for (piece, likely) in sheet.pieces.iter().zip(&likely) {
+             for &id in &piece.words {
+                 expected[id as usize] = *likely;
++                tabular[id as usize] = *likely;
+             }
+         }
+     }
+@@ -720,8 +726,20 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
              atoms.push(Node::Table(table));
          }
      }
@@ -2296,7 +2378,7 @@ index a849f05..3f175b8 100644
          if table_boxes[..proposed]
              .iter()
              .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
-@@ -952,7 +966,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -952,7 +970,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          }
      }
  
@@ -2305,7 +2387,7 @@ index a849f05..3f175b8 100644
          for field in &fields {
              if !eligible_field(field, &table_boxes, &figures) {
                  continue;
-@@ -977,6 +991,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -977,6 +995,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
  
      // A page made entirely of labels may yield no text field.
      if learned
@@ -2313,7 +2395,7 @@ index a849f05..3f175b8 100644
          && table_boxes.is_empty()
          && let Some(table) = super::tables::paint::standalone(ctx, &available)
              .or_else(|| super::tables::framed::schedule(ctx, &available))
-@@ -1153,6 +1168,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1153,6 +1172,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
      while let Some((flow, mut node)) = nodes.next() {
          if let Node::Table(head) = &mut node
              && let Some((_, Node::Table(body))) = nodes.peek_mut()
@@ -2321,7 +2403,15 @@ index a849f05..3f175b8 100644
              && super::tables::grouped::join(ctx, head, body, false)
          {
              nodes.next();
-@@ -2049,7 +2065,18 @@ pub fn observe(
+@@ -1409,6 +1429,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             reasons,
+             regions,
+         },
++        likely: tabular,
+     }
+ }
+ 
+@@ -2049,7 +2070,18 @@ pub fn observe(
              fonts: if typed { &proportional } else { &fonts },
              stats: &stats,
          };
@@ -2331,7 +2421,7 @@ index a849f05..3f175b8 100644
 +        if page.regions.is_none()
 +            && !page.has_hidden_ocr_layer()
 +            && !page.words.iter().any(|w| w.origin == Origin::Ocr)
-+            && let Some(tables) = super::reader::review(&ctx, &result.elements)
++            && let Some(tables) = super::reader::review(&ctx, &result.elements, &result.likely)
 +        {
 +            own = Tally::default();
 +            result = page_elements(&ctx, Some(tables), &mut own);
@@ -3336,11 +3426,12 @@ index 0000000..65e0ae9
 +}
 diff --git a/tools/train/tables/export.py b/tools/train/tables/export.py
 new file mode 100644
-index 0000000..fdb8633
+index 0000000..ab09b5c
 --- /dev/null
 +++ b/tools/train/tables/export.py
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +"""Write a trained model as the file the program embeds. usage: export.py MODEL.pt OUT.bin"""
++import math
 +import struct
 +import sys
 +
@@ -3348,12 +3439,14 @@ index 0000000..fdb8633
 +import torch
 +
 +import common
-+from model import Reader, widened
++from model import APART, Reader, widened
 +
 +data = torch.load(sys.argv[1], map_location="cpu")
 +common.stamped(data.get("stamp"), sys.argv[1])
 +model = Reader(**data["shape"])
 +model.load_state_dict(widened(data["model"]))
++with torch.no_grad():
++    model.pair.bias[0] += math.log(APART)
 +out = bytearray(struct.pack("<6I", model.enter2.weight.shape[0], len(model.layers), model.layers[0].heads,
 +                            model.shape.weight.shape[1], model.bond2.weight.shape[0], model.here.weight.shape[0]))
 +
@@ -3715,10 +3808,10 @@ index 0000000..41d9d9c
 +    main()
 diff --git a/tools/train/tables/model.py b/tools/train/tables/model.py
 new file mode 100644
-index 0000000..3cae20c
+index 0000000..e557c41
 --- /dev/null
 +++ b/tools/train/tables/model.py
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,138 @@
 +"""The network of the table reader."""
 +import torch
 +from torch import nn
@@ -3731,6 +3824,9 @@ index 0000000..3cae20c
 +WORD_OUT = 5  # in a table, header, section row, spans columns, spans rows
 +PAIR_OUT = 4  # same table, same row, same column, same cell
 +BOND = 28
++# Neighbours in two different tables are rare and decide whether tables are told apart.
++# They count this many times in the loss; export.py puts the odds right again.
++APART = 12.0
 +TOLD = 3  # the rules were asked, they put the word in a table, in its heading
 +
 +
@@ -4742,10 +4838,10 @@ index 0000000..db724fa
 +    main()
 diff --git a/tools/train/tables/train.py b/tools/train/tables/train.py
 new file mode 100644
-index 0000000..98824f0
+index 0000000..b95757e
 --- /dev/null
 +++ b/tools/train/tables/train.py
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,219 @@
 +"""Train the table reader. usage: train.py OUT.pt --data SET[:SHARE] ... [--val SET] [--steps N]
 +
 +One thread is faster than two on a machine that is busy with other work.
@@ -4763,7 +4859,7 @@ index 0000000..98824f0
 +from torch.nn.functional import binary_cross_entropy_with_logits as bce
 +
 +import common
-+from model import ASKED, Reader, widened
++from model import APART, ASKED, Reader, widened
 +
 +
 +def batch(pages, rng=None):
@@ -4841,7 +4937,6 @@ index 0000000..98824f0
 +    aims = torch.stack([mates, row, col, row & col], -1).float()
 +    masks = torch.stack([both & (inside[:, None] | inside[other]), mates, mates, mates], -1).float()
 +    masks = masks * weight[:, None, None]
-+    # Neighbours in two different tables are rare and decide whether tables are told apart.
 +    apart = both & inside[:, None] & inside[other] & ~mates
 +    masks[..., 0] = masks[..., 0] * torch.where(apart, APART, 1.0)
 +    link = bce(pair, aims, reduction="none") * masks
@@ -4852,7 +4947,6 @@ index 0000000..98824f0
 +    return parts, torch.cat([hits, split[None]])
 +
 +
-+APART = 12.0
 +NAMES = ["in", "head", "sect", "cspan", "rspan", "table", "row", "col", "cell", "apart"]
 +SCALE = torch.tensor([1.0, 0.7, 0.4, 0.5, 0.4, 1.0, 2.0, 2.0, 1.0])
 +

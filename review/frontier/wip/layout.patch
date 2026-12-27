@@ -189,10 +189,10 @@ index 5d2da7a..60243c9 100644
              | RegionKind::KeyValueRegion
 diff --git a/crates/librarian-core/src/layout/panes.rs b/crates/librarian-core/src/layout/panes.rs
 new file mode 100644
-index 0000000..368b60b
+index 0000000..2441128
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/panes.rs
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,378 @@
 +//! A page divided by the regions of the page layout model. Every word belongs
 +//! to one region or to none, and a line of text is never cut by the edge of a
 +//! region. Words that no region holds keep the measured segmentation.
@@ -201,13 +201,7 @@ index 0000000..368b60b
 +use super::regions::{Node, segment};
 +use super::tables::TableNode;
 +use super::text::{Ctx, caption_like, lines_from, word_size};
-+use super::{Element, PageInput, Rect, RegionKind, Role};
-+
-+pub(super) fn trial(letter: char) -> bool {
-+    static SET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-+    SET.get_or_init(|| std::env::var("PANES").unwrap_or_default())
-+        .contains(letter)
-+}
++use super::{Element, ModelRegion, PageInput, Rect, RegionKind, Role};
 +
 +pub(super) struct Pane {
 +    pub kind: RegionKind,
@@ -224,26 +218,56 @@ index 0000000..368b60b
 +    regions.any(|region| region.order.is_some())
 +}
 +
++/// The regions of text that stand. The model often lists a block and lines or
++/// parts of it side by side. The parts divide the block if there are several of
++/// them, they fill at least half of it and the model is about as sure of them.
++/// Otherwise the block stands and the parts do not.
++fn settled(page: &PageInput) -> Vec<&ModelRegion> {
++    let regions: Vec<&ModelRegion> = page
++        .regions
++        .iter()
++        .flatten()
++        .filter(|region| region.order.is_some() && !region.tabular() && region.bbox.finite())
++        .collect();
++    let within = |inner: &ModelRegion, outer: &ModelRegion| {
++        !inner.kind.pictorial()
++            && !outer.kind.pictorial()
++            && inner.bbox.area() < outer.bbox.area()
++            && inner.bbox.intersection_area(&outer.bbox) > 0.8 * inner.bbox.area()
++    };
++    let whole = |outer: &ModelRegion| {
++        let parts = || regions.iter().filter(|inner| within(inner, outer));
++        let filled: f32 = parts().map(|part| part.bbox.area()).sum();
++        let sure: f32 = parts().map(|part| part.score * part.bbox.area()).sum();
++        parts().count() < 2 || filled < 0.5 * outer.bbox.area() || outer.score * filled > 2.0 * sure
++    };
++    let blocks: Vec<bool> = regions.iter().map(|region| whole(region)).collect();
++    regions
++        .iter()
++        .filter(|inner| {
++            let mut outer = regions.iter().zip(&blocks);
++            !outer.any(|(outer, whole)| *whole && within(inner, outer))
++        })
++        .copied()
++        .collect()
++}
++
 +/// Whether a block is a heading. The model weighs how the place looks against
 +/// its other readings of it, the judge how the type of the file is set. Both
 +/// speak in odds, and the second is discounted because it sees much of what the
 +/// first sees.
 +pub(super) fn heads(page: &PageInput, element: &Element, judged: f32) -> Option<bool> {
-+    // One block in nine is a heading. Of the titles over figures and panels,
-+    // which the model does not tell from captions, one in five is.
++    // One block in nine is a heading.
 +    const USUAL: f32 = 0.12;
-+    const OVER_FIGURE: f32 = 0.25;
 +    const FIGURES: f32 = 0.05;
 +    const DISCOUNT: f32 = 0.7;
 +    let title = |kind| matches!(kind, RegionKind::Title | RegionKind::SectionHeader);
-+    let region = page
-+        .regions
-+        .iter()
-+        .flatten()
-+        .filter(|region| region.order.is_some() && !region.tabular() && !region.kind.pictorial())
++    let region = settled(page)
++        .into_iter()
++        .filter(|region| !region.kind.pictorial())
 +        .filter(|region| region.bbox.contains_center(&element.bbox))
 +        .min_by(|a, b| a.bbox.area().total_cmp(&b.bbox.area()))?;
-+    if region.kind == RegionKind::Caption && caption_like(&element.text) {
++    if region.kind != RegionKind::Title && caption_like(&element.text) {
 +        return Some(false);
 +    }
 +    let best = |wanted: bool| {
@@ -255,8 +279,10 @@ index 0000000..368b60b
 +            .fold(0.01, f32::max)
 +    };
 +    let mut seen = best(true) / best(false);
-+    if region.kind == RegionKind::Caption {
-+        seen = seen.max(OVER_FIGURE);
++    // The model calls every line at a figure a caption. The type decides
++    // whether a line above it, without a number, is its title.
++    if region.kind == RegionKind::Caption && leads_figure(page, &element.bbox) {
++        seen = seen.max(1.0);
 +    }
 +    let count = |of: fn(char) -> bool| element.text.chars().filter(|c| of(*c)).count();
 +    if 2 * count(|c| c.is_ascii_digit()) > count(char::is_alphabetic) {
@@ -267,42 +293,72 @@ index 0000000..368b60b
 +    Some(seen * typed.powf(DISCOUNT) > 1.0)
 +}
 +
-+/// A table of prose that the model did not see: it reads the words as text.
++/// Whether the nearest figure or table of the column begins under the block.
++fn leads_figure(page: &PageInput, block: &Rect) -> bool {
++    let reach = 0.06 * page.height;
++    let regions = page.regions.iter().flatten();
++    let nearest = regions
++        .filter(|region| region.tabular() || region.kind.pictorial())
++        .filter(|region| region.bbox.overlap_x(block) > 0.5 * region.bbox.w.min(block.w))
++        .map(|region| {
++            let (under, over) = (
++                region.bbox.y - block.bottom(),
++                block.y - region.bbox.bottom(),
++            );
++            (under.abs().min(over.abs()), under.abs() < over.abs())
++        })
++        .filter(|(distance, _)| *distance < reach)
++        .min_by(|a, b| a.0.total_cmp(&b.0));
++    nearest.is_some_and(|(_, under)| under)
++}
++
++/// A table that the model did not see. It reads most of the words as text, or
++/// it sees a picture there: the grid of a chart or the frames of a diagram.
 +pub(super) fn refuted(ctx: &Ctx, table: &TableNode) -> bool {
 +    let regions = || {
-+        ctx.page
-+            .regions
-+            .iter()
-+            .flatten()
-+            .filter(|r| r.order.is_some())
++        let regions = ctx.page.regions.iter().flatten();
++        regions.filter(|region| region.order.is_some())
 +    };
 +    let backed = regions().any(|region| {
 +        (region.tabular() || region.kind == RegionKind::DocumentIndex)
 +            && region.bbox.intersection_area(&table.bbox)
 +                > 0.3 * region.bbox.area().min(table.bbox.area())
 +    });
-+    if backed || table.numeric(ctx) {
++    if backed {
 +        return false;
 +    }
-+    let (mut read, mut all) = (0, 0);
++    let (mut read, mut pictured, mut all) = (0, 0, 0);
 +    for id in table.words() {
 +        let word = &ctx.word(id).bbox;
++        let held = |pictorial: bool| {
++            regions().any(|region| {
++                region.kind.pictorial() == pictorial && region.bbox.contains_center(word)
++            })
++        };
 +        all += 1;
-+        read += usize::from(regions().any(|region| {
-+            !region.tabular() && !region.kind.pictorial() && region.bbox.contains_center(word)
-+        }));
++        if held(true) {
++            pictured += 1;
++        } else {
++            read += usize::from(held(false));
++        }
 +    }
-+    read * 2 > all
++    2 * pictured > all || 2 * read > all && !table.numeric(ctx)
++}
++
++/// Whether a drawn grid runs through several tables that the model tells apart,
++/// as rules at the same height on both sides of the page or below each other do.
++pub(super) fn straddles(page: &PageInput, grid: &Rect) -> bool {
++    let regions = page.regions.iter().flatten();
++    let tables = regions.filter(|region| region.order.is_some() && region.tabular());
++    let crossed =
++        tables.filter(|region| region.bbox.intersection_area(grid) > 0.3 * region.bbox.area());
++    crossed.count() > 1
 +}
 +
 +/// Give each free word to the smallest region around its centre.
 +pub(super) fn cut(ctx: &Ctx, free: &[bool]) -> Vec<Pane> {
-+    let mut panes: Vec<Pane> = ctx
-+        .page
-+        .regions
-+        .iter()
-+        .flatten()
-+        .filter(|region| !region.tabular() && region.bbox.finite())
++    let mut panes: Vec<Pane> = settled(ctx.page)
++        .into_iter()
 +        .filter_map(|region| {
 +            Some(Pane {
 +                kind: region.kind,
@@ -349,16 +405,33 @@ index 0000000..368b60b
 +    for (at, id) in held {
 +        panes[at].words.push(id);
 +    }
-+    // Dense text over a picture is a framed or tinted box of text.
-+    if trial('i') {
-+        panes.retain(|pane| {
-+            let ink: f32 = pane.words.iter().map(|&id| ctx.word(id).bbox.area()).sum();
-+            pane.kind != RegionKind::Picture
-+                || pane.words.len() <= 25
-+                || ink <= 0.12 * pane.drawn.area()
-+        });
-+    }
++    number_formulas(&mut panes);
 +    panes
++}
++
++/// A number at the edge of the column belongs to the formula on its line.
++fn number_formulas(panes: &mut [Pane]) {
++    for at in 0..panes.len() {
++        if panes[at].kind != RegionKind::FormulaNumber {
++            continue;
++        }
++        let number = panes[at].drawn;
++        let formula = (0..panes.len())
++            .filter(|&other| {
++                let pane = &panes[other];
++                pane.kind == RegionKind::Formula
++                    && !pane.words.is_empty()
++                    && pane.drawn.overlap_y(&number) > 0.5 * number.h
++            })
++            .min_by(|&a, &b| {
++                let gap = |at: usize| (panes[at].drawn.cx() - number.cx()).abs();
++                gap(a).total_cmp(&gap(b))
++            });
++        if let Some(formula) = formula {
++            let words = std::mem::take(&mut panes[at].words);
++            panes[formula].words.extend(words);
++        }
++    }
 +}
 +
 +/// Put the parts of the page in reading order: the regions by their rank, and
@@ -376,9 +449,6 @@ index 0000000..368b60b
 +        }
 +    }
 +    let nodes = segment(ctx, loose, atoms, rules, None);
-+    if trial('o') {
-+        return nodes;
-+    }
 +    let ranks: Vec<Option<u32>> = nodes.iter().map(|node| rank(ctx, panes, node)).collect();
 +    let boxes: Vec<Rect> = nodes.iter().map(|node| node.bbox(ctx)).collect();
 +    let mut last = 0;
@@ -466,14 +536,17 @@ index 0000000..368b60b
 +    pub fn blocks(&self, ctx: &Ctx) -> Vec<(Draft, Role)> {
 +        let drafts = flow_blocks(ctx, &self.words);
 +        let role = self.role(ctx);
-+        let count = |role| drafts.iter().filter(|draft| draft.role == role).count();
++        let of = |role| drafts.iter().filter(move |draft| draft.role == role);
++        // One line in the type of a listing does not make a listing of the text.
++        let listed: usize = of(Role::Code).map(|draft| draft.words.len()).sum();
 +        let itemized = role.is_none()
-+            && (trial('w')
-+                || self.kind == RegionKind::DocumentIndex
-+                || count(Role::ListItem) > 1
-+                || count(Role::Code) > 0);
++            && (self.kind == RegionKind::DocumentIndex
++                || of(Role::ListItem).count() > 1
++                || 2 * listed > self.words.len()
++                || self.kind == RegionKind::Code && listed > 0);
 +        let plain = |role: Role| {
-+            if role.furniture() || role == Role::Heading {
++            let stray = role == Role::Code && !itemized;
++            if role.furniture() || role == Role::Heading || stray {
 +                Role::Paragraph
 +            } else {
 +                role
@@ -499,7 +572,7 @@ index 0000000..368b60b
 +    }
 +}
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..af1026d 100644
+index a849f05..2c293cb 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
 @@ -67,6 +67,19 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
@@ -532,7 +605,12 @@ index a849f05..af1026d 100644
      route: Route,
  }
  
-@@ -842,8 +858,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -838,12 +854,11 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             continue;
+         }
+         let rivalled = super::guide::rivalled(page, &grid.bbox);
+-        if rivalled && grid.rows_only {
++        if rivalled && grid.rows_only || super::panes::straddles(page, &grid.bbox) {
              continue;
          }
          let pictured = page.regions.iter().flatten().any(|r| {
@@ -553,10 +631,10 @@ index a849f05..af1026d 100644
 +            let Node::Table(table) = atom else {
 +                return true;
 +            };
-+            let refuted = !super::panes::trial('t') && super::panes::refuted(ctx, table);
++            let refuted = super::panes::refuted(ctx, table);
 +            if refuted {
 +                for id in table.words() {
-+                    available[id as usize] = true;
++                    available[id as usize] = in_flow(&page.words[id as usize]);
 +                    taken[id as usize] = false;
 +                }
 +                table_boxes.retain(|bbox| *bbox != table.bbox);
@@ -588,42 +666,17 @@ index a849f05..af1026d 100644
          let bbox = region.bbox;
          if bbox.area() < 0.0015 * page_area
              || bbox.area() >= 0.6 * page_area
-@@ -1049,8 +1084,45 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1049,8 +1084,20 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
          figures.push(bbox);
      }
 +    if paned {
 +        backgrounds.clear();
-+        let known: Vec<Rect> = panes
++        figures = panes
 +            .iter()
 +            .filter(|pane| pane.kind.pictorial())
 +            .map(|pane| pane.drawn)
 +            .collect();
-+        // The model overlooks small pictures. The file names them.
-+        if super::panes::trial('n') {
-+            let free = |figure: &Rect| {
-+                let shared = |rect: &Rect| rect.intersection_area(figure);
-+                !known
-+                    .iter()
-+                    .chain(&table_boxes)
-+                    .any(|r| shared(r) > 0.1 * figure.area())
-+                    && !panes.iter().any(|pane| {
-+                        !pane.kind.pictorial()
-+                            && shared(&pane.drawn) > 0.3 * figure.area().min(pane.drawn.area())
-+                    })
-+                    && figure.area() < 0.3 * page_area
-+                    && figure.w.min(figure.h) >= 6.0
-+                    && !(0..total)
-+                        .any(|id| available[id] && figure.contains_center(&page.words[id].bbox))
-+            };
-+            let small: Vec<Rect> = figures.iter().copied().filter(free).collect();
-+            atoms.extend(
-+                small
-+                    .into_iter()
-+                    .map(|figure| Node::Figure(figure, Vec::new())),
-+            );
-+        }
-+        figures = known;
 +    }
      let mut meaningful: Vec<Rect> = Vec::new();
 -    for region in figures.iter().copied() {
@@ -635,7 +688,7 @@ index a849f05..af1026d 100644
          let mut inside: Vec<u32> = (0..total as u32)
              .filter(|id| {
                  let bbox = &ctx.word(*id).bbox;
-@@ -1134,16 +1206,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1134,16 +1181,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
          .filter(|r| r.h <= 1.5 && r.w >= 6.0)
          .copied()
          .collect();
@@ -664,7 +717,7 @@ index a849f05..af1026d 100644
      let sheet = Rect::new(0.0, 0.0, page.width, page.height);
      for background in backgrounds.iter().chain(page.unopened.then_some(&sheet)) {
          elements.push(element(number, Role::Picture, *background));
-@@ -1181,18 +1258,27 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1181,18 +1233,27 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                  flows.push(flow as u32);
              }
              Node::Figure(rect, words) => {
@@ -702,7 +755,7 @@ index a849f05..af1026d 100644
          }
      }
      // 4. Words outside the reading flow stay in the model, out of the text.
-@@ -1403,6 +1489,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -1403,6 +1464,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
      PageResult {
          elements,
          flows,
@@ -710,7 +763,7 @@ index a849f05..af1026d 100644
          route: Route {
              page: number,
              tier,
-@@ -2032,6 +2119,7 @@ pub fn observe(
+@@ -2032,6 +2094,7 @@ pub fn observe(
      let mut flows: Vec<(u32, u32)> = Vec::new();
      let mut routing = Vec::new();
      let mut margins = Vec::new();
@@ -718,7 +771,7 @@ index a849f05..af1026d 100644
      let views: Vec<&PageInput> = reading.iter().map(|page| page.as_ref()).collect();
      let typed = super::typewriter::pages(&views, &input.fonts);
      let fonts = super::typewriter::code_fonts(&views, &input.fonts);
-@@ -2050,6 +2138,8 @@ pub fn observe(
+@@ -2050,6 +2113,8 @@ pub fn observe(
              stats: &stats,
          };
          let result = page_elements(&ctx, &mut tally);
@@ -727,7 +780,7 @@ index a849f05..af1026d 100644
          let start = elements.len();
          for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
              e.id = format!("p{}-e{index}", page.number);
-@@ -2129,9 +2219,37 @@ pub fn observe(
+@@ -2129,9 +2194,41 @@ pub fn observe(
              .then_some(i)
          })
          .collect();
@@ -759,14 +812,18 @@ index a849f05..af1026d 100644
 +            if heads {
 +                element.role = Role::Heading;
 +            } else if element.role == Role::Heading {
-+                element.role = Role::Paragraph;
++                element.role = if text::caption_like(&element.text) {
++                    Role::Caption
++                } else {
++                    Role::Paragraph
++                };
 +            }
 +            continue;
 +        }
          if guided.contains(&element.page)
              || (element.origin == Origin::Ocr
                  && (supported.contains(&index) || retain_ocr_role(element, body)))
-@@ -2375,6 +2493,12 @@ pub fn observe(
+@@ -2375,6 +2472,12 @@ pub fn observe(
  
      for (order, e) in elements.iter_mut().enumerate() {
          e.order = order as u32;
@@ -802,10 +859,10 @@ index a0e6a90..8c26cb1 100644
      }
  }
 diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
-index e90b9ae..5716072 100644
+index e90b9ae..91d60e0 100644
 --- a/crates/librarian-core/src/layout/tests.rs
 +++ b/crates/librarian-core/src/layout/tests.rs
-@@ -271,6 +271,68 @@ fn offset_columns_read_down_each_column() {
+@@ -271,6 +271,105 @@ fn offset_columns_read_down_each_column() {
      assert!(!document.elements.iter().any(|e| e.role == Role::Table));
  }
  
@@ -869,6 +926,43 @@ index e90b9ae..5716072 100644
 +            (Role::Caption, "Inset label"),
 +        ]
 +    );
++}
++
++/// The grid of a chart is no table. Its words, turned ones included, return to
++/// the page and are placed once.
++#[test]
++fn a_grid_that_the_model_sees_as_a_chart_gives_back_each_word_once() {
++    let mut words = Vec::new();
++    for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
++        for (column, x) in [110.0, 210.0, 310.0].into_iter().enumerate() {
++            words.push(word(&format!("r{row}c{column}"), x, y, 10.0));
++        }
++    }
++    words[0].rotated = true;
++    words[0].quarter_turns = 3;
++    let mut sheet = page(1, words);
++    for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
++        sheet.rules.push(Rect::new(100.0, y, 300.0, 0.0));
++    }
++    for x in [100.0, 200.0, 300.0, 400.0] {
++        sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
++    }
++    let tables = |sheet: PageInput| {
++        let document = document(vec![sheet]);
++        assert!(document.stats.accounted(), "{:?}", document.stats);
++        let tables = document.elements.iter().filter(|e| e.role == Role::Table);
++        tables.count()
++    };
++    assert_eq!(tables(sheet.clone()), 1);
++    sheet.regions = Some(vec![ModelRegion {
++        kind: RegionKind::Chart,
++        bbox: Rect::new(95.0, 95.0, 310.0, 130.0),
++        score: 0.9,
++        order: Some(0),
++        also: Vec::new(),
++        table: None,
++    }]);
++    assert_eq!(tables(sheet), 0);
 +}
 +
  /// A hyphen at a line end is a compound unless the document shows otherwise.
@@ -1022,7 +1116,7 @@ index 0748c3e..53b546f 100644
          {
              "name": "Table model, image encoder (TableFormer)",
 diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
-index e146c31..ef43350 100644
+index e146c31..adede74 100644
 --- a/crates/librarian-native/src/parse.rs
 +++ b/crates/librarian-native/src/parse.rs
 @@ -37,7 +37,7 @@ use crate::{
@@ -1069,6 +1163,59 @@ index e146c31..ef43350 100644
                  Ok(page.number)
              },
          )
+@@ -1056,6 +1071,37 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
+     })
+ }
+ 
++/// Whether the letters around this one advance against its writing angle. A
++/// negative font size and a negative horizontal scale cancel out on the page,
++/// but not in the angle, which then says that upright text stands on its head.
++fn advances_against(
++    angle: f32,
++    character: &PdfPageTextChar<'_>,
++    chars: &PdfPageTextChars<'_>,
++    display: Display,
++    size: f32,
++) -> bool {
++    let place = |c: &PdfPageTextChar<'_>| {
++        let (x, y) = c.origin().ok()?;
++        Some(display.point(x.value, y.value))
++    };
++    let (sin, cos) = angle.to_radians().sin_cos();
++    let Some(here) = place(character) else {
++        return false;
++    };
++    let step = |index: Option<usize>| {
++        let there = place(&chars.get(index?).ok()?)?;
++        let (dx, dy) = (there.0 - here.0, there.1 - here.1);
++        let length = dx.hypot(dy);
++        let along = (dx * cos + dy * sin) / length;
++        ((0.05 * size..=4.0 * size).contains(&length) && along.abs() > 0.9).then_some(along)
++    };
++    let index = character.index();
++    let ahead = step(index.checked_add(1));
++    let along = ahead.or_else(|| step(index.checked_sub(1)).map(|back| -back));
++    along.is_some_and(|along| along < 0.0)
++}
++
+ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
+     matches!(
+         c.render_mode(),
+@@ -2358,8 +2404,13 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
+                     }
+                     let font = font_of(&character);
+                     let baseline = foot;
+-                    let angle =
++                    let mut angle =
+                         (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
++                    if (5.0..=355.0).contains(&angle)
++                        && advances_against(angle, &character, &chars, display, size)
++                    {
++                        angle = (angle + 180.0).rem_euclid(360.0);
++                    }
+                     let rotated = angle > 5.0 && angle < 355.0;
+                     let cardinal = (angle / 90.0).round();
+                     let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {
 diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
 index b3764b2..43a5578 100644
 --- a/crates/librarian-native/src/structure.rs
@@ -1514,18 +1661,60 @@ index 0000000..0c71a84
 +    }
 +}
 diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
-index bba7748..154f147 100644
+index bba7748..d4c9575 100644
 --- a/docs/PARSING_FOUNDATION.md
 +++ b/docs/PARSING_FOUNDATION.md
-@@ -442,7 +442,7 @@ Spacing, type size, indentation and a following list restart can identify a head
+@@ -272,7 +272,7 @@ With the words option, `pages` holds for each page:
+ | `words` | Each word: `text`, `bbox`, `font` (index into `fonts`), `size`, `line`, `baseline`, `hyphen`, `origin`, `confidence`, and `hidden` or `rotated` when true. `quarter_turns` gives the clockwise quarter turns of sideways text. `leftward` is true for a word that was rebuilt in a line read from right to left. `reread` is true for a word taken from the careful reading of section 4.1. `scripts` lists raised parts, and with `lowered` lowered parts, as byte ranges. `marks` holds `underline`, `strikeout` and `highlight`. Optional `excluded` records `"no_contrast"`; `"filled"` for the dots or line of a blank that a form field fills; `"undecodable"` for a word of a font without a usable mapping that local OCR has read instead; or `{"ocr_conflict": n}`, where n is the zero-based index of the retained reading in the same page's word list |
+ | `images` | Image positions |
+ | `raster_regions` | Displayed image regions considered for OCR. Each has a `bbox`, a `status` of `unread`, `no_text`, `native_covered` or `recognized`, and a `ruled` flag. The fast cleaner also records the retained image filename as `asset` |
+-| `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header`, `empty` and `words`. `words` lists the words of the cell by their index in the page's word list. It is present for a table taken from the careful reading of section 4.3 |
++| `regions` | Present when the page structure models read the page. Each region has a `kind`, a `bbox` and a `score`. `order` is its place in the reading order of the page layout model, and `also` lists what else the model took the same place for, each with a `kind` and a `score`; both are present where they apply. A table region also has a `table` with `rows`, `cols` and `cells`; a cell has `row`, `col`, `bbox` and, where they apply, `rowspan`, `colspan`, `header`, `empty` and `words`. `words` lists the words of the cell by their index in the page's word list. It is present for a table taken from the careful reading of section 4.3 |
+ | `rules` | Straight line segments from the PDF and detected image grids |
+ | `fills` | Filled rectangles |
+ | `drawings` | Bounds of other drawings |
+@@ -291,7 +291,7 @@ The parser has two stages. The first, in `crates/librarian-native/src/parse.rs`,
+ 
+ For each page the first stage records:
+ 
+-- every word, with its box, baseline, font, size, and whether it is drawn invisibly or rotated. Text that lies wholly outside its own clipping area is not shown on the page and counts as invisible. Slanted type is not taken for rotated text;
++- every word, with its box, baseline, font, size, and whether it is drawn invisibly or rotated. Text that lies wholly outside its own clipping area is not shown on the page and counts as invisible. Slanted type is not taken for rotated text. Where the angle of a letter and the direction in which the letters follow each other disagree by half a turn, the direction decides;
+ - every image position;
+ - every straight horizontal or vertical line segment, every filled rectangle, and the bounds of all other drawings, including those inside nested forms;
+ - every link;
+@@ -400,7 +400,7 @@ Some mathematical fonts store `=`, `+`, `(`, `)` and `[` as `¼`, `þ`, `ð`, `
+ 
+ The second stage applies the following steps. Most thresholds are proportions of a quantity measured on the document, such as its body type size or its line pitch, or of the page. A few are fixed lengths in points or fixed counts: for example, an image smaller than 14 points on a side is ignored, and a rule is at most 1.5 points thick. No threshold refers to a particular test document.
+ 
+-Some decisions are made by decision trees that were fitted to pages marked by people. They are part of the program, in `crates/librarian-core/src/layout/trees/`, and take 1.0 MB. Each takes 30 to 128 measured properties, such as gaps, alignment, type size, weight, neighbours and rules, and returns a value between 0 and 1. They compare and add numbers and use no model runtime, so the same page gives the same result on every run. They are not used for text read by OCR, nor on a page read by the page structure models of section 4.3, where the models decide.
++Some decisions are made by decision trees that were fitted to pages marked by people. They are part of the program, in `crates/librarian-core/src/layout/trees/`, and take 1.0 MB. Each takes 30 to 128 measured properties, such as gaps, alignment, type size, weight, neighbours and rules, and returns a value between 0 and 1. They compare and add numbers and use no model runtime, so the same page gives the same result on every run. They are not used for text read by OCR, nor on a page read by the page structure models of section 4.3, where the models decide; the tree for headings is used there as section 4.3 describes.
+ 
+ | Decision | Fitted to |
+ | --- | --- |
+@@ -442,17 +442,18 @@ Spacing, type size, indentation and a following list restart can identify a head
  
  | Model | Returns |
  | --- | --- |
 -| Heron page layout model | Regions of the page with a kind and a score: title, section header, text, list item, table, picture, caption, footnote, formula, code, form, page header, page footer and others. Regions scoring below 0.5 are dropped. The weights are stored in 8 bits. The runtime is set to give the same result on processors with and without 8-bit dot products |
-+| PP-DocLayoutV4 page layout model | Regions of the page with a kind, a score and a place in the reading order: title, section header, text, table, contents, picture, chart, seal, caption, footnote, formula, formula number, code, reference, side text, page header, page footer and page number. The page is scaled to 800 by 800 pixels for the model. Regions scoring below 0.3 are dropped, and of two regions that cover the same place the one with the higher score is kept |
++| PP-DocLayoutV4 page layout model | Regions of the page with a kind, a score and a place in the reading order: title, section header, text, table, contents, picture, chart, seal, caption, footnote, formula, formula number, code, reference, side text, page header, page footer and page number. The page is scaled to 800 by 800 pixels for the model. Regions scoring below 0.3 are dropped, and of two regions that cover the same place the one with the higher score is kept. The other is noted with it as a second reading |
  | TableFormer | For the image of one table, the grid of rows and columns, the merged cells, the header cells and a box for each cell |
  
- The page is first reconstructed without the models (section 4.2). `routed` then selects the pages on which it found a table or an image; `all` selects every page. A selected page is rendered, read by the models and reconstructed again with the regions as evidence.
+-The page is first reconstructed without the models (section 4.2). `routed` then selects the pages on which it found a table or an image; `all` selects every page. A selected page is rendered, read by the models and reconstructed again with the regions as evidence.
++The page is first reconstructed without the models (section 4.2). `routed` then selects the pages on which it found a table or an image; `all` selects every page. A selected page is rendered, read by the models and reconstructed again with the regions as evidence. A page whose text runs sideways or upside down is turned upright for the models, and the regions are turned back to the page as displayed.
+ 
+ 1. **Table boxes.** The box of a table grows to hold the words it cuts. It takes in lines directly above that carry column names and lines directly below that carry further values. A table of figures that the first reconstruction found and the layout model did not mark is also read by the table model.
+-2. **Drawn grids and the table model.** A drawn grid is kept unless the table model describes the same place better: the grid leaves out words that the model's table holds, holds many words outside it, has no vertical lines, or packs several values into a cell. A table recognized only from white space is replaced by the model's table, or dropped where the models see no table, unless it consists mainly of figures. Numbers in its first column alone do not count, and a place that the layout model reads as list items is not a table. A table region is ignored when more certain text regions fill the same place, as in a list of references.
++2. **Drawn grids and the table model.** A drawn grid is kept unless the table model describes the same place better: the grid leaves out words that the model's table holds, holds many words outside it, has no vertical lines, or packs several values into a cell. A table recognized only from white space is replaced by the model's table, or dropped where the models see no table, unless it consists mainly of figures. Numbers in its first column alone do not count, and a place that the layout model reads as list items is not a table. A table region is ignored when more certain text regions fill the same place, as in a list of references. A table that section 4.2 found gives its words back when the layout model marked no table there and most of its words lie in a picture, such as the grid of a chart, or in regions of text. In the second case a table that consists mainly of figures stays.
+ 3. **Cells.** Words are placed in the cells by position. The boundaries of the model's columns move to the nearest white space and those of its rows to the nearest drawn line. A currency sign stays with its number. A row that holds several values one above the other, and a column that holds two separate columns of values, are divided. A column of text with occasional numbers standing apart in front of it is divided as well. Rows of amounts are not header rows.
+ 4. **Long and adjacent tables.** Tables printed side by side under the same column names are read one by one when a clear band that no line crosses divides them, and either each has its own title or the lines under their headings stop at the band. Otherwise they are taken for one table that continues in a second half. A table of more than 40 lines is first read whole. If the model reports more than 32 rows, or reaches its limit of cells, the table is read in slices of up to 28 lines, cut at the widest gaps between lines. The slices are joined by the positions of their columns. A column that is blank in one slice keeps its place.
+-5. **Text.** The regions decide where paragraphs begin, which lines are headings, captions, footnotes and list items, whether a white band separates columns, and where pictures lie. A numbered line in a heading region is a heading. A short bold line with a section number stays a heading in a list region when the block after it is not another such line.
+-6. **Reading order.** When the regions show that the text of two columns was merged, or that one column was entered before another was finished, the text is regrouped by region. A region follows those above it in its own column and those of the columns to its left, unless a wide block between them divides the page. This applies only where the regions cover at least four fifths of the words.
++5. **Text.** The model often marks a block and also single lines or parts of it. The parts are used if there are at least two of them, they fill at least half of the block and their scores are on average at least half of its score; otherwise the block is used. Every word that is not in a table goes to the smallest region around its center. Words of a line that the edge of a region cuts off go with the rest of the line. The box of a region of text is then the box of its words. A region of text is one block. A region that holds several list items, consists mainly of a listing or is a table of contents is divided as section 4.2 divides it. The number beside a formula is joined to the formula. The kind of the region gives the role: heading, caption, footnote, page header, page footer or page number. Side text is a page header only within the outer tenth of the page. Words over a picture stay with the picture. Words that no region holds are laid out by section 4.2.
++6. **Headings.** Whether a region of text is a heading follows from two estimates: the score that the layout model gives a title against its score for any other kind, and the estimate of the decision tree of section 4.2 from the type size, the weight and the spacing. The two are multiplied as odds. A block that starts with a label such as "Figure 3" is a caption unless the model took it for the title of the document. A caption without a label that stands above its picture or table is judged by its type alone. A block that consists mainly of figures is a heading only on strong evidence.
++7. **Reading order.** The regions follow the order that the layout model gives them. Words that no region holds follow the region above them in the same column, or come before the region below them if there is none above.
+ 
+ The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table with a slice for which the model reaches its limit of cells without an end is left to section 4.2.
+ 
 diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
 index e3977a9..1b07e8f 100644
 --- a/docs/RUST_FOUNDATION.md

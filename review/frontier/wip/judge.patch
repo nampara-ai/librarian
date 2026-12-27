@@ -1,16 +1,16 @@
 diff --git a/crates/librarian-core/examples/table_choice.rs b/crates/librarian-core/examples/table_choice.rs
 new file mode 100644
-index 0000000..53d9259
+index 0000000..a6f36c2
 --- /dev/null
 +++ b/crates/librarian-core/examples/table_choice.rs
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,66 @@
 +//! Lay out stored pages with a given choice between the readings of a table.
 +//!
 +//! usage: table_choice OUT WAY LAYOUT.json...
 +//! The files are written by `parse --words`, with or without the regions of the models. WAY is
 +//! `judge`, or the number of the reader whose tables are always taken: 0 for the models, 1 for
 +//! the words and lines alone. Writes OUT/NAME.md, and OUT/disputes.jsonl with every dispute.
-+use librarian_core::layout::umpire::{Verdict, choose, traits};
++use librarian_core::layout::umpire::{Verdict, choose};
 +use librarian_core::layout::{self, DocumentInput, RenderOptions};
 +use std::io::Write;
 +use std::path::PathBuf;
@@ -43,10 +43,8 @@ index 0000000..53d9259
 +                Ok(reading) => Verdict { reading, sure: 1.0 },
 +                Err(_) => choose(dispute),
 +            };
-+            let found: Vec<Vec<f32>> = dispute
-+                .readings
-+                .iter()
-+                .map(|r| traits(dispute.page, dispute.fonts, &dispute.area, r).to_vec())
++            let found: Vec<Vec<f32>> = (0..dispute.readings.len())
++                .map(|at| dispute.measure(at).to_vec())
 +                .collect();
 +            let shape = |r: &Vec<layout::umpire::Grid>| -> Vec<[u32; 2]> {
 +                r.iter().map(|g| [g.rows, g.cols]).collect()
@@ -74,10 +72,10 @@ index 0000000..53d9259
 +}
 diff --git a/crates/librarian-core/examples/table_judge.rs b/crates/librarian-core/examples/table_judge.rs
 new file mode 100644
-index 0000000..5abc97a
+index 0000000..01de603
 --- /dev/null
 +++ b/crates/librarian-core/examples/table_judge.rs
-@@ -0,0 +1,608 @@
+@@ -0,0 +1,610 @@
 +//! Training examples for the judge between table readings.
 +//!
 +//! Each input line is a document with the true tables of its pages:
@@ -87,8 +85,8 @@ index 0000000..5abc97a
 +//! truth and of the readings. It writes the measurements of each and how good it is.
 +//!
 +//! usage: table_judge OUT < pages.jsonl      writes OUT.bin and OUT.names
-+use librarian_core::layout::mend::{mixtures, repairs};
-+use librarian_core::layout::umpire::{Grid, Slot, TRAITS, same, traits};
++use librarian_core::layout::mend::repairs;
++use librarian_core::layout::umpire::{Dispute, Grid, Slot, TRAITS, offered, same, traits};
 +use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Role, reconstruct};
 +use std::collections::{HashMap, HashSet};
 +use std::io::{BufRead, Write};
@@ -623,22 +621,19 @@ index 0000000..5abc97a
 +                        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
 +                    }),
 +                );
-+                // The readings that the parser itself would make from these, one step and two.
++                // The readings that the parser itself would make from these, and a second step.
 +                let first: Vec<Vec<Grid>> = readings.iter().map(|(_, r)| r.clone()).collect();
-+                let mut made = mixtures(&first);
-+                first.iter().for_each(|r| made.extend(repairs(page, r)));
-+                for _ in 0..if made.is_empty() { 0 } else { 2 } {
-+                    let which = luck.below(made.len());
-+                    let mut again = repairs(page, &made[which].1);
++                let readers = first.len();
++                let mut all = first.clone();
++                offered(page, &mut all);
++                if all.len() > readers {
++                    let which = readers + luck.below(all.len() - readers);
++                    let mut again = repairs(page, &all[which]);
 +                    if !again.is_empty() {
-+                        made.push(again.swap_remove(luck.below(again.len())));
++                        all.push(again.swap_remove(luck.below(again.len())).1);
 +                    }
 +                }
-+                for (way, new) in made {
-+                    if !readings.iter().any(|(_, old)| same(old, &new)) {
-+                        readings.push((400 + way as u32, new));
-+                    }
-+                }
++                readings.extend(all.split_off(readers).into_iter().map(|r| (400, r)));
 +                let plain = first[0].clone();
 +                for (from, sources) in [(2, truth_here.clone()), (3, plain)] {
 +                    let first = luck.below(WAYS);
@@ -656,16 +651,21 @@ index 0000000..5abc97a
 +                    }
 +                }
 +                readings.push((99, truth_here.clone()));
-+                if !truth_here.is_empty() {
-+                    readings.push((98, Vec::new()));
-+                }
 +                let letters =
 +                    |id: u32| page.words[id as usize].text.chars().count().min(40) as f32;
 +                let weight: f32 = area.iter().map(|w| letters(*w)).sum();
-+                for (tag, grids) in &readings {
++                let (tags, readings): (Vec<u32>, Vec<Vec<Grid>>) = readings.into_iter().unzip();
++                let dispute = Dispute { page, fonts: &line.input.fonts, area, readings, readers };
++                for (at, tag) in tags.iter().enumerate() {
++                    let grids = &dispute.readings[at];
 +                    let Some(score) = worth(&truth_here, grids, &letters) else { continue };
 +                    let start = std::time::Instant::now();
-+                    let found = traits(page, &line.input.fonts, &area, grids);
++                    // Readings that no parser made have no standing among the readers.
++                    let found = if matches!(tag, 0..90 | 400..) {
++                        dispute.measure(at)
++                    } else {
++                        traits(page, &line.input.fonts, &dispute.area, grids)
++                    };
 +                    spent += start.elapsed();
 +                    measured += 1;
 +                    for whole in [group, *tag] {
@@ -762,10 +762,10 @@ index 9314db4..76697cc 100644
 +}
 diff --git a/crates/librarian-core/src/layout/mend.rs b/crates/librarian-core/src/layout/mend.rs
 new file mode 100644
-index 0000000..4bdb1ce
+index 0000000..55d5f42
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/mend.rs
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,310 @@
 +//! Readings of a table made from other readings: the rows of one with the columns of another, the
 +//! header of one over the body of another, and small repairs. A judge decides whether any of them
 +//! is better than the readings they come from.
@@ -782,6 +782,8 @@ index 0000000..4bdb1ce
 +    HeadLonger = 3,
 +    RowsJoined = 4,
 +    ColumnsJoined = 5,
++    /// No table at all.
++    Dropped = 6,
 +}
 +
 +impl Grid {
@@ -1806,16 +1808,16 @@ HcmV?d00001
 
 diff --git a/crates/librarian-core/src/layout/umpire.rs b/crates/librarian-core/src/layout/umpire.rs
 new file mode 100644
-index 0000000..318deb5
+index 0000000..81ba63b
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/umpire.rs
-@@ -0,0 +1,1249 @@
+@@ -0,0 +1,1292 @@
 +//! A judge between readings of the same tables. It measures how well a grid
 +//! fits the words, lines and fills on the page and the numbers in its cells.
 +//! Where the grid came from is not among the measurements, so that any number
 +//! of readers can be compared.
 +use super::text::{word_baseline, word_size};
-+use super::mend::{mixtures, repairs, tracks};
++use super::mend::{Way, mixtures, repairs, tracks};
 +use super::tables::{TableCell, TableNode};
 +use super::{Disputed, Element, Evidence, Font, PageInput, Rect, Word};
 +use std::collections::HashMap;
@@ -1872,6 +1874,45 @@ index 0000000..318deb5
 +    /// from these. A reader can have found no table.
 +    pub readings: Vec<Vec<Grid>>,
 +    pub readers: usize,
++}
++
++impl Dispute<'_> {
++    /// Everything that is measured on one reading: how it fits the page, and how the readers
++    /// agree with it.
++    pub fn measure(&self, at: usize) -> [f32; TRAITS] {
++        let mine = &self.readings[at];
++        let mut found = traits(self.page, self.fonts, &self.area, mine);
++        if self.readers > 1 {
++            let others = || (0..self.readers).filter(|other| *other != at);
++            let count = others().count() as f32;
++            let share = |part: f32| part / count;
++            let voices = others().filter(|o| same(&self.readings[*o], mine)).count();
++            let likeness: f32 = others().map(|o| likeness(&self.readings[o], mine)).sum();
++            let finders = others().filter(|o| !self.readings[*o].is_empty()).count();
++            found[T::voices as usize] = share(voices as f32);
++            found[T::likeness as usize] = share(likeness);
++            found[T::finders as usize] = share(finders as f32);
++        }
++        found
++    }
++}
++
++/// The part of the words of two readings that stand in the same company in both.
++fn likeness(a: &[Grid], b: &[Grid]) -> f32 {
++    let company = |grids: &[Grid]| -> HashMap<u32, (u32, usize, bool)> {
++        let slots = grids.iter().flat_map(|g| &g.slots);
++        slots
++            .flat_map(|s| {
++                let first = s.words.iter().copied().min().unwrap_or(0);
++                let mark = (first, s.words.len(), s.header);
++                s.words.iter().map(move |w| (*w, mark))
++            })
++            .collect()
++    };
++    let (a, b) = (company(a), company(b));
++    let shared = a.iter().filter(|(w, mark)| b.get(w) == Some(mark)).count();
++    let all = a.len() + b.keys().filter(|w| !a.contains_key(w)).count();
++    shared as f32 / all.max(1) as f32
 +}
 +
 +#[derive(Debug, Clone, Copy)]
@@ -2004,6 +2045,7 @@ index 0000000..318deb5
 +    for reading in readings.iter() {
 +        made.extend(repairs(page, reading));
 +    }
++    made.push((Way::Dropped, Vec::new()));
 +    for (_, new) in made {
 +        if !readings.iter().any(|old| same(old, &new)) {
 +            readings.push(new);
@@ -2020,7 +2062,8 @@ index 0000000..318deb5
 +    let scores: Vec<f32> = dispute
 +        .readings
 +        .iter()
-+        .map(|grids| score(&traits(dispute.page, dispute.fonts, &dispute.area, grids)))
++        .enumerate()
++        .map(|(at, _)| score(&dispute.measure(at)))
 +        .collect();
 +    let top = |range: std::ops::Range<usize>| {
 +        range
@@ -2127,6 +2170,8 @@ index 0000000..318deb5
 +    fills_between, fills_through,
 +    // Arithmetic.
 +    sums_down, sums_down_log, sums_across,
++    // What the readers say of each other. Not known where one reader stands alone.
++    voices, likeness, finders,
 +);
 +
 +pub const TRAITS: usize = NAMES.len();
@@ -3184,7 +3229,7 @@ index 0000000..32de711
 +        join(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]), json.loads(Path(sys.argv[5]).read_text())["left_out"])
 diff --git a/tools/train/judge/train.py b/tools/train/judge/train.py
 new file mode 100644
-index 0000000..8dd17b1
+index 0000000..db2d8e2
 --- /dev/null
 +++ b/tools/train/judge/train.py
 @@ -0,0 +1,184 @@
@@ -3210,7 +3255,7 @@ index 0000000..8dd17b1
 +SOURCE = Path(__file__).resolve().parents[3] / "crates/librarian-core/src/layout/umpire.rs"
 +ALIKE = 0.02
 +RESERVE = float(re.search(r"const RESERVE: f32 = ([0-9.]+);", SOURCE.read_text())[1])
-+PLAIN, MODEL, TRUTH, NOTHING, MADE = 0, 1, 99, 98, 400
++PLAIN, MODEL, TRUTH, MADE = 0, 1, 99, 400
 +
 +
 +def traits():
@@ -3374,10 +3419,10 @@ index 0000000..8dd17b1
 +    main()
 diff --git a/tools/train/judge/truth.py b/tools/train/judge/truth.py
 new file mode 100644
-index 0000000..a2a28e0
+index 0000000..71020e8
 --- /dev/null
 +++ b/tools/train/judge/truth.py
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,154 @@
 +"""The true tables of training pages as cells of word numbers, for the example `table_judge`.
 +
 +usage: truth.py fintabnet ANNOTATIONS.zip PAGES.jsonl.gz train|val EXCLUDED.json [SHARE] > pages.jsonl
@@ -3386,7 +3431,7 @@ index 0000000..a2a28e0
 +PAGES is the output of the example `table_pages`. LAYOUTS is a folder of files written by
 +`parse --words`, which can hold the regions of the models. FOLDER/NAME.words.json has the cell of
 +every printed word of a made page. Companies and documents that validate the table reader are the
-+part `val`; SHARE takes that part of the rest, by name. EXCLUDED names the companies whose reports
++part `val`; SHARE takes a part of it by name, as 0.5 or 0.5-0.75. EXCLUDED names the companies whose reports
 +occur in the collections that the parser is measured with.
 +"""
 +import gzip
@@ -3405,8 +3450,9 @@ index 0000000..a2a28e0
 +    return re.sub(r"[^0-9a-z]", "", text.lower())
 +
 +
-+def taken(name, share):
-+    return int(hashlib.sha256(b"share" + name.encode()).hexdigest(), 16) % 1000 < 1000 * share
++def place(name):
++    """A number from 0 to 1 that belongs to the name."""
++    return int(hashlib.sha256(b"share" + name.encode()).hexdigest(), 16) % 1000 / 1000
 +
 +
 +def corners(words):
@@ -3449,7 +3495,9 @@ index 0000000..a2a28e0
 +        unknown.update(np.flatnonzero(region & (owner < 0)).tolist())
 +        found.append([[min(c["row_nums"]), max(c["row_nums"]) + 1, min(c["column_nums"]), max(c["column_nums"]) + 1,
 +                       int(c["is_column_header"]), held.get(at, [])] for at, c in enumerate(table["cells"])])
-+    return {"tables": found, "unknown": sorted(unknown)} if found else None
++    # A page is left out of detection when it has tables that nobody marked. On the others any
++    # further table is false.
++    return {"tables": found, "unknown": sorted(unknown), "complete": True} if found or unknown else None
 +
 +
 +def made(page, truth):
@@ -3480,32 +3528,42 @@ index 0000000..a2a28e0
 +    return bad > 0.02 * len(words)
 +
 +
-+def documents(source):
++def documents(source, wanted):
++    """The documents whose name is wanted. The others are not parsed."""
 +    if Path(source).is_dir():
 +        for path in sorted(Path(source).glob("*.layout.json")):
++            name = path.name.removesuffix(".layout.json").removesuffix(".pdf")
++            if not wanted(name):
++                continue
 +            data = json.loads(path.read_bytes())
-+            yield {"name": path.name.removesuffix(".layout.json").removesuffix(".pdf"),
++            yield {"name": name,
 +                   "input": {"format": data["document"]["format"], "pages": data["pages"], "fonts": data["fonts"],
 +                             "outline": data.get("outline") or []}}
 +    else:
 +        with gzip.open(source, "rb") as f:
 +            for line in f:
-+                yield json.loads(line)
++                name = re.search(rb'"name":"([^"]*)"}\s*$', line[-200:])
++                if name is None or wanted(name[1].decode()):
++                    yield json.loads(line)
 +
 +
 +def main():
 +    kind, truths, source, part, excluded = sys.argv[1:6]
-+    share = float(sys.argv[6]) if len(sys.argv) > 6 else 1.0
++    share = sys.argv[6] if len(sys.argv) > 6 else "1"
 +    excluded = set() if excluded == "-" else set(json.loads(Path(excluded).read_text())["left_out"])
 +    archive = zipfile.ZipFile(truths) if kind == "fintabnet" else None
-+    for data in documents(source):
-+        name, pages = data["name"], data["input"]["pages"]
++    first, _, last = share.partition("-")
++    first, last = (float(first), float(last)) if last else (0.0, float(first))
++
++    def wanted(name):
 +        if archive:
 +            held = hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13
 +        else:
 +            held = zlib.crc32(name.encode()) % 16 == 0
-+        if held != (part == "val") or not taken(name, share) or name.split("_")[0] in excluded:
-+            continue
++        return held == (part == "val") and first <= place(name) < last and name.split("_")[0] not in excluded
++
++    for data in documents(source, wanted):
++        name, pages = data["name"], data["input"]["pages"]
 +        if archive:
 +            if len(pages) != 1:
 +                continue

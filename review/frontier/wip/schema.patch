@@ -13514,10 +13514,10 @@ index ad462b6..1cbfe98 100644
  pub use document::*;
 diff --git a/crates/librarian-core/src/pointing/choose.rs b/crates/librarian-core/src/pointing/choose.rs
 new file mode 100644
-index 0000000..34e675f
+index 0000000..f6676f8
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/choose.rs
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,125 @@
 +//! Which candidate a field takes, or none. The features of a candidate go in, a
 +//! probability comes out; anything that can do that may choose.
 +use super::find::{Candidate, FEATURES, Lens, Place};
@@ -13529,11 +13529,13 @@ index 0000000..34e675f
 +/// A weighted sum of the features through a logistic curve.
 +pub struct Weights(pub [f32; FEATURES]);
 +
++/// Fitted on made-up documents (`tools/train/pointing`), never on evaluation
++/// data. The two signals of form boxes do not occur in them and are set by hand.
 +impl Default for Weights {
 +    fn default() -> Self {
 +        Self([
-+            -7.6, 6.0, 1.0, 0.8, 0.4, 0.9, 1.0, 0.5, 0.6, 0.5, 0.2, 0.6, -2.5, 1.5, -2.5, -2.0,
-+            0.6, -1.5, -2.0, -1.2, 0.6, -2.5, -3.0, 2.0, -4.0, 0.8,
++            -11.48, 3.1, 4.52, -2.29, 0., 2.21, 0.55, 1.34, 0.42, -0.02, -0.4, 0., -0.23, 4.45,
++            -0.32, 0., 0., 0., -0.81, -2.47, 0., -5.82, 0.03, 2., -4., 1.39,
 +        ])
 +    }
 +}
@@ -13643,10 +13645,10 @@ index 0000000..34e675f
 +}
 diff --git a/crates/librarian-core/src/pointing/find.rs b/crates/librarian-core/src/pointing/find.rs
 new file mode 100644
-index 0000000..ca18f20
+index 0000000..5490905
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/find.rs
-@@ -0,0 +1,1014 @@
+@@ -0,0 +1,1111 @@
 +//! Candidates for one value: where a field's caption stands on the page and
 +//! which printed words the caption points to.
 +use super::{
@@ -13874,7 +13876,11 @@ index 0000000..ca18f20
 +                    avoid,
 +                    samples: field.examples.iter().map(|e| outline(e)).collect(),
 +                    meaning: near::meaning(&field.name),
-+                    block: field.leaf() && matches!(field.kind, Kind::Text) && text::tokens(&field.name).last().is_some_and(|t| t == "address"),
++                    block: field.leaf()
++                        && matches!(field.kind, Kind::Text)
++                        && text::tokens(&field.name)
++                            .last()
++                            .is_some_and(|t| t == "address"),
 +                }
 +            })
 +            .collect();
@@ -14404,22 +14410,74 @@ index 0000000..ca18f20
 +            .count()
 +            >= 3
 +    };
++    let centre = |b: &Rect| b.x + b.w / 2.;
++    // What stands to the right at the same height, also where a slanted scan
++    // puts it on the next line.
++    let beside = |segment: &super::sheet::Segment| {
++        let b = &segment.bbox;
++        let lines = segment.line.saturating_sub(1)..(segment.line + 2).min(sheet.lines.len());
++        lines
++            .flat_map(|l| sheet.lines[l].clone())
++            .map(|s| &sheet.segments[s])
++            .filter(|n| {
++                n.bbox.x > b.x && (bottom(&n.bbox).min(bottom(b)) - n.bbox.y.max(b.y)) > 0.3 * b.h
++            })
++            .min_by(|x, y| x.bbox.x.total_cmp(&y.bbox.x))
++            .filter(|n| n.words.clone().any(wordy))
++            .map(|n| (n.bbox.x - right(b)) / segment.size.max(4.))
++    };
 +    let mut out = Vec::new();
-+    for (s, segment) in sheet.segments.iter().enumerate() {
++    // Every label that stands alone, with its centre, its number and its gap.
++    let mut alone: Vec<(usize, f32, u32, f32)> = Vec::new();
++    for segment in &sheet.segments {
 +        let first = segment.words.start;
 +        if !label(first) {
 +            continue;
 +        }
-+        let next = if segment.words.len() > 1 {
-+            wordy(first + 1)
-+        } else {
-+            sheet.segments.get(s + 1).is_some_and(|n| {
-+                n.line == segment.line
-+                    && wordy(n.words.start)
-+                    && n.bbox.x - right(&segment.bbox) < segment.size * 2.5
++        if segment.words.len() > 1 {
++            if wordy(first + 1) {
++                out.push(first);
++            }
++        } else if let Some(gap) = beside(segment).filter(|g| *g < 6.) {
++            let digits = sheet.words[first].text.chars().filter(char::is_ascii_digit);
++            let number = digits.collect::<String>().parse().unwrap_or(0);
++            alone.push((first, centre(&segment.bbox), number, gap));
++        }
++    }
++    // Numbers further from their captions count when they stand in one column
++    // and rise from one to the next.
++    let size = |w: usize| sheet.words[w].size.max(4.);
++    let mut columns: Vec<(f32, f32, f32)> = Vec::new();
++    for &(first, at, _, gap) in &alone {
++        let column: Vec<_> = alone
++            .iter()
++            .filter(|o| (o.1 - at).abs() <= size(first))
++            .collect();
++        let rising = column.windows(2).filter(|w| w[0].2 < w[1].2).count();
++        let whole = column.len() >= 3 && rising * 4 >= (column.len() - 1) * 3;
++        if whole {
++            let y = |c: &(usize, f32, u32, f32)| sheet.words[c.0].bbox.y;
++            columns.push((at, y(column[0]), y(column[column.len() - 1])));
++        }
++        if whole || gap < 2.5 {
++            out.push(first);
++        }
++    }
++    // A short word in such a column in front of a caption is a number read wrong.
++    for segment in sheet.segments.iter().filter(|s| s.words.len() == 1) {
++        let first = segment.words.start;
++        let word = &sheet.words[first];
++        let short = word.text.chars().count() <= 3
++            && word.text.chars().any(char::is_alphanumeric)
++            && value::ticked(&word.text).is_none();
++        if short
++            && !label(first)
++            && columns.iter().any(|c| {
++                (c.0 - centre(&word.bbox)).abs() <= size(first)
++                    && (c.1..=c.2).contains(&word.bbox.y)
 +            })
-+        };
-+        if next {
++            && beside(segment).is_some_and(|g| g < 6.)
++        {
 +            out.push(first);
 +        }
 +    }
@@ -14443,34 +14501,59 @@ index 0000000..ca18f20
 +/// An address is printed over several lines, often under a caption that also
 +/// asks for a name, which then stands in the first line.
 +fn lines_below(sheet: &Sheet, site: &Site, first: Vec<usize>, taken: &[bool]) -> Vec<usize> {
-+    let Some(&start) = first.first() else { return first };
++    let Some(&start) = first.first() else {
++        return first;
++    };
 +    let own = &sheet.segments[sheet.words[start].segment];
 +    let (left, mut above, mut line) = (sheet.words[start].bbox.x, bottom(&own.bbox), own.line);
 +    let mut lines = vec![first];
 +    while lines.len() < 5 {
 +        line += 1;
-+        let Some(next) = sheet.lines.get(line) else { break };
-+        let under = next.clone().map(|s| &sheet.segments[s]).find(|s| (s.bbox.x - left).abs() <= own.size);
++        let Some(next) = sheet.lines.get(line) else {
++            break;
++        };
++        let under = next
++            .clone()
++            .map(|s| &sheet.segments[s])
++            .find(|s| (s.bbox.x - left).abs() <= own.size);
 +        let Some(under) = under else {
 +            // A line of another column may stand between two lines of the block.
-+            if next.clone().any(|s| sheet.segments[s].bbox.y > above + own.size * 1.2) {
++            if next
++                .clone()
++                .any(|s| sheet.segments[s].bbox.y > above + own.size * 1.2)
++            {
 +                break;
 +            }
 +            continue;
 +        };
 +        let words = under.words.clone();
-+        if under.bbox.y - above > own.size * 0.9 || words.clone().any(|w| taken[w] || sheet.words[w].colon) {
++        if under.bbox.y - above > own.size * 0.9
++            || words.clone().any(|w| taken[w] || sheet.words[w].colon)
++        {
 +            break;
 +        }
 +        above = bottom(&under.bbox);
 +        lines.push(words.collect());
 +    }
-+    let named = site.words.iter().any(|&w| text::tokens(&sheet.words[w].text).iter().any(|t| t == "name"));
-+    lines.into_iter().skip(usize::from(named)).flatten().collect()
++    let named = site.words.iter().any(|&w| {
++        text::tokens(&sheet.words[w].text)
++            .iter()
++            .any(|t| t == "name")
++    });
++    lines
++        .into_iter()
++        .skip(usize::from(named))
++        .flatten()
++        .collect()
 +}
 +
 +/// The runs of words a caption may point to.
-+fn regions(sheet: &Sheet, site: &Site, taken: &[bool], block: bool) -> Vec<(Place, Vec<usize>, f32)> {
++fn regions(
++    sheet: &Sheet,
++    site: &Site,
++    taken: &[bool],
++    block: bool,
++) -> Vec<(Place, Vec<usize>, f32)> {
 +    let mut out = Vec::new();
 +    let last = *site.words.last().expect("a site holds words");
 +    let first = site.words[0];
@@ -14510,7 +14593,15 @@ index 0000000..ca18f20
 +            let next = &sheet.segments[segment + 1];
 +            let gap = (next.bbox.x - right(&s.bbox)) / s.size.max(4.);
 +            let run = clear(next.words.start, next.words.end);
-+            out.push((Place::Right, if block { lines_below(sheet, site, run, taken) } else { run }, gap));
++            out.push((
++                Place::Right,
++                if block {
++                    lines_below(sheet, site, run, taken)
++                } else {
++                    run
++                },
++                gap,
++            ));
 +        }
 +        // Down to three lines below, the first run that shares the width.
 +        let mut l = s.line + 1;
@@ -14528,7 +14619,15 @@ index 0000000..ca18f20
 +                    if b.bbox.x < area.x - s.size * 3. {
 +                        run.retain(|&w| sheet.words[w].bbox.x >= area.x - s.size);
 +                    }
-+                    out.push((Place::Below, if block { lines_below(sheet, site, run, taken) } else { run }, drop.max(0.)));
++                    out.push((
++                        Place::Below,
++                        if block {
++                            lines_below(sheet, site, run, taken)
++                        } else {
++                            run
++                        },
++                        drop.max(0.),
++                    ));
 +                }
 +                break;
 +            }
@@ -14663,10 +14762,10 @@ index 0000000..ca18f20
 +}
 diff --git a/crates/librarian-core/src/pointing/mod.rs b/crates/librarian-core/src/pointing/mod.rs
 new file mode 100644
-index 0000000..eae56b5
+index 0000000..64e7ed5
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/mod.rs
-@@ -0,0 +1,1241 @@
+@@ -0,0 +1,1428 @@
 +//! Fill a schema from a parsed document by pointing. Every value is a run of
 +//! words that stand in the document; nothing is generated. A field without
 +//! sufficient evidence stays empty and says why.
@@ -14880,6 +14979,28 @@ index 0000000..eae56b5
 +    }
 +}
 +
++/// An empty list that may be null says so, like every other field without a value.
++fn emptied(field: &Field, data: &mut Value) {
++    match (&field.kind, data) {
++        (Kind::Object(fields), Value::Object(map)) => {
++            for f in fields {
++                if let Some(value) = map.get_mut(&f.name) {
++                    emptied(f, value);
++                }
++            }
++        }
++        (Kind::List(_), data) if field.nullable && data.as_array().is_some_and(Vec::is_empty) => {
++            *data = Value::Null;
++        }
++        (Kind::List(item), Value::Array(all)) => {
++            for value in all {
++                emptied(item, value);
++            }
++        }
++        _ => {}
++    }
++}
++
 +/// Fill `shape` from the exact bytes of a parse layout written with word
 +/// positions.
 +pub fn extract(
@@ -14978,10 +15099,11 @@ index 0000000..eae56b5
 +        Kind::Object(fields) => reader.object(fields, "", &mut data, Region::ALL),
 +        Kind::List(_) => {
 +            data = Value::Array(vec![]);
-+            reader.list(shape, "", &mut data, Region::ALL);
++            reader.list(shape, "", &mut data, Region::ALL, false);
 +        }
 +        _ => return Err("The schema must describe a record or a list of records".into()),
 +    }
++    emptied(shape, &mut data);
 +    Ok(Report {
 +        schema: SCHEMA.into(),
 +        source_blake3: source.into(),
@@ -15014,7 +15136,13 @@ index 0000000..eae56b5
 +            self.denied
 +                .extend(owner.iter().filter(|o| o.1.1 != i).map(|o| *o.0));
 +            if let Some(slot) = data.pointer_mut(at) {
-+                self.list(field, &format!("{path}{at}"), slot, region);
++                self.list(
++                    field,
++                    &format!("{path}{at}"),
++                    slot,
++                    region,
++                    with_labels(&lists),
++                );
 +            }
 +            self.denied = before.clone();
 +        }
@@ -15261,12 +15389,26 @@ index 0000000..eae56b5
 +        for (i, map) in own {
 +            let map = map.filter(|m| m.score >= best * 0.6);
 +            // A table without a header of its own goes on from the one before.
-+            let root = out.iter().rev().find(|m| !m.follows).map(|m| &self.grids[m.grid]);
++            let root = out
++                .iter()
++                .rev()
++                .find(|m| !m.follows)
++                .map(|m| &self.grids[m.grid]);
 +            let next = out
 +                .last()
 +                .filter(|m| !m.sideways)
 +                .zip(root)
-+                .and_then(|(m, root)| rows::follow(&lens, m, root, &self.grids[m.grid], &self.grids[i], i, &self.habits));
++                .and_then(|(m, root)| {
++                    rows::follow(
++                        &lens,
++                        m,
++                        root,
++                        &self.grids[m.grid],
++                        &self.grids[i],
++                        i,
++                        &self.habits,
++                    )
++                });
 +            match (map, next) {
 +                (Some(own), Some(next)) if next.score > own.score => out.push(next),
 +                (Some(own), _) => out.push(own),
@@ -15277,11 +15419,12 @@ index 0000000..eae56b5
 +        out
 +    }
 +
-+    fn list(&mut self, list: &Field, path: &str, data: &mut Value, region: Region) {
++    /// `beside` says that a list of rows with a label of their own stands next to this one.
++    fn list(&mut self, list: &Field, path: &str, data: &mut Value, region: Region, beside: bool) {
 +        let Kind::List(item) = &list.kind else { return };
 +        let Kind::Object(fields) = &item.kind else {
 +            if !matches!(item.kind, Kind::List(_)) {
-+                self.singles(list, item, path, data, region);
++                self.singles(list, item, path, data, region, beside);
 +            }
 +            return;
 +        };
@@ -15344,7 +15487,13 @@ index 0000000..eae56b5
 +        self.titled(leaves, &at, &mut record, region, true);
 +        for (field, _, inside) in inner {
 +            if let Some(slot) = record.pointer_mut(inside) {
-+                self.list(field, &format!("{at}{inside}"), slot, region);
++                self.list(
++                    field,
++                    &format!("{at}{inside}"),
++                    slot,
++                    region,
++                    with_labels(inner),
++                );
 +            }
 +        }
 +        if !blank(&record) {
@@ -15493,6 +15642,7 @@ index 0000000..eae56b5
 +            _ => None,
 +        });
 +        let maps = self.tables(leaves, spread.is_some(), region);
++        let lens = lens(leaves, &self.vocabulary);
 +        let mut fresh = Vec::new();
 +        for map in &maps {
 +            let grid = &self.grids[map.grid];
@@ -15531,7 +15681,44 @@ index 0000000..eae56b5
 +                }
 +                continue;
 +            }
++            let (starts, typed) = rows::starts(&lens, grid, map);
++            // Columns that no field takes and that hold anything at all.
++            let open_columns: Vec<u32> = (0..table.cols)
++                .filter(|&col| !map.columns.iter().flatten().any(|c| c.0 == col))
++                .filter(|&col| rows::holds(table, map.from, col))
++                .collect();
++            let mut open = map.follows && !out.is_empty();
 +            for row in rows::body(table, map.from) {
++                if starts.as_ref().is_some_and(|s| !s.contains(&row.row)) {
++                    // The row goes on with the record above it.
++                    let here = format!("{path}/{}", out.len().saturating_sub(1));
++                    if let Some(last) = out.last_mut().filter(|_| open) {
++                        for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
++                            let free = last.pointer(at).is_some_and(Value::is_null);
++                            if let Some((col, strength)) = mapped.filter(|_| free)
++                                && let Some(cell) = row.cells.iter().find(|c| c.col == col)
++                            {
++                                let title = table.columns[col as usize].path.join(" / ");
++                                self.put(
++                                    field, at, cell, table, title, strength, &here, last,
++                                    &mut fresh,
++                                );
++                            }
++                        }
++                    }
++                    continue;
++                }
++                // A row without any of the values that the other rows give is a
++                // heading, a remark or the rest of a wrapped line.
++                let given = |col: &u32| {
++                    row.cells
++                        .iter()
++                        .any(|c| c.col == *col && !c.text.trim().is_empty())
++                };
++                if starts.is_none() && typed.len() >= 2 && !typed.iter().any(given) {
++                    continue;
++                }
++                open = true;
 +                let mut record = skeleton(item);
 +                let mut any = 0;
 +                let here = format!("{path}/{}", out.len());
@@ -15562,10 +15749,7 @@ index 0000000..eae56b5
 +                }
 +                if let Some((single, at)) = spread {
 +                    let mut values = Vec::new();
-+                    for col in 0..table.cols {
-+                        if map.columns.iter().flatten().any(|c| c.0 == col) {
-+                            continue;
-+                        }
++                    for &col in &open_columns {
 +                        let cell = row
 +                            .cells
 +                            .iter()
@@ -15594,6 +15778,7 @@ index 0000000..eae56b5
 +                if any == 0 {
 +                    continue;
 +                }
++                self.units(leaves, map, &here, &mut record, &mut fresh);
 +                // What the row does not say, the section above it may.
 +                if let Some(above) = rows::section(table, row) {
 +                    for ((field, _, at), mapped) in leaves.iter().zip(&map.columns) {
@@ -15668,6 +15853,83 @@ index 0000000..eae56b5
 +        false
 +    }
 +
++    /// Units that stand behind their value in one cell, 70 kW, when the schema
++    /// asks for both.
++    fn units(
++        &self,
++        leaves: &Leaves<'_>,
++        map: &rows::Mapping,
++        here: &str,
++        record: &mut Value,
++        said: &mut Vec<Found>,
++    ) {
++        let rest = |name: &str, word: &str| {
++            let mut tokens = text::tokens(name);
++            let at = tokens.iter().position(|t| t == word)?;
++            tokens.remove(at);
++            Some(tokens)
++        };
++        for (u, (unit, _, unit_at)) in leaves.iter().enumerate() {
++            let Some(asked) = rest(&unit.name, "unit").filter(|_| map.columns[u].is_none()) else {
++                continue;
++            };
++            let value = leaves
++                .iter()
++                .find(|(f, _, _)| rest(&f.name, "value").is_some_and(|t| t == asked));
++            let Some((value, _, value_at)) = value else {
++                continue;
++            };
++            let path = format!("{here}{value_at}");
++            let Some(found) = said
++                .iter()
++                .rposition(|f| f.path == path && f.status == Status::Found)
++            else {
++                continue;
++            };
++            let printed = said[found].printed.clone().unwrap_or_default();
++            let words: Vec<&str> = printed.split_whitespace().collect();
++            let figure = |w: &&&str| {
++                w.chars().any(|c| c.is_ascii_digit()) && !w.chars().any(char::is_alphabetic)
++            };
++            let figures = words.iter().take_while(figure).count();
++            let named = words.len() - figures;
++            if figures == 0
++                || !(1..=3).contains(&named)
++                || words[figures..]
++                    .iter()
++                    .any(|w| w.chars().any(|c| c.is_ascii_digit()))
++            {
++                continue;
++            }
++            let (number, name) = (words[..figures].join(" "), words[figures..].join(" "));
++            let source = said[found].words.clone();
++            let apart = source.len() == words.len();
++            for (field, at, text, own) in [
++                (*value, value_at, number, 0..figures),
++                (*unit, unit_at, name, figures..words.len()),
++            ] {
++                let Some(v) = value::meaning(field, &text, &self.habits) else {
++                    continue;
++                };
++                let Some(slot) = record.pointer_mut(at) else {
++                    continue;
++                };
++                *slot = v;
++                let mut entry = said[found].clone();
++                entry.path = format!("{here}{at}");
++                entry.printed = Some(text);
++                if apart {
++                    entry.words = source[own].to_vec();
++                }
++                if entry.path == path {
++                    said[found] = entry
++                } else {
++                    said.push(entry)
++                }
++            }
++        }
++    }
++
 +    /// A list of single values: the headers of a table when it asks for them, a
 +    /// column that carries its name, or what follows its caption.
 +    fn singles(
@@ -15677,6 +15939,7 @@ index 0000000..eae56b5
 +        path: &str,
 +        data: &mut Value,
 +        region: Region,
++        beside: bool,
 +    ) {
 +        let one = Field {
 +            kind: item.kind.clone(),
@@ -15691,11 +15954,12 @@ index 0000000..eae56b5
 +                .grids
 +                .iter()
 +                .find(|g| region.holds(self.at(g.table.page), &g.bbox));
-+            let named = grid.is_some_and(|g| rows::names_rows(g));
++            let named = beside || grid.is_some_and(|g| rows::names_rows(g));
 +            for column in grid
 +                .iter()
 +                .flat_map(|g| &g.table.columns)
 +                .filter(|c| !c.path.is_empty() && !(named && c.col == 0))
++                .filter(|c| grid.is_none_or(|g| rows::holds(&g.table, g.table.header_rows, c.col)))
 +            {
 +                let table = &grid.expect("a column has a table").table;
 +                let cells: Vec<&Cell> = column
@@ -15848,6 +16112,21 @@ index 0000000..eae56b5
 +    }
 +}
 +
++/// Whether one of these lists holds rows with a label and a list of values. The
++/// headers beside such a list name the values and not the labels.
++fn with_labels(lists: &Leaves<'_>) -> bool {
++    lists.iter().any(|(list, _, _)| match &list.kind {
++        Kind::List(item) => {
++            let fields = item.children();
++            fields.iter().any(|f| matches!(f.kind, Kind::Text))
++                && fields
++                    .iter()
++                    .any(|f| matches!(&f.kind, Kind::List(one) if one.leaf()))
++        }
++        _ => false,
++    })
++}
++
 +/// A printed text without the row of dots that leads the eye to the next column.
 +fn led(printed: &str) -> &str {
 +    let short = printed.trim_end_matches(|c: char| c == '.' || c == '…' || c.is_whitespace());
@@ -15860,8 +16139,15 @@ index 0000000..eae56b5
 +
 +/// A value without the marks that only separate it from its neighbours.
 +fn trimmed(printed: &str) -> &str {
-+    led(printed)
-+        .trim()
++    // A speck in front of a grouped number: .26-3839121.
++    let speck = |s: &&str| {
++        s.starts_with(|c: char| c.is_ascii_digit()) && s.contains('-') && !s.contains('.')
++    };
++    let printed = led(printed).trim();
++    printed
++        .strip_prefix('.')
++        .filter(speck)
++        .unwrap_or(printed)
 +        .trim_end_matches([':', ';', '|'])
 +        .trim_start_matches([':', '|'])
 +        .trim()
@@ -16014,10 +16300,10 @@ index 0000000..c4a3250
 +}
 diff --git a/crates/librarian-core/src/pointing/rows.rs b/crates/librarian-core/src/pointing/rows.rs
 new file mode 100644
-index 0000000..f187758
+index 0000000..04adcae
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/rows.rs
-@@ -0,0 +1,440 @@
+@@ -0,0 +1,610 @@
 +//! Lists of records from tables: the keys of the schema are matched to the
 +//! columns once, by header, content and position, then every row is read through
 +//! that map. A table that names the keys in its first column is read sideways.
@@ -16061,7 +16347,104 @@ index 0000000..f187758
 +    pub follows: bool,
 +}
 +
-+pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
++/// A first row that holds the same kind of print as the rows under it is no
++/// header, whatever its place or its type face says.
++fn undress(table: &mut Table) {
++    if table.header_rows != 1 || table.rows < 2 {
++        return;
++    }
++    let row = |r: &&records::Row| r.row == 0;
++    let Some(first) = table.records.iter().find(row) else {
++        return;
++    };
++    let (mut alike, mut other) = (0, 0);
++    for c in first
++        .cells
++        .iter()
++        .filter(|c| c.col > 0 && !c.text.trim().is_empty())
++    {
++        let same = c.colspan == 1
++            && !period(&c.text)
++            && digits(std::iter::once(c.text.as_str()))
++                .zip(digits(column(table, c.col, 1)))
++                .is_some_and(|(a, b)| a >= 0.3 && b >= 0.3 && (a - b).abs() <= 0.45);
++        if same { alike += 1 } else { other += 1 }
++    }
++    if alike == 0 || alike < other {
++        return;
++    }
++    table.header_rows = 0;
++    for c in &mut table.columns {
++        c.path.clear();
++    }
++    for r in table.records.iter_mut().filter(|r| r.row == 0) {
++        r.role = Row::Data;
++    }
++}
++
++/// A year or a short label of a period heads a column of figures: 2021, Q3.
++fn period(text: &str) -> bool {
++    let year = |w: &str| {
++        w.len() == 4 && matches!(&w[..2], "19" | "20") && w.bytes().all(|b| b.is_ascii_digit())
++    };
++    let mut words = text
++        .split(|c: char| !c.is_ascii_alphanumeric())
++        .filter(|w| !w.is_empty());
++    words.clone().any(year) || words.all(|w| w.len() <= 3)
++}
++
++/// The rows that start a record, when a column counts the records and rows
++/// without a number stand between them; and the columns that give amounts, dates
++/// and codes.
++pub fn starts(
++    lens: &Lens<'_>,
++    grid: &Grid,
++    map: &Mapping,
++) -> (Option<std::collections::BTreeSet<u32>>, Vec<u32>) {
++    let table = &grid.table;
++    let number = |row: &records::Row, col: u32| {
++        let text = row.cells.iter().find(|c| c.col == col)?.text.trim();
++        let word = text.split_whitespace().next()?.trim_end_matches(['.', ')']);
++        let plain = word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit());
++        // 1990, 1991 are years, 0004 is the fourth record.
++        plain
++            .then(|| word.parse::<u32>().ok())
++            .flatten()
++            .filter(|n| *n < 1000)
++    };
++    let all = body(table, map.from).count();
++    let mut columns: Vec<u32> = map.columns.iter().flatten().map(|c| c.0).collect();
++    columns.push(0);
++    columns.sort_unstable();
++    let starts = columns.into_iter().find_map(|col| {
++        let said: Vec<(u32, u32)> = body(table, map.from)
++            .filter_map(|r| Some((r.row, number(r, col)?)))
++            .collect();
++        // One more than the number before it, or the first of a new count.
++        let steps = said.windows(2).filter(|w| w[1].1 == w[0].1 + 1).count();
++        let anew = said
++            .windows(2)
++            .filter(|w| w[1].1 == 1 && w[0].1 > 1)
++            .count();
++        (said.len() >= 3
++            && steps >= 2
++            && (steps + anew) * 5 >= (said.len() - 1) * 4
++            && said.len() < all)
++            .then(|| said.iter().map(|s| s.0).collect())
++    });
++    let typed = map
++        .columns
++        .iter()
++        .enumerate()
++        .filter(|(f, _)| matches!(lens.wanted[*f].sort, Sort::Amount | Sort::Date | Sort::Code))
++        .filter_map(|(_, c)| Some((*c)?.0))
++        .filter(|&c| column(table, c, map.from).any(|t| !t.trim().is_empty()))
++        .collect();
++    (starts, typed)
++}
++
++pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
++    undress(&mut table);
 +    let mut ids = |s: &str| -> Vec<u32> {
 +        super::text::tokens(s)
 +            .into_iter()
@@ -16208,7 +16591,11 @@ index 0000000..f187758
 +        for (c, header) in grid.headers.iter().enumerate() {
 +            let c = c as u32;
 +            // A paragraph in the first row is no header.
-+            let like = if header.len() > 16 { 0. } else { lens.header(f, header, &grid.context, vocabulary) };
++            let like = if header.len() > 16 {
++                0.
++            } else {
++                lens.header(f, header, &grid.context, vocabulary)
++            };
 +            let (fit, cells) = if grid.headed {
 +                (0.7, 0)
 +            } else {
@@ -16329,7 +16716,19 @@ index 0000000..f187758
 +        None,
 +    )
 +    .filter(|&f| lens.wanted[f].sort == Sort::Text)?;
-+    let value = named(&["value", "result", "rate"], Some(label))?;
++    let tokens = |f: usize| super::text::tokens(&lens.wanted[f].field.name);
++    let all = 0..lens.wanted.len();
++    // Two fields that ask for a value need a header to tell them apart.
++    if all
++        .clone()
++        .filter(|&f| tokens(f).last().is_some_and(|t| t == "value"))
++        .count()
++        > 1
++    {
++        return None;
++    }
++    let plain = all.clone().find(|&f| tokens(f) == ["value"]);
++    let value = plain.or_else(|| named(&["value", "result", "rate"], Some(label)))?;
 +    let words = grid.digits[0].is_some_and(|d| d < 0.4);
 +    let (fit, cells) = fit(lens, value, column(table, 1, 0), habits);
 +    if !words || cells < 2 || fit < 0.3 {
@@ -16338,6 +16737,11 @@ index 0000000..f187758
 +    let mut columns = vec![None; lens.wanted.len()];
 +    columns[label] = Some((0, 0.6));
 +    columns[value] = Some((1, 0.6));
++    // Further values, such as one in other units, stand in the next columns.
++    let more = all.filter(|&f| f != value && f != label && tokens(f).iter().any(|t| t == "value"));
++    for (f, col) in more.zip(2..table.cols) {
++        columns[f] = Some((col, 0.55));
++    }
 +    Some(columns)
 +}
 +
@@ -16370,16 +16774,36 @@ index 0000000..f187758
 +/// Read a table that has no header of its own through the map of an earlier
 +/// one, when its columns stand in the same places and hold the same kind of
 +/// print. `root` is the table that carries the header.
-+pub fn follow(lens: &Lens<'_>, first: &Mapping, root: &Grid, before: &Grid, grid: &Grid, at: usize, habits: &Habits) -> Option<Mapping> {
++pub fn follow(
++    lens: &Lens<'_>,
++    first: &Mapping,
++    root: &Grid,
++    before: &Grid,
++    grid: &Grid,
++    at: usize,
++    habits: &Habits,
++) -> Option<Mapping> {
 +    let mut columns = vec![None; first.columns.len()];
 +    let (mut fits, mut count) = (0., 0);
 +    for (f, mapped) in first.columns.iter().enumerate() {
-+        let Some((c, strength)) = *mapped else { continue };
++        let Some((c, strength)) = *mapped else {
++            continue;
++        };
 +        let (a, b) = before.extent[c as usize];
 +        let shared = |e: &(f32, f32)| e.1.min(b) - e.0.max(a);
-+        let Some((col, e)) = grid.extent.iter().enumerate().filter(|(_, e)| e.0 <= e.1 && shared(e) > 0.).max_by(|x, y| shared(x.1).total_cmp(&shared(y.1))) else { continue };
++        let Some((col, e)) = grid
++            .extent
++            .iter()
++            .enumerate()
++            .filter(|(_, e)| e.0 <= e.1 && shared(e) > 0.)
++            .max_by(|x, y| shared(x.1).total_cmp(&shared(y.1)))
++        else {
++            continue;
++        };
 +        let col = col as u32;
-+        if shared(e) < 0.3 * (b - a).min(e.1 - e.0) || columns.iter().flatten().any(|x: &(u32, f32)| x.0 == col) {
++        if shared(e) < 0.3 * (b - a).min(e.1 - e.0)
++            || columns.iter().flatten().any(|x: &(u32, f32)| x.0 == col)
++        {
 +            continue;
 +        }
 +        if let (Some(a), Some(b)) = (before.digits[c as usize], grid.digits[col as usize]) {
@@ -16407,22 +16831,49 @@ index 0000000..f187758
 +                let text = Some(own.text.trim()).filter(|t| !t.is_empty())?;
 +                let kind = digits(std::iter::once(text))?;
 +                let usual = grid.digits[col as usize].unwrap_or(kind);
-+                Some((kind - usual).abs() <= 0.5 && fit(lens, f, std::iter::once(text), habits).0 >= 0.5)
++                Some(
++                    (kind - usual).abs() <= 0.5
++                        && fit(lens, f, std::iter::once(text), habits).0 >= 0.5,
++                )
 +            })
 +            .collect();
 +        (said.len() >= 2).then(|| said.iter().filter(|&&s| s).count() * 4 >= said.len() * 3)
 +    };
 +    // A header that is not the one of the first table starts another table.
-+    if grid.table.records.iter().take(grid.table.header_rows as usize).any(|r| reads(r) == Some(false)) {
-+        let words = |g: &Grid| g.headers.iter().flatten().copied().collect::<std::collections::BTreeSet<u32>>();
++    if grid
++        .table
++        .records
++        .iter()
++        .take(grid.table.header_rows as usize)
++        .any(|r| reads(r) == Some(false))
++    {
++        let words = |g: &Grid| {
++            g.headers
++                .iter()
++                .flatten()
++                .copied()
++                .collect::<std::collections::BTreeSet<u32>>()
++        };
 +        let (a, b) = (words(root), words(grid));
 +        if a.intersection(&b).count() * 2 < a.union(&b).count() {
 +            return None;
 +        }
 +    }
-+    let from = grid.table.records.iter().find(|r| reads(r) == Some(true)).map(|r| r.row)?;
++    let from = grid
++        .table
++        .records
++        .iter()
++        .find(|r| reads(r) == Some(true))
++        .map(|r| r.row)?;
 +    let score = columns.iter().flatten().map(|c| c.1).sum();
-+    Some(Mapping { grid: at, columns, sideways: false, from, score, follows: true })
++    Some(Mapping {
++        grid: at,
++        columns,
++        sideways: false,
++        from,
++        score,
++        follows: true,
++    })
 +}
 +
 +/// Share of digits among the letters and digits of some print.
@@ -16433,6 +16884,11 @@ index 0000000..f187758
 +        figures += usize::from(c.is_ascii_digit());
 +    }
 +    (all > 0).then(|| figures as f32 / all as f32)
++}
++
++/// Whether any row prints something in a column of its own.
++pub fn holds(table: &Table, from: u32, col: u32) -> bool {
++    column(table, col, from).any(|t| !t.trim().is_empty())
 +}
 +
 +/// The first column holds words and the others mostly figures.
@@ -16460,10 +16916,10 @@ index 0000000..f187758
 +}
 diff --git a/crates/librarian-core/src/pointing/shape.rs b/crates/librarian-core/src/pointing/shape.rs
 new file mode 100644
-index 0000000..114373c
+index 0000000..3f6fca8
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/shape.rs
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,427 @@
 +//! What the caller wants: read from a JSON Schema, an example record or a plain
 +//! list of names into one tree of fields.
 +use serde_json::{Map, Value};
@@ -16493,6 +16949,8 @@ index 0000000..114373c
 +    /// Example values given by the caller.
 +    pub examples: Vec<String>,
 +    pub about: String,
++    /// The schema allows null.
++    pub nullable: bool,
 +}
 +
 +impl Field {
@@ -16608,6 +17066,7 @@ index 0000000..114373c
 +        examples: vec![],
 +        about: String::new(),
 +        kind,
++        nullable: false,
 +    }
 +}
 +
@@ -16652,10 +17111,12 @@ index 0000000..114373c
 +    let mut about = said(schema, "description");
 +    let mut title = said(schema, "title");
 +    let mut body = follow(schema, root);
++    let mut nullable = false;
 +    // A nullable or combined type: take the first branch that is not null.
 +    for _ in 0..DEEPEST {
 +        about = about.or_else(|| said(body, "description"));
 +        title = title.or_else(|| said(body, "title"));
++        nullable |= null(body);
 +        let branch = ["anyOf", "oneOf", "allOf"].iter().find_map(|k| {
 +            body.get(k)?
 +                .as_array()?
@@ -16716,7 +17177,22 @@ index 0000000..114373c
 +            .extend(examples.iter().filter_map(Value::as_str).map(str::to_owned));
 +    }
 +    field.about = about;
++    field.nullable = nullable || null(body);
 +    field
++}
++
++/// Whether a schema allows null, by its type or by one of its branches.
++fn null(schema: &Value) -> bool {
++    let named = |v: &Value| match v.get("type") {
++        Some(Value::String(s)) => s == "null",
++        Some(Value::Array(all)) => all.iter().any(|x| x == "null"),
++        _ => false,
++    };
++    let any = |k: &str| {
++        let all = schema.get(k).and_then(Value::as_array);
++        all.is_some_and(|all| all.iter().any(named))
++    };
++    named(schema) || any("anyOf") || any("oneOf")
 +}
 +
 +fn fields(map: &Map<String, Value>, root: &Value, depth: usize) -> Vec<Field> {
@@ -17504,10 +17980,10 @@ index 0000000..9738aa2
 +}
 diff --git a/crates/librarian-core/src/pointing/value.rs b/crates/librarian-core/src/pointing/value.rs
 new file mode 100644
-index 0000000..9336df2
+index 0000000..01c3787
 --- /dev/null
 +++ b/crates/librarian-core/src/pointing/value.rs
-@@ -0,0 +1,558 @@
+@@ -0,0 +1,561 @@
 +//! Printed values: which words of a region form a value of the wanted sort, and
 +//! what they mean. The printed words are always kept beside the meaning.
 +use super::{
@@ -17951,6 +18427,9 @@ index 0000000..9336df2
 +                },
 +            ))
 +        }
++        Sort::Mark => (0..n.min(3))
++            .find(|&i| ticked(words[i]).is_some())
++            .map(|i| (i..i + 1, 1.)),
 +        Sort::Text => {
 +            let letters = words.iter().any(|w| w.chars().any(char::is_alphanumeric));
 +            letters.then_some((
@@ -20632,6 +21111,48 @@ index 0000000..af47db1
 +    for key in sorted(ex,key=str):
 +        if key[0]==k and key[1]=='single':
 +            print(key); [print('   ',*y,sep=' | ') for y in random.sample(ex[key],min(9,len(ex[key])))]
+diff --git a/tools/bench/pointing/inv_lists.py b/tools/bench/pointing/inv_lists.py
+new file mode 100644
+index 0000000..076d0dc
+--- /dev/null
++++ b/tools/bench/pointing/inv_lists.py
+@@ -0,0 +1,17 @@
++"""Values filled in where nothing belongs, in lists: by document and list, with what the list truly holds. Development half. usage: inv_lists.py PRED_DIR [MIN]"""
++import sys,json,collections,re
++sys.path[:0]=['.','scorer']
++import score, split
++h=json.load(open('split.json')); low=int(sys.argv[2]) if len(sys.argv)>2 else 8
++for r in split.load():
++    if h[r['id']][1]!='dev': continue
++    try: p=json.load(open(f"{sys.argv[1]}/{score.name(r['id'])}.json"))
++    except FileNotFoundError: continue
++    f,c,d=score.score(r,p['data']); F={x['path']:x for x in p['fields']}; by=collections.defaultdict(collections.Counter); ex=collections.defaultdict(list)
++    for k,g,q,tv,pv in d:
++        path=q or g
++        if '[' not in path: continue
++        key=re.sub(r'\[\d+\]','[]',path); by[key][k]+=1
++        if k=='invented': x=F.get(score.pointer(path),{}); ex[key].append(f"{path[-26:]}={str(x.get('printed'))[:22]!r} <{str(x.get('caption'))[:22]}> {x.get('confidence',0):.2f}")
++    for key,c in sorted(by.items(),key=lambda z:-z[1]['invented']):
++        if c['invented']>=low: print(h[r['id']][0][:8],r['id'][-26:],key,dict(c),ex[key][:3])
+diff --git a/tools/bench/pointing/inv_type.py b/tools/bench/pointing/inv_type.py
+new file mode 100644
+index 0000000..06c4f84
+--- /dev/null
++++ b/tools/bench/pointing/inv_type.py
+@@ -0,0 +1,13 @@
++"""Values filled in where nothing belongs, for one type of the development half. usage: inv_type.py PRED_DIR TYPE [N]"""
++import sys,json
++sys.path[:0]=['.','scorer']
++import score, split
++h=json.load(open('split.json')); n=int(sys.argv[3]) if len(sys.argv)>3 else 40
++for r in split.load():
++    if h[r['id']][1]!='dev' or h[r['id']][0][:8]!=sys.argv[2]: continue
++    try: p=json.load(open(f"{sys.argv[1]}/{score.name(r['id'])}.json"))
++    except FileNotFoundError: continue
++    f,c,d=score.score(r,p['data']); F={x['path']:x for x in p['fields']}
++    for k,g,q,tv,pv in d:
++        if k in('invented','wrong') and n>0:
++            n-=1; x=F.get(score.pointer(q or g),{}); print(k[:3],r['id'][-18:],(q or g)[-38:].ljust(38),'true',repr(tv)[:22].ljust(22),'ours',repr(x.get('printed'))[:26].ljust(26),x.get('place'),repr(x.get('caption'))[:40],round(x.get('confidence',0),2))
 diff --git a/tools/bench/pointing/rows_inv.py b/tools/bench/pointing/rows_inv.py
 new file mode 100644
 index 0000000..4953ba8

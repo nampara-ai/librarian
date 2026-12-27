@@ -43,18 +43,84 @@ index a44a54c..4d1bdee 100644
  serde = { version = "1", features = ["derive"] }
  serde_json = "1"
  thiserror = "2"
+diff --git a/README.md b/README.md
+index d2180ad..a1cd21b 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ The experimental branch documents its [CPU benchmarks and limits](https://github
+ | Function | Description |
+ | --- | --- |
+ | Extract locally | Keep the original, publish Markdown and index the edition for search. This uses no provider |
+-| PDF layout | Read a PDF, or with `parse` an office document, web page, book or mail message, locally and write Markdown and a JSON layout map. Local OCR is optional. This creates no library entry |
++| PDF layout | Read a PDF, or with `parse` an office document, web page, book or mail message, locally and write Markdown and a JSON layout map. Scans are read when a local OCR engine is installed. This creates no library entry |
+ | Clean with AI | Use the saved provider and processing settings to edit, classify or read images. Provider requests can cost money. New configurations use the fast pipeline |
+ | Settings | Choose the provider, key, models, image reading, processing, limits and local engines of a trusted profile, and send the billed connection check. Use Settings in the Mac app or Setup in the terminal |
+ | Search | Find a published passage, read its accepted text, and check a quotation or table cell against its source in the retained original |
+@@ -263,8 +263,10 @@ librarian parse contract.docx -o results
+ librarian parse folder -o results --create-output --recursive
+ librarian parse folder -o results --recursive --jobs 8 --timeout 120
+ librarian parse folder -o results --recursive --replace
+-librarian parse scan.pdf -o results --ocr
++librarian parse scan.pdf -o results
++librarian parse illustrated.pdf -o results --ocr
+ librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
++librarian parse folder -o results --recursive --ocr=off
+ librarian parse poor-scan.pdf -o results --ocr=careful
+ librarian parse report.pdf -o results --structure
+ librarian parse filing.pdf -o results --structure=careful
+@@ -300,9 +302,11 @@ For pages with doubtful lines, `--ocr=careful` checks a reading by the local vis
+ 
+ With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
+ 
++**Scans.** `librarian parse` reads scanned pages and large regions without text when the bundled OCR engine or Tesseract is installed. The engine starts at the first picture that needs it, so files with their own text take no longer. If the page structure models are installed, they also read the pages that come from OCR. Use `--ocr=off` to read no picture and `--ocr` to read small illustrations as well. Without an engine such pages are reported and not read.
++
+ **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+ For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
+ 
+@@ -345,7 +349,7 @@ The complete list is in section 6 of the [Librarian reference](docs/RUST_FOUNDAT
+ 
+ ## Limits
+ 
+-- The Parse form and `parse` read the formats listed in section 2 of the [parsing reference](docs/PARSING_FOUNDATION.md). **PDF layout** in the graphical interface accepts PDF files only. In a PDF the parser reads raster regions on scanned and mixed pages on request, with `parse --ocr`, with the box "Read scanned pages with local OCR" of the Parse form, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
++- The Parse form and `parse` read the formats listed in section 2 of the [parsing reference](docs/PARSING_FOUNDATION.md). **PDF layout** in the graphical interface accepts PDF files only. In a PDF the parser reads scanned pages and large raster regions, and in the fast pipeline of Clean when `processing.ocr` is `paddle` or `tesseract`. Small pictures are read with `parse --ocr` and with the box "Read small pictures too, with local OCR" of the Parse form. The reading is done by a local OCR engine, which must be installed: the bundled engine, or Tesseract. The route names unread regions. Fast local extraction of JPEG and PNG uses the same engine selection and keeps the original image bytes, positioned words and table cells.
+ - The fast pipeline includes PDF illustrations as local images. Its copyeditor reads the reconstructed text. Use the editorial pipeline with image reading enabled when the words in scanned diagrams need to be described in the text. Of the office formats it reads only `docx`. The editorial pipeline reads the others.
+ - A section of the fast pipeline that its checks do not confirm is published as the last round left it, and the document is marked for review.
+ - The editorial and archival pipelines do not use the parser.
 diff --git a/crates/librarian-cli/src/gui/library/parsing.rs b/crates/librarian-cli/src/gui/library/parsing.rs
-index 3593cff..1363f6e 100644
+index 3593cff..8c939ea 100644
 --- a/crates/librarian-cli/src/gui/library/parsing.rs
 +++ b/crates/librarian-cli/src/gui/library/parsing.rs
-@@ -216,6 +216,7 @@ fn execute(
-             .ocr
-             .then_some(&plan.config.processing.ocr_language),
+@@ -211,11 +211,9 @@ fn execute(
+         options,
+         words: plan.options.words,
+         pdfium: None,
+-        ocr: plan
+-            .options
+-            .ocr
+-            .then_some(&plan.config.processing.ocr_language),
++        ocr: Some(&plan.config.processing.ocr_language),
          selective: false,
-+        automatic: false,
++        automatic: !plan.options.ocr,
          multilingual: false,
          server: None,
          careful: Default::default(),
+diff --git a/crates/librarian-cli/src/gui/web/jobs.js b/crates/librarian-cli/src/gui/web/jobs.js
+index 2314763..4789b6a 100644
+--- a/crates/librarian-cli/src/gui/web/jobs.js
++++ b/crates/librarian-cli/src/gui/web/jobs.js
+@@ -25,7 +25,7 @@ function importDialog(mode="extract",sourcePath=null,retry=null,previous=null) {
+   method.setAttribute("aria-label","Processing");
+   const explainer=div("method");
+   const switches=parse?[
+-    ["ocr","Use local OCR for pages without text"],["words","Include positioned words in JSON"],["page_markers","Mark page boundaries"],["furniture","Keep running headers, footers and page numbers"],["plain","Plain text in Markdown"]
++    ["ocr","Read small pictures too, with local OCR"],["words","Include positioned words in JSON"],["page_markers","Mark page boundaries"],["furniture","Keep running headers, footers and page numbers"],["plain","Plain text in Markdown"]
+   ]:[["body_only","Body only"],["no_vision","Do not send page images"],["transcript","Transcript editing"]];
+   const fields=switches.map(([key,title])=>({key,...flag(title,previous?.[key])}));
+   const block=h("details","options",h("summary",null,"Options"),!retry && recursive.label,...fields.map(x=>x.label));
 diff --git a/crates/librarian-cli/src/main.rs b/crates/librarian-cli/src/main.rs
 index 48023c6..39a03cd 100644
 --- a/crates/librarian-cli/src/main.rs
@@ -285,19 +351,140 @@ index 22052a7..773a791 100644
          let stats = &parsed.document.stats;
          let mut record = Parsed {
 diff --git a/crates/librarian-cli/src/parse_tui.rs b/crates/librarian-cli/src/parse_tui.rs
-index 2105093..dd85ca0 100644
+index 2105093..b28596d 100644
 --- a/crates/librarian-cli/src/parse_tui.rs
 +++ b/crates/librarian-cli/src/parse_tui.rs
-@@ -380,6 +380,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+@@ -246,7 +246,10 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                 "   {} Include word positions in the JSON",
+                 check(draft.words)
+             ),
+-            format!("   {} Read scanned pages with local OCR", check(draft.ocr)),
++            format!(
++                "   {} Read small pictures too, with local OCR",
++                check(draft.ocr)
++            ),
+             format!(
+                 "   {} Find tables and headings with local models (slower)",
+                 check(draft.structure)
+@@ -356,11 +359,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
+                 let (attachments, redlines) = (draft.attachments, draft.redlines);
+                 // The Tesseract language is the configured one.
+-                let language = draft.ocr.then(|| {
+-                    librarian_native::config::Config::load(&root.join("config.toml"))
+-                        .map(|c| c.processing.ocr_language)
+-                        .unwrap_or_else(|_| "en".into())
+-                });
++                let language = librarian_native::config::Config::load(&root.join("config.toml"))
++                    .map_or_else(|_| "en".into(), |c| c.processing.ocr_language);
++                let every = draft.ocr;
+                 let structure = draft
+                     .structure
+                     .then_some(librarian_native::parse::Scope::Every);
+@@ -378,8 +379,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                             recursive,
+                             options,
                              words,
-                             ocr: language.as_deref(),
+-                            ocr: language.as_deref(),
++                            ocr: Some(&language),
                              selective: false,
-+                            automatic: false,
++                            automatic: !every,
                              multilingual: false,
                              server: None,
                              careful: Default::default(),
+diff --git a/crates/librarian-cli/src/terminal.rs b/crates/librarian-cli/src/terminal.rs
+index 23ae291..bf60993 100644
+--- a/crates/librarian-cli/src/terminal.rs
++++ b/crates/librarian-cli/src/terminal.rs
+@@ -226,9 +226,10 @@ a  Parse PDFs now
+    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
+    becomes a Markdown file and a JSON file of typed blocks: headings,
+    paragraphs, lists, tables, pictures. Needs only the workspace; the
+-   PDF engine is installed the first time if it is missing. Two boxes
+-   in the form add local OCR for scanned pages and local models for
+-   tables and headings; what they need is installed when first used.
++   PDF engine is installed the first time if it is missing. Scanned
++   pages are read when a local OCR engine is installed. Two boxes in
++   the form add OCR for small pictures and local models for tables and
++   headings; what they need is installed when first used.
+    Another box saves and reads attached and embedded files.
+    Parsing the same folder again continues where it stopped.
+ 
+@@ -394,7 +395,7 @@ configuration file.
+ 
+ COMMAND LINE
+ 
+-parse FILE|FOLDER -o FOLDER [--ocr] · clean SOURCE -o FOLDER · status
++parse FILE|FOLDER -o FOLDER [--ocr=off] · clean SOURCE -o FOLDER · status
+ search QUERY · passage JOB BLOCK [--find TEXT] [--open-original]
+         [--source-image N | --cell-image N] [--open-image]
+ show ID · pages ID · print ID · changes ID · doctor
+diff --git a/crates/librarian-core/examples/tag_labels.rs b/crates/librarian-core/examples/tag_labels.rs
+new file mode 100644
+index 0000000..3bbb6f3
+--- /dev/null
++++ b/crates/librarian-core/examples/tag_labels.rs
+@@ -0,0 +1,58 @@
++//! Labels for training the table reader, from the structure tags of PDFs.
++//!
++//! cargo run --release -p librarian-core --example tag_labels < pages.jsonl > labels.jsonl
++//!
++//! Each input line holds `name` and `input`, as the parser records a file.
++//! Each output line is one page with tagged tables. A label is a word index,
++//! the number of the table, the first row and the row after the last, the
++//! first column and the column after the last, and 1 in a header row. The
++//! words of a tagged table that the parser refused are listed as unknown.
++use librarian_core::layout::{DocumentInput, tags};
++use std::io::{BufRead, Write};
++
++#[derive(serde::Deserialize)]
++struct Line {
++    name: String,
++    input: DocumentInput,
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    for line in std::io::stdin().lock().lines() {
++        let Line { name, input } = serde_json::from_str(&line?)?;
++        for (index, page) in input.pages.iter().enumerate() {
++            let mut known = vec![false; page.words.len()];
++            let mut labels = Vec::new();
++            for (number, region) in tags::tables(page).into_iter().enumerate() {
++                for cell in region.table.into_iter().flat_map(|table| table.cells) {
++                    for word in cell.words {
++                        known[word as usize] = true;
++                        labels.push([
++                            word,
++                            number as u32,
++                            cell.row,
++                            cell.row + cell.rowspan,
++                            cell.col,
++                            cell.col + cell.colspan,
++                            cell.header.into(),
++                        ]);
++                    }
++                }
++            }
++            let unknown: Vec<u32> = (0..page.words.len() as u32)
++                .filter(|id| !known[*id as usize] && tags::within(page, *id).is_some())
++                .collect();
++            if labels.is_empty() && unknown.is_empty() {
++                continue;
++            }
++            serde_json::to_writer(
++                &mut out,
++                &serde_json::json!({
++                    "name": name, "page": index, "labels": labels, "unknown": unknown,
++                }),
++            )?;
++            out.write_all(b"\n")?;
++        }
++    }
++    Ok(())
++}
 diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
-index bf013be..2cc1b3e 100644
+index bf013be..35c76b5 100644
 --- a/crates/librarian-core/src/layout.rs
 +++ b/crates/librarian-core/src/layout.rs
 @@ -23,6 +23,7 @@ mod reconstruct;
@@ -348,11 +535,31 @@ index bf013be..2cc1b3e 100644
      #[serde(default, skip_serializing_if = "Vec::is_empty")]
      pub list_markers: Vec<ListMarker>,
      #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+@@ -664,7 +684,7 @@ pub enum Evidence {
+     Layout,
+     /// Lines drawn in the file (table grids).
+     Ruling,
+-    /// Declared by the author in the file's bookmarks.
++    /// Declared by the author in the file's bookmarks or structure tags.
+     Declared,
+     Model,
+ }
 diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
-index a849f05..084fda2 100644
+index a849f05..28af7b0 100644
 --- a/crates/librarian-core/src/layout/reconstruct.rs
 +++ b/crates/librarian-core/src/layout/reconstruct.rs
-@@ -710,7 +710,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+@@ -211,7 +211,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
+     e.rows = table.rows;
+     e.cols = table.cols;
+     e.confidence = table.confidence;
+-    e.evidence = if table.modelled {
++    e.evidence = if table.modelled && table.words().any(|id| super::tags::celled(ctx.page, id)) {
++        Evidence::Declared
++    } else if table.modelled {
+         Evidence::Model
+     } else if table.ruled {
+         Evidence::Ruling
+@@ -710,7 +712,25 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
              }
          }
      }
@@ -366,6 +573,7 @@ index a849f05..084fda2 100644
 +            atoms.push(Node::Table(table));
 +        }
 +    }
++    let declared = table_boxes.len();
      for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
 +        let smaller = |t: &Rect| 0.5 * t.area().min(region.bbox.area());
 +        if table_boxes
@@ -377,6 +585,17 @@ index a849f05..084fda2 100644
          if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
              for id in table.words() {
                  available[id as usize] = false;
+@@ -725,6 +745,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         if table_boxes[..proposed]
+             .iter()
+             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
++            // Rules that cut through a table the author declared frame the page.
++            || table_boxes[..declared].iter().any(|t| {
++                t.intersection_area(&grid.bbox) > 0.1 * t.area().min(grid.bbox.area())
++            })
+         {
+             continue;
+         }
 diff --git a/crates/librarian-core/src/layout/tables/shaped.rs b/crates/librarian-core/src/layout/tables/shaped.rs
 index 195efb5..393764d 100644
 --- a/crates/librarian-core/src/layout/tables/shaped.rs
@@ -397,20 +616,23 @@ index 195efb5..393764d 100644
 +}
 diff --git a/crates/librarian-core/src/layout/tags.rs b/crates/librarian-core/src/layout/tags.rs
 new file mode 100644
-index 0000000..355c6a5
+index 0000000..ff92edd
 --- /dev/null
 +++ b/crates/librarian-core/src/layout/tags.rs
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,1041 @@
 +//! Tables that the author declared in the structure tree of a tagged PDF.
 +//!
 +//! The tree is a claim, not a measurement. A table is taken from it only when
 +//! the words of its cells lie on the page as the rows and columns say.
-+use super::geom::union_all;
++use super::geom::{median, union_all};
++use super::text::{word_baseline, word_size};
 +use super::{ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Tag};
 +
 +const ROWS_MOST: usize = 2_000;
 +const COLUMNS_MOST: usize = 200;
++const COLUMNS_FITTED: usize = 40;
 +
++#[derive(Clone)]
 +struct Cell {
 +    row: usize,
 +    col: usize,
@@ -468,73 +690,790 @@ index 0000000..355c6a5
 +            _ => {}
 +        }
 +    }
-+    (0..tags.len())
-+        .filter(|at| tags[*at].kind == "Table" && !nested[*at] && rows[*at].len() >= 2)
-+        .filter_map(|at| table(page, tags, &rows[at], &cells, &mut words))
-+        .collect()
++    let mut tried: Vec<(ModelRegion, Vec<Cell>)> = Vec::new();
++    let mut pieces: Vec<Vec<Cell>> = Vec::new();
++    for at in (0..tags.len()).filter(|at| tags[*at].kind == "Table" && !nested[*at]) {
++        let Some(lists) = listed(page, tags, &rows[at], &cells, &mut words) else {
++            continue;
++        };
++        let filled = lists.iter().flatten().filter(|cell| cell.bbox.is_some());
++        let filled: Vec<Cell> = filled.cloned().collect();
++        match table(page, lists) {
++            Some(next) => tried.push((next, filled)),
++            None if filled.is_empty() => {}
++            None => pieces.push(filled),
++        }
++    }
++    let mut free = vec![true; page.words.len()];
++    for id in tried
++        .iter()
++        .filter_map(|r| r.0.table.as_ref())
++        .flat_map(held)
++    {
++        free[id as usize] = false;
++    }
++    let mut found: Vec<ModelRegion> = Vec::new();
++    for (next, cells) in tried {
++        if partial(page, &next, &free) {
++            pieces.push(cells);
++            continue;
++        }
++        match found.last_mut() {
++            Some(last) if continues(page, last, &next) => append(last, next),
++            _ => found.push(next),
++        }
++    }
++    free.fill(true);
++    let whole = assembled(page, pieces);
++    for id in whole.iter().filter_map(|r| r.table.as_ref()).flat_map(held) {
++        free[id as usize] = false;
++    }
++    found.extend(
++        whole
++            .into_iter()
++            .filter(|region| !partial(page, region, &free)),
++    );
++    free.fill(true);
++    for id in found.iter().filter_map(|r| r.table.as_ref()).flat_map(held) {
++        free[id as usize] = false;
++    }
++    for region in &mut found {
++        crown(page, region, &mut free);
++    }
++    found
 +}
 +
-+fn table(
-+    page: &PageInput,
-+    tags: &[Tag],
-+    rows: &[usize],
-+    contents: &[Vec<usize>],
-+    words: &mut [Vec<u32>],
-+) -> Option<ModelRegion> {
-+    if rows.len() > ROWS_MOST {
-+        return None;
++enum Place {
++    /// Not in the tree, as page furniture is.
++    Outside,
++    Cell,
++    Plain,
++    Other,
++}
++
++/// Whether a word stands in a cell of a declared table.
++pub(crate) fn celled(page: &PageInput, id: u32) -> bool {
++    matches!(place(page, id), Place::Cell)
++}
++
++/// The declared table that a word stands in.
++pub fn within(page: &PageInput, id: u32) -> Option<usize> {
++    let mut at = page.words[id as usize].tag.map(|tag| tag as usize);
++    while let Some((here, tag)) = at.and_then(|at| Some((at, page.tags.get(at)?))) {
++        if tag.kind == "Table" {
++            return Some(here);
++        }
++        at = tag.parent.map(|p| p as usize).filter(|p| *p < here);
 +    }
-+    let mut cells: Vec<Cell> = Vec::new();
++    None
++}
++
++fn place(page: &PageInput, id: u32) -> Place {
++    let mut found = Place::Outside;
++    let mut at = page.words[id as usize].tag.map(|tag| tag as usize);
++    while let Some(tag) = at.and_then(|at| page.tags.get(at).map(|tag| (at, tag))) {
++        found = match (tag.1.kind.as_str(), found) {
++            ("TD" | "TH", _) => return Place::Cell,
++            ("P" | "Span" | "Div" | "NonStruct", Place::Outside) => Place::Plain,
++            (_, Place::Outside) => Place::Other,
++            ("P" | "Span" | "Div" | "NonStruct" | "Sect" | "Document" | "Part" | "Art", kept) => {
++                kept
++            }
++            _ => Place::Other,
++        };
++        at = tag.1.parent.map(|p| p as usize).filter(|p| *p < tag.0);
++    }
++    found
++}
++
++fn held(shape: &TableShape) -> impl Iterator<Item = u32> + '_ {
++    shape
++        .cells
++        .iter()
++        .flat_map(|cell| cell.words.iter().copied())
++}
++
++struct Part {
++    words: Vec<u32>,
++    bbox: Rect,
++}
++
++/// Lines of text, each cut where a gap is wider than a word space.
++fn lines(page: &PageInput, mut ids: Vec<u32>) -> Vec<Vec<Part>> {
++    let word = |id: u32| &page.words[id as usize];
++    ids.sort_by(|a, b| word_baseline(word(*a)).total_cmp(&word_baseline(word(*b))));
++    let mut lines: Vec<(f32, Vec<u32>)> = Vec::new();
++    for id in ids {
++        let baseline = word_baseline(word(id));
++        match lines.last_mut() {
++            Some((last, line)) if baseline - *last <= 0.3 * word_size(word(id)) => line.push(id),
++            _ => lines.push((baseline, vec![id])),
++        }
++    }
++    let cut = |(_, mut line): (f32, Vec<u32>)| {
++        line.sort_by(|a, b| word(*a).bbox.x.total_cmp(&word(*b).bbox.x));
++        let mut parts: Vec<Part> = Vec::new();
++        for id in line {
++            let bbox = word(id).bbox;
++            match parts.last_mut() {
++                Some(part) if bbox.x - part.bbox.right() < word_size(word(id)) => {
++                    part.words.push(id);
++                    part.bbox = part.bbox.union(&bbox);
++                }
++                _ => parts.push(Part {
++                    words: vec![id],
++                    bbox,
++                }),
++            }
++        }
++        parts
++    };
++    lines.into_iter().map(cut).collect()
++}
++
++/// A cell that holds several rows of the same three columns or more arranges
++/// the page around another table. Justified text has wide gaps too, but they
++/// do not line up.
++fn crowded(page: &PageInput, words: &[u32]) -> bool {
++    if words.len() < 9 {
++        return false;
++    }
++    let lines = lines(page, words.to_vec());
++    let level = |above: &[Part], below: &[Part]| {
++        above.len() >= 3
++            && above.len() == below.len()
++            && above.iter().enumerate().all(|(at, part)| {
++                let met = |other: &Part| part.bbox.overlap_x(&other.bbox) > 0.0;
++                below
++                    .iter()
++                    .enumerate()
++                    .all(|(other, p)| met(p) == (at == other))
++            })
++    };
++    lines
++        .windows(2)
++        .filter(|pair| level(&pair[0], &pair[1]))
++        .count()
++        >= 2
++}
++
++fn columns(shape: &TableShape) -> Vec<Option<(f32, f32)>> {
++    let mut extents = vec![None; shape.cols as usize];
++    for cell in shape.cells.iter().filter(|c| c.colspan == 1 && !c.empty) {
++        let (from, to) = (cell.bbox.x, cell.bbox.right());
++        let slot: &mut Option<(f32, f32)> = &mut extents[cell.col as usize];
++        *slot = Some(slot.map_or((from, to), |s| (s.0.min(from), s.1.max(to))));
++    }
++    extents
++}
++
++/// Authors break one table into two that stand directly below each other.
++/// The second one goes on with the same columns and has no header.
++fn continues(page: &PageInput, above: &ModelRegion, below: &ModelRegion) -> bool {
++    let (Some(first), Some(second)) = (&above.table, &below.table) else {
++        return false;
++    };
++    if first.cols != second.cols || second.cells.iter().any(|c| c.header) {
++        return false;
++    }
++    let text = |c: &ShapeCell| {
++        !c.words.iter().any(|id| {
++            page.words[*id as usize]
++                .text
++                .contains(|c: char| c.is_ascii_digit())
++        })
++    };
++    let mut opening = second.cells.iter().filter(|c| c.row == 0 && !c.empty);
++    if opening.clone().count() >= 2 && opening.all(text) {
++        return false;
++    }
++    let mut tops = vec![f32::MAX; first.rows as usize];
++    for cell in first.cells.iter().filter(|c| !c.empty) {
++        let top = &mut tops[cell.row as usize];
++        *top = top.min(cell.bbox.y);
++    }
++    tops.retain(|top| *top < f32::MAX);
++    let mut steps: Vec<f32> = tops.windows(2).map(|pair| pair[1] - pair[0]).collect();
++    let gap = below.bbox.y - above.bbox.bottom();
++    if steps.is_empty() || gap < -1.0 || gap > median(&mut steps) {
++        return false;
++    }
++    let between = |word: &super::Word| {
++        word.bbox.cy() > above.bbox.bottom()
++            && word.bbox.cy() < below.bbox.y
++            && word.bbox.overlap_x(&above.bbox) > 0.0
++    };
++    if page.words.iter().any(between) {
++        return false;
++    }
++    let pairs = || {
++        let both = |(a, b): (Option<(f32, f32)>, Option<(f32, f32)>)| Some((a?, b?));
++        columns(first)
++            .into_iter()
++            .zip(columns(second))
++            .filter_map(both)
++    };
++    pairs().count() >= 2 && pairs().all(|(a, b)| a.0 < b.1 && b.0 < a.1)
++}
++
++/// Some programs split one table into two that stand side by side, or leave a
++/// column out. The missing words then stand beside the rows.
++fn partial(page: &PageInput, region: &ModelRegion, free: &[bool]) -> bool {
++    let Some(shape) = &region.table else {
++        return true;
++    };
++    let ids = held(shape).collect();
++    let level: Vec<f32> = lines(page, ids)
++        .iter()
++        .map(|line| base(page, line))
++        .collect();
++    let beside = |left: bool| {
++        let near = |id: &u32| {
++            let word = &page.words[*id as usize];
++            free[*id as usize]
++                && page.readable(word, false)
++                && !word.rotated
++                && word.bbox.cy() > region.bbox.y
++                && word.bbox.cy() < region.bbox.bottom()
++                && match left {
++                    true => word.bbox.right() <= region.bbox.x,
++                    false => word.bbox.x >= region.bbox.right(),
++                }
++        };
++        let ids: Vec<u32> = (0..page.words.len() as u32).filter(near).collect();
++        let all = lines(page, ids);
++        let on = |line: &&Vec<Part>| {
++            let at = base(page, line);
++            level.iter().any(|l| (l - at).abs() <= 2.0)
++        };
++        let met = all.iter().filter(on).count();
++        met >= 3 && 10 * met >= 9 * all.len() && 2 * met >= shape.rows as usize
++    };
++    // Some spreadsheets are written as many tables of one cell each. Two of
++    // them then stand side by side directly above or below.
++    let shreds = |below: bool| {
++        let touching = (0..page.words.len() as u32).filter(|id| {
++            let word = &page.words[*id as usize];
++            let gap = match below {
++                true => word.bbox.y - region.bbox.bottom(),
++                false => region.bbox.y - word.bbox.bottom(),
++            };
++            free[*id as usize]
++                && word.bbox.overlap_x(&region.bbox) > 0.0
++                && (-1.0..=1.5 * word_size(word)).contains(&gap)
++        });
++        let mut tables: Vec<usize> = touching.filter_map(|id| within(page, id)).collect();
++        tables.sort_unstable();
++        tables.dedup();
++        tables.len() >= 2
++    };
++    beside(true) || beside(false) || shreds(true) || shreds(false)
++}
++
++fn base(page: &PageInput, line: &[Part]) -> f32 {
++    let words = line.iter().flat_map(|part| &part.words);
++    let mut bases: Vec<f32> = words
++        .map(|id| word_baseline(&page.words[*id as usize]))
++        .collect();
++    median(&mut bases)
++}
++
++fn append(above: &mut ModelRegion, below: ModelRegion) {
++    let bbox = above.bbox.union(&below.bbox);
++    if let (Some(first), Some(second)) = (&mut above.table, below.table) {
++        let rows = first.rows;
++        first.rows += second.rows;
++        first.cells.extend(second.cells.into_iter().map(|mut cell| {
++            cell.row += rows;
++            cell
++        }));
++        above.bbox = bbox;
++    }
++}
++
++/// A header row that repeats on every page is often marked as page furniture
++/// or left out of the table. Take it back when each of its entries stands
++/// over a column of its own.
++fn crown(page: &PageInput, region: &mut ModelRegion, free: &mut [bool]) {
++    let Some(shape) = region.table.as_mut() else {
++        return;
++    };
++    if shape.cells.iter().any(|c| c.header) {
++        return;
++    }
++    let extents = columns(shape);
++    let filled: Vec<(usize, (f32, f32))> = extents
++        .iter()
++        .enumerate()
++        .filter_map(|(c, e)| Some((c, (*e)?)))
++        .collect();
++    let above: Vec<u32> = (0..page.words.len() as u32)
++        .filter(|id| {
++            let word = &page.words[*id as usize];
++            free[*id as usize]
++                && page.readable(word, false)
++                && !word.rotated
++                && word.bbox.cy() < region.bbox.y
++                && word.bbox.right() > region.bbox.x
++                && word.bbox.x < region.bbox.right()
++        })
++        .collect();
++    let mut top = region.bbox.y;
++    let mut rows: Vec<(Rect, Vec<Vec<u32>>)> = Vec::new();
++    for line in lines(page, above).into_iter().rev() {
++        let bbox = union_all(line.iter().map(|part| part.bbox));
++        let size = line
++            .iter()
++            .flat_map(|part| &part.words)
++            .map(|id| word_size(&page.words[*id as usize]))
++            .fold(0.0, f32::max);
++        let gap = top - bbox.bottom();
++        if gap > 1.2 * size || line.len() < 2 {
++            break;
++        }
++        // The column is the one whose words the entry overlaps most.
++        let mut home: Vec<usize> = Vec::new();
++        for part in &line {
++            let shared = |e: &(f32, f32)| part.bbox.right().min(e.1) - part.bbox.x.max(e.0);
++            let best = filled
++                .iter()
++                .max_by(|a, b| shared(&a.1).total_cmp(&shared(&b.1)));
++            match best.filter(|(_, e)| shared(e) > 0.0) {
++                Some((col, _)) if home.last().is_none_or(|last| last < col) => home.push(*col),
++                _ => break,
++            }
++        }
++        let mut words = line.iter().flat_map(|part| &part.words);
++        let fits = words.all(|id| match place(page, *id) {
++            Place::Outside | Place::Cell => true,
++            Place::Plain => {
++                let named = home[0] != filled[0].0;
++                home.len() >= 3 && home.len() + usize::from(named) == filled.len()
++            }
++            Place::Other => false,
++        });
++        if home.len() < line.len() || !fits {
++            break;
++        }
++        top = bbox.y;
++        // Lines that nearly touch are one wrapped row.
++        if rows.is_empty() || gap > 0.5 * size {
++            rows.push((bbox, vec![Vec::new(); shape.cols as usize]));
++        }
++        let Some((row, cells)) = rows.last_mut() else {
++            break;
++        };
++        *row = row.union(&bbox);
++        for (part, col) in line.into_iter().zip(home) {
++            let mut words = part.words;
++            words.append(&mut cells[col]);
++            cells[col] = words;
++        }
++    }
++    let most = rows
++        .iter()
++        .map(|(_, cells)| cells.iter().filter(|c| !c.is_empty()).count())
++        .max();
++    if most.is_none_or(|most| 2 * most < filled.len()) {
++        return;
++    }
++    let count = rows.len() as u32;
++    for cell in &mut shape.cells {
++        cell.row += count;
++    }
++    shape.rows += count;
++    for (row, (band, cells)) in rows.into_iter().rev().enumerate() {
++        region.bbox = region.bbox.union(&band);
++        for (col, words) in cells.into_iter().enumerate() {
++            let (left, right) = extents[col].unwrap_or((band.x, band.x));
++            words.iter().for_each(|id| free[*id as usize] = false);
++            shape.cells.push(ShapeCell {
++                row: row as u32,
++                col: col as u32,
++                rowspan: 1,
++                colspan: 1,
++                header: true,
++                empty: words.is_empty(),
++                bbox: match words.is_empty() {
++                    true => Rect::from_edges(left, band.y, right, band.bottom()),
++                    false => union_all(words.iter().map(|id| page.words[*id as usize].bbox)),
++                },
++                words,
++            });
++        }
++    }
++}
++
++/// Records that the author wrote into one row, line by line. The cells have
++/// the same number of lines at the same heights, and one lists figures.
++fn unstacked(page: &PageInput, lists: Vec<Vec<Cell>>, size: f32) -> Vec<Vec<Cell>> {
++    let mut rows: Vec<Vec<Cell>> = Vec::new();
++    for mut list in lists {
++        let stacks: Vec<Vec<Vec<Part>>> = list
++            .iter()
++            .filter(|cell| cell.bbox.is_some())
++            .map(|cell| lines(page, cell.words.clone()))
++            .collect();
++        let count = stacks.first().map_or(0, Vec::len);
++        let level = |stack: &Vec<Vec<Part>>| {
++            stack.len() == count
++                && stack
++                    .iter()
++                    .zip(&stacks[0])
++                    .all(|(line, first)| (base(page, line) - base(page, first)).abs() <= 0.3 * size)
++        };
++        let figures = |stack: &Vec<Vec<Part>>| {
++            stack.iter().all(|line| {
++                let ids = || line.iter().flat_map(|part| &part.words);
++                let text = |id: &u32| page.words[*id as usize].text.as_str();
++                ids().count() <= 2
++                    && ids().any(|id| text(id).contains(|c: char| c.is_ascii_digit()))
++            })
++        };
++        if stacks.len() >= 2 && count >= 3 && stacks.iter().all(level) && stacks.iter().any(figures)
++        {
++            let mut stacks = stacks.into_iter();
++            let mut split: Vec<Vec<Cell>> = (0..count).map(|_| Vec::new()).collect();
++            for cell in list {
++                let mut stack = cell.bbox.and_then(|_| stacks.next()).into_iter().flatten();
++                for row in &mut split {
++                    let line: Vec<Part> = stack.next().unwrap_or_default();
++                    row.push(Cell {
++                        bbox: (!line.is_empty()).then(|| union_all(line.iter().map(|p| p.bbox))),
++                        words: line.into_iter().flat_map(|part| part.words).collect(),
++                        ..cell
++                    });
++                }
++            }
++            rows.extend(split);
++        } else {
++            rows.push(std::mem::take(&mut list));
++        }
++    }
++    for (row, list) in rows.iter_mut().enumerate() {
++        list.iter_mut().for_each(|cell| cell.row = row);
++    }
++    rows
++}
++
++/// Column numbers as the span attributes give them.
++fn placed(lists: Vec<Vec<Cell>>) -> Option<(usize, Vec<Cell>)> {
++    let mut cells = Vec::new();
 +    // Rows still covered by a cell from above, for each column.
 +    let mut covered: Vec<usize> = Vec::new();
-+    for (row, tag) in rows.iter().enumerate() {
++    for list in lists {
 +        let mut col = 0;
-+        for &at in &contents[*tag] {
++        for mut cell in list {
 +            while covered.get(col).is_some_and(|left| *left > 0) {
 +                col += 1;
 +            }
-+            let colspan = (tags[at].colspan as usize).max(1);
-+            let rowspan = (tags[at].rowspan as usize).clamp(1, rows.len() - row);
-+            if col + colspan > COLUMNS_MOST {
++            let end = col + cell.colspan;
++            if end > COLUMNS_MOST {
 +                return None;
 +            }
-+            covered.resize(covered.len().max(col + colspan), 0);
-+            covered[col..col + colspan].fill(rowspan);
-+            let words = std::mem::take(&mut words[at]);
-+            cells.push(Cell {
-+                row,
-+                col,
-+                rowspan,
-+                colspan,
-+                header: tags[at].kind == "TH",
-+                bbox: (!words.is_empty())
-+                    .then(|| union_all(words.iter().map(|id| page.words[*id as usize].bbox))),
-+                words,
-+            });
-+            col += colspan;
++            covered.resize(covered.len().max(end), 0);
++            covered[col..end].fill(cell.rowspan);
++            cell.col = col;
++            cells.push(cell);
++            col = end;
 +        }
 +        covered
 +            .iter_mut()
 +            .for_each(|left| *left = left.saturating_sub(1));
 +    }
-+    let cols = covered.len();
++    Some((covered.len(), cells))
++}
++
++/// Column numbers for a table without span attributes whose rows differ in
++/// length. Office programs write no spans. They leave out the cells that a
++/// merged cell covers, and some leave out empty cells. The rows with the most
++/// cells show the columns, and the cells of every other row are laid over
++/// them in their order at the least total misfit.
++fn arranged(mut lists: Vec<Vec<Cell>>, size: f32) -> Option<(usize, Vec<Cell>)> {
++    let filled = |list: &[Cell]| list.iter().any(|c| c.bbox.is_some());
++    let cols = lists.iter().filter(|l| filled(l)).map(Vec::len).max()?;
++    if !(2..=COLUMNS_FITTED).contains(&cols) {
++        return None;
++    }
++    let mut extents: Vec<Option<(f32, f32)>> = vec![None; cols];
++    for list in &mut lists {
++        if list.iter().all(|cell| cell.bbox.is_some()) {
++            let middle = |cell: &Cell| cell.bbox.map_or(0.0, |b| b.cx());
++            list.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
++        }
++        if list.len() == cols {
++            for (slot, cell) in extents.iter_mut().zip(list) {
++                if let Some(b) = cell.bbox {
++                    let (from, to) = slot.unwrap_or((b.x, b.right()));
++                    *slot = Some((from.min(b.x), to.max(b.right())));
++                }
++            }
++        }
++    }
++    // A column that is empty in every full row lies between its neighbours.
++    let before: Vec<f32> = (0..=cols)
++        .map(|c| {
++            extents[..c]
++                .iter()
++                .flatten()
++                .map(|e| e.1)
++                .fold(f32::MIN, f32::max)
++        })
++        .collect();
++    let after: Vec<f32> = (0..=cols)
++        .map(|c| {
++            extents[c..]
++                .iter()
++                .flatten()
++                .map(|e| e.0)
++                .fold(f32::MAX, f32::min)
++        })
++        .collect();
++    let left = |c: usize| extents[c].map_or(before[c], |e| e.0);
++    let right = |c: usize| extents[c].map_or(after[c + 1], |e| e.1);
++    let misfit = |cell: &Cell, from: usize, to: usize| -> f32 {
++        let Some(b) = cell.bbox else {
++            return if from == to { 0.0 } else { f32::INFINITY };
++        };
++        let (start, end) = (left(from), right(to));
++        let over = (before[from] - b.x).max(0.0) + (b.right() - after[to + 1]).max(0.0);
++        let mut off = (b.x - start)
++            .abs()
++            .min((b.cx() - (start + end) / 2.0).abs());
++        if from == to {
++            off = off.min((b.right() - end).abs());
++        }
++        (3.0 * over + off) / size + 0.5 * (to - from) as f32
++    };
++    const SKIPPED: f32 = 0.3;
++    let count = lists.len();
++    let mut cells: Vec<Cell> = Vec::new();
++    let mut taken = vec![vec![false; cols]; count];
++    for (row, list) in lists.into_iter().enumerate() {
++        if !filled(&list) {
++            continue;
++        }
++        // The least cost of laying the first cells over the first columns,
++        // with the first column of the last cell or none for a skipped one.
++        let mut best = vec![vec![(f32::INFINITY, None); cols + 1]; list.len() + 1];
++        best[0][0].0 = 0.0;
++        for used in 0..=list.len() {
++            for end in 1..=cols {
++                let mut least = (best[used][end - 1].0 + SKIPPED, None);
++                for from in 0..if used > 0 { end } else { 0 } {
++                    let cost = best[used - 1][from].0 + misfit(&list[used - 1], from, end - 1);
++                    if cost < least.0 {
++                        least = (cost, Some(from));
++                    }
++                }
++                best[used][end] = least;
++            }
++        }
++        let (mut used, mut end) = (list.len(), cols);
++        if !best[used][end].0.is_finite() {
++            return None;
++        }
++        let alone = used == 1;
++        for mut cell in list.into_iter().rev() {
++            while best[used][end].1.is_none() {
++                end = end.checked_sub(1)?;
++            }
++            let from = best[used][end].1?;
++            (cell.col, cell.colspan) = (from, end - from);
++            if alone && cell.colspan > 1 {
++                (cell.col, cell.colspan) = (0, cols);
++            }
++            taken[row][cell.col..cell.col + cell.colspan].fill(true);
++            cells.push(cell);
++            (used, end) = (used - 1, from);
++        }
++    }
++    cells.sort_by_key(|cell| (cell.row, cell.col));
++    deepen(&mut cells, &mut taken);
++    for (row, taken) in taken.iter().enumerate() {
++        for col in (0..cols).filter(|col| !taken[*col]) {
++            cells.push(Cell {
++                row,
++                col,
++                rowspan: 1,
++                colspan: 1,
++                header: false,
++                words: Vec::new(),
++                bbox: None,
++            });
++        }
++    }
++    Some((cols, cells))
++}
++
++/// A cell whose words are centred on several rows that leave its column out
++/// covers those rows.
++fn deepen(cells: &mut [Cell], taken: &mut [Vec<bool>]) {
++    let bands: Vec<Vec<(usize, Rect)>> = (0..taken.len())
++        .map(|row| {
++            let of = cells.iter().filter(|cell| cell.row == row);
++            of.filter_map(|cell| Some((cell.col, cell.bbox?))).collect()
++        })
++        .collect();
++    let band = |row: usize, but: usize| {
++        let others = || bands[row].iter().filter(|(col, _)| *col != but);
++        (others().next().is_some()).then(|| union_all(others().map(|(_, b)| *b)))
++    };
++    for cell in cells {
++        let (Some(b), 1) = (cell.bbox, cell.colspan) else {
++            continue;
++        };
++        let Some(first) = band(cell.row, cell.col) else {
++            continue;
++        };
++        let mut nearest = ((b.cy() - first.cy()).abs() - 1.0, 1);
++        for row in cell.row + 1..taken.len() {
++            let Some(last) = band(row, cell.col).filter(|_| !taken[row][cell.col]) else {
++                break;
++            };
++            let off = (b.cy() - (first.y + last.bottom()) / 2.0).abs();
++            if off < nearest.0 {
++                nearest = (off, row - cell.row + 1);
++            }
++        }
++        cell.rowspan = nearest.1;
++        for row in &mut taken[cell.row..cell.row + cell.rowspan] {
++            row[cell.col] = true;
++        }
++    }
++}
++
++/// The cells of a table as the tree lists them, row by row.
++fn listed(
++    page: &PageInput,
++    tags: &[Tag],
++    rows: &[usize],
++    contents: &[Vec<usize>],
++    words: &mut [Vec<u32>],
++) -> Option<Vec<Vec<Cell>>> {
++    if rows.len() > ROWS_MOST {
++        return None;
++    }
++    let mut lists: Vec<Vec<Cell>> = Vec::new();
++    for (row, tag) in rows.iter().enumerate() {
++        let mut list = Vec::new();
++        for &at in &contents[*tag] {
++            let words = std::mem::take(&mut words[at]);
++            if crowded(page, &words) {
++                return None;
++            }
++            list.push(Cell {
++                row,
++                col: 0,
++                rowspan: (tags[at].rowspan as usize).clamp(1, rows.len() - row),
++                colspan: (tags[at].colspan as usize).max(1),
++                header: tags[at].kind == "TH",
++                bbox: (!words.is_empty())
++                    .then(|| union_all(words.iter().map(|id| page.words[*id as usize].bbox))),
++                words,
++            });
++        }
++        lists.push(list);
++    }
++    Some(lists)
++}
++
++/// Spreadsheets with hidden or narrow columns are written as many small
++/// tables, down to one for each cell. The cells are right and their rows and
++/// columns are lost. Pieces that touch or stand side by side are put together
++/// by the heights of their lines.
++fn assembled(page: &PageInput, mut pieces: Vec<Vec<Cell>>) -> Vec<ModelRegion> {
++    let boxed = |piece: &[Cell]| union_all(piece.iter().filter_map(|cell| cell.bbox));
++    let first = |cell: &Cell| cell.words.first().map(|id| &page.words[*id as usize]);
++    let mut found = Vec::new();
++    while let Some(piece) = pieces.pop() {
++        let (mut count, mut area, mut cells) = (1, boxed(&piece), piece);
++        let size = median(
++            &mut cells
++                .iter()
++                .filter_map(first)
++                .map(word_size)
++                .collect::<Vec<_>>(),
++        );
++        while let Some(at) = pieces.iter().position(|piece| {
++            let b = boxed(piece);
++            let gap = (b.y - area.bottom()).max(area.y - b.bottom());
++            gap < -0.5 * b.h.min(area.h) || gap <= 2.0 * size && b.overlap_x(&area) > 0.0
++        }) {
++            let piece = pieces.swap_remove(at);
++            area = area.union(&boxed(&piece));
++            cells.extend(piece);
++            count += 1;
++        }
++        let single = |cell: &&Cell| cell.bbox.is_some_and(|b| b.h < 2.0 * size);
++        if count < 3 || 5 * cells.iter().filter(single).count() < 4 * cells.len() {
++            continue;
++        }
++        let level = |cell: &Cell| first(cell).map_or(0.0, word_baseline);
++        cells.sort_by(|a, b| level(a).total_cmp(&level(b)));
++        let mut lists: Vec<Vec<Cell>> = Vec::new();
++        for mut cell in cells {
++            (cell.rowspan, cell.colspan) = (1, 1);
++            match lists.last_mut() {
++                Some(list) if level(&cell) - level(&list[0]) <= 0.4 * size => {
++                    cell.row = list[0].row;
++                    list.push(cell);
++                }
++                _ => {
++                    cell.row = lists.len();
++                    lists.push(vec![cell]);
++                }
++            }
++        }
++        if lists.len() >= 3 {
++            found.extend(table(page, lists));
++        }
++    }
++    found
++}
++
++fn table(page: &PageInput, mut lists: Vec<Vec<Cell>>) -> Option<ModelRegion> {
++    if lists.len() < 2 {
++        return None;
++    }
++    let size = {
++        let of = |id: &u32| word_size(&page.words[*id as usize]);
++        let held = lists.iter().flatten().flat_map(|cell| &cell.words);
++        median(&mut held.map(of).collect::<Vec<_>>())
++    };
++    let spelled = lists
++        .iter()
++        .flatten()
++        .any(|c| c.rowspan > 1 || c.colspan > 1);
++    if !spelled {
++        lists = unstacked(page, lists, size);
++    }
++    let rows = lists.len();
++    let uneven = lists.windows(2).any(|pair| pair[0].len() != pair[1].len());
++    let (cols, cells) = match uneven && !spelled {
++        true => arranged(lists, size)?,
++        false => placed(lists)?,
++    };
++    // Text that runs across every column is arranged by the table, not
++    // listed in it.
++    let across = |cell: &&Cell| cell.colspan == cols;
++    let count =
++        |cells: &mut dyn Iterator<Item = &Cell>| cells.map(|c| c.words.len()).sum::<usize>();
++    if 2 * count(&mut cells.iter().filter(across)) > count(&mut cells.iter()) {
++        return None;
++    }
 +    let columns = tracks(cols, &cells, |c| (c.col, c.colspan), |r| (r.x, r.right()))?;
-+    let bands = tracks(
-+        rows.len(),
-+        &cells,
-+        |c| (c.row, c.rowspan),
-+        |r| (r.y, r.bottom()),
-+    )?;
++    let bands = tracks(rows, &cells, |c| (c.row, c.rowspan), |r| (r.y, r.bottom()))?;
 +    let bbox = union_all(cells.iter().filter_map(|cell| cell.bbox));
 +    // The leading rows made of header cells only. A header cell farther down
 +    // names its row.
-+    let heading = (0..rows.len())
++    let heading = (0..rows)
 +        .take_while(|row| {
 +            let mut row = cells.iter().filter(|c| c.row == *row && c.bbox.is_some());
 +            row.clone().next().is_some() && row.all(|c| c.header)
 +        })
 +        .count();
-+    let heading = if heading == rows.len() { 0 } else { heading };
++    let heading = if heading == rows { 0 } else { heading };
 +    let cells = cells
 +        .into_iter()
 +        .map(|cell| {
@@ -560,7 +1499,7 @@ index 0000000..355c6a5
 +        bbox,
 +        score: 1.0,
 +        table: Some(TableShape {
-+            rows: rows.len() as u32,
++            rows: rows as u32,
 +            cols: cols as u32,
 +            cells,
 +        }),
@@ -627,6 +1566,100 @@ index 0000000..355c6a5
 +        (*from, *to)
 +    });
 +    Some(extents.collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::layout::Word;
++
++    /// A page with one table. Each row lists its cells as text and left edge,
++    /// 12 points a row. An empty text is an empty cell.
++    fn page(rows: &[&[(&str, f32, f32)]]) -> PageInput {
++        let tag = |kind: &str, parent| Tag {
++            kind: kind.to_owned(),
++            parent,
++            rowspan: 1,
++            colspan: 1,
++        };
++        let mut page = PageInput {
++            width: 600.0,
++            height: 800.0,
++            tags: vec![tag("Table", None)],
++            ..PageInput::default()
++        };
++        for (row, cells) in rows.iter().enumerate() {
++            let line = page.tags.len() as u32;
++            page.tags.push(tag("TR", Some(0)));
++            for (text, x, down) in *cells {
++                let cell = page.tags.len() as u32;
++                page.tags.push(tag("TD", Some(line)));
++                if !text.is_empty() {
++                    let y = 100.0 + 12.0 * (row as f32 + down);
++                    page.words.push(Word {
++                        text: (*text).to_owned(),
++                        bbox: Rect::new(*x, y, 5.0 * text.len() as f32, 8.0),
++                        baseline: y + 8.0,
++                        size: 10.0,
++                        tag: Some(cell),
++                        ..Word::default()
++                    });
++                }
++            }
++        }
++        page
++    }
++
++    fn grid(page: &PageInput) -> Vec<(u32, u32, u32, u32, String)> {
++        let mut regions = tables(page);
++        let table = regions.pop().and_then(|region| region.table);
++        let cells = table.into_iter().flat_map(|table| table.cells);
++        let mut cells: Vec<_> = cells
++            .filter(|cell| !cell.empty)
++            .map(|cell| {
++                let text = |id: &u32| page.words[*id as usize].text.clone();
++                let text = cell.words.iter().map(text).collect::<Vec<_>>().join(" ");
++                (cell.row, cell.col, cell.rowspan, cell.colspan, text)
++            })
++            .collect();
++        cells.sort();
++        cells
++    }
++
++    /// Office programs leave out the cells that a merged cell covers and do
++    /// not say so. Spreadsheets also leave out empty cells.
++    #[test]
++    fn unstated_spans_follow_from_the_positions() {
++        let found = grid(&page(&[
++            &[("Region", 50.0, 0.5), ("Revenue", 232.0, 0.0)],
++            &[("2020", 200.0, 0.0), ("2021", 300.0, 0.0)],
++            &[("North", 50.0, 0.0), ("10", 200.0, 0.0), ("11", 300.0, 0.0)],
++            &[("South", 50.0, 0.0), ("12", 300.0, 0.0)],
++            &[("Total", 50.0, 0.0), ("10", 200.0, 0.0), ("23", 300.0, 0.0)],
++        ]));
++        let at = |text: &str| {
++            let of = |cell: &&(u32, u32, u32, u32, String)| cell.4 == text;
++            found.iter().find(of).map(|c| (c.0, c.1, c.2, c.3))
++        };
++        assert_eq!(at("Region"), Some((0, 0, 2, 1)));
++        assert_eq!(at("Revenue"), Some((0, 1, 1, 2)));
++        assert_eq!(at("2020"), Some((1, 1, 1, 1)));
++        assert_eq!(at("12"), Some((3, 2, 1, 1)));
++        assert_eq!(found.len(), 12);
++    }
++
++    /// The tree is not believed against the page.
++    #[test]
++    fn a_table_whose_words_lie_elsewhere_is_refused() {
++        let row = |left: f32, right: f32| [("one", left, 0.0), ("two", right, 0.0)];
++        let good = [row(50.0, 200.0), row(50.0, 200.0), row(50.0, 200.0)];
++        let bad = [row(50.0, 200.0), row(200.0, 50.0), row(50.0, 50.0)];
++        let rows = |rows: &[[(&'static str, f32, f32); 2]; 3]| {
++            let rows: Vec<&[(&str, f32, f32)]> = rows.iter().map(|row| &row[..]).collect();
++            tables(&page(&rows)).len()
++        };
++        assert_eq!((rows(&good), rows(&bad)), (1, 0));
++    }
 +}
 diff --git a/crates/librarian-native/Cargo.toml b/crates/librarian-native/Cargo.toml
 index 5605b18..496c5bb 100644
@@ -1095,10 +2128,10 @@ index 0000000..7d64054
 +pdfium-render.workspace = true
 diff --git a/crates/librarian-tags/src/lib.rs b/crates/librarian-tags/src/lib.rs
 new file mode 100644
-index 0000000..78739bc
+index 0000000..7c9925e
 --- /dev/null
 +++ b/crates/librarian-tags/src/lib.rs
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,275 @@
 +//! The structure tree of a tagged PDF, read through PDFium.
 +//!
 +//! The PDF engine's safe wrapper does not offer the structure tree. This crate
@@ -1208,7 +2241,8 @@ index 0000000..78739bc
 +        tagged.then_some(opened)
 +    }
 +
-+    /// Structure of one page, or nothing when the tree has none for it.
++    /// Structure of one page, or nothing when the tree has no table for it.
++    /// The characters are the costly part, and only tables are used so far.
 +    pub fn page(&self, index: u32) -> Option<Sheet> {
 +        let api = self.bindings;
 +        // SAFETY: every handle is checked before use, used only within this
@@ -1227,7 +2261,8 @@ index 0000000..78739bc
 +                    let root = api.FPDF_StructTree_GetChildAtIndex(tree, at);
 +                    self.collect(root.cast(), None, 0, &mut nodes, &mut content);
 +                }
-+                if !content.is_empty() {
++                let tabled = nodes.iter().any(|node: &Node| node.kind == "Table");
++                if tabled && !content.is_empty() {
 +                    let text = api.FPDFText_LoadPage(page);
 +                    if !text.is_null() {
 +                        let chars = self.owners(text.cast(), &content);
@@ -1372,3 +2407,190 @@ index 0000000..78739bc
 +    let length = units.iter().position(|u| *u == 0).unwrap_or(units.len());
 +    String::from_utf16_lossy(&units[..length])
 +}
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index 869a91c..48295c1 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -130,7 +130,7 @@ The parser accepts files with these extensions, in any letter case.
+ 
+ For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
+ 
+-An image is read as a scanned page, and its text only with `--ocr`. The orientation recorded in a JPEG or TIFF file is applied. A TIFF file gives one page for each image it holds, except reduced previews, and the ratio of its two resolutions is applied, because fax pages are often stored at half height. Group 3 and Group 4 fax, LZW, Deflate, PackBits and JPEG compression are read. A TIFF page that cannot be read is left blank and named in the routing reasons of the page. Of an animated image the first picture is read. An image may be at most 16,000 pixels on a side.
++An image is read as a scanned page, and its text only when a local OCR engine is installed and `--ocr=off` is not given. The orientation recorded in a JPEG or TIFF file is applied. A TIFF file gives one page for each image it holds, except reduced previews, and the ratio of its two resolutions is applied, because fax pages are often stored at half height. Group 3 and Group 4 fax, LZW, Deflate, PackBits and JPEG compression are read. A TIFF page that cannot be read is left blank and named in the routing reasons of the page. Of an animated image the first picture is read. An image may be at most 16,000 pixels on a side.
+ 
+ A file is refused, with the reason stated, when it is password-protected, when it is damaged or is not a PDF, when it uses a security scheme the PDF engine does not support, or when the PDF engine cannot read it for another reason. The other formats are refused when they are password-protected, damaged, or not of a kind listed above.
+ 
+@@ -295,6 +295,7 @@ For each page the first stage records:
+ - every image position;
+ - every straight horizontal or vertical line segment, every filled rectangle, and the bounds of all other drawings, including those inside nested forms;
+ - every link;
++- in a tagged PDF, on a page with a tagged table, the elements of the structure tree and the element that each word belongs to;
+ - the number of characters that could not be decoded.
+ 
+ Positions are corrected for a page whose visible area is an offset or rotated window on its coordinate space. Words are separated where the file has no space characters but leaves a gap between letters. A word that its spacing broke into letters is joined again. This applies to a line or a typeface with many single letters, where the gaps inside words and between words fall into two clearly separate groups, or where the file has real space characters and the gaps between the letters are even. The joined text must look like ordinary words, a real space is never removed, and pieces divided by punctuation or an operator stay apart. A letter that stands more than one type size above or below the word before it begins a new word, so a word divided at the foot of a column is not joined to its remainder at the head of the next. A fraction slash between small, raised numerator digits and lowered denominator digits is transcribed as a fraction with a plain slash. A preceding whole number is separated by a space, as in `12 5/8`. The document's bookmarks are recorded.
+@@ -316,14 +317,14 @@ A page on which a quarter or more of these words also hold letters of a more dis
+ 
+ **Fonts that the file does not contain.** PDFium replaces such a font by one of the computer's fonts or by an adjustable font of its own. The adjustable font keeps the shape last given to it. The parser sets it to one shape before each file, so that the result does not depend on the files read before.
+ 
+-**Scanned and mixed pages.** `parse --ocr`, the Parse form's local OCR option and the fast cleaner can read raster placements inside a PDF. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
++**Scanned and mixed pages.** `parse`, the Parse form and the fast cleaner can read raster placements inside a PDF. By default `parse` and the form read those of scanned pages and large ones whose text the file does not hold; `parse --ocr` and the box of the form read small ones as well. Selectable text elsewhere on the same page is retained. The parser clips placements to the displayed page and joins touching tiles. It considers placements at least 14 points wide and high that cover at least 0.15 percent of the page after joining. It renders each candidate page once at about 200 dpi, with target width 900–2,600 pixels and maximum height 4,200 pixels. Each region is cropped from that rendering in displayed page coordinates.
+ 
+ | Request | Engine |
+ | --- | --- |
+-| `parse --ocr`, the Parse form, and the fast pipeline with `processing.ocr` set to `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
++| `parse`, the Parse form, and the fast pipeline with `processing.ocr` set to `paddle` | The bundled OCR engine when it is installed, otherwise Tesseract when it is installed |
+ | The fast pipeline with `processing.ocr` set to `tesseract` | Tesseract |
+ 
+-With no engine found, the step is left out; `parse` and the form say so in one line. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region. Each Tesseract process runs on one thread, so that several can run at once without delaying each other.
++With no engine found, the step is left out; `parse` and the form say so in one line if a file has regions that need it. The Tesseract language is `processing.ocr_language` of the configuration, or `en` when `parse` finds no configuration. Tesseract uses automatic page segmentation and has 180 seconds per region. Each Tesseract process runs on one thread, so that several can run at once without delaying each other.
+ 
+ Crossing horizontal and vertical grid lines are removed from the OCR input and supplied to the table reconstruction. The source crop retains the lines. A visible native reading takes precedence at the same position. Matching a phrase can compensate for a shifted OCR box. A conflicting invisible reading can survive in the positioned words as an excluded alternative. The page then requires review. Additional words are added to the page with the origin `ocr` and the engine's score as their confidence. A word that ends its line with a hyphen is marked as a line-end hyphen. The second stage then treats these words like any others, except that text read inside a picture on a page of native text does not become a heading. An engine that fails on a page fails the file. A page that the PDF engine cannot draw keeps the text stored in the file and is read neither by OCR nor by the models.
+ 
+@@ -341,7 +342,7 @@ Tesseract supplies a word box for size and stroke measurements. A separate line-
+ 
+ **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The measures and decision trees described under Levelling below judge bold and italic type on that layer as on recognized words. Raised digits are not looked for there. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+ For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
+ 
+@@ -428,6 +429,20 @@ The sources are named in `THIRD_PARTY.md`. The FinTabNet reports of 21 companies
+ 12. **Heading levels and title.** The first estimate assigns the same level to headings with the same style. The styles are ranked by type size, then by a division word such as "Part" or "Item" in the order in which these words first appear, then by the kind of number in the order of first appearance, the depth of a decimal number, capitals, bold type, italic type and underlining. Sizes within 4 percent of each other count as one, or within 14 percent for text read by OCR. Each style takes the level below the style ranked above it, to a limit of 6. A style that holds bookmarked headings takes their level. In a document of four or more pages a style used once does not lower the styles ranked below it. In a document of two or more pages, a heading on page 1 or 2 in the largest heading size, at least 1.5 times body size and used at most twice, is the title. A one-page document has no title element.
+ 13. **Continuation.** A paragraph or list item of at least 40 characters that ends without closing punctuation at the foot of a column or page is marked as continuing in the next paragraph, when the two are of the same type size and either the second begins with a lower-case letter or the first ends with a comma or a hyphen. A table whose columns match the table that opens the next page is marked as continuing.
+ 
++#### Tables declared by the author
++
++A tagged PDF states which words belong to which cell and row of a table. Office programs write such tags by default. The parser takes a table from the tags before it looks for ruled lines or white gaps, if the page confirms it. The element in the JSON then has the evidence `declared`.
++
++1. **Rows and cells.** The rows are those of the tree. The column of a cell follows from the order of the cells and from the stated spans.
++2. **Unstated spans.** Microsoft Office states no spans. A cell that another cell covers is missing from its row, and Excel also leaves out empty cells. If the rows of a table without stated spans have different numbers of cells, the rows with the most cells show the columns. The cells of every other row are laid over these columns in their order, so that they stick out of their columns, miss their alignment and leave columns out as little as possible. A cell whose words are centered on several rows that leave its column out covers these rows.
++3. **Several records in one row.** If all cells of a row have the same number of lines, three or more, at the same heights, and one of the cells lists figures, each line becomes a row.
++4. **Check against the page.** The columns must follow each other from left to right and the rows from top to bottom, and at most one cell side in 50 may reach into a neighboring row or column. Otherwise the table is not taken.
++5. **Tables that arrange the page.** A table is not taken if it contains another table, if one of its cells holds several rows of the same three or more columns, or if more than half of its words run across all columns.
++6. **Incomplete tables.** A table is not taken if other words stand beside at least half of its rows and at the same heights, or if a fragment of another tagged table touches it. The page is then read by its lines and gaps.
++7. **Header rows and continuation.** A row of labels directly above a table without a header is taken in if each label stands over a column of its own. A second table directly below with the same columns and no header continues the first.
++
++Headings, lists, reading order and descriptions of pictures are not taken from the tags.
++
+ #### Checks against neighboring blocks
+ 
+ The parser can retain a weak table label on the same line as a strong candidate. Weak numeric cells and rows without a strong candidate need matching left edges, centers or right edges on two nearby lines. Bands on the same baseline have zero intervening lines. For an uncaptioned grid of horizontal rules the parser checks for text crossing a narrow strip and for a competing table with aligned columns before assigning words to the grid.
+@@ -595,7 +610,7 @@ To score an existing pair without conversion, use `python3 tools/bench/score.py
+ 
+ Nine tagged PDFs, 432 pages. Each file's own structure tags are read with Poppler and serve as the reference. On the Apple Style Guide (244 pages): list items, precision 0.99 and recall 1.00; headings, precision 0.82 and recall 1.00; text similarity 0.999. That file has 91 heading tags that carry text. An earlier note in this project gave 203; the other 112 are empty tags.
+ 
+-This comparison uses Poppler's structure tree. The parser itself does not read these tags. `tagged.py` stores the extracted references in `truth/` and the predictions in `md/`. `python3 tools/bench/tags2md.py INPUT.pdf NEW.md` extracts a single reference. A failed Poppler invocation or a tree with no usable blocks stops the comparison. A PDF can declare itself tagged while returning an empty tree.
++This comparison uses Poppler's structure tree. The parser itself reads only the tables of the tree, as section 4.2 describes. `tagged.py` stores the extracted references in `truth/` and the predictions in `md/`. `python3 tools/bench/tags2md.py INPUT.pdf NEW.md` extracts a single reference. A failed Poppler invocation or a tree with no usable blocks stops the comparison. A PDF can declare itself tagged while returning an empty tree.
+ 
+ ```sh
+ python3 tools/bench/tagged.py --librarian target/release/librarian \
+@@ -729,7 +744,7 @@ The parser now reads files in worker processes. On the same computer the 200 pag
+ 
+ ### 7.12 Decision trees, 2026-12-26
+ 
+-These figures are for `parse` without `--ocr` and without `--structure`. The collection, split and scorer of the first table are those of section 7.1.
++These figures are for `parse` without OCR and without `--structure`. The collection, split and scorer of the first table are those of section 7.1.
+ 
+ | Holdout half (100) | Overall | NID | TEDS | MHS |
+ | --- | --- | --- | --- | --- |
+@@ -866,7 +881,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
+ - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
+ - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
+ - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.
+-- **Structure tags.** They are not read.
++- **Structure tags.** Only tables are read from the tags of a tagged PDF. Its headings, lists, reading order and descriptions of pictures are not used.
+ - **List boxes.** A list box on a form is read with all the options it shows. The selected option is not marked.
+ - **Ruled headers over numeric rows.** A grid with complete lower column dividers can govern the following aligned table. Printed boundaries and the spacing of labels distinguish group headings from pieces of the same line. When the PDF also paints a complete set of cell backgrounds, the parser can place the words in those cells before searching for free headings. A record must include its row label and a value or printed dash in every numeric column. Conflicting boundaries or missing values leave the ordinary segmentation in place.
+ 
+@@ -895,7 +910,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
+ - **Binding shadows.** An unconfirmed opening bracket attached to a word near the left edge can request a small crop. Skip rows containing a closing bracket. Use spare positions after text, references and spelling checks. Other words in the crop supply optical context only. A person must decide whether the bracket belongs in the text.
+ 
+ - **A printed table of contents.** The base parser identifies the list. During projection, Studio can check the levels of existing layout headings from an OCR layer. It requires an exact title, a unique printed page offset supported by at least three distinct folios and an indentation tied to a printed division. An unlabelled continuation also needs matching inner column starts on a page with that division type two PDF pages earlier. The transcript keeps the original leader dots. The reading edition can shorten them. A missing page number stays missing.
+-- **Images.** An image file gives no text without `--ocr`. HEIC, JPEG 2000 and camera raw files are not read.
++- **Images.** An image file gives no text without a local OCR engine. HEIC, JPEG 2000 and camera raw files are not read.
+ - **Other formats.** Section 4.4 states what is left out. The pipelines of `clean` read office files with their own extraction, and not with this parser.
+ - **The pipelines of `clean`.** The fast pipeline reads scanned pages as described in section 4.1. Its Markdown edition uses actual figure crops and combines grouped column labels into one Markdown header when the table body is a regular grid. Parse output and the source layout retain merged cells. The background image of a searchable page stays in the source record. A captioned scan can be included when a separate figure crop is unavailable. It cuts the Markdown into sections at its headings, and keeps tables, code, equations and picture marks as they are; see section 9.3 of the terminal reference. The editorial and archival pipelines do not use the parser. The editorial pipeline renders and reads every page as before.
+ 
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index e3977a9..c02f1b3 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -10,7 +10,7 @@ The program version is 0.1.0. It is a development build. It has not been release
+ | --- | --- |
+ | Extract locally | A retained original and a searchable Markdown edition. Editing, classification and vision requests are off |
+ | Clean with AI | An edition processed with the configured provider and the job's saved settings. New configurations use the fast pipeline. Section 9 covers all three pipelines |
+-| PDF layout or Parse | A local Markdown file and JSON layout map. Local OCR is optional. This operation makes no provider requests and adds no edition to search |
++| PDF layout or Parse | A local Markdown file and JSON layout map. Scans are read when a local OCR engine is installed. This operation makes no provider requests and adds no edition to search |
+ | Read, search and export | Accepted text, recorded source evidence and separate Markdown, plain text or Open Knowledge Format copies |
+ 
+ The graphical interface and the terminal share the same library. Use terminal Setup or Change settings on the Mac for the provider, credentials and processing defaults. Terminal Setup also controls output preferences. A command without arguments opens the terminal interface.
+@@ -169,7 +169,7 @@ The reader displays accepted blocks from the database. Its formatted view suppor
+ 
+ #### PDF layout
+ 
+-Choose **PDF layout** → **Parse a PDF**. Supply a PDF or folder and the results folder, initially `Layout` inside the library. Options cover subfolders, local OCR, positioned words, page boundaries, running headers and footers, and plain Markdown. Review the files and select **Parse PDF**. This process runs one batch at a time in the host. **Stop after this PDF** or closing the host requests a stop after the current file. Disconnecting a page leaves the host and parse running.
++Choose **PDF layout** → **Parse a PDF**. Supply a PDF or folder and the results folder, initially `Layout` inside the library. Scanned pages are read when a local OCR engine is installed. Options cover subfolders, local OCR of small pictures, positioned words, page boundaries, running headers and footers, and plain Markdown. Review the files and select **Parse PDF**. This process runs one batch at a time in the host. **Stop after this PDF** or closing the host requests a stop after the current file. Disconnecting a page leaves the host and parse running.
+ 
+ Select a run in **Layout history** to see counts, failures and skipped files. Choose a file, use the page number or arrows to inspect reading order and coordinates, or open **Markdown**. The Mac app can reveal either output in Finder. History stores up to 20 results. The inspector verifies both outputs on first use and prepares one page index. It reuses the index while the files agree with that reading. For earlier records without a layout digest, the first successful reading in this open library supplies the comparison. Open a fresh parse if the inspector detects a change. For another folder selected in the window, earlier external outputs require a trusted profile. The host can still inspect outputs under that library and results it parsed this session.
+ 
+@@ -569,7 +569,7 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
+ | Save and read attached and embedded files | Saves the files held in other files to the folder `NAME.attachments` and parses them, as `parse --attachments` does (section 6.1) |
+ | Show tracked changes and comments of Word files | Marks inserted and deleted text and adds the comments as notes, as `parse --redlines` does (section 6.1) |
+ | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
+-| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1) |
++| Read small pictures too, with local OCR | Reads every displayed raster region, as `parse --ocr` does (section 6.1). Without this box, scanned pages and large regions without text are read when an engine is installed, as `parse` does |
+ | Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
+ | 3 Parse now | Runs the parser |
+ | Earlier results (N) | Lists up to 20 earlier results of this workspace |
+@@ -919,7 +919,7 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
+ | `--attachments` | Save the files held in other files to the folder `NAME.attachments` and parse those of a kind that can be parsed. Needs `-o`. See below |
+ | `--redlines` | Show the tracked changes and comments of Word and RTF documents. See below |
+ | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
+-| `--ocr[=standard\|selective\|multilingual\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
++| `--ocr[=auto\|off\|standard\|selective\|multilingual\|careful]` | Which pictures of text the local OCR engine reads. Without the option the value is `auto`: scanned pages and large regions without text, if an engine is installed. `--ocr` alone is `standard`, which also reads small pictures. `off` reads none. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
+ | `--llama-server PATH` | The `llama-server` program that careful reading starts |
+ | `--structure[=routed\|all\|careful]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. `careful` reads every page and also reads the tables with a local vision model, which is much slower. See below |
+ | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
+@@ -944,11 +944,21 @@ Ctrl+C finishes the files in hand and returns status 1, even during the final fi
+ 
+ A repeated parse without the record reuses matching outputs and completes a missing member of the Markdown/layout pair. One unreadable file does not stop a folder. With `-o` and `--json`, each result prints as one JSON line after its group is recorded. The `reader` field identifies the selected local OCR engine, or is null. The order can differ from folder order. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed or the run was stopped. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first PDF is parsed. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
+ 
+-Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
++The parser reads raster regions with the bundled engine when it is installed, otherwise with an installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration.
++
++| Value of `--ocr` | Regions read | Page structure models |
++| --- | --- | --- |
++| `auto`, the default | Scanned pages, large regions whose text the file does not hold, and hidden text layers that look badly recognized | On pages whose words come mostly from OCR, if they are installed and `--structure` is absent |
++| `off` | None. The regions are reported as needing OCR | With `--structure` |
++| `standard`, also `--ocr` alone | Every qualifying region, including small pictures | With `--structure` |
++| `selective` | The same as `auto` | With `--structure` |
++| `multilingual`, `careful` | See below | With `--structure` |
++
++In a worker process the engine starts at the first picture that needs it. A run over files with their own text loads no model. With `auto` and no engine installed, a file with unread regions carries a note that names their pages by number and the command that installs the engine. With the other values the parser says once that no engine was found and reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+ 
+ **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+ 
+-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
++Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+ 
+ For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
+ 
+@@ -1139,7 +1149,7 @@ The defaults of `concurrency`, `requests_per_minute` and `tokens_per_minute` are
+ | `vision` | true | Send images to the model. In the fast pipeline these are pictures and image files; PDF pages are not sent |
+ | `prepare_only` | false | Page images and OCR only. Read by the editorial pipeline only |
+ | `ocr` | `paddle` | `paddle` or `tesseract` (local OCR), `vision` (no local OCR; in the fast and archival pipelines the model reads an image file, in the editorial pipeline the same as `off`), or `off`. In the fast pipeline the value also selects the engine that reads the scanned pages of a PDF (section 9.3) |
+-| `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse --ocr` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes the scripts named in section 11 without a setting |
++| `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes the scripts named in section 11 without a setting |
+ | `page_concurrency` | 3 | Pages read at once, 1 to 16. Read by the editorial pipeline only |
+ | `chunk_bytes` | 6000 | Size of a source window, 512 to 32000. Not used by the editor of the fast pipeline |
+ | `section_words` | 2500 | Fast pipeline: the largest size of a section, in words, 200 to 40000. A document is cut at its headings first (section 9.3) |
+@@ -1584,7 +1594,7 @@ The crate `librarian-wasm` exports one function, `execute_json`. It gives access
+ - **OCR models.** The bundled OCR models read Latin scripts, Chinese, Japanese, Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek. Other scripts need Tesseract or the model's own reading of the page. A page that mixes two of the further scripts is read with one of them.
+ - **Engines from the command line.** The commands install no engine by themselves; `librarian engines install` does.
+ - **Print layout.** Text printed to page images is set in one font without complex-script shaping. The native text is kept separately and is not affected.
+-- **Scanned PDFs.** `parse` reads scanned pages only with `--ocr` or the box of the Parse form, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.
++- **Scanned PDFs.** `parse` reads scanned pages unless `--ocr=off` is given, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.
+ - **The fast pipeline.** No model reads a PDF page in this pipeline. PDF illustrations are published as local images with their printed labels when available. A captioned screenshot that OCR reads as a grid can appear as one local image with selectable printed callouts. The source layout retains the measured cells. For a scanned manual that needs descriptions of its diagrams, choose the editorial pipeline and enable image reading. Of the office formats only `docx` is read. A section that the check rounds do not confirm is published as the last round left it, with a finding. The account of section 9.3 counts words and does not establish that meaning was preserved. The editor was measured with `qwen-3.8-27b` only; with `gpt-oss-120b` it made the text worse (section 9.9).
+ - **Quality.** A status of `complete` records that the pipeline ran to its end. It is not a statement that the document is correct. The paid field runs in section 9.9 used public-domain material and a short dictated-style example with authorized provider accounts. They establish results on those particular inputs. The two personal-document runs on record used an earlier version.
+ - **Platforms.** The terminal workflow targets the four systems in section 2.1. The browser host is part of the Rust executable. The standalone graphical package requires macOS 13 or later. The graphical workflow has been exercised on a Mac with local PDF processing and Markdown export. This gives no result for other operating systems, every browser or Portal version, every engine or live provider work on personal documents.

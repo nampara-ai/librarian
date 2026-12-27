@@ -2057,10 +2057,10 @@ index 0000000..9e152a2
 +}
 diff --git a/crates/librarian-charts/src/curves.rs b/crates/librarian-charts/src/curves.rs
 new file mode 100644
-index 0000000..553d91b
+index 0000000..3786a15
 --- /dev/null
 +++ b/crates/librarian-charts/src/curves.rs
-@@ -0,0 +1,460 @@
+@@ -0,0 +1,515 @@
 +//! Lines, areas and rows of markers as functions of the position along the
 +//! category axis.
 +use crate::{
@@ -2402,6 +2402,61 @@ index 0000000..553d91b
 +        });
 +    }
 +    out
++}
++
++/// Areas that stand on the base or on another area. What hovers shades the
++/// space between two lines, or is an arrow.
++pub fn grounded(areas: Vec<Curve>, floors: &[f32]) -> Vec<Curve> {
++    const AT: [f32; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
++    let on = |a: &Curve, line: &[(f32, f32)], other: &dyn Fn(f32) -> Option<f32>| {
++        let near = |f: &f32| {
++            let x = a.x0() + f * (a.x1() - a.x0());
++            along(line, x).zip(other(x)).is_some_and(|(p, q)| (p - q).abs() < 1.5)
++        };
++        AT.iter().filter(|f| near(f)).count() >= 4
++    };
++    let mut kept: Vec<bool> = areas
++        .iter()
++        .map(|a| {
++            floors
++                .iter()
++                .any(|y| on(a, &a.foot, &|_| Some(*y)) || on(a, &a.dots, &|_| Some(*y)))
++        })
++        .collect();
++    loop {
++        let next = (0..areas.len()).find(|&i| {
++            !kept[i]
++                && (0..areas.len()).any(|j| {
++                    j != i && kept[j] && {
++                        let (a, b) = (&areas[i], &areas[j]);
++                        on(a, &a.foot, &|x| along(&b.dots, x)) || on(a, &a.dots, &|x| along(&b.foot, x))
++                    }
++                })
++        });
++        let Some(next) = next else { break };
++        kept[next] = true;
++    }
++    // A part of the stack may be missing, for example one with a pattern.
++    let touch: Vec<bool> = (0..areas.len())
++        .map(|i| {
++            (0..areas.len()).any(|j| {
++                let (a, b) = (&areas[i], &areas[j]);
++                j != i && (on(a, &a.foot, &|x| along(&b.dots, x)) || on(a, &a.dots, &|x| along(&b.foot, x)))
++            })
++        })
++        .collect();
++    if kept.iter().any(|k| *k) {
++        for (k, t) in kept.iter_mut().zip(touch) {
++            *k |= t;
++        }
++    }
++    let mut at = 0;
++    let mut areas = areas;
++    areas.retain(|_| {
++        at += 1;
++        kept[at - 1]
++    });
++    areas
 +}
 +
 +/// Rows of markers that do not lie on a line of their own.
@@ -3276,10 +3331,10 @@ index 0000000..7ca21b7
 +pub use scene::{Dot, Frame, Ink, Run, Scene, Shape, Word};
 diff --git a/crates/librarian-charts/src/marks.rs b/crates/librarian-charts/src/marks.rs
 new file mode 100644
-index 0000000..147aa72
+index 0000000..5eddf3e
 --- /dev/null
 +++ b/crates/librarian-charts/src/marks.rs
-@@ -0,0 +1,630 @@
+@@ -0,0 +1,840 @@
 +//! Sorts the painted shapes into the marks charts are made of.
 +use crate::scene::{Dot, Frame, Ink, Run, Scene, Shape};
 +
@@ -3479,6 +3534,7 @@ index 0000000..147aa72
 +            .map_or(page, |clip| clip.meet(&page));
 +        sort(&mut marks, scene, index, &run, &window);
 +    }
++    beads(&mut marks);
 +    dotted(&mut marks);
 +    markers(&mut marks);
 +    strokes(&mut marks);
@@ -3820,6 +3876,25 @@ index 0000000..147aa72
 +            });
 +        } else if full.w().max(full.h()) <= SPOT {
 +            marks.spots.push(spot(&dots, full, ink, hollow, index));
++        } else if let Some((middle, width)) = (!hollow).then(|| ribbon(&dots)).flatten() {
++            if straight(&middle) {
++                marks.segs.push(Seg {
++                    frame: seen,
++                    ink,
++                    width,
++                    dashed: false,
++                    shape: index,
++                });
++            } else {
++                marks.traces.push(Trace {
++                    dots: middle,
++                    frame: seen,
++                    ink,
++                    width,
++                    dash: Vec::new(),
++                    shape: index,
++                });
++            }
 +        } else if !hollow {
 +            marks.blobs.push(Blob {
 +                dots,
@@ -3888,6 +3963,196 @@ index 0000000..147aa72
 +            shape: index,
 +        });
 +    }
++}
++
++/// The middle and the width of a line that was painted as the outline of its
++/// stroke. Both sides must run from left to right.
++fn ribbon(dots: &[Dot]) -> Option<(Vec<Dot>, f32)> {
++    let n = dots.len();
++    let hop = |a: Dot, b: Dot| (a.x - b.x).hypot(a.y - b.y);
++    let round: f32 = (0..n).map(|i| hop(dots[i], dots[(i + 1) % n])).sum();
++    let long = round / 2.0;
++    let width = area(dots) / long.max(0.01);
++    if n < 5 || width > 4.0 || long < 15.0 * width || long < 15.0 {
++        return None;
++    }
++    let first = (0..n).min_by(|&a, &b| dots[a].x.total_cmp(&dots[b].x))?;
++    let last = (0..n).max_by(|&a, &b| dots[a].x.total_cmp(&dots[b].x))?;
++    if dots[last].x - dots[first].x < 6.0 {
++        return None;
++    }
++    let walk = |from: usize, to: usize| -> Vec<Dot> {
++        let count = (to + n - from) % n;
++        (0..=count).map(|k| dots[(from + k) % n]).collect()
++    };
++    let one = walk(first, last);
++    let mut two = walk(last, first);
++    two.reverse();
++    let onward = |side: &[Dot]| side.windows(2).all(|w| w[1].x > w[0].x - 1.2 * width.max(0.5));
++    if one.len() < 2 || two.len() < 2 || !onward(&one) || !onward(&two) {
++        return None;
++    }
++    let lengths = [&one, &two].map(|s| s.windows(2).map(|w| hop(w[0], w[1])).sum::<f32>());
++    if lengths[0].min(lengths[1]) < 0.7 * lengths[0].max(lengths[1]) {
++        return None;
++    }
++    // A line is equally thick everywhere; a thin part of a stack is not.
++    let (from, to) = (dots[first].x, dots[last].x);
++    let mut thick: Vec<f32> = (1..20)
++        .filter_map(|k| {
++            let x = from + (to - from) * k as f32 / 20.0;
++            let d = 0.01 * (to - from);
++            let (a, b) = (height(&one, x)?, height(&two, x)?);
++            let slope = (height(&one, x + d)? - height(&one, x - d)?) / (2.0 * d);
++            Some((a - b).abs() / (1.0 + slope * slope).sqrt())
++        })
++        .collect();
++    thick.sort_by(f32::total_cmp);
++    let half = thick.get(thick.len() / 2).copied()?;
++    if thick.iter().filter(|t| (**t - half).abs() < 0.3 * half).count() * 4 < thick.len() * 3 {
++        return None;
++    }
++    // A long edge lies half the width beside the line, so that the edges of one
++    // side moved inwards meet in the vertices of the line.
++    let inward = |side: &[Dot], other: &[Dot]| -> Option<Vec<Dot>> {
++        let edges: Vec<(Dot, Dot)> = side
++            .windows(2)
++            .map(|w| (w[0], w[1]))
++            .filter(|(a, b)| hop(*a, *b) > 2.0 * width)
++            .collect();
++        let covered: f32 = edges.iter().map(|(a, b)| hop(*a, *b)).sum();
++        let whole: f32 = side.windows(2).map(|w| hop(w[0], w[1])).sum();
++        if covered < 0.85 * whole {
++            return None;
++        }
++        // Which way is inwards shows the other side.
++        let (a, b) = edges.iter().max_by(|a, b| hop(a.0, a.1).total_cmp(&hop(b.0, b.1)))?;
++        let (mx, my) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
++        let across = height(other, mx)?;
++        let down = if across > my { 0.5 } else { -0.5 };
++        let moved: Vec<(Dot, Dot)> = edges
++            .iter()
++            .map(|(a, b)| {
++                let long = hop(*a, *b);
++                let (nx, ny) = (-(b.y - a.y) / long, (b.x - a.x) / long);
++                let k = down * width;
++                let shift = |d: &Dot| Dot {
++                    x: d.x + nx * k,
++                    y: d.y + ny * k,
++                    node: true,
++                };
++                (shift(a), shift(b))
++            })
++            .collect();
++        let mut out = vec![moved.first()?.0];
++        for pair in moved.windows(2) {
++            let ((a, b), (c, d)) = (pair[0], pair[1]);
++            let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
++            let cross = ux * vy - uy * vx;
++            let t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / cross;
++            let meet = Dot {
++                x: a.x + t * ux,
++                y: a.y + t * uy,
++                node: true,
++            };
++            if cross.abs() > 1e-3 && hop(meet, b) < 3.0 * width + 0.5 && hop(meet, c) < 3.0 * width + 0.5 {
++                out.push(meet);
++            } else if cross.abs() > 0.02 * hop(a, b) * hop(c, d) || hop(b, c) > 3.0 * width + 0.5 {
++                out.extend([b, c]);
++            }
++        }
++        out.push(moved.last()?.1);
++        Some(out)
++    };
++    if let Some(line) = inward(&one, &two).or_else(|| inward(&two, &one)) {
++        return Some((line, width));
++    }
++    // Curves and dense lines: halfway between the sides.
++    let mut at: Vec<(f32, bool)> = one.iter().chain(&two).map(|d| (d.x, d.node)).collect();
++    at.sort_by(|a, b| a.0.total_cmp(&b.0));
++    at.dedup_by(|a, b| (a.0 - b.0).abs() < 0.3 * width.max(0.1));
++    let middle: Vec<Dot> = at
++        .into_iter()
++        .filter_map(|(x, node)| {
++            Some(Dot {
++                x,
++                y: (height(&one, x)? + height(&two, x)?) / 2.0,
++                node,
++            })
++        })
++        .collect();
++    (middle.len() > 2).then_some((middle, width))
++}
++
++fn height(side: &[Dot], x: f32) -> Option<f32> {
++    let pair = side
++        .windows(2)
++        .find(|w| w[0].x.min(w[1].x) <= x && w[0].x.max(w[1].x) >= x)?;
++    let (a, b) = (pair[0], pair[1]);
++    let run = b.x - a.x;
++    Some(if run.abs() < 1e-4 {
++        (a.y + b.y) / 2.0
++    } else {
++        a.y + (x - a.x) / run * (b.y - a.y)
++    })
++}
++
++/// A dashed line whose dashes were painted as outlines: many small closed
++/// pieces of one shape that follow each other from left to right.
++fn beads(marks: &mut Marks) {
++    let mut out: Vec<Trace> = Vec::new();
++    let mut gone = vec![false; marks.spots.len()];
++    let mut start = 0;
++    for i in 1..=marks.spots.len() {
++        let goes_on = i < marks.spots.len() && {
++            let (a, b) = (&marks.spots[i - 1], &marks.spots[i]);
++            let size = a.frame.w().max(a.frame.h()).max(b.frame.w().max(b.frame.h()));
++            let (dx, dy) = a.frame.gap(&b.frame);
++            a.shape == b.shape && b.frame.cx() > a.frame.cx() && dx.hypot(dy) < 1.6 * size && size <= 8.0
++        };
++        if goes_on {
++            continue;
++        }
++        let run = &marks.spots[start..i];
++        let from = start;
++        start = i;
++        if run.len() < 8 || run[run.len() - 1].frame.cx() - run[0].frame.cx() < 20.0 {
++            continue;
++        }
++        // A level row is left to the search for dotted lines.
++        let tops = run.iter().map(|s| s.frame.cy());
++        if tops.clone().fold(f32::MIN, f32::max) - tops.fold(f32::MAX, f32::min) < 0.4 {
++            continue;
++        }
++        let Some(frame) = run.iter().map(|s| s.frame).reduce(|a, b| a.union(&b)) else {
++            continue;
++        };
++        let thin = run.iter().map(|s| s.frame.w().min(s.frame.h())).fold(f32::MAX, f32::min);
++        let dots = run.iter().enumerate().map(|(k, s)| Dot {
++            x: match k {
++                0 => s.frame.x0,
++                k if k + 1 == run.len() => s.frame.x1,
++                _ => s.frame.cx(),
++            },
++            y: s.frame.cy(),
++            node: false,
++        });
++        out.push(Trace {
++            dots: dots.collect(),
++            frame,
++            ink: run[0].ink,
++            width: thin,
++            dash: vec![1.0],
++            shape: run[0].shape,
++        });
++        gone[from..i].fill(true);
++    }
++    marks.traces.extend(out);
++    let mut at = 0;
++    marks.spots.retain(|_| {
++        at += 1;
++        !gone[at - 1]
++    });
 +}
 +
 +fn spot(dots: &[Dot], frame: Frame, ink: Ink, hollow: bool, shape: usize) -> Spot {
@@ -5326,10 +5591,10 @@ index 0000000..5aa04f7
 +}
 diff --git a/crates/librarian-charts/src/plot.rs b/crates/librarian-charts/src/plot.rs
 new file mode 100644
-index 0000000..ec407d8
+index 0000000..7d8da23
 --- /dev/null
 +++ b/crates/librarian-charts/src/plot.rs
-@@ -0,0 +1,2056 @@
+@@ -0,0 +1,2062 @@
 +//! Puts bars, lines and markers of one plotting area on a common row of
 +//! categories and turns their places into values.
 +use crate::{
@@ -6029,7 +6294,13 @@ index 0000000..ec407d8
 +                wide = open;
 +            }
 +            curves = curves::lines(view, &wide);
-+            curves.extend(curves::areas(view, &wide));
++            let zero = main.at(0.0);
++            let floor = if zero > frame.y0 - 2.0 && zero < frame.y1 + 2.0 {
++                zero
++            } else {
++                frame.y1
++            };
++            curves.extend(curves::grounded(curves::areas(view, &wide), &[floor, frame.y1]));
 +            let dots = curves::dots(view, &wide, &mut curves);
 +            curves.extend(dots);
 +        } else {
@@ -7838,10 +8109,10 @@ index 0000000..ab5fcc9
 +}
 diff --git a/crates/librarian-charts/src/read.rs b/crates/librarian-charts/src/read.rs
 new file mode 100644
-index 0000000..0a2b513
+index 0000000..8ca0168
 --- /dev/null
 +++ b/crates/librarian-charts/src/read.rs
-@@ -0,0 +1,785 @@
+@@ -0,0 +1,790 @@
 +//! From a page to its charts.
 +use crate::{
 +    band::Name,
@@ -8501,7 +8772,12 @@ index 0000000..0a2b513
 +    own.extend(title.iter().flat_map(|t| &t.words));
 +    let axis = |side: &str, scale: &Scale, name: &Option<Name>| Axis {
 +        side: side.to_owned(),
-+        title: name.as_ref().map(|n| label(scene, n)),
++        title: name.as_ref().map(|n| label(scene, n)).or_else(|| {
++            scale.unit.clone().map(|text| Label {
++                text,
++                words: Vec::new(),
++            })
++        }),
 +        style: scale.style.clone(),
 +        low: scale.min(),
 +        high: scale.max(),
@@ -8922,10 +9198,10 @@ index 0000000..1eca7ca
 +}
 diff --git a/crates/librarian-charts/src/scale.rs b/crates/librarian-charts/src/scale.rs
 new file mode 100644
-index 0000000..369599e
+index 0000000..b09c191
 --- /dev/null
 +++ b/crates/librarian-charts/src/scale.rs
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,717 @@
 +//! Finds the numeric axes of a page. A row or column of printed numbers is an
 +//! axis when the numbers are a straight-line function of their positions, or
 +//! their logarithms are. Grid lines and tick marks then give the exact places
@@ -8977,6 +9253,8 @@ index 0000000..369599e
 +    pub exact: bool,
 +    /// Distance from the labels to the lines they stand for.
 +    pub shift: f32,
++    /// The unit in words that only the last label carries: "12 million".
++    pub unit: Option<String>,
 +}
 +
 +impl Scale {
@@ -9176,6 +9454,7 @@ index 0000000..369599e
 +            grid: None,
 +            exact: true,
 +            shift: 0.0,
++            unit: None,
 +        }
 +    }
 +
@@ -9417,6 +9696,7 @@ index 0000000..369599e
 +        grid: None,
 +        exact: false,
 +        shift: 0.0,
++        unit: None,
 +    })
 +}
 +
@@ -9475,7 +9755,61 @@ index 0000000..369599e
 +        }
 +        out.push(scale);
 +    }
++    for scale in &mut out {
++        lengthen(scale, tokens, &mut used);
++    }
 +    out
++}
++
++/// The last label of an axis often carries the unit, "60%" above "40" or
++/// "12 million" above "10", and is then not aligned with the others.
++fn lengthen(scale: &mut Scale, tokens: &[Token], used: &mut [bool]) {
++    if scale.log || scale.ticks.len() < 2 {
++        return;
++    }
++    for end in [0, scale.ticks.len() - 1] {
++        let next = if end == 0 { 1 } else { end - 1 };
++        let (a, b) = (&scale.ticks[next], &scale.ticks[end]);
++        let (at, value) = (2.0 * b.at - a.at, 2.0 * b.value - a.value);
++        let step = (b.value - a.value).abs();
++        let found = tokens.iter().enumerate().find_map(|(i, t)| {
++            let reading = t.nums.iter().find(|n| {
++                (n.value - value).abs() < 1e-6 * step && !(n.style.prefix.is_empty() && n.style.suffix.is_empty())
++            })?;
++            let fits = !used[i]
++                && (t.at - at).abs() < 0.25 * t.size
++                && (t.size - scale.size).abs() < 0.07 * t.size
++                && t.frame.x0 < scale.lane.x1 + 0.3 * t.size
++                && t.frame.x1 > scale.lane.x0 - 0.3 * t.size;
++            fits.then_some((i, reading))
++        });
++        let Some((i, reading)) = found else { continue };
++        let plain = scale.style.prefix.is_empty() && scale.style.suffix.is_empty();
++        let worded = reading.style.suffix.chars().filter(|c| c.is_alphabetic()).count() > 2;
++        if worded {
++            scale.unit = Some(reading.style.suffix.clone());
++        } else if plain {
++            scale.style.prefix = reading.style.prefix.clone();
++            scale.style.suffix = reading.style.suffix.clone();
++        }
++        used[i] = true;
++        let token = &tokens[i];
++        let tick = Tick {
++            at: token.at,
++            value,
++            phrase: token.phrase,
++            drawn: false,
++        };
++        // The lane stays as narrow as the aligned labels are.
++        scale.lane.y0 = scale.lane.y0.min(token.frame.y0);
++        scale.lane.y1 = scale.lane.y1.max(token.frame.y1);
++        if end == 0 {
++            scale.ticks.insert(0, tick);
++        } else {
++            scale.ticks.push(tick);
++        }
++        return;
++    }
 +}
 +
 +/// Moves the scale from the labels to the grid lines or tick marks beside them.
@@ -11457,3 +11791,77 @@ index 0000000..cc149db
 +        images: page.images.iter().map(frame).collect(),
 +    }
 +}
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index bba7748..936db59 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -200,6 +200,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK
+ | Code | A fenced block |
+ | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
+ | Picture | An HTML comment giving the page and the position, or a link to the saved picture with the images option. Labels printed inside the picture, or its description in an Office file, follow |
++| Chart read from the drawing | An HTML table of its data with one row for each category and one column for each series. The title is its `<caption>`. Axis titles that the table does not show precede it, and the remarks printed in the chart follow it. When values were measured, one line after the table says so. The numbers printed along the axes are not written. See section 4.2 |
+ | Header, footer, page number | Omitted, unless furniture is requested |
+ | Hidden text | Omitted |
+ 
+@@ -253,17 +254,32 @@ Each element:
+ | `font_size`, `bold` | Dominant size and weight |
+ | `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight`, `link` or `change`. A `change` has `edit`, which is `inserted` or `deleted`, and the `author` and `date` that the file records |
+ | `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
++| `chart` | For a picture whose data was read from its drawing. See below |
+ | `image_asset` | For a picture saved with the images option, its path relative to the Markdown file |
+ | `continues` | The element is completed by the next body element |
+ | `tight` | The join to the next element completes a word and takes no space |
+ | `stacked` | The element is a line that follows the line above it in one group, as in an address |
+ | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
+-| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats) or `model` (a table read by the table model of section 4.3) |
++| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats), `geometry` (a chart worked out from the shapes of its drawing) or `model` (a table read by the table model of section 4.3) |
+ | `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
+ | `words` | Indices into the page's word list. Present with the words option |
+ 
+ A member at its default is omitted: `level` except on headings; empty `spans`, `cells` and `words`; `rows` and `cols` of 0; false `continues`, `tight` and `stacked`; false span flags and an absent `link`; a cell `header` that is false; `rowspan` and `colspan` of 1.
+ 
++`chart` holds:
++
++| Member | Meaning |
++| --- | --- |
++| `frame` | The drawing with its labels, without the title: `x0`, `y0`, `x1`, `y1` |
++| `title` | The printed title |
++| `axes` | For each numeric axis: `side`, which is `x`, `y`, `x2` or `y2`; `title`; the `style` in which its numbers are printed; the `low` and `high` ends of its labels; and `log` for a logarithmic axis |
++| `categories` | The rows. Each has a `label` and, for names in two levels, a `group` |
++| `series` | The columns. Each has a `name`, a `group`, a `kind`, its colour `ink`, and one entry in `values` for each category, null where nothing is drawn |
++| `confidence` | A number from 0 to 1. It is also the confidence of the element |
++| `notes` | Lines printed in the chart that are in neither the table nor the axes |
++
++Each value has the `text` that is written, the `number`, and a `source`: `printed` for a number printed at the mark, which is written as printed, or `measured` for a number worked out from the position of the mark. A label is an object with `text`. With the words option, labels, values and axes also have `words`, and so has the chart itself.
++
+ With the words option, `pages` holds for each page:
+ 
+ | Member | Meaning |
+@@ -436,6 +452,19 @@ A separate row of year labels inside a statement can start a second table. The l
+ 
+ Spacing, type size, indentation and a following list restart can identify a heading between blocks. On a single page, a smaller first subsection can identify a numbered section title in the top margin. A sequence of matching section numbers can place a subsection below its parent even if it uses larger type. A level taken from a bookmark is retained.
+ 
++#### Charts
++
++In most PDF files a chart is a drawing made of rectangles, lines and curves, and its data can be calculated from their positions. The crate `crates/librarian-charts` does this. It performs no file access and uses no model. The parser gives it the words of a page and its visible shapes with their colours, before tables and paragraphs are looked for. It is always on. A page with more than 60,000 shapes or 400,000 points is read without it, and so are the pages of a Studio project.
++
++1. **Axes.** A row or column of printed numbers is an axis when the numbers are a straight-line function of their positions, or their logarithms are. Percent signs, currency signs, scale suffixes, grouped digits, decimal commas and bracketed negatives are read. Grid lines and tick marks give the exact positions when there are any. A second axis can stand on the other side.
++2. **Marks.** Bars that stand on one base form a set: side by side, stacked, or stacked to a whole. Lines may be drawn as one path, in pieces, or as the outline of their stroke. Areas must stand on the base or on another area. Pie and ring segments are measured by their angles. Single markers and lines across the chart are read as well.
++3. **Names.** Categories are taken from the labels along the other axis, in one or two levels, straight or turned. Where only some labels of a regular sequence are printed, such as every fifth year, the others are filled in. Series are named by the legend, matched by colour, form and dash, or by a label at the mark or at the end of the line.
++4. **Printed values.** A number printed at a mark is written as printed. It is accepted only where it agrees with the length or height of the mark. Without a numeric axis, bars and lines are read when the numbers printed at them agree with one common scale.
++5. **Measured values.** A mark without a printed number is measured on the axis and written with as many digits as a tenth of a point on the page can support.
++6. **Acceptance.** Points for the number of labels, marks, names and agreeing values, and against marks without explanation, decide whether the drawing is a chart. A drawing that does not reach the limit is left to the following steps as before.
++
++The words of an accepted chart belong to its element, and its title is a caption before it. An error of the source, such as a label printed at the wrong bar, is not corrected.
++
+ ### 4.3 Page structure models
+ 
+ `parse --structure` adds two models that run on the processor of the computer. They see an image of the page and return positions. They supply no text.
+@@ -853,6 +882,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
+ 
+ - **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
+ - **Pictures.** The parser reports each picture’s position and, with the images option, saves the picture. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
++- **Charts.** Charts that are images, that are scanned, or whose labels are drawn as shapes in place of text are not read. Scatter plots with a label for each point, box plots, floating bars, maps and three-dimensional charts are not read, or only in part. A chart whose axis has no numbers and whose marks carry none has no values to read. Categories and series are written without a name when none was found.
+ - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
+ - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
+ - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.
