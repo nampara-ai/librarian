@@ -3,6 +3,7 @@ use super::{
     package::Package,
     styles::{Look, Shape},
 };
+use librarian_core::layout::Placed;
 use std::{collections::HashMap, fmt::Write};
 
 const SLIM: i32 = 60;
@@ -78,6 +79,14 @@ pub fn shape(shape: &Shape) -> String {
         out.push_str("</numPr>");
     }
     flag(&mut out, "pageBreakBefore", shape.break_before);
+    if let Some(side) = shape.placed {
+        let side = match side {
+            Placed::Start => "start",
+            Placed::Center => "center",
+            Placed::End => "end",
+        };
+        let _ = write!(out, "<jc val=\"{side}\"/>");
+    }
     out
 }
 

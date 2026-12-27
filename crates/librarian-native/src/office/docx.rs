@@ -12,6 +12,7 @@ use librarian_core::layout::{Document, Role};
 use std::collections::{HashMap, HashSet};
 
 const NESTING: u32 = 40;
+const BULLET: &str = "•";
 const ICON: u64 = 200_000;
 
 #[derive(Default)]
@@ -415,7 +416,7 @@ impl Reader {
         Some((
             depth,
             match self.numbering.next(list, depth)? {
-                Label::Bullet => "•".to_owned(),
+                Label::Bullet => BULLET.to_owned(),
                 Label::Text(text) => text,
             },
         ))
@@ -503,7 +504,7 @@ impl Reader {
             None
         } else if level.is_some() && !run_in && !sentence(&rich.text) {
             let label = label.map_or_else(String::new, |(_, label)| label);
-            let label = label.trim_start_matches('•');
+            let label = label.trim_start_matches(BULLET);
             if rich.is_blank() {
                 None
             } else {
@@ -525,6 +526,9 @@ impl Reader {
         if let Some(element) = element {
             element.font_size = size;
             element.bold = total > 0 && inline.bold == total;
+            if contents.is_none() {
+                self.out.ordinary(shape.placed);
+            }
         }
         self.out.page = now;
         self.follow(inline.after)?;
@@ -571,7 +575,7 @@ impl Reader {
                 }
                 After::Diagram(part) => {
                     for (depth, content) in drawing::diagram(&mut self.package, &part) {
-                        self.out.item(depth, "•", content);
+                        self.out.item(depth, BULLET, content);
                     }
                 }
             }
@@ -606,6 +610,7 @@ impl Reader {
                     self.fields.pop();
                 }
                 "del" | "moveFrom" => self.removed += 1,
+                "br" | "cr" => self.broken(child, into),
                 "AlternateContent" => {
                     if let Some(chosen) = drawing::chosen(child) {
                         self.inline(chosen, base, into);
@@ -619,6 +624,12 @@ impl Reader {
                 _ => {}
             }
         }
+    }
+
+    fn broken(&mut self, node: Xml<'_>, into: &mut Inline<'_>) {
+        let page = node.value("type") == Some("page");
+        self.out.page += u32::from(page && !self.paged && self.furniture.is_none());
+        into.rich.push("\n", &Style::default());
     }
 
     fn formula(&mut self, node: Xml<'_>, into: &mut Inline<'_>) {
@@ -705,13 +716,7 @@ impl Reader {
                 "drawing" | "pict" | "object" => self.graphic(child, into),
                 _ if !shown => {}
                 "tab" | "ptab" => into.rich.push("\t", &Style::default()),
-                "br" if child.value("type") == Some("page") => {
-                    if !self.paged && self.furniture.is_none() {
-                        self.out.page += 1;
-                    }
-                    into.rich.push("\n", &Style::default());
-                }
-                "br" | "cr" => into.rich.push("\n", &Style::default()),
+                "br" | "cr" => self.broken(child, into),
                 "noBreakHyphen" => into.rich.mark("-", style),
                 "sym" => {
                     let code = child
@@ -946,7 +951,9 @@ impl Reader {
                     self.inline(child, &named.look, &mut inline);
                     let label = self.numbered(&shape, &named.ids);
                     let mut part = inline.rich;
-                    if let Some((_, label)) = label.filter(|_| !part.is_blank()) {
+                    if let Some((_, label)) =
+                        label.filter(|(_, label)| label != BULLET || !part.is_blank())
+                    {
                         part = part.trimmed().labelled(&label);
                     }
                     separate(part, &mut whole);

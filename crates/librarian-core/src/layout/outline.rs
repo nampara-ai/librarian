@@ -71,7 +71,7 @@ fn capitals(text: &str) -> bool {
     letters.peek().is_some() && letters.all(char::is_uppercase)
 }
 
-fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
+pub(super) fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     let marked: u32 = element
         .spans
         .iter()

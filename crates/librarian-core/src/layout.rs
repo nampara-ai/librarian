@@ -6,6 +6,7 @@
 //! Coordinates are PDF points with a top-left origin. No I/O happens here.
 use serde::{Deserialize, Serialize};
 
+mod apparent;
 mod arbiter;
 mod aside;
 pub mod bidi;
@@ -29,6 +30,7 @@ pub mod traits;
 mod turns;
 mod typewriter;
 
+pub use apparent::{Placed, headings as apparent_headings};
 pub use geom::Rect;
 pub use guide::table_extent;
 pub use judge::{FACE, bold, italic};

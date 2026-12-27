@@ -1,5 +1,6 @@
 use librarian_core::layout::{
-    Cell, Document, Element, Evidence, Origin, PageSummary, Rect, Role, Route, Span, Stats, Tier,
+    Cell, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route, Span, Stats,
+    Tier, apparent_headings,
 };
 use std::collections::BTreeMap;
 
@@ -271,6 +272,7 @@ pub struct Builder {
     pub page: u32,
     pub folder: Option<String>,
     elements: Vec<Element>,
+    plain: Vec<(usize, Placed)>,
     findings: BTreeMap<u32, Vec<String>>,
     pub source: Option<u64>,
     written: u64,
@@ -333,6 +335,19 @@ impl Builder {
 
     pub fn last(&mut self) -> Option<&mut Element> {
         self.elements.last_mut()
+    }
+
+    pub fn presented(&mut self) {
+        self.plain.clear();
+    }
+
+    pub fn ordinary(&mut self, placed: Option<Placed>) {
+        if let Some(last) = self.elements.last()
+            && matches!(last.role, Role::Paragraph | Role::ListItem)
+        {
+            let at = self.elements.len() - 1;
+            self.plain.push((at, placed.unwrap_or_default()));
+        }
     }
 
     pub fn add(&mut self, role: Role, content: Rich) -> Option<&mut Element> {
@@ -521,6 +536,7 @@ impl Builder {
             .max()
             .unwrap_or(1)
             .max(self.page);
+        apparent_headings(&mut self.elements, &self.plain, pages as usize);
         let mut words = vec![0u32; pages as usize + 1];
         let mut roles: BTreeMap<String, u32> = BTreeMap::new();
         let mut pictures = vec![0u32; pages as usize + 1];

@@ -1,4 +1,5 @@
 use super::package::{Reading, Xml};
+use librarian_core::layout::Placed;
 use std::collections::HashMap;
 
 #[derive(Clone, Default, Debug)]
@@ -82,6 +83,7 @@ pub struct Shape {
     pub list: Option<String>,
     pub depth: Option<u8>,
     pub break_before: Option<bool>,
+    pub placed: Option<Placed>,
 }
 
 impl Shape {
@@ -96,6 +98,14 @@ impl Shape {
                 .map(|v| v.trim().to_owned()),
             depth: numbering.and_then(|n| n.part("ilvl")).and_then(number),
             break_before: node.on("pageBreakBefore"),
+            placed: node
+                .part("jc")
+                .and_then(|n| n.value("val"))
+                .map(|side| match side {
+                    "center" => Placed::Center,
+                    "right" | "end" => Placed::End,
+                    _ => Placed::Start,
+                }),
         }
     }
 
@@ -109,6 +119,7 @@ impl Shape {
             }),
             list: self.list.or(under.list),
             break_before: self.break_before.or(under.break_before),
+            placed: self.placed.or(under.placed),
         }
     }
 }

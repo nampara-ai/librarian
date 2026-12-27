@@ -216,7 +216,7 @@ Each element:
 | `tight` | The join to the next element completes a word and takes no space |
 | `stacked` | The element is a line that follows the line above it in one group, as in an address |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
-| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (the file's bookmarks) or `model` (a table read by the table model of section 4.3) |
+| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats) or `model` (a table read by the table model of section 4.3) |
 | `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
 | `words` | Indices into the page's word list. Present with the words option |
 
@@ -389,6 +389,15 @@ The parser reads these files with its own code. It starts no other program and c
 **Pages.** A PowerPoint slide, a sheet of a workbook and a part of an EPUB book each count as one page. In Word files a page begins where the file records a page break or where Word last placed one. The other formats have one page. Widths, heights and positions are 0, because these files do not state them.
 
 **Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named, and with the attachments option of section 3.1 they are saved and read. A ZIP archive or a mailbox gives the list of its files or messages.
+
+**Headings without a heading style.** Many authors mark a heading by hand, with bold type or a larger size, and leave the paragraph style unchanged. In Word, RTF and OpenDocument text files a paragraph outside a table is read as a heading when all of the following hold:
+
+- It stands out from the text of the file: it is bold throughout, at least 1.15 times the size in which most of the text is set, underlined throughout and at most 10 words long, in capitals, enclosed in the brackets 【】, or centred and the first paragraph of the file. A look that more than 35 percent of the text shares does not stand out, except in capitals and in the first paragraph, and capitals do not when more than 40 percent of the text is in capitals.
+- It is at most 18 words and 140 characters long, is not aligned to the right, does not end like a sentence unless it is numbered, and is not a bullet, a figure or table label, a line to be filled in, an address or telephone number, or a field with its value such as "Date: 5 May". A numbered prefix such as "Step 2:" is allowed.
+- Text, a list or a table follows it. A line that ends with a colon must be followed directly by its text.
+- It is not one of three or more consecutive paragraphs of the same look, as in an address or a signature block, unless it is numbered.
+
+If more than three fifths of the paragraphs qualify, none is taken. The levels follow step 12 of section 4.2, and a level given by a style of the file is kept. These headings have the evidence `layout`; everything the file states itself has `declared`.
 
 **Formulas, charts and diagrams.** Word and OpenDocument formulas are written in LaTeX between `$` signs. The values of a chart are written as a table under its title, except in a workbook that already shows them in a sheet. The texts of a diagram are written as a list.
 

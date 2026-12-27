@@ -7,7 +7,7 @@ use super::{
     styles::{Look, Shape},
 };
 use anyhow::{Context, Result, bail, ensure};
-use librarian_core::layout::Document;
+use librarian_core::layout::{Document, Placed};
 use std::{collections::HashMap, fmt::Write};
 
 const STYLES: usize = 1;
@@ -207,6 +207,13 @@ impl Paragraph {
                 }
                 0x2640 => self.shape.outline = Some(first),
                 0x2407 => self.shape.break_before = Some(on),
+                0x2403 | 0x2461 => {
+                    self.shape.placed = Some(match first {
+                        1 => Placed::Center,
+                        2 => Placed::End,
+                        _ => Placed::Start,
+                    });
+                }
                 0x442c => self.dropped = first & 7 != 0,
                 0x3404 => self.row.header = on,
                 0x5400 | 0x548a => self.row.side = first,
@@ -302,6 +309,7 @@ fn brief(value: u16) -> Vec<u8> {
     let code: u16 = match value >> 1 & 0x7f {
         0x0c => 0x260a,
         0x09 => 0x2407,
+        0x05 => 0x2403,
         0x41 => 0x0800,
         0x4d => 0x2a0c,
         0x53 => 0x2a33,

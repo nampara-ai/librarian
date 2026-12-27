@@ -280,6 +280,41 @@ mod tests {
     }
 
     #[test]
+    fn a_bold_line_above_its_text_is_a_heading_and_a_signature_block_is_not() {
+        let plain = |text: &str| format!("<p><r><t>{text}</t></r></p>");
+        let bold = |text: &str| format!("<p><r><rPr><b/></rPr><t>{text}</t></r></p>");
+        let body =
+            "The tenant pays the rent on the first day of every month without any deduction."
+                .repeat(3);
+        let parts = [
+            bold("Payment of Rent"),
+            plain(&body),
+            bold("Date: 5 May 2024"),
+            plain(&body),
+            bold("Step 2: Notice"),
+            plain(&body),
+            bold("Jane Roe"),
+            bold("Managing Partner"),
+            bold("Roe and Partners"),
+            plain(&body),
+            bold("Signature:"),
+        ]
+        .concat();
+        let package = made(&[(
+            "word/document.xml",
+            &format!("<document><body>{parts}</body></document>"),
+        )]);
+        let document = docx::read(package, "word/document.xml", "docx").unwrap();
+        let headings: Vec<&str> = document
+            .elements
+            .iter()
+            .filter(|e| e.role == layout::Role::Heading)
+            .map(|e| e.text.as_str())
+            .collect();
+        assert_eq!(headings, ["Payment of Rent", "Step 2: Notice"]);
+    }
+
+    #[test]
     fn a_sheet_shows_values_as_the_program_would_and_survives_far_cells() {
         let package = made(&[
             (

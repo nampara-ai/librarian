@@ -6,7 +6,7 @@ use super::{
 };
 use anyhow::Result;
 use encoding_rs::Encoding;
-use librarian_core::layout::Document;
+use librarian_core::layout::{Document, Placed};
 use std::{collections::HashMap, fmt::Write};
 
 const LEVELS: usize = 9;
@@ -56,6 +56,7 @@ struct Setting {
     nesting: Option<usize>,
     break_before: bool,
     dropped: bool,
+    placed: Option<Placed>,
 }
 
 #[derive(Clone, Copy)]
@@ -748,6 +749,7 @@ impl Reader<'_> {
             depth: list.is_some().then_some(setting.depth),
             list,
             break_before: setting.break_before.then_some(true),
+            placed: setting.placed,
         };
         let mut properties = String::new();
         if let Some(style) = setting.style {
@@ -1177,6 +1179,9 @@ impl Reader<'_> {
             "ilvl" => setting.depth = value.clamp(0, 8) as u8,
             "intbl" => setting.inside = true,
             "itap" => setting.nesting = usize::try_from(value).ok(),
+            "ql" | "qj" | "qd" => setting.placed = Some(Placed::Start),
+            "qc" => setting.placed = Some(Placed::Center),
+            "qr" => setting.placed = Some(Placed::End),
             "pagebb" => setting.break_before = number != Some(0),
             "dropcapli" => setting.dropped = true,
             "trowd" => {
