@@ -1,0 +1,80 @@
+{
+  "warning": "Label-dependent upper bounds. Only measured values are deployable.",
+  "binary_sha256": "a450b6a779ce71cdf7b6f73a48fd303e71da6db6acc5b129bac3512ed5fad181",
+  "text_formatting": {
+    "dev": {
+      "n": 230,
+      "measured": {
+        "fast": 0.5768022290147984,
+        "selective": 0.7428167374112565,
+        "structure": 0.7532428097706398,
+        "standard": 0.7513464825884145
+      },
+      "ideal_structure_pair": 0.7543795851329587,
+      "ideal_all": 0.7738241889142886,
+      "possible_gain": 0.02058137914364877
+    },
+    "hold": {
+      "n": 226,
+      "measured": {
+        "fast": 0.5780769885279325,
+        "selective": 0.6888815535856572,
+        "structure": 0.7268742262232889,
+        "standard": 0.7390866850239913
+      },
+      "ideal_structure_pair": 0.7410673739515828,
+      "ideal_all": 0.7479289160778442,
+      "possible_gain": 0.008842231053852845
+    },
+    "full": {
+      "n": 456,
+      "measured": {
+        "fast": 0.5774340177208693,
+        "selective": 0.7160857033222533,
+        "structure": 0.7401741696791897,
+        "standard": 0.7452703548481521
+      },
+      "ideal_structure_pair": 0.7477818664334172,
+      "ideal_all": 0.7609901282541209,
+      "possible_gain": 0.015719773405968862
+    }
+  },
+  "text_content": {
+    "dev": {
+      "n": 253,
+      "measured": {
+        "fast": 0.7402393796967103,
+        "selective": 0.8571365791838538,
+        "structure": 0.8582169692554849,
+        "standard": 0.8594040750978243
+      },
+      "ideal_structure_pair": 0.8617078930702277,
+      "ideal_all": 0.8661880944943543,
+      "possible_gain": 0.00678401939652995
+    },
+    "hold": {
+      "n": 253,
+      "measured": {
+        "fast": 0.7423014597360718,
+        "selective": 0.8369912875753425,
+        "structure": 0.8423343331967046,
+        "standard": 0.8463622709157334
+      },
+      "ideal_structure_pair": 0.848039439152723,
+      "ideal_all": 0.852966858035932,
+      "possible_gain": 0.006604587120198624
+    },
+    "full": {
+      "n": 506,
+      "measured": {
+        "fast": 0.7412704197163911,
+        "selective": 0.8470639333795982,
+        "structure": 0.8502756512260947,
+        "standard": 0.852883173006779
+      },
+      "ideal_structure_pair": 0.8548736661114753,
+      "ideal_all": 0.8595774762651431,
+      "possible_gain": 0.006694303258364176
+    }
+  }
+}

@@ -1,10 +1,14 @@
 # Librarian review for Root
 
+## December 27 CPU recheck
+
+Start with the [guarded build and paired benchmark results](review/cpu-recheck/README.md). See the [reproduction steps](review/cpu-recheck/REPRODUCE.md) and run `python3 -B review/cpu-recheck/verify.py` to cross-check the aggregate receipts. Standard OCR with the local structure models improves the measured ParseBench profile. Nutrient DWS Agentic still leads on all three measures. Fast is the native baseline. Verify financial fields, names and dates on source pages. Earlier comparison graphics use other reference versions.
+
 ## Update for the careful table reader
 
 The table vision pass is advisory. Two real model replies corrupted previously correct grids during offline testing. The final reader retains the earlier extraction on every page. Detailed evidence and remaining failures appear in the [teacher report](review/teacher-trial/README.md). Use the [supervised pilot protocol](review/teacher-trial/PILOT.md) before relying on any extracted amounts.
 
-Start with the [integration and independent checks](review/teacher-trial/README.md). The Agentic reference uses normalized outputs submitted in [ParseBench PR 250](https://github.com/run-llama/ParseBench/pull/250), rescored on the same 1,010 PDF inputs as Librarian. The earlier scorecards below preserve historical comparisons. Use the new run for current claims. The earlier graphics cannot substantiate a sweep.
+The [earlier integration checks](review/teacher-trial/README.md) include the teacher experiment. The Agentic reference uses normalized outputs submitted in [ParseBench PR 250](https://github.com/run-llama/ParseBench/pull/250), rescored on the same 1,010 PDF inputs as Librarian. The earlier scorecards below preserve historical comparisons. Use the December 27 recheck for current claims. The earlier graphics cannot substantiate a sweep.
 
 The integration follows the archive at `9cf08872`. Review the [engine comparison](https://github.com/nampara-ai/librarian/compare/9cf08872b6106e8a3a979f1ce091a8f443cb1839...c6b3febdd6e01e25ec2393ad20423e70df6c57a5), [replay procedure](review/teacher-trial/REPRODUCE.md) and [decision rules](review/teacher-trial/PLAN.md). Inspect the row and column associations of financial figures and the failure path for a missing vision service before authorizing a legal pilot.
 

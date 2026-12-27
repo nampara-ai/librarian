@@ -2,6 +2,8 @@
 
 Librarian turns documents into searchable Markdown editions on your computer. Open a library in the Mac app, a local browser, a private Cursive Portal or the terminal. All four use the same Rust program, workspace, queue and source records. Version 0.1.0 is a development build.
 
+[CPU benchmarks and limits](review/cpu-recheck/README.md) · [Supervised review protocol](review/teacher-trial/PILOT.md)
+
 ## Functions
 
 | Function | Description |

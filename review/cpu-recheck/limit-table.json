@@ -1,0 +1,42 @@
+{
+  "warning": "Label-dependent upper bounds. Only measured values are deployable.",
+  "binary_sha256": "a450b6a779ce71cdf7b6f73a48fd303e71da6db6acc5b129bac3512ed5fad181",
+  "table": {
+    "dev": {
+      "n": 211,
+      "measured": {
+        "fast": 0.8274356292495866,
+        "selective": 0.8220581185673571,
+        "structure": 0.8726650792390149,
+        "standard": 0.8706765043777521
+      },
+      "ideal_structure_pair": 0.8728872602965041,
+      "ideal_all": 0.8990967562222572,
+      "possible_gain": 0.026431676983242225
+    },
+    "hold": {
+      "n": 292,
+      "measured": {
+        "fast": 0.6686267002441783,
+        "selective": 0.683986614182504,
+        "structure": 0.7882799158192167,
+        "standard": 0.7942023401922411
+      },
+      "ideal_structure_pair": 0.7949340141265715,
+      "ideal_all": 0.8231056838006098,
+      "possible_gain": 0.02890334360836866
+    },
+    "full": {
+      "n": 503,
+      "measured": {
+        "fast": 0.7352443623120534,
+        "selective": 0.741905277055673,
+        "structure": 0.8236780658819949,
+        "standard": 0.8262819597611134
+      },
+      "ideal_structure_pair": 0.8276340835934816,
+      "ideal_all": 0.85498265453812,
+      "possible_gain": 0.02870069477700654
+    }
+  }
+}
