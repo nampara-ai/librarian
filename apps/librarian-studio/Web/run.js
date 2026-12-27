@@ -157,7 +157,10 @@
         // Keep long sparse lists from pushing warnings and other groups out of view.
         const long=numbers.length>56;
         const row=tag(long?'details':'div',warning?'ocr-pages warn':'ocr-pages');
-        row.append(tag(long?'summary':'strong','',label+' · '+pages.length.toLocaleString()),tag('span','',numbers));
+        const list=tag('span','',numbers);
+        // Small selections and warnings can be inspected without retyping a page.
+        if (pages.length<=8) list.dataset.pdfPages=pages.join(',');
+        row.append(tag(long?'summary':'strong','',label+' · '+pages.length.toLocaleString()),list);
         info.append(row);
         for (const page of pages) listed.add(page);
       }

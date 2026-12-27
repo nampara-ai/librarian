@@ -131,12 +131,15 @@
 .setup-more .setup-field { margin-top: 10px; }
 
 dialog.reread-dialog[open] {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  width: min(500px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  width: min(552px, calc(100vw - 32px));
+  height: fit-content;
   overflow: hidden;
 }
+.reread-dialog footer { flex-shrink: 0; }
 .reread-dialog section {
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding: 12px;
@@ -168,6 +171,22 @@ div.ocr-pages {
   font-size: 12px;
 }
 .ocr-pages summary { cursor: pointer; }
+.reread-dialog .ocr-links { display: flex; flex-wrap: wrap; gap: 4px; }
+.reread-dialog .ocr-links button {
+  height: 24px;
+  min-width: 30px;
+  padding: 0 7px;
+  font: inherit;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--strong);
+  border-radius: 4px;
+}
+.reread-dialog .ocr-links button:is(:hover, :focus-visible) {
+  color: var(--blue);
+  background: var(--tint);
+  border-color: var(--blue);
+}
 .ocr-pages[open] span { margin-top: 4px; }
 .ocr-pages :is(strong, summary) { font-weight: 500; color: var(--blue); }
 .ocr-pages.warn { border-left-color: var(--amber); }

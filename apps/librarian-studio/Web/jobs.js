@@ -370,6 +370,21 @@
       label.append(field);
       const show = node('button', '', planOnly ? 'Show page in original' : 'Open page in copy');
       show.type = 'submit';
+      // Retain range text for large lists. A short list uses the same project
+      // and page checks as the keyboard jump, including a saved copy's ticket.
+      for (const list of info.querySelectorAll('[data-pdf-pages]')) {
+        const numbers = list.dataset.pdfPages.split(',').map(Number);
+        if (!numbers.every(page => Number.isSafeInteger(page) && pages.has(page))) continue;
+        list.classList.add('ocr-links');
+        list.replaceChildren(...numbers.map(page => {
+          const button = node('button', '', String(page));
+          button.type = 'button';
+          button.title = planOnly ? 'Show page ' + page + ' in original' : 'Open page ' + page + ' in copy';
+          button.setAttribute('aria-label', button.title);
+          button.addEventListener('click', () => close({ page }));
+          return button;
+        }));
+      }
       jump.append(label, show);
       jump.addEventListener('submit', event => {
         event.preventDefault();
