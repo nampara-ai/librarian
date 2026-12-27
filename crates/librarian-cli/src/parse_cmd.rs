@@ -36,11 +36,32 @@ pub struct Request<'a> {
     pub server: Option<&'a Path>,
     pub careful: Careful,
     pub structure: Option<parse::Scope>,
+    pub attachments: bool,
+    pub redlines: bool,
     pub json: bool,
     pub jobs: Option<usize>,
     pub patience: u64,
     pub replace: bool,
     pub stop: Option<&'a AtomicBool>,
+}
+
+impl Request<'_> {
+    fn reads(&self, path: &Path) -> bool {
+        parse::readable(path) || (self.attachments && parse::collection(path))
+    }
+
+    fn check(&self) -> Result<()> {
+        let shown = self.source.display();
+        anyhow::ensure!(
+            self.attachments || !parse::collection(self.source),
+            "{shown} holds other files; add --attachments and an output folder to read them"
+        );
+        anyhow::ensure!(
+            self.reads(self.source),
+            "{shown} is not of a kind that can be parsed"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -50,6 +71,7 @@ pub struct Careful {
 }
 
 pub const PATIENCE: u64 = 300;
+const DEEPEST: usize = 6;
 
 impl Request<'_> {
     fn stopping(&self) -> bool {
@@ -107,6 +129,10 @@ pub struct Parsed {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -120,6 +146,8 @@ impl Parsed {
             line.insert("reader".into(), self.reader.clone().into());
             line.insert("already_parsed".into(), self.kept.into());
             line.insert("note".into(), self.note.clone().into());
+            line.insert("images".into(), self.images.len().into());
+            line.insert("attachments".into(), self.attachments.len().into());
             for (key, path) in [("markdown", &self.markdown), ("layout", &self.json)] {
                 let path = path.as_ref().map(|path| path.display().to_string());
                 line.insert(key.into(), path.into());
@@ -175,6 +203,25 @@ fn listed<S: serde::Serializer>(
 }
 
 impl Outcome {
+    fn enclosed(&mut self, request: &Request<'_>, known: usize) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for file in &self.files[known..] {
+            let Some(markdown) = &file.markdown else {
+                continue;
+            };
+            let folder = markdown.with_extension("attachments");
+            for (name, _) in &file.attachments {
+                let path = folder.join(name);
+                if request.reads(&path) {
+                    found.push(path);
+                } else {
+                    *self.others.entry(plan::kind(&path)).or_default() += 1;
+                }
+            }
+        }
+        found
+    }
+
     pub fn pages(&self) -> u64 {
         self.files.iter().map(|f| f.pages as u64).sum()
     }
@@ -290,7 +337,7 @@ pub(crate) fn execute_selected(
     let mut base = None;
     let sources = if let Some(files) = selected {
         anyhow::ensure!(
-            !files.is_empty() && files.iter().all(|path| parse::readable(path)),
+            !files.is_empty() && files.iter().all(|path| request.reads(path)),
             "Select files of a kind that can be parsed"
         );
         files
@@ -299,7 +346,9 @@ pub(crate) fn execute_selected(
             bail!("Parsing a folder needs an output folder");
         }
         base = Some(request.source);
-        let found = plan::collect(request.source, request.recursive, request.output)?;
+        let found = plan::collect(request.source, request.recursive, request.output, |path| {
+            request.reads(path)
+        })?;
         others = found.others;
         if found.files.is_empty() {
             bail!(
@@ -309,20 +358,46 @@ pub(crate) fn execute_selected(
         }
         found.files
     } else {
-        anyhow::ensure!(
-            parse::readable(request.source),
-            "{} is not of a kind that can be parsed",
-            request.source.display()
-        );
+        request.check()?;
         vec![request.source.to_owned()]
     };
-    let mut outcome = work(request, sources, base, &mut progress, &mut each)?.0;
+    let mut outcome = work(request, sources, base, false, &mut progress, &mut each)?.0;
     outcome.others = others;
+    let mut fresh = outcome.enclosed(request, 0);
+    for depth in 1.. {
+        if fresh.is_empty() || outcome.skipped > 0 {
+            break;
+        }
+        if depth > DEEPEST {
+            for path in fresh {
+                let reason = format!("saved, not read: more than {DEEPEST} files deep");
+                let missed = Err((path, reason));
+                each(&missed);
+                outcome.failures.extend(missed.err());
+            }
+            break;
+        }
+        let inner = work(
+            request,
+            fresh,
+            request.output,
+            true,
+            &mut progress,
+            &mut each,
+        )?
+        .0;
+        let known = outcome.files.len();
+        outcome.files.extend(inner.files);
+        fresh = outcome.enclosed(request, known);
+        outcome.failures.extend(inner.failures);
+        outcome.skipped += inner.skipped;
+        outcome.seconds += inner.seconds;
+    }
     Ok(outcome)
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 2;
+const PARSE_REVISION: u32 = 3;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
@@ -376,6 +451,7 @@ fn work(
     request: &Request<'_>,
     sources: Vec<PathBuf>,
     base: Option<&Path>,
+    enclosed: bool,
     progress: &mut impl FnMut(&str),
     each: &mut impl FnMut(&Result<Parsed, (PathBuf, String)>),
 ) -> Result<(Outcome, Option<String>)> {
@@ -404,6 +480,12 @@ fn work(
     if request.careful.tables {
         settings.push("careful tables".into());
     }
+    if request.attachments {
+        settings.push("attachments".into());
+    }
+    if request.redlines {
+        settings.push("redlines".into());
+    }
     let resumable = request.output.is_some() && sources.iter().any(|path| parse::drawn(path));
     if resumable {
         settings.push(serde_json::to_value(visual_runtimes(request)?)?);
@@ -420,7 +502,7 @@ fn work(
                 settings.push(serde_json::json!({"server":runtime_digest(binary)?}));
             }
         }
-        settings.push("vision source checks v7".into());
+        settings.push("vision source checks v8".into());
         for asset in assets::defaults()? {
             if assets::CAREFUL.contains(&asset.folder.as_str()) {
                 settings.push(asset.sha256.into());
@@ -438,7 +520,7 @@ fn work(
         .to_hex()
         .to_string();
     let ledger = ledger::Ledger::open(request.output, settings)?;
-    let items = plan::named(sources, base, &ledger);
+    let items = plan::named(sources, base, enclosed, &ledger);
     if let Some(folder) = request.output {
         for item in &items {
             plan::check_output(folder, &item.name)?;
@@ -524,11 +606,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
         request.stop = Some(interruptible());
     }
     if !request.source.is_dir() && request.output.is_none() {
-        anyhow::ensure!(
-            parse::readable(request.source),
-            "{} is not of a kind that can be parsed",
-            request.source.display()
-        );
+        request.check()?;
         let mut say = |line: &str| {
             if !line.starts_with("Parsing ") {
                 eprintln!("{line}");
@@ -538,6 +616,7 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             &request,
             vec![request.source.to_owned()],
             None,
+            false,
             &mut say,
             &mut |_| {},
         )?;
@@ -594,11 +673,14 @@ pub fn run(request: Request<'_>) -> Result<u8> {
     if let Some(bar) = &live {
         bar.finish_and_clear();
     }
-    if !folder_input && let Some((_, error)) = outcome.failures.first() {
+    if outcome.files.is_empty()
+        && !folder_input
+        && let Some((_, error)) = outcome.failures.first()
+    {
         bail!("{error}");
     }
     if !json {
-        if folder_input {
+        if folder_input || outcome.files.len() + outcome.failures.len() > 1 {
             tell(&outcome);
         } else if let Some(file) = outcome.files.first() {
             println!(
@@ -612,6 +694,12 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
                 println!("Wrote {}", path.display());
+            }
+            if !file.images.is_empty() {
+                println!("Pictures saved: {}", file.images.len());
+            }
+            if !file.attachments.is_empty() {
+                println!("Attachments saved: {}", file.attachments.len());
             }
         }
     }
@@ -635,6 +723,15 @@ fn tell(outcome: &Outcome) {
     println!("Pages: {}", routing_words(&outcome.routing()));
     if let Some(folder) = &outcome.destination {
         println!("Wrote results to {}", folder.display());
+    }
+    let images: usize = outcome.files.iter().map(|file| file.images.len()).sum();
+    if images > 0 {
+        println!("Pictures saved: {images}");
+    }
+    let attachments = outcome.files.iter().map(|file| file.attachments.len());
+    let attachments: usize = attachments.sum();
+    if attachments > 0 {
+        println!("Attachments saved: {attachments}");
     }
     let noted = outcome.files.iter().filter(|f| f.note.is_some()).count();
     if noted > 0 {

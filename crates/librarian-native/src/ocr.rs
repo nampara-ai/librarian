@@ -4,6 +4,7 @@ use std::path::Path;
 
 mod detect;
 mod gather;
+mod matching;
 mod paddle;
 pub(crate) mod recovery;
 mod spacing;

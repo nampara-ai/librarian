@@ -1,55 +1,15 @@
-//! Treat vision placement as provisional until exported cell ownership agrees.
+//! Export careful table readings and request review of every table they cover.
 use super::placing;
 use crate::parse::reconstruct;
 use anyhow::{Result, ensure};
-use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Route, TableShape, Tier};
-use std::collections::BTreeMap;
+use librarian_core::layout::{Cell, Document, DocumentInput, Rect, Role, Route, Tier};
 
-type Address = (u32, u32, u32, u32);
-type Map = BTreeMap<u32, Address>;
-
-fn owners<'a>(cells: impl Iterator<Item = (Address, &'a [u32])>) -> Option<Map> {
-    let mut result = Map::new();
-    for (slot, words) in cells {
-        for &id in words {
-            if result.insert(id, slot).is_some() {
-                return None;
-            }
-        }
-    }
-    Some(result)
-}
-
-fn exported(doc: &Document, number: u32, table: &TableShape) -> bool {
-    let Some(wanted) = owners(
-        table
-            .cells
-            .iter()
-            .map(|c| ((c.row, c.col, c.rowspan, c.colspan), c.words.as_slice())),
-    ) else {
-        return false;
-    };
-    !wanted.is_empty()
-        && doc.elements.iter().any(|e| {
-            e.page == number
-                && e.rows == table.rows
-                && e.cols == table.cols
-                && owners(
-                    e.cells
-                        .iter()
-                        .map(|c| ((c.row, c.col, c.rowspan, c.colspan), c.words.as_slice())),
-                )
-                .is_some_and(|actual| actual == wanted)
-        })
-}
-
-fn changed(page: &PageInput, doc: &Document) -> bool {
-    page.regions
+/// The tables of a page as the document exports them.
+pub(crate) fn tables(doc: &Document, page: u32) -> impl Iterator<Item = Rect> {
+    doc.elements
         .iter()
-        .flatten()
-        .filter(|r| r.spelled())
-        .filter_map(|r| r.table.as_ref())
-        .any(|shape| !exported(doc, page.number, shape))
+        .filter(move |e| e.page == page && e.role == Role::Table && e.rows * e.cols > 1)
+        .map(|e| e.bbox)
 }
 
 fn request_review(route: &mut Route, agreement: Option<bool>) {
@@ -64,7 +24,7 @@ fn request_review(route: &mut Route, agreement: Option<bool>) {
             "careful reading matched the earlier table layout, verify all cells against the source"
         }
         Some(false) => {
-            "careful reading disagreed with the earlier table layout, retained the earlier reading and requested source review"
+            "careful reading replaced the earlier table layout, verify all cells against the source"
         }
         None => {
             "careful reading could not confirm the tables, retained the earlier reading and requested source review"
@@ -75,10 +35,7 @@ fn request_review(route: &mut Route, agreement: Option<bool>) {
 }
 
 fn same_tables(before: &Document, after: &Document, page: u32) -> bool {
-    fn tables(
-        doc: &Document,
-        number: u32,
-    ) -> impl Iterator<Item = (u32, u32, &[librarian_core::layout::Cell])> {
+    fn tables(doc: &Document, number: u32) -> impl Iterator<Item = (u32, u32, &[Cell])> {
         doc.elements
             .iter()
             .filter(move |e| e.page == number && !e.cells.is_empty())
@@ -108,54 +65,35 @@ fn same_tables(before: &Document, after: &Document, page: u32) -> bool {
     compared && other.next().is_none()
 }
 
-/// Review is advisory. Return the original reconstruction, including its
-/// table associations and surrounding text. Only routing metadata can change.
+/// Read the tables of a document again and export the result. The words come
+/// from the page in either case. A second reading decides which cell holds a
+/// word, and that is not proof, so each page with a table goes to review.
 pub(crate) fn checked_readings(
     input: &mut DocumentInput,
-    read: impl FnOnce(&mut DocumentInput) -> Result<()>,
+    read: impl FnOnce(&mut DocumentInput, &Document) -> Result<()>,
 ) -> Result<Document> {
-    Ok(review(input, read)?.0)
-}
-
-fn review(
-    input: &mut DocumentInput,
-    read: impl FnOnce(&mut DocumentInput) -> Result<()>,
-) -> Result<(Document, bool)> {
-    let mut baseline = reconstruct(input)?;
-    let saved: Vec<_> = input.pages.iter().map(|p| p.regions.clone()).collect();
-    let trial = read(input).and_then(|_| reconstruct(input));
-    let mut agreed = false;
-    baseline.stats.tiers.clear();
-    for (i, (page, original)) in input.pages.iter_mut().zip(saved).enumerate() {
-        let eligible = original
-            .iter()
-            .flatten()
-            .any(|r| r.tabular() && r.table.is_some());
+    let before = reconstruct(input)?;
+    read(input, &before)?;
+    let mut after = reconstruct(input)?;
+    after.stats.tiers.clear();
+    for (i, page) in input.pages.iter().enumerate() {
         let proposed = page.regions.iter().flatten().any(|r| r.spelled());
-        let agreement = proposed.then(|| {
-            trial.as_ref().is_ok_and(|reading| {
-                !changed(page, reading) && same_tables(&baseline, reading, page.number)
-            })
-        });
-        page.regions = original;
-        let route = &mut baseline.routing[i];
-        if eligible || proposed {
-            agreed |= agreement == Some(true);
+        if proposed || tables(&before, page.number).next().is_some() {
+            let agreement = proposed.then(|| same_tables(&before, &after, page.number));
+            let route = &mut after.routing[i];
             request_review(route, agreement);
-            baseline.pages[i].tier = route.tier;
+            after.pages[i].tier = route.tier;
         }
-        *baseline
-            .stats
-            .tiers
-            .entry(route.tier.name().to_owned())
-            .or_default() += 1;
     }
-    trial?;
-    Ok((baseline, agreed))
+    for route in &after.routing {
+        let name = route.tier.name().to_owned();
+        *after.stats.tiers.entry(name).or_default() += 1;
+    }
+    Ok(after)
 }
 
-/// Check one captured reading on a known crop. Some means the proposed
-/// reading agreed with the original tables. Only the original is returned.
+/// Place one captured reading on a known crop. None means that the page does
+/// not support the reading and keeps its earlier tables.
 pub fn replay_table_reading(
     input: &mut DocumentInput,
     crop: Rect,
@@ -165,11 +103,14 @@ pub fn replay_table_reading(
         input.pages.len() == 1 && !input.pages[0].regions.iter().flatten().any(|r| r.spelled()),
         "expected one fresh page"
     );
-    let (doc, agreed) = review(input, |source| {
-        placing::adopt(&mut source.pages[0], crop, text);
+    let document = checked_readings(input, |source, before| {
+        let page = &mut source.pages[0];
+        let found: Vec<Rect> = tables(before, page.number).collect();
+        placing::adopt(page, &found, crop, text);
         Ok(())
     })?;
-    Ok(agreed.then_some(doc))
+    let placed = input.pages[0].regions.iter().flatten().any(|r| r.spelled());
+    Ok(placed.then_some(document))
 }
 
 #[cfg(test)]

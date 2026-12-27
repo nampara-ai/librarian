@@ -422,8 +422,10 @@ impl Reader {
                 let described = named(node)
                     .and_then(|n| n.value("descr"))
                     .unwrap_or_default();
-                self.out
-                    .picture(&described.split_whitespace().collect::<Vec<_>>().join(" "));
+                let blip = node.descendants().find(|n| n.is("blip"));
+                let part = drawing::target(&self.relations, blip.and_then(|n| n.value("embed")));
+                let described = described.split_whitespace().collect::<Vec<_>>().join(" ");
+                self.out.picture(&described, part);
             }
         }
         let Some(body) = node.part("txBody") else {
@@ -551,8 +553,8 @@ impl Reader {
                         highlight: properties.is_some_and(|n| n.part("highlight").is_some()),
                         superscript: raised > 0.0,
                         subscript: raised < 0.0,
-                        code: false,
                         link,
+                        ..Style::default()
                     };
                     let font = properties
                         .and_then(|n| n.part("sym").or_else(|| n.part("latin")))
@@ -626,7 +628,9 @@ impl Reader {
         let described = named(node)
             .and_then(|n| n.value("descr"))
             .unwrap_or_default();
-        self.out.picture(described);
+        let blip = node.descendants().find(|n| n.is("blip"));
+        let part = drawing::target(&self.relations, blip.and_then(|n| n.value("embed")));
+        self.out.picture(described, part);
         Ok(())
     }
 

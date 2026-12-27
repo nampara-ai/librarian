@@ -1,5 +1,6 @@
 use librarian_core::layout::{
-    Cell, Document, Element, Evidence, Origin, PageSummary, Rect, Role, Route, Span, Stats, Tier,
+    Cell, Change, Document, Element, Evidence, Origin, PageSummary, Placed, Rect, Role, Route,
+    Span, Stats, Tier, apparent_headings,
 };
 use std::collections::BTreeMap;
 
@@ -14,6 +15,7 @@ pub struct Style {
     pub subscript: bool,
     pub code: bool,
     pub link: Option<String>,
+    pub change: Option<Change>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -70,6 +72,7 @@ impl Rich {
             strikeout: style.strikeout,
             highlight: style.highlight,
             link: style.link.clone(),
+            change: style.change.clone(),
         };
         match self.spans.last_mut() {
             Some(last)
@@ -82,7 +85,8 @@ impl Rich {
                     && last.underline == span.underline
                     && last.strikeout == span.strikeout
                     && last.highlight == span.highlight
-                    && last.link == span.link =>
+                    && last.link == span.link
+                    && last.change == span.change =>
             {
                 last.end = end;
             }
@@ -179,30 +183,6 @@ impl Rich {
     }
 }
 
-pub fn doubt(document: &mut Document, page: u32, text: String) {
-    let Some(at) = document.routing.iter().position(|route| route.page == page) else {
-        return;
-    };
-    let route = &mut document.routing[at];
-    if route.tier != Tier::Review {
-        let count = document.stats.tiers.entry(route.tier.name().to_owned());
-        count.and_modify(|count| *count = count.saturating_sub(1));
-        document
-            .stats
-            .tiers
-            .entry(Tier::Review.name().to_owned())
-            .and_modify(|count| *count += 1)
-            .or_insert(1);
-        document.stats.tiers.retain(|_, count| *count > 0);
-        route.tier = Tier::Review;
-        route.reasons.clear();
-    }
-    route.reasons.push(text);
-    if let Some(summary) = document.pages.get_mut(at) {
-        summary.tier = Tier::Review;
-    }
-}
-
 #[derive(Default)]
 pub struct Grid {
     pub rows: u32,
@@ -293,7 +273,9 @@ pub struct GridCell {
 #[derive(Default)]
 pub struct Builder {
     pub page: u32,
+    pub folder: Option<String>,
     elements: Vec<Element>,
+    plain: Vec<(usize, Placed)>,
     findings: BTreeMap<u32, Vec<String>>,
     pub source: Option<u64>,
     written: u64,
@@ -356,6 +338,19 @@ impl Builder {
 
     pub fn last(&mut self) -> Option<&mut Element> {
         self.elements.last_mut()
+    }
+
+    pub fn presented(&mut self) {
+        self.plain.clear();
+    }
+
+    pub fn ordinary(&mut self, placed: Option<Placed>) {
+        if let Some(last) = self.elements.last()
+            && matches!(last.role, Role::Paragraph | Role::ListItem)
+        {
+            let at = self.elements.len() - 1;
+            self.plain.push((at, placed.unwrap_or_default()));
+        }
     }
 
     pub fn add(&mut self, role: Role, content: Rich) -> Option<&mut Element> {
@@ -496,12 +491,14 @@ impl Builder {
         whole
     }
 
-    pub fn picture(&mut self, description: &str) {
+    pub fn picture(&mut self, description: &str, part: Option<String>) {
         let description = if filed(description) { "" } else { description };
         let order = self.elements.len() as u32;
-        if self.add(Role::Picture, Rich::made(description)).is_none() {
+        if let Some(element) = self.add(Role::Picture, Rich::made(description)) {
+            element.image_asset = part;
+        } else {
             self.elements.push(Element {
-                image_asset: None,
+                image_asset: part,
                 display: false,
                 id: format!("e{order}"),
                 page: self.page,
@@ -544,6 +541,7 @@ impl Builder {
             .max()
             .unwrap_or(1)
             .max(self.page);
+        apparent_headings(&mut self.elements, &self.plain, pages as usize);
         let mut words = vec![0u32; pages as usize + 1];
         let mut roles: BTreeMap<String, u32> = BTreeMap::new();
         let mut pictures = vec![0u32; pages as usize + 1];

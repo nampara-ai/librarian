@@ -1,6 +1,15 @@
 use anyhow::{Context, Result, ensure};
 
 const FREE: u32 = 0xffff_fffa;
+const OWN: u32 = 0xffff_fffd;
+const END: u32 = 0xffff_fffe;
+const NONE: u32 = 0xffff_ffff;
+const SPREAD: u32 = 0xffff_fffc;
+const LARGE: usize = 512;
+const CUTOFF: usize = 4096;
+const TINY: usize = 64;
+const TABLES: usize = 109;
+const SLOTS: usize = LARGE / 4;
 
 pub struct Compound {
     data: Vec<u8>,
@@ -16,6 +25,7 @@ pub struct Compound {
 struct Entry {
     name: String,
     kind: u8,
+    mark: [u8; 16],
     left: u32,
     right: u32,
     child: u32,
@@ -98,6 +108,7 @@ impl Compound {
             compound.entries.push(Entry {
                 name: wide(&raw[..length]),
                 kind: raw[66],
+                mark: raw[80..96].try_into()?,
                 left: field(68),
                 right: field(72),
                 child: field(76),
@@ -224,5 +235,247 @@ impl Compound {
                 self.entries[*at].kind == 2 && self.entries[*at].name.eq_ignore_ascii_case(name)
             })
             .map(|at| self.content(&self.entries[at]))
+    }
+    pub fn extracted(&self, storage: usize) -> Vec<u8> {
+        let mut copy = Copy {
+            listing: vec![0; 128],
+            seen: vec![false; self.entries.len()],
+            ..Copy::default()
+        };
+        copy.seen[storage] = true;
+        let child = copy.arranged(self, &self.sorted(storage));
+        let small = std::mem::take(&mut copy.small);
+        let start = copy.body.add(&small.data);
+        let mark = self.entries[storage].mark;
+        copy.listing[..128].copy_from_slice(&line(
+            "Root Entry",
+            5,
+            mark,
+            [NONE, NONE, child],
+            (start, small.data.len()),
+        ));
+        copy.finished(&small.table)
+    }
+
+    fn sorted(&self, storage: usize) -> Vec<usize> {
+        let key = |at: usize| {
+            let name = self.entries[at].name.to_uppercase();
+            (name.encode_utf16().count(), name)
+        };
+        let mut held = self.within(storage);
+        held.retain(|at| matches!(self.entries[*at].kind, 1 | 2));
+        held.sort_by_cached_key(|at| key(*at));
+        held
+    }
+}
+
+struct Blocks<const N: usize> {
+    data: Vec<u8>,
+    table: Vec<u32>,
+}
+
+impl<const N: usize> Default for Blocks<N> {
+    fn default() -> Self {
+        Self {
+            data: Vec::new(),
+            table: Vec::new(),
+        }
+    }
+}
+
+impl<const N: usize> Blocks<N> {
+    fn add(&mut self, data: &[u8]) -> u32 {
+        if data.is_empty() {
+            return END;
+        }
+        let start = self.table.len() as u32;
+        self.data.extend_from_slice(data);
+        let full = self.data.len().next_multiple_of(N);
+        self.data.resize(full, 0);
+        self.table.extend(start + 1..(full / N) as u32);
+        self.table.push(END);
+        start
+    }
+}
+
+#[derive(Default)]
+struct Copy {
+    listing: Vec<u8>,
+    seen: Vec<bool>,
+    body: Blocks<LARGE>,
+    small: Blocks<TINY>,
+}
+
+impl Copy {
+    fn arranged(&mut self, from: &Compound, held: &[usize]) -> u32 {
+        let Some(&at) = held.get(held.len() / 2) else {
+            return NONE;
+        };
+        let id = self.listing.len();
+        self.listing.resize(id + 128, 0);
+        let left = self.arranged(from, &held[..held.len() / 2]);
+        let right = self.arranged(from, &held[held.len() / 2 + 1..]);
+        let entry = &from.entries[at];
+        let mut child = NONE;
+        let mut place = (0, 0);
+        if entry.kind == 2 {
+            let data = from.content(entry);
+            let start = if data.len() < CUTOFF {
+                self.small.add(&data)
+            } else {
+                self.body.add(&data)
+            };
+            place = (start, data.len());
+        } else if !std::mem::replace(&mut self.seen[at], true) {
+            child = self.arranged(from, &from.sorted(at));
+        }
+        let links = [left, right, child];
+        let line = line(&entry.name, entry.kind, entry.mark, links, place);
+        self.listing[id..id + 128].copy_from_slice(&line);
+        (id / 128) as u32
+    }
+
+    fn finished(mut self, small: &[u32]) -> Vec<u8> {
+        while !self.listing.len().is_multiple_of(LARGE) {
+            let empty = line("", 0, [0; 16], [NONE; 3], (0, 0));
+            self.listing.extend_from_slice(&empty);
+        }
+        let listed = self.body.add(&self.listing);
+        let small: Vec<u8> = small
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n(
+                NONE,
+                small.len().next_multiple_of(SLOTS) - small.len(),
+            ))
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let smalls = self.body.add(&small);
+        let used = self.body.table.len();
+        let (mut tables, mut lists) = (0usize, 0usize);
+        while used + tables + lists > tables * SLOTS {
+            tables += 1;
+            lists = tables.saturating_sub(TABLES).div_ceil(SLOTS - 1);
+        }
+        let first = used as u32;
+        let list = first + tables as u32;
+        let mut table = self.body.table;
+        table.resize(used + tables, OWN);
+        table.resize(used + tables + lists, SPREAD);
+        table.resize(tables * SLOTS, NONE);
+        let mut places: Vec<u32> = (first..list).collect();
+        let rest = places.split_off(tables.min(TABLES));
+        places.resize(TABLES, NONE);
+        let mut out = vec![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+        out.resize(24, 0);
+        for part in [0x3e, 3, 0xfffe, 9, 6, 0, 0, 0u16] {
+            out.extend(part.to_le_bytes());
+        }
+        for part in [
+            0,
+            tables as u32,
+            listed,
+            0,
+            CUTOFF as u32,
+            smalls,
+            (small.len() / LARGE) as u32,
+            if lists > 0 { list } else { END },
+            lists as u32,
+        ] {
+            out.extend(part.to_le_bytes());
+        }
+        out.extend(places.into_iter().flat_map(u32::to_le_bytes));
+        out.extend(self.body.data);
+        out.extend(table.into_iter().flat_map(u32::to_le_bytes));
+        for (at, part) in rest.chunks(SLOTS - 1).enumerate() {
+            let mut part = part.to_vec();
+            part.resize(SLOTS - 1, NONE);
+            let next = at + 1;
+            part.push(if next < lists {
+                list + next as u32
+            } else {
+                END
+            });
+            out.extend(part.into_iter().flat_map(u32::to_le_bytes));
+        }
+        out
+    }
+}
+
+fn line(name: &str, kind: u8, mark: [u8; 16], links: [u32; 3], place: (u32, usize)) -> [u8; 128] {
+    let mut out = [0; 128];
+    let units: Vec<u16> = name.encode_utf16().take(31).collect();
+    for (slot, unit) in out.chunks_exact_mut(2).zip(&units) {
+        slot.copy_from_slice(&unit.to_le_bytes());
+    }
+    if kind > 0 {
+        out[64] = (units.len() * 2 + 2) as u8;
+    }
+    out[66] = kind;
+    out[67] = 1;
+    for (at, link) in links.into_iter().enumerate() {
+        out[68 + at * 4..72 + at * 4].copy_from_slice(&link.to_le_bytes());
+    }
+    out[80..96].copy_from_slice(&mark);
+    out[116..120].copy_from_slice(&place.0.to_le_bytes());
+    out[120..].copy_from_slice(&(place.1 as u64).to_le_bytes());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extracted_storage_holds_the_same_streams_at_every_size() {
+        let sizes = [0, 1, 63, 64, 65, 4095, 4096, 4097, 9_000_000];
+        let mut body = Blocks::<LARGE>::default();
+        let entry = |name: &str, kind, right, child, place: (u32, usize)| Entry {
+            name: name.to_owned(),
+            kind,
+            mark: [7; 16],
+            left: NONE,
+            right,
+            child,
+            start: place.0,
+            size: place.1 as u64,
+        };
+        let mut entries = vec![
+            entry("Root Entry", 5, NONE, 1, (END, 0)),
+            entry("Inner", 1, 2, 2, (END, 0)),
+        ];
+        for (at, size) in sizes.into_iter().enumerate() {
+            let data: Vec<u8> = (0..size).map(|byte| (byte * 31 + at) as u8).collect();
+            let next = if at + 1 < sizes.len() {
+                at as u32 + 3
+            } else {
+                NONE
+            };
+            entries.push(entry(
+                &format!("Stream {at}"),
+                2,
+                next,
+                NONE,
+                (body.add(&data), size),
+            ));
+        }
+        let made = Compound {
+            data: [vec![0; LARGE], body.data].concat(),
+            sector: LARGE,
+            table: body.table,
+            small_table: Vec::new(),
+            small: Vec::new(),
+            limit: 0,
+            entries,
+        };
+        let copy = Compound::new(made.extracted(0)).unwrap();
+        let inner = copy.storages(0)[0].1;
+        for (at, size) in sizes.into_iter().enumerate() {
+            let name = format!("Stream {at}");
+            let data = copy.stream(0, &name).unwrap();
+            assert_eq!(data.len(), size);
+            assert_eq!(made.stream(0, &name).unwrap(), data);
+            assert_eq!(copy.stream(inner, &name).unwrap(), data);
+        }
     }
 }

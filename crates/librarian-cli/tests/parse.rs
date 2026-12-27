@@ -77,3 +77,51 @@ fn a_folder_is_parsed_in_workers_continued_and_kept_from_conflicts() {
             .any(|name| name.starts_with(".librarian-parse-"))
     );
 }
+
+#[test]
+fn attached_files_are_saved_parsed_reused_and_kept_from_conflicts() {
+    let home = tempfile::tempdir().unwrap();
+    let (source, output) = (home.path().join("in"), home.path().join("out"));
+    fs::create_dir_all(&source).unwrap();
+    let mail = "From: a@example.com\r\nSubject: Rent\r\nMIME-Version: 1.0\r\n\
+        Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\
+        Content-Type: text/plain\r\n\r\nThe roll is attached.\r\n--x\r\n\
+        Content-Type: text/csv\r\n\
+        Content-Disposition: attachment; filename=\"roll.csv\"\r\n\r\n\
+        Unit,Rent\r\n1A,900\r\n--x--\r\n";
+    fs::write(source.join("letter.eml"), mail).unwrap();
+    let saved = output.join("letter.attachments/roll.csv");
+    let read = |name: &str| fs::read_to_string(output.join(name)).unwrap();
+
+    let first = parse(&source, &output, &["--attachments"]);
+    assert!(first.status.success(), "{first:?}");
+    assert_eq!(lines(&first).len(), 2);
+    assert!(read("letter.md").contains("(letter.attachments/roll.csv)"));
+    assert!(read("letter.attachments/roll.csv.md").contains("| 1A | 900 |"));
+
+    let again = lines(&parse(&source, &output, &["--attachments"]));
+    assert!(
+        again.iter().all(|r| r["already_parsed"] == true),
+        "{again:?}"
+    );
+
+    // A saved file that somebody changed is evidence and is not overwritten.
+    fs::write(&saved, "Unit,Rent\n1A,950\n").unwrap();
+    let changed = parse(&source, &output, &["--attachments"]);
+    assert_eq!(changed.status.code(), Some(1));
+    assert!(fs::read_to_string(&saved).unwrap().contains("950"));
+    let replaced = parse(&source, &output, &["--attachments", "--replace"]);
+    assert!(replaced.status.success(), "{replaced:?}");
+    assert!(fs::read_to_string(&saved).unwrap().contains("900"));
+
+    fs::remove_file(&saved).unwrap();
+    let mended = parse(&source, &output, &["--attachments"]);
+    assert!(mended.status.success(), "{mended:?}");
+    assert!(saved.is_file());
+    let left = fs::read_dir(&output).unwrap().flatten();
+    assert!(
+        !left
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .any(|name| name.starts_with(".librarian-parse-"))
+    );
+}

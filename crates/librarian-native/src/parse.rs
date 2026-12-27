@@ -145,6 +145,10 @@ impl ReadRaster for Box<dyn ReadRaster + Send> {
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
         (**self).read(image)
     }
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        (**self).glance(image)
+    }
 }
 
 type Recruit = Box<dyn Fn(usize) -> Result<Box<dyn ReadRaster + Send>> + Send + Sync>;
@@ -175,6 +179,10 @@ pub(crate) trait ReadRaster {
     }
 
     fn read(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>>;
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        self.read(image)
+    }
 }
 
 impl ReadRaster for Reader {
@@ -218,6 +226,13 @@ impl ReadRaster for Reader {
                 image.save_with_format(file.path(), image::ImageFormat::Png)?;
                 crate::ocr::tesseract_words(file.path(), language)
             }
+        }
+    }
+
+    fn glance(&mut self, image: &image::DynamicImage) -> Result<Vec<crate::ocr::OcrWord>> {
+        match self {
+            Reader::Paddle(engine) => engine.glance(image),
+            Reader::Tesseract(_) => self.read(image),
         }
     }
 }
@@ -326,6 +341,7 @@ impl Modelled {
         &self,
         pdf: &PdfDocument<'_>,
         input: &mut DocumentInput,
+        document: &Document,
         tilts: &HashMap<usize, f32>,
         progress: &mut impl FnMut(usize, usize) -> Result<()>,
     ) -> Result<()> {
@@ -334,7 +350,8 @@ impl Modelled {
         };
         let total = input.pages.len();
         for (index, page) in input.pages.iter_mut().enumerate() {
-            let strips = transcripts::strips(page);
+            let found: Vec<Rect> = crate::structure::tables(document, page.number).collect();
+            let strips = transcripts::strips(page, &found);
             if strips.is_empty() {
                 continue;
             }
@@ -353,7 +370,7 @@ impl Modelled {
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
-            transcripts::read(vision, page, &image, strips)?;
+            transcripts::read(vision, page, &image, &found, strips)?;
         }
         Ok(())
     }
@@ -413,6 +430,9 @@ pub struct Engines<'a, R = Reader> {
     pub reader: Option<&'a mut R>,
     pub modelled: Option<&'a mut Modelled>,
     pub drawing: Option<&'a mut dyn FnMut(bool)>,
+    pub keep: Option<Keep<'a>>,
+    pub attach: Option<Attach<'a>>,
+    pub redlines: bool,
 }
 
 impl<R> Default for Engines<'_, R> {
@@ -421,6 +441,9 @@ impl<R> Default for Engines<'_, R> {
             reader: None,
             modelled: None,
             drawing: None,
+            keep: None,
+            attach: None,
+            redlines: false,
         }
     }
 }
@@ -429,6 +452,8 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
     parse_retaining(pdfium, path, Engines::default(), None, |_, _| Ok(()))
 }
 
+pub type Keep<'a> = &'a mut dyn FnMut(u32, &str, &[u8]) -> Result<String>;
+pub type Attach<'a> = &'a mut dyn FnMut(&str, &[u8]) -> Result<String>;
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;
 
 pub fn drawn(path: &Path) -> bool {
@@ -439,10 +464,20 @@ pub fn readable(path: &Path) -> bool {
     drawn(path) || crate::office::supported(&crate::extract::format(path))
 }
 
-fn office(path: &Path) -> Result<Parsed> {
+pub fn collection(path: &Path) -> bool {
+    crate::office::COLLECTIONS.contains(&crate::extract::format(path).as_str())
+}
+
+fn office(
+    path: &Path,
+    keep: Option<Keep<'_>>,
+    attach: Option<Attach<'_>>,
+    redlines: bool,
+) -> Result<Parsed> {
     let started = Instant::now();
-    let document =
-        crate::office::parse(path).with_context(|| format!("Cannot open {}", path.display()))?;
+    let mut document = crate::office::parse(path, attach, redlines)
+        .with_context(|| format!("Cannot open {}", path.display()))?;
+    crate::office::pictures(path, &mut document, keep)?;
     Ok(Parsed {
         input: DocumentInput {
             format: document.format.clone(),
@@ -502,14 +537,11 @@ pub fn parse_file_with_routing(
             parsed.document.format.clone_from(&parsed.input.format);
         }
         for (page, reason) in lost {
-            if let Some(route) = parsed.document.routing.get_mut(page) {
-                route.tier = layout::Tier::Review;
-                route.reasons.insert(0, reason);
-            }
+            parsed.document.doubt(page, reason);
         }
         Ok(parsed)
     } else {
-        office(path)
+        office(path, engines.keep, engines.attach, engines.redlines)
     }
 }
 
@@ -622,6 +654,9 @@ pub(crate) fn parse_open<R: ReadRaster>(
         mut reader,
         modelled,
         mut drawing,
+        keep,
+        attach,
+        redlines: _,
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
@@ -794,8 +829,8 @@ pub(crate) fn parse_open<R: ReadRaster>(
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = if modelled.vision.is_some() {
-                crate::structure::checked_readings(&mut input, |pages| {
-                    modelled.transcribe(&pdf, pages, &tilts, &mut progress)
+                crate::structure::checked_readings(&mut input, |pages, before| {
+                    modelled.transcribe(&pdf, pages, before, &tilts, &mut progress)
                 })?
             } else {
                 reconstruct(&input)?
@@ -804,6 +839,18 @@ pub(crate) fn parse_open<R: ReadRaster>(
     }
     if let Some(save) = save_crop.filter(|_| pass != RasterPass::Pixels) {
         pictures::retain(&pdf, &input, &mut document, save)?;
+    }
+    if let Some(keep) = keep {
+        pictures::export(&pdf, &input, &mut document, &tilts, &mut progress, keep)?;
+    }
+    let left = enclosed(&pdf, &input, attach)?;
+    if left > 0
+        && let Some(route) = document.routing.first_mut()
+    {
+        match route.tier {
+            layout::Tier::Ocr | layout::Tier::Vision => route.reasons.push(unread(left)),
+            _ => document.doubt(0, unread(left)),
+        }
     }
     let finished = started.elapsed();
     Ok(Parsed {
@@ -817,6 +864,25 @@ pub(crate) fn parse_open<R: ReadRaster>(
             layout_ms: (finished - extracted).as_secs_f64() * 1e3,
         },
     })
+}
+
+pub fn unread(count: usize) -> String {
+    format!("the file holds {count} other file(s), which are not read")
+}
+
+fn enclosed(
+    pdf: &PdfDocument<'_>,
+    input: &DocumentInput,
+    mut attach: Option<Attach<'_>>,
+) -> Result<usize> {
+    let mut unread = input.pages.iter().map(|page| page.enclosed as usize).sum();
+    for file in pdf.attachments().iter() {
+        match attach.as_mut().map(|attach| (attach, file.save_to_bytes())) {
+            Some((attach, Ok(data))) => drop(attach(&file.name(), &data)?),
+            _ => unread += 1,
+        }
+    }
+    Ok(unread)
 }
 
 fn broken_fonts(
@@ -1515,7 +1581,7 @@ fn outline(pdf: &PdfDocument<'_>, heights: &[f32]) -> Vec<OutlineItem> {
     items
 }
 
-fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
+fn markup(page: &PdfPage<'_>, display: Display, enclosed: &mut u32) -> Vec<(Rect, Marks)> {
     use PdfPageAnnotationType as A;
     let annotations = page.annotations();
     let mut found = Vec::new();
@@ -1528,6 +1594,10 @@ fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
             A::Highlight => marks.highlight = true,
             A::Underline | A::Squiggly => marks.underline = true,
             A::Strikeout => marks.strikeout = true,
+            A::FileAttachment => {
+                *enclosed += 1;
+                continue;
+            }
             _ => continue,
         }
         if note.is_hidden() {
@@ -1987,10 +2057,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let (mut width, mut height, mut display) = page_geometry(&page);
         let links = page_links(&page, display);
+        let mut enclosed = 0;
         let marked = if studio {
             Vec::new()
         } else {
-            markup(&page, display)
+            markup(&page, display, &mut enclosed)
         };
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
@@ -2394,6 +2465,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
             residue: None,
             frames: added.fills,
             unopened: false,
+            enclosed,
             links,
             text_chars,
             bad_chars,

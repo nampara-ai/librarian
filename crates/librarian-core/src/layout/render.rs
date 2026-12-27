@@ -15,8 +15,24 @@ pub struct RenderOptions {
     pub link_labels: bool,
     /// Mark the position of pictures with an HTML comment.
     pub pictures: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
     /// Project grouped column headings and retained illustrations for portable reading.
     pub reading_edition: bool,
+}
+
+pub fn address(place: &str) -> String {
+    place
+        .chars()
+        .map(|c| match c {
+            c if c.is_alphanumeric() || "-._~/".contains(c) => c.to_string(),
+            c => c
+                .to_string()
+                .bytes()
+                .map(|byte| format!("%{byte:02X}"))
+                .collect(),
+        })
+        .collect()
 }
 
 impl Default for RenderOptions {
@@ -27,6 +43,7 @@ impl Default for RenderOptions {
             link_labels: false,
             styles: true,
             pictures: true,
+            linked: false,
             reading_edition: false,
         }
     }
@@ -41,6 +58,7 @@ impl RenderOptions {
             link_labels: false,
             styles: false,
             pictures: false,
+            linked: false,
             reading_edition: false,
         }
     }
@@ -93,13 +111,36 @@ fn bare(piece: &str, uri: &str) -> bool {
     (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
 }
 
-fn linked(piece: &str, uri: &str, setting: Setting) -> String {
+fn target(uri: &str) -> String {
+    let mut open = 0i32;
+    let balanced = uri.chars().all(|c| {
+        open += i32::from(c == '(') - i32::from(c == ')');
+        open >= 0
+    }) && open == 0;
+    let whole = |c: char| match c {
+        '(' | ')' => balanced,
+        '<' | '>' => false,
+        _ => !c.is_whitespace() && !c.is_control(),
+    };
+    uri.trim()
+        .chars()
+        .map(|c| {
+            if whole(c) {
+                c.to_string()
+            } else {
+                address(&c.to_string())
+            }
+        })
+        .collect()
+}
+
+fn linked(piece: &str, shown: &str, uri: &str, setting: Setting) -> String {
     if setting.html() {
         format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
-    } else if setting == Setting::Heading || bare(piece, uri) {
+    } else if setting == Setting::Heading || bare(shown, uri) {
         piece.to_owned()
     } else {
-        format!("[{piece}]({uri})")
+        format!("[{piece}]({})", target(uri))
     }
 }
 
@@ -149,7 +190,7 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
     }
     match span.link.as_ref() {
         Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
-        Some(uri) => linked(&piece, uri, setting),
+        Some(uri) => linked(&piece, core_text, uri, setting),
         None => piece,
     }
 }
@@ -181,12 +222,66 @@ fn anchor<'a>(text: &'a str, uri: Option<&str>) -> &'a str {
     }
 }
 
+fn same_edit(spans: &[Span]) -> usize {
+    let edit = |span: &Span| span.change.as_ref().map(|change| change.edit);
+    1 + spans
+        .windows(2)
+        .take_while(|pair| pair[0].end == pair[1].start && edit(&pair[0]) == edit(&pair[1]))
+        .count()
+}
+
+fn edited(text: &str, spans: &[Span], start: usize, end: usize, setting: Setting) -> String {
+    let inner: Vec<Span> = spans
+        .iter()
+        .map(|span| Span {
+            change: None,
+            ..span.clone()
+        })
+        .collect();
+    let piece = dressed(&text[..end], &inner, start, setting);
+    let tag = match spans[0].change.as_ref().map(|change| change.edit) {
+        Some(Edit::Deleted) => "del",
+        _ => "ins",
+    };
+    if text[start..end].trim().is_empty() {
+        piece
+    } else {
+        format!("<{tag}>{piece}</{tag}>")
+    }
+}
+
+fn changes(spans: &[Span]) -> Vec<Span> {
+    spans
+        .iter()
+        .filter(|span| span.change.is_some())
+        .map(|span| Span {
+            start: span.start,
+            end: span.end,
+            change: span.change.clone(),
+            ..Span::default()
+        })
+        .collect()
+}
+
 fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
     let mut out = String::with_capacity(text.len() - from + spans.len() * 4);
     let mut cursor = from;
     let mut at = 0;
     while at < spans.len() {
         let span = &spans[at];
+        if span.change.is_some() {
+            let count = same_edit(&spans[at..]);
+            let run = &spans[at..at + count];
+            at += count;
+            let start = (span.start as usize).max(from);
+            let end = (run[count - 1].end as usize).min(text.len());
+            if start < end && start >= cursor && text.get(start..end).is_some() {
+                out.push_str(&setting.write(&text[cursor..start]));
+                out.push_str(&edited(text, run, start, end, setting));
+                cursor = end;
+            }
+            continue;
+        }
         let joined = same_link(text, &spans[at..]);
         let last = &spans[at + joined - 1];
         at += joined;
@@ -221,7 +316,7 @@ fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String 
                         .collect();
                     let from = start + lead;
                     let whole = &text[..from + core.len()];
-                    linked(&dressed(whole, &inner, from, setting), uri, setting)
+                    linked(&dressed(whole, &inner, from, setting), core, uri, setting)
                 }
                 None => {
                     let piece = wrapped(span, core, setting, false);
@@ -283,7 +378,7 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         }
     }
     if !options.styles {
-        return text[from..].to_owned();
+        return dressed(text, &changes(&element.spans), from, Setting::Prose);
     }
     if element.display
         && element.origin == super::Origin::Ocr
@@ -428,8 +523,11 @@ pub(crate) fn table(
         // Header status describes a cell's role. Only the recorded spans
         // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
-        let spans = if options.styles { &cell.spans[..] } else { &[] };
-        projected(&cell.text, spans, 0, setting, options)
+        if options.styles {
+            projected(&cell.text, &cell.spans, 0, setting, options)
+        } else {
+            dressed(&cell.text, &changes(&cell.spans), 0, setting)
+        }
     };
     let project_headers = options.reading_edition
         && header_rows > 0
@@ -738,6 +836,9 @@ pub fn markdown_with_locations(
                     if let Some(asset) = &element.image_asset {
                         piece = format!("![Illustration on page {}](assets/{asset})", element.page);
                     }
+                } else if let Some(place) = element.image_asset.as_ref().filter(|_| options.linked)
+                {
+                    piece = format!("![Picture on page {}]({})", element.page, address(place));
                 } else if options.pictures && element.bbox == Rect::default() {
                     piece = format!("<!-- picture: page {} -->", element.page);
                 } else if options.pictures {

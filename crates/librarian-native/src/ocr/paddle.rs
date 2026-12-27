@@ -1,7 +1,9 @@
 use super::{
     OcrLine, OcrResult, OcrWord,
     detect::{self, Limits, Quad},
-    gather, spacing,
+    gather,
+    matching::{self, Link, Printed},
+    spacing,
     strip::{self, HEIGHT, Mask, Strip, Turn},
     support::{self, Support},
     vision::Vision,
@@ -11,6 +13,7 @@ use image::{DynamicImage, RgbImage, imageops, imageops::FilterType};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use std::{
     collections::HashMap,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{
         Mutex, OnceLock,
@@ -30,12 +33,13 @@ const LEAST_SCORE: f32 = 0.5;
 const DOUBTED: f32 = 0.85;
 const PROBES: usize = 5;
 const LEAD: f32 = 0.06;
-const SHEET: usize = 4;
 const BORNE_OUT: f32 = -2.0;
+const CONTRADICTED: f32 = -4.0;
 const CERTAIN: f32 = 0.97;
 const WEAK: f32 = 0.4;
-const TRIAL: usize = 12;
-const WORTHWHILE: usize = 6;
+const AROUND: usize = 3;
+const PAGE_EDGE: u32 = 2048;
+const MOST_TOKENS: usize = 9000;
 pub const SCRIPTS: [&str; 8] = [
     "rec-cyrillic",
     "rec-arabic",
@@ -138,14 +142,14 @@ impl Line {
             || words.any(|word| word.len() >= 3 && word.iter().any(|run| run.score < WEAK))
     }
 
-    fn adopt(&mut self, support: &Support, text: &[String]) -> bool {
+    fn adopt(&mut self, support: &Support, text: &[String]) {
         let width = (self.strip.image.width() as usize).max(NARROWEST);
         let stride = width.next_multiple_of(32) as f32 / support.steps as f32;
         for word in self.letters.split_mut(|letter| letter == " ") {
             logical(word);
         }
         let step = |at: usize| (at as f32 * self.reading.stride / stride).round() as usize;
-        let earlier: Vec<(Run, &String)> = self
+        let earlier: Vec<(Run, String)> = self
             .reading
             .runs
             .iter()
@@ -154,59 +158,74 @@ impl Line {
                 end: step(run.end),
                 ..*run
             })
-            .zip(&self.letters)
+            .zip(std::mem::take(&mut self.letters))
             .collect();
-        // Omitted words never reach the evidence check. Keep every earlier
-        // word until a single supported replacement accounts for it.
-        let words: Vec<_> = earlier
-            .split(|(_, letter)| *letter == " ")
-            .filter_map(|runs| Some((runs.first()?.0.start, runs.last()?.0.end, runs)))
-            .collect();
+        let folded = |letter: &String| letter.chars().next().map_or(' ', matching::fold);
+        let ours: Vec<char> = earlier.iter().map(|(_, letter)| folded(letter)).collect();
+        let read: Vec<char> = text.iter().map(folded).collect();
+        let links = matching::paired(&ours, &read);
+        let least = |within: Range<usize>| {
+            let printed = within.filter(|&i| ours[i] != ' ');
+            let scores = printed.map(|i| earlier[i].0.score);
+            scores.reduce(f32::min).unwrap_or(0.0)
+        };
         let mut merged: Vec<(Run, String)> = Vec::new();
-        let mut cursor = 0;
-        let restore = |merged: &mut Vec<(Run, String)>, from: usize, to: usize| {
-            for &(_, end, runs) in &words[from..to] {
-                merged.extend(runs.iter().map(|&(run, letter)| (run, letter.clone())));
-                merged.push(blank(end));
+        let ends = |letters: &[char], at: usize| letters.get(at).is_none_or(|next| *next == ' ');
+        let keep = |merged: &mut Vec<(Run, String)>, within: Range<usize>, apart: bool| {
+            merged.extend_from_slice(&earlier[within]);
+            if apart {
+                merged.push(blank(merged.last().map_or(0, |(run, _)| run.end)));
             }
         };
-        let mut at = 0;
-        for word in text.split(|letter| letter == " ") {
-            let places = &support.places[at..at + word.len()];
-            at += word.len() + 1;
-            let (Some(first), Some(last)) = (places.first(), places.last()) else {
-                continue;
-            };
+        // The vision model can leave out a printed word, which then never reaches
+        // the check against the image. Only a doubtful scrap goes with it.
+        let solid = |word: &Range<usize>| {
+            let text = &ours[word.clone()];
+            let letters = text.iter().filter(|c| c.is_alphabetic());
+            text.iter().any(|c| c.is_numeric())
+                || letters.filter(|c| !matching::unspaced(**c)).count() > 1
+        };
+        let mut unread = spans(&ours)
+            .filter(|word| links[word.clone()].iter().all(|l| l.1 == Link::Absent))
+            .filter(|word| solid(word) || least(word.clone()) >= DOUBTED)
+            .peekable();
+        for word in spans(&read) {
+            while let Some(own) = unread.next_if(|own| links[own.start].0 <= word.start) {
+                let apart = ends(&ours, own.end);
+                keep(&mut merged, own, apart);
+            }
+            let places = &support.places[word.clone()];
             let evidence = support::evidence(places);
-            if evidence <= BORNE_OUT
-                || places.iter().zip(word).any(|(place, letter)| {
-                    !letter.chars().all(char::is_alphabetic) && place.score < WEAK
-                })
-            {
+            let mut linked = (0..ours.len()).filter(|&i| {
+                links[i].1 != Link::Absent && word.contains(&links[i].0) && ours[i] != ' '
+            });
+            let own = linked
+                .next()
+                .map(|first| first..linked.next_back().unwrap_or(first) + 1);
+            let borne = evidence > BORNE_OUT;
+            let contradicted = evidence <= CONTRADICTED;
+            let apart = ends(&read, word.end);
+            let ours_stands = own.as_ref().is_some_and(|own| {
+                let same =
+                    own.len() == word.len() && links[own.clone()].iter().all(|l| l.1 == Link::Same);
+                let known = least(match matching::unspaced(ours[own.start]) {
+                    true => own.start.saturating_sub(AROUND)..(own.end + AROUND).min(ours.len()),
+                    false => own.clone(),
+                });
+                contradicted
+                    || same && known >= DOUBTED
+                    || known >= if borne { CERTAIN } else { DOUBTED }
+            });
+            if let Some(own) = own.clone().filter(|_| ours_stands) {
+                keep(&mut merged, own, apart);
                 continue;
             }
-            // A run rounded to zero width still occupies its starting step.
-            let from =
-                words.partition_point(|&(start, end, _)| start < first.start && end <= first.start);
-            let to = words.partition_point(|&(start, _, _)| start < last.end);
-            if from < cursor {
+            if own.is_none() && (contradicted || !borne && self.reading.score >= DOUBTED) {
                 continue;
             }
-            match &words[from..to] {
-                // A proposed addition needs evidence for every glyph.
-                [] if places.iter().all(|p| p.score >= SURE) => {}
-                [(start, end, old)]
-                    if first.start <= *start && *end <= last.end && covers(old, places, word) => {}
-                _ => continue,
-            }
-            restore(&mut merged, cursor, from);
-            cursor = to;
-            merged.extend(places.iter().zip(word).map(|(place, letter)| {
-                let seen = if letter.chars().all(char::is_alphabetic) {
-                    1.0
-                } else {
-                    place.score
-                };
+            merged.extend(places.iter().zip(&text[word]).map(|(place, letter)| {
+                let figure = letter.chars().any(char::is_numeric);
+                let seen = if figure { place.score } else { 1.0 };
                 let run = Run {
                     letter: 0,
                     start: place.start,
@@ -216,62 +235,32 @@ impl Line {
                 };
                 (run, letter.clone())
             }));
-            merged.push(blank(last.end));
+            if apart {
+                merged.push(blank(merged.last().map_or(0, |(run, _)| run.end)));
+            }
         }
-        let accepted = !merged.is_empty();
-        if accepted {
-            restore(&mut merged, cursor, words.len());
-            merged.pop();
-            self.reading.stride = stride;
-            self.reading.score = trust(support.evidence);
-            (self.reading.runs, self.letters) = merged.into_iter().unzip();
+        for own in unread {
+            let apart = ends(&ours, own.end);
+            keep(&mut merged, own, apart);
         }
+        merged.pop_if(|(_, letter)| letter == " ");
+        self.reading.stride = stride;
+        self.reading.score = trust(support.evidence).max(LEAST_SCORE);
+        (self.reading.runs, self.letters) = merged.into_iter().unzip();
         for word in self.letters.split_mut(|letter| letter == " ") {
             logical(word);
         }
-        accepted
     }
 }
 
-fn covers(old: &[(Run, &String)], places: &[support::Place], word: &[String]) -> bool {
-    if old.iter().all(|(run, _)| run.score >= CERTAIN) {
-        return false;
-    }
-    // A word's span can bridge missing glyphs. Require distinct aligned
-    // places for credible letters and for digits, separators and signs.
-    // An extra decimal, sign or digit without an earlier aligned match
-    // needs the same support as an insertion into an empty gap.
-    let mut unconfirmed = places
-        .iter()
-        .zip(word)
-        .filter(|(place, letter)| place.score < SURE && !letter.chars().all(char::is_alphabetic))
-        .count();
-    let mut proposed = places.iter().zip(word);
-    for &(run, letter) in old {
-        let alphabetic = letter.chars().all(char::is_alphabetic);
-        if alphabetic && run.score < WEAK {
-            continue;
-        }
-        let middle = run.start + run.end;
-        let Some((place, next)) = proposed.find(|(place, _)| 2 * place.end > middle) else {
-            return false;
-        };
-        if 2 * place.start > middle {
-            return false;
-        }
-        if !alphabetic && letter == next && place.score < SURE {
-            unconfirmed -= 1;
-        }
-        let protected = if alphabetic { SURE } else { WEAK };
-        if letter != next
-            && (run.score >= protected
-                || place.score <= run.score
-                || (!alphabetic && place.score < SURE))
-        {
-            return false;
-        }
-    }
-    unconfirmed == 0
+fn spans(letters: &[char]) -> impl Iterator<Item = Range<usize>> {
+    let runs = letters.chunk_by(|a, b| *a != ' ' && *b != ' ' && !matching::parts(*a, *b));
+    runs.scan(0, |at, run| {
+        let from = *at;
+        *at += run.len();
+        Some((run[0] != ' ').then_some(from..from + run.len()))
+    })
+    .flatten()
 }
 
 fn blank(at: usize) -> (Run, String) {
@@ -383,11 +372,7 @@ impl Recognizer {
         })
     }
 
-    fn weigh(
-        &mut self,
-        strips: &[&Strip],
-        texts: &[Vec<String>],
-    ) -> Result<Vec<Vec<Option<Support>>>> {
+    fn weigh(&mut self, strips: &[&Strip], texts: &[Vec<String>]) -> Result<Vec<Option<Support>>> {
         let classes = self.classes.get_or_init(|| {
             let known = self.letters.iter().enumerate();
             known.map(|(at, letter)| (letter.clone(), at + 1)).collect()
@@ -403,12 +388,10 @@ impl Recognizer {
             })
             .collect();
         let letters = self.letters.len();
-        self.each(strips, |session, _, strip| {
+        self.each(strips, |session, at, strip| {
             listen(session, &strip.image, letters, |values, classes, _| {
                 let score = |step: usize, class: usize| values[step * classes + class];
-                let steps = values.len() / classes;
-                let weigh = |text: &Vec<_>| support::align(steps, score, text);
-                asked.iter().map(weigh).collect()
+                support::align(values.len() / classes, score, &asked[at])
             })
         })
     }
@@ -597,6 +580,13 @@ impl Paddle {
             .map(|(lines, _)| lines)
     }
 
+    pub fn glance(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
+        let vision = self.vision.take();
+        let read = self.recognize_with_words(image, || Ok(()));
+        self.vision = vision;
+        Ok(read?.1)
+    }
+
     pub fn recognize_with_words(
         &mut self,
         image: &DynamicImage,
@@ -621,13 +611,35 @@ impl Paddle {
         // can change scripts farther down the sheet. Limit unsuccessful
         // surveys to two per raster, even on thousands of noisy fragments.
         let mut misses = 0u8;
-        for group in quads.chunks(BATCH) {
+        let mut groups = quads.chunks(BATCH);
+        let mut held = Vec::new();
+        loop {
             checkpoint()?;
+            let found = match (groups.next(), self.vision.take()) {
+                (Some(group), None) => self.read(&page, group, headings, &mut misses)?,
+                (Some(group), Some(vision)) => {
+                    let read = self.read(&page, group, headings, &mut misses);
+                    self.vision = Some(vision);
+                    held.append(&mut read?);
+                    continue;
+                }
+                (None, Some(vision)) if !held.is_empty() => {
+                    let mut found = std::mem::take(&mut held);
+                    let read = self.reread(&vision, &page, &mut found);
+                    self.vision = Some(vision);
+                    read?;
+                    found
+                }
+                (None, vision) => {
+                    self.vision = vision;
+                    break;
+                }
+            };
             for Line {
                 strip,
                 reading,
                 letters,
-            } in self.read(&page, group, headings, &mut misses)?
+            } in found
             {
                 let text = written(&letters);
                 if text.trim().is_empty() || reading.score < LEAST_SCORE {
@@ -782,7 +794,7 @@ impl Paddle {
                 *best = (reading.score, turn);
             }
         }
-        let mut lines: Vec<Line> = strips
+        let lines = strips
             .into_iter()
             .zip(readings)
             .zip(origin)
@@ -793,55 +805,67 @@ impl Paddle {
                 letters,
             })
             .collect();
-        if let Some(vision) = self.vision.take() {
-            let read = self.reread(&vision, page, &mut lines);
-            self.vision = Some(vision);
-            read?;
-        }
         Ok(lines)
     }
 
     fn reread(&mut self, vision: &Vision, page: &RgbImage, lines: &mut [Line]) -> Result<()> {
-        let mut doubtful: Vec<usize> = (0..lines.len())
-            .filter(|&at| lines[at].doubtful() && lines[at].strip.image.width() > 2 * HEIGHT)
+        let reach = |line: &Line| line.strip.image.width() as f32 / HEIGHT as f32;
+        let all: f32 = lines.iter().map(reach).sum();
+        if !lines.iter().any(Line::doubtful) {
+            return Ok(());
+        }
+        let longest = MOST_TOKENS.min(1000 + 4 * all as usize);
+        let edge = page.width().max(page.height());
+        let view = |side: u32| (side * PAGE_EDGE).div_ceil(edge);
+        let reading = if edge > PAGE_EDGE {
+            let (width, height) = (view(page.width()), view(page.height()));
+            let small = imageops::resize(page, width, height, FilterType::CatmullRom);
+            vision.transcribe(&small, longest)?
+        } else {
+            vision.transcribe(page, longest)?
+        };
+        let Some(reading) = reading else {
+            return Ok(());
+        };
+        let (across, down) = (page.width() as f32 / 1000.0, page.height() as f32 / 1000.0);
+        let printed: Vec<Printed> = lines
+            .iter()
+            .map(|line| {
+                let quad = &line.strip.quad;
+                let [x, y, w, h] = strip::place(quad, 1, [0, 0, 1, HEIGHT]);
+                let text = written(&line.letters);
+                let score = line.reading.score;
+                Printed {
+                    place: [x / across, y / down, (x + w) / across, (y + h) / down],
+                    letters: text.chars().map(|c| (c, score >= SURE)).collect(),
+                    foreign: line.reading.script.is_some(),
+                }
+            })
             .collect();
-        doubtful.sort_by(|&a, &b| {
-            let score = |at: usize| lines[at].reading.score;
-            score(b).total_cmp(&score(a))
-        });
-        let (mut asked, mut accepted) = (0, 0);
-        for group in doubtful.chunks_mut(SHEET) {
-            if asked >= TRIAL && accepted * WORTHWHILE < asked {
-                break;
-            }
-            group.sort_unstable();
-            asked += group.len();
-            let quads: Vec<Quad> = group.iter().map(|&at| lines[at].strip.quad).collect();
-            let reach: u32 = group.iter().map(|&at| lines[at].strip.image.width()).sum();
-            let longest = 40 + 5 * (reach / HEIGHT) as usize / 2;
-            let texts: Vec<Vec<String>> = vision
-                .read(&strip::sheet(page, &quads), longest)?
-                .iter()
-                .map(|text| visual(text))
-                .collect();
-            let mut found = Vec::with_capacity(group.len());
-            for &at in group.iter() {
-                let reader = match lines[at].reading.script {
-                    Some(script) => {
-                        self.scripts[script].reader(&self.environment, &self.engines, 1)?
-                    }
-                    None => &mut self.careful,
-                };
-                found.extend(reader.weigh(&[&lines[at].strip], &texts)?);
-            }
-            for (row, column) in support::paired(&found, &texts) {
-                let line = &mut lines[group[row]];
-                let Some(support) = found[row][column].take_if(|s| s.evidence > BORNE_OUT) else {
-                    continue;
-                };
-                // A matched line can have no admissible words. It should not
-                // keep the vision reader working through an unproductive page.
-                accepted += usize::from(line.adopt(&support, &texts[column]));
+        let texts = matching::matched(&printed, reading.blocks());
+        let mut work: Vec<(Option<usize>, usize, Vec<String>)> = Vec::new();
+        for (at, text) in texts.into_iter().enumerate() {
+            let Some(text) = text.filter(|text| *text != written(&lines[at].letters)) else {
+                continue;
+            };
+            work.push((lines[at].reading.script, at, visual(&text)));
+        }
+        work.sort_by_key(|(script, at, _)| (*script, *at));
+        for group in work.chunk_by(|a, b| a.0 == b.0) {
+            let reader = match group[0].0 {
+                Some(script) => {
+                    let workers = self.workers.min(group.len());
+                    self.scripts[script].reader(&self.environment, &self.engines, workers)?
+                }
+                None => &mut self.careful,
+            };
+            let strips: Vec<&Strip> = group.iter().map(|&(_, at, _)| &lines[at].strip).collect();
+            let texts: Vec<Vec<String>> = group.iter().map(|(_, _, text)| text.clone()).collect();
+            let found = reader.weigh(&strips, &texts)?;
+            for ((_, at, text), support) in group.iter().zip(found) {
+                if let Some(support) = support {
+                    lines[*at].adopt(&support, text);
+                }
             }
         }
         Ok(())
@@ -1253,5 +1277,25 @@ mod tests {
         let mut certain = line("the cat sat", 0.99);
         certain.adopt(&proposed("the dog sit", "dog"), &letters("the dog sit"));
         assert_eq!(certain.letters.concat(), "the cat sat");
+        // An answer that leaves out a printed word cannot remove it.
+        for (before, text, after) in [
+            ("ab 7 dcf", "ab def", "ab 7 def"),
+            ("ab qrs dcf", "ab def", "ab qrs def"),
+            ("ab ' dcf", "ab def", "ab def"),
+        ] {
+            let mut line = line(before, 0.6);
+            let places = (0..text.len()).map(|at| Place {
+                start: 2 * at,
+                end: 2 * at + 1,
+                score: 0.9,
+            });
+            let support = Support {
+                evidence: -1.0,
+                steps: STEPS,
+                places: places.collect(),
+            };
+            line.adopt(&support, &letters(text));
+            assert_eq!(line.letters.concat(), after);
+        }
     }
 }

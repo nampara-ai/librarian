@@ -10,7 +10,7 @@ use super::{
     styles::{Look, heading},
 };
 use anyhow::{Context, Result, bail};
-use librarian_core::layout::{Document, Role};
+use librarian_core::layout::{Document, Placed, Role};
 use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
@@ -29,6 +29,7 @@ struct Named {
     list: Option<String>,
     breaks: bool,
     gone: bool,
+    placed: Option<Placed>,
 }
 
 #[derive(Clone, Default)]
@@ -58,6 +59,7 @@ struct Settled {
     list: Option<String>,
     breaks: bool,
     gone: bool,
+    placed: Option<Placed>,
 }
 
 type Numbers = Vec<Option<u32>>;
@@ -316,6 +318,13 @@ impl Styles {
                     let master = node
                         .value("master-page-name")
                         .is_some_and(|m| !m.is_empty());
+                    let placed = shape
+                        .and_then(|n| n.value("text-align"))
+                        .map(|side| match side {
+                            "center" => Placed::Center,
+                            "right" | "end" => Placed::End,
+                            _ => Placed::Start,
+                        });
                     let gone = page.and_then(|n| n.value("visibility")) == Some("hidden")
                         || table.and_then(|n| n.value("display")) == Some("false");
                     let shown = node.value("display-name").map(str::to_lowercase);
@@ -328,6 +337,7 @@ impl Styles {
                             list: node.value("list-style-name").map(str::to_owned),
                             breaks: break_before || master,
                             gone,
+                            placed,
                         },
                     );
                 }
@@ -359,6 +369,7 @@ impl Styles {
                 out.gone = named.gone;
             }
             out.look = out.look.over(&named.look);
+            out.placed = out.placed.or(named.placed);
             out.list = out.list.or_else(|| named.list.clone());
             out.names.push(named.name.clone());
             next = named.parent.clone();
@@ -707,6 +718,9 @@ impl<'a> Reader<'a> {
         if let Some(element) = element {
             element.font_size = size;
             element.bold = total > 0 && inline.bold == total;
+            if contents.is_none() {
+                self.out.ordinary(settled.placed);
+            }
         }
         self.out.page = now;
         let listed = self.listed.take();
@@ -756,6 +770,7 @@ impl<'a> Reader<'a> {
             subscript: raised < 0,
             code,
             link: link.filter(|link| !link.is_empty()).map(str::to_owned),
+            change: None,
         };
         for child in node.children() {
             if child.is_text() {
@@ -1000,7 +1015,12 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         if node.part("image").is_some() || node.part("object-ole").is_some() {
-            self.out.picture(&described(node));
+            let part = node
+                .part("image")
+                .and_then(|n| n.value("href"))
+                .filter(|target| !target.contains(':'))
+                .map(|target| joined("", target));
+            self.out.picture(&described(node), part);
         }
         Ok(())
     }
@@ -1673,6 +1693,7 @@ fn built<'a>(package: Option<Package>, content: Xml<'a>, other: Xml<'a>) -> Resu
                     .sum::<u64>();
                 reader.page(page, size)?;
             }
+            reader.out.presented();
             if kind == "drawing" { "odg" } else { "odp" }
         }
     };

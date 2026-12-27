@@ -16,6 +16,9 @@ struct Draft {
     recursive: bool,
     furniture: bool,
     plain: bool,
+    images: bool,
+    attachments: bool,
+    redlines: bool,
     words: bool,
     ocr: bool,
     structure: bool,
@@ -228,6 +231,18 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.plain)
             ),
             format!(
+                "   {} Save pictures and link them in the Markdown",
+                check(draft.images)
+            ),
+            format!(
+                "   {} Save and read attached and embedded files",
+                check(draft.attachments)
+            ),
+            format!(
+                "   {} Show tracked changes and comments of Word files",
+                check(draft.redlines)
+            ),
+            format!(
                 "   {} Include word positions in the JSON",
                 check(draft.words)
             ),
@@ -306,10 +321,13 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             2 => draft.recursive = !draft.recursive,
             3 => draft.furniture = !draft.furniture,
             4 => draft.plain = !draft.plain,
-            5 => draft.words = !draft.words,
-            6 => draft.ocr = !draft.ocr,
-            7 => draft.structure = !draft.structure,
-            8 => {
+            5 => draft.images = !draft.images,
+            6 => draft.attachments = !draft.attachments,
+            7 => draft.redlines = !draft.redlines,
+            8 => draft.words = !draft.words,
+            9 => draft.ocr = !draft.ocr,
+            10 => draft.structure = !draft.structure,
+            11 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
                     ui::notice(
                         terminal,
@@ -320,7 +338,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     continue;
                 }
                 let source = crate::setup::expand_path(&draft.source);
-                if (source.is_dir() || librarian_native::parse::supported(&source))
+                if (source.is_dir()
+                    || draft.attachments
+                    || librarian_native::parse::supported(&source))
                     && !crate::onboarding::ensure_engines(terminal, root, &needed(&draft))?
                 {
                     continue;
@@ -332,7 +352,9 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     RenderOptions::default()
                 };
                 options.furniture = draft.furniture;
+                options.linked = draft.images;
                 let (recursive, words, library) = (draft.recursive, draft.words, root.to_owned());
+                let (attachments, redlines) = (draft.attachments, draft.redlines);
                 // The Tesseract language is the configured one.
                 let language = draft.ocr.then(|| {
                     librarian_native::config::Config::load(&root.join("config.toml"))
@@ -362,6 +384,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             server: None,
                             careful: Default::default(),
                             structure,
+                            attachments,
+                            redlines,
                             pdfium: None,
                             json: false,
                             jobs: None,
@@ -406,7 +430,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     Next::Home | Next::Back => return Ok(message),
                 }
             }
-            9 => {
+            12 => {
                 if past.is_empty() {
                     ui::notice(
                         terminal,

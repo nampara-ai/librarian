@@ -569,7 +569,7 @@ fn display_face_between_paragraphs_requires_a_shared_column() {
     assert_eq!(page[1].role, Role::Heading);
 }
 
-fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
+pub(super) fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     let marked: u32 = element
         .spans
         .iter()

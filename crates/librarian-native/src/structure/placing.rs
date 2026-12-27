@@ -12,13 +12,14 @@ const CONFIRMED: f32 = 0.6;
 const STRAYED: f32 = 0.03;
 const MOST_PAIRS: usize = 4_000_000;
 
-pub fn strips(page: &PageInput) -> Vec<Rect> {
+pub fn strips(page: &PageInput, found: &[Rect]) -> Vec<Rect> {
     let mut tables: Vec<Rect> = page
         .regions
         .iter()
         .flatten()
         .filter(|r| r.tabular() && r.table.is_some())
         .map(|r| r.bbox)
+        .chain(found.iter().copied())
         .collect();
     tables.sort_by(|a, b| a.y.total_cmp(&b.y));
     let mut strips: Vec<(f32, f32)> = Vec::new();
@@ -36,7 +37,7 @@ pub fn strips(page: &PageInput) -> Vec<Rect> {
         .collect()
 }
 
-pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
+pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
     let layer = page.has_hidden_ocr_layer();
     let readable: Vec<u32> = (0..page.words.len() as u32)
         .filter(|&id| {
@@ -50,7 +51,7 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
     let mut tables: Vec<ModelRegion> = Vec::new();
     let mut spoken: HashSet<String> = HashSet::new();
     // A tight crop can elicit a single plain HTML table. Its only possible
-    // search area is the supplied strip. Never synthesize a partial block.
+    // search area is the supplied strip. Never complete a partial block.
     let wrapped;
     let mut blocks = markup::blocks(reading);
     if blocks.is_empty()
@@ -62,6 +63,7 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
         wrapped = format!("![table](0,0,1000,1000) <table>{body}</table>");
         blocks = markup::blocks(&wrapped);
     }
+    let mut claimed: HashSet<u32> = HashSet::new();
     for block in blocks {
         if block.label != "table" {
             spoken.extend(tokens(block.body));
@@ -85,139 +87,170 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
                     .max_by(|a, b| a.confirmed.total_cmp(&b.confirmed))
             }
         };
-        if let Some(table) = table.filter(Placed::sure) {
+        let Some(table) = table.filter(Placed::sure) else {
+            continue;
+        };
+        // A model can repeat a table. The printed words belong to the first.
+        let cells = table.region.table.iter().flat_map(|t| &t.cells);
+        let words: Vec<u32> = cells.flat_map(|c| c.words.iter().copied()).collect();
+        let again = words.iter().filter(|id| claimed.contains(id)).count();
+        if 2 * again <= words.len() {
+            claimed.extend(words);
             tables.push(table.region);
         }
     }
-    if tables.is_empty() {
-        return;
-    }
-    // Reject competing ownership, including duplicate blocks in one answer.
-    let mut claimed = HashSet::new();
-    for table in &tables {
-        for cell in table.table.iter().flat_map(|t| &t.cells) {
-            for &id in &cell.words {
-                if !claimed.insert(id) {
-                    return;
-                }
-            }
-        }
-    }
-    // Validate the strip before deleting any original. One proposal may cover
-    // parts of two tables, and either original can veto the replacement.
-    let displaced =
-        |old: &ModelRegion| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox));
-    for old in page.regions.iter().flatten().filter(|r| displaced(r)) {
+    let regions = page.regions.take().unwrap_or_default();
+    let (rivals, mut kept): (Vec<ModelRegion>, Vec<ModelRegion>) = regions
+        .into_iter()
+        .partition(|old| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox)));
+    let held = |tables: &[ModelRegion], old: &Rect| {
         let (mut read, mut all) = (0usize, 0usize);
-        for &id in &readable {
-            let word = &page.words[id as usize];
-            if !old.bbox.contains_center(&word.bbox) || leader(&word.text) {
+        let mut skipped: Vec<&Rect> = Vec::new();
+        for word in readable.iter().map(|&id| &page.words[id as usize]) {
+            if !old.contains_center(&word.bbox) || leader(&word.text) {
                 continue;
             }
-            // A word elsewhere in the answer cannot vouch for a missing
-            // amount, date or numeric identifier in the displaced table.
-            if word.text.chars().any(char::is_numeric) && !claimed.contains(&id) {
-                return;
-            }
             all += 1;
-            let held = tables
+            let inside = tables
                 .iter()
                 .any(|new| new.bbox.contains_center(&word.bbox));
-            read += usize::from(held || tokens(&word.text).iter().all(|t| spoken.contains(t)));
+            if inside || tokens(&word.text).iter().all(|t| spoken.contains(t)) {
+                read += 1;
+            } else if numeric(&word.text) {
+                skipped.push(&word.bbox);
+            }
         }
-        if (read as f32) < COVERED * all as f32 {
-            return;
-        }
-    }
-    // Restore only unambiguous header spans. Never move data between
-    // neighbouring columns based on overlap with a heading.
-    let regions = page.regions.get_or_insert_with(Vec::new);
-    for new in &mut tables {
-        let mut prior = regions
-            .iter()
-            .filter(|r| r.tabular() && rival(&r.bbox, &new.bbox));
-        if let (Some(old), None, Some(proposed)) = (
-            prior.next().and_then(|r| r.table.as_ref()),
-            prior.next(),
-            new.table.as_mut(),
-        ) {
-            preserve_headers(old, proposed);
-        }
-    }
-    let displaced =
-        |old: &ModelRegion| old.tabular() && tables.iter().any(|new| rival(&old.bbox, &new.bbox));
-    regions.retain(|r| !displaced(r));
-    regions.extend(tables);
-}
-
-// A printed group heading may be transcribed as an anchor followed by
-// explicit blanks. Require matching grid dimensions, the same anchor and
-// source geometry, and an ordinary populated cell under every covered column.
-fn preserve_headers(old: &TableShape, proposed: &mut TableShape) {
-    if old.rows != proposed.rows || old.cols != proposed.cols {
-        return;
-    }
-    let headers = old
-        .cells
+        // Two unread numbers on one printed line are a record that the model
+        // left out, however small its share of a long table is.
+        skipped.sort_by(|a, b| a.cy().total_cmp(&b.cy()));
+        let record = |pair: &[&Rect]| {
+            same_line((pair[0].y, pair[0].bottom()), (pair[1].y, pair[1].bottom()))
+        };
+        read as f32 >= COVERED * all as f32 && !skipped.windows(2).any(record)
+    };
+    // Any earlier table can refuse a new one, so nothing is given up before
+    // every earlier table has been asked.
+    let mut earlier: Vec<Rect> = rivals.iter().map(|r| r.bbox).collect();
+    earlier.extend(found);
+    while let Some(old) = earlier
         .iter()
-        .filter(|c| c.header && c.rowspan == 1 && c.colspan > 1);
-    let mut indices = BTreeMap::new();
-    let mut body = BTreeMap::new();
-    for (idx, c) in proposed.cells.iter().enumerate() {
-        if indices.insert((c.row, c.col), idx).is_some() {
-            return;
-        }
-        if !c.header && c.colspan == 1 && !c.words.is_empty() {
-            let last = body.entry(c.col).or_insert(c.row);
-            *last = (*last).max(c.row);
-        }
+        .find(|old| tables.iter().any(|new| rival(old, &new.bbox)) && !held(&tables, old))
+    {
+        tables.retain(|new| !rival(old, &new.bbox));
     }
-    let mut remove = vec![false; proposed.cells.len()];
-    for header in headers {
-        let Some(&idx) = indices.get(&(header.row, header.col)) else {
-            continue;
-        };
-        let anchor = &proposed.cells[idx];
-        let Some(end) = header
-            .col
-            .checked_add(header.colspan)
-            .filter(|&e| e <= old.cols)
-        else {
-            continue;
-        };
-        if remove[idx]
-            || !anchor.header
-            || anchor.empty
-            || anchor.words.is_empty()
-            || anchor.colspan != 1
-            || anchor.rowspan != 1
-            || !header.bbox.contains_center(&anchor.bbox)
-            || !(header.col..end).all(|col| body.get(&col).is_some_and(|&r| r > header.row))
-        {
+    for old in rivals {
+        if !tables.iter().any(|new| rival(&old.bbox, &new.bbox)) {
+            kept.push(old);
             continue;
         }
-        let mut blanks = Vec::new();
-        let complete = (header.col + 1..end).all(|col| {
-            let Some(&other) = indices.get(&(header.row, col)) else {
-                return false;
-            };
-            let c = &proposed.cells[other];
-            blanks.push(other);
-            !remove[other] && c.empty && c.words.is_empty() && c.colspan == 1 && c.rowspan == 1
-        });
-        if complete {
-            proposed.cells[idx].colspan = header.colspan;
-            for j in blanks {
-                remove[j] = true;
+        let Some(shape) = &old.table else {
+            continue;
+        };
+        for new in tables.iter_mut().filter(|n| rival(&old.bbox, &n.bbox)) {
+            if let Some(table) = &mut new.table {
+                widen(page, &readable, shape, table);
             }
         }
     }
-    let mut remove = remove.into_iter();
-    proposed.cells.retain(|_| !remove.next().unwrap_or(false));
+    kept.extend(tables);
+    page.regions = Some(kept);
 }
 
 fn rival(old: &Rect, new: &Rect) -> bool {
     old.intersection_area(new) > 0.3 * old.area().min(new.area())
+}
+
+fn widen(page: &PageInput, readable: &[u32], old: &TableShape, new: &mut TableShape) {
+    let homes: BTreeMap<u32, usize> = (0..new.cells.len())
+        .flat_map(|cell| new.cells[cell].words.iter().map(move |&id| (id, cell)))
+        .collect();
+    let mut pairs: Vec<Vec<usize>> = vec![Vec::new(); old.cells.len()];
+    for &id in readable {
+        let spot = &page.words[id as usize].bbox;
+        let from = old.cells.iter().position(|c| c.bbox.contains_center(spot));
+        if let (Some(from), Some(&to)) = (from, homes.get(&id)) {
+            pairs[from].push(to);
+        }
+    }
+    let mut gone = vec![false; new.cells.len()];
+    for (wide, held) in old.cells.iter().zip(&pairs) {
+        let Some(&home) = held.first().filter(|_| wide.rowspan * wide.colspan > 1) else {
+            continue;
+        };
+        if held.iter().any(|&cell| cell != home) {
+            continue;
+        }
+        let reach = |track: fn(&ShapeCell) -> (u32, u32)| {
+            let (first, count) = track(wide);
+            let mut range = track(&new.cells[home]);
+            range.1 += range.0;
+            let single = || {
+                old.cells
+                    .iter()
+                    .zip(&pairs)
+                    .filter(|(c, _)| track(c).1 == 1)
+            };
+            let inside = |cell: &ShapeCell| (first..first + count).contains(&track(cell).0);
+            for (_, cells) in single().filter(|(c, _)| inside(c)) {
+                for place in cells.iter().map(|&to| track(&new.cells[to])) {
+                    range = (range.0.min(place.0), range.1.max(place.0 + place.1));
+                }
+            }
+            let crossed = single().filter(|(c, _)| !inside(c)).any(|(_, cells)| {
+                cells
+                    .iter()
+                    .map(|&to| track(&new.cells[to]))
+                    .any(|place| place.0 < range.1 && place.0 + place.1 > range.0)
+            });
+            (!crossed).then_some(range)
+        };
+        let (Some(rows), Some(cols)) =
+            (reach(|c| (c.row, c.rowspan)), reach(|c| (c.col, c.colspan)))
+        else {
+            continue;
+        };
+        let met: Vec<usize> = (0..new.cells.len())
+            .filter(|&at| {
+                let cell = &new.cells[at];
+                at != home
+                    && !gone[at]
+                    && cell.row < rows.1
+                    && cell.row + cell.rowspan > rows.0
+                    && cell.col < cols.1
+                    && cell.col + cell.colspan > cols.0
+            })
+            .collect();
+        let whole = |cell: &ShapeCell| {
+            cell.empty
+                && cell.row >= rows.0
+                && cell.row + cell.rowspan <= rows.1
+                && cell.col >= cols.0
+                && cell.col + cell.colspan <= cols.1
+        };
+        if met.iter().any(|&at| !whole(&new.cells[at])) {
+            continue;
+        }
+        met.iter().for_each(|&at| gone[at] = true);
+        let cell = &mut new.cells[home];
+        (cell.row, cell.rowspan) = (rows.0, rows.1 - rows.0);
+        (cell.col, cell.colspan) = (cols.0, cols.1 - cols.0);
+    }
+    let mut gone = gone.into_iter();
+    new.cells.retain(|_| !gone.next().unwrap_or(false));
+    let titled = |row: u32| {
+        let mut line = new.cells.iter().filter(|c| c.row == row).peekable();
+        line.peek().is_some() && line.all(|c| c.header)
+    };
+    let heads: Vec<(u32, u32)> = new
+        .cells
+        .iter()
+        .filter(|c| c.header && c.rowspan > 1 && !c.empty && titled(c.row))
+        .map(|c| (c.row, c.row + c.rowspan))
+        .collect();
+    for cell in &mut new.cells {
+        let end = cell.row + cell.rowspan;
+        cell.header |= heads.iter().any(|h| cell.row >= h.0 && end <= h.1);
+    }
 }
 
 struct Placed {
@@ -231,6 +264,10 @@ impl Placed {
     fn sure(&self) -> bool {
         self.covered >= COVERED && self.confirmed >= CONFIRMED && self.strayed <= STRAYED
     }
+}
+
+fn numeric(text: &str) -> bool {
+    text.contains(char::is_numeric)
 }
 
 fn leader(token: &str) -> bool {
@@ -414,14 +451,25 @@ impl Matching<'_> {
             *whole = Some(whole.map_or(*self.spot(at), |w| w.union(self.spot(at))));
         }
         let mut columns = vec![Vec::new(); self.columns];
+        let mut labels = vec![Vec::new(); self.columns];
         let mut rows = vec![Vec::new(); self.rows];
         for (field, whole) in self.fields.iter().zip(&found) {
             let Some(whole) = whole else { continue };
             if field.colspan == 1 {
-                columns[field.col as usize].push((whole.x, whole.right()));
+                let kind = if field.header {
+                    &mut labels
+                } else {
+                    &mut columns
+                };
+                kind[field.col as usize].push((whole.x, whole.right()));
             }
             if field.rowspan == 1 {
                 rows[field.row as usize].push((whole.y, whole.bottom()));
+            }
+        }
+        for (body, label) in columns.iter_mut().zip(labels) {
+            if body.is_empty() {
+                *body = label;
             }
         }
         Bands {
@@ -486,8 +534,8 @@ impl Matching<'_> {
 fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Option<Placed> {
     let rows = fields.iter().map(|f| f.row + f.rowspan).max()?;
     let columns = fields.iter().map(|f| f.col + f.colspan).max()?;
-    // Bound the dense grid too. A sparse transcript with large spans can
-    // use little markup and still force a huge rows x columns allocation.
+    // A sparse transcript with large spans can use little markup and still
+    // ask for a huge grid.
     if rows.checked_mul(columns)? > markup::MOST_SLOTS as u32 {
         return None;
     }
@@ -536,19 +584,8 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     let mut home: BTreeMap<u32, usize> = BTreeMap::new();
     for ((id, _), read) in matching.printed.iter().zip(&matching.given) {
         if let Some(read) = read {
-            let cell = matching.read[*read].0;
-            if home.insert(*id, cell).is_some_and(|other| other != cell) {
-                return None;
-            }
+            home.entry(*id).or_insert(matching.read[*read].0);
         }
-    }
-    if matching
-        .read
-        .iter()
-        .zip(&matching.used)
-        .any(|((_, text), used)| !used && text.chars().any(char::is_numeric))
-    {
-        return None;
     }
     let hull = home
         .keys()
@@ -565,20 +602,14 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     for (&id, &cell) in &home {
         held[cell].push(id);
     }
-    // A fully supported proposal can claim each cell using only source
-    // tokens. Never place a stray number later by nearest-box proximity.
-    if matching.printed.iter().any(|(id, token)| {
-        hull.contains_center(&page.words[*id as usize].bbox)
-            && !home.contains_key(id)
-            && token.chars().any(char::is_numeric)
-    }) {
-        return None;
-    }
     let confirmed = matching.used.iter().filter(|u| **u).count();
     let confirmed = confirmed as f32 / matching.used.len() as f32;
     let covered = found as f32 / all.max(1) as f32;
+    let mut fields = fields.to_vec();
+    exchange(page, &mut fields, &held, columns);
+    matching.fields = &fields;
     let bands = matching.bands();
-    let cells: Vec<ShapeCell> = fields
+    let mut cells: Vec<ShapeCell> = fields
         .iter()
         .zip(held)
         .map(|(field, words)| ShapeCell {
@@ -596,26 +627,9 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             words,
         })
         .collect();
-    // Check the assignments before level() can separate a displaced amount
-    // from its label or merge two halves of a reversed row.
-    if incompatible_positions(page, &cells) {
-        return None;
-    }
-    let strayed = strayed(&cells, &bands.columns);
+    let released = release(page, &mut cells);
     let (rows, cells) = level(page, &hull, cells, &bands.columns)?;
-    if conflicting_amounts(page, &cells) || !coherent_grid(page, &cells) {
-        return None;
-    }
-    // Reformatting a proposed header must never silently renumber an
-    // anchored value. Compare the ultimate addresses with the matched fields.
-    if cells.iter().any(|cell| {
-        cell.words.iter().any(|id| {
-            let field = &fields[home[id]];
-            field.row != cell.row || field.col != cell.col
-        })
-    }) {
-        return None;
-    }
+    let strayed = strayed(&cells, &bands.columns, released);
     Some(Placed {
         covered,
         confirmed,
@@ -633,138 +647,126 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     })
 }
 
-// For numeric tables, simple cells in a printed row must have compatible
-// vertical extents. Bound each column independently of the proposed boxes.
-// Adjacent columns need a possible dividing line on every ordinary row.
-// Spanning headers and multi-row cells have no unique edge, so skip those.
-fn coherent_grid(page: &PageInput, cells: &[ShapeCell]) -> bool {
-    let numeric = |c: &ShapeCell| {
-        c.words
-            .iter()
-            .any(|&id| page.words[id as usize].text.chars().any(char::is_numeric))
+// The printed position decides where a number stands. A claim that the page
+// contradicts is given up, and the number is then placed by its position:
+// two amounts of a row in the opposite order, an amount above one that belongs
+// to an earlier row, or an amount across a gutter in the next, empty column.
+// Returns how many cells gave up a number.
+fn release(page: &PageInput, cells: &mut [ShapeCell]) -> usize {
+    let numbers = |cell: &ShapeCell| -> Vec<u32> {
+        let ids = cell.words.iter().copied();
+        ids.filter(|&id| numeric(&page.words[id as usize].text))
+            .collect()
     };
-    if !cells.iter().any(numeric) {
-        return true;
+    let single: Vec<usize> = (0..cells.len())
+        .filter(|&at| !cells[at].empty && cells[at].rowspan == 1 && cells[at].colspan == 1)
+        .collect();
+    let mut wrong: BTreeMap<usize, HashSet<u32>> = BTreeMap::new();
+    let mut rows: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    let mut tracks: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for &at in &single {
+        rows.entry(cells[at].row).or_default().push(at);
+        if !numbers(&cells[at]).is_empty() {
+            tracks.entry(cells[at].col).or_default().push(at);
+        }
     }
-    let mut columns = BTreeMap::<u32, Rect>::new();
-    let mut previous_bottom = f32::NEG_INFINITY;
-    for row in cells.chunk_by(|a, b| a.row == b.row) {
-        let mut top = f32::NEG_INFINITY;
-        let mut bottom = f32::INFINITY;
-        let mut first = f32::INFINITY;
-        let mut last = f32::NEG_INFINITY;
-        for cell in row
-            .iter()
-            .filter(|c| !c.empty && c.rowspan == 1 && c.colspan == 1)
-        {
-            let bbox = cell.bbox;
-            top = top.max(bbox.y);
-            bottom = bottom.min(bbox.bottom());
-            first = first.min(bbox.y);
-            last = last.max(bbox.bottom());
-            columns
-                .entry(cell.col)
-                .and_modify(|b| *b = b.union(&bbox))
-                .or_insert(bbox);
-        }
-        if top >= bottom || first < previous_bottom {
-            return false;
-        }
-        previous_bottom = previous_bottom.max(last);
-    }
-    let mut earlier: Option<Rect> = None;
-    let mut forward = true;
-    let mut backward = true;
-    for &bbox in columns.values() {
-        if let Some(prev) = earlier {
-            forward &= prev.right() <= bbox.x;
-            backward &= bbox.right() <= prev.x;
-        }
-        earlier = Some(bbox);
-    }
-    forward || backward
-}
-
-// A single cell cannot justify spanning a wide numeric gutter. This also
-// catches a missing separator in a transcription with perfect word recall.
-// Keep narrow groups such as '1 234' and allow multi-line addresses.
-fn incompatible_positions(page: &PageInput, cells: &[ShapeCell]) -> bool {
-    let mut last = BTreeMap::<u32, &ShapeCell>::new();
-    for cell in cells {
-        let mut numbers: Vec<_> = cell
-            .words
-            .iter()
-            .map(|&id| &page.words[id as usize])
-            .filter(|w| w.text.chars().any(char::is_numeric))
-            .collect();
-        if numbers.is_empty() {
-            continue;
-        }
-        if cell.rowspan == 1
-            && cell.colspan == 1
-            && let Some(previous) = last.insert(cell.col, cell)
-            && previous.row < cell.row
-            && cell.bbox.bottom() <= previous.bbox.y
-        {
-            return true;
-        }
-        numbers.sort_unstable_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
-        for pair in numbers.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let scale = a.size.max(b.size).max(a.bbox.h).max(b.bbox.h).max(1.);
-            if b.bbox.x - a.bbox.right() > scale
-                && same_line((a.bbox.y, a.bbox.bottom()), (b.bbox.y, b.bbox.bottom()))
-            {
-                return true;
+    let mut directions = [Vec::new(), Vec::new()];
+    for row in rows.values_mut() {
+        row.sort_by_key(|&at| cells[at].col);
+        for pair in row.windows(2) {
+            let (a, b) = (&cells[pair[0]], &cells[pair[1]]);
+            if same_line(depth(a), depth(b)) && a.bbox.overlap_x(&b.bbox) <= 0.0 {
+                directions[usize::from(b.bbox.x < a.bbox.x)].push((pair[0], pair[1]));
             }
         }
     }
-    false
-}
-
-// A transposed pair of amounts can widen both fitted column bands until
-// both assignments pass. Compare the actual printed order across rows.
-// Either direction is fine if consistent. Skip merged and ambiguous pairs.
-fn conflicting_amounts(page: &PageInput, cells: &[ShapeCell]) -> bool {
-    let numeric = |cell: &ShapeCell| {
-        cell.words
-            .iter()
-            .any(|&id| page.words[id as usize].text.chars().any(char::is_numeric))
+    // A right-to-left table runs the other way in every row.
+    let [forward, backward] = &directions;
+    let fewer = if backward.len() > forward.len() {
+        forward
+    } else {
+        backward
     };
-    #[derive(Default)]
-    struct Order {
-        forward: bool,
-        backward: bool,
-        has_numbers: bool,
+    for &(a, b) in fewer {
+        let (own, next) = (numbers(&cells[a]), numbers(&cells[b]));
+        if !own.is_empty() && !next.is_empty() {
+            wrong.entry(a).or_default().extend(own);
+            wrong.entry(b).or_default().extend(next);
+        }
     }
-    let mut order = Order::default();
-    // A direction established by printed labels also protects a row where
-    // adjacent figures have been reversed throughout the column. Allow RTL.
-    for row in cells.chunk_by(|a, b| a.row == b.row) {
-        let mut previous = None;
-        for b in row.iter().filter(|c| !c.empty) {
-            let Some(a): Option<&ShapeCell> = previous.replace(b) else {
-                continue;
-            };
-            if a.colspan != 1
-                || b.colspan != 1
-                || a.rowspan != 1
-                || b.rowspan != 1
-                || !same_line(depth(a), depth(b))
-                || a.bbox.overlap_x(&b.bbox) > 0.0
+    for track in tracks.values_mut() {
+        track.sort_by_key(|&at| cells[at].row);
+        let mut above: Vec<usize> = Vec::new();
+        for &at in track.iter() {
+            let mut kept = true;
+            while let Some(&last) = above.last()
+                && cells[last].row < cells[at].row
+                && cells[at].bbox.bottom() <= cells[last].bbox.y
             {
+                for cell in [last, at] {
+                    wrong.entry(cell).or_default().extend(numbers(&cells[cell]));
+                }
+                kept = false;
+                above.pop();
+            }
+            if kept {
+                above.push(at);
+            }
+        }
+    }
+    let filled: HashSet<(u32, u32)> = cells
+        .iter()
+        .filter(|c| !c.empty)
+        .flat_map(|c| {
+            let down = c.row..c.row + c.rowspan;
+            down.flat_map(|row| (c.col..c.col + c.colspan).map(move |col| (row, col)))
+        })
+        .collect();
+    for &at in &single {
+        let cell = &cells[at];
+        let mut found = numbers(cell);
+        found.sort_by(|&a, &b| {
+            let x = |id: u32| page.words[id as usize].bbox.x;
+            x(a).total_cmp(&x(b))
+        });
+        // The other amounts of a column show where the column stands.
+        let within = |id: u32, col: u32| {
+            let spot = &page.words[id as usize].bbox;
+            let track = tracks.get(&col).into_iter().flatten();
+            track
+                .filter(|&&other| other != at)
+                .any(|&other| cells[other].bbox.overlap_x(spot) > 0.0)
+        };
+        for pair in found.windows(2) {
+            let [a, b] = [pair[0], pair[1]].map(|id| &page.words[id as usize]);
+            let scale = a.size.max(b.size).max(a.bbox.h).max(b.bbox.h).max(1.0);
+            let line = |r: &Rect| (r.y, r.bottom());
+            if b.bbox.x - a.bbox.right() <= scale || !same_line(line(&a.bbox), line(&b.bbox)) {
                 continue;
             }
-            let state = &mut order;
-            state.forward |= a.bbox.right() <= b.bbox.x;
-            state.backward |= b.bbox.right() <= a.bbox.x;
-            state.has_numbers |= numeric(a) && numeric(b);
-            if state.forward && state.backward && state.has_numbers {
-                return true;
+            for &id in pair {
+                let beside = [cell.col.checked_sub(1), cell.col.checked_add(1)];
+                if !within(id, cell.col)
+                    && beside
+                        .into_iter()
+                        .flatten()
+                        .any(|col| within(id, col) && !filled.contains(&(cell.row, col)))
+                {
+                    wrong.entry(at).or_default().insert(id);
+                }
             }
         }
     }
-    false
+    for (&at, gone) in &wrong {
+        let cell = &mut cells[at];
+        cell.words.retain(|id| !gone.contains(id));
+        let left = cell.words.iter().map(|&id| page.words[id as usize].bbox);
+        match left.reduce(|a, b| a.union(&b)) {
+            Some(bbox) => cell.bbox = bbox,
+            None => cell.empty = true,
+        }
+    }
+    wrong.len()
 }
 
 type Extent = (f32, f32);
@@ -796,6 +798,45 @@ fn boxed(page: &PageInput, area: &Rect, sides: Extent, extent: Extent) -> bool {
     }) && !page.rules.iter().any(|r| {
         r.h <= 2.0 && r.cy() > extent.0 + 2.0 && r.cy() < extent.1 - 2.0 && r.overlap_x(area) > 0.0
     })
+}
+
+fn exchange(page: &PageInput, fields: &mut [Field], held: &[Vec<u32>], columns: u32) {
+    let mut bodies: Vec<Option<Rect>> = vec![None; columns as usize];
+    let mut labels = bodies.clone();
+    for (field, words) in fields.iter().zip(held).filter(|(f, _)| f.colspan == 1) {
+        let kind = if field.header {
+            &mut labels
+        } else {
+            &mut bodies
+        };
+        let whole = &mut kind[field.col as usize];
+        for &id in words {
+            let spot = page.words[id as usize].bbox;
+            *whole = Some(whole.map_or(spot, |w| w.union(&spot)));
+        }
+    }
+    for left in 0..(columns as usize).saturating_sub(1) {
+        let (from, to) = match (bodies[left], bodies[left + 1]) {
+            (Some(_), None) => (left, left + 1),
+            (None, Some(_)) => (left + 1, left),
+            _ => continue,
+        };
+        let under = |label: usize| {
+            labels[label]
+                .zip(bodies[from])
+                .map_or(0.0, |(l, b)| l.overlap_x(&b))
+        };
+        if under(to) > under(from).max(0.0) {
+            bodies.swap(from, to);
+            for field in fields.iter_mut().filter(|f| f.colspan == 1 && !f.header) {
+                if field.col as usize == from {
+                    field.col = to as u32;
+                } else if field.col as usize == to {
+                    field.col = from as u32;
+                }
+            }
+        }
+    }
 }
 
 fn slot(field: &Field, bands: &Bands) -> Rect {
@@ -851,9 +892,9 @@ fn astray(cell: &ShapeCell, columns: &[Extent]) -> bool {
         || cell.bbox.cx() > columns[last].1 + slack
 }
 
-fn strayed(cells: &[ShapeCell], columns: &[Extent]) -> f32 {
+fn strayed(cells: &[ShapeCell], columns: &[Extent], released: usize) -> f32 {
     let filled = cells.iter().filter(|c| !c.empty);
-    let (mut lost, mut all) = (0, 0);
+    let (mut lost, mut all) = (released, released);
     for cell in filled {
         all += 1;
         let at = cell.col as usize;
@@ -952,6 +993,30 @@ fn centre(cells: &mut [ShapeCell], members: &[usize], columns: &[Extent]) {
     }
 }
 
+fn narrow(cells: &mut [ShapeCell], columns: &[Extent]) {
+    let Some(&end) = columns.last() else {
+        return;
+    };
+    for cell in cells {
+        if cell.empty || cell.colspan == 1 {
+            continue;
+        }
+        let next = columns.get(cell.col as usize + 1).map_or(end.1, |c| c.0);
+        let left = columns[cell.col as usize].0 + cell.bbox.h;
+        if !cell.header && cell.bbox.x < left && cell.bbox.right() < next {
+            cell.colspan = 1;
+        }
+        if cell.colspan as usize != columns.len() {
+            continue;
+        }
+        let off = |first: usize| ((columns[first].0 + end.1) / 2.0 - cell.bbox.cx()).abs();
+        if columns.len() > 2 && cell.bbox.x > columns[0].1 && off(1) + 0.5 * cell.bbox.h < off(0) {
+            cell.col = 1;
+            cell.colspan -= 1;
+        }
+    }
+}
+
 fn level(
     page: &PageInput,
     area: &Rect,
@@ -959,6 +1024,7 @@ fn level(
     columns: &[Extent],
 ) -> Option<(u32, Vec<ShapeCell>)> {
     let rows = cells.iter().map(|c| c.row + c.rowspan).max().unwrap_or(0);
+    narrow(&mut cells, columns);
     let mut lines = printed_lines(page, area, &cells, rows);
     for (at, cell) in cells.iter_mut().enumerate() {
         let extent = depth(cell);
@@ -1011,6 +1077,10 @@ fn level(
             && same_line(a, b)
         {
             let members: Vec<usize> = above.cells.iter().chain(&line.cells).copied().collect();
+            let gap = |cell: &ShapeCell, c: u32| {
+                let band = columns[c as usize];
+                (band.0 - cell.bbox.cx()).max(cell.bbox.cx() - band.1)
+            };
             let mut places: Vec<(u32, u32)> = members
                 .iter()
                 .map(|&m| {
@@ -1023,19 +1093,25 @@ fn level(
                     if cell.colspan == 1 || !crowded {
                         return (cell.col, cell.colspan);
                     }
-                    let gap = |c: &u32| {
-                        let band = columns[*c as usize];
-                        (band.0 - cell.bbox.cx()).max(cell.bbox.cx() - band.1)
-                    };
                     let nearest = (cell.col..cell.col + cell.colspan)
-                        .min_by(|a, b| gap(a).total_cmp(&gap(b)));
+                        .min_by(|&a, &b| gap(cell, a).total_cmp(&gap(cell, b)));
                     (nearest.unwrap_or(cell.col), 1)
                 })
                 .collect();
-            let wanted = places.clone();
-            places.sort_unstable();
-            if places.windows(2).all(|p| p[0].0 + p[0].1 <= p[1].0) {
-                for (&member, (col, colspan)) in members.iter().zip(wanted) {
+            let apart = |places: &[(u32, u32)]| {
+                let mut places = places.to_vec();
+                places.sort_unstable();
+                places.windows(2).all(|p| p[0].0 + p[0].1 <= p[1].0)
+            };
+            if !apart(&places) {
+                for (place, &m) in places.iter_mut().zip(&members) {
+                    let nearest = (0..columns.len() as u32)
+                        .min_by(|&a, &b| gap(&cells[m], a).total_cmp(&gap(&cells[m], b)));
+                    *place = (nearest.unwrap_or(place.0), 1);
+                }
+            }
+            if apart(&places) {
+                for (&member, (col, colspan)) in members.iter().zip(places) {
                     cells[member].col = col;
                     cells[member].colspan = colspan;
                 }
@@ -1096,15 +1172,28 @@ fn level(
     if slots > markup::MOST_SLOTS {
         return None;
     }
+    // One slot has one owner. A cell that reaches into another one keeps a
+    // free slot of its own span.
     let mut held = vec![false; slots];
-    for cell in &out {
-        for row in cell.row..cell.row + cell.rowspan {
-            for col in cell.col..cell.col + cell.colspan {
-                let slot = held.get_mut(row as usize * columns.len() + col as usize)?;
-                if std::mem::replace(slot, true) {
-                    return None;
-                }
-            }
+    out.sort_by_key(|c| (c.rowspan * c.colspan, c.row, c.col));
+    for cell in &mut out {
+        let span = |cell: &ShapeCell| -> Vec<(u32, u32)> {
+            (cell.row..cell.row + cell.rowspan)
+                .flat_map(|row| (cell.col..cell.col + cell.colspan).map(move |col| (row, col)))
+                .collect()
+        };
+        let at = |(row, col): (u32, u32)| row as usize * columns.len() + col as usize;
+        let own = span(cell);
+        if own.iter().any(|&slot| at(slot) >= slots) {
+            return None;
+        }
+        if own.iter().any(|&slot| held[at(slot)]) {
+            let free = own.iter().find(|&&slot| !held[at(slot)])?;
+            (cell.row, cell.col) = *free;
+            (cell.rowspan, cell.colspan) = (1, 1);
+        }
+        for slot in span(cell) {
+            held[at(slot)] = true;
         }
     }
     for (at, _) in held.iter().enumerate().filter(|(_, held)| !**held) {
@@ -1129,8 +1218,71 @@ fn level(
 }
 
 #[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::Word;
+
+    #[test]
+    fn cells_take_printed_words_and_none_that_was_misread() {
+        let printed = [
+            ("Item", 50.0, 100.0),
+            ("Change", 210.0, 100.0),
+            ("Sales", 50.0, 120.0),
+            ("5", 190.0, 120.0),
+            ("2%", 260.0, 120.0),
+            ("Costs", 50.0, 140.0),
+            ("5", 190.0, 140.0),
+            ("3%", 260.0, 140.0),
+        ];
+        let mut page = PageInput {
+            width: 600.0,
+            height: 800.0,
+            words: printed
+                .iter()
+                .map(|&(text, x, y)| Word {
+                    text: text.into(),
+                    bbox: Rect::from_edges(x, y, x + 7.0 * text.len() as f32, y + 10.0),
+                    size: 10.0,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let reading = "![table](50,50,600,950) <table><tr><th>Item</th><th>Change</th></tr>\
+            <tr><td>Sales</td><td>5</td><td>2%</td></tr>\
+            <tr><td>Costs</td><td>5</td><td>8%</td></tr></table>";
+        adopt(
+            &mut page,
+            &[],
+            Rect::from_edges(0.0, 90.0, 600.0, 160.0),
+            reading,
+        );
+        let regions = page.regions.expect("the table is placed");
+        let table = regions[0].table.as_ref().expect("the region is a table");
+        let cells: Vec<(u32, u32, u32, &[u32])> = table
+            .cells
+            .iter()
+            .map(|c| (c.row, c.col, c.colspan, c.words.as_slice()))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                (0, 0, 1, &[0][..]),
+                (0, 1, 2, &[1]),
+                (1, 0, 1, &[2]),
+                (1, 1, 1, &[3]),
+                (1, 2, 1, &[4]),
+                (2, 0, 1, &[5]),
+                (2, 1, 1, &[6]),
+                (2, 2, 1, &[]),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
 mod source_order_tests {
-    use super::{adopt, preserve_headers, strips};
+    use super::{adopt, strips, widen};
     use librarian_core::layout::{
         DocumentInput, Font, ModelRegion, PageInput, Rect, RegionKind, ShapeCell, TableShape, Word,
         markdown, reconstruct,
@@ -1232,8 +1384,11 @@ mod source_order_tests {
         for (i, c) in proposal.cells.iter_mut().enumerate() {
             c.words.push(i as u32);
         }
+        let readable = |shape: &TableShape| -> Vec<u32> {
+            shape.cells.iter().flat_map(|c| c.words.clone()).collect()
+        };
         let mut occupied = proposal.clone();
-        preserve_headers(&old, &mut occupied);
+        widen(&page, &readable(&occupied.clone()), &old, &mut occupied);
         assert_eq!(occupied.cells[1].colspan, 1);
         assert_eq!(occupied.cells[2].words, vec![2]);
         proposal.cells[2].words.clear();
@@ -1244,58 +1399,52 @@ mod source_order_tests {
                 c.words.clear();
             }
         }
-        preserve_headers(&old, &mut unsupported);
+        widen(
+            &page,
+            &readable(&unsupported.clone()),
+            &old,
+            &mut unsupported,
+        );
         assert_eq!(unsupported.cells[1].colspan, 1);
-        preserve_headers(&old, &mut proposal);
+        widen(&page, &readable(&proposal.clone()), &old, &mut proposal);
         assert_eq!(proposal.cells[1].colspan, 2);
         assert_eq!(proposal.cells.len(), 11);
         assert_eq!(proposal.cells[2].words, vec![3]);
     }
 
     #[test]
-    fn advisory_review_preserves_initial_export_even_on_a_conflict() {
+    fn a_careful_reading_is_exported_and_sent_to_review() {
         use librarian_core::layout::Tier;
-        for corrupt in [false, true] {
+        for reason in ["matched", "replaced", "retained"] {
             let page = ledger(4);
-            let strip = strips(&page)[0];
-            let proposal = reading(&page, 5);
+            let strip = strips(&page, &[])[0];
+            let proposal = match reason {
+                "matched" => reading(&page, 5),
+                // The second reading finds no header row.
+                "replaced" => reading(&page, 5).replace("th>", "td>"),
+                // Nothing in this answer is printed on the page.
+                _ => "![table](0,0,1000,1000) <table><tr><td>x</td></tr></table>".into(),
+            };
             let mut input = DocumentInput {
                 format: "pdf".into(),
                 fonts: vec![Font::default()],
                 pages: vec![page],
                 ..Default::default()
             };
-            let initial = reconstruct(&input);
-            let doc = crate::structure::checked_readings(&mut input, |d| {
-                let page = &mut d.pages[0];
-                adopt(page, strip, &proposal);
-                let region = &mut page.regions.as_mut().unwrap()[0];
-                assert!(region.spelled());
-                if corrupt {
-                    // Simulate an extra claim which cannot match the exported word map.
-                    region.table.as_mut().unwrap().cells[0].words.push(0);
-                }
+            let doc = crate::structure::checked_readings(&mut input, |d, _| {
+                adopt(&mut d.pages[0], &[], strip, &proposal);
                 Ok(())
             })
             .unwrap();
             assert!(doc.stats.accounted());
-            assert_eq!(
-                markdown(&doc, Default::default()),
-                markdown(&initial, Default::default())
-            );
-            assert_eq!(
-                serde_json::to_value(&initial.elements).unwrap(),
-                serde_json::to_value(&doc.elements).unwrap()
-            );
+            let text = markdown(&doc, Default::default());
+            assert!(text.contains("| Revenue | $1200 | $9800 |"), "{text}");
+            let headed = doc.elements.iter().flat_map(|e| &e.cells).any(|c| c.header);
+            assert_eq!(headed, reason != "replaced");
             assert_eq!(doc.routing[0].tier, Tier::Review);
             assert_eq!(doc.pages[0].tier, Tier::Review);
             assert_eq!(doc.stats.tiers["review"], 1);
-            assert_eq!(
-                doc.routing[0].reasons.last().unwrap().contains("retained"),
-                corrupt
-            );
-            assert!(!input.pages[0].regions.as_ref().unwrap()[0].spelled());
-            assert!(markdown(&doc, Default::default()).contains("| Revenue | $1200 | $9800 |"));
+            assert!(doc.routing[0].reasons.last().unwrap().contains(reason));
         }
     }
 
@@ -1303,9 +1452,9 @@ mod source_order_tests {
     fn accepts_matching_amounts_and_keeps_source_word_ids() {
         for n in SIZES {
             let mut page = ledger(n);
-            let strip = strips(&page)[0];
+            let strip = strips(&page, &[])[0];
             let proposal = reading(&page, n + 1);
-            adopt(&mut page, strip, &proposal);
+            adopt(&mut page, &[], strip, &proposal);
             assert!(page.regions.as_ref().unwrap()[0].spelled());
             assert!(output(page).contains("| Revenue | $1200 | $9800 |"));
         }
@@ -1316,10 +1465,10 @@ mod source_order_tests {
         let mut failures = Vec::new();
         for n in SIZES {
             let mut page = ledger(n);
-            let strip = strips(&page)[0];
+            let strip = strips(&page, &[])[0];
             let proposal =
                 reading(&page, n + 1).replace("$1200</td><td>$9800", "$9800</td><td>$1200");
-            adopt(&mut page, strip, &proposal);
+            adopt(&mut page, &[], strip, &proposal);
             let actual = output(page);
             if !actual.contains("| Revenue | $1200 | $9800 |") {
                 failures.push(n);
@@ -1335,7 +1484,7 @@ mod source_order_tests {
     fn protects_printed_rows_and_numeric_gutters() {
         for n in SIZES.into_iter().filter(|&n| n >= 2) {
             let original = ledger(n);
-            let strip = strips(&original)[0];
+            let strip = strips(&original, &[])[0];
             let good = reading(&original, n + 1);
             for proposal in [
                 good.replace("$1200", "TEMP")
@@ -1344,9 +1493,12 @@ mod source_order_tests {
                 good.replace("$1200</td><td>$9800", "$1200 $9800</td><td>"),
             ] {
                 let mut page = original.clone();
-                adopt(&mut page, strip, &proposal);
-                assert!(!page.regions.as_ref().unwrap()[0].spelled());
-                assert!(output(page).contains("| Revenue | $1200 | $9800 |"));
+                adopt(&mut page, &[], strip, &proposal);
+                let actual = output(page);
+                assert!(
+                    actual.contains("| Revenue | $1200 | $9800 |"),
+                    "{n} rows\n{actual}"
+                );
             }
         }
     }
@@ -1355,9 +1507,9 @@ mod source_order_tests {
     fn never_exports_an_invented_amount() {
         for n in SIZES {
             let mut page = ledger(n);
-            let strip = strips(&page)[0];
+            let strip = strips(&page, &[])[0];
             let proposal = reading(&page, n + 1).replace("$9800", "$7777");
-            adopt(&mut page, strip, &proposal);
+            adopt(&mut page, &[], strip, &proposal);
             let actual = output(page);
             assert!(!actual.contains("$7777"));
             assert!(actual.contains("| Revenue | $1200 | $9800 |"));
@@ -1367,19 +1519,19 @@ mod source_order_tests {
     #[test]
     fn whole_crop_replay_needs_a_complete_table() {
         let mut page = ledger(3);
-        let strip = strips(&page)[0];
+        let strip = strips(&page, &[])[0];
         let tagged = reading(&page, 4);
         let bare = &tagged[tagged.find("<table>").unwrap()..];
-        adopt(&mut page, strip, bare.trim_end_matches("</table>"));
+        adopt(&mut page, &[], strip, bare.trim_end_matches("</table>"));
         assert!(!page.regions.as_ref().unwrap()[0].spelled());
-        adopt(&mut page, strip, bare);
+        adopt(&mut page, &[], strip, bare);
         assert!(page.regions.as_ref().unwrap()[0].spelled());
     }
 
     #[test]
-    fn refuses_duplicate_claims_and_missing_numbers_even_in_long_tables() {
+    fn printed_amounts_survive_repeated_blocks_and_missing_numbers_in_long_tables() {
         let page = ledger(20);
-        let strip = strips(&page)[0];
+        let strip = strips(&page, &[])[0];
         let good = reading(&page, 21);
         for proposal in [
             format!("{good}\n{good}"),
@@ -1388,8 +1540,8 @@ mod source_order_tests {
             good.replace("2024", "2025").replace("$1200", "$9800"),
         ] {
             let mut test = page.clone();
-            adopt(&mut test, strip, &proposal);
-            assert!(test.regions.as_ref().unwrap().iter().all(|r| !r.spelled()));
+            adopt(&mut test, &[], strip, &proposal);
+            assert_eq!(test.regions.as_ref().unwrap().len(), 1);
             assert!(output(test).contains("| Revenue | $1200 | $9800 |"));
         }
     }
@@ -1417,13 +1569,23 @@ mod source_order_tests {
                 tables.reverse();
             }
             page.regions = Some(tables);
-            let strip = strips(&page)[0];
+            let strip = strips(&page, &[])[0];
             // The proposal spans both tables and omits the final row of the second.
             let proposal = reading(&page, 4);
-            adopt(&mut page, strip, &proposal);
+            adopt(&mut page, &[], strip, &proposal);
             let kept = page.regions.as_ref().unwrap();
             assert_eq!(kept.len(), 2, "reversed input order = {reverse}");
             assert!(kept.iter().all(|region| !region.spelled()));
         }
+    }
+
+    #[test]
+    fn a_long_table_keeps_a_record_that_the_reading_left_out() {
+        let mut page = ledger(20);
+        let strip = strips(&page, &[])[0];
+        let proposal = reading(&page, 20);
+        adopt(&mut page, &[], strip, &proposal);
+        assert!(!page.regions.as_ref().unwrap()[0].spelled());
+        assert!(output(page).contains("| Item20 | $2001 | $2002 |"));
     }
 }

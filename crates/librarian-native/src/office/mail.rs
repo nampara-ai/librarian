@@ -1,13 +1,20 @@
 use super::{
     build::{Builder, Rich, Style, letters},
-    charset, html, rtf,
+    charset, html, rtf, tnef,
 };
+use crate::parse::Attach;
 use anyhow::Result;
 use base64::Engine;
 use librarian_core::layout::{Document, Role};
 use std::path::Path;
 
-const NESTING: u32 = 20;
+pub const NESTING: u32 = 20;
+
+pub struct Attached {
+    pub name: Option<String>,
+    pub kind: String,
+    pub data: Option<Vec<u8>>,
+}
 
 #[derive(Default)]
 pub struct Letter {
@@ -16,7 +23,7 @@ pub struct Letter {
     pub html: Option<String>,
     pub plain: Option<String>,
     pub rtf: Option<Vec<u8>>,
-    pub attached: Vec<String>,
+    pub attached: Vec<Attached>,
     pub inner: Vec<Letter>,
 }
 
@@ -234,6 +241,10 @@ fn sections<'a>(body: &'a [u8], boundary: &str) -> Vec<&'a [u8]> {
     out
 }
 
+fn blank(text: &str) -> bool {
+    text.trim().is_empty()
+}
+
 fn gather(part: &Part<'_>, letter: &mut Letter, depth: u32) {
     let kind = part
         .header("content-type")
@@ -281,15 +292,30 @@ fn gather(part: &Part<'_>, letter: &mut Letter, depth: u32) {
             }
         }
         _ => {
+            let data = part.data();
+            if let Some(packed) = tnef::letter(&data, depth + 1) {
+                if letter.html.is_none() && letter.plain.as_deref().is_none_or(blank) {
+                    letter.html = packed.html;
+                    letter.plain = packed.plain;
+                    letter.rtf = packed.rtf;
+                }
+                letter.attached.extend(packed.attached);
+                letter.inner.extend(packed.inner);
+                return;
+            }
             let inline = part.header("content-id").is_some() && kind.starts_with("image/");
             if !inline {
-                letter.attached.push(name.unwrap_or(kind));
+                letter.attached.push(Attached {
+                    name,
+                    kind,
+                    data: Some(data),
+                });
             }
         }
     }
 }
 
-fn parse(data: &[u8], depth: u32) -> Letter {
+pub fn parse(data: &[u8], depth: u32) -> Letter {
     let start = data
         .iter()
         .position(|b| !b.is_ascii_whitespace())
@@ -343,7 +369,7 @@ pub fn field(headers: &str, name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn write(letter: Letter, out: &mut Builder) -> u64 {
+fn write(letter: Letter, out: &mut Builder, attach: &mut Option<Attach<'_>>) -> Result<u64> {
     let mut rich = Rich::default();
     let bold = Style {
         bold: true,
@@ -360,7 +386,7 @@ fn write(letter: Letter, out: &mut Builder) -> u64 {
     out.add(Role::Title, Rich::plain(letter.subject));
     out.add(Role::Paragraph, rich);
     let blank = |text: &String| text.trim().is_empty();
-    let formatted = letter.rtf.and_then(|data| rtf::read(&data).ok());
+    let formatted = letter.rtf.and_then(|data| rtf::read(&data, false).ok());
     match (letter.html, formatted, letter.plain) {
         (Some(body), _, _) if !blank(&body) => count += html::write(&body, out),
         (_, Some(body), _) => {
@@ -376,37 +402,48 @@ fn write(letter: Letter, out: &mut Builder) -> u64 {
     if !letter.attached.is_empty() {
         let mut rich = Rich::default();
         rich.push("Attachments:", &bold);
-        rich.push(
-            &format!(" {}", letter.attached.join(", ")),
-            &Style::default(),
-        );
+        let mut unread = 0;
+        for (at, attached) in letter.attached.iter().enumerate() {
+            rich.push(if at == 0 { " " } else { ", " }, &Style::default());
+            let link = match (attach.as_mut(), &attached.data) {
+                (Some(attach), Some(data)) => {
+                    Some(attach(attached.name.as_deref().unwrap_or_default(), data)?)
+                }
+                _ => None,
+            };
+            unread += usize::from(link.is_none());
+            let style = Style {
+                link,
+                ..Style::default()
+            };
+            rich.push(attached.name.as_ref().unwrap_or(&attached.kind), &style);
+        }
         count += letters(&rich.text);
         out.add(Role::Paragraph, rich);
-        out.finding(format!(
-            "{} attachment(s) are named and not read",
-            letter.attached.len()
-        ));
+        if unread > 0 {
+            out.finding(format!("{unread} attachment(s) are named and not read"));
+        }
     }
     for inner in letter.inner {
         out.page += 1;
-        count += write(inner, out);
+        count += write(inner, out, attach)?;
     }
-    count
+    Ok(count)
 }
 
-pub fn finished(letter: Letter, format: &str) -> Document {
+pub fn finished(letter: Letter, format: &str, mut attach: Option<Attach<'_>>) -> Result<Document> {
     let mut out = Builder::new();
-    let count = write(letter, &mut out);
+    let count = write(letter, &mut out, &mut attach)?;
     out.source = Some(count);
-    out.finish(format)
+    Ok(out.finish(format))
 }
 
-pub fn read(path: &Path) -> Result<Document> {
+pub fn read(path: &Path, attach: Option<Attach<'_>>) -> Result<Document> {
     let data = std::fs::read(path)?;
     let letter = parse(&data, 0);
     anyhow::ensure!(
         !letter.fields.is_empty() || !letter.subject.is_empty(),
         "The file holds no message"
     );
-    Ok(finished(letter, "eml"))
+    finished(letter, "eml", attach)
 }

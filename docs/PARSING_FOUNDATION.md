@@ -120,6 +120,7 @@ The parser accepts files with these extensions, in any letter case.
 | Mail | `eml` `msg` |
 | Data and text | `csv` `tsv` `txt` |
 | Images | `png` `jpg` `jpeg` `tif` `tiff` `bmp` `webp` `gif` |
+| Collections | `zip` `mbox`, with the attachments option of section 3.1 |
 
 For formats other than PDF the content decides how the file is read, and the extension only where the content does not show it. A Word file saved as XML or named `.doc` while holding RTF or HTML is therefore read. Word files older than Word 97 and Excel files older than Excel 5.0 are refused. **PDF layout** in the graphical interface accepts PDF files only.
 
@@ -134,6 +135,19 @@ The PDF engine is PDFium. A Mac release candidate uses its own bundled PDFium, O
 ### 3.1 Files
 
 For a source `NAME.pdf` and a results folder, the parser writes `NAME.md` and `NAME.layout.json`. Section 6.1 of the Librarian reference gives the names used when two sources share one, and describes the record `librarian-parse.jsonl` that the parser keeps in the results folder. On retry a matching member is reused and a missing member is written. An intact pair recorded as limited can be upgraded when the source and settings still match. Other conflicting files are preserved unless `--replace` is given. Layout JSON records the source and Markdown BLAKE3 digests. Timing differences are ignored when comparing a repeated parse. On the command line, omitting the results folder prints the Markdown of one document.
+
+**Attached and embedded files.** With the attachments option the parser saves the files that a source holds in the folder `NAME.attachments`, and parses each of them that is of a kind listed in section 2.
+
+| Source | Files saved |
+| --- | --- |
+| `eml` | The parts marked as attachments, and other parts that are not the text of the message. A picture shown in the text is not saved. For a `winmail.dat` part, which Outlook writes, the files packed in it are saved in its place |
+| `msg` | The attachments, except pictures shown in the text |
+| `pdf` | The files listed in the document as embedded, as in a PDF portfolio. A file attached to a place on a page is counted and not saved |
+| Word, PowerPoint and Excel, in the current and the older binary formats | Embedded documents and packaged files. The data of charts, equations and form controls are not saved |
+| `zip` | Every file except hidden ones. One file may hold at most 512 MiB. Together they may hold 200 times the size of the archive, or 256 MiB where that is more |
+| `mbox` | Each message, as `00001.eml` and so on |
+
+A message attached to a message is written into the Markdown of the outer message and is not saved as a file. The Markdown of a mail message, an archive or a mailbox links to the saved files. For the other sources the files are saved without a link. A file that cannot be saved, for example an encrypted member of an archive, is named or counted, and reported. Files embedded in OpenDocument, RTF, HTML and EPUB files are not saved.
 
 #### Inspect a PDF in the graphical interface
 
@@ -179,13 +193,17 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | List item | `- text`. A printed number or letter label is kept after the dash |
 | Code | A fenced block |
 | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
-| Picture | An HTML comment giving the page and the position. Labels printed inside the picture follow |
+| Picture | An HTML comment giving the page and the position, or a link to the saved picture with the images option. Labels printed inside the picture, or its description in an Office file, follow |
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
-In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Printed list labels retain their styles. Table cells, including header cells, carry inline marks. Titles and headings omit bold and links. A single fixed-width span over a multiword alphabetic heading is rendered as prose. An inline code run can carry a deletion, link or script. A raised ordinal suffix keeps its superscript when the PDF records that position. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
+In paragraphs, captions, footnotes and list items, bold, italic and monospaced runs are marked with `**`, `*` (`***` for both) and backticks, and a link is written as `[text](address)`. Spaces and unpaired brackets in the address are percent-encoded. A link whose printed text is its own web or mail address, with or without brackets around it, is written once, as printed. Printed list labels retain their styles. Table cells, including header cells, carry inline marks. Titles and headings omit bold and links. A single fixed-width span over a multiword alphabetic heading is rendered as prose. An inline code run can carry a deletion, link or script. A raised ordinal suffix keeps its superscript when the PDF records that position. In a pipe table the first row is the header row, and a line break inside a cell is written as `<br>`. A paragraph that continues on the next page is joined into one. A table that continues on the next page is joined into one, and repeated header rows are dropped together. A change of unit headers starts a separate table. With page markers requested, `<!-- page N -->` is written before the first element of each page; no marker is written where a paragraph runs on across the boundary.
 
 The plain option omits inline marks and picture comments.
+
+With the redlines option inserted text is written between `<ins>` and `</ins>` and deleted text between `<del>` and `</del>`. The plain option keeps these marks.
+
+With the images option each picture is saved in the folder `NAME.images` as `page-P-N`, where P is the page and N counts the pictures of the document, and the Markdown links to it. For a PDF or an image file the picture is cut from the page as it is drawn at 200 dots per inch, with the labels that belong to it, and written as PNG. A page is drawn at least 900 and at most 2,600 pixels wide. A picture that covers 60 percent or more of a page that also has text is the paper of a scan, or a background, and is not saved. For Word, PowerPoint, Excel, OpenDocument and EPUB files the stored picture is copied unchanged, once for each file, so it can be of a kind that a browser does not show, such as EMF. Pictures inside table cells of these files, and the pictures of older binary Office files, RTF, web pages and mail, are not saved.
 
 ### 3.3 JSON
 
@@ -227,13 +245,14 @@ Each element:
 | `bbox` | `x`, `y`, `w`, `h` |
 | `order` | Position in the reading order of the document |
 | `font_size`, `bold` | Dominant size and weight |
-| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight` or `link` |
+| `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight`, `link` or `change`. A `change` has `edit`, which is `inserted` or `deleted`, and the `author` and `date` that the file records |
 | `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
+| `image_asset` | For a picture saved with the images option, its path relative to the Markdown file |
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `stacked` | The element is a line that follows the line above it in one group, as in an address |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
-| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (the file's bookmarks) or `model` (a table read by the table model of section 4.3) |
+| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats) or `model` (a table read by the table model of section 4.3) |
 | `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
 | `words` | Indices into the page's word list. Present with the words option |
 
@@ -314,7 +333,7 @@ The bundled engine works in these steps:
 
 Tesseract supplies a word box for size and stroke measurements. A separate line-height box supports matching with native words.
 
-**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. The measures and decision trees described under Levelling below judge bold and italic type on that layer as on recognized words. Raised digits are not looked for there. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 
@@ -350,18 +369,18 @@ Selective OCR considers a raster placement if it occupies at least 15 percent of
 
 **Careful reading.** `parse --ocr=careful` adds a third reader to step 4, for scans that are hard to read. It is a vision model, LightOnOCR 3 with 0.8 billion parameters, which runs on this computer in the `llama-server` program of llama.cpp. It can restore a line that the recognizers read badly, and it can also write fluent text that is not on the page. Its text is therefore a proposal, which the recognizer checks.
 
-1. **Which lines.** A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4. Lines shorter than twice their height are left out. The doubtful lines of a page are read in order of their score, best first. After at least 12 lines, the reader stops when fewer than one in six supplied any accepted word.
-2. **Reading.** Four lines at a time are cut from the page, set below each other on one image and read together. A truncated answer yields no candidates. Supported signs can become printable symbols. A line containing an unsupported formula command, such as a fraction that would lose its bar, is withheld. A rejected multiline display can also withhold following lines through its closing marker.
-3. **Matching.** Each line of the answer is assigned to the strip that supports it best, in order. A line that the model left out or added does not move the others.
-4. **Check.** The recognizer that read the line gives a probability for every letter at every place of the strip. The proposed text is laid over these probabilities along the best path. Its evidence is the mean of the logarithms along the path per letter. A line with an evidence of -2 or less is refused and keeps its earlier reading.
-5. **Words.** A word needs mean log evidence above −2. A proposed addition in a gap needs a score of at least 0.9 at every glyph. A replacement must cover one complete earlier word. The recognizer keeps omitted words and ambiguous matches, including proposals crossing word boundaries. The earlier word remains when every glyph scored at least 0.97. Each earlier letter at 0.4 or higher, and every digit or sign, needs its own aligned candidate position. A change to a letter requires stronger support and an earlier score below 0.9. Letters below 0.4 can realign. A change to a digit or sign requires an earlier score below 0.4 and new support of at least 0.9.
-6. **Confidence.** A proposed digit or sign with a score below 0.4 disqualifies its word. A digit or sign without an identical aligned glyph needs at least 0.9, even inside a replacement word. An accepted word has confidence exp(evidence / 4), capped by its weakest digit or sign. Accepted words carry `reread` with the words option. Retained words keep their earlier glyph scores. These checks can miss real corrections or retain incorrect OCR. Compare important values with the source image.
+1. **Which pages.** A page or image is read if at least one line on it is doubtful. A line is doubtful when its score is below 0.9, or when a word of three or more letters holds a letter with a score below 0.4.
+2. **Reading.** The whole page is shown to the model once, with at most 2048 pixels on its longer side. The model writes out the text in blocks and states the position of each block. Formula marks in the answer are written as plain signs, and the bar of a fraction as `/`. The reading ends early when the answer repeats itself, and the last 4,000 bytes, which hold the repetition, are dropped. It also ends when the answer exceeds a length that follows from the length of the printed lines, with a limit of 9,000 tokens. The blocks finished by then are used.
+3. **Matching.** A line belongs to the block that covers at least 40 percent of its area. The letters of the lines of a block are aligned with the letters of the block, and each line receives its part of the text. In a table each line receives the part of a cell that is most like it, if 60 percent of the letters agree. A block is refused if the recognizers were sure of at least 12 letters in its lines and fewer than 80 percent of these agree with it. Blocks with lines that one of the eight script recognizers read are also judged together over the page: if these recognizers were sure of at least 50 letters and fewer than 95 percent agree, none of their lines is changed. The model is weaker in some of these scripts than the recognizers are.
+4. **Check.** The recognizer that read the line gives a probability for every letter at every place of the line. The proposed text is laid over these probabilities along the best path. The evidence for a word is the mean of the logarithms along the path per letter.
+5. **Words.** A word replaces the earlier reading if its evidence is above -2. From -2 down to -4 it is taken only where a letter of the earlier reading had a score below 0.85. At -4 or less, where the image contradicts it, it is not taken, and the earlier reading stays. A word whose letters the recognizer all read with a score of at least 0.97 is not replaced, so that a spelling mistake in the document stays. A word that the model left out stays if it holds a digit or more than one letter. Any other fragment, for example a stray stroke, stays if its letters have at least 0.85. In scripts that are written without spaces each letter is decided by itself, and the scores of the three letters on either side count with it.
+6. **Confidence.** An accepted word has the confidence exp(evidence / 4). A word with digits has at most the probability of its weakest digit, because context does not help the model to read a number. With the words option the word carries `reread`. A word that stays keeps the scores of its letters. A word with a low confidence can be fluent and still wrong, and should be compared with the page.
 
 One server is started for a run and is shared by the workers and by the careful reading of tables in section 4.3. It listens on a private Unix socket, has no network function and ends with the run. A server that stops is started again at the same address, and the request in hand is sent once more. A server that stops three times in succession within 20 seconds of its start is given up. A file for which the server does not answer fails with that reason. The option is available on macOS and Linux.
 
 **Levelling.** The words the engine read as one line are placed on one baseline. The slope of the lines is measured across the page, and the remaining bend of a warped or unevenly fed sheet is taken out of the positions, so that parts of one row meet at the same height. When a scan carries invisible text from an earlier OCR, the words read from the image take their position from the image. An invisible word confirmed by the reading takes that position too.
 
-Bold and italic type in the image are measured. The width of the strokes is compared with the lightest common stroke of the page at a similar size, and neighbouring words of a line support each other. Italic type is found from the slant that aligns the strokes. Lines drawn under or through a word mark it as underlined or struck out.
+Bold and italic type in the image are measured. The width of the strokes, their density, the slant that aligns them and the size of the type are taken from each word and compared with the words of similar size, with the whole page and with the rest of the line. Decision trees judge these measures, and neighbouring words of a line support each other. A page with fewer than 20 measurable words is not marked. Up to three digits, or the ending of an ordinal such as "25th", are recorded as superscript when they are small and stand clear of the baseline of the word or line. Lines drawn under or through a word mark it as underlined or struck out.
 
 **Text without a usable mapping.** Some files map the letters of a font to wrong or private characters. The parser recognizes such a font by the characters it yields: more than one in seven has no meaning, or many words lack vowels and hold symbols between letters. With local OCR, a font whose words look unusual is also tested. Such words hold symbols between their letters, change case within the word, lack vowels, or belong to a script that PDF files often store incorrectly, such as Arabic, Devanagari or Thai. Up to eight of its longest passages are cut from the rendered page, read by the OCR engine and compared with the text in the file. The font is taken as wrong when less than half of the characters agree, or less than four fifths when the reading has a score of at least 0.8. A passage that the engine reads in a different script than the file declares does not count. With local OCR, a page is read from its rendering when at least 12 letters or digits come from such a font, or when more than 2 percent of its characters, and at least 12, cannot be decoded. The page is also read when at least three signs inside its lines, such as a minus sign, cannot be decoded. The original words are kept as `undecodable`. When the reading yields less than a third as many words, it is discarded and the original words stay.
 
@@ -431,17 +450,17 @@ The page is first reconstructed without the models (section 4.2). `routed` then 
 
 The structure decoder of TableFormer runs in Rust and predicts several cells at a time from the rows already read; the predictions are checked and the result is the same as reading cell by cell. A table with a slice for which the model reaches its limit of cells without an end is left to section 4.2.
 
-**Careful reading of tables.** `parse --structure=careful` runs the same structure pass as `all`. It asks the local vision service for a second opinion on eligible tables. The following checks apply to a provisional reconstruction. The original reconstruction supplies the exported text and tables. Review metadata records the outcome.
+**Careful reading of tables.** `parse --structure=careful` runs the same structure pass as `all`. It then shows the tables to the vision model of section 4.1. The model writes out what it sees, with each table as rows and cells. Only the arrangement is taken from it. The words are those of the file, or of the local OCR on a scanned page.
 
-1. **What the model sees.** For each table region a strip of the full width of the page is cut, from 36 points above the region to 24 points below it. Strips that touch are joined. The page is drawn with 2048 pixels on its longer side. A strip with more than 700 words is not read, because the answer would exceed the limit of the model.
-2. **Matching.** The words of the answer are matched with the words on the page. Sequences that occur once on both sides are matched first. They give the position of the rows and columns, by which repeated words are then assigned. Both heading and body evidence contribute to column bounds. The final layout can assign extra words by position. A numeric word with no match inside the matched area vetoes a proposal.
-3. **Conditions.** At least 90 percent of normalized source token characters in the bounding box of matched words must belong to matched word IDs, excluding leader dots. At least 60 percent of proposed tokens must have a match. At most 3 percent of filled cells may stray from their fitted columns. The whole strip is also tried when the proposed area fails. A single complete HTML table without coordinates uses the strip. An unfinished stream is discarded. A proposed grid is limited to 40,000 slots.
-4. **Printed lines.** Cells whose words stand on one printed line are put in one row, and a header is put in the row on which it is printed, unless ruled lines enclose it over several rows. A header that the model put beside its columns is moved over them.
-5. **Trial placement.** The reader rejects an unsupported numeric token, conflicting cell assignments for one source word, and contradictory left-to-right and right-to-left order across comparable cells in a numeric table. These checks allow consistent right-to-left ordering. Before regrouping printed lines, it rejects vertically reversed numeric cells in one column and widely separated numeric tokens assigned to the same cell on one line. Two proposals cannot claim the same word. Before replacing any overlapping regions in a strip, every displaced table must retain all its readable numeric word IDs. At least 90 percent of its readable words, excluding leaders, must fall inside the new boxes or have their tokens in the answer outside tables. A veto preserves every original in that strip. The region score for an accepted reading records character coverage. It gives no probability of correctness.
+1. **What the model sees.** For each table that the models of this section or the rules of section 4.2 found, a strip of the full width of the page is cut, from 36 points above the table to 24 points below it. Strips that touch are joined. The page is drawn with 2048 pixels on its longer side. A strip with more than 700 words is not read, because the answer would exceed the limit of the model.
+2. **Matching.** The words of the answer are matched with the words on the page. Sequences that occur once on both sides are matched first. They give the position of the rows and columns, by which repeated words are then assigned. A word on the page that the answer lacks goes to the cell at its position. A word of the answer that the page lacks is not used. Of two answers for the same words the first is used.
+3. **Numbers.** The printed position decides where a number stands. A number is taken out of the cell that the answer gives it, and goes to the cell at its position, in three cases: two numbers of a row are printed in the opposite order to the rest of the table; a number is printed above one that belongs to an earlier row of its column; or a cell holds two numbers with a gap between them, and one of them stands under the numbers of the next column, whose cell in this row is empty. A table that runs from right to left is recognized by its order.
+4. **Printed lines.** Cells whose words stand on one printed line are put in one row, and a header is put in the row on which it is printed, unless ruled lines enclose it over several rows. A header that the model put beside its columns is moved over them. A label that ends before the next column begins is not merged with that column. Values that the model put under an empty column, although they are printed below the header of the neighboring column, are moved to that column. A merged cell that would reach into another cell is reduced to one free place.
+5. **Conditions.** The table is used if at least 90 percent of the letters in its area are matched, at least 60 percent of the words of the answer are found on the page, and at most 3 percent of the filled cells lie outside their column or gave up a number in step 3. If the area that the model states does not meet these conditions, the whole strip is tried. An answer that consists of one complete HTML table without a position is looked for in the whole strip. Of an answer that the model did not finish, only the finished tables are used. A table of more than 40,000 places is not used.
+6. **Replacement.** The new table replaces an earlier table if it, or other text in the answer, holds at least 90 percent of the words of the earlier one, and if no printed line with two or more numbers is missing. Otherwise the earlier table stays, and no new table that overlaps it is used. A merged cell of the earlier table is kept if the cells that it covers in the new one are empty. The rows beside a header that is merged over several rows are header rows.
+7. **Review.** Each page with a table receives at least the review tier, because a second reading of the same page is not a proof. The reason states whether the reading matched the earlier table, replaced it, or was not used. The earlier and the new tables are compared by their size, cells, spans, header flags, words and text. The list of regions is empty, which requests a review of the whole page. Higher tiers and existing reasons remain. A table that neither reading finds is not reported.
 
-6. **Grouped headings.** When exactly one earlier table overlaps the proposal and both grids have equal dimensions, an earlier single-row group heading may recover its horizontal span. This requires the same occupied header anchor in its earlier bounds, explicit empty cells to its right and body support under each column. The check preserves every occupied anchor.
-7. **Agreement.** Numeric rows require overlapping vertical extents on ordinary cells and consistent column dividers in either direction. A provisional reconstruction must keep every claimed word's row, column and spans. Compare its tables in order with the initial reconstruction, including dimensions, cell positions, spans, header flags, word IDs and text. The comparison ignores cell rectangles and inline styling. An accounting error stops the parse.
-8. **Review.** Candidate pages receive at least the review tier. The page reason distinguishes matching tables, disagreement and an unavailable confirmation. A match describes the tables on the page after all placement checks. Some individual strips may have been skipped. All cases retain the original reconstruction. Whole-page review covers any other regions too. Higher tiers and existing warnings remain in force. A table missed by both paths can escape detection. Both readings can share the same error.
+A drawn grid gives way to a table from this reading that covers more than half of it. The accounting of section 6 applies as before.
 
 ### 4.4 Other formats
 
@@ -449,11 +468,22 @@ The parser reads these files with its own code. It starts no other program and c
 
 **Pages.** A PowerPoint slide, a sheet of a workbook and a part of an EPUB book each count as one page. In Word files a page begins where the file records a page break or where Word last placed one. The other formats have one page. Widths, heights and positions are 0, because these files do not state them.
 
-**Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named and not read.
+**Structure.** Headings, lists with the numbers a reader would see, tables with merged cells, footnotes and endnotes, headers and footers, captions, links and inline styles are taken from the file. In Word and OpenDocument files the numbers of lists and headings are computed from the numbering definitions. On slides the text is placed in reading order by position, and speaker notes follow under the heading "Notes". The cells of a workbook are written as the program would show them, with their number and date formats. A formula without a stored result is shown as the formula. Regions of a sheet separated by empty rows or columns become separate tables. A mail message gives its subject as the title, then its sender, recipients and date, and its body. Attachments are named, and with the attachments option of section 3.1 they are saved and read. A ZIP archive or a mailbox gives the list of its files or messages.
+
+**Headings without a heading style.** Many authors mark a heading by hand, with bold type or a larger size, and leave the paragraph style unchanged. In Word, RTF and OpenDocument text files a paragraph outside a table is read as a heading when all of the following hold:
+
+- It stands out from the text of the file: it is bold throughout, at least 1.15 times the size in which most of the text is set, underlined throughout and at most 10 words long, in capitals, enclosed in the brackets 【】, or centred and the first paragraph of the file. A look that more than 35 percent of the text shares does not stand out, except in capitals and in the first paragraph, and capitals do not when more than 40 percent of the text is in capitals.
+- It is at most 18 words and 140 characters long, is not aligned to the right, does not end like a sentence unless it is numbered, and is not a bullet, a figure or table label, a line to be filled in, an address or telephone number, or a field with its value such as "Date: 5 May". A numbered prefix such as "Step 2:" is allowed.
+- Text, a list or a table follows it. A line that ends with a colon must be followed directly by its text.
+- It is not one of three or more consecutive paragraphs of the same look, as in an address or a signature block, unless it is numbered.
+
+If more than three fifths of the paragraphs qualify, none is taken. The levels follow step 12 of section 4.2, and a level given by a style of the file is kept. These headings have the evidence `layout`; everything the file states itself has `declared`.
 
 **Formulas, charts and diagrams.** Word and OpenDocument formulas are written in LaTeX between `$` signs. The values of a chart are written as a table under its title, except in a workbook that already shows them in a sheet. The texts of a diagram are written as a list.
 
-**What is left out.** Comments and tracked deletions are left out, and tracked insertions are kept. Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these is reported in the routing reasons of the page. Embedded documents are not read, and this is reported.
+**Tracked changes and comments.** Tracked insertions are kept, and tracked deletions and comments are left out. In Word and RTF files the redlines option shows all three. Inserted and deleted text receive the span member `change`. Text that one author inserted and another deleted counts as deleted. A move is a deletion at the old place and an insertion at the new one. Paragraphs joined by a tracked deletion stay apart, and deleted table rows are shown. A change of formatting is not shown. Each comment becomes a footnote with the label `c` and a number, in the order in which the commented passages end. The note gives the author, the date, up to 200 characters of the passage and the comment. The passage is quoted without its deletions, unless nothing else is left. The changes and comments of OpenDocument files and the comments of workbooks and presentations are only counted.
+
+**What is left out.** Hidden text and hidden shapes are left out. Hidden sheets, rows, columns and slides are kept. Each of these, and the number of changes and comments not shown, is reported in the routing reasons of the page. Embedded documents are read only with the attachments option. Without it their number is reported on the first page.
 
 **Accounting.** The letters and digits of the text parts of the file are counted separately from the reading. The count must equal the number written. A difference is reported as a finding with the tier `review`.
 
@@ -481,6 +511,7 @@ Each page is assigned one tier. The table below is for PDF files. Section 4.4 gi
 | `review` | The page holds words read by local OCR | "text was read from the page image by local OCR" |
 | `review` | The text is an OCR layer | "text comes from an embedded OCR layer of unknown quality" |
 | `vision` | The page has a picture region covering at least 3 percent of its area, other than a background image | "N figure(s) may carry information not in the text layer" |
+| `review` | The PDF holds embedded or attached files that were not saved. The first page carries the reason | "the file holds N other file(s), which are not read" |
 | `review` | Table alignment or the rows inside a grid are uncertain | "table rows or cell structure need confirmation" |
 | `deterministic` | None of the above | "native text layer reconstructed deterministically", or "the page is blank" |
 
@@ -682,7 +713,7 @@ The collection, the split and the scorer are those of section 7.1. The run used 
 
 On the development half the three Librarian runs scored 0.909, 0.921 and 0.946. The difference in tables between Librarian with the models, OpenDataLoader hybrid and Docling is too small to rank them. The 200 pages took 25 seconds with OCR and 119 seconds with OCR and the models on every page.
 
-Bold and italic on scans were measured on 88 page images made from PDFs whose fonts are known. Of the bold words, 71 percent were found, and 86 percent of the words reported as bold were bold. For italic the figures are 94 and 93 percent. A page set entirely in bold is reported as regular, because the weight is judged against the lightest common weight of the page.
+Bold and italic on scans were measured on 320 page images made from PDFs whose fonts are known. The images were blurred, darkened, thinned or given noise, as scanners and copiers do. The decision trees were fitted to 600 other pages. Of the bold words, 84 percent were found, and 96 percent of the words reported as bold were bold. For italic the figures are 84 and 94 percent. The trees in the program are fitted to both sets.
 
 The sweep of section 7.4 was repeated on 1,694 files with 4,558 pages, without models. It parsed 1,637 and refused 57: 34 are password-protected and 23 are damaged or not PDFs. No process crashed and no accounting check failed. The parse time was 4.8 ms per page.
 
@@ -712,7 +743,7 @@ python tools/bench/parsebench.py --librarian target/release/librarian \
   --half dev --group table --pdfium /path/to/libpdfium
 ```
 
-`--half` takes `dev`, `hold` or `all`. `--group` takes `table`, `text_content` or `text_formatting` and can be repeated; without it all three are scored. `--ocr`, `--structure` and `--library` are passed to the parser.
+`--half` takes `dev`, `hold` or `all`. `--group` takes `table`, `text_content` or `text_formatting` and can be repeated; without it all three are scored. `--ocr`, `--structure`, `--library` and `--llama-server` are passed to the parser.
 
 | Tables | Development | Held out | All |
 | --- | --- | --- | --- |
@@ -770,31 +801,38 @@ python tools/bench/typeset.py make --out /path/to/set --texts /path/to/opus --fo
 python tools/bench/typeset.py score --out /path/to/set --librarian target/release/librarian
 ```
 
-### 7.15 Historical careful reading of scans, 2026-12-26
+### 7.15 Careful reading of scans, 2026-12-27
 
-The following scores used the previous PaddleOCR-VL reader. The LightOnOCR 3 replacement requires its own measurement. The parse ledger settings for careful runs include the pinned vision digests and source-check version so old checkpoints cannot supply these scores.
+The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The text score is its content faithfulness, the mean of text correctness and reading order. The formatting score is its semantic formatting. Both runs used `--structure=all`. Of the held-out half only totals were read. The figures of this section were measured before the rule for omitted words in step 5 of section 4.1 was widened to words with a digit or more than one letter. They have not been measured again since.
 
-The text part of [ParseBench](https://huggingface.co/datasets/llamaindex/ParseBench) has 506 pages, divided as in section 7.12 into two halves of 253. The score is its content faithfulness, the mean of text correctness and reading order. Both runs used `--structure=all` on four processor cores without a graphics processor.
-
-| Text | Development | Held out | All | Time |
-| --- | --- | --- | --- | --- |
-| Librarian `--ocr` | 0.852 | 0.841 | 0.847 | |
-| Librarian `--ocr=careful` | 0.858 | 0.844 | 0.851 | 35 and 28 minutes |
-| Nutrient, published | | | 0.845 | |
-
-Most pages hold no doubtful line and do not change. On the development half 35 pages gained more than 0.005 and 4 lost more than that. The largest gain was 0.296 and the largest loss 0.024. The reading takes one to two seconds for each doubtful line on this computer, so that a page of poor print takes minutes. The gain is large on pages that are hard to read and small on average.
-
-The limits of the check were set on 272 doubtful lines from 40 pages that had been damaged on purpose by blur, low resolution, fading or fax. The model read 148 of these lines without sufficient support, and 113 of the 148 had more than 40 percent of their characters wrong. These lines are refused. On the 124 supported lines with at least four characters the figures are:
-
-| Reading | Characters wrong | Words right, of 962 | Words unlike the print |
+| Text | Development | Held out | All |
 | --- | --- | --- | --- |
-| Recognizers only | 25.5 % | 387 | 301 |
-| With the words that passed the check | 10.0 % | 773 | 92 |
-| Text of the model without the check of words | 8.2 % | 819 | 50 |
+| Librarian `--ocr` | 0.855 | 0.842 | 0.849 |
+| Librarian `--ocr=careful` | 0.874 | 0.854 | 0.864 |
+| Nutrient, published | | | 0.845 |
 
-The check of words gives up part of the gain. A word that it refuses shows the reading of the recognizer, which is often recognizable as damaged, in place of a fluent word that the image does not support.
+| Formatting | Development | Held out | All |
+| --- | --- | --- | --- |
+| Librarian `--ocr` | 0.725 | 0.716 | 0.721 |
+| Librarian `--ocr=careful` | 0.743 | 0.725 | 0.734 |
+| Nutrient, published | | | 0.647 |
 
-`tools/bench/parsebench.py --group text_content --structure all --ocr=careful --llama-server /path/to/llama-server` selects the current reader for a new measurement.
+Most pages hold no doubtful line and do not change. Of the held-out pages 48 gained more than 0.005 in the text score and 4 lost more than that. The largest gain was 0.422 and the largest loss 0.048.
+
+The second test uses pages whose text is known. They are images made from PDF files and then blurred, darkened, thinned or given noise, as in section 7.11. Of 320 images, 98 were hard to read: the recognizers alone found between 40 and 93 percent of their words. 36 of the 98 were drawn by lot. The words were compared without regard to their order.
+
+| Words | Right, of 14,769 | Misread | Unlike any missing word |
+| --- | --- | --- | --- |
+| Recognizers only | 12,366 | 1,186 | 735 |
+| With careful reading | 12,886 | 812 | 593 |
+
+1,278 words were taken from the careful reading, and 82 percent of them are right. 1,012 of them have a confidence of at least 0.9, and 91 percent of these are right. Of the 266 with a lower confidence 50 percent are right.
+
+The limit of -4 for the evidence was chosen on these pages and on the development half. Without a limit 12,884 words were right. The limit is therefore no loss here, and it keeps out words that the image contradicts. It costs 0.001 on the development half.
+
+The 36 pages took 52 minutes on four processor cores without a graphics processor, during part of which other programs ran. Without careful reading they take 32 seconds on the idle computer.
+
+`tools/bench/parsebench.py --group text_content --group text_formatting --structure all --ocr careful --llama-server /path/to/llama-server` repeats the first measurement.
 
 ## 8. Rules for changing the parser
 
@@ -808,7 +846,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 ## 9. What the parser does not do
 
 - **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
-- **Pictures.** The parser reports each picture’s position. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
+- **Pictures.** The parser reports each picture’s position and, with the images option, saves the picture. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
 - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is not detected.

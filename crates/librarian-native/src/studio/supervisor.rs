@@ -19,7 +19,7 @@ const BRIEFEST: u32 = 3;
 const READING: &[&str] = &["--ctx-size", "4096"];
 const SEEING: &[&str] = &[
     "--ctx-size",
-    "12288",
+    "14336",
     "--spec-type",
     "ngram-map-k",
     "--spec-ngram-map-k-size-n",

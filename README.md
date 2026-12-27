@@ -221,7 +221,7 @@ To parse one document from the command line, use this command.
 librarian parse document.pdf -o results --create-output
 ```
 
-`parse` reads PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, EPUB, mail, CSV, plain text and image files. For a folder it uses several worker processes. A file that stops a worker is tried again and then reported, and the other files are not affected. Running the same command again continues an interrupted folder.
+`parse` reads PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, EPUB, mail, CSV, plain text and image files. For a folder it uses several worker processes. A file that stops a worker is tried again and then reported, and the other files are not affected. With `--attachments` it also reads files attached to messages, embedded in PDF and Office files, or held in ZIP archives and mbox mailboxes. With `--redlines` it shows the tracked changes and comments of Word documents. Running the same command again continues an interrupted folder.
 
 With a source build, run `librarian engines install` once before the first PDF is parsed from the command line.
 
@@ -266,6 +266,9 @@ librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian parse filing.pdf -o results --structure=careful
+librarian parse report.docx -o results --images --redlines
+librarian parse mail-folder -o results --recursive --attachments
+librarian parse article.pdf -o results --link-labels
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -289,12 +292,13 @@ librarian doctor --load-engines
 librarian --help
 ```
 
-For scanned tables, combine `--ocr=selective` with `--structure=all` to use local layout and table models. The slower `--structure=careful` additionally asks LightOnOCR 3 to propose cell positions on eligible table strips. It requires the structure and careful assets and a local llama-server on macOS or Linux. The extra reading is advisory. Candidate pages keep their initial table layouts and get whole-page review reasons for agreement, disagreement or lack of confirmation. In every mode, verify consequential figures and their row and column labels against the original page. A deterministic page can still contain a misplaced amount. When both careful modes share the vision server, the default is one worker. Use fresh output folders after changing engines.
+For scanned tables, combine `--ocr=selective` with `--structure=all` to use local layout and table models. The slower `--structure=careful` additionally asks LightOnOCR 3 to propose cell positions on eligible table strips. It requires the structure and careful assets and a local llama-server on macOS or Linux. The words of a table are always those of the page. A reading that the page supports replaces the earlier table layout, and a number stands where it is printed. Pages with a table get a whole-page review reason that records whether the reading matched the earlier layout, replaced it or was not used. In every mode, verify consequential figures and their row and column labels against the original page. A deterministic page can still contain a misplaced amount. When both careful modes share the vision server, the default is one worker. Use fresh output folders after changing engines.
 
-For doubtful lines, `--ocr=careful` checks local vision proposals against the earlier word positions. Omitted words stay in place. Unsupported formula commands can cause a whole line to keep its earlier reading. Review critical values against the original.
+For pages with doubtful lines, `--ocr=careful` checks a reading by the local vision model against the image. A word that the model leaves out stays if it holds a digit or more than one letter. Review critical values against the original.
 
+With `--images` the pictures of a document are saved in the folder `NAME.images` and linked in the Markdown. With `--attachments` the files held in other files are saved in `NAME.attachments` and parsed. With `--redlines` the tracked changes and comments of Word and RTF documents are shown.
 
-**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
+**Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 

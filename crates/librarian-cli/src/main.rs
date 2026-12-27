@@ -322,6 +322,15 @@ enum Command {
         /// Destinations stay in the layout JSON when writing files.
         #[arg(long)]
         link_labels: bool,
+        /// Save the pictures of PDF, image, Word, PowerPoint, Excel, OpenDocument and EPUB files to <name>.images and link them in the Markdown.
+        #[arg(long, requires = "output")]
+        images: bool,
+        /// Save files held in other files to <name>.attachments and parse those of a kind that can be parsed: mail attachments, files embedded in PDF and Office files, and the contents of ZIP archives and mbox mailboxes.
+        #[arg(long, requires = "output")]
+        attachments: bool,
+        /// Show the tracked changes and comments of Word and RTF documents: inserted text in <ins>, deleted text in <del>, and each comment as a note with its author, date and the text it refers to. Otherwise changes are shown as accepted and comments are left out.
+        #[arg(long)]
+        redlines: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
@@ -331,14 +340,16 @@ enum Command {
         /// Verify amounts and language changes against the original.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
-        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
+        /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
+        /// doubtful lines with a local vision model, which is much slower.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
         ocr: Option<OcrEffort>,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
         /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
-        /// `careful` keeps the initial tables and adds an advisory local vision check. Verify flagged pages against the source. Combining both careful modes defaults to one worker
+        /// `careful` also shows the tables to a local vision model, which decides their arrangement and never their words. Pages with a table are then routed for review.
+        /// Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
         /// Parse this many files at the same time. The default follows the processor and the free memory
@@ -571,6 +582,9 @@ async fn run(cli: Cli) -> Result<u8> {
             page_markers,
             plain,
             link_labels,
+            images,
+            attachments,
+            redlines,
             words,
             ocr,
             ref llama_server,
@@ -592,6 +606,7 @@ async fn run(cli: Cli) -> Result<u8> {
             options.furniture |= furniture;
             options.page_markers = page_markers;
             options.link_labels = link_labels;
+            options.linked = images;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
                 source,
@@ -615,6 +630,8 @@ async fn run(cli: Cli) -> Result<u8> {
                     }
                 }),
                 pdfium: pdfium.as_deref(),
+                attachments,
+                redlines,
                 json: cli.json,
                 jobs: jobs.map(usize::from),
                 patience: timeout,

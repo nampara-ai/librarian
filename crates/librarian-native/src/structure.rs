@@ -12,14 +12,15 @@ use ort::{
 use std::path::Path;
 
 mod decoder;
-mod markup;
+pub(crate) mod markup;
 mod placing;
-mod verified;
-pub(crate) use verified::checked_readings;
-pub use verified::replay_table_reading;
 mod slices;
 pub(crate) mod transcripts;
+mod verified;
 mod weights;
+pub use verified::replay_table_reading;
+pub(crate) use verified::{checked_readings, tables};
+
 use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
 
 const LAYOUT_SIDE: u32 = 640;

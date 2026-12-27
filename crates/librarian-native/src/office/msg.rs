@@ -1,9 +1,11 @@
 use super::{
     charset,
     compound::{Compound, word},
-    mail::{self, Letter},
+    enclosed,
+    mail::{self, Attached, Letter},
     rtf::sheeted,
 };
+use crate::parse::Attach;
 use anyhow::{Result, ensure};
 use std::collections::HashMap;
 
@@ -341,6 +343,18 @@ fn person(name: Option<String>, address: Option<String>) -> Option<String> {
     }
 }
 
+pub fn styled(letter: &mut Letter, packed: Option<Vec<u8>>, native: bool) {
+    let Some(rtf) = packed.and_then(|data| unpacked(&data)) else {
+        return;
+    };
+    letter.html = web(&rtf);
+    let native = native || letter.plain.is_none();
+    let texted = rtf.windows(9).take(400).any(|part| part == b"\\fromtext");
+    if letter.html.is_none() && native && !texted {
+        letter.rtf = Some(rtf);
+    }
+}
+
 fn letter(compound: &Compound, storage: usize, lead: usize, depth: u32) -> Letter {
     let shelf = Shelf::open(compound, storage, lead, None);
     let mut letter = Letter {
@@ -415,15 +429,9 @@ fn letter(compound: &Compound, storage: usize, lead: usize, depth: u32) -> Lette
         },
     );
     letter.plain = shelf.text(0x1000);
-    if letter.html.is_none()
-        && let Some(rtf) = shelf.data(0x1009, 0x102).and_then(|data| unpacked(&data))
-    {
-        letter.html = web(&rtf);
-        let native = shelf.number(0x1016) == Some(2) || letter.plain.is_none();
-        let texted = rtf.windows(9).take(400).any(|part| part == b"\\fromtext");
-        if letter.html.is_none() && native && !texted {
-            letter.rtf = Some(rtf);
-        }
+    if letter.html.is_none() {
+        let native = shelf.number(0x1016) == Some(2);
+        styled(&mut letter, shelf.data(0x1009, 0x102), native);
     }
     for (name, at) in &storages {
         if !name.starts_with("__attach_version1.0_") {
@@ -438,7 +446,8 @@ fn letter(compound: &Compound, storage: usize, lead: usize, depth: u32) -> Lette
             .line(0x3707)
             .or_else(|| own.line(0x3704))
             .or_else(|| own.line(0x3001));
-        if let Some((_, inner)) = inner.filter(|_| depth < NESTING) {
+        if let Some((_, inner)) = inner.as_ref().filter(|_| depth < NESTING) {
+            let inner = *inner;
             let message = Shelf::open(compound, inner, 24, None);
             if message.streams.keys().any(|tag| tag >> 16 == 0x1a) {
                 letter
@@ -457,20 +466,36 @@ fn letter(compound: &Compound, storage: usize, lead: usize, depth: u32) -> Lette
                         .any(|end| name.ends_with(end))
                 }))
             && letter.html.is_some();
-        if !shown {
-            letter
-                .attached
-                .push(called.unwrap_or_else(|| "unnamed attachment".to_owned()));
+        if shown {
+            continue;
         }
+        let object = inner.and_then(|(_, inner)| {
+            enclosed::held(compound, inner, called.as_deref().unwrap_or("object"))
+        });
+        letter.attached.push(match object {
+            Some(object) => Attached {
+                name: Some(object.name),
+                kind: String::new(),
+                data: Some(object.data),
+            },
+            None => Attached {
+                name: called,
+                kind: "unnamed attachment".to_owned(),
+                data: own.data(0x3701, 0x102),
+            },
+        });
     }
     letter
 }
 
-pub fn read(compound: &Compound) -> Result<librarian_core::layout::Document> {
+pub fn read(
+    compound: &Compound,
+    attach: Option<Attach<'_>>,
+) -> Result<librarian_core::layout::Document> {
     let letter = letter(compound, 0, 32, 0);
     ensure!(
         !letter.fields.is_empty() || !letter.subject.is_empty() || letter.plain.is_some(),
         "The file holds no message"
     );
-    Ok(mail::finished(letter, "msg"))
+    mail::finished(letter, "msg", attach)
 }

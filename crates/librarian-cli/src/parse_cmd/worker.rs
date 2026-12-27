@@ -1,9 +1,10 @@
-use super::{Careful, Parsed, Report};
+use super::{Careful, Parsed, Report, plan};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     ffi::OsString,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
@@ -79,6 +80,7 @@ pub struct Settings {
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
     pub careful: Careful,
+    pub redlines: bool,
     pub spread: Spread,
 }
 
@@ -102,11 +104,27 @@ pub struct Known {
     pub files: Vec<(Spot, String)>,
 }
 
+/// Files that a document brings with it. The staging folder has no inner
+/// folders, so each file is staged under `stem` and its number.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Side {
+    pub stem: Spot,
+    pub link: String,
+}
+
+pub fn staged(stem: &Path, at: usize) -> PathBuf {
+    let mut name = stem.as_os_str().to_owned();
+    name.push(format!(".{at}"));
+    name.into()
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Job {
     pub source: Spot,
     pub markdown: Spot,
     pub layout: Option<Spot>,
+    pub images: Option<Side>,
+    pub attachments: Option<Side>,
     pub known: Option<Known>,
     pub reduced: bool,
     pub look: bool,
@@ -306,10 +324,45 @@ impl Bench {
                 reader: self.reader.as_mut().and_then(Option::as_mut),
                 modelled: self.modelled.as_mut(),
                 drawing,
+                keep: None,
+                attach: None,
+                redlines: self.settings.redlines,
             }
         };
         let explicit = self.settings.pdfium.clone().map(PathBuf::from);
         let mut told = Instant::now();
+        let mut saved = Vec::new();
+        let mut place = job
+            .images
+            .as_ref()
+            .filter(|_| !job.reduced)
+            .map(|images| (PathBuf::from(images.stem.clone()), &images.link));
+        let mut keep = |page: u32, ending: &str, data: &[u8]| {
+            let (stem, link) = place.as_mut().context("No place to write pictures")?;
+            let name = format!("page-{page}-{}.{ending}", saved.len() + 1);
+            write(&staged(stem, saved.len()), data)?;
+            let place = format!("{link}/{name}");
+            saved.push((name, blake3::hash(data).to_hex().to_string()));
+            Ok(place)
+        };
+        let mut attached = Vec::new();
+        let mut taken = HashSet::new();
+        let beside = job.attachments.as_ref();
+        let beside = beside.map(|side| (PathBuf::from(side.stem.clone()), &side.link));
+        let mut attach = |name: &str, data: &[u8]| {
+            let (stem, link) = beside.as_ref().context("No place to write attachments")?;
+            let name = plan::filed(name, data, &taken);
+            taken.insert(name.to_lowercase());
+            write(&staged(stem, attached.len()), data)?;
+            let place = librarian_core::layout::address(&format!("{link}/{name}"));
+            attached.push((name, blake3::hash(data).to_hex().to_string()));
+            Ok(place)
+        };
+        let engines = parse::Engines {
+            keep: (job.images.is_some() && !job.reduced).then_some(&mut keep),
+            attach: beside.is_some().then_some(&mut attach),
+            ..engines
+        };
         let parsed = parse::parse_file_with_routing(
             || parse::pdfium(&self.root, explicit.as_deref()),
             source,
@@ -348,6 +401,8 @@ impl Bench {
             source_blake3: Some(digest.to_owned()),
             markdown_blake3: Some(blake3::hash(markdown.as_bytes()).to_hex().to_string()),
             note,
+            images: saved,
+            attachments: attached,
             ..Parsed::default()
         };
         record.total_ms = started.elapsed().as_secs_f64() * 1e3;

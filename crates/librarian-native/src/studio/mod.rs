@@ -313,6 +313,7 @@ impl Import<'_> {
                 reader: (self.ocr != Recognize::Off).then_some(&mut reader),
                 modelled: None,
                 drawing: None,
+                ..Default::default()
             },
             None,
             |page, pages| {

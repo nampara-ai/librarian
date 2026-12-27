@@ -1,6 +1,5 @@
 const UNKNOWN: f32 = 0.05;
 const FAINTEST: f32 = 1e-9;
-const HOPELESS: f32 = -6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -92,35 +91,6 @@ pub fn evidence(places: &[Place]) -> f32 {
     total / places.len().max(1) as f32
 }
 
-pub fn paired(found: &[Vec<Option<Support>>], texts: &[Vec<String>]) -> Vec<(usize, usize)> {
-    let worth = |row: usize, column: usize| {
-        let evidence = found[row][column].as_ref().map_or(HOPELESS, |s| s.evidence);
-        (evidence - HOPELESS).max(0.0) * texts[column].len() as f32
-    };
-    let (rows, columns) = (found.len(), texts.len());
-    let mut best = vec![vec![0.0f32; columns + 1]; rows + 1];
-    for row in 0..rows {
-        for column in 0..columns {
-            best[row + 1][column + 1] = best[row][column + 1]
-                .max(best[row + 1][column])
-                .max(best[row][column] + worth(row, column));
-        }
-    }
-    let (mut row, mut column) = (rows, columns);
-    let mut pairs = Vec::new();
-    while row > 0 && column > 0 {
-        if best[row][column] == best[row - 1][column] {
-            row -= 1;
-        } else if best[row][column] == best[row][column - 1] {
-            column -= 1;
-        } else {
-            (row, column) = (row - 1, column - 1);
-            pairs.push((row, column));
-        }
-    }
-    pairs
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,35 +129,5 @@ mod tests {
         let invented = ask(&heard, &[1, 4, 6, 8, 10, 11, 4, 6, 1]).unwrap();
         assert!(invented.evidence < -4.0);
         assert!(ask(&heard, &[1; 20]).is_none() && ask(&heard, &[]).is_none());
-    }
-
-    #[test]
-    fn a_missing_or_added_line_does_not_shift_the_others() {
-        let printed: [&[usize]; 4] = [&[1, 2, 3], &[4, 5, 6], &[7, 8, 9], &[10, 11, 1]];
-        let returned: [&[usize]; 4] = [printed[0], &[6, 6, 2, 6], printed[2], printed[3]];
-        let texts: Vec<Vec<String>> = returned
-            .iter()
-            .map(|text| text.iter().map(usize::to_string).collect())
-            .collect();
-        let found: Vec<Vec<Option<Support>>> = printed
-            .iter()
-            .map(|line| {
-                returned
-                    .iter()
-                    .map(|text| ask(&heard(line), text))
-                    .collect()
-            })
-            .collect();
-        let sure = |rows: &[Vec<Option<Support>>], (row, column): (usize, usize)| {
-            rows[row][column]
-                .as_ref()
-                .is_some_and(|s| s.evidence > -1.0)
-        };
-        let mut pairs = paired(&found, &texts);
-        pairs.retain(|&pair| sure(&found, pair));
-        assert_eq!(pairs, [(3, 3), (2, 2), (0, 0)]);
-        let mut pairs = paired(&found[1..], &texts);
-        pairs.retain(|&pair| sure(&found[1..], pair));
-        assert_eq!(pairs, [(2, 3), (1, 2)]);
     }
 }

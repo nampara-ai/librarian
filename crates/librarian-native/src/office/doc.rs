@@ -2,33 +2,40 @@ use super::{
     charset,
     compound::{Compound, half, wide, word},
     docx,
-    draft::{self, Draft, Merge, Row, Story, escaped},
+    draft::{self, Draft, Merge, Revision, Row, Story, escaped},
     escher::{self, Figure},
     styles::{Look, Shape},
 };
 use anyhow::{Context, Result, bail, ensure};
-use librarian_core::layout::Document;
+use librarian_core::layout::{Document, Placed};
 use std::{collections::HashMap, fmt::Write};
 
 const STYLES: usize = 1;
 const NOTE_MARKS: usize = 2;
 const NOTE_TEXTS: usize = 3;
 const COMMENT_MARKS: usize = 4;
+const COMMENT_TEXTS: usize = 5;
 const SECTIONS: usize = 6;
 const MARGINS: usize = 11;
 const RUNS: usize = 12;
 const PARAGRAPHS: usize = 13;
 const FONTS: usize = 15;
 const PIECES: usize = 33;
+const COMMENT_AUTHORS: usize = 36;
+const COMMENT_RANGES: usize = 37;
 const ANCHORS: usize = 40;
 const HEAD_ANCHORS: usize = 41;
+const COMMENT_STARTS: usize = 42;
+const COMMENT_ENDS: usize = 43;
 const END_MARKS: usize = 46;
 const END_TEXTS: usize = 47;
 const DRAWINGS: usize = 50;
+const EDITORS: usize = 51;
 const BOXES: usize = 56;
 const HEAD_BOXES: usize = 58;
 const LISTS: usize = 73;
 const LIST_USES: usize = 74;
+const COMMENT_DATES: usize = 112;
 const INCH: i32 = 1440;
 
 #[derive(Clone, Default)]
@@ -37,6 +44,9 @@ struct Run {
     style: Option<u16>,
     special: bool,
     removed: bool,
+    added: bool,
+    editors: [Option<u16>; 2],
+    edited: [Option<u32>; 2],
     data: bool,
     embedded: bool,
     place: Option<u32>,
@@ -96,7 +106,9 @@ struct File {
     anchors: HashMap<u32, u32>,
     figures: HashMap<u32, Figure>,
     skipped: u64,
-    removed: u64,
+    editors: Vec<String>,
+    remarks: HashMap<u32, usize>,
+    edges: HashMap<u32, String>,
 }
 
 fn signed(data: &[u8], at: usize) -> Option<i32> {
@@ -154,6 +166,11 @@ impl Run {
             let look = &mut self.look;
             match code {
                 0x0800 => self.removed = on,
+                0x0801 => self.added = on,
+                0x4804 => self.editors[0] = half(operand, 0),
+                0x4863 => self.editors[1] = half(operand, 0),
+                0x6805 => self.edited[0] = word(operand, 0),
+                0x6864 => self.edited[1] = word(operand, 0),
                 0x0855 => self.special = on,
                 0x0806 => self.data = on,
                 0x080a | 0x0856 => self.embedded = on,
@@ -207,6 +224,13 @@ impl Paragraph {
                 }
                 0x2640 => self.shape.outline = Some(first),
                 0x2407 => self.shape.break_before = Some(on),
+                0x2403 | 0x2461 => {
+                    self.shape.placed = Some(match first {
+                        1 => Placed::Center,
+                        2 => Placed::End,
+                        _ => Placed::Start,
+                    });
+                }
                 0x442c => self.dropped = first & 7 != 0,
                 0x3404 => self.row.header = on,
                 0x5400 | 0x548a => self.row.side = first,
@@ -291,6 +315,29 @@ fn listed(data: &[u8], size: usize) -> Vec<(u32, &[u8])> {
         .collect()
 }
 
+fn table(data: &[u8], extra: usize) -> Vec<(String, Vec<u8>)> {
+    let mut at = 6;
+    let mut out = Vec::new();
+    while let Some((name, next)) = counted(data, at).filter(|_| out.len() < 65_536) {
+        let Some(rest) = data.get(next..next + extra) else {
+            break;
+        };
+        out.push((name, rest.to_vec()));
+        at = next + extra;
+    }
+    out
+}
+
+fn counted(data: &[u8], at: usize) -> Option<(String, usize)> {
+    let next = at + 2 + usize::from(half(data, at)?) * 2;
+    let units: Vec<u16> = data
+        .get(at + 2..next)?
+        .chunks_exact(2)
+        .filter_map(|unit| half(unit, 0))
+        .collect();
+    Some((String::from_utf16_lossy(&units), next))
+}
+
 fn places(data: &[u8]) -> Vec<u32> {
     data.chunks_exact(4).filter_map(|b| word(b, 0)).collect()
 }
@@ -302,7 +349,9 @@ fn brief(value: u16) -> Vec<u8> {
     let code: u16 = match value >> 1 & 0x7f {
         0x0c => 0x260a,
         0x09 => 0x2407,
+        0x05 => 0x2403,
         0x41 => 0x0800,
+        0x42 => 0x0801,
         0x4d => 0x2a0c,
         0x53 => 0x2a33,
         0x55 => 0x0835,
@@ -677,7 +726,7 @@ impl File {
             let end = end.min(to - 1);
             let paragraph = self.paragraph(end);
             let mark = self.letters[end as usize];
-            let content = self.content(start, end + 1, &paragraph, &mut fields, nesting);
+            let (content, struck) = self.content(start, end + 1, &paragraph, &mut fields, nesting);
             let depth = match (paragraph.inside, paragraph.depth) {
                 (_, Some(depth)) => depth.min(20) as usize,
                 (inside, None) => usize::from(inside),
@@ -690,6 +739,9 @@ impl File {
                     + &draft::shape(&paragraph.shape);
                 if paragraph.dropped {
                     properties.push_str("<framePr dropCap=\"drop\"/>");
+                }
+                if struck && mark == 0x0d && !paragraph.inner_cell {
+                    properties.push_str("<rPr><del/></rPr>");
                 }
                 if let Some(fresh) = self
                     .sections
@@ -718,19 +770,23 @@ impl File {
         paragraph: &Paragraph,
         fields: &mut Vec<bool>,
         nesting: u32,
-    ) -> String {
+    ) -> (String, bool) {
         let base = match self.styles.get(usize::from(paragraph.style)) {
             Some(Some(style)) => style.look.clone(),
             _ => Look::default(),
         };
         let mut out = String::new();
         let mut begun = None;
+        let mut struck = false;
         let mut at = from;
         while at < to {
             let (run, end) = self.run(at, &base);
             let end = end.clamp(at + 1, to);
             let style = run.style.map(|id| id.to_string());
             let properties = draft::look(&run.look, style.as_deref());
+            let revision = self.revision(&run);
+            let revision = revision.as_ref();
+            struck = run.removed;
             let mut held = String::new();
             let units = &self.letters[at as usize..end as usize];
             let signs: Vec<char> = char::decode_utf16(units.iter().copied())
@@ -740,27 +796,24 @@ impl File {
             for sign in signs {
                 let here = place;
                 place += sign.len_utf16() as u32;
+                if let Some(edge) = self.edges.get(&here) {
+                    draft::text(&mut out, &mut held, &properties, revision);
+                    out.push_str(edge);
+                }
                 let coded = fields.iter().any(|code| *code);
                 let ordinary = sign >= ' ' && run.symbol.is_none();
                 if ordinary {
-                    let count = super::build::letters(sign.encode_utf8(&mut [0; 4]));
-                    if run.removed {
-                        self.removed += count;
-                        self.skipped += count;
-                    } else if coded {
-                        self.skipped += count;
-                        out.push_str("<r><instrText>");
-                        out.push_str(&escaped(sign.encode_utf8(&mut [0; 4])));
-                        out.push_str("</instrText></r>");
+                    if coded {
+                        let letter = sign.to_string();
+                        self.skipped += super::build::letters(&letter);
+                        let inner = format!("<instrText>{}</instrText>", escaped(&letter));
+                        draft::run(&mut out, revision, &inner);
                     } else {
                         held.push(sign);
                     }
                     continue;
                 }
-                if run.removed && !matches!(sign, '\u{13}'..='\u{15}') {
-                    continue;
-                }
-                draft::text(&mut out, &mut held, &properties);
+                draft::text(&mut out, &mut held, &properties, revision);
                 let inner = match sign {
                     '\t' => "<tab/>".to_owned(),
                     '\u{0b}' => "<br/>".to_owned(),
@@ -790,6 +843,10 @@ impl File {
                         }
                         None => continue,
                     },
+                    '\u{05}' if run.special => match self.remarks.get(&here) {
+                        Some(id) => format!("<commentReference id=\"{id}\"/>"),
+                        None => continue,
+                    },
                     '\u{01}' if run.data => {
                         if let (Some(form), Some(begun)) = (self.form(&run), begun) {
                             out.insert_str(begun, &form);
@@ -816,12 +873,68 @@ impl File {
                         _ => continue,
                     },
                 };
-                let _ = write!(out, "<r>{properties}{inner}</r>");
+                let whole = format!("{properties}{inner}");
+                let field = matches!(sign, '\u{13}'..='\u{15}');
+                draft::run(&mut out, revision.filter(|_| !field), &whole);
             }
-            draft::text(&mut out, &mut held, &properties);
+            draft::text(&mut out, &mut held, &properties, revision);
             at = end;
         }
-        out
+        (out, struck)
+    }
+
+    fn revision(&self, run: &Run) -> Option<Revision> {
+        let side = usize::from(run.removed);
+        (run.removed || run.added).then(|| Revision {
+            gone: run.removed,
+            author: run.editors[side]
+                .and_then(|at| self.editors.get(usize::from(at)))
+                .cloned()
+                .unwrap_or_default(),
+            date: run.edited[side].map(draft::moment).unwrap_or_default(),
+        })
+    }
+
+    fn remarked(&mut self) -> Vec<(String, String)> {
+        let list = self.area(COMMENT_AUTHORS);
+        let mut authors = Vec::new();
+        let mut at = 0;
+        while let Some((name, next)) = counted(&list, at) {
+            authors.push(name);
+            at = next;
+        }
+        let list = self.area(COMMENT_MARKS);
+        let marks = listed(&list, 30);
+        let dates = self.area(COMMENT_DATES);
+        let dates = (dates.len() == marks.len() * 18).then_some(dates);
+        let mut tags = HashMap::new();
+        let mut remarks = Vec::new();
+        for (at, (place, entry)) in marks.into_iter().enumerate() {
+            self.remarks.insert(place, at);
+            tags.insert(word(entry, 26), at);
+            let author = half(entry, 20).and_then(|at| authors.get(usize::from(at)));
+            let date = dates.as_ref().and_then(|dates| word(dates, at * 18));
+            remarks.push((
+                author.cloned().unwrap_or_default(),
+                date.map(draft::moment).unwrap_or_default(),
+            ));
+        }
+        let ranges = table(&self.area(COMMENT_RANGES), 10);
+        let ends = places(&self.area(COMMENT_ENDS));
+        for ((from, entry), (_, extra)) in listed(&self.area(COMMENT_STARTS), 4)
+            .into_iter()
+            .zip(ranges)
+        {
+            let end = half(entry, 0).and_then(|at| ends.get(usize::from(at)));
+            let id = tags.get(&word(&extra, 2)).copied();
+            if let (Some(end), Some(id)) = (end.filter(|end| **end > from), id) {
+                for (place, name) in [(from, "Start"), (*end, "End")] {
+                    let edge = self.edges.entry(place).or_default();
+                    let _ = write!(edge, "<commentRange{name} id=\"{id}\"/>");
+                }
+            }
+        }
+        remarks
     }
 
     fn form(&self, run: &Run) -> Option<String> {
@@ -944,7 +1057,7 @@ fn level(table: &[u8], at: &mut usize, depth: usize, style: u16) -> String {
     out
 }
 
-pub fn read(compound: &Compound) -> Result<Document> {
+pub fn read(compound: &Compound, marked: bool) -> Result<Document> {
     let main = compound
         .stream(0, "WordDocument")
         .context("The file holds no Word document")?;
@@ -1023,10 +1136,14 @@ pub fn read(compound: &Compound) -> Result<Document> {
             file.notes.insert(place, (end, at));
         }
     }
+    file.editors = table(&file.area(EDITORS), 0)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let remarks = file.remarked();
     let mut draft = Draft {
         styles: file.styles_xml(),
         numbering: file.numbering_xml(),
-        comments: listed(&file.area(COMMENT_MARKS), 30).len(),
         body: file.story(0, body, 0),
         ..Draft::default()
     };
@@ -1065,6 +1182,13 @@ pub fn read(compound: &Compound) -> Result<Document> {
             }
         }
     }
+    let texts = places(&file.area(COMMENT_TEXTS));
+    for (at, (pair, (author, date))) in texts.windows(2).zip(remarks).enumerate() {
+        let base = margin_base + margins;
+        let story = file.story(base + pair[0], base + pair[1], 0);
+        let comment = draft::comment(&at.to_string(), &author, &date, &story);
+        draft.comments.push(comment);
+    }
     let mut rest: Vec<(u32, u32)> = file.boxes.drain().map(|(_, range)| range).collect();
     rest.sort_unstable();
     for (from, to) in rest {
@@ -1078,22 +1202,14 @@ pub fn read(compound: &Compound) -> Result<Document> {
     let lead = stories
         .get(6)
         .map_or(margins, |first| (*first).min(margins));
-    let outside = file.text(margin_base, margin_base + lead)
-        + &file.text(margin_base + margins, margin_base + margins + comments);
+    let outside = file.text(margin_base, margin_base + lead);
     let expected = super::build::letters(&file.text(0, whole))
         .saturating_sub(super::build::letters(&outside) + repeated + file.skipped);
     draft.expected = Some(expected);
     let doubt = draft.doubt();
-    let mut document = docx::read(draft.package(), "word/document.xml", "doc")?;
-    if file.removed > 0 {
-        let text = format!(
-            "tracked changes are shown as accepted: {} deleted characters left out",
-            file.removed
-        );
-        super::build::doubt(&mut document, 1, text);
-    }
+    let mut document = docx::read(draft.package(), "word/document.xml", "doc", marked)?;
     if let Some(text) = doubt {
-        super::build::doubt(&mut document, 1, text);
+        document.doubt(0, text);
     }
     Ok(document)
 }

@@ -29,6 +29,8 @@ pub struct Artifact {
 pub struct Staged {
     pub source: PathBuf,
     pub source_digest: String,
+    // Pictures and attachments. They are installed before the pair that names them.
+    pub beside: Vec<Artifact>,
     pub layout: Artifact,
     pub markdown: Artifact,
     pub replace: bool,
@@ -315,7 +317,14 @@ impl Outputs {
         let mut folders = BTreeSet::new();
         let results = staged
             .into_iter()
-            .map(|entry| self.settle(entry, &mut folders))
+            .map(|entry| {
+                let settled = self.settle(&entry, &mut folders);
+                // A file that was refused or already in place stays staged.
+                for artifact in &entry.beside {
+                    self.clear(&artifact.path);
+                }
+                settled
+            })
             .collect();
         #[cfg(unix)]
         for folder in folders {
@@ -324,6 +333,50 @@ impl Outputs {
             )?;
         }
         Ok(results)
+    }
+
+    /// Remove the staged files of an attempt that delivered nothing. `stem`
+    /// is the start of their names. Folders are never entered or removed.
+    pub fn discard(&self, stem: &str) {
+        let Ok(entries) = fs::read_dir(&self.staging) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(stem) {
+                self.clear(&entry.path());
+            }
+        }
+    }
+
+    fn clear(&self, held: &Path) {
+        let own = below(self.staging(), held).is_ok_and(|name| name.components().count() == 1);
+        if own && self.owns_stage() && matches!(inspect(held), Ok(Some(m)) if m.is_file()) {
+            let _ = fs::remove_file(held);
+        }
+    }
+
+    fn install(
+        &self,
+        held: &Held,
+        target: &Path,
+        existing: Option<&Metadata>,
+        folders: &mut BTreeSet<PathBuf>,
+    ) -> Result<()> {
+        self.parents(target, Some(folders))?;
+        folders.insert(target.parent().unwrap_or(&self.folder).to_owned());
+        let file = held.temporary()?;
+        if let Some(info) = existing {
+            ensure!(
+                inspect(target)?.is_some_and(|now| matches_file(info, &now)),
+                "Output changed at {}",
+                target.display()
+            );
+            file.persist(target).map(drop)
+        } else {
+            publish_synced(file, target)
+        }
+        .map_err(|failure| failure.error)
+        .with_context(|| format!("Could not save {}", target.display()))
     }
 
     fn claim(&self, artifact: &Artifact) -> Result<Held> {
@@ -339,8 +392,8 @@ impl Outputs {
         })
     }
 
-    fn settle(&self, entry: Staged, folders: &mut BTreeSet<PathBuf>) -> Result<String> {
-        // Check both before publishing either. An interrupted run can reuse
+    fn settle(&self, entry: &Staged, folders: &mut BTreeSet<PathBuf>) -> Result<String> {
+        // Check every file before publishing any. An interrupted run can reuse
         // identical bytes, but cannot silently replace a subsequent user edit.
         let layout = self.claim(&entry.layout)?;
         let markdown = self.claim(&entry.markdown)?;
@@ -358,6 +411,35 @@ impl Outputs {
             // recorded digest of the limited result. A missing member does
             // not authorize replacing a conflicting sibling.
             let mut upgrade = true;
+            // A document can have thousands of pictures. Keep what identifies
+            // each staged file, not an open handle. A limited result can lack
+            // them, so a missing one does not prevent its upgrade.
+            let mut beside = Vec::new();
+            for artifact in &entry.beside {
+                let target = &artifact.target;
+                self.parents(target, None)?;
+                let mut file = self.open_held(&artifact.path)?;
+                let staged = file.metadata()?;
+                ensure!(
+                    export::stream_digest(&mut file)? == artifact.digest,
+                    "Staged output changed at {}",
+                    artifact.path.display()
+                );
+                let existing = inspect(target)?;
+                if let Some(info) = &existing {
+                    ensure!(
+                        info.is_file(),
+                        "Expected a regular file at {}",
+                        target.display()
+                    );
+                    let digest = export::file_digest(target)?;
+                    if artifact.digest == digest {
+                        continue;
+                    }
+                    upgrade &= artifact.prior.as_ref() == Some(&digest);
+                }
+                beside.push((artifact, staged, existing));
+            }
             for (artifact, held, is_layout) in [
                 (&entry.layout, layout, true),
                 (&entry.markdown, markdown, false),
@@ -385,37 +467,39 @@ impl Outputs {
                 }
                 waiting.push((held, target, existing));
             }
+            let taken = waiting
+                .iter()
+                .map(|(_, target, existing)| (*target, existing))
+                .chain(beside.iter().map(|(a, _, existing)| (&a.target, existing)))
+                .find(|(_, existing)| existing.is_some());
             if !entry.replace
                 && !upgrade
-                && let Some((_, target, _)) = waiting.iter().find(|(_, _, prior)| prior.is_some())
+                && let Some((target, _)) = taken
             {
                 anyhow::bail!(
                     "{} already contains a different result. Choose another output folder, or allow results to be replaced.",
                     target.display()
                 );
             }
-            for (held, target, existing) in waiting {
-                self.parents(target, Some(folders))?;
-                let folder = target.parent().unwrap_or(&self.folder);
-                folders.insert(folder.to_owned());
-                let file = held.temporary()?;
-                if let Some(info) = existing {
-                    ensure!(
-                        inspect(target)?.is_some_and(|now| matches_file(&info, &now)),
-                        "Output changed at {}",
-                        target.display()
-                    );
-                    file.persist(target).map(drop)
-                } else {
-                    publish_synced(file, target)
-                }
-                .map_err(|failure| failure.error)
-                .with_context(|| format!("Could not save {}", target.display()))?;
+            for (artifact, staged, existing) in beside {
+                let file = self.open_held(&artifact.path)?;
+                ensure!(
+                    matches_file(&staged, &file.metadata()?),
+                    "Staged file changed at {}",
+                    artifact.path.display()
+                );
+                let path = artifact.path.clone();
+                let held = Held { path, file };
+                self.install(&held, &artifact.target, existing.as_ref(), folders)?;
             }
-            for (path, digest) in [
+            for (held, target, existing) in waiting {
+                self.install(&held, target, existing.as_ref(), folders)?;
+            }
+            let beside = entry.beside.iter().map(|a| (&a.target, &a.digest));
+            for (path, digest) in beside.chain([
                 (&entry.layout.target, &layout_digest),
                 (&entry.markdown.target, &entry.markdown.digest),
-            ] {
+            ]) {
                 self.parents(path, None)?;
                 ensure!(
                     inspect(path)?.is_some_and(|m| m.is_file())

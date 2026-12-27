@@ -5,7 +5,7 @@ const WIDEST_SPAN: u32 = 200;
 pub(super) const MOST_SLOTS: usize = 40_000;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Field {
+pub(crate) struct Field {
     pub row: u32,
     pub col: u32,
     pub rowspan: u32,
@@ -14,7 +14,7 @@ pub(super) struct Field {
     pub text: String,
 }
 
-pub(super) struct Block<'a> {
+pub(crate) struct Block<'a> {
     pub label: &'a str,
     pub corners: [f32; 4],
     pub body: &'a str,
@@ -30,7 +30,7 @@ fn heading(line: &str) -> Option<(&str, [f32; 4], usize)> {
     Some((label.trim_end_matches('+'), corners, length))
 }
 
-pub(super) fn blocks(reading: &str) -> Vec<Block<'_>> {
+pub(crate) fn blocks(reading: &str) -> Vec<Block<'_>> {
     let mut starts = Vec::new();
     let mut at = 0;
     for line in reading.split_inclusive('\n') {
@@ -51,7 +51,7 @@ pub(super) fn blocks(reading: &str) -> Vec<Block<'_>> {
         .collect()
 }
 
-pub(super) fn fields(markup: &str, bars: bool) -> Vec<Field> {
+pub(crate) fn fields(markup: &str, bars: bool) -> Vec<Field> {
     static ROWS: LazyLock<Selector> =
         LazyLock::new(|| Selector::parse("tr").expect("the selector is valid"));
     let page = Html::parse_fragment(markup);

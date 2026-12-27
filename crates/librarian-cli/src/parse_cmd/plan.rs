@@ -1,6 +1,5 @@
 use super::ledger::{self, Ledger};
 use anyhow::{Context, Result, ensure};
-use librarian_native::parse;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Component, Path, PathBuf},
@@ -9,6 +8,9 @@ use std::{
 const LONGEST: usize = 200;
 const MARKDOWN: &str = ".md";
 const LAYOUT: &str = ".layout.json";
+const IMAGES: &str = ".images";
+const ATTACHMENTS: &str = ".attachments";
+const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
 
 #[derive(Clone, Debug)]
 pub struct Item {
@@ -25,6 +27,49 @@ impl Item {
     pub fn layout(&self, folder: &Path) -> PathBuf {
         folder.join(extended(&self.name, LAYOUT))
     }
+
+    pub fn images(&self, folder: &Path) -> PathBuf {
+        folder.join(extended(&self.name, IMAGES))
+    }
+
+    pub fn attachments(&self, folder: &Path) -> PathBuf {
+        folder.join(extended(&self.name, ATTACHMENTS))
+    }
+}
+
+pub fn filed(name: &str, data: &[u8], taken: &HashSet<String>) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let safe: String = last
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
+        .collect();
+    let safe = safe.trim_matches(['.', ' ']);
+    let (stem, ending) = match safe.rsplit_once('.') {
+        Some((stem, ending)) if !stem.is_empty() && ending.len() <= 12 => (stem, ending),
+        _ if data.starts_with(b"%PDF") => (safe, "pdf"),
+        _ => (safe, ""),
+    };
+    // Windows resolves a device name up to the first dot, whatever follows it.
+    let device = stem.split('.').next().unwrap_or_default().trim_end();
+    let device = device.to_lowercase();
+    let device = device.trim_end_matches(|c: char| c.is_ascii_digit() || "¹²³".contains(c));
+    let stem = match stem {
+        "" => "attachment".to_owned(),
+        _ if RESERVED.contains(&device) || device == "com" || device == "lpt" => format!("_{stem}"),
+        _ => shortened(stem),
+    };
+    let ending = match ending {
+        "" => String::new(),
+        ending => format!(".{ending}"),
+    };
+    let mut name = format!("{stem}{ending}");
+    let mut copy = 2;
+    while taken.contains(&name.to_lowercase()) {
+        name = format!("{stem}-{copy}{ending}");
+        copy += 1;
+    }
+    name
 }
 
 fn extended(name: &Path, ending: &str) -> PathBuf {
@@ -94,6 +139,14 @@ pub(super) fn check_output(folder: &Path, name: &Path) -> Result<()> {
     for suffix in [MARKDOWN, LAYOUT] {
         ledger::regular(&folder.join(extended(name, suffix)))?;
     }
+    for suffix in [IMAGES, ATTACHMENTS] {
+        let beside = folder.join(extended(name, suffix));
+        ensure!(
+            !beside.is_symlink(),
+            "Refusing a linked folder at {}",
+            beside.display()
+        );
+    }
     Ok(())
 }
 
@@ -103,7 +156,18 @@ pub struct Found {
     pub others: BTreeMap<String, usize>,
 }
 
-pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<Found> {
+pub fn kind(path: &Path) -> String {
+    path.extension().map_or("no extension".into(), |ending| {
+        ending.to_string_lossy().to_lowercase()
+    })
+}
+
+pub fn collect(
+    folder: &Path,
+    recursive: bool,
+    output: Option<&Path>,
+    reads: impl Fn(&Path) -> bool,
+) -> Result<Found> {
     let mut found = Found::default();
     let mut seen = HashSet::new();
     let output = output
@@ -135,17 +199,19 @@ pub fn collect(folder: &Path, recursive: bool, output: Option<&Path>) -> Result<
                 continue;
             }
             if path.is_dir() {
-                let own = output.is_some() && path.canonicalize().ok() == output;
+                let own = output.as_deref().is_some_and(|output| {
+                    path.canonicalize().is_ok_and(|real| {
+                        let side = name.ends_with(IMAGES) || name.ends_with(ATTACHMENTS);
+                        real == output || (side && real.starts_with(output))
+                    })
+                });
                 if recursive && !own {
                     inner.push(path);
                 }
-            } else if parse::readable(&path) {
+            } else if reads(&path) {
                 found.files.push(path);
             } else if output.as_deref() != Some(real.as_path()) {
-                let kind = path.extension().map_or("no extension".into(), |e| {
-                    e.to_string_lossy().to_lowercase()
-                });
-                *found.others.entry(kind).or_default() += 1;
+                *found.others.entry(kind(&path)).or_default() += 1;
             }
         }
         waiting.extend(inner.into_iter().rev());
@@ -174,7 +240,12 @@ pub(super) fn folded(name: &Path) -> String {
     }
 }
 
-pub fn named(sources: Vec<PathBuf>, base: Option<&Path>, ledger: &Ledger) -> Vec<Item> {
+pub fn named(
+    sources: Vec<PathBuf>,
+    base: Option<&Path>,
+    whole: bool,
+    ledger: &Ledger,
+) -> Vec<Item> {
     let place = |source: &Path, whole: bool| {
         let folder = base
             .and_then(|base| source.parent()?.strip_prefix(base).ok())
@@ -211,7 +282,7 @@ pub fn named(sources: Vec<PathBuf>, base: Option<&Path>, ledger: &Ledger) -> Vec
         let short = place(&item.source, false);
         let key = folded(&short);
         let shared = used.contains(&key) || taken.get(&key).is_some_and(|count| *count > 1);
-        let mut name = if shared {
+        let mut name = if shared || whole {
             place(&item.source, true)
         } else {
             short

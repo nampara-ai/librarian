@@ -1,9 +1,11 @@
 use crate::studio::{diagnostics, runtime::Standalone};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use flate2::{Compression, write::ZlibEncoder};
 use image::{RgbImage, codecs::png};
 use reqwest::{Response, StatusCode};
 use std::{
+    io::Write,
     path::Path,
     sync::Arc,
     time::{Duration, Instant},
@@ -17,6 +19,9 @@ const REVIVAL: Duration = Duration::from_secs(90);
 const RETRY: Duration = Duration::from_secs(1);
 const LONGEST_REPLY: usize = 4 << 20;
 
+const CLOSED: &str = "</table>";
+const LOOP: usize = 4000;
+const LONGEST_ROUND: usize = LOOP / 20;
 const FOLDER: &str = "vision";
 pub const ROOM: u64 = 3 << 30;
 
@@ -72,6 +77,47 @@ pub struct Vision {
     address: String,
     endpoint: String,
     beat: Beat,
+}
+
+pub struct Transcript {
+    pub text: String,
+    pub finished: bool,
+}
+
+impl Transcript {
+    pub fn tables(&self) -> &str {
+        let end = match self.text.rfind(CLOSED) {
+            _ if self.finished => self.text.len(),
+            Some(at) => at + CLOSED.len(),
+            None => 0,
+        };
+        &self.text[..end]
+    }
+
+    pub fn blocks(&self) -> &str {
+        let end = match self.text.rfind("\n![") {
+            _ if self.finished => self.text.len(),
+            Some(at) => at,
+            None => 0,
+        };
+        &self.text[..end]
+    }
+}
+
+fn circles(text: &[u8]) -> bool {
+    let Some(from) = text.len().checked_sub(LOOP) else {
+        return false;
+    };
+    let tail = &text[from..];
+    let round = (1..=LONGEST_ROUND).any(|round| tail[round..] == tail[..LOOP - round]);
+    let table = tail.windows(2).any(|pair| pair == b"<t");
+    round || !table && packed(tail) < LOOP * 18 / 100
+}
+
+fn packed(text: &[u8]) -> usize {
+    let mut packer = ZlibEncoder::new(Vec::new(), Compression::default());
+    let written = packer.write_all(text).and_then(|()| packer.finish());
+    written.map_or(text.len(), |packed| packed.len())
 }
 
 impl Vision {
@@ -150,12 +196,13 @@ impl Vision {
         read.context("The careful reader did not answer")
     }
 
-    pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<String>> {
+    pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<Transcript>> {
         let request = question(image, "grounding", longest, true)?;
         self.persist(async || {
             let asked = self.ask(&request, FIRST_WORD * 2);
             let mut reply = self.attended(FIRST_WORD, asked).await??;
             let (mut waiting, mut text, mut size) = (Vec::new(), String::new(), 0);
+            let mut checked = 0;
             while let Some(part) = self.attended(NEXT_WORD, reply.chunk()).await?? {
                 size += part.len();
                 ensure!(size <= 16 * LONGEST_REPLY, "The reply is too long");
@@ -170,55 +217,24 @@ impl Vision {
                     };
                     let choice = &event["choices"][0];
                     text.push_str(choice["delta"]["content"].as_str().unwrap_or(""));
-                    if let Some(reason) = choice["finish_reason"].as_str() {
-                        return Ok((reason == "stop").then_some(text));
+                    let reason = choice["finish_reason"].as_str();
+                    let mut circling = false;
+                    if text.len() > checked + LOOP / 4 {
+                        checked = text.len();
+                        circling = circles(text.as_bytes());
+                    }
+                    if circling {
+                        text.truncate(text.floor_char_boundary(text.len() - LOOP));
+                    }
+                    if reason.is_some() || circling {
+                        let finished = reason == Some("stop") && !circling;
+                        return Ok((!text.is_empty()).then_some(Transcript { text, finished }));
                     }
                 }
                 (self.beat)();
             }
             anyhow::bail!("The reply ended early")
         })
-    }
-
-    pub fn read(&self, image: &RgbImage, longest: usize) -> Result<Vec<String>> {
-        (self.beat)();
-        let request = question(image, "OCR:", longest, false)?;
-        let reply = self.persist(async || {
-            let mut reply = self.ask(&request, PATIENCE).await?;
-            let mut body = Vec::new();
-            while let Some(part) = reply.chunk().await? {
-                body.extend_from_slice(&part);
-                ensure!(body.len() <= LONGEST_REPLY, "The reply is too long");
-            }
-            Ok(serde_json::from_slice::<serde_json::Value>(&body)?)
-        })?;
-        let choice = &reply["choices"][0];
-        let text = choice["message"]["content"]
-            .as_str()
-            .context("The careful reader returned no text")?;
-        if choice["finish_reason"].as_str() != Some("stop") {
-            return Ok(Vec::new());
-        }
-        let mut lines = Vec::new();
-        let mut depth = 0usize;
-        for line in text.lines() {
-            if depth == 0
-                && let Some(candidate) = plain(line)
-            {
-                lines.push(candidate);
-                continue;
-            }
-            // A rejected display can span several lines. Its interior is not
-            // a set of independent readings of the other strips on the sheet.
-            for command in line.split('\\').skip(1) {
-                match command.chars().next() {
-                    Some('(' | '[') => depth += 1,
-                    Some(')' | ']') => depth = depth.saturating_sub(1),
-                    _ => {}
-                }
-            }
-        }
-        Ok(lines)
     }
 }
 
@@ -265,7 +281,7 @@ fn question(
     }))
 }
 
-const SYMBOLS: [(&str, &str); 22] = [
+const SYMBOLS: [(&str, &str); 100] = [
     ("times", "×"),
     ("div", "÷"),
     ("pm", "±"),
@@ -288,112 +304,137 @@ const SYMBOLS: [(&str, &str); 22] = [
     ("checkmark", "✓"),
     ("square", "□"),
     ("quad", " "),
+    ("alpha", "α"),
+    ("beta", "β"),
+    ("gamma", "γ"),
+    ("delta", "δ"),
+    ("epsilon", "ε"),
+    ("varepsilon", "ε"),
+    ("zeta", "ζ"),
+    ("eta", "η"),
+    ("theta", "θ"),
+    ("vartheta", "ϑ"),
+    ("iota", "ι"),
+    ("kappa", "κ"),
+    ("lambda", "λ"),
+    ("mu", "μ"),
+    ("nu", "ν"),
+    ("xi", "ξ"),
+    ("pi", "π"),
+    ("rho", "ρ"),
+    ("sigma", "σ"),
+    ("tau", "τ"),
+    ("upsilon", "υ"),
+    ("phi", "φ"),
+    ("varphi", "φ"),
+    ("chi", "χ"),
+    ("psi", "ψ"),
+    ("omega", "ω"),
+    ("Gamma", "Γ"),
+    ("Delta", "Δ"),
+    ("Theta", "Θ"),
+    ("Lambda", "Λ"),
+    ("Xi", "Ξ"),
+    ("Pi", "Π"),
+    ("Sigma", "Σ"),
+    ("Phi", "Φ"),
+    ("Psi", "Ψ"),
+    ("Omega", "Ω"),
+    ("ne", "≠"),
+    ("sim", "~"),
+    ("equiv", "≡"),
+    ("in", "∈"),
+    ("to", "→"),
+    ("infty", "∞"),
+    ("partial", "∂"),
+    ("nabla", "∇"),
+    ("int", "∫"),
+    ("iint", "∬"),
+    ("sum", "∑"),
+    ("prod", "∏"),
+    ("sqrt", "√"),
+    ("cup", "∪"),
+    ("cap", "∩"),
+    ("subset", "⊂"),
+    ("prime", "′"),
+    ("Rightarrow", "⇒"),
+    ("leftrightarrow", "↔"),
+    ("star", "⋆"),
+    ("ast", "*"),
+    ("dollar", "$"),
+    ("mid", "|"),
+    ("ell", "ℓ"),
+    ("sin", "sin"),
+    ("cos", "cos"),
+    ("tan", "tan"),
+    ("cot", "cot"),
+    ("sec", "sec"),
+    ("csc", "csc"),
+    ("log", "log"),
+    ("ln", "ln"),
+    ("exp", "exp"),
+    ("lim", "lim"),
+    ("max", "max"),
+    ("min", "min"),
+    ("det", "det"),
+    ("dim", "dim"),
+    ("arg", "arg"),
+    ("sinh", "sinh"),
+    ("cosh", "cosh"),
+    ("tanh", "tanh"),
 ];
 
-fn symbol(input: &str, raised: bool) -> Option<(&'static str, &str)> {
-    let end = input
-        .find(|c: char| !c.is_ascii_alphabetic())
-        .unwrap_or(input.len());
-    let (name, rest) = input.split_at(end);
-    // A raised circle denotes degrees. A baseline circle can mean composition.
-    if (raised && !matches!(name, "circ" | "degree" | "dagger" | "ddagger"))
-        || (!raised && name == "circ")
-    {
-        return None;
-    }
-    let (_, sign) = SYMBOLS.iter().find(|(known, _)| *known == name)?;
-    Some((*sign, rest.trim_start_matches(' ')))
+fn opens(rest: &str) -> bool {
+    rest.split_once('$').is_some_and(|(inside, _)| {
+        let marks = inside.contains(['\\', '^', '_', '=', '{']);
+        !inside.is_empty() && (marks || inside.chars().count() <= 3)
+    })
 }
 
-// Paddle can skip an entire candidate. A partial one can still score well
-// against the strip, even when dropping a fraction bar has joined two numbers.
-fn plain(line: &str) -> Option<String> {
+pub(super) fn plain(line: &str) -> String {
     let mut text = String::with_capacity(line.len());
     let mut rest = line;
-    let mut formula = None;
-    let mut dollar = None;
+    let mut formula = false;
     while let Some(letter) = rest.chars().next() {
         let after = &rest[letter.len_utf8()..];
         rest = match letter {
-            '\\' if after.starts_with(|c: char| c.is_ascii_alphabetic()) => {
-                let (sign, tail) = symbol(after, false)?;
-                text.push_str(sign);
-                tail
-            }
             '\\' => {
-                let mark = after.chars().next()?;
-                let tail = &after[mark.len_utf8()..];
-                match mark {
-                    '(' | '[' if formula.is_none() => {
-                        formula = Some((if mark == '(' { ')' } else { ']' }, text.len()));
+                let name: &str = &after[..after
+                    .find(|c: char| !c.is_ascii_alphabetic())
+                    .unwrap_or(after.len())];
+                if name.is_empty() {
+                    let mark = after.chars().next();
+                    match mark {
+                        Some('(' | '[') => formula = true,
+                        Some(')' | ']') => formula = false,
+                        Some(mark @ ('%' | '$' | '&' | '#' | '_' | '{' | '}')) => text.push(mark),
+                        Some(',' | ';' | ' ') => text.push(' '),
+                        Some(mark) => text.extend(['\\', mark]),
+                        None => text.push('\\'),
                     }
-                    ')' | ']' => {
-                        let (end, start) = formula.take()?;
-                        let (before, body) = text.split_at(start);
-                        let joins = |a: &str, b: &str| {
-                            a.ends_with(char::is_alphanumeric)
-                                && b.starts_with(char::is_alphanumeric)
-                        };
-                        if mark != end
-                            || body.trim().is_empty()
-                            || joins(before, body)
-                            || joins(body, tail)
-                        {
-                            return None;
-                        }
-                    }
-                    '%' | '$' | '&' | '#' | '_' | '{' | '}' => text.push(mark),
-                    ',' | ';' | ' ' => text.push(' '),
-                    _ => return None,
-                }
-                tail
-            }
-            '^' if formula.is_some() || after.starts_with('\\') || after.starts_with("{\\") => {
-                let braced = after.strip_prefix('{');
-                let (sign, tail) = symbol(braced.unwrap_or(after).strip_prefix('\\')?, true)?;
-                text.push_str(sign);
-                if braced.is_some() {
-                    tail.strip_prefix('}')?
+                    &after[mark.map_or(0, char::len_utf8)..]
                 } else {
-                    tail
+                    if let Some((_, symbol)) = SYMBOLS.iter().find(|(known, _)| *known == name) {
+                        text.push_str(symbol);
+                    }
+                    after[name.len()..].trim_start_matches(' ')
                 }
             }
-            '^' | '_' if after.starts_with('{') => return None,
-            '$' if formula.is_none() => {
-                // A truncated formula may have no closing dollar at all.
-                let token = after
-                    .split(|c: char| c == '$' || c.is_whitespace())
-                    .next()?;
-                if token.contains(['^', '_', '{', '}'])
-                    || token
-                        .strip_prefix('\\')
-                        .is_some_and(|s| s.starts_with(char::is_alphabetic))
-                {
-                    return None;
-                }
-                // A second price isn't a closing delimiter. Decline apparent
-                // dollar math without removing either sign from ordinary text.
-                if let Some(start) = dollar {
-                    let body = &line[start..line.len() - rest.len()];
-                    if !after.starts_with(char::is_alphanumeric)
-                        && (body.contains(['\\', '^', '_', '{', '}'])
-                            || (body.starts_with(char::is_alphanumeric)
-                                && body.ends_with(char::is_alphanumeric)))
-                    {
-                        return None;
-                    }
-                }
-                text.push('$');
-                dollar = Some(line.len() - after.len());
+            '$' if formula || opens(after) => {
+                formula = !formula;
                 after
             }
-            '_' | '{' | '}' | '$' | '%' | '&' | '#' | '~' if formula.is_some() => return None,
+            // Keep a fraction bar. Without it two numbers become one.
+            '}' if formula && after.starts_with('{') => {
+                text.push('/');
+                after
+            }
+            '^' | '_' | '{' | '}' if formula => after,
             _ => {
                 text.push(letter);
                 after
             }
         };
     }
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (formula.is_none() && !text.is_empty()).then_some(text)
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
