@@ -10,6 +10,10 @@ On Mac, **Reread** offers separate Selective and Structure passes. **Review plan
 
 ### Nonprinting text and image evidence
 
+Use `studio forms PROJECT [--page N] [--revision REV]` for the original PDF widget inventory. `studio forms-schema` prints the report schema. Only `studio forms PROJECT --page N --include-values` requests stored data. Keep this private output separate from exports. Compare each value with the page image. Studio does not edit PDF form fields or verify signatures.
+
+The Studio map keeps the appearance as visual evidence and stores overlay geometry. The inventory repeats the PDF annotation survey and checks the display transform against the map. It does not flatten annotations or assign widget text to native word slots. A separately stored value and the appearance of a filled form can differ.
+
 For Studio, unpainted native words outside a supported embedded text layer receive the `invisible` exclusion. The original slots, strings and boxes stay in the private source map. An inferred dense layer needs at least eight embedded words, at least four fifths hidden, and image support at the word center on the page. Sparse pages with one through seven hidden native words can qualify individually on a nearly page-sized scan after a bounded pixel check. A narrow letter or digit can use evidence from an adjacent multi-stroke word on its line. Explicit OCR-layer labels and prior exclusions retain their meaning. These checks can miss faint glyphs or accept stale OCR aligned over other ink.
 
 The contents and index projections respect the hidden slots identified by reconstruction. Rotated text outside the directory survives. A figure label incorporated into a directory is accounted for once. Unplaced and unsupported words remain inspectable. Studio excludes unsupported slots from OCR matching, alternative readings and spelling evidence. A newly opened historical working view applies the geometry check after replay. It does not rewrite the archived base, its journal or existing editions.

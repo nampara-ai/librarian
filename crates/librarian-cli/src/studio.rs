@@ -436,6 +436,21 @@ pub enum Action {
         #[arg(long)]
         sensitive_copy: bool,
     },
+    /// Inventory original form widgets as JSON without changing the project.
+    Forms {
+        project: PathBuf,
+        /// One PDF page number, starting at 1. Omit for the document inventory.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        page: Option<u32>,
+        /// Require this project revision. A mismatch aborts the report.
+        #[arg(long)]
+        revision: Option<String>,
+        /// Private evidence only. Include eligible stored values on one page, unverified against print.
+        #[arg(long, requires = "page")]
+        include_values: bool,
+    },
+    /// JSON Schema for the form inventory and private value evidence.
+    FormsSchema,
     /// JSON Schema for reports from studio compare.
     CompareSchema,
     /// Write a new, text-only Markdown file from one PDF. No persistent project.
@@ -748,6 +763,24 @@ impl Action {
                     right_revision.as_deref(),
                     sensitive_copy,
                 )?)?;
+                return Ok(0);
+            }
+            Self::Forms {
+                project,
+                page,
+                revision,
+                include_values,
+            } => {
+                let p = Project::open(&project)?;
+                ensure!(
+                    revision.as_deref().is_none_or(|r| r == p.version.revision),
+                    librarian_native::studio::ProjectError::Stale
+                );
+                emit(&p.inspect_forms(root, page, include_values)?)?;
+                return Ok(0);
+            }
+            Self::FormsSchema => {
+                emit(&schemars::schema_for!(librarian_native::studio::FormReport))?;
                 return Ok(0);
             }
             Self::CompareSchema => {

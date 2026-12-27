@@ -73,6 +73,8 @@ Press `v` on terminal Home to open PDF Studio. It keeps the source PDF, raw Mark
 
 In `studio review`, press `m` to group occurrences with the same current and proposed text. Check each occurrence separately. On Mac, select a table cell directly or enter a row and column. An illustrated cell shows the printed symbol until you replace it with edited text.
 
+Use `studio forms PROJECT [--page N] [--revision REV]` for the original PDF widget inventory. `studio forms-schema` prints the report schema. Only `studio forms PROJECT --page N --include-values` requests stored data. Keep this private output separate from exports. Compare each value with the page image. Studio does not edit PDF form fields or verify signatures.
+
 In [Librarian Studio for Mac](docs/STUDIO_MAC.md), choose **Reread** and **Review plan…**. Inspect listed pages in the original before saving a new copy. Selective reads likely text in unread images. Structure requires local layout models and runs without OCR. Choose **Open page in copy** to inspect a listed result. **System check** reports the installed helpers.
 
 The review records whether each completed model comparison was new or reused at cleanup. In the Mac review panel, **Held for review** groups model preferences with no current human mark. Older editions can omit the cache detail.

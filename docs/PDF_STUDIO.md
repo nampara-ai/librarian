@@ -126,6 +126,24 @@ Show a local message keyed by the code. The failure object contains no path, sou
 
 For a client that already displays a project, pass `--revision REV` to `studio image`, `studio reread`, `studio clean` or `studio export`. Read the opaque revision from `studio inspect`. For `studio clean`, pass `--mark-revision ID` from the review plan as well to require the displayed marks. A mismatch at open fails before the job runs. This check does not lock the project for the duration of the job. Use the returned source and revision to label the result. Reload if the working copy has moved on.
 
+## Inspect original form fields
+
+~~~sh
+./librarian studio forms-schema > "$work/form-schema.json"
+./librarian studio forms "$p" > "$work/fields.json"
+./librarian studio forms "$p" --page 1 --revision "$revision" --include-values > "$work/private-fields.json"
+~~~
+
+For the last command set `revision` to the current `version.revision` from `studio inspect`. The revision check is optional. A mismatch aborts. Use the PDF page number starting at 1. Store the output in a private directory. It may contain sensitive text. The value report reads the original PDF even after edits to the reading copy.
+
+The JSON report `librarian.forms.v1` binds the inventory to the original source digest, base map and revision. A widget's address is its PDF page and zero-based annotation index. Link annotations count toward the index. Rectangles use top-left display coordinates in points. A missing rectangle has no trustworthy location. A widget is one occurrence. Several widgets can share a field.
+
+Check `status`, `source_coverage`, `stored_coverage`, `omitted_widgets` and each widget's `disposition`. A complete inventory can still have unavailable values. `reported_widgets` counts rows returned, including widgets with no value. The command limits a document request to 4,096 pages, 131,072 annotation slots and 16,384 widgets. A page survey stops at 16,384 annotation slots or 2,048 stored overlays. Request one page at a time when a document limit applies. Per-page limits still apply. Unreadable slots and incomplete surveys can conceal additional widgets.
+
+By default the command omits the `value` key. `--include-values` requires one `--page`. It allows eligible stored text and choice values and separate button appearance and group states. `off` and `non_off` refer to PDF state names. A missing appearance state remains unknown. A group state cannot establish which radio button is selected. The report does not include field names, scripts, notes, signature contents or attachments. It withholds password and no-export fields. It also withholds values on pages with redaction findings, incomplete surveys or uncertain text visibility. Overlaps, off-page positions, XFA and other unsupported cases may prevent inspection. The text budget is 4,096 UTF-8 bytes per field and 65,536 bytes per request.
+
+Treat `stored_unverified` as a value to check against the source image. The report cannot prove visibility, authenticity, signature validity or successful redaction. The command leaves the project and reading copy alone. It does not fill, submit or rewrite a PDF.
+
 ## Work at the desk
 
 ```sh

@@ -1961,6 +1961,17 @@ fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
     (width, height, display)
 }
 
+/// The form reader checks the current page and its display transform with
+/// the same annotation rules as the original Studio import.
+pub(crate) fn original_overlays(
+    page: &PdfPage<'_>,
+    p: &PageInput,
+) -> (librarian_core::layout::Overlays, bool) {
+    let (width, height, display) = page_geometry(page);
+    let same = (width, height) == (p.width, p.height) && p.pdf_to_view == Some(display.matrix());
+    (pdf_overlays(page, display, width), same)
+}
+
 fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
     let size = pdf.pages().page_size(index);
     let (width, height) = size.map_or((612.0, 792.0), |size| {
