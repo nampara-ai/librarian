@@ -546,13 +546,6 @@ impl Style {
     }
 }
 
-fn ordinal(before: &str, suffix: &str) -> bool {
-    before.ends_with(|c: char| c.is_ascii_digit())
-        && ["st", "nd", "rd", "th"]
-            .iter()
-            .any(|s| suffix.eq_ignore_ascii_case(s))
-}
-
 fn mark_like(text: &str, lowered: bool) -> bool {
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let longest = if lowered { 6 } else { 24 };
@@ -610,9 +603,9 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         if from > at {
             parts.push((at..from, Script::Level));
         }
-        let script = if ordinal(&word.text[..from], &word.text[from..to])
-            || !mark_like(&word.text[from..to], run.lowered)
-        {
+        // Preserve the measured script, including raised ordinal suffixes.
+        // A plain ordinal has no script run and stays on the baseline.
+        let script = if !mark_like(&word.text[from..to], run.lowered) {
             Script::Level
         } else if run.lowered {
             Script::Lowered
@@ -626,6 +619,21 @@ fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, S
         parts.push((at..end, Script::Level));
     }
     parts
+}
+
+#[test]
+fn ordinal_spelling_does_not_override_the_printed_baseline() {
+    let mut word = super::Word {
+        text: "21st".into(),
+        ..Default::default()
+    };
+    assert!(segments(&word, Script::Level) == vec![(0..4, Script::Level)]);
+    word.scripts.push(super::ScriptRun {
+        start: 2,
+        end: 4,
+        lowered: false,
+    });
+    assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
 }
 
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of

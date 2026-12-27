@@ -847,6 +847,8 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 ### 6.1 Parsing
 
+The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
+
 | Command | Action |
 | --- | --- |
 | `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |

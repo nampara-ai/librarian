@@ -342,12 +342,21 @@ fn reach(
 ) -> (usize, usize) {
     let (from, to) = (piece.x, piece.right());
     let slack = (0.25 * (to - from)).min(size);
+    // Inset the ends to tolerate a label overhanging the next column.
+    // A narrow track can be smaller than the inset. Give it credit
+    // whenever the label covers the track's centre.
     let touched = |from: f32, to: f32| {
-        let first = tracks.iter().position(|t| t.1 >= from).unwrap_or(0);
-        let last = tracks.iter().rposition(|t| t.0 <= to).unwrap_or(first);
+        let first = tracks
+            .iter()
+            .position(|&(a, b)| b >= from + slack || (a + b) / 2. >= from)
+            .unwrap_or(0);
+        let last = tracks
+            .iter()
+            .rposition(|&(a, b)| a <= to - slack || (a + b) / 2. <= to)
+            .unwrap_or(first);
         (first.min(last), last.max(first))
     };
-    let own = touched(from + slack, to - slack);
+    let own = touched(from, to);
     let line = ctx
         .page
         .rules
@@ -365,7 +374,7 @@ fn reach(
             .iter()
             .any(|o| (o.0 - from).abs() > 0.1 && o.0 < line.right() && o.1 > line.x);
         if !shared {
-            let (first, last) = touched(line.x + slack, line.right() - slack);
+            let (first, last) = touched(line.x, line.right());
             return (first.min(own.0), last.max(own.1));
         }
     }
@@ -997,6 +1006,74 @@ impl Plan {
     }
 }
 
+// A second set of period labels can be isolated inside a field that
+// spans two statements. Recompute both column layouts independently.
+// A failed split leaves the original reading intact.
+pub(crate) fn statements(
+    ctx: &Ctx,
+    sheet: &Sheet,
+    field: &Field,
+    fields: &[Field],
+    available: &[bool],
+) -> Vec<TableNode> {
+    let parts = &field.pieces;
+    let line = |i: usize| sheet.pieces[i].line;
+    let Some(&start) = parts.first() else {
+        return Vec::new();
+    };
+    let first = line(start);
+    let top = &parts[..parts.partition_point(|&i| line(i) == first)];
+    let label = |i: usize| {
+        let words = &sheet.pieces[i].words;
+        (words.len() == 1 && year(ctx, words)).then(|| ctx.word(words[0]).text.as_str())
+    };
+    if top.len() >= 2 && top.iter().all(|&i| label(i).is_some()) {
+        for other in fields {
+            let h = &other.pieces;
+            let Some(&start) = h.first() else {
+                continue;
+            };
+            let row = line(start);
+            if h.len() < 2
+                || h.len() > top.len()
+                || row <= first + 2
+                || line(h[h.len() - 1]) != row
+                || !field.bbox.contains_center(&other.bbox)
+                || !h.iter().zip(top).all(|(&a, &b)| label(a) == label(b))
+            {
+                continue;
+            }
+            let (a, b) = parts.split_at(parts.partition_point(|&i| line(i) < row));
+            if b.first().is_none_or(|&i| line(i) <= row) {
+                continue;
+            }
+            let read = |indices: &[usize]| {
+                let bbox = union_all(indices.iter().map(|&i| sheet.pieces[i].bbox));
+                Plan::new(ctx, sheet, indices, bbox)?
+                    .build(ctx, field.likely)
+                    .into_iter()
+                    .next()
+            };
+            let mut tail = h.clone();
+            tail.extend_from_slice(b);
+            if let (Some(upper), Some(lower)) = (read(a), read(&tail))
+                && upper.rows >= 3
+                && lower.rows >= 3
+                && upper.cols as usize == top.len() + 1
+                && lower.cols as usize == h.len() + 1
+                && upper.words().count() + lower.words().count() == field.words + other.words
+                && upper
+                    .words()
+                    .chain(lower.words())
+                    .all(|i| available[i as usize])
+            {
+                return vec![upper, lower];
+            }
+        }
+    }
+    from_field(ctx, sheet, field)
+}
+
 pub(crate) fn from_field(ctx: &Ctx, sheet: &Sheet, field: &Field) -> Vec<TableNode> {
     let Some(plan) = Plan::new(ctx, sheet, &field.pieces, field.bbox) else {
         return Vec::new();
@@ -1119,5 +1196,103 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
         confidence: likely.clamp(0.3, 0.9),
     };
     drop_empty_tracks(&mut table);
+    merge_stub(&mut table);
     Some(table)
+}
+
+/// A single vertically centred stub label next to stacked group headings
+/// belongs to the entire header. Keep blanks that lie on just one side.
+fn merge_stub(table: &mut TableNode) {
+    let heading = table.cells.iter().find(|c| !c.header).map_or(0, |c| c.row);
+    if heading < 3
+        || !table
+            .cells
+            .iter()
+            .any(|c| c.row == 0 && c.col > 0 && c.colspan > 1)
+    {
+        return;
+    }
+    let stub = table.cells.iter().filter(|c| c.header && c.col == 0);
+    if stub.clone().any(|c| c.colspan > 1) {
+        return;
+    }
+    let mut filled = stub.filter(|c| !c.words.is_empty());
+    let (Some(label), None) = (filled.next(), filled.next()) else {
+        return;
+    };
+    if label.row == 0 || label.row + 1 == heading {
+        return;
+    }
+    let label = label.clone();
+    table.cells.retain(|c| !c.header || c.col > 0 || c.row == 0);
+    table.cells[0] = TableCell {
+        row: 0,
+        rowspan: heading,
+        ..label
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{PageInput, text::DocStats};
+
+    #[test]
+    fn a_wide_label_above_narrow_values_stays_in_its_column() {
+        let page = PageInput::default();
+        let stats = DocStats::measure(std::iter::once(&page));
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let tracks = [(10., 14.), (60., 90.), (110., 145.)];
+        let label = |width| reach(&ctx, &Rect::new(10., 60., width, 10.), 10., &[], &tracks);
+        assert_eq!(label(46.), (0, 0));
+        assert_eq!(label(73.), (0, 1));
+    }
+
+    #[test]
+    fn a_stub_centred_between_group_headings_spans_the_header() {
+        let cell = |row, col, colspan, words| TableCell {
+            row,
+            col,
+            colspan,
+            rowspan: 1,
+            words,
+            header: row < 3,
+            rect: Rect::default(),
+        };
+        let mut table = TableNode {
+            rows: 4,
+            cols: 3,
+            ruled: false,
+            modelled: false,
+            confidence: 1.,
+            bbox: Rect::default(),
+            cells: vec![
+                cell(0, 0, 1, vec![]),
+                cell(0, 1, 2, vec![0]),
+                cell(1, 0, 1, vec![1]),
+                cell(1, 1, 2, vec![2]),
+                cell(2, 0, 1, vec![]),
+                cell(2, 1, 1, vec![3]),
+                cell(2, 2, 1, vec![4]),
+                cell(3, 0, 1, vec![5]),
+                cell(3, 1, 1, vec![6]),
+                cell(3, 2, 1, vec![7]),
+            ],
+        };
+        let mut distinct = table.clone();
+        distinct.cells[0].words.push(8);
+        merge_stub(&mut distinct);
+        assert_eq!(distinct.cells.len(), 10);
+        merge_stub(&mut table);
+        assert_eq!(table.cells.len(), 8);
+        assert_eq!(table.cells[0].words, [1]);
+        assert_eq!(table.cells[0].rowspan, 3);
+        let mut ids = table.words().collect::<Vec<_>>();
+        ids.sort_unstable();
+        assert_eq!(ids, (0..8).collect::<Vec<_>>());
+    }
 }

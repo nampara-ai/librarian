@@ -66,6 +66,118 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
     e
 }
 
+/// Keep currency rows in the body. Column names may extend onto one or
+/// two lines above a stable run of numeric rows, even in an unruled table.
+fn settle_body_boundary(table: &mut Element) {
+    #[derive(Clone, Copy, Default)]
+    struct Band {
+        filled: usize,
+        words: usize,
+        stub: bool,
+        values: usize,
+        amounts: usize,
+        numbers: usize,
+        unsuitable: bool,
+    }
+    let head = table
+        .cells
+        .iter()
+        .filter(|c| c.header)
+        .map(|c| c.row as usize + 1)
+        .max()
+        .unwrap_or(0);
+    const MAX_HEADER: usize = 6;
+    if !(1..=MAX_HEADER).contains(&head) || table.cols < 3 || table.rows < 3 {
+        return;
+    }
+    // Two possible continuation rows followed by two confirming records.
+    let mut bands = [Band::default(); MAX_HEADER + 4];
+    for cell in &table.cells {
+        let Some(band) = bands.get_mut(cell.row as usize) else {
+            continue;
+        };
+        if cell.header != ((cell.row as usize) < head) {
+            return; // Preserve explicit row headers.
+        }
+        let s = cell.text.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let letters = s.contains(char::is_alphabetic);
+        let number = !letters && s.contains(|c: char| c.is_ascii_digit());
+        band.filled += 1;
+        band.words += usize::from(letters);
+        band.unsuitable |= number
+            || s.chars().count() > 60
+            || ["NA", "N/A", "N.A."]
+                .iter()
+                .any(|missing| s.eq_ignore_ascii_case(missing));
+        if cell.col == 0 {
+            band.stub = letters;
+        } else {
+            band.values += 1;
+            band.numbers += usize::from(number);
+            band.amounts += usize::from(number && s.contains(|c: char| "$€£¥₹%,.".contains(c)));
+        }
+    }
+    let mut end = (1..head)
+        .find(|&i| {
+            let b = bands[i];
+            b.stub && b.values >= 2 && 2 * b.amounts > b.values
+        })
+        .unwrap_or(head);
+    if end == head {
+        // A complete header followed by a text record and two amounts
+        // also occurs in status reports. Require a sign of a broken label
+        // or a group heading before absorbing any extra lines.
+        if bands[head - 1].filled == table.cols as usize
+            && !table
+                .cells
+                .iter()
+                .any(|c| c.header && (c.colspan > 1 || c.text.trim_end().ends_with('-')))
+        {
+            return;
+        }
+        while end < head + 2 {
+            let b = bands[end];
+            if b.filled == 0 || b.unsuitable || 4 * b.words < 3 * b.filled {
+                break;
+            }
+            end += 1;
+        }
+        if bands[end - 1].filled < 2
+            || !bands[end..end + 2]
+                .iter()
+                .all(|b| b.numbers >= 2 && 2 * b.numbers >= b.values)
+        {
+            return;
+        }
+    }
+    if end == head
+        || table
+            .cells
+            .iter()
+            .any(|c| c.row < end as u32 && c.rowspan > end as u32 - c.row)
+    {
+        return;
+    }
+    for c in &mut table.cells {
+        c.header = c.row < end as u32;
+    }
+}
+
+// Check the same exclusions when comparing a proposed table with a grid
+// and when claiming its words in the final layout.
+fn eligible_field(field: &super::finder::Field, tables: &[Rect], figures: &[Rect]) -> bool {
+    field.likely >= 0.5
+        && !tables
+            .iter()
+            .any(|t| t.intersection_area(&field.bbox) > 0.5 * t.area().min(field.bbox.area()))
+        && !figures
+            .iter()
+            .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
+}
+
 fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
@@ -114,6 +226,9 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
             words: cell.words,
             spans: composed.spans,
         });
+    }
+    if !table.modelled {
+        settle_body_boundary(&mut e);
     }
     e.text = rows
         .values()
@@ -524,7 +639,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     }
 
     let captions = captions(page, &available);
-    let captioned_as_figure = |bbox: &Rect| -> bool {
+    let figure_caption = |bbox: &Rect| -> Option<bool> {
         captions
             .iter()
             .filter(|(anchor, _)| {
@@ -539,7 +654,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .then_some((distance, *figure))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .is_some_and(|(_, figure)| figure)
+            .map(|(_, figure)| figure)
     };
 
     // 2. Tables whose grid was drawn.
@@ -568,12 +683,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         }
     }
     for (index, grid) in grids.iter().enumerate() {
-        if learned {
+        let caption = figure_caption(&grid.bbox);
+        if let Some(sheet) = &sheet {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
                 .collect();
             let mean = held.iter().map(|&i| expected[i]).sum::<f32>() / held.len().max(1) as f32;
-            if mean < if grid.rows_only { UNRULED } else { RULED } {
+            // A form can have an entire column left blank for the reader.
+            // For one band between rules with a numbered table caption, let
+            // framed() verify the header gaps and repeated row alignment.
+            let captioned_band = grid.rows_only && grid.rows == 1 && caption == Some(false);
+            if !captioned_band && mean < if grid.rows_only { UNRULED } else { RULED } {
                 continue;
             }
             let mut inside = vec![0usize; fields.len()];
@@ -593,6 +713,35 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
+            // Short horizontal rules can frame a strip through several
+            // unrelated blocks. Check the aligned text before those rules
+            // claim its words. A numbered caption supports the drawn grid.
+            if grid.rows_only && caption.is_none() {
+                let narrow = grid.bbox.h > 3.0 * grid.bbox.w
+                    && grid.bbox.w < page.width / 3.0
+                    && sheet.pieces.iter().any(|p| {
+                        p.bbox.cy() >= grid.bbox.y
+                            && p.bbox.cy() <= grid.bbox.bottom()
+                            && p.bbox.overlap_x(&grid.bbox) > 0.0
+                            && p.bbox.w > grid.bbox.w
+                    });
+                if narrow
+                    || fields.iter().any(|f| {
+                        f.words >= 6
+                            && f.bbox.overlap_x(&grid.bbox) >= grid.bbox.w * 0.65
+                            && f.bbox.w <= grid.bbox.w * 1.1
+                            && f.bbox.intersection_area(&grid.bbox) > 0.5 * f.bbox.area()
+                            && eligible_field(f, &table_boxes, &figures)
+                            && f.pieces
+                                .iter()
+                                .flat_map(|&i| &sheet.pieces[i].words)
+                                .all(|&id| available[id as usize])
+                            && !super::tables::open::from_field(ctx, sheet, f).is_empty()
+                    })
+                {
+                    continue;
+                }
+            }
         }
         if super::guide::disputed(page, &grid.bbox, &available) {
             continue;
@@ -606,7 +755,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
         });
         // A grid the author captioned as a figure is a drawing of a table.
-        if grid.bbox.area() < 0.25 * page_area && captioned_as_figure(&grid.bbox) {
+        if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
             match figures
                 .iter()
                 .position(|f| f.intersection_area(&grid.bbox) > 0.0)
@@ -703,18 +852,10 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
 
     if let Some(sheet) = &sheet {
         for field in &fields {
-            let smaller = |t: &Rect| 0.5 * t.area().min(field.bbox.area());
-            if field.likely < 0.5
-                || table_boxes
-                    .iter()
-                    .any(|t| t.intersection_area(&field.bbox) > smaller(t))
-                || figures
-                    .iter()
-                    .any(|f| f.intersection_area(&field.bbox) > 0.6 * field.bbox.area())
-            {
+            if !eligible_field(field, &table_boxes, &figures) {
                 continue;
             }
-            for table in super::tables::open::from_field(ctx, sheet, field) {
+            for table in super::tables::open::statements(ctx, sheet, field, &fields, &available) {
                 if !table.words().all(|id| available[id as usize]) {
                     continue;
                 }
@@ -1928,4 +2069,46 @@ pub fn observe(
         elements,
         routing,
     }
+}
+
+#[test]
+fn infer_the_boundary_between_wrapped_labels_and_amounts() {
+    fn read(header: u32, span: u32, first: &str) -> Vec<bool> {
+        let mut t = element(1, Role::Table, Rect::default());
+        t.cols = 3;
+        t.rows = 4;
+        for (i, text) in [
+            first, "East", "West", "Period", "Net", "Tax", "Parts", "$30.00", "$5.00", "Labor",
+            "$20.00", "$3.00",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let row = i as u32 / 3;
+            if span > 1 && (2..1 + span).contains(&row) && i % 3 == 0 {
+                continue;
+            }
+            t.cells.push(Cell {
+                row,
+                col: i as u32 % 3,
+                rowspan: if i == 3 { span } else { 1 },
+                colspan: 1,
+                header: row < header,
+                text: text.to_string(),
+                bbox: Rect::default(),
+                words: vec![],
+                spans: vec![],
+            });
+        }
+        settle_body_boundary(&mut t);
+        t.cells
+            .iter()
+            .filter(|c| c.col == 1)
+            .map(|c| c.header)
+            .collect()
+    }
+    assert_eq!(read(1, 1, ""), [true, true, false, false]);
+    assert_eq!(read(3, 1, "Item"), [true, true, false, false]);
+    assert_eq!(read(1, 2, ""), [true, false, false, false]);
+    assert_eq!(read(1, 1, "Item"), [true, false, false, false]);
 }

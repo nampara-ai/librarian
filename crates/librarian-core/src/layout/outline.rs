@@ -71,6 +71,120 @@ fn capitals(text: &str) -> bool {
     letters.peek().is_some() && letters.all(char::is_uppercase)
 }
 
+// A display line can have the wrong role in isolation. Check the physical
+// transition between consecutive blocks before assigning outline levels.
+fn numbered_line(text: &str) -> Option<u16> {
+    let first = text.split_whitespace().next()?.strip_suffix('.')?;
+    if !short_number(first) || first.starts_with('0') {
+        return None;
+    }
+    first.parse().ok()
+}
+
+fn display_lines(elements: &mut [Element]) {
+    for i in 1..elements.len().saturating_sub(1) {
+        let (before, line, after) = (&elements[i - 1], &elements[i], &elements[i + 1]);
+        let size = line.font_size;
+        if !matches!(line.role, Role::Paragraph | Role::Code | Role::ListItem)
+            || line.evidence != Evidence::Layout
+            || line.page != before.page
+            || line.page != after.page
+            || size <= 0.0
+            || after.font_size <= 0.0
+            || before.continues
+            || line.continues
+            || !matches!(after.role, Role::Paragraph | Role::Heading | Role::ListItem)
+        {
+            continue;
+        }
+        let above = (line.bbox.y - before.bbox.bottom()) / size;
+        let below = (after.bbox.y - line.bbox.bottom()) / size;
+        let text = line.text.trim();
+        let chars = text.chars().count();
+        if !(0.0..=3.0).contains(&below)
+            || !(3..=100).contains(&chars)
+            || text.chars().filter(|c| c.is_alphabetic()).take(3).count() < 3
+            || text.contains([
+                '\n', '(', ')', '{', '}', '[', ']', '=', '<', '>', ';', '*', '+',
+            ])
+            || super::text::sentence_end(text)
+            || text.ends_with(',')
+            || super::text::leader(text)
+        {
+            continue;
+        }
+        let aligned = (line.bbox.x - after.bbox.x).abs() <= size;
+        let prose = after.role == Role::Paragraph
+            && after.text.chars().take(chars * 2 + 1).count() > chars * 2
+            && aligned;
+        // A headline over a smaller deck or story, including mid-page articles.
+        let headline = aligned
+            && line.role == Role::Paragraph
+            && size > 2.0 * after.font_size
+            && line.bbox.x < after.bbox.right()
+            && after.bbox.x < line.bbox.right()
+            && chars >= 20
+            && after.role != Role::ListItem;
+        // A display face (sometimes monospaced) flanked by smaller paragraphs.
+        let display = prose
+            && before.role == Role::Paragraph
+            && before.text.chars().take(chars * 2 + 1).count() > chars * 2
+            && above >= 0.5
+            && size > 1.1 * after.font_size.max(before.font_size);
+        // A numbered heading introduces aligned prose or separates two lists.
+        let section = prose
+            && below >= 0.5
+            && numbered_line(text).is_some()
+            && super::text::section_number(text)
+            && before.role == Role::ListItem
+            && before.bbox.x > line.bbox.x + size;
+        let restart = line.role == Role::Paragraph
+            && before.role == Role::ListItem
+            && after.role == Role::ListItem
+            && above >= 1.0
+            && below >= 0.5
+            && numbered_line(&before.text).is_some_and(|n| n > 1)
+            && numbered_line(&after.text) == Some(1)
+            && after.text.chars().count() > chars * 2;
+        if headline || display || section || restart {
+            elements[i].role = Role::Heading;
+            elements[i].level = None;
+        }
+    }
+}
+
+#[test]
+fn display_face_between_paragraphs_requires_a_shared_column() {
+    let line = |role: &str, text: &str, size: u32, y: u32| {
+        serde_json::from_value::<Element>(serde_json::json!({
+            "id":text,"page":1,"role":role,"text":text,"bbox":{"x":40,"y":y,"w":200,"h":size},
+            "order":0,"font_size":size,"origin":"native","confidence":1.0
+        }))
+        .unwrap()
+    };
+    let mut page = [
+        line(
+            "paragraph",
+            "A summary of the previous quarter appears in the appendix.",
+            10,
+            30,
+        ),
+        line("code", "Warehouse Receipts", 12, 52),
+        line(
+            "paragraph",
+            "A complete list of receipts is available from the warehouse team.",
+            10,
+            70,
+        ),
+    ];
+    let mut columns = page.clone();
+    columns[2].bbox.x = 300.0;
+    grade(&mut columns, 1, false);
+    assert_eq!(columns[1].role, Role::Code);
+    grade(&mut page, 1, false);
+    assert_eq!(page[1].role, Role::Heading);
+}
+
 fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     let marked: u32 = element
         .spans
@@ -97,7 +211,79 @@ fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
     tops
 }
 
+// On a separate sheet "4 Introduction" can look like a running head
+// with folio 4. A smaller heading "4.1 ..." below it confirms the section.
+fn section_at_margin(elements: &mut [Element]) {
+    for i in 0..elements.len() {
+        let head = &elements[i];
+        if head.role != Role::Header
+            || head.origin != Origin::Native
+            || head.evidence != Evidence::Layout
+        {
+            continue;
+        }
+        let Some((number, _)) = head.text.split_once(char::is_whitespace) else {
+            continue;
+        };
+        if !short_number(number) || number.starts_with('0') {
+            continue;
+        }
+        let Some(child) = elements[i + 1..]
+            .iter()
+            .take(3)
+            .find(|e| e.role == Role::Heading)
+        else {
+            continue;
+        };
+        let first = child
+            .text
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('.');
+        if child.page == head.page
+            && child.font_size < head.font_size
+            && child.bbox.y > head.bbox.y
+            && first.split_once('.') == Some((number, "1"))
+        {
+            elements[i].role = Role::Heading;
+        }
+    }
+}
+
+#[test]
+fn numbered_top_margin_requires_a_matching_subsection() {
+    let line = |role: &str, text: &str, size: u32, y: u32| {
+        serde_json::from_value(serde_json::json!({
+            "id":text,"page":1,"role":role,"text":text,"bbox":{"x":0,"y":y,"w":50,"h":size},
+            "order":0,"font_size":size,"origin":"native","confidence":1.0
+        }))
+        .unwrap()
+    };
+    let sheet = || {
+        [
+            line("header", "8 Delivery", 15, 36),
+            line("heading", "8.1 Timing", 12, 82),
+        ]
+    };
+    let mut one = sheet();
+    grade(&mut one, 1, false);
+    assert_eq!(one[0].role, Role::Heading);
+    assert!(one[0].level < one[1].level);
+    let mut other = sheet();
+    other[0].text = "9 Delivery".into();
+    grade(&mut other, 1, false);
+    assert_eq!(other[0].role, Role::Header);
+    let mut repeated = sheet();
+    grade(&mut repeated, 3, false);
+    assert_eq!(repeated[0].role, Role::Header);
+}
+
 pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
+    if pages == 1 {
+        section_at_margin(elements);
+    }
+    display_lines(elements);
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();
@@ -175,9 +361,110 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
             (*rank, level)
         })
         .collect();
-    for (i, rank) in headings.into_iter().zip(ranks) {
+    for (&i, rank) in headings.iter().zip(ranks) {
         if elements[i].evidence != Evidence::Declared {
             elements[i].level = levels.get(&rank).copied();
         }
+    }
+    respect_sections(elements, &headings);
+}
+
+// A subordinate heading can be set larger than the section it belongs to.
+// Use corroborating numbers in the same uninterrupted series. An isolated
+// decimal, a year or the start of a sentence is poor evidence of hierarchy.
+fn section(text: &str) -> Option<Vec<u16>> {
+    let mut words = text.split_whitespace();
+    let number = words
+        .next()?
+        .trim_start_matches('§')
+        .trim_end_matches(['.', ')', ':']);
+    if !words.any(|word| word.chars().any(char::is_alphabetic)) {
+        return None;
+    }
+    let mut path = Vec::new();
+    for part in number.split('.') {
+        if !short_number(part) || part.starts_with('0') || path.len() == 6 {
+            return None;
+        }
+        path.push(part.parse().ok()?);
+    }
+    Some(path)
+}
+
+fn following(a: &[u16], b: &[u16]) -> bool {
+    matches!((a.split_last(), b.split_last()),
+        (Some((x, p)), Some((y, q))) if p == q && *x + 1 == *y)
+}
+
+fn respect_sections(elements: &mut [Element], headings: &[usize]) {
+    let paths: Vec<_> = headings
+        .iter()
+        .map(|&i| section(&elements[i].text).unwrap_or_default())
+        .collect();
+    for (at, prefix) in paths.iter().enumerate() {
+        if prefix.is_empty() {
+            continue;
+        }
+        let end = at
+            + 1
+            + paths[at + 1..]
+                .iter()
+                .take_while(|p| p.len() > prefix.len() && p.starts_with(prefix))
+                .count();
+        let children = &paths[at + 1..end];
+        if children.is_empty() {
+            continue;
+        }
+        let confirmed = paths.get(end).is_some_and(|next| following(prefix, next))
+            || (at > 0 && following(&paths[at - 1], prefix))
+            || children
+                .windows(2)
+                .any(|pair| following(&pair[0], &pair[1]));
+        if !confirmed {
+            continue;
+        }
+        let level = elements[headings[at]].level.unwrap_or(1);
+        if level >= 6 {
+            continue;
+        }
+        for &i in &headings[at + 1..end] {
+            let child = &mut elements[i];
+            if child.evidence != Evidence::Declared && child.level.is_some_and(|n| n <= level) {
+                child.level = Some(level + 1);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heading(text: &str, size: f32) -> Element {
+        serde_json::from_value(serde_json::json!({
+            "id":text,"page":1,"role":"heading","text":text,"bbox":{"x":0,"y":0,"w":50,"h":size},
+            "order":0,"font_size":size,"origin":"native","confidence":1.0
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn repeated_section_numbers_constrain_type_size_but_preserve_bookmarks() {
+        let mut headings = [
+            heading("1. Eligibility", 12.0),
+            heading("1.1 Coverage", 13.0),
+            heading("2. Appeals", 12.0),
+            heading("2.1 Procedure", 13.0),
+            heading("3. Limits", 12.0),
+        ];
+        headings[3].evidence = Evidence::Declared;
+        headings[3].level = Some(1);
+        grade(&mut headings, 1, false);
+        assert!(headings[1].level > headings[0].level);
+        assert_eq!(headings[0].level, headings[2].level);
+        assert_eq!(headings[3].level, Some(1));
+        let mut isolated = [heading("2 barrels", 12.0), heading("2.5 gallons", 13.0)];
+        grade(&mut isolated, 1, false);
+        assert!(isolated[1].level < isolated[0].level);
     }
 }

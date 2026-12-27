@@ -589,11 +589,38 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
         if right - left < 20.0 || bottom - top < 6.0 {
             continue;
         }
+        // A short rule where new columns start marks the bottom of a
+        // group heading. Keep its drawn width. Vertical lines in the
+        // neighbouring cells can break here even when the cells span
+        // both rows, and the outer border may be absent.
+        let dividers: Vec<_> = hs
+            .iter()
+            .filter(|s| {
+                s.drawn
+                    && (s.from > left + SNAP || s.to < right - SNAP)
+                    && vs.iter().any(|v| {
+                        v.drawn
+                            && (v.from - s.at).abs() <= SNAP
+                            && v.at > s.from + SNAP
+                            && v.at < s.to - SNAP
+                    })
+            })
+            .copied()
+            .collect();
         // Implied row edges run between the outermost vertical borders that
         // support them; outer columns without a border still share the row.
         let hs: Vec<Stroke> = hs
             .into_iter()
+            .filter(|s| {
+                s.drawn
+                    || !dividers.iter().any(|d| {
+                        (d.at - s.at).abs() <= SNAP && d.from < s.to - SNAP && d.to > s.from + SNAP
+                    })
+            })
             .map(|mut s| {
+                if dividers.iter().any(|d| (d.at - s.at).abs() <= SNAP) {
+                    return s;
+                }
                 if s.from - left <= 0.5 * (right - left) && s.from > left {
                     let lone = !vs.iter().any(|v| v.at < s.from - SNAP);
                     if lone {

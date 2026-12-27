@@ -56,25 +56,19 @@ enum Setting {
     Prose,
     Heading,
     Cell,
-    HeaderCell,
     Html,
-    HtmlHeader,
 }
 
 impl Setting {
     fn html(self) -> bool {
-        matches!(self, Self::Html | Self::HtmlHeader)
-    }
-
-    fn emphatic(self) -> bool {
-        matches!(self, Self::Prose | Self::Cell | Self::Html)
+        matches!(self, Self::Html)
     }
 
     fn write(self, text: &str) -> String {
         match self {
             Self::Prose | Self::Heading => text.to_owned(),
-            Self::Cell | Self::HeaderCell => text.replace('|', "\\|").replace('\n', "<br>"),
-            Self::Html | Self::HtmlHeader => escape_html(text).replace('\n', "<br>"),
+            Self::Cell => text.replace('|', "\\|").replace('\n', "<br>"),
+            Self::Html => escape_html(text).replace('\n', "<br>"),
         }
     }
 }
@@ -115,11 +109,15 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
             format!("{mark}{text}{mark}")
         }
     };
-    if span.code {
-        return enclose(core, "code", "`");
-    }
+    // A fixed-width face can still carry a deletion, a link or a script.
+    // Put the code delimiters inside the marks so they remain effective.
     let raised = span.superscript && script_text(&core);
     let lowered = span.subscript && script_text(&core);
+    let core = if span.code {
+        enclose(core, "code", "`")
+    } else {
+        core
+    };
     let mut piece = if raised {
         format!("<sup>{core}</sup>")
     } else if lowered {
@@ -131,10 +129,10 @@ fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
         piece = enclose(piece, "s", "~~");
     }
     if !raised && !lowered {
-        if span.italic && (setting.emphatic() || setting == Setting::Heading) {
+        if span.italic {
             piece = enclose(piece, "i", "*");
         }
-        if span.bold && setting.emphatic() {
+        if span.bold && setting != Setting::Heading {
             piece = enclose(piece, "b", "**");
         }
     }
@@ -250,6 +248,23 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
     } else {
         Setting::Prose
     };
+    // Monospaced display faces also occur in prose section titles.
+    // Retain the font evidence in JSON and reserve inline backticks for
+    // actual fragments or identifiers inside such headings.
+    if setting == Setting::Heading
+        && let [span] = element.spans.as_slice()
+        && span.code
+        && span.start == 0
+        && span.end as usize == text.len()
+        && text.split_whitespace().count() >= 2
+        && text.chars().all(|c| c.is_alphabetic() || c.is_whitespace())
+    {
+        let prose = Span {
+            code: false,
+            ..span.clone()
+        };
+        return dressed(text, &[prose], from, setting);
+    }
     dressed(text, &element.spans, from, setting)
 }
 
@@ -287,12 +302,9 @@ pub(crate) fn table(
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
     let written = |cell: &Cell, html: bool| {
-        let setting = match (html, cell.header) {
-            (true, true) => Setting::HtmlHeader,
-            (true, false) => Setting::Html,
-            (false, true) => Setting::HeaderCell,
-            (false, false) => Setting::Cell,
-        };
+        // Header status describes a cell's role. Only the recorded spans
+        // determine which printed words receive inline emphasis.
+        let setting = if html { Setting::Html } else { Setting::Cell };
         let spans = if options.styles { &cell.spans[..] } else { &[] };
         dressed(&cell.text, spans, 0, setting)
     };
@@ -395,6 +407,35 @@ pub(crate) fn table(
 /// Reader Markdown. Every body element appears exactly once, in reading order.
 pub fn markdown(document: &Document, options: RenderOptions) -> String {
     markdown_with_sources(document, options, |_, _| {})
+}
+
+#[test]
+fn list_labels_keep_their_printed_styles() {
+    let item = |text: &str| {
+        serde_json::from_value(serde_json::json!({
+            "id":text,"page":1,"role":"list_item","text":text,"bbox":{"x":0,"y":0,"w":50,"h":12},
+            "order":0,"font_size":12,"origin":"native","confidence":1.0,
+            "spans":[{"start":0,"end":text.len(),"bold":true}]
+        }))
+        .unwrap()
+    };
+    let doc = Document {
+        schema: String::new(),
+        format: String::new(),
+        pages: vec![],
+        elements: vec![item("II. Appeals"), item("• Notice")],
+        reading_figures: vec![],
+        routing: vec![],
+        stats: Stats::default(),
+    };
+    assert_eq!(
+        markdown(&doc, RenderOptions::default()),
+        "- **II. Appeals**\n\n- **Notice**\n"
+    );
+    assert_eq!(
+        markdown(&doc, RenderOptions::plain()),
+        "- II. Appeals\n\n- Notice\n"
+    );
 }
 
 /// Report which source elements contributed to each emitted Markdown byte span.
@@ -560,22 +601,17 @@ pub fn markdown_with_locations(
                 "#".repeat(element.level.unwrap_or(1).clamp(1, 6) as usize),
                 body(0).trim()
             ),
-            Role::ListItem => match list_marker(text) {
-                Some(marker) => {
-                    let head = text[..marker].trim();
-                    if head
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_alphanumeric() || "(☐☑☒".contains(c))
-                    {
-                        // Markdown renumbers "1." lists; keep the printed label.
-                        format!("{indent}- {head} {}", body(marker))
-                    } else {
-                        format!("{indent}- {}", body(marker))
-                    }
-                }
-                None => format!("{indent}- {}", body(0)),
-            },
+            Role::ListItem => {
+                // Keep labels and checkboxes in the styled run. A
+                // replacement Markdown bullet consumes only a printed bullet.
+                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
+                {
+                    0
+                } else {
+                    list_marker(text).unwrap_or(0)
+                };
+                format!("{indent}- {}", body(from))
+            }
             Role::Code => format!("```\n{text}\n```"),
             Role::Table => table(element, options, |row, column, cell_index| {
                 if tables.is_some() {
@@ -672,4 +708,29 @@ pub fn markdown_with_locations(
     }
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_struck_code_price_keeps_its_deletion_and_link() {
+        let span = Span {
+            start: 0,
+            end: 4,
+            code: true,
+            strikeout: true,
+            link: Some("https://example.org/quote".into()),
+            ..Span::default()
+        };
+        assert_eq!(
+            dressed("$129", std::slice::from_ref(&span), 0, Setting::Prose),
+            "[~~`$129`~~](https://example.org/quote)"
+        );
+        assert_eq!(
+            dressed("$129", &[span], 0, Setting::Html),
+            r#"<a href="https://example.org/quote"><s><code>$129</code></s></a>"#
+        );
+    }
 }

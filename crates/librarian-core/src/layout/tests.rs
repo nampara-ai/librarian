@@ -478,3 +478,124 @@ fn a_page_that_could_not_be_opened_is_reported_and_marked() {
         "<!-- picture: page 1, x 0 y 0 w 612 h 792 -->\n\nRent is due monthly.\n"
     );
 }
+
+#[test]
+fn a_captioned_form_keeps_the_empty_response_column() {
+    let read = |caption: &str| {
+        let mut words = vec![];
+        line(&mut words, &[caption, "4.", "Inventory"], 50., 58., 10.);
+        for (name, x) in [("Item", 54.), ("Inspection", 100.), ("notes", 153.)] {
+            let mut label = word(name, x, 90., 10.);
+            label.font = 1;
+            words.push(label);
+        }
+        for (r, name) in ["Pump", "Hose", "Filter", "Valve"].iter().enumerate() {
+            words.push(word(name, 54., 110. + r as f32 * 20., 10.));
+        }
+        let mut input = page(1, words);
+        input.rules = vec![
+            Rect::new(50., 75., 132., 0.),
+            Rect::new(50., 180., 132., 0.),
+        ];
+        reconstruct(&DocumentInput {
+            format: "test".into(),
+            pages: vec![input],
+            outline: vec![],
+            fonts: vec![
+                Font::default(),
+                Font {
+                    bold: true,
+                    ..Font::default()
+                },
+            ],
+        })
+    };
+    let form = read("Table");
+    assert!(form.stats.accounted());
+    let table = form
+        .elements
+        .iter()
+        .find(|e| e.role == Role::Table)
+        .unwrap();
+    assert_eq!((table.rows, table.cols), (5, 2));
+    assert_eq!(table.cells[1].text, "Inspection notes");
+    assert!(
+        table
+            .cells
+            .iter()
+            .skip(3)
+            .step_by(2)
+            .all(|c| c.text.is_empty())
+    );
+    let diagram = read("Figure");
+    assert!(diagram.stats.accounted());
+    assert!(diagram.elements.iter().all(|e| e.role != Role::Table));
+}
+
+#[test]
+fn group_heading_preserves_adjacent_spans_in_an_open_grid() {
+    // Vertical rules were drawn in two pieces, even beside the cells
+    // that span the header. The outside columns have no outer borders.
+    let mut input = page(1, vec![]);
+    for y in [100., 140., 160.] {
+        input.rules.push(Rect::new(100., y, 400., 0.));
+    }
+    for x in [200., 400.] {
+        input.rules.push(Rect::new(x, 100., 0., 20.));
+        input.rules.push(Rect::new(x, 120., 0., 40.));
+    }
+    input.rules.push(Rect::new(300., 120., 0., 40.));
+    input.rules.push(Rect::new(200., 120., 200., 0.));
+    let grids = lattice::grids(&input, &[]);
+    assert_eq!(grids.len(), 1);
+    let grid = &grids[0];
+    assert_eq!((grid.rows, grid.cols), (3, 4));
+    let header = |grid: &lattice::Grid| {
+        grid.cells
+            .iter()
+            .filter(|cell| cell.row == 0)
+            .map(|cell| (cell.col, cell.colspan, cell.rowspan))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(header(grid), [(0, 1, 2), (1, 2, 1), (3, 1, 2)]);
+    // A full-width horizontal separator splits the side columns too.
+    *input.rules.last_mut().unwrap() = Rect::new(100., 120., 400., 0.);
+    let grids = lattice::grids(&input, &[]);
+    assert_eq!(header(&grids[0]), [(0, 1, 1), (1, 2, 1), (3, 1, 1)]);
+}
+
+#[test]
+fn a_group_can_take_two_separate_bands_on_one_line() {
+    use super::finder::Sheet;
+    use super::text::{Ctx, DocStats};
+    let page = page(
+        1,
+        vec![
+            word("Grouped figures", 40., 72., 10.),
+            word("Qty", 40., 91., 10.),
+            word("Cost", 92., 91., 10.),
+        ],
+    );
+    let stats = DocStats::measure(std::iter::once(&page));
+    let ctx = Ctx {
+        page: &page,
+        fonts: &[],
+        stats: &stats,
+    };
+    let sheet = Sheet::cut(&ctx, &[true; 3]);
+    let fields = sheet.fields(
+        &page,
+        &[],
+        &[1.; 3],
+        |_| false,
+        |joint| {
+            if joint.above.y == joint.below.y {
+                // No lines are skipped when two bands share a baseline.
+                assert_eq!(joint.traits[4], 0.);
+            }
+            true
+        },
+    );
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].words, 3);
+}
