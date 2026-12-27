@@ -288,3 +288,74 @@ fn sign_risk_depends_on_printed_columns() {
     assert!(!t.records[1].complete_figures);
     assert!(!t.review.contains("unbound_marker"));
 }
+
+#[test]
+fn a_title_needs_a_spanning_dateline_and_scale() {
+    let mut v = fixture(&[
+        ["Activity report", "Years ended July 31", ""],
+        ["USD in millions", "2025", "2024"],
+        ["Wages", "78", "50"],
+        ["Rent", "88", "25"],
+    ]);
+    let cells = v["document"]["elements"][0]["cells"]
+        .as_array_mut()
+        .unwrap();
+    cells.remove(2);
+    cells[1]["colspan"] = json!(2);
+    for c in cells {
+        c["header"] = json!(false);
+    }
+    let t = read(&v);
+    assert_eq!(t.columns[2].path, ["Years ended July 31", "2024"]);
+    assert!(t.caption_rows.is_empty());
+    v["document"]["elements"][0]["cells"][1]["colspan"] = json!(1);
+    assert!(read(&v).header_rows < 2);
+}
+
+#[test]
+fn event_years_differ_from_counts_and_detached_currency_stubs() {
+    let t = read(&fixture(&[
+        ["Plant", "Year opened", "Units per year"],
+        ["East", "2010", "2010"],
+        ["West", "2001", "2001"],
+        ["USD−", "2015", "2040"],
+    ]));
+    for i in 1..=2 {
+        assert_eq!(t.records[i].figures.len(), 1);
+        assert_eq!(t.records[i].figures[0].col, 2);
+    }
+    assert!(t.records[3].figures.is_empty());
+    assert!(t.review.contains("unbound_marker"));
+    assert!(t.review.contains("possible_identifier"));
+}
+
+#[test]
+fn repeated_schedules_keep_context_without_conflating_sums() {
+    let mut v = fixture(&[
+        ["Item", "2025", "2024"],
+        ["East:", "", ""],
+        ["Rent", "1", "3"],
+        ["Labour", "2", "1"],
+        ["Total", "3", "4"],
+        ["Sales", "6", "9"],
+        ["Fuel", "1", "2"],
+        ["Tax", "0", "3"],
+        ["West:", "", ""],
+        ["Rent", "2", "1"],
+        ["Labour", "4", "7"],
+        ["Total", "6", "8"],
+        ["Sales", "7", "6"],
+        ["Fuel", "2", "8"],
+        ["Tax", "1", "4"],
+    ]);
+    let t = read(&v);
+    assert_eq!(t.records[7].section_rows, [1]);
+    assert_eq!(t.records[12].section_rows, [8]);
+    assert!(t.review.contains("repeated_schedule"));
+    assert_eq!(t.checks.len(), 2);
+    assert_eq!(t.checks[1].first_row, 9);
+    v["document"]["elements"][0]["cells"][42]["text"] = json!("Adjustments");
+    let t = read(&v);
+    assert!(t.records[5].section_rows.is_empty());
+    assert!(t.records[12].section_rows.is_empty());
+}

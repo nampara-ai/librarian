@@ -397,7 +397,30 @@ fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
                 }
                 captions.push(row.row);
             } else if !descriptor(&first.text) {
-                return None;
+                // A short title can sit beside a spanning dateline.
+                // Require its right-hand cell to own the entire period
+                // group and a scale in the stub directly below it.
+                let [_, parent] = cells.as_slice() else {
+                    return None;
+                };
+                let next = written(rows.get(i + 1)?).collect::<Vec<_>>();
+                let [stub, children @ ..] = next.as_slice() else {
+                    return None;
+                };
+                if first.text.len() > 256
+                    || title(&first.text)
+                    || !descriptor(&parent.text)
+                    || stub.col != 0
+                    || !scale(&stub.text)
+                    || children.len() < 2
+                    || !children.iter().all(|c| {
+                        period(&c.text)
+                            && parent.col <= c.col
+                            && c.col + c.colspan <= parent.col + parent.colspan
+                    })
+                {
+                    return None;
+                }
             }
         }
     }
@@ -496,6 +519,8 @@ fn classify(row: &Row, width: u32) -> Kind {
 fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
     use std::collections::BTreeMap;
     let mut current = None;
+    let mut names = BTreeMap::<&str, usize>::new();
+    let mut parent_ids = BTreeMap::new();
     let mut children = BTreeMap::<&str, Vec<usize>>::new();
     let mut counts = BTreeMap::<usize, usize>::new();
     for (i, r) in rows.iter().enumerate() {
@@ -506,6 +531,8 @@ fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
             (Kind::Unresolved | Kind::Section, Some(c))
                 if written(r).count() == 1 && !title(c.text.trim()) =>
             {
+                let next = names.len();
+                parent_ids.insert(i, *names.entry(c.text.trim()).or_insert(next));
                 current = Some(i);
             }
             (Kind::Data, Some(c)) => {
@@ -526,11 +553,10 @@ fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
         if parents.len() < 2 {
             continue;
         }
-        let names = parents
+        if parents
             .iter()
-            .filter_map(|&p| written(&rows[p]).next().map(|c| c.text.trim()))
-            .collect::<BTreeSet<_>>();
-        if names.len() < 2 {
+            .all(|i| parent_ids[i] == parent_ids[&parents[0]])
+        {
             continue;
         }
         for p in parents {
@@ -542,6 +568,64 @@ fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) {
     for p in inferred {
         rows[p].role = Kind::Section;
         review.insert("inferred_section".into());
+    }
+}
+
+// Some parallel schedules contain intermediate totals. A matching
+// pair before a total and an identical run of two or more labels
+// after it can tie the run to the same parent. Require repetition under
+// distinct, named parents. Total names may include the parent's name.
+// Neither the summation pass nor its block boundaries change.
+fn repeated_schedules(rows: &mut [Row], review: &mut BTreeSet<String>) {
+    use std::collections::BTreeMap;
+    let mut witnesses = BTreeMap::<Vec<&str>, Vec<(usize, usize)>>::new();
+    let mut names = BTreeMap::new();
+    let mut owner = None;
+    for (i, r) in rows.iter().enumerate() {
+        match r.role {
+            Kind::Section => {
+                let next = names.len();
+                owner = written(r)
+                    .next()
+                    .map(|c| (i, *names.entry(c.text.trim()).or_insert(next)));
+            }
+            Kind::Data => (),
+            Kind::Total => {
+                if let Some((parent, name)) = owner
+                    && i >= parent + 3
+                    && i + 2 < rows.len()
+                {
+                    let labelled = |r: &&Row| r.role == Kind::Data && r.label_col == Some(0);
+                    let prior = &rows[i - 2..i];
+                    if prior.iter().all(|r| labelled(&r)) {
+                        let labels = prior
+                            .iter()
+                            .chain(rows[i + 1..].iter().take_while(labelled))
+                            .map(|r| r.cells[0].text.trim())
+                            .collect::<Vec<_>>();
+                        if labels.len() >= 4 && labels[0] != labels[1] && labels[2] != labels[3] {
+                            witnesses.entry(labels).or_default().push((name, i));
+                        }
+                    }
+                }
+                owner = None;
+            }
+            _ => owner = None,
+        }
+    }
+    let mut supported = Vec::new();
+    for (pattern, matches) in witnesses {
+        if matches.iter().any(|&(id, _)| id != matches[0].0) {
+            supported.extend(matches.into_iter().map(|(_, i)| (i, pattern.len() - 2)));
+        }
+    }
+    for (i, len) in supported {
+        if let Some(&parent) = rows[i].section_rows.last() {
+            for child in &mut rows[i + 1..=i + len] {
+                child.section_rows.push(parent);
+            }
+            review.insert("repeated_schedule".into());
+        }
     }
 }
 
@@ -566,28 +650,66 @@ pub(super) fn interpret(
     }
     let entity_stub = rows[..depth].iter().flat_map(written).any(|c| {
         c.col == 0
-            && [
-                "name",
-                "entity",
-                "client",
-                "vendor",
-                "company",
-                "customer",
-                "product",
-                "beneficiary",
-                "payee",
-                "manufacturer",
-            ]
-            .iter()
-            .any(|name| c.text.trim().eq_ignore_ascii_case(name))
+            && c.text.split_whitespace().any(|w| {
+                [
+                    "name",
+                    "supplier",
+                    "organization",
+                    "firm",
+                    "agency",
+                    "merchant",
+                    "store",
+                    "insurer",
+                    "provider",
+                    "contractor",
+                    "employer",
+                    "employee",
+                    "brand",
+                    "carrier",
+                    "recipient",
+                    "partner",
+                    "tenant",
+                    "fund",
+                    "borrower",
+                    "counterparty",
+                    "entity",
+                    "client",
+                    "vendor",
+                    "company",
+                    "customer",
+                    "product",
+                    "beneficiary",
+                    "payee",
+                    "manufacturer",
+                ]
+                .iter()
+                .any(|name| w.trim_end_matches(':').eq_ignore_ascii_case(name))
+            })
     });
     let body = &mut rows[depth..];
     for r in body.iter_mut() {
         r.role = classify(r, width);
         // A person's or product's name may begin with the word Total.
-        if entity_stub
-            && r.role == Kind::Total
+        if r.role == Kind::Total
             && let Some(label) = r.cells.first()
+            && (entity_stub
+                || label.text.split_whitespace().last().is_some_and(|s| {
+                    [
+                        "inc",
+                        "corp",
+                        "llc",
+                        "llp",
+                        "plc",
+                        "ltd",
+                        "co",
+                        "gmbh",
+                        "limited",
+                        "corporation",
+                        "incorporated",
+                    ]
+                    .iter()
+                    .any(|x| s.trim_end_matches(['.', ',']).eq_ignore_ascii_case(x))
+                }))
             && label
                 .text
                 .split_whitespace()
@@ -603,7 +725,9 @@ pub(super) fn interpret(
             review.insert("ambiguous_total".into());
         }
     }
-    rows[..depth].iter_mut().for_each(|r| r.role = Kind::Header);
+    for r in &mut rows[..depth] {
+        r.role = Kind::Header;
+    }
     let body = &mut rows[depth..];
     recover_sections(body, review);
     let mut section = None;
@@ -630,6 +754,7 @@ pub(super) fn interpret(
             Kind::Header => {}
         }
     }
+    repeated_schedules(&mut rows[depth..], review);
     (depth as u32, source)
 }
 

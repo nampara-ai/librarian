@@ -115,11 +115,13 @@ fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
 
 // Avoid converting reference numbers and dates to ordinary amounts.
 fn identifier(s: &str) -> bool {
-    let mut parts = s
+    let mut previous = "";
+    for w in s
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty());
-    parts.any(|w| {
-        [
+        .filter(|w| !w.is_empty())
+    {
+        let any = |choices: &[&str]| choices.iter().any(|t| w.eq_ignore_ascii_case(t));
+        if any(&[
             "id",
             "identifier",
             "code",
@@ -130,21 +132,144 @@ fn identifier(s: &str) -> bool {
             "ssn",
             "vin",
             "routing",
+            "iban",
+            "ein",
+            "tin",
+            "upc",
+            "gtin",
+            "cik",
+            "cusip",
+            "phone",
+            "telephone",
+            "fax",
+            "mobile",
+            "serial",
+            "ref",
+            "reference",
+            "dob",
+        ]) || (any(&["number", "no", "num", "nbr"])
+            && [
+                "account",
+                "acct",
+                "invoice",
+                "case",
+                "matter",
+                "file",
+                "docket",
+                "tracking",
+                "check",
+                "order",
+                "receipt",
+                "claim",
+                "license",
+                "policy",
+                "part",
+                "item",
+                "customer",
+                "patient",
+                "employee",
+                "badge",
+                "permit",
+                "member",
+                "tax",
+                "registration",
+                "document",
+                "contract",
+                "parcel",
+                "batch",
+                "lot",
+                "model",
+            ]
+            .iter()
+            .any(|t| previous.eq_ignore_ascii_case(t)))
+        {
+            return true;
+        }
+        previous = w;
+    }
+    s.trim_end().ends_with('#') || s.eq_ignore_ascii_case("year") || s.eq_ignore_ascii_case("date")
+}
+
+// A number printed as 2024 can be a count or a year. Require a calendar
+// heading and uniform four-digit data to infer a year-valued column.
+fn calendar(s: &str) -> bool {
+    let t = s.trim().trim_end_matches(':');
+    if t.len() > 80 || t.contains(['$', '£', '€', '¥', '%']) || t.chars().any(char::is_numeric)
+    {
+        return false;
+    }
+    let mut last = "";
+    for w in t
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+    {
+        if [
+            "per", "each", "every", "prior", "current", "previous", "next", "full", "ending",
+            "ended", "over", "same", "this",
         ]
         .iter()
-        .any(|v| w.eq_ignore_ascii_case(v))
-    }) || s.trim_end().ends_with('#')
-        || [
-            "year",
-            "first year",
-            "last year",
-            "date",
-            "account number",
-            "serial number",
-            "invoice number",
-        ]
+        .any(|t| w.eq_ignore_ascii_case(t))
+        {
+            return false;
+        }
+        last = w;
+    }
+    [
+        "year",
+        "date",
+        "founded",
+        "opened",
+        "closed",
+        "established",
+        "born",
+        "hired",
+        "joined",
+        "retired",
+        "graduated",
+        "started",
+        "built",
+        "issued",
+        "expires",
+        "acquired",
+        "admitted",
+        "incorporated",
+    ]
+    .iter()
+    .any(|t| last.eq_ignore_ascii_case(t))
+}
+
+fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
+    let mut protected: Vec<_> = columns
         .iter()
-        .any(|v| s.eq_ignore_ascii_case(v))
+        .map(|c| c.path.iter().any(|s| identifier(s)))
+        .collect();
+    let mut years = vec![0_u32; columns.len()];
+    let mut number_columns = vec![false; columns.len()];
+    for c in rows
+        .iter()
+        .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
+        .flat_map(|r| &r.cells)
+    {
+        let text = c.text.trim();
+        if c.rowspan != 1 || c.colspan != 1 || text.is_empty() {
+            continue;
+        }
+        let k = c.col as usize;
+        if text.bytes().any(|v| v.is_ascii_digit()) {
+            number_columns[k] = true;
+        }
+        if text.len() == 4 && matches!(text.parse::<u16>(), Ok(1800..=2199)) {
+            years[k] = years[k].saturating_add(1);
+        } else if !matches!(text, "–" | "—" | "-") {
+            years[k] = u32::MAX;
+        }
+    }
+    for (i, c) in columns.iter().enumerate() {
+        if (2..u32::MAX).contains(&years[i]) && c.path.last().is_some_and(|s| calendar(s)) {
+            protected[i] = true;
+        }
+    }
+    (protected, number_columns)
 }
 
 fn marker(s: &str) -> bool {
@@ -171,7 +296,7 @@ fn marker(s: &str) -> bool {
                     | '\u{20a0}'..='\u{20cf}'
             )
         })
-        && s.chars().filter(|c| c.is_alphabetic()).take(4).count() <= 3
+        && s.chars().filter(|c| c.is_alphabetic()).take(5).count() <= 4
 }
 
 // When a detached sign precedes a currency designator it can affect the
@@ -204,6 +329,16 @@ fn values(
     else {
         return (out, false);
     };
+    // Some layouts place the detached currency designator in the stub.
+    // "USD−" may look alphabetic enough to be treated as a row name.
+    let stub = label.text.trim();
+    if marker(stub)
+        && (stub.starts_with(['-', '−', '–', '—', '﹣', '－', '('])
+            || stub.ends_with(['-', '−', '–', '—', '﹣', '－']))
+    {
+        review.insert("unbound_marker".into());
+        return (out, false);
+    }
     let anchor = |col: u32| columns[col as usize].header_cells.as_slice();
     for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
         let mut buffer = String::new();
@@ -433,20 +568,7 @@ pub(super) fn check(
     review: &mut BTreeSet<String>,
 ) -> Vec<Check> {
     let mut out = Vec::new();
-    let protected: Vec<_> = columns
-        .iter()
-        .map(|c| c.path.iter().any(|s| identifier(s)))
-        .collect();
-    let mut number_columns = vec![false; columns.len()];
-    for c in rows
-        .iter()
-        .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
-        .flat_map(|r| &r.cells)
-    {
-        if c.colspan == 1 && c.rowspan == 1 && c.text.bytes().any(|v| v.is_ascii_digit()) {
-            number_columns[c.col as usize] = true;
-        }
-    }
+    let (protected, number_columns) = guarded_columns(rows, columns);
     let tenths = rows
         .iter()
         .flat_map(|r| &r.cells)
