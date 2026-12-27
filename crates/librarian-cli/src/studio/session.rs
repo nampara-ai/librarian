@@ -16,9 +16,15 @@ use std::path::Path;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
-    Snapshot {},
+    Snapshot {
+        #[serde(default)]
+        include_binding: bool,
+    },
     Refresh {},
-    At { revision: String, action: Action },
+    At {
+        revision: String,
+        action: Action,
+    },
 }
 
 #[derive(Deserialize)]
@@ -130,12 +136,7 @@ pub(super) fn run(root: &Path, project: &Path, edition: Option<&Path>) -> Result
 impl Session<'_> {
     fn reload(&mut self) -> Result<()> {
         self.blocked = true;
-        let fresh = Project::open(self.project.path())?;
-        ensure!(
-            fresh.base_digest() == self.project.base_digest(),
-            "A different project is now at this path"
-        );
-        self.project = fresh;
+        self.project = self.project.refresh()?;
         self.blocked = false;
         Ok(())
     }
@@ -161,7 +162,13 @@ impl Session<'_> {
                 return Ok(summary(&self.project));
             }
             _ if self.blocked => anyhow::bail!("Refresh required"),
-            Request::Snapshot {} => return Ok(summary(&self.project)),
+            Request::Snapshot { include_binding } => {
+                let mut view = summary(&self.project);
+                if include_binding {
+                    view["binding"] = json!(self.project.session_binding()?);
+                }
+                return Ok(view);
+            }
             Request::At { revision, action } => (revision, action),
         };
         let p = &self.project;
@@ -329,15 +336,15 @@ impl Session<'_> {
             } => {
                 // The same selection and commit as Project::accept.
                 let patch = p.select(&plan_id, &mark_revision, &questions)?;
-                Project::apply_and_open(p.path(), patch)?
+                p.save_patch(patch)?
             }
             Action::Edit { changes } => {
                 let mut patch = p.template();
                 patch.changes = changes;
-                Project::apply_and_open(p.path(), patch)?
+                p.save_patch(patch)?
             }
-            Action::Undo {} => Project::undo_and_open(p.path(), &revision)?,
-            Action::Redo {} => Project::redo_and_open(p.path(), &revision)?,
+            Action::Undo {} => p.undo_edit()?,
+            Action::Redo {} => p.redo_edit()?,
         };
         // Continue from the projection verified under the write lock. Another
         // operator can move the journal forward after that lock is released.
@@ -354,6 +361,13 @@ impl Session<'_> {
     // Paths, OCR contents and internal error chains stay outside the renderer.
     fn explain(&mut self, error: anyhow::Error) -> Value {
         let (code, message) = match error.downcast_ref::<ProjectError>() {
+            Some(ProjectError::Moved) => {
+                self.blocked = true;
+                (
+                    "refresh_required",
+                    "The project folder or block map changed. Reopen the intended project.",
+                )
+            }
             Some(ProjectError::Stale) => (
                 "stale",
                 "A newer revision is available. Refresh before editing.",
@@ -372,6 +386,14 @@ impl Session<'_> {
                 "inspections_changed",
                 "Inspection status changed. Reload the review.",
             ),
+            // Image staging is a separate job. Only a record write has a committed token.
+            Some(ProjectError::ImagePublished(_)) => {
+                self.blocked = true;
+                (
+                    "refresh_required",
+                    "The PNG was installed but could not be verified. No history edit was made. Reopen the intended project and check the image.",
+                )
+            }
             Some(ProjectError::Published(v))
             | Some(ProjectError::MarksPublished(v))
             | Some(ProjectError::InspectionsPublished(v)) => {
@@ -389,7 +411,7 @@ impl Session<'_> {
                 } else {
                     "mark_revision"
                 };
-                return json!({"code":"not_durable","outcome":"committed","kind":kind,"value":v,"message":"The change was saved but the final sync failed. Reopen the project to verify it."});
+                return json!({"code":"not_durable","outcome":"committed","kind":kind,"value":v,"message":"The change was written but the final check failed. Reopen the intended project to verify it."});
             }
             None if self.blocked => (
                 "refresh_required",

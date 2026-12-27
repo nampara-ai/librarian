@@ -18,6 +18,10 @@ For Studio, unpainted native words outside a supported embedded text layer recei
 
 The contents and index projections respect the hidden slots identified by reconstruction. Rotated text outside the directory survives. A figure label incorporated into a directory is accounted for once. Unplaced and unsupported words remain inspectable. Studio excludes unsupported slots from OCR matching, alternative readings and spelling evidence. A newly opened historical working view applies the geometry check after replay. It does not rewrite the archived base, its journal or existing editions.
 
+The resident editor on macOS and Linux holds the project directory and the original block map open. Replacing either at the same path invalidates writes even when the revision string matches. Keep the draft, identify the correct project, then reopen it. A one-shot CLI operation starts with the copy it opens. See [the editor protocol](STUDIO_SESSION.md) for lock and filesystem limits.
+
+A service with a bearer token bypasses the AI decision cache. An accompanying OCR pass has its own cache policy. The edition and review remain sensitive outputs. For machine-readable status, use `decision_cache` and, for a reread, `ocr_cache`.
+
 Staging an image under the project lock can require an exact `--revision` pin. It only prepares the asset. Publishing the placement or replacement takes a separate history transaction. Review sheets keep saved decision origins alongside current marks. See [the editor protocol](STUDIO_SESSION.md).
 
 For `studio audit`, `studio clean` and `studio export`, `--audit-workers 2` allows a second PDFium process to check embedded OCR against visible ink. Both renderers use the same verified PDF bytes. The default is one renderer. Studio keeps one renderer for PDFs over 32 MiB or fewer than two pages to check. The extra renderer changes neither the sampling rules nor the order of reported findings.

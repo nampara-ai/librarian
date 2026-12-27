@@ -106,7 +106,7 @@ Replace the quoted paths and choose output folders that do not yet exist. Use `s
 ./librarian studio verify "reviewed-edition" --project "draft.librarian"
 ```
 
-Optional local AI compares alternative readings. It cannot recover text absent from all readings. For inference on this computer, supply a local GGUF model. The bundled `librarian-rank` scores the two candidates without generating text. Builds with chat support also accept a local `llama-server` executable or an approved private service. This path does not use the saved provider. It writes a separate edition and a proposed patch without applying the patch to the project.
+Optional local AI compares alternative readings. It cannot recover text absent from all readings. For inference on this computer, supply a local GGUF model. The bundled `librarian-rank` scores the two candidates without generating text. Builds with chat support also accept a local `llama-server` executable or an approved private service. This path does not use the saved provider. Choosing a service token disables reuse and storage of model decisions in the project cache. It writes a separate edition and a proposed patch without applying the patch to the project.
 
 ```sh
 ./librarian studio clean "draft.librarian" --model-file "/path/to/model.gguf" --profile likelihood --output "ai-edition"

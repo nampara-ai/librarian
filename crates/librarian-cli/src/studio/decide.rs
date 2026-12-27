@@ -392,7 +392,7 @@ impl Inspections {
             .pairs
             .get_mut(&i)
             .context("No inspection for this row")?;
-        let live = Project::open(project.path())?;
+        let live = project.refresh()?;
         let (fresh, _) = live.review_with_history(edition)?;
         ensure!(
             fresh.source_blake3 == sheet.source_blake3
@@ -902,6 +902,10 @@ fn select(
                     && let Err(e) = state.toggle(project, edition, sheet, cursor)
                 {
                     let message = match e.downcast_ref::<ProjectError>() {
+                        Some(ProjectError::Moved) => {
+                            inspections = None;
+                            "Inspection not saved"
+                        }
                         Some(ProjectError::InspectionsChanged) => {
                             inspections = Inspections::load(project, sheet).ok();
                             "Inspection status changed. Check the current status before retrying."

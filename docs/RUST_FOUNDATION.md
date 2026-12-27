@@ -749,6 +749,10 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 
 ### PDF Studio
 
+A long-lived editor retains the identity of the project directory and block map on macOS and Linux. The writer stages journal records under the lock, rechecks dependent records, installs relative to the held directory and checks the installed identity. On other platforms the checks depend on paths and metadata. Use private local storage with cooperating writers. On an uncertain save, check what reached disk before retrying. See [Studio sessions](STUDIO_SESSION.md).
+
+For a service authenticated by bearer token, `Backend::decision_cache_mode` returns `Off`. Neither a service address nor a caller-provided revision identifies the account. OCR caching is independent. The review and proposed edition still contain the results. Protect them as copies of the source.
+
 A short ruled header can apply to numeric records immediately below it. Studio checks column boundaries and full rows before combining them. Matching cell backgrounds can identify a wrapped label or a blank upper heading, even if the cells appear white. Studio reports the combined table as layout evidence. It preserves the original word positions and printed dashes. Check the separate page blocks when a report continues on the next page.
 
 A focused reread uses the document vocabulary even when the operator selects specific pages. Unselected pages and pages protected by edit history do not compete for the crop budget. Scanned prose and missing native characters get priority. Short contents lines without a usable page number can use the remaining space, until that page already has six crops or the pass has added 24 contents crops. A successful reading or a no-text result covering the end of the entry prevents rechecking that location.

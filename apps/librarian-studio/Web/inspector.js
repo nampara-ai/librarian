@@ -3,6 +3,7 @@
 
   const roles = ['title', 'heading', 'paragraph', 'list_item', 'code', 'caption', 'footnote', 'header', 'footer', 'page_number'];
   const visible = ['content', 'index', 'contents', 'divider'];
+  const { points } = studioUI;
   const encoder = new TextEncoder();
   const name = value => String(value).replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 
@@ -113,6 +114,24 @@
       const live = page.blocks.filter(item => !item.removed).sort((a, z) => a.order - z.order);
       const position = live.findIndex(item => item.id === id) + 1;
       const cleanOnly = [];
+      // Keep the exact placement until that specific field is edited. A
+      // recovered draft may contain both full coordinates and partial input.
+      const exact = new Map();
+      function raw(control) {
+        const base = exact.get(control);
+        return base && control.value === base.display ? base.full : control.value;
+      }
+      function showPoint(control, value) {
+        control.value = points(value);
+        exact.set(control, {display: control.value, full: String(value)});
+        control.title = String(value) + ' pt';
+      }
+      // Native field undo restores the display string. Retain its exact
+      // initial value even through an intervening invalid entry.
+      function pointHint(control) {
+        const base = exact.get(control);
+        if (base) control.title = control.value === base.display ? base.full + ' pt' : '';
+      }
       let roleInput, level, destination, order, asset, assetNote, saveButton, revert, status;
       note(body, `${name(layer)} layer${position ? ` · ${position} of ${live.length} on page` : ''}`);
       if (b.removed) note(body, 'Removed from the project view. The source is unchanged.', true);
@@ -160,7 +179,7 @@
       }
       function numeric(control) {
         const validator = validators.get(control);
-        validator.value = control.value;
+        validator.value = raw(control);
         return validator.validity.valid ? validator.valueAsNumber : NaN;
       }
       const original = fields();
@@ -175,7 +194,7 @@
 
       function fields() {
         const values = {originalRole: role};
-        for (const [key, control] of entries) values[key] = control.value;
+        for (const [key, control] of entries) values[key] = raw(control);
         if (picture) values.stagedDigest = asset ?? null;
         return values;
       }
@@ -202,7 +221,12 @@
         const digest = picture ? values.stagedDigest : null;
         if (digest !== null && (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) || digest === b.image_asset)) return false;
         for (const [key, control] of entries) {
-          if (control.value !== values[key]) control.value = values[key];
+          if (Object.values(destination).includes(control) && original[key] === values[key]) {
+            showPoint(control, Number(original[key]));
+          } else {
+            if (control.value !== values[key]) control.value = values[key];
+            pointHint(control);
+          }
           if (values[key] !== original[key]) {
             const panel = control.closest('details');
             if (panel) panel.open = true;
@@ -345,11 +369,13 @@
 
       function placement() {
         const panel = section('Placement and order');
-        note(panel, `Destination in points from the top left. Page ${page.width} × ${page.height} pt. Source stays fixed.`);
+        note(panel, `Destination in points from the top left. Page ${points(page.width)} × ${points(page.height)} pt. Source stays fixed.`);
         destination = {};
         const grid = add(panel, 'div', 'ins-grid');
         for (const [key, text] of Object.entries({x: 'X', y: 'Y', w: 'Width', h: 'Height'})) {
-          destination[key] = number(grid, text, b.bbox[key]);
+          const field = destination[key] = number(grid, text, b.bbox[key]);
+          showPoint(field, b.bbox[key]);
+          field.addEventListener('input', () => pointHint(field), {signal});
         }
         if (live.length > 1 && position) {
           order = number(panel, `Page position of ${live.length} live blocks`, position, live.length);
@@ -385,7 +411,7 @@
         add(panel, 'bdi', 'ins-id', id);
         if (picture && b.crop && !b.image_asset) {
           const {x, y, w, h} = b.crop;
-          note(panel, `PDF crop at ${x}, ${y} · ${w} × ${h} pt`);
+          note(panel, `PDF crop at ${points(x)}, ${points(y)} · ${points(w)} × ${points(h)} pt`);
         }
         if (page.words && b.words?.length) button(panel, 'Show source words', () => api.evidence(id));
         if (b.removed || !api.preview) return;

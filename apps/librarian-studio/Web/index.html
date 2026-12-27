@@ -29,7 +29,11 @@
   <div class="brand"><span data-icon="logo"></span><b>Librarian</b><span>Studio</span></div>
   <div id="crumb" hidden>
     <button data-cmd="openMenu" data-icon="folder" class="quiet icon-only" title="Open a document"></button>
-    <div id="name"></div><span id="rev"></span>
+    <div id="identity">
+      <div id="name" dir="auto"></div>
+      <div id="sourceName" dir="auto"></div>
+    </div>
+    <span id="rev"></span>
   </div>
   <div id="rightbar">
     <button class="quiet" data-cmd="models" id="runtime" data-icon="cpu">Local models</button>
@@ -191,6 +195,8 @@
   <span class="spacer"></span>
   <button id="resultLink" data-cmd="result" class="quiet" hidden></button>
   <span id="statusText" aria-live="polite">Starting…</span>
+  <button data-cmd="refresh" class="rescue" title="Check the last save and reload the project (⌘R)" hidden>Refresh from disk</button>
+  <button data-cmd="recover" class="rescue" title="Compare retained fields with the saved revision" hidden>Recover drafts…</button>
 </footer>
 <section id="progress" hidden aria-label="Active operation">
   <div><b id="phase"></b><span id="step"></span></div>

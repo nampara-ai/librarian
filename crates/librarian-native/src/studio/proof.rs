@@ -1,7 +1,7 @@
 //! Clean a derivative without changing the saved project. A responder sees
 //! only two recorded readings and the local context around their source slot.
 use super::{
-    ExportOptions, JobIssue, Project, PublicationStep,
+    CacheMode, ExportOptions, JobIssue, Project, PublicationStep,
     cache::Cache,
     inference::{LocalClient, Request},
     rank::{Ranker, Score},
@@ -70,7 +70,8 @@ pub struct CleanOptions {
     pub backend: Backend,
     pub profile: Profile,
     pub output: PathBuf,
-    pub cache: super::CacheMode,
+    /// Requested mode. The backend can disable decision caching independently of page reuse.
+    pub cache: CacheMode,
     pub page: Option<u32>,
 }
 
@@ -146,6 +147,7 @@ pub struct CleanReport {
     pub abstentions: usize,
     pub unaligned: usize,
     pub requests: usize,
+    pub decision_cache: CacheMode,
     pub cached: usize,
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
@@ -233,6 +235,16 @@ fn stamps(files: &[File; 2]) -> Option<FileStamps> {
 }
 
 impl Backend {
+    /// A bearer can select an account that the service fingerprint cannot identify.
+    pub fn decision_cache_mode(&self, requested: CacheMode) -> CacheMode {
+        match self {
+            Self::Service {
+                bearer: Some(_), ..
+            } => CacheMode::Off,
+            _ => requested,
+        }
+    }
+
     fn local_files(&self) -> Result<Option<[File; 2]>> {
         let (model, executable) = match self {
             Self::Ranker {
@@ -348,7 +360,9 @@ impl Backend {
                         && !r.contains(char::is_control)),
                     "Invalid service revision"
                 );
+                // The old namespace can contain decisions from authenticated accounts.
                 let bytes = serde_json::to_vec(&(
+                    "librarian.service.v2",
                     endpoint,
                     model,
                     revision,
@@ -685,6 +699,7 @@ impl Project {
             self.marks_for(&[])?.1 == mark_revision,
             super::ProjectError::MarksChanged
         );
+        let decision_cache = options.backend.decision_cache_mode(options.cache);
         let mut report = CleanReport {
             coverage: CleanCoverage {
                 document_protected_blocks: plan.protected_blocks,
@@ -708,6 +723,7 @@ impl Project {
             review: 0,
             unaligned: plan.unaligned,
             requests: 0,
+            decision_cache,
             cached: 0,
             invalid_answers: 0,
             abstentions: 0,
@@ -735,14 +751,8 @@ impl Project {
             &fingerprint,
             options.profile,
         ))?;
-        let cache = (needs_backend && options.cache != super::CacheMode::Off)
-            .then(|| {
-                Cache::open(
-                    &self.dir,
-                    &identity,
-                    options.cache == super::CacheMode::Fresh,
-                )
-            })
+        let cache = (needs_backend && decision_cache != CacheMode::Off)
+            .then(|| Cache::open(&self.dir, &identity, decision_cache == CacheMode::Fresh))
             .transpose()?;
 
         let mut ranker = None;
@@ -963,7 +973,7 @@ impl Project {
         let mut audit = serde_json::json!({
             "schema":"librarian.review.v1","mark_revision":mark_revision,"protocol":protocol,"backend":fingerprint,"identity":identity,
             "proposal_blocks":patch.changes.len(),"applied_to_project":false,"unresolved":plan.unresolved,"settled":plan.settled,
-            "profile":options.profile,"cache":options.cache,"source_blake3":self.version.source_blake3,"revision":self.version.revision,
+            "profile":options.profile,"cache":decision_cache,"source_blake3":self.version.source_blake3,"revision":self.version.revision,
             "page":options.page,"document_unaligned":plan.unaligned,"document_conflicts":plan.conflicts,
             "protected_blocks":plan.protected_blocks,"submitted_calls":report.requests,"reused_pairs":report.cached,
             "input_tokens":report.input_tokens,"output_tokens":report.output_tokens,
@@ -997,7 +1007,7 @@ impl Project {
             &options.output,
             ExportOptions {
                 edition: Edition::Reading,
-                reuse_page: options.cache != super::CacheMode::Off,
+                reuse_page: options.cache != CacheMode::Off,
                 sensitive_copy: options.sensitive_copy,
                 text_only: false,
             },
