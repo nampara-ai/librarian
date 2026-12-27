@@ -1,8 +1,9 @@
-use super::{Edition, copy_asset, file_digest, markdown_assets, publish_unique, sync_dir};
+use super::{Edition, copy_assets, publish_unique, same_file, sync_dir};
+use crate::export::file_digest;
 use anyhow::{Context, Result};
 use serde_json::json;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Write},
     path::Path,
@@ -12,6 +13,7 @@ pub(super) fn publish(
     base: &Path,
     edition: &Edition<'_>,
     body: &str,
+    assets: BTreeSet<String>,
 ) -> Result<std::path::PathBuf> {
     let parent = base.parent().context("Missing bundle destination")?;
     let mut staged = tempfile::Builder::new()
@@ -107,15 +109,17 @@ pub(super) fn publish(
         &directory.join(concept),
         &format!("---\n{frontmatter}---\n\n{synopsis}{body}"),
     )?;
-    for asset in markdown_assets(body) {
-        copy_asset(edition.library, &directory, &asset)?;
-    }
-    sync_dir(&directory)?;
     let source = staged.path().to_owned();
     publish_unique(
         base,
-        |path| same_tree(&source, path),
+        |path| same_tree(&source, path, &directory, edition, &assets),
         |path| {
+            // Reaching this point means that no existing bundle matched.
+            // A racing publisher can win the name. A retry can reuse the
+            // same private images or compare the now complete staged tree.
+            copy_assets(edition.library, &directory, assets.clone(), || Ok(()))
+                .map_err(io::Error::other)?;
+            sync_dir(&directory).map_err(io::Error::other)?;
             publish_directory(&source, path)?;
             staged.disable_cleanup(true);
             Ok(())
@@ -194,7 +198,13 @@ fn write(path: &Path, value: &str) -> io::Result<()> {
     file.sync_all()
 }
 
-fn same_tree(staged: &Path, path: &Path) -> Result<bool> {
+fn same_tree(
+    staged: &Path,
+    path: &Path,
+    leaf: &Path,
+    edition: &Edition<'_>,
+    assets: &BTreeSet<String>,
+) -> Result<bool> {
     if !fs::symlink_metadata(path)?.is_dir() {
         return Ok(false);
     }
@@ -207,7 +217,12 @@ fn same_tree(staged: &Path, path: &Path) -> Result<bool> {
             .collect::<io::Result<BTreeMap<_, _>>>()
     };
     let expected = entries(staged)?;
-    let existing = entries(path)?;
+    let mut existing = entries(path)?;
+    let asset_name = std::ffi::OsStr::new("assets");
+    let virtual_assets = staged == leaf && !assets.is_empty() && !expected.contains_key(asset_name);
+    if virtual_assets && !existing.remove(asset_name).is_some_and(|ty| ty.is_dir()) {
+        return Ok(false);
+    }
     if expected.keys().ne(existing.keys()) {
         return Ok(false);
     }
@@ -216,12 +231,18 @@ fn same_tree(staged: &Path, path: &Path) -> Result<bool> {
         let src = staged.join(&name);
         let dst = path.join(&name);
         if ty != actual
-            || (ty.is_dir() && !same_tree(&src, &dst)?)
-            || (ty.is_file() && file_digest(&src)? != file_digest(&dst)?)
+            || (ty.is_dir() && !same_tree(&src, &dst, leaf, edition, assets)?)
+            || (ty.is_file() && !same_file(&dst, &file_digest(&src)?)?)
         {
             return Ok(false);
         }
     }
+    if virtual_assets
+        && !super::assets::same_assets(edition.library, &path.join(asset_name), assets)?
+    {
+        return Ok(false);
+    }
+    sync_dir(path)?;
     Ok(true)
 }
 

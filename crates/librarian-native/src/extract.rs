@@ -665,7 +665,20 @@ pub fn extract_file(
         "gif" => structured::gif(library, job, document, path),
         "md" | "markdown" => {
             let text = bounded_read(path, 64 * 1024 * 1024)?;
-            let blocks = markdown_blocks(&text, "markdown", 0);
+            let mut blocks = markdown_blocks(&text, "markdown", 0);
+            if text.contains('!')
+                && let Some(first) = blocks.first_mut()
+            {
+                let count = crate::export::edition::markdown_assets(&text).len();
+                if count != 0 {
+                    let links = if count == 1 {
+                        "local image link"
+                    } else {
+                        "local image links"
+                    };
+                    first.findings.push(format!("Check {count} {links} in the source Markdown. Import kept the links without copying the linked files."));
+                }
+            }
             persist(
                 library,
                 job,

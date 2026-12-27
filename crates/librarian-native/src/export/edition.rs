@@ -1,9 +1,11 @@
 //! Re-export a finished job from its accepted blocks and original metadata.
+mod assets;
+pub(super) use assets::{Images, copy_assets};
 mod okf;
 pub(crate) use okf::publish_directory;
 mod text;
 
-use super::{Edition, file_digest};
+use super::{Edition, stream_digest};
 use crate::{config::Output, persist_new, store::Library};
 use anyhow::{Context, Result, bail};
 use fs2::FileExt;
@@ -68,10 +70,10 @@ pub fn export(
     }
     let mut base = folder.join(edition.filename(output)?);
     let mut buffer = Vec::new();
-    edition.render(
+    let images = edition.render(
         &mut buffer,
         (format == Format::Md).then_some(output),
-        |_, _| Ok(()),
+        |_| Ok(()),
     )?;
     let markdown = String::from_utf8(buffer)?;
 
@@ -86,9 +88,7 @@ pub fn export(
     FileExt::lock_exclusive(&lock)?;
     let path = match format {
         Format::Md => {
-            for asset in markdown_assets(&markdown) {
-                copy_asset(library, &folder, &asset)?;
-            }
+            copy_assets(library, &folder, images.resolve(&markdown), || Ok(()))?;
             publish_bytes(&base, markdown.as_bytes())?
         }
         Format::Txt => {
@@ -97,7 +97,7 @@ pub fn export(
         }
         Format::Okf => {
             base.set_extension("okf");
-            okf::publish(&base, &edition, &markdown)?
+            okf::publish(&base, &edition, &markdown, images.resolve(&markdown))?
         }
     };
     Ok(Receipt {
@@ -108,7 +108,7 @@ pub fn export(
     })
 }
 
-pub(super) fn markdown_assets(markdown: &str) -> BTreeSet<String> {
+pub(crate) fn markdown_assets(markdown: &str) -> BTreeSet<String> {
     Parser::new_ext(markdown, librarian_core::markdown_options())
         .filter_map(|event| match event {
             Event::Start(Tag::Image { dest_url, .. }) if dest_url.starts_with("assets/") => {
@@ -117,50 +117,6 @@ pub(super) fn markdown_assets(markdown: &str) -> BTreeSet<String> {
             _ => None,
         })
         .collect()
-}
-
-pub(super) fn copy_asset(library: &Library, destination: &Path, asset: &str) -> Result<()> {
-    let name = asset
-        .strip_prefix("assets/")
-        .context("Expected an image in assets/")?;
-    if name.is_empty() || name.contains(['/', '\\', ':']) || matches!(name, "." | "..") {
-        bail!("Invalid local image reference: {asset}");
-    }
-    let source = crate::passage::asset_path(library, name)?;
-    let digest =
-        file_digest(&source).with_context(|| format!("Cannot read workspace image {asset}"))?;
-    if let Some(expected) = name.split(['.', '-']).next()
-        && expected.len() == 64
-        && expected.bytes().all(|b| b.is_ascii_hexdigit())
-        && !digest.eq_ignore_ascii_case(expected)
-    {
-        bail!("Workspace image differs from its recorded hash: {asset}");
-    }
-    let assets = destination.join("assets");
-    match fs::create_dir(&assets) {
-        Ok(()) => {}
-        Err(e)
-            if e.kind() == io::ErrorKind::AlreadyExists
-                && fs::symlink_metadata(&assets)?.is_dir() => {}
-        Err(e) => return Err(e).with_context(|| format!("Cannot create {}", assets.display())),
-    }
-    let path = assets.join(name);
-    if same_file(&path, &digest)? {
-        return Ok(());
-    }
-    let mut staged = tempfile::NamedTempFile::new_in(&assets)?;
-    io::copy(&mut File::open(source)?, &mut staged)?;
-    staged.as_file().sync_all()?;
-    if file_digest(staged.path())? != digest {
-        bail!("The workspace image changed while exporting: {asset}");
-    }
-    match persist_new(staged, &path) {
-        Ok(()) => sync_dir(&assets),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && same_file(&path, &digest)? => Ok(()),
-        Err(e) => {
-            Err(e).with_context(|| format!("Cannot publish workspace image {}", path.display()))
-        }
-    }
 }
 
 fn sync_dir(path: &Path) -> Result<()> {
@@ -173,7 +129,36 @@ fn sync_dir(path: &Path) -> Result<()> {
 
 pub(super) fn same_file(path: &Path, digest: &str) -> Result<bool> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() => Ok(file_digest(path)? == digest),
+        Ok(metadata) if metadata.is_file() => {
+            let mut options = File::options();
+            options.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(1); // FILE_SHARE_READ only during comparison
+            }
+            let mut input = options.open(path)?;
+            if !input.metadata()?.is_file() || stream_digest(&mut input)? != digest {
+                return Ok(false);
+            }
+            // A previous exclusive copy could have failed at its final
+            // sync. Ensure even matching bytes make it to the filesystem.
+            // The publication's directory sync follows on this volume.
+            #[cfg(unix)]
+            {
+                #[cfg(target_os = "macos")]
+                rustix::fs::fsync(&input)?;
+                #[cfg(not(target_os = "macos"))]
+                input.sync_all()?;
+                assets::same_node(&input, path)?;
+            }
+            Ok(true)
+        }
         Ok(_) => Ok(false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.into()),
@@ -201,7 +186,10 @@ fn publish_unique(
             base.with_file_name(format!("{stem} ({n}).{ext}"))
         };
         match fs::symlink_metadata(&path) {
-            Ok(_) if same(&path)? => return Ok(path),
+            Ok(_) if same(&path)? => {
+                sync_dir(path.parent().context("Missing export destination")?)?;
+                return Ok(path);
+            }
             Ok(_) => continue,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -213,6 +201,7 @@ fn publish_unique(
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 if same(&path)? {
+                    sync_dir(path.parent().context("Missing export destination")?)?;
                     return Ok(path);
                 }
             }
@@ -231,7 +220,6 @@ fn publish_bytes(base: &Path, bytes: &[u8]) -> Result<PathBuf> {
         |path| {
             let mut staged = tempfile::NamedTempFile::new_in(folder)?;
             staged.write_all(bytes)?;
-            staged.as_file().sync_all()?;
             persist_new(staged, path)
         },
     )
