@@ -18,12 +18,74 @@ private final class DropSurface: NSView {
     }
 }
 
+/// Match Web/base.css and the book in Web/icons.js without loading bundled assets.
+private final class LaunchSurface: NSView {
+    private static func color(_ rgb: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    static let background = color(0x11161c)
+    let status = NSTextField(labelWithString: "Verifying local resources…")
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        wantsLayer = true
+        layerContentsRedrawPolicy = .duringViewResize
+        layer?.backgroundColor = Self.background.cgColor
+        let brand = NSMutableAttributedString(string: "Librarian", attributes: [
+            .font: NSFont.systemFont(ofSize: 32, weight: .semibold), .kern: -0.9,
+            .foregroundColor: Self.color(0xe8edf3)])
+        brand.append(NSAttributedString(string: " Studio", attributes: [
+            .font: NSFont.systemFont(ofSize: 32), .kern: -0.9, .foregroundColor: Self.color(0xa2adbc)]))
+        let title = NSTextField(labelWithAttributedString: brand)
+        status.font = .systemFont(ofSize: 15)
+        status.textColor = Self.color(0xacbaca)
+        for label in [title, status] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+            label.centerXAnchor.constraint(equalTo: centerXAnchor).isActive = true
+        }
+        title.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 14).isActive = true
+        status.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10).isActive = true
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let glow = NSGradient(starting: Self.color(0x162333), ending: Self.background)
+        glow?.draw(in: bounds, relativeCenterPosition: .zero)
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: bounds.midX.rounded() - 24, y: bounds.midY.rounded() - 70)
+        context.scaleBy(x: 2, y: 2)
+        context.setStrokeColor(Self.color(0x67b1ff).cgColor)
+        context.setLineWidth(1.8)
+        context.setLineJoin(.round)
+        context.setLineCap(.round)
+        context.addLines(between: [.init(x: 3, y: 5), .init(x: 8, y: 3), .init(x: 21, y: 6),
+                                   .init(x: 21, y: 18), .init(x: 8, y: 15), .init(x: 3, y: 17)])
+        context.closePath()
+        context.addLines(between: [.init(x: 8, y: 3), .init(x: 8, y: 15)])
+        context.addLines(between: [.init(x: 3, y: 17), .init(x: 3, y: 20), .init(x: 8, y: 18), .init(x: 20, y: 21)])
+        context.addLines(between: [.init(x: 12, y: 7), .init(x: 18, y: 8.4)])
+        context.strokePath()
+    }
+}
+
+@MainActor
 final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
                       WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var view: WKWebView!
     private var entry: URL!
     private var workspace: Workspace!
+    private var launch: LaunchSurface?
+    private var opening: WKNavigation?
+    private var stopping = false
     private var ready = false
     private var received = [URL]()
 
@@ -31,10 +93,12 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.appearance = NSAppearance(named: .darkAqua)
         NSWindow.allowsAutomaticWindowTabbing = false
         installMenu()
+        showWindow()
         guard let resources = Bundle.main.resourceURL else { return failLaunch() }
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try RuntimeInventory.verify(resources: resources) }
             DispatchQueue.main.async {
+                guard !self.stopping else { return }
                 switch result {
                 case .success(let runtime): self.openWorkspace(resources: resources, runtime: runtime)
                 case .failure(let error): self.failLaunch(error.localizedDescription)
@@ -43,11 +107,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
-    private func openWorkspace(resources: URL, runtime: RuntimeInventory.Verified) {
-        entry = resources.appendingPathComponent("Web/index.html")
-        guard FileManager.default.isReadableFile(atPath: entry.path) else {
-            return failLaunch("Cannot read Web/index.html.")
-        }
+    private func showWindow() {
         let bounds = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 820)
         let rect = NSRect(x: 0, y: 0, width: min(1570, bounds.width - 48), height: min(990, bounds.height - 48))
         window = NSWindow(contentRect: rect, styleMask: [.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],
@@ -56,37 +116,58 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.title = "Librarian Studio"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(srgbRed: 0.086, green: 0.102, blue: 0.125, alpha: 1)
+        window.backgroundColor = LaunchSurface.background
         window.minSize = NSSize(width: min(1000,bounds.width), height: min(620,bounds.height))
         window.center()
         window.setFrameAutosaveName("StudioWindow")
         window.delegate = self
+        let container = NSView(frame: rect)
+        window.contentView = container
+        let surface = LaunchSurface(frame: container.bounds)
+        launch = surface
+        container.addSubview(surface)
+        let drop = DropSurface(frame: container.bounds)
+        drop.autoresizingMask = [.width, .height]
+        drop.registerForDraggedTypes([.fileURL])
+        drop.open = { [weak self] in self?.offer($0) }
+        container.addSubview(drop)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openWorkspace(resources: URL, runtime: RuntimeInventory.Verified) {
+        entry = resources.appendingPathComponent("Web/index.html")
+        guard FileManager.default.isReadableFile(atPath: entry.path) else {
+            return failLaunch("Cannot read Web/index.html.")
+        }
+        guard let launch, let container = launch.superview else { return }
+        launch.status.stringValue = "Opening workspace…"
+        window.displayIfNeeded()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.preferences.isFraudulentWebsiteWarningEnabled = false
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "studio")
-        let container = NSView(frame: rect)
-        window.contentView = container
         view = WKWebView(frame: container.bounds, configuration: config)
         view.navigationDelegate = self
         view.allowsMagnification = false
         view.allowsBackForwardNavigationGestures = false
         view.autoresizingMask = [.width, .height]
         view.underPageBackgroundColor = window.backgroundColor
-        container.addSubview(view)
-        let drop = DropSurface(frame: container.bounds)
-        drop.autoresizingMask = [.width, .height]
-        drop.registerForDraggedTypes([.fileURL])
-        drop.open = { [weak self] in self?.offer($0) }
-        container.addSubview(drop)
+        container.addSubview(view, positioned: .below, relativeTo: launch)
         workspace = Workspace(window: window, runtime: runtime) { [weak self] in self?.send($0) }
-        view.loadFileURL(entry, allowingReadAccessTo: entry.deletingLastPathComponent())
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        loadPage()
+    }
+
+    private func loadPage() {
+        opening = view.loadFileURL(entry, allowingReadAccessTo: entry.deletingLastPathComponent())
+        if opening == nil { pageFailed("Cannot open Web/index.html.") }
     }
 
     private func failLaunch(_ reason: String = "Cannot locate the app’s resources.") {
+        guard !stopping else { return }
+        stopping = true
+        window?.orderOut(nil)
         NSApp.activate(ignoringOtherApps: true)
         let box = NSAlert()
         box.alertStyle = .critical
@@ -99,27 +180,52 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let trusted = action.request.url?.standardizedFileURL == entry.standardizedFileURL
-        decisionHandler(trusted && action.targetFrame?.isMainFrame == true && !ready ? .allow : .cancel)
+        let trusted = webView === view && action.request.url?.standardizedFileURL == entry.standardizedFileURL
+        decisionHandler(trusted && action.targetFrame?.isMainFrame == true && !ready && !stopping ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if let opening, navigation === opening { pageFailed(error.localizedDescription) }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if let opening, navigation === opening { pageFailed(error.localizedDescription) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let opening, navigation === opening else { return }
+        // The deferred script posts ready before load, but neither event guarantees a paint.
+        // Wait for WebKit's screen update without copying the full window.
+        let update = WKSnapshotConfiguration()
+        update.afterScreenUpdates = true
+        update.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        webView.takeSnapshot(with: update) { [weak self] image, error in
+            guard let self, self.opening === opening else { return }
+            guard image != nil, self.ready else {
+                return self.pageFailed(error?.localizedDescription ?? "The workspace did not connect.")
+            }
+            self.opening = nil
+            self.launch?.removeFromSuperview()
+            self.launch = nil
+            self.window.makeFirstResponder(self.view)
+            self.workspace.sendPendingOffer()
+            let pending = self.received
+            self.received.removeAll()
+            if !pending.isEmpty { self.offer(pending) }
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler reply: @escaping Reply) {
-        guard message.webView === view, message.frameInfo.isMainFrame,
+        guard !stopping, message.webView === view, message.frameInfo.isMainFrame,
               message.frameInfo.request.url?.standardizedFileURL == entry.standardizedFileURL,
               let data = message.body as? Object, let op = data["op"] as? String else {
             return reply(nil, "Unexpected Studio request.")
         }
-        if op == "ready" && !ready {
+        if op == "ready" && !ready && opening != nil {
             ready = true
             reply(["drafts":workspace.recoveredCount, "rankOnly":workspace.runtime.rankOnly,
                    "localProfiles":workspace.runtime.localProfiles], nil)
-            let pending = received
-            received.removeAll()
-            DispatchQueue.main.async {
-                self.workspace.sendPendingOffer()
-                if !pending.isEmpty { self.offer(pending) }
-            }
             return
         }
         guard ready else { return reply(nil, "The workspace is still opening.") }
@@ -127,20 +233,31 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard !stopping, webView === view, ready || opening != nil else { return }
         ready = false
-        let detail = workspace.interrupted()
+        pageFailed(workspace.interrupted())
+    }
+
+    private func pageFailed(_ detail: String) {
+        opening = nil
+        ready = false
+        launch?.status.stringValue = "Workspace unavailable"
         let alert = NSAlert()
-        alert.messageText = "The document view stopped"
+        alert.messageText = launch == nil ? "The document view stopped" : "The workspace could not open"
         alert.informativeText = detail
         alert.addButton(withTitle: "Reload workspace")
-        alert.beginSheetModal(for: window) { [weak self] _ in
-            guard let self else { return }
-            view.loadFileURL(entry, allowingReadAccessTo: entry.deletingLastPathComponent())
+        if launch != nil { alert.addButton(withTitle: "Quit") }
+        alert.beginSheetModal(for: window) { [weak self] choice in
+            guard let self, !self.stopping else { return }
+            if choice == .alertSecondButtonReturn { return NSApp.terminate(nil) }
+            guard choice == .alertFirstButtonReturn else { return }
+            launch?.status.stringValue = "Opening workspace…"
+            loadPage()
         }
     }
 
     private func send(_ event: Object) {
-        guard ready else { return }
+        guard ready, opening == nil else { return }
         view.callAsyncJavaScript("window.receive(event)", arguments: ["event": event],
                                  in: nil, in: .page, completionHandler: nil)
     }
@@ -151,12 +268,18 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     private func offer(_ urls: [URL]) {
-        guard ready else { received.append(contentsOf: urls.prefix(2)); return }
+        guard !stopping else { return }
+        guard ready, opening == nil else {
+            // Two URLs already identify a multi-file offer. Keep the opening queue bounded.
+            received.append(contentsOf: urls.prefix(2 - received.count))
+            return
+        }
         window.makeKeyAndOrderFront(nil)
         workspace.offer(urls)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !stopping else { return false }
         window?.makeKeyAndOrderFront(nil)
         return true
     }
@@ -172,6 +295,10 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopping = true
+        ready = false
+        opening = nil
+        view?.navigationDelegate = nil
         workspace?.close()
         view?.configuration.userContentController.removeScriptMessageHandler(forName: "studio", contentWorld: .page)
     }
