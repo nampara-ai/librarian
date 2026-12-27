@@ -36,6 +36,9 @@ LABEL_SHA256 = {"table": "66129fcc9e68ae0bf40e7d41f540002ceff9bedf46d6dafff2321b
 GROUPS = {"table": ("grits_trm_composite", 503, 503),
           "text_formatting": ("semantic_formatting", 476, 456),
           "text_content": ("content_faithfulness", 506, 506)}
+PROFILES = {"fast": (), "selective": ("--ocr=selective",),
+            "structure": ("--ocr=selective", "--structure=all"),
+            "standard": ("--ocr=standard", "--structure=all")}
 
 
 def digest(path):
@@ -56,22 +59,22 @@ def verify_assets(args, library, pdfium):
         value, rel = line.split(maxsplit=1)
         if rel == "./pdfium/lib/libpdfium.so":
             path = pdfium
-        elif args.mode in ("selective", "structure") and rel.startswith(("./det/", "./rec/", "./rec-quick/", "./onnxruntime/")) and not rel.endswith(("manifest.json", ".txt", "LICENSE")):
+        elif args.mode != "fast" and rel.startswith(("./det/", "./rec/", "./rec-", "./onnxruntime/")) and not rel.endswith(("manifest.json", ".txt", "LICENSE")):
             path = library / "engines" / rel
         else:
             continue
         if digest(path) != value:
             raise ValueError("Engine asset differs from review at " + rel)
         matched[rel] = value
-    if len(matched) < (9 if args.mode in ("selective", "structure") else 1):
+    if len(matched) < (25 if args.mode != "fast" else 1):
         raise ValueError("Missing asset checks")
-    if args.mode == "structure":
+    if "--structure=all" in PROFILES[args.mode]:
+        reviewed = json.loads((args.repo / "review/teacher-trial/pb/combined-structure-table-receipt.json").read_text())
         for engine in ("layout", "table-boxes", "table-decoder", "table-encoder"):
-            models = sorted((library / "engines" / engine).glob("*.onnx"))
-            if not models:
-                raise ValueError("Missing local model for " + engine)
-            for model in models:
-                matched[str(model.relative_to(library / "engines"))] = digest(model)
+            rel = engine + "/model.onnx"
+            matched[rel] = digest(library / "engines" / rel)
+            if matched[rel] != reviewed["verified_assets"][rel]:
+                raise ValueError("Model differs from review at " + rel)
     return matched
 
 
@@ -111,9 +114,31 @@ def private_diagnostics(run, result):
             log.write(binary)
 
 
+def stage(src, dst):
+    # Link creation and cleanup touch the original inode's ctime. A parallel
+    # reader can legitimately reject that file as changed during parsing.
+    shutil.copyfile(src, dst)
+    return bytes.fromhex(digest(dst))
+
+
+def checked_rows(result, incoming, pages):
+    if result.returncode:
+        raise ValueError(f"Parser exited with status {result.returncode}")
+    rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    sources = {incoming / page.name for page in pages}
+    if len(rows) != len(pages) or {Path(row["source"]) for row in rows} != sources:
+        raise ValueError("Parser reports differ from staged input set")
+    if any("error" in r or r["note"] is not None or r["already_parsed"]
+           or r["attempts"] < 1 for r in rows):
+        raise ValueError("Parser reported a failed, degraded or reused result")
+    return rows
+
+
 def parse(args, pages):
+    from dp_pair import account
     run = args.out
     binary, pdfium, library = args.binary.resolve(), args.pdfium.resolve(), args.library.resolve()
+    binary_hash = digest(binary)
     assets = verify_assets(args, library, pdfium)
     run.mkdir(parents=True, exist_ok=False)
     (run / "no-tools").mkdir()
@@ -126,37 +151,38 @@ def parse(args, pages):
             src = args.data / page
             if not src.is_file():
                 raise ValueError("Missing dataset PDF")
-            input_hash.update(str(page).encode() + b"\0" + bytes.fromhex(digest(src)))
-            try:
-                os.link(src, incoming / page.name)
-            except OSError:
-                shutil.copyfile(src, incoming / page.name)
+            input_hash.update(str(page).encode() + b"\0" + stage(src, incoming / page.name))
         if input_hash.hexdigest() != PDF_SHA256[args.part]:
             raise ValueError("Input PDFs differ from pinned dataset")
         flags = ["--create-output", "--words", "--furniture", "--json", "--jobs", str(args.jobs),
-                 "--link-labels"]
-        if args.mode in ("selective", "structure"):
-            flags.append("--ocr=selective")
-        if args.mode == "structure":
-            flags.append("--structure=all")
+                 "--link-labels", *PROFILES[args.mode]]
         cmd = [binary, "--library", library, "parse", incoming, "-o", output,
                "--pdfium", pdfium, *flags]
         start = time.monotonic()
         result = subprocess.run(cmd, capture_output=True, env={**os.environ, "PATH": str(run / "no-tools")})
         wall = time.monotonic() - start
-        if result.returncode:
+        try:
+            rows = checked_rows(result, incoming, pages)
+            h = md_fingerprint(output, pages)
+            if digest(binary) != binary_hash:
+                raise ValueError("Executable changed during run")
+            if {f.name for f in output.glob("*.layout.json")} != {p.stem + ".layout.json" for p in pages}:
+                raise ValueError("Incomplete layout export")
+            accounting, _ = account(output)
+            if accounting["failed_documents"] or accounting["words"] != sum(r["words"] for r in rows):
+                raise ValueError("Layout accounting failed")
+        except (ValueError, KeyError, TypeError, OSError):
             private_diagnostics(run, result)
-            raise ValueError(f"Parser exited with status {result.returncode}")
-        rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-        if len(rows) != len(pages):
-            raise ValueError("Parser report count differs from input count")
-        h = md_fingerprint(output, pages)
+            raise
         (run / "md").mkdir()
         for f in output.glob("*.md"):
             f.rename(run / "md" / f.name)
         receipt = dict(mode=args.mode, part=args.part, inputs=len(pages), jobs=args.jobs,
+                       staging="independent copies", retried_files=sum(r["attempts"] > 1 for r in rows),
+                       accounting=accounting, runner_sha256=digest(Path(__file__)),
                        logical_cpus=sorted(os.sched_getaffinity(0)), elapsed_s=wall,
-                       flags=flags, input_sha256=input_hash.hexdigest(), verified_assets=assets, tesseract="hidden", binary_sha256=digest(binary),
+                       flags=flags, input_sha256=input_hash.hexdigest(), verified_assets=assets,
+                       tesseract="hidden", binary_sha256=binary_hash,
                        pdfium_sha256=digest(pdfium), markdown_sha256=h, dataset_revision=DATASET)
         for key in ["pages", "ocr_pages", "structure_pages", "words"]:
             receipt[key] = sum(row[key] for row in rows)
@@ -211,6 +237,9 @@ def evaluate(args, groups, pages):
             raise ValueError("Run settings differ")
     profile = {"fast":"recoverfast", "selective":"recover"}.get(receipt["mode"])
     archive = json.loads((args.repo / SUITE / "race-pb.json").read_text()).get(profile)
+    if args.agentic:
+        import public_pairs
+        public, source = public_pairs.markdown(args.agentic, args.part, pages)
     for group in groups:
         metric, count, eligible = GROUPS[group]
         actual = inputs(args.data, group)
@@ -231,6 +260,9 @@ def evaluate(args, groups, pages):
         if reference:
             record["reference_sha256"] = previous["markdown_sha256"]
             record["reference_mode"] = previous["mode"]
+        if args.agentic:
+            record["agentic"] = dict(source)
+            paired = public_pairs.Pairs(group, metric)
         for split in ("dev", "hold"):
             paths = {p.stem: p for p in actual if half(p) == split}
             changed = paths
@@ -256,9 +288,15 @@ def evaluate(args, groups, pages):
                             key = tc.test_id.split("/")[-1]
                             md = key + ".md"
                             yield (tc, changed[key], metric, (run / "md" / md).read_text(),
-                                   (args.reference / "md" / md).read_text() if reference else None)
+                                   (args.reference / "md" / md).read_text() if reference else
+                                   public[args.part + "/" + key] if args.agentic else None)
                     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-                        for new, prev in pool.map(measurement, jobs(), chunksize=1):
+                        score = public_pairs.score if args.agentic else measurement
+                        for values in pool.map(score, jobs(), chunksize=1):
+                            if args.agentic:
+                                new, prev = paired.append(*values), None
+                            else:
+                                new, prev = values
                             delta = (new or 0) - (prev or 0)
                             total += delta
                             n += int(new is not None) - int(prev is not None)
@@ -276,6 +314,14 @@ def evaluate(args, groups, pages):
         if full["inputs"] != count or full["n"] != eligible:
             raise ValueError("Unexpected applicable metric count")
         full["score"] = full["total"] / full["n"]
+        if args.agentic:
+            stats = paired.report()
+            check = stats["metrics"][metric]
+            prior = json.loads((args.repo / "review/teacher-trial/agentic.json").read_text())
+            if (check["n"] != eligible or abs(check["candidate"] - full["score"]) > 1e-10 or
+                    abs(check["published"] - prior[group]["full"]["score"]) > 1e-10):
+                raise ValueError("Paired rescore failed to reproduce totals")
+            record["agentic"].update(stats)
         if archive:
             for s in ["dev", "hold", "full"]:
                 record[s]["delta_from_archive"] = record[s]["score"] - archive[group][s]["score"]
@@ -289,16 +335,20 @@ def main():
     cli.add_argument("--data", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--part", choices=["table", "text"], required=True)
-    cli.add_argument("--mode", choices=["fast", "selective", "structure"], required=True)
+    cli.add_argument("--mode", choices=PROFILES, required=True)
     cli.add_argument("--binary", type=Path)
     cli.add_argument("--pdfium", type=Path)
     cli.add_argument("--library", type=Path)
     cli.add_argument("--jobs", type=int, default=2)
     cli.add_argument("--step", choices=["parse", "score", "both"], default="both")
-    cli.add_argument("--reference", type=Path, help="Prior run with original Markdown and score receipts")
+    comparator = cli.add_mutually_exclusive_group()
+    comparator.add_argument("--agentic", type=Path, help="Cache from score_published.py for a full paired rescore")
+    comparator.add_argument("--reference", type=Path, help="Prior run with original Markdown and score receipts")
     cli.add_argument("--cross-mode", action="store_true",
                      help="Allow reuse across modes of the same executable and identical inputs")
     args = cli.parse_args()
+    if args.jobs not in range(1, 5):
+        cli.error("Use one to four jobs")
     if args.cross_mode and not args.reference:
         cli.error("--cross-mode requires --reference")
     args.data = args.data.resolve()

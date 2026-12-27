@@ -75,3 +75,11 @@ options for a full independent score. Use `--step parse` and `--step score` for 
 Share aggregate JSON receipts only. Keep the input data, Markdown and diagnostic logs private.
 
 If a parse fails, the runner saves stderr and file-level JSON in private-errors.log and private-status.jsonl in its scratch folder. Keep those files private. Use a new output directory for a rerun. Report the failed attempt alongside any successful retry. The original harness captured stderr alone.
+
+## December 27 recheck
+
+For a fresh run use the scripts in the current checkout directly. The comparison runner imports dp_pair.py and the optional paired rescore imports public_pairs.py and score_published.py. The command examples above can point at the absolute path to trial_parsebench.py. Install all eight script recognizers. The runner pins their weights and dictionaries as well as the four structure weights from the earlier review. The added standard profile uses `--ocr=standard --structure=all`.
+
+Run `score_published.py --repo "$REPO" --data data --cache public` in the same Python environment to populate the verified public output cache. For a complete paired score add `--agentic public` to trial_parsebench.py with no reference run. It evaluates both Markdown files for every case with identical settings. The public totals must match agentic.json. The interval resamples source groups with replacement, preserving page weights. The grouping function uses filenames and can miss related sources. Diagnostics include paired applicable cases. Missing component pairs are counted separately. The target metric must have identical eligibility for both parsers.
+
+Every staging folder uses independent copies. Creating or deleting hard links mutates the inode metadata timestamp, which can legitimately trip the parser's source-change check. The pinned aggregate hash covers staged bytes. Each accepted parse now requires complete fresh source reports, zero degradation notes, expected Markdown and layout inventories, and balanced character and word counts. Retry counts appear in receipts. Failed run folders remain private.
