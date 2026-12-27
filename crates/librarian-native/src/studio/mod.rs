@@ -2,7 +2,7 @@
 //! opens a credential store or fetches a missing engine.
 pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
-mod diagnostics;
+pub(crate) mod diagnostics;
 pub mod host;
 pub(crate) use diagnostics::{bundled_asset, engines_path};
 pub use diagnostics::{
@@ -95,7 +95,7 @@ pub enum CacheMode {
 }
 mod inference;
 mod proof;
-mod runtime;
+pub(crate) mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;
@@ -301,7 +301,11 @@ impl Import<'_> {
             &pdfium,
             &snapshot,
             storage::regular(&snapshot)?,
-            (self.ocr != Recognize::Off).then_some(&mut reader),
+            parse::Engines {
+                reader: (self.ocr != Recognize::Off).then_some(&mut reader),
+                modelled: None,
+                drawing: None,
+            },
             None,
             |page, pages| {
                 check()?;

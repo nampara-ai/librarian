@@ -10,7 +10,10 @@ pub mod editorial;
 pub mod export;
 pub mod extract;
 pub mod fast;
+pub mod hands;
+pub mod inference;
 pub mod ocr;
+pub mod office;
 pub mod parse;
 pub mod parse_outputs;
 pub mod passage;
@@ -18,6 +21,7 @@ pub mod pipeline;
 pub mod profile;
 pub mod provider;
 pub mod store;
+pub mod structure;
 pub mod studio;
 
 use librarian_app::{AppError, InputFormat, convert};

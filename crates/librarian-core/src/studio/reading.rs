@@ -617,7 +617,11 @@ fn table<'a>(
             cell_reading(b, page, cell, cell.row - row_offset, false)
         };
     }
-    crate::layout::render::table(&safe, reading, |_, _, _| {})
+    let options = crate::layout::RenderOptions {
+        reading_edition: reading,
+        ..crate::layout::RenderOptions::plain()
+    };
+    crate::layout::render::table(&safe, options, |_, _, _| {})
 }
 
 fn code(text: &str) -> String {

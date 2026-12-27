@@ -29,6 +29,8 @@ base64.workspace = true
 image.workspace = true
 zip.workspace = true
 roxmltree.workspace = true
+quick-xml.workspace = true
+encoding_rs.workspace = true
 scraper.workspace = true
 ego-tree.workspace = true
 pdfium-render.workspace = true
@@ -41,9 +43,12 @@ pulldown-cmark = { workspace = true, features = ["html"] }
 schemars.workspace = true
 csv.workspace = true
 tiff.workspace = true
+fax.workspace = true
 keyring.workspace = true
 zeroize.workspace = true
 fontdue = "0.9.3"
+ttf-parser = "0.25.1"
+ndarray = "0.17.2"
 unicode-normalization = "0.1"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

@@ -12,7 +12,7 @@ use librarian_native::{
     assets, catalog,
     config::Config,
     credentials::{self, CredentialRef, SystemVault},
-    ocr,
+    ocr, parse,
     profile::{self, Ai, Location, ProviderCheck, SavedIncomplete, Verification},
     store::{Library, now},
 };
@@ -266,21 +266,25 @@ fn install_task(
     title: &str,
     description: &str,
     root: PathBuf,
-    need: &'static [&'static str],
+    need: &[&'static str],
     tesseract: Option<String>,
 ) -> Result<ui::Ended<()>> {
+    let need = need.to_vec();
     ui::task_ended(t, title, description, move |progress, cancel| {
-        install_engines(&root, need, tesseract.as_deref(), &cancel, |message| {
+        install_engines(&root, &need, tesseract.as_deref(), &cancel, |message| {
             let _ = progress.send(message);
         })
     })
 }
 
 pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&str>) -> Result<()> {
-    if need.len() > 1 {
+    if need.contains(&"rec") {
         assets::load_engines(engines)?;
     } else {
         assets::load_pdf(engines)?;
+    }
+    if need.contains(&"layout") {
+        parse::Modelled::load(engines.to_owned(), parse::Scope::Every)?;
     }
     if let Some(language) = tesseract {
         let installed = ocr::tesseract_languages()?;
@@ -291,7 +295,7 @@ pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&s
 
 pub(crate) fn install_engines(
     root: &Path,
-    need: &'static [&'static str],
+    need: &[&'static str],
     tesseract: Option<&str>,
     cancel: &AtomicBool,
     progress: impl Fn(String),
@@ -299,8 +303,13 @@ pub(crate) fn install_engines(
     let engines = root.join("engines");
     if verify_engines(&engines, need, None).is_err() {
         progress("Downloading pinned engine files…".into());
+        let folders = if need.contains(&"rec") {
+            [need, assets::LANGUAGES].concat()
+        } else {
+            need.to_vec()
+        };
         tokio::runtime::Runtime::new()?.block_on(async {
-            let operation = assets::install_selected(&engines, need, |name, done, total| {
+            let operation = assets::install_selected(&engines, &folders, |name, done, total| {
                 progress(format!(
                     "{name}: {} / {} MiB",
                     done / 1_048_576,
@@ -326,7 +335,7 @@ pub(crate) fn install_engines(
     }
     progress(
         if need.len() > 1 {
-            "The PDF engine and the OCR models are installed and load"
+            "The local engines are installed and load"
         } else {
             "The PDF engine is installed and loads"
         }
@@ -340,15 +349,24 @@ pub(crate) fn install_engines(
 pub fn ensure_engines(
     t: &mut ratatui::DefaultTerminal,
     root: &Path,
-    need: &'static [&'static str],
+    need: &[&'static str],
 ) -> Result<bool> {
     if assets::missing(&root.join("engines"), need).is_empty() {
         return Ok(true);
     }
-    let description = if need.len() > 1 {
-        "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
-    } else {
-        "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+    let description = match (need.contains(&"rec"), need.contains(&"layout")) {
+        (true, true) => {
+            "The PDF engine, the OCR models or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+        }
+        (true, false) => {
+            "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+        }
+        (false, true) => {
+            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 282 MB. Nothing else is installed."
+        }
+        (false, false) => {
+            "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+        }
     };
     match install_task(
         t,
@@ -2000,7 +2018,7 @@ pub fn ensure_ai(
 
 fn ocr_label(config: &Config) -> String {
     match config.processing.ocr.as_str() {
-        "paddle" => "OCR: bundled (English, Chinese and Japanese, recognized automatically)".into(),
+        "paddle" => "OCR: bundled (most scripts, recognized automatically)".into(),
         "tesseract" => "OCR: Tesseract (installed separately)".into(),
         "vision" => "OCR: none; the model reads the page images".into(),
         _ => "OCR: off".into(),
@@ -2235,9 +2253,9 @@ fn preferences(
                 if let Some(i) = choice(
                     t,
                     "OCR engine",
-                    "The bundled engine recognizes English, Chinese and Japanese without a language setting. Tesseract is a separate program; its languages are those installed on this computer. With no OCR, the model reads the page images, and that reading is billed by the provider.",
+                    "The bundled engine recognizes Latin, Chinese, Japanese, Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek text without a language setting. Tesseract is a separate program; its languages are those installed on this computer. With no OCR, the model reads the page images, and that reading is billed by the provider.",
                     &[
-                        "Bundled · English, Chinese and Japanese, automatic",
+                        "Bundled · most scripts, automatic",
                         "Tesseract · installed separately",
                         "None · the model reads the page images",
                         "Off",

@@ -195,6 +195,9 @@ impl Word {
             rect: self.rect,
             line: self.line,
             score: self.score,
+            ink: None,
+            turn: 0,
+            reread: false,
         })
     }
 }

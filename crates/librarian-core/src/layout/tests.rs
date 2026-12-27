@@ -177,6 +177,32 @@ fn line_end_hyphens_follow_the_documents_own_vocabulary() {
     assert!(document.stats.accounted(), "{:?}", document.stats);
 }
 
+#[test]
+fn line_end_hyphens_of_english_text_follow_the_word_lists() {
+    let rows: [&[&str]; 4] = [
+        &["The", "court", "gave", "an", "evidence-"],
+        &["based", "answer", "to", "the", "educa-"],
+        &["tional", "question", "about", "the", "Hobo-"],
+        &["ken", "and", "caféed", "records", "today."],
+    ];
+    let mut words = Vec::new();
+    for page in 0..6 {
+        for (row, texts) in rows.iter().enumerate() {
+            let (at, start) = (page * rows.len() + row, words.len());
+            line(&mut words, texts, 72.0, 100.0 + 12.0 * at as f32, 10.0);
+            for word in &mut words[start..] {
+                word.line = at as u32;
+            }
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    let text = body_text(&document, 1);
+    assert!(text.contains("evidence-based answer"), "{text}");
+    assert!(text.contains("the educational question"), "{text}");
+    assert!(text.contains("Hoboken"), "{text}");
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+}
+
 /// Borders drawn one cell at a time, with thin spacer bands between rows:
 /// the grid must keep its rows and columns instead of merging through the
 /// spacers, and two stacked tables must stay separate.
@@ -428,4 +454,27 @@ fn aligned_schedules_keep_their_own_units_and_measurements() {
                 .any(|c| c.row == 1 && c.col == 0 && c.rowspan == 1 && c.words.is_empty())
         );
     }
+}
+
+#[test]
+fn a_page_that_could_not_be_opened_is_reported_and_marked() {
+    let mut text = Vec::new();
+    line(
+        &mut text,
+        &["Rent", "is", "due", "monthly."],
+        72.0,
+        90.0,
+        11.0,
+    );
+    let lost = PageInput {
+        unopened: true,
+        ..page(1, Vec::new())
+    };
+    let document = document(vec![lost, page(2, text)]);
+    assert_eq!(document.routing[0].tier, Tier::Review);
+    assert!(document.routing[0].reasons[0].contains("could not be opened"));
+    assert_eq!(
+        markdown(&document, RenderOptions::default()),
+        "<!-- picture: page 1, x 0 y 0 w 612 h 792 -->\n\nRent is due monthly.\n"
+    );
 }

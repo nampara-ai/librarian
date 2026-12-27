@@ -227,7 +227,7 @@ Most commands create the workspace folder, its `originals`, `assets` and `engine
 | `setup-profile-*.toml` and two unnamed temporary items | Present only while a connection check runs |
 | `import-draft.json` | Unsubmitted "Clean documents with AI" form |
 | `parse-draft.json` | Last state of the "Parse PDFs" form |
-| `parse-history.json` | The 20 most recent PDF layout results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
+| `parse-history.json` | The 20 most recent parse results shared by the terminal and graphical interfaces. Includes host paths, file statistics and failures |
 | `Editions/` and `Layout/` | Suggested graphical output folders. Users may select other destinations |
 
 A source file is never modified. A published file is never replaced. Protect the workspace and output folders as copies of the source material. The database can contain document text, model inputs and replies, corrections and usage records. History and job records contain host paths. The graphical host checks the selected folder, database and managed directories again during use. Linked or replaced files can prevent opening the workspace or reading evidence. Reopen the library if its location changes.
@@ -556,23 +556,24 @@ The command `librarian budget` does the same from the command line. See section 
 
 ### 5.4 Parse PDFs
 
-Press **a** on Home. Parsing needs the workspace and the PDF engine only; reading scanned pages also needs a local OCR engine. If the PDF engine is neither supplied with the program nor installed in the workspace, it is downloaded and verified when "Parse now" is first chosen. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
+Press **a** on Home. The form reads PDF files and the other formats listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). Parsing needs the workspace, and for PDF files the PDF engine. Reading scanned pages also needs the OCR engine, unless Tesseract is installed, and the local models for tables and headings are files of their own. What the chosen options need, and is neither supplied with the program nor installed in the workspace, is downloaded and verified when "Parse now" is first chosen for a document that uses these engines or for a folder. Esc during that download returns to the form. After the installation has completed, Esc continues like **x**.
 
 | Field | Meaning |
 | --- | --- |
-| 1 Source | A PDF file, or a folder of PDF files |
+| 1 Source | A document file, or a folder of documents |
 | 2 Destination | The folder for the results. It is created if it does not exist |
-| Include PDFs in subfolders | Applies when the source is a folder |
+| Include subfolders | Applies when the source is a folder. The results folder repeats the subfolders |
 | Keep headers, footers and page numbers | Keeps them in the Markdown |
 | Plain text: no bold, italic or link markup | Omits inline markup and picture markers |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
-| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1). The form installs no OCR engine. With none found, a line says so and such pages are reported and not read |
+| Read scanned pages with local OCR | Reads displayed raster regions, including on pages with selectable text, as `parse --ocr` does (section 6.1) |
+| Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |
 
-After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file in hand. Esc stops the run before the next file; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
+After a source is chosen in the browser, focus moves to the destination. While parsing, the screen shows the file started last. Esc stops the run after the files in hand; files already written are kept and stay listed under "Earlier results", with the note "Stopped before N file(s) were parsed". The results screen shows the number of files and pages, the elapsed time, the count of each block type, the number of pages by next step, the results folder, the number of files that had been parsed before, any note on a file, and any file that could not be parsed with its reason. Enter on a file shows the first 128 KiB of its Markdown. "Parse something else" returns to the form. "Back to Home" returns to Home. Esc returns to Home from new results and to the form from an earlier result.
 
-The form has no control for page markers. The command `librarian parse --page-markers` provides them.
+The form has no control for page markers. The command `librarian parse --page-markers` provides them. The options `--jobs`, `--timeout`, `--replace`, `--ocr=careful` and `--structure=routed` are also on the command line only.
 
 ### 5.5 Clean documents with AI
 
@@ -872,23 +873,42 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 | Command | Action |
 | --- | --- |
-| `parse SOURCE` | Parse one PDF and print its Markdown. A JSON summary is printed on the error stream |
-| `parse SOURCE -o FOLDER` | Parse a PDF, or every PDF in a folder, and write `NAME.md` and `NAME.layout.json` |
+| `parse SOURCE` | Parse one document and print its Markdown. A JSON summary is printed on the error stream |
+| `parse SOURCE -o FOLDER` | Parse a document, or every document in a folder, and write `NAME.md` and `NAME.layout.json` |
 
 | Option | Meaning |
 | --- | --- |
 | `-o`, `--output FOLDER` | Folder for the results. Required when the source is a folder |
 | `--create-output` | Create the folder if it does not exist |
-| `-r`, `--recursive` | Include PDFs in subfolders |
+| `-r`, `--recursive` | Include subfolders. The results folder repeats them |
 | `--furniture` | Keep running headers, footers and page numbers in the Markdown |
 | `--page-markers` | Write `<!-- page N -->` before the first element of each page. No marker is written where a paragraph runs on across the boundary |
 | `--plain` | Omit bold, italic, code and link markup and picture markers |
-| `--words` | Add positioned words, fonts and bookmarks to the JSON |
-| `--ocr` | Read scanned pages with a local OCR engine. See below |
+| `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
+| `--ocr[=standard\|careful]` | Read scanned pages with a local OCR engine. `careful` also reads doubtful lines with a local vision model and is much slower. See below |
+| `--llama-server PATH` | The `llama-server` program that `--ocr=careful` starts |
+| `--structure[=routed\|all]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. See below |
+| `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
+| `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
+| `--replace` | Replace results in the output folder that differ from the new ones. Without it a different result is reported as a conflict |
 
-Only files with the extension `.pdf`, in any letter case, are read. A folder holding no PDF is an error. A repeated parse reuses matching outputs and completes a missing member of the Markdown/layout pair. A different existing result is reported as a conflict. All results of a recursive run go into the one folder, so two PDFs of the same name in different subfolders collide, and the second is reported as a failure. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first parse. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
+The formats read are listed in section 2 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). A folder holding no such file is an error. Files whose name begins with `.` or `~$` are passed over, and files of other kinds are counted at the end of the run by extension.
+
+**Names.** The results of `NAME.EXT` are `NAME.md` and `NAME.layout.json`. Where two sources in one folder have the same name before the extension, the results of both keep the extension, as in `NAME.pdf.md` and `NAME.docx.md`. A name longer than 200 bytes is shortened and ends in eight characters of its digest.
+
+**Workers.** Files are read in separate processes of this program, so a file that ends a process does not end the run. The workers receive no provider key from the environment. A file whose worker ends unexpectedly is tried again in a new one. The new worker does not draw short pages to check them (section 5 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md)). A file that exceeds the memory of one worker is tried again alone, after the others. If a PDF also fails then, or makes no progress for the time of `--timeout`, it is read once more without OCR and models, and the result carries a note. A file that still fails is reported as a failure with the reasons. Memory is measured on Linux, macOS and Windows.
+
+The processor cores are divided among the files in hand. When no file is waiting, idle workers are ended and their cores and memory pass to the files still being read. A worker with more than one core reads several pages of a PDF at the same time with OCR and with the models, as far as the memory allows, about 1 GB for each further page. The results do not depend on the number of pages read at once.
+
+**Continuing.** The results folder holds a record, `librarian-parse.jsonl`, with one line per attempt: the source, its BLAKE3 digest, the settings, the counts, the digests of the results, and the note or the error. When a run is repeated with the same settings, a source whose digest is unchanged and whose results are intact is not read again. A result with a note is made again, and replaces the earlier one if that is unchanged. Ctrl+C stops after the files in hand, and a second Ctrl+C stops at once. In both cases the same command continues the run.
+
+A repeated parse without the record reuses matching outputs and completes a missing member of the Markdown/layout pair. One unreadable file does not stop a folder. With `-o` and `--json`, one JSON line is printed per file as it is finished, which is not the order of the folder. Without `-o`, `--json` and `--words` have no effect. The exit status is 1 if any file failed or the run was stopped. The separate source checkout tools `tools/bench/benchmark.py` and `tools/bench/tagged.py` require a complete parse into a new or empty destination outside the inputs. For the comparison options and aggregate `report.json`, see section 7 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md). With a source build, run `librarian engines install` once before the first PDF is parsed. See [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md).
 
 Without `--ocr`, qualifying raster regions are reported as needing OCR. With the option enabled, the parser reads those regions using the bundled engine or installed Tesseract. The Tesseract language is `processing.ocr_language` or `en` without a configuration. With no engine available the parser reports the unread regions. It retains native text and adds positioned OCR words where they have no native counterpart. The route reports recognized text, detected table grids and regions where no text was found. The summary and JSON lines hold the count `ocr_pages`. Text output adds “Pages read by local OCR: N”.
+
+`--ocr=careful` reads the lines that the bundled engine doubts a second time with a local vision model. The recognizer checks each word that the model proposes, and a word it does not support is refused. The option needs macOS or Linux, the files that `librarian engines install --careful` installs, and the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp). That program is not supplied. It is looked for beside this program, then in `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, unless `--llama-server` names it. It is an error to use the option without the files or the program. The value is written with an equals sign. The server takes about 2.5 GB of memory while the run lasts. Text from this reading is marked in the JSON and should be compared with the page where it matters. Section 4.1 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the check. The Parse form, the graphical interface and the cleaning pipelines do not use it.
+
+`--structure` runs two local models on the image of a page: one marks the regions of the page, the other reads the rows and columns of each table. The words of the result are always the words of the file; a model decides only where they belong. The option needs the files that `librarian engines install --structure` installs, and it is an error to use it without them. `routed` reads the pages on which the parser found a table or an image. The summary and JSON lines hold the count `structure_pages`. The value is written with an equals sign, as in `--structure=all`. Section 4.3 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes the models. The Parse form uses them when its box is set. The graphical interface and the cleaning pipelines do not use them.
 
 ### 6.2 Cleaning and the queue
 
@@ -971,7 +991,9 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config set KEY VALUE` | Set one value. The key has the form `section.field`, or `taxonomy.CODE`, `output.fields.NAME` or `processing.glossary.TERM`. A value that is valid JSON is read as JSON; other text is a string |
 | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
-| `engines install` | Download, verify and install the engines into the workspace |
+| `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
+| `engines install --structure` | The same, with the page structure models that `parse --structure` uses. They add 282 MB |
+| `engines install --careful` | The same, with the vision model that `parse --ocr=careful` uses. It adds 1.8 GB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
 | `doctor --load-engines` | In addition, load PDFium and the OCR models |
@@ -1037,7 +1059,7 @@ The defaults of `concurrency`, `requests_per_minute` and `tokens_per_minute` are
 | `vision` | true | Send images to the model. In the fast pipeline these are pictures and image files; PDF pages are not sent |
 | `prepare_only` | false | Page images and OCR only. Read by the editorial pipeline only |
 | `ocr` | `paddle` | `paddle` or `tesseract` (local OCR), `vision` (no local OCR; in the fast and archival pipelines the model reads an image file, in the editorial pipeline the same as `off`), or `off`. In the fast pipeline the value also selects the engine that reads the scanned pages of a PDF (section 9.3) |
-| `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse --ocr` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes English, Chinese and Japanese without a setting |
+| `ocr_language` | `en` | Read when Tesseract is used. That is when `ocr` is `tesseract`, and when `parse --ocr` or the fast pipeline reads a scanned PDF page with Tesseract because the bundled engine is not installed. The value is the Tesseract language, or several joined by `+`, for example `eng+deu`. The value must be non-empty and consist of ASCII letters, digits, `_`, `+` and `-`. It must name languages for which Tesseract has data on the computer; this is checked when Tesseract is chosen in Setup, by the engines step of Setup, and when Tesseract is used. A worker reads the list of installed languages once. The whole values `en`, `zh` and `ja` of earlier files are taken as `eng`, `chi_sim` and `jpn` where those are installed. Where Tesseract is not used the key has no effect and every value is accepted. The bundled engine recognizes the scripts named in section 11 without a setting |
 | `page_concurrency` | 3 | Pages read at once, 1 to 16. Read by the editorial pipeline only |
 | `chunk_bytes` | 6000 | Size of a source window, 512 to 32000. Not used by the editor of the fast pipeline |
 | `section_words` | 2500 | Fast pipeline: the largest size of a section, in words, 200 to 40000. A document is cut at its headings first (section 9.3) |
@@ -1168,11 +1190,15 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | --- | --- | --- |
 | PDFium | Chromium build 8066 | PDF text, geometry and page rendering |
 | ONNX Runtime | 1.22.0, CPU | Runs the OCR models |
-| PP-OCRv5 mobile detector and recognizer | PaddleOCR | Local OCR |
+| PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
+| PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
+| PaddleOCR-VL | 1.8, GGUF | Second reading of doubtful lines for `parse --ocr=careful`. Installed by `engines install --careful` |
+| Heron page layout model | docling-layout-heron | Page regions for `parse --structure`. Installed by `engines install --structure` |
+| TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |
 
-Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each archive may be at most 512 MiB and its download is allowed 600 seconds.
+Engines are pinned by URL and SHA-256. ONNX Runtime comes from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0. The packager verifies the 121 MB download and installs the runtime library for the platform, its license and its third-party notices. An ONNX Runtime installed from the archives pinned before 24 November 2026 is accepted. The PP-OCRv5 detector and recognizer of earlier releases are accepted and work without the tiny recognizer and the script models; `engines install` replaces them. The terminal and trusted launch profile look first in the workspace `engines` folder and then beside the program. Other folders opened in the graphical interface use the bundled PDFium and Paddle files. Each engine file is checked against its recorded checksum on load. Engine archives cover the four package targets. Each file may be at most 2 GiB. A download ends with an error when no data arrives for 120 seconds.
 
 Outside a Mac candidate, the terminal and trusted graphical launch profile look for LibreOffice first at `processing.office_renderer`, then in the workspace, beside the program, at usual installation paths and on the search path. If `processing.office_renderer` is set and does not name a file, no other place is tried. LibreOffice runs without a display, with a private profile and with document macros disabled. Other folders opened in the graphical interface cannot invoke Office page rendering. The fast pipeline reads DOCX directly.
 
@@ -1199,7 +1225,7 @@ A new configuration uses this pipeline. It is used when `pipeline` is `fast`. It
 | `tesseract` | Tesseract |
 | `vision`, `off` | None |
 
-Tesseract uses the language `processing.ocr_language` of the job's configuration.
+Tesseract uses the language `processing.ocr_language` of the job's configuration. Each Tesseract process runs on one thread.
 
 An info event records how many PDF pages had raster regions read and which engine supplied the words. Review findings name the affected page. An unread image remains addressable through its retained crop. The parser reports an error when the document has no publishable content.
 
@@ -1475,7 +1501,7 @@ The crate `librarian-wasm` exports one function, `execute_json`. It gives access
 - **Credential stores.** Storing a key in Keychain, Credential Manager or Secret Service has not been exercised by the automated tests, which use a stand-in store to test the order of operations, the rollback and the recovery. On a computer with no credential store the key can be kept for the session only.
 - **Session keys.** A session key is not available after the program exits. Home then shows "the session key has not been entered in this session". When work that calls a model is queued or started, the terminal interface asks for the key again (section 5.1), without a request; until it is entered, work that calls a model is not queued from the import form and the queue is not started from the terminal interface. The commands do not ask for it.
 - **Where the provider is checked.** In the terminal interface the provider is checked when work is queued from the import form, when **r** runs a finished document again, and whenever the worker is started. The check is of the configuration in force. A job keeps the configuration it was queued with, so a job queued under another provider is not covered by it. The commands `clean`, `run`, `prepare`, `resume --start`, `retry --start` and `budget --start` are not stopped by the check; they print a notice (section 6.2). A job whose provider or key is missing fails when it first calls the model, with a message that says so.
-- **OCR models.** The bundled OCR models recognize English, Chinese and Japanese. Other languages need Tesseract or the model's own reading of the page.
+- **OCR models.** The bundled OCR models read Latin scripts, Chinese, Japanese, Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek. Other scripts need Tesseract or the model's own reading of the page. A page that mixes two of the further scripts is read with one of them.
 - **Engines from the command line.** The commands install no engine by themselves; `librarian engines install` does.
 - **Print layout.** Text printed to page images is set in one font without complex-script shaping. The native text is kept separately and is not affected.
 - **Scanned PDFs.** `parse` reads scanned pages only with `--ocr` or the box of the Parse form, and the fast pipeline only when `processing.ocr` is `paddle` or `tesseract`. Both need a local OCR engine to be installed. Otherwise such pages are reported and not read. The reading by Tesseract was run by the developers on one two-page document. The reading by the bundled engine on this path was not run, because its models could not be downloaded in the development container.

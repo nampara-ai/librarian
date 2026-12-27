@@ -420,6 +420,7 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, bands: &[Vec<Line>]) -> Option<TableN
         cols: (n + 1) as u32,
         cells,
         ruled: true,
+        modelled: false,
         confidence: 0.9,
     })
 }

@@ -19,7 +19,7 @@ pub(super) fn read<R: ReadRaster>(
     } else {
         None
     };
-    let font = ocr_font(input);
+    let font = ocr_font(&mut input.fonts);
     let mut numbers = Vec::with_capacity(pages);
     let mut remaining = input.pages.iter_mut().enumerate();
     while let Some((index, first)) = remaining.next() {

@@ -30,6 +30,7 @@ pub(super) fn framed(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode
             cols: 2,
             cells,
             ruled: true,
+            modelled: false,
             confidence: 0.55,
         });
     }
@@ -138,6 +139,7 @@ pub(super) fn framed(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode
         cols: cols as u32,
         cells,
         ruled: true,
+        modelled: false,
         confidence: 0.8,
     })
 }

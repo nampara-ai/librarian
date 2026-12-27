@@ -1,0 +1,2 @@
+# The PDF font probe depends on exact byte offsets in the cross-reference table.
+crates/librarian-native/src/parse/faces.pdf binary

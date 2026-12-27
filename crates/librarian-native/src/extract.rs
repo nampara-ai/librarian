@@ -374,7 +374,11 @@ fn parsed_pdf(
     let parsed = crate::parse::parse_retaining(
         &engine,
         path,
-        reader.as_deref_mut(),
+        crate::parse::Engines {
+            reader: reader.as_deref_mut(),
+            modelled: None,
+            drawing: None,
+        },
         Some(&mut |crop| save_image(library, crop)),
         |done, total| {
             crate::editorial::pages::checkpoint(library, job)?;
@@ -409,7 +413,7 @@ fn persist_layout(
     input: &librarian_core::layout::DocumentInput,
     parsed: &librarian_core::layout::Document,
 ) -> Result<()> {
-    use librarian_core::layout::{self, Origin, RasterStatus, Role, Tier};
+    use librarian_core::layout::{self, Origin, RasterStatus, Role, Route, Tier};
     #[derive(Serialize)]
     struct SourceLayout<'a> {
         schema: &'static str,
@@ -544,7 +548,9 @@ fn persist_layout(
         bail!("No content could be read from this document; the original is retained");
     }
     // A page with no published element still needs a visible diagnostic.
-    for route in parsed.routing.iter().filter(|r| r.tier == Tier::Ocr) {
+    let missing = |number| input.pages.iter().any(|p| p.number == number && p.unopened);
+    let unread = |route: &&Route| route.tier == Tier::Ocr || missing(route.page);
+    for route in parsed.routing.iter().filter(unread) {
         if !blocks
             .iter()
             .any(|b| !b.findings.is_empty() && b.evidence.iter().any(|e| e.page == route.page))
