@@ -102,6 +102,54 @@ fn numeric(text: &str) -> bool {
     digits > 0 && digits * 2 >= letters(text)
 }
 
+// A group of OCR boxes may be a single printed amount or identifier.
+// Accept only an exact, contiguous reconstruction in the original box.
+// Preserve the source token and link all of the parts to that slot.
+fn split_number(
+    source: &librarian_core::layout::Word,
+    center: usize,
+    words: &[librarian_core::layout::Word],
+    pairs: &[usize],
+) -> Option<std::ops::Range<usize>> {
+    if source.text.len() > 128 || pairs[center] != 1 || source.text == words[center].text {
+        return None;
+    }
+    let in_box = |i: usize| {
+        let w = &words[i];
+        w.origin == Origin::Ocr
+            && w.excluded.is_none()
+            && !w.rotated
+            && w.line == words[center].line
+            && (i == center || pairs[i] == 0)
+            && source.bbox.contains_center(&w.bbox)
+    };
+    if !in_box(center) {
+        return None;
+    }
+    let mut first = center;
+    let mut end = center + 1;
+    while first > center.saturating_sub(12) && in_box(first - 1) {
+        first -= 1;
+    }
+    while end < words.len().min(first + 12) && in_box(end) {
+        end += 1;
+    }
+    if end <= first + 1
+        || words[first..end]
+            .iter()
+            .map(|w| w.text.len())
+            .sum::<usize>()
+            != source.text.len()
+    {
+        return None;
+    }
+    let mut rest = source.text.as_str();
+    for w in &words[first..end] {
+        rest = rest.strip_prefix(&w.text)?;
+    }
+    rest.is_empty().then_some(first..end)
+}
+
 fn align(page: &mut PageInput, first: usize) -> bool {
     let (old, new) = page.words.split_at_mut(first);
     let mut trust = 0.;
@@ -183,6 +231,15 @@ fn align(page: &mut PageInput, first: usize) -> bool {
         supported * 10 >= total * 9 && words >= 32 && word_trust >= 0.75 * words as f32;
     if trust < 0.75 * recognized as f32 && !corroborated {
         return false;
+    }
+    for (j, number) in numbers.iter().enumerate() {
+        if let Some(i) = *number
+            && let Some(parts) = split_number(&old[i], j, new, &pairs)
+        {
+            for k in parts {
+                new[k].excluded = Some(Exclusion::OcrConflict(i as u32));
+            }
+        }
     }
     // One reading may span two amounts or disagree with an existing number.
     // Keep the original slots and point the competing token back at one of
@@ -429,5 +486,40 @@ mod tests {
         }
         assert!(!align(&mut partial, 40));
         assert!(align(&mut p, 40));
+    }
+
+    #[test]
+    fn exact_numeric_parts_preserve_source_and_neighbor() {
+        let mut p = PageInput::default();
+        let mut add = |text: &str, x: f32, width: f32, fresh: bool| {
+            p.words.push(Word {
+                text: text.into(),
+                hidden: !fresh,
+                confidence: 1.,
+                origin: if fresh { Origin::Ocr } else { Origin::Native },
+                bbox: Rect::new(x, 0., width, 10.),
+                ..Word::default()
+            })
+        };
+        add("Reimbursement", 0., 100., false);
+        add("$1045.23", 110., 70., false);
+        add("Accounts", 190., 70., false);
+        add("Reimbursement", 0., 100., true);
+        add("$1045.", 110., 50., true);
+        add("2", 161., 8., true);
+        add("3", 171., 8., true);
+        add("Accounts", 190., 70., true);
+        assert!(split_number(&p.words[1], 1, &p.words[3..], &[1, 1, 0, 0, 1]).is_some());
+        let mut shifted = p.clone();
+        shifted.words[6].line = 2;
+        assert!(split_number(&p.words[1], 1, &shifted.words[3..], &[1, 1, 0, 0, 1]).is_none());
+        assert!(align(&mut p, 3));
+        assert_eq!(p.words.len(), 6);
+        assert!(p.words[..3].iter().all(|w| w.excluded.is_none()));
+        assert!(
+            p.words[3..]
+                .iter()
+                .all(|w| w.excluded == Some(Exclusion::OcrConflict(1)))
+        );
     }
 }
