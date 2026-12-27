@@ -505,6 +505,11 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             words,
         })
         .collect();
+    // Check the assignments before level() can separate a displaced amount
+    // from its label or merge two halves of a reversed row.
+    if incompatible_positions(page, &cells) {
+        return None;
+    }
     let strayed = strayed(&cells, &bands.columns);
     let (rows, cells) = level(page, &hull, cells, &bands.columns)?;
     if conflicting_amounts(page, &cells) {
@@ -525,6 +530,43 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             }),
         },
     })
+}
+
+// A single cell cannot justify spanning a wide numeric gutter. This also
+// catches a missing separator in a transcription with perfect word recall.
+// Keep narrow groups such as '1 234' and allow multi-line addresses.
+fn incompatible_positions(page: &PageInput, cells: &[ShapeCell]) -> bool {
+    let mut last = BTreeMap::<u32, &ShapeCell>::new();
+    for cell in cells {
+        let mut numbers: Vec<_> = cell
+            .words
+            .iter()
+            .map(|&id| &page.words[id as usize])
+            .filter(|w| w.text.chars().any(char::is_numeric))
+            .collect();
+        if numbers.is_empty() {
+            continue;
+        }
+        if cell.rowspan == 1
+            && cell.colspan == 1
+            && let Some(previous) = last.insert(cell.col, cell)
+            && previous.row < cell.row
+            && cell.bbox.bottom() <= previous.bbox.y
+        {
+            return true;
+        }
+        numbers.sort_unstable_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+        for pair in numbers.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let scale = a.size.max(b.size).max(a.bbox.h).max(b.bbox.h).max(1.);
+            if b.bbox.x - a.bbox.right() > scale
+                && same_line((a.bbox.y, a.bbox.bottom()), (b.bbox.y, b.bbox.bottom()))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 // A transposed pair of amounts can widen both fitted column bands until
@@ -1057,6 +1099,26 @@ mod source_order_tests {
             failures.is_empty(),
             "wrong amount placement with row counts {failures:?}"
         );
+    }
+
+    #[test]
+    fn protects_printed_rows_and_numeric_gutters() {
+        for n in SIZES.into_iter().filter(|&n| n >= 2) {
+            let original = ledger(n);
+            let strip = strips(&original)[0];
+            let good = reading(&original, n + 1);
+            for proposal in [
+                good.replace("$1200", "TEMP")
+                    .replace("$201", "$1200")
+                    .replace("TEMP", "$201"),
+                good.replace("$1200</td><td>$9800", "$1200 $9800</td><td>"),
+            ] {
+                let mut page = original.clone();
+                adopt(&mut page, strip, &proposal);
+                assert!(!page.regions.as_ref().unwrap()[0].spelled());
+                assert!(output(page).contains("| Revenue | $1200 | $9800 |"));
+            }
+        }
     }
 
     #[test]
