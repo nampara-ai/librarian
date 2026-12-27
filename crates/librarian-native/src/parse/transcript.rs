@@ -63,10 +63,18 @@ pub(super) fn suspect(page: &PageInput, regions: &[(Rect, bool)]) -> bool {
             noise += usize::from(damaged(&w.text));
         }
     }
-    count >= 16
-        && ((noise >= 2 && 30 * noise >= count)
-            || (debris >= 6 && 10 * debris >= count && noise >= 1)
-            || (debris >= 12 && 5 * debris >= count))
+    // A full-page scan may contain just a few stray letter fragments.
+    // Require a second reading to pass the same evidence checks as usual.
+    (debris >= 6 && debris > count)
+        || count >= 16
+            && ((noise >= 2 && 30 * noise >= count)
+                || (debris >= 6 && 10 * debris >= count && noise >= 1)
+                || (debris >= 12 && 5 * debris >= count))
+}
+
+fn numeric(text: &str) -> bool {
+    let digits = text.chars().filter(|c| c.is_numeric()).count();
+    digits > 0 && digits * 2 >= letters(text)
 }
 
 fn align(page: &mut PageInput, first: usize) -> bool {
@@ -82,7 +90,7 @@ fn align(page: &mut PageInput, first: usize) -> bool {
         trust += n as f32 * w.confidence;
     }
     if recognized < 24
-        || trust < 0.75 * recognized as f32
+        || trust < (2. / 3.) * recognized as f32
         || first.saturating_mul(new.len()) > 8_000_000
     {
         return false;
@@ -122,12 +130,32 @@ fn align(page: &mut PageInput, first: usize) -> bool {
     // Reuse the original slot on exact agreement. A new box may span several
     // originals. Assign its final index before attaching any conflict edges.
     let mut same = vec![None; new.len()];
+    let mut pairs = vec![0usize; new.len()];
+    let mut numbers = vec![None; new.len()];
     for (i, j) in paired.iter().enumerate() {
-        if let Some(j) = *j
-            && old[i].text == new[j].text
-            && same[j].is_none()
-        {
+        let Some(j) = *j else { continue };
+        pairs[j] += 1;
+        if numeric(&old[i].text) {
+            numbers[j] = Some(i);
+        }
+        if old[i].text == new[j].text && same[j].is_none() {
             same[j] = Some(i);
+            // Two readings agree at this location. Credit that word once.
+            trust += letters(&new[j].text) as f32 * (1. - new[j].confidence);
+        }
+    }
+    if trust < 0.75 * recognized as f32 {
+        return false;
+    }
+    // One reading may span two amounts or disagree with an existing number.
+    // Keep the original slots and point the competing token back at one of
+    // them. Confidence elsewhere on the page cannot resolve this conflict.
+    for (j, number) in numbers.into_iter().enumerate() {
+        if let Some(i) = number
+            && (pairs[j] > 1 || (same[j].is_none() && new[j].confidence < 0.9))
+        {
+            same[j] = None;
+            new[j].excluded = Some(Exclusion::OcrConflict(i as u32));
         }
     }
     let mut next = first;
@@ -142,6 +170,9 @@ fn align(page: &mut PageInput, first: usize) -> bool {
         .collect();
     for (i, j) in paired.into_iter().enumerate() {
         let Some(j) = j else { continue };
+        if new[j].excluded.is_some() {
+            continue;
+        }
         if slots[j] == i {
             let original = &mut old[i];
             let seen = &new[j];
@@ -266,5 +297,43 @@ mod tests {
         assert_eq!(p.words[1].text, "l0cation");
         assert_eq!(p.words[4].text, "location");
         assert_eq!(p.words[3].excluded, None);
+    }
+
+    #[test]
+    fn keep_uncertain_amounts_and_merged_numbers() {
+        fn item(n: i32, text: &str, fresh: bool) -> Word {
+            Word {
+                origin: if fresh { Origin::Ocr } else { Origin::Native },
+                hidden: !fresh,
+                confidence: 0.99,
+                text: text.to_string(),
+                bbox: Rect::new(n as f32 * 60., 30., 55., 12.),
+                ..Word::default()
+            }
+        }
+        let mut p = PageInput {
+            words: vec![
+                item(0, "Independent", false),
+                item(1, "contractor", false),
+                item(2, "$123.00", false),
+                item(3, "100", false),
+                item(4, "200", false),
+                item(5, "t0tal", false),
+                item(0, "Independent", true),
+                item(1, "contractor", true),
+                item(2, "$128.00", true),
+                item(3, "100200", true),
+                item(5, "total", true),
+            ],
+            ..Default::default()
+        };
+        p.words[8].confidence = 0.52;
+        p.words[9].bbox.w = 115.;
+        assert!(align(&mut p, 6));
+        assert!(p.words[2..5].iter().all(|w| w.excluded.is_none()));
+        assert_eq!(p.words[6].excluded, Some(Exclusion::OcrConflict(2)));
+        assert_eq!(p.words[7].excluded, Some(Exclusion::OcrConflict(4)));
+        assert_eq!(p.words[5].excluded, Some(Exclusion::OcrConflict(8)));
+        assert_eq!(p.words[8].text, "total");
     }
 }
