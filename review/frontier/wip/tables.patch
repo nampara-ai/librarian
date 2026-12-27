@@ -1,0 +1,3950 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 14618fb..8c57e09 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1975,6 +1975,7 @@ name = "librarian-core"
+ version = "0.1.0"
+ dependencies = [
+  "blake3",
++ "ndarray",
+  "pulldown-cmark",
+  "regex",
+  "schemars",
+diff --git a/Cargo.toml b/Cargo.toml
+index a44a54c..3bf3780 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -47,6 +47,7 @@ tar = "0.4"
+ # The pinned 1.22 CPU runtime supports API 21 without API 22's automatic EP discovery.
+ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-21"] }
+ serde_yaml = "0.9"
++ndarray = { version = "0.17", default-features = false, features = ["std"] }
+ indicatif = "0.18"
+ schemars = "1"
+ csv = "1.4"
+diff --git a/crates/librarian-core/Cargo.toml b/crates/librarian-core/Cargo.toml
+index a61f8ba..5878877 100644
+--- a/crates/librarian-core/Cargo.toml
++++ b/crates/librarian-core/Cargo.toml
+@@ -14,4 +14,5 @@ pulldown-cmark.workspace = true
+ blake3.workspace = true
+ serde_json.workspace = true
+ sha2.workspace = true
++ndarray.workspace = true
+ regex = "1"
+diff --git a/crates/librarian-core/examples/table_reader.rs b/crates/librarian-core/examples/table_reader.rs
+new file mode 100644
+index 0000000..01af354
+--- /dev/null
++++ b/crates/librarian-core/examples/table_reader.rs
+@@ -0,0 +1,113 @@
++//! Read the tables of pages written by the example `table_pages` with a given
++//! network, or with the whole parser when the network is `-`. With `=FILE` the
++//! answers of the network come from a file (32-bit floats: 5 per word, then 28
++//! per word, page after page), which tests the decoder on its own.
++//! usage: table_reader NET.bin|-|=ANSWERS < pages.jsonl > tables.jsonl
++use librarian_core::layout::reader::net::{Net, Said};
++use librarian_core::layout::{DocumentInput, Role, reader, reconstruct};
++use serde_json::{Value, json};
++use std::collections::HashMap;
++use std::io::{BufRead, Write};
++use std::time::{Duration, Instant};
++
++#[derive(serde::Deserialize)]
++struct Page {
++    name: String,
++    input: DocumentInput,
++}
++
++fn told(from: &mut impl std::io::Read, words: usize) -> std::io::Result<Said> {
++    let mut data = vec![0; words * (5 + 28) * 4];
++    from.read_exact(&mut data)?;
++    let all: Vec<f32> = data
++        .as_chunks()
++        .0
++        .iter()
++        .map(|b| f32::from_le_bytes(*b))
++        .collect();
++    let (each, pairs) = all.split_at(words * 5);
++    Ok(Said {
++        words: each.as_chunks().0.to_vec(),
++        pairs: pairs.as_chunks().0.as_chunks().0.to_vec(),
++    })
++}
++
++fn read(said: &Said, tokens: &reader::tokens::Tokens) -> Vec<Value> {
++    let tables = reader::grid::tables(tokens, said).into_iter();
++    tables
++        .map(|t| {
++            let cell = |c: &reader::grid::Cell| {
++                let (rows, cols) = (c.row + c.rowspan, c.col + c.colspan);
++                let (header, section) = (c.header as u8, c.section as u8);
++                json!([c.row, rows, c.col, cols, header, section, c.words])
++            };
++            json!({"cells": t.cells.iter().map(cell).collect::<Vec<_>>()})
++        })
++        .collect()
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let path = std::env::args().nth(1).ok_or("path of the network")?;
++    let mut answers = match path.strip_prefix('=') {
++        Some(file) => Some(std::io::BufReader::new(std::fs::File::open(file)?)),
++        None => None,
++    };
++    let net = match path.as_str() {
++        "-" => None,
++        _ if answers.is_some() => None,
++        _ => Some(Net::read(&std::fs::read(path)?).ok_or("not a network")?),
++    };
++    let whole = net.is_none() && answers.is_none();
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    let (mut words, mut spent) = (0, Duration::ZERO);
++    for line in std::io::stdin().lock().lines() {
++        let page: Page = serde_json::from_str(&line?)?;
++        let looks = reader::looks(&page.input);
++        let start = Instant::now();
++        let parsed = reconstruct(&page.input);
++        if whole {
++            spent += start.elapsed();
++        }
++        for (at, (_, _, mut tokens)) in looks.into_iter().enumerate() {
++            let number = page.input.pages[at].number;
++            tokens.tell(parsed.elements.iter().filter(|e| e.page == number));
++            let tables = if !whole {
++                let told = answers
++                    .as_mut()
++                    .map(|a| told(a, tokens.len()))
++                    .transpose()?;
++                let start = Instant::now();
++                let said = told.or_else(|| net.as_ref().map(|net| net.say(&tokens)));
++                let tables = said.map_or_else(Vec::new, |said| read(&said, &tokens));
++                spent += start.elapsed();
++                tables
++            } else {
++                let place: HashMap<u32, usize> = tokens
++                    .ids
++                    .iter()
++                    .enumerate()
++                    .map(|(i, id)| (*id, i))
++                    .collect();
++                let elements = parsed.elements.iter();
++                elements
++                    .filter(|e| e.role == Role::Table && e.page == number)
++                    .map(|e| {
++                        let cell = |c: &librarian_core::layout::Cell| {
++                            let words: Vec<_> =
++                                c.words.iter().filter_map(|w| place.get(w)).collect();
++                            let (rows, cols) = (c.row + c.rowspan, c.col + c.colspan);
++                            json!([c.row, rows, c.col, cols, c.header as u8, 0, words])
++                        };
++                        json!({"cells": e.cells.iter().map(cell).collect::<Vec<_>>()})
++                    })
++                    .collect()
++            };
++            words += tokens.len();
++            let record = json!({"name": format!("{}#{at}", page.name), "tables": tables});
++            serde_json::to_writer(&mut out, &record)?;
++            out.write_all(b"\n")?;
++        }
++    }
++    eprintln!("{words} words in {:.2} s", spent.as_secs_f64());
++    Ok(())
++}
+diff --git a/crates/librarian-core/examples/table_tokens.rs b/crates/librarian-core/examples/table_tokens.rs
+new file mode 100644
+index 0000000..b424a80
+--- /dev/null
++++ b/crates/librarian-core/examples/table_tokens.rs
+@@ -0,0 +1,59 @@
++//! Turn pages written by the example `table_pages` into the numbers the table
++//! reader works on, with the tables the rules of the parser find in them.
++//! Reads JSON lines, writes one record for each page.
++use librarian_core::layout::{DocumentInput, reader, reconstruct};
++use std::io::{BufRead, Write};
++
++#[derive(serde::Deserialize)]
++struct Page {
++    name: String,
++    input: DocumentInput,
++}
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    for line in std::io::stdin().lock().lines() {
++        let page: Page = serde_json::from_str(&line?)?;
++        let parsed = reconstruct(&page.input);
++        for (at, (width, height, mut tokens)) in reader::looks(&page.input).into_iter().enumerate()
++        {
++            let name = format!("{}#{at}", page.name);
++            let number = page.input.pages[at].number;
++            tokens.tell(parsed.elements.iter().filter(|e| e.page == number));
++            let mut record: Vec<u8> = Vec::new();
++            record.extend((name.len() as u32).to_le_bytes());
++            record.extend(name.as_bytes());
++            record.extend((tokens.len() as u32).to_le_bytes());
++            let mut reals = vec![width, height];
++            reals.extend(
++                tokens
++                    .boxes
++                    .iter()
++                    .flat_map(|b| [b.x, b.y, b.right(), b.bottom()]),
++            );
++            reals.extend(&tokens.sizes);
++            reals.extend(&tokens.baselines);
++            reals.extend(&tokens.traits);
++            let mut wholes = tokens.ids.clone();
++            wholes.extend(&tokens.fonts);
++            wholes.extend(&tokens.shapes);
++            wholes.extend(&tokens.near);
++            wholes.extend(tokens.told.iter().flat_map(|t| {
++                [
++                    t.table,
++                    t.rows.0,
++                    t.rows.1,
++                    t.cols.0,
++                    t.cols.1,
++                    u32::from(t.header),
++                ]
++            }));
++            record.extend(reals.iter().flat_map(|v| v.to_le_bytes()));
++            record.extend(wholes.iter().flat_map(|v| v.to_le_bytes()));
++            record.extend(&tokens.drawn);
++            out.write_all(&(record.len() as u32).to_le_bytes())?;
++            out.write_all(&record)?;
++        }
++    }
++    Ok(())
++}
+diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
+index bf013be..34f9632 100644
+--- a/crates/librarian-core/src/layout.rs
++++ b/crates/librarian-core/src/layout.rs
+@@ -19,6 +19,7 @@ mod lattice;
+ mod marks;
+ mod numbering;
+ mod outline;
++pub mod reader;
+ mod reconstruct;
+ mod regions;
+ pub(crate) mod render;
+diff --git a/crates/librarian-core/src/layout/reader.rs b/crates/librarian-core/src/layout/reader.rs
+new file mode 100644
+index 0000000..2915402
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader.rs
+@@ -0,0 +1,93 @@
++//! The table reader: a small network over the words of a page, their positions
++//! and the lines drawn around them. It uses no pixels.
++pub mod grid;
++pub mod net;
++mod place;
++pub mod tokens;
++
++use super::tables::TableNode;
++use super::text::Ctx;
++use super::{DocumentInput, Element, Rect, Role, turns};
++use tokens::Tokens;
++
++/// The words of every page as the reader sees them, in reading direction, with
++/// the size of the page.
++pub fn looks(input: &DocumentInput) -> Vec<(f32, f32, Tokens)> {
++    input
++        .pages
++        .iter()
++        .map(|page| {
++            let page = turns::reading(page, turns::direction(page));
++            let page = page.as_ref();
++            (page.width, page.height, look(page, &input.fonts))
++        })
++        .collect()
++}
++
++pub(super) fn look(page: &super::PageInput, fonts: &[super::Font]) -> Tokens {
++    let layer = page.has_hidden_ocr_layer();
++    let visible = Rect::new(0.0, 0.0, page.width, page.height).grow(2.0);
++    Tokens::cut(page, fonts, |word| {
++        page.readable(word, layer) && visible.contains_center(&word.bbox) && !dots(&word.text)
++    })
++}
++
++/// A piece of the dotted line that leads from a label to its value. The reader
++/// does not see it: with it, a label and its value would not be neighbours.
++fn dots(text: &str) -> bool {
++    let low = |c| matches!(c, '.' | '…' | '‥' | '․');
++    text.chars().all(low) || (text.chars().count() >= 3 && text.chars().all(|c| low(c) || c == '·'))
++}
++
++fn net() -> Option<&'static net::Net> {
++    static NET: std::sync::OnceLock<Option<net::Net>> = std::sync::OnceLock::new();
++    NET.get_or_init(|| net::Net::read(&std::fs::read(std::env::var("READER_NET").ok()?).ok()?))
++        .as_ref()
++}
++
++/// Look over the tables the rules found on a page. Returns the tables the page
++/// should have instead, or nothing when the reader sees the same ones.
++pub(super) fn review(ctx: &Ctx, elements: &[Element]) -> Option<Vec<TableNode>> {
++    let net = net()?;
++    let mut tokens = look(ctx.page, ctx.fonts);
++    if tokens.len() < 4 {
++        return None;
++    }
++    tokens.tell(elements.iter());
++    let tables = grid::tables(&tokens, &net.say(&tokens));
++    let mut seen = vec![tokens::Told::default(); tokens.len()];
++    for (number, table) in tables.iter().enumerate() {
++        for cell in &table.cells {
++            for word in &cell.words {
++                seen[*word] = tokens::Told {
++                    table: number as u32 + 1,
++                    rows: (cell.row as u32, (cell.row + cell.rowspan) as u32),
++                    cols: (cell.col as u32, (cell.col + cell.colspan) as u32),
++                    header: cell.header,
++                };
++            }
++        }
++    }
++    let count = elements.iter().filter(|e| e.role == Role::Table).count();
++    if count == tables.len() && alike(&tokens.told, &seen) {
++        return None;
++    }
++    let usable = vec![true; ctx.page.words.len()];
++    Some(
++        tables
++            .into_iter()
++            .filter_map(|table| place::node(ctx, &tokens.ids, table, &usable))
++            .collect(),
++    )
++}
++
++/// Whether two readings put every word in the same place, up to the order in
++/// which the tables were found.
++fn alike(a: &[tokens::Told], b: &[tokens::Told]) -> bool {
++    let mut names = std::collections::HashMap::new();
++    a.iter().zip(b).all(|(a, b)| {
++        *names.entry(a.table).or_insert(b.table) == b.table
++            && (a.table == 0) == (b.table == 0)
++            && (a.rows, a.cols, a.header) == (b.rows, b.cols, b.header)
++    })
++}
+diff --git a/crates/librarian-core/src/layout/reader/grid.rs b/crates/librarian-core/src/layout/reader/grid.rs
+new file mode 100644
+index 0000000..86d5305
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader/grid.rs
+@@ -0,0 +1,560 @@
++//! From what the network says about pairs of words to whole tables. Rows and
++//! columns are the division of the page that agrees best with all pairs
++//! together, not a chain of local decisions.
++use super::net::{ASKED, Said};
++use super::tokens::Tokens;
++use crate::layout::geom::{Rect, union_all};
++use std::collections::{BTreeMap, BinaryHeap, HashMap};
++
++const INSIDE: usize = 0;
++const HEADING: usize = 1;
++const SECTION: usize = 2;
++const WIDE: usize = 3;
++const TALL: usize = 4;
++const TOGETHER: usize = 0;
++const ROW: usize = 1;
++const COLUMN: usize = 2;
++const CELL: usize = 3;
++/// One strong statement is worth a few weak ones, not many.
++const SURE: f32 = 6.0;
++/// A cut without evidence for or against it is not made.
++const CUT: f32 = 0.5;
++
++#[derive(Debug, Clone)]
++pub struct Cell {
++    pub row: usize,
++    pub col: usize,
++    pub rowspan: usize,
++    pub colspan: usize,
++    pub header: bool,
++    pub section: bool,
++    /// Positions in the list of tokens.
++    pub words: Vec<usize>,
++}
++
++#[derive(Debug, Clone)]
++pub struct Table {
++    pub bbox: Rect,
++    pub rows: usize,
++    pub cols: usize,
++    pub headings: usize,
++    pub cells: Vec<Cell>,
++    /// Mean certainty that the words belong to a table.
++    pub sure: f32,
++}
++
++struct Pair {
++    a: usize,
++    b: usize,
++    said: [f32; 4],
++}
++
++#[derive(PartialEq)]
++struct Offer(f32, usize, usize, u32, u32);
++
++impl Eq for Offer {}
++impl PartialOrd for Offer {
++    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
++        Some(self.cmp(other))
++    }
++}
++impl Ord for Offer {
++    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
++        self.0
++            .total_cmp(&other.0)
++            .then_with(|| (other.1, other.2).cmp(&(self.1, self.2)))
++    }
++}
++
++/// Join things whose links agree on average, the most certain first. Returns
++/// the group of each thing.
++fn gathered(count: usize, links: impl Iterator<Item = (usize, usize, f32)>) -> Vec<usize> {
++    let mut beside: Vec<BTreeMap<usize, (f32, f32)>> = vec![BTreeMap::new(); count];
++    for (a, b, value) in links.filter(|(a, b, _)| a != b) {
++        for (from, to) in [(a, b), (b, a)] {
++            let sum = beside[from].entry(to).or_insert((0.0, 0.0));
++            *sum = (sum.0 + value, sum.1 + 1.0);
++        }
++    }
++    let mut group: Vec<usize> = (0..count).collect();
++    let mut version = vec![0u32; count];
++    let mut offers: BinaryHeap<Offer> = BinaryHeap::new();
++    for (a, near) in beside.iter().enumerate() {
++        for (b, (sum, n)) in near.range(a + 1..) {
++            offers.push(Offer(sum / n, a, *b, 0, 0));
++        }
++    }
++    while let Some(Offer(mean, a, b, va, vb)) = offers.pop() {
++        if mean <= 0.0 {
++            break;
++        }
++        if version[a] != va || version[b] != vb {
++            continue;
++        }
++        let (keep, gone) = if beside[a].len() >= beside[b].len() {
++            (a, b)
++        } else {
++            (b, a)
++        };
++        version[gone] = u32::MAX;
++        version[keep] += 1;
++        group[gone] = keep;
++        let moved = std::mem::take(&mut beside[gone]);
++        beside[keep].remove(&gone);
++        for (other, (sum, n)) in moved {
++            if other == keep {
++                continue;
++            }
++            beside[other].remove(&gone);
++            let joint = beside[keep].entry(other).or_insert((0.0, 0.0));
++            *joint = (joint.0 + sum, joint.1 + n);
++            let joint = *joint;
++            beside[other].insert(keep, joint);
++        }
++        for (other, (sum, n)) in &beside[keep] {
++            offers.push(Offer(sum / n, keep, *other, version[keep], version[*other]));
++        }
++    }
++    for at in 0..count {
++        let mut root = at;
++        while group[root] != root {
++            root = group[root];
++        }
++        group[at] = root;
++    }
++    group
++}
++
++/// Divide positions on a line into runs so that the sum of all links inside
++/// runs is as large as it can be. Returns the runs as (first, last) position.
++fn divided(places: &[f32], links: &[(usize, usize, f32)], step: f32) -> Vec<(f32, f32)> {
++    let mut sorted = places.to_vec();
++    sorted.sort_by(f32::total_cmp);
++    let (Some(first), Some(last)) = (sorted.first().copied(), sorted.last().copied()) else {
++        return Vec::new();
++    };
++    let step = step.max((last - first) / 1500.0).max(1e-3);
++    let mut marks: Vec<(f32, f32)> = Vec::new();
++    for place in sorted {
++        match marks.last_mut() {
++            Some(mark) if place - mark.0 <= step => mark.1 = place,
++            _ => marks.push((place, place)),
++        }
++    }
++    let count = marks.len();
++    let home = |place: f32| marks.partition_point(|m| m.0 <= place).max(1) - 1;
++    // within[a][b]: all links from mark a to marks up to b.
++    let mut within = vec![0.0f32; count * count];
++    for (a, b, value) in links {
++        let (a, b) = (home(places[*a]), home(places[*b]));
++        within[a.min(b) * count + a.max(b)] += value;
++    }
++    for row in within.chunks_mut(count) {
++        let mut sum = 0.0;
++        for value in row {
++            sum += *value;
++            *value = sum;
++        }
++    }
++    let mut best = vec![0.0f32; count + 1];
++    let mut from = vec![0usize; count + 1];
++    for end in 0..count {
++        let mut inside = 0.0;
++        best[end + 1] = f32::MIN;
++        for start in (0..=end).rev() {
++            inside += within[start * count + end];
++            let value = best[start] + inside - CUT;
++            if value > best[end + 1] {
++                best[end + 1] = value;
++                from[end + 1] = start;
++            }
++        }
++    }
++    let mut runs = Vec::new();
++    let mut end = count;
++    while end > 0 {
++        let start = from[end];
++        runs.push((marks[start].0, marks[end - 1].1));
++        end = start;
++    }
++    runs.reverse();
++    runs
++}
++
++fn run_of(runs: &[(f32, f32)], place: f32) -> usize {
++    let after = runs.partition_point(|r| r.0 <= place);
++    if after == 0 {
++        return 0;
++    }
++    // Between two runs the nearer one takes the word.
++    if place > runs[after - 1].1
++        && let Some(next) = runs.get(after)
++        && next.0 - place < place - runs[after - 1].1
++    {
++        return after;
++    }
++    after - 1
++}
++
++fn mean(values: impl Iterator<Item = f32>) -> f32 {
++    let (sum, count) = values.fold((0.0, 0.0f32), |(s, n), v| (s + v, n + 1.0));
++    sum / count.max(1.0)
++}
++
++struct Group {
++    words: Vec<usize>,
++    rows: (usize, usize),
++    cols: (usize, usize),
++    wide: bool,
++    tall: bool,
++}
++
++pub fn tables(tokens: &Tokens, said: &Said) -> Vec<Table> {
++    let mut pairs = Vec::new();
++    let inside = |at: usize| said.words[at][INSIDE] > 0.0;
++    for at in (0..tokens.len()).filter(|at| inside(*at)) {
++        for (k, slot) in ASKED.iter().enumerate() {
++            if let Some(other) = tokens.near(at, *slot).filter(|o| inside(*o)) {
++                let said = said.pairs[at][k].map(|v| v.clamp(-SURE, SURE));
++                pairs.push(Pair {
++                    a: at,
++                    b: other,
++                    said,
++                });
++            }
++        }
++    }
++    let group = gathered(
++        tokens.len(),
++        pairs.iter().map(|p| (p.a, p.b, p.said[TOGETHER])),
++    );
++    let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
++    for at in (0..tokens.len()).filter(|at| inside(*at)) {
++        members.entry(group[at]).or_default().push(at);
++    }
++    let mut held: HashMap<usize, Vec<Pair>> = HashMap::new();
++    for pair in pairs {
++        if group[pair.a] == group[pair.b] {
++            held.entry(group[pair.a]).or_default().push(pair);
++        }
++    }
++    members
++        .into_iter()
++        .filter(|(_, words)| words.len() >= 4)
++        .filter_map(|(id, words)| {
++            table(tokens, said, &words, &held.remove(&id).unwrap_or_default())
++        })
++        .collect()
++}
++
++fn table(tokens: &Tokens, said: &Said, words: &[usize], pairs: &[Pair]) -> Option<Table> {
++    let place: HashMap<usize, usize> = words.iter().enumerate().map(|(i, w)| (*w, i)).collect();
++    let flag = |at: usize, which: usize| said.words[at][which] > 0.0;
++    let size = {
++        let mut sizes: Vec<f32> = words.iter().map(|w| tokens.sizes[*w]).collect();
++        crate::layout::geom::median(&mut sizes).max(1.0)
++    };
++    // 1. Rows and columns. Words of cells that span several say nothing here.
++    let axis = |which: usize, span: usize, spot: &dyn Fn(&Rect) -> f32, step: f32| {
++        let spots: Vec<f32> = words.iter().map(|w| spot(&tokens.boxes[*w])).collect();
++        let simple: Vec<usize> = (0..words.len())
++            .filter(|i| !flag(words[*i], span))
++            .collect();
++        let index: HashMap<usize, usize> = simple
++            .iter()
++            .enumerate()
++            .map(|(k, i)| (words[*i], k))
++            .collect();
++        let links: Vec<(usize, usize, f32)> = pairs
++            .iter()
++            .filter_map(|p| Some((*index.get(&p.a)?, *index.get(&p.b)?, p.said[which])))
++            .collect();
++        let of: Vec<f32> = simple.iter().map(|i| spots[*i]).collect();
++        let runs = divided(&of, &links, step);
++        let homes: Vec<usize> = spots.iter().map(|s| run_of(&runs, *s)).collect();
++        (runs, homes)
++    };
++    let (rows, row_of) = axis(ROW, TALL, &|b| b.cy(), 0.12 * size);
++    let (cols, col_of) = axis(COLUMN, WIDE, &|b| b.cx(), 0.2 * size);
++    if rows.is_empty() || cols.is_empty() {
++        return None;
++    }
++    // 2. Cells: words of one slot, and slots that hold parts of one text.
++    let mut slots: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
++    for (i, word) in words.iter().enumerate() {
++        slots.entry((row_of[i], col_of[i])).or_default().push(*word);
++    }
++    let index: HashMap<(usize, usize), usize> =
++        slots.keys().enumerate().map(|(i, k)| (*k, i)).collect();
++    let slot_of = |word: usize| {
++        let i = place[&word];
++        index[&(row_of[i], col_of[i])]
++    };
++    let joined = gathered(
++        slots.len(),
++        pairs
++            .iter()
++            .map(|p| (slot_of(p.a), slot_of(p.b), p.said[CELL])),
++    );
++    let mut parts: BTreeMap<usize, Vec<((usize, usize), &Vec<usize>)>> = BTreeMap::new();
++    for (i, (key, inside)) in slots.iter().enumerate() {
++        parts.entry(joined[i]).or_default().push((*key, inside));
++    }
++    let mut owner: HashMap<(usize, usize), usize> = HashMap::new();
++    for (id, part) in &parts {
++        for (key, _) in part {
++            owner.insert(*key, *id);
++        }
++    }
++    let mut groups: Vec<Group> = Vec::new();
++    for (id, part) in &parts {
++        let all: Vec<usize> = part.iter().flat_map(|(_, w)| w.iter().copied()).collect();
++        let wide = mean(all.iter().map(|w| said.words[*w][WIDE])) > 0.0;
++        let tall = mean(all.iter().map(|w| said.words[*w][TALL])) > 0.0;
++        let keys = part.iter().map(|(key, _)| *key);
++        let mut span_rows = (
++            keys.clone().map(|k| k.0).min()?,
++            keys.clone().map(|k| k.0).max()? + 1,
++        );
++        let mut span_cols = (
++            keys.clone().map(|k| k.1).min()?,
++            keys.clone().map(|k| k.1).max()? + 1,
++        );
++        let clash = (span_rows.0..span_rows.1).any(|r| {
++            (span_cols.0..span_cols.1).any(|c| owner.get(&(r, c)).is_some_and(|o| o != id))
++        });
++        if clash {
++            // The parts do not fit in one place: keep them where they stand.
++            for (key, inside) in part {
++                groups.push(Group {
++                    words: (*inside).clone(),
++                    rows: (key.0, key.0 + 1),
++                    cols: (key.1, key.1 + 1),
++                    wide: false,
++                    tall: false,
++                });
++            }
++            continue;
++        }
++        // Text that runs over into empty cells belongs to the first one.
++        if !wide && span_cols.1 - span_cols.0 > 1 {
++            span_cols.1 = span_cols.0 + 1;
++        }
++        if !tall && span_rows.1 - span_rows.0 > 1 {
++            span_rows.1 = span_rows.0 + 1;
++        }
++        groups.push(Group {
++            words: all,
++            rows: span_rows,
++            cols: span_cols,
++            wide,
++            tall,
++        });
++    }
++    let (count_rows, count_cols) = (rows.len(), cols.len());
++    // 3. Heading rows stand at the top; where they end is one decision.
++    let level = |which: usize| -> Vec<f32> {
++        let mut out = vec![(0.0, 0.0f32); count_rows];
++        for group in &groups {
++            let value = mean(
++                group
++                    .words
++                    .iter()
++                    .map(|w| said.words[*w][which].clamp(-SURE, SURE)),
++            );
++            for row in &mut out[group.rows.0..group.rows.1] {
++                *row = (row.0 + value, row.1 + 1.0);
++            }
++        }
++        out.iter().map(|(sum, n)| sum / n.max(1.0)).collect()
++    };
++    let heading = level(HEADING);
++    let section = level(SECTION);
++    let (mut headings, mut top, mut sum) = (0, 0.0, 0.0);
++    for (row, value) in heading.iter().enumerate() {
++        sum += value;
++        if sum > top {
++            (headings, top) = (row + 1, sum);
++        }
++    }
++    // The title of a section has its row to itself.
++    let mut sharing = vec![0; count_rows];
++    for group in &groups {
++        sharing[group.rows.0..group.rows.1]
++            .iter_mut()
++            .for_each(|n| *n += 1);
++    }
++    for group in &mut groups {
++        let row = group.rows.0;
++        if row >= headings && section[row] > 0.0 && group.rows.1 == row + 1 && sharing[row] == 1 {
++            group.cols = (0, count_cols);
++            group.wide = false;
++        }
++    }
++    // 4. How far cells that span columns or rows reach into empty slots.
++    let mut taken = vec![false; count_rows * count_cols];
++    for group in &groups {
++        for r in group.rows.0..group.rows.1 {
++            taken[r * count_cols + group.cols.0..r * count_cols + group.cols.1].fill(true);
++        }
++    }
++    let mut group_of: HashMap<usize, usize> = HashMap::new();
++    for (g, group) in groups.iter().enumerate() {
++        for word in &group.words {
++            group_of.insert(*word, g);
++        }
++    }
++    let mut to_cols: Vec<HashMap<usize, f32>> = vec![HashMap::new(); groups.len()];
++    let mut to_rows: Vec<HashMap<usize, f32>> = vec![HashMap::new(); groups.len()];
++    for pair in pairs {
++        let (a, b) = (group_of[&pair.a], group_of[&pair.b]);
++        if a == b {
++            continue;
++        }
++        for (from, to) in [(a, b), (b, a)] {
++            if groups[from].wide && !groups[to].wide {
++                *to_cols[from].entry(groups[to].cols.0).or_default() += pair.said[COLUMN];
++            }
++            if groups[from].tall && !groups[to].tall {
++                *to_rows[from].entry(groups[to].rows.0).or_default() += pair.said[ROW];
++            }
++        }
++    }
++    let extents: Vec<(f32, f32)> = {
++        let mut out = vec![(f32::MAX, f32::MIN); count_cols];
++        for (i, word) in words.iter().enumerate() {
++            if !flag(*word, WIDE) {
++                let b = &tokens.boxes[*word];
++                let e = &mut out[col_of[i]];
++                *e = (e.0.min(b.x), e.1.max(b.right()));
++            }
++        }
++        out
++    };
++    let heights: Vec<(f32, f32)> = {
++        let mut out = vec![(f32::MAX, f32::MIN); count_rows];
++        for (i, word) in words.iter().enumerate() {
++            if !flag(*word, TALL) {
++                let b = &tokens.boxes[*word];
++                let e = &mut out[row_of[i]];
++                *e = (e.0.min(b.y), e.1.max(b.bottom()));
++            }
++        }
++        out
++    };
++    let mut order: Vec<usize> = (0..groups.len()).collect();
++    order.sort_by_key(|g| (groups[*g].rows.0, groups[*g].cols.0));
++    for g in order {
++        let bbox = union_all(groups[g].words.iter().map(|w| tokens.boxes[*w]));
++        if groups[g].wide {
++            let (rows_held, held) = (groups[g].rows, groups[g].cols);
++            let free = |c: usize| (rows_held.0..rows_held.1).all(|r| !taken[r * count_cols + c]);
++            let low = (0..held.0).rev().take_while(|c| free(*c)).count();
++            let high = (held.1..count_cols).take_while(|c| free(*c)).count();
++            groups[g].cols = reach(
++                held,
++                (held.0 - low, held.1 + high),
++                &to_cols[g],
++                &extents,
++                bbox.cx(),
++            );
++            for r in rows_held.0..rows_held.1 {
++                let cols = groups[g].cols;
++                taken[r * count_cols + cols.0..r * count_cols + cols.1].fill(true);
++            }
++        }
++        if groups[g].tall {
++            let (cols_held, held) = (groups[g].cols, groups[g].rows);
++            let free = |r: usize| (cols_held.0..cols_held.1).all(|c| !taken[r * count_cols + c]);
++            let part = if held.0 < headings {
++                (0, headings)
++            } else {
++                (headings, count_rows)
++            };
++            let low = (part.0..held.0).rev().take_while(|r| free(*r)).count();
++            let high = (held.1..part.1.max(held.1))
++                .take_while(|r| free(*r))
++                .count();
++            groups[g].rows = reach(
++                held,
++                (held.0 - low, held.1 + high),
++                &to_rows[g],
++                &heights,
++                bbox.cy(),
++            );
++            for r in groups[g].rows.0..groups[g].rows.1 {
++                taken[r * count_cols + cols_held.0..r * count_cols + cols_held.1].fill(true);
++            }
++        }
++    }
++    let cells: Vec<Cell> = {
++        let mut cells: Vec<Cell> = groups
++            .into_iter()
++            .map(|g| Cell {
++                row: g.rows.0,
++                col: g.cols.0,
++                rowspan: g.rows.1 - g.rows.0,
++                colspan: g.cols.1 - g.cols.0,
++                header: g.rows.0 < headings,
++                section: g.rows.0 >= headings && section[g.rows.0] > 0.0,
++                words: g.words,
++            })
++            .collect();
++        cells.sort_by_key(|c| (c.row, c.col));
++        cells
++    };
++    Some(Table {
++        bbox: union_all(words.iter().map(|w| tokens.boxes[*w])),
++        rows: count_rows,
++        cols: count_cols,
++        headings,
++        cells,
++        sure: mean(words.iter().map(|w| said.words[*w][INSIDE])),
++    })
++}
++
++/// The run of tracks a spanning cell covers: what the pairs say about each
++/// track, and that its text stands in the middle of it.
++fn reach(
++    held: (usize, usize),
++    most: (usize, usize),
++    said: &HashMap<usize, f32>,
++    extents: &[(f32, f32)],
++    middle: f32,
++) -> (usize, usize) {
++    let known = |track: usize| extents[track].0 <= extents[track].1;
++    let typical = {
++        let mut widths: Vec<f32> = (most.0..most.1)
++            .filter(|t| known(*t))
++            .map(|t| extents[t].1 - extents[t].0)
++            .collect();
++        crate::layout::geom::median(&mut widths).max(1.0)
++    };
++    let mut best = (f32::MIN, held);
++    for from in most.0..=held.0 {
++        for to in held.1..=most.1 {
++            let evidence: f32 = (from..to)
++                .filter(|t| *t < held.0 || *t >= held.1)
++                .map(|t| said.get(&t).copied().unwrap_or(0.0).clamp(-SURE, SURE))
++                .sum();
++            let low = (from..to)
++                .filter(|t| known(*t))
++                .map(|t| extents[t].0)
++                .fold(f32::MAX, f32::min);
++            let high = (from..to)
++                .filter(|t| known(*t))
++                .map(|t| extents[t].1)
++                .fold(f32::MIN, f32::max);
++            let aside = if low < high {
++                ((low + high) / 2.0 - middle).abs() / typical
++            } else {
++                0.0
++            };
++            let value = evidence - 1.5 * aside.min(4.0) - 0.05 * (to - from) as f32;
++            if value > best.0 {
++                best = (value, (from, to));
++            }
++        }
++    }
++    best.1
++}
+diff --git a/crates/librarian-core/src/layout/reader/net.rs b/crates/librarian-core/src/layout/reader/net.rs
+new file mode 100644
+index 0000000..9918824
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader/net.rs
+@@ -0,0 +1,405 @@
++//! The network of the table reader, run on the processor without an engine.
++//! `tools/train/tables/model.py` holds the same network for training.
++use super::tokens::{ABOVE, BELOW, RIGHT, SHAPES, SLANTED, SLOTS, TRAITS, Tokens};
++use ndarray::{Array2, ArrayView2, linalg::general_mat_mul};
++
++/// Neighbours whose relation to the word the network states.
++pub const ASKED: [usize; 7] = [
++    RIGHT,
++    ABOVE,
++    SLANTED,
++    SLANTED + 1,
++    BELOW,
++    SLANTED + 2,
++    SLANTED + 3,
++];
++/// In a table, heading, section row, spans columns, spans rows.
++pub const WORD: usize = 5;
++/// Same table, same row, same column, same cell.
++pub const PAIR: usize = 4;
++const BOND: usize = 28;
++/// Whether the rules were asked, and whether they put the word in a table and
++/// in its heading.
++const TOLD: usize = 3;
++
++struct Linear {
++    weight: Array2<f32>,
++    bias: Vec<f32>,
++}
++
++impl Linear {
++    fn on(&self, input: ArrayView2<f32>) -> Array2<f32> {
++        let mut out = Array2::zeros((input.nrows(), self.bias.len()));
++        general_mat_mul(1.0, &input, &self.weight, 0.0, &mut out);
++        for mut row in out.rows_mut() {
++            for (value, bias) in row.iter_mut().zip(&self.bias) {
++                *value += bias;
++            }
++        }
++        out
++    }
++}
++
++struct Norm {
++    scale: Vec<f32>,
++    shift: Vec<f32>,
++}
++
++impl Norm {
++    fn on(&self, input: &Array2<f32>) -> Array2<f32> {
++        let mut out = input.clone();
++        let width = self.scale.len() as f32;
++        for mut row in out.rows_mut() {
++            let mean = row.sum() / width;
++            let spread = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / width;
++            let by = 1.0 / (spread + 1e-5).sqrt();
++            for ((value, scale), shift) in row.iter_mut().zip(&self.scale).zip(&self.shift) {
++                *value = (*value - mean) * by * scale + shift;
++            }
++        }
++        out
++    }
++}
++
++struct Layer {
++    before: Norm,
++    ask: Linear,
++    lean: Linear,
++    answer: Linear,
++    between: Norm,
++    up: Linear,
++    down: Linear,
++}
++
++pub struct Net {
++    heads: usize,
++    shape: Array2<f32>,
++    enter: Linear,
++    enter2: Linear,
++    slot: Array2<f32>,
++    bond: Linear,
++    bond2: Linear,
++    layers: Vec<Layer>,
++    after: Norm,
++    word: Linear,
++    here: Linear,
++    there: Linear,
++    link: Linear,
++    pair: Linear,
++}
++
++/// Added up in lanes, which the processor can do side by side.
++fn dot(a: &[f32], b: &[f32]) -> f32 {
++    let mut lanes = [0.0f32; 8];
++    let (a, b) = (a.as_chunks::<8>(), b.as_chunks::<8>());
++    for (a, b) in a.0.iter().zip(b.0) {
++        for (lane, (a, b)) in lanes.iter_mut().zip(a.iter().zip(b)) {
++            *lane += a * b;
++        }
++    }
++    let rest: f32 = a.1.iter().zip(b.1).map(|(a, b)| a * b).sum();
++    lanes.iter().sum::<f32>() + rest
++}
++
++/// What the network says about the words of a page, as logits.
++pub struct Said {
++    pub words: Vec<[f32; WORD]>,
++    /// For each word and each neighbour of `ASKED`.
++    pub pairs: Vec<[[f32; PAIR]; ASKED.len()]>,
++}
++
++struct Source<'a>(&'a [u8]);
++
++impl Source<'_> {
++    fn count(&mut self) -> Option<usize> {
++        let (head, rest) = self.0.split_first_chunk::<4>()?;
++        self.0 = rest;
++        Some(u32::from_le_bytes(*head) as usize)
++    }
++
++    /// Half-precision numbers, written as sixteen bits each.
++    fn numbers(&mut self, count: usize) -> Option<Vec<f32>> {
++        let (head, rest) = self.0.split_at_checked(count.checked_mul(2)?)?;
++        self.0 = rest;
++        Some(
++            head.chunks_exact(2)
++                .map(|b| half(u16::from_le_bytes([b[0], b[1]])))
++                .collect(),
++        )
++    }
++
++    fn table(&mut self, rows: usize, cols: usize) -> Option<Array2<f32>> {
++        Array2::from_shape_vec((rows, cols), self.numbers(rows * cols)?).ok()
++    }
++
++    fn linear(&mut self, from: usize, to: usize) -> Option<Linear> {
++        Some(Linear {
++            weight: self.table(from, to)?,
++            bias: self.numbers(to)?,
++        })
++    }
++
++    fn norm(&mut self, width: usize) -> Option<Norm> {
++        Some(Norm {
++            scale: self.numbers(width)?,
++            shift: self.numbers(width)?,
++        })
++    }
++}
++
++fn half(bits: u16) -> f32 {
++    let sign = if bits & 0x8000 == 0 { 1.0 } else { -1.0 };
++    let exponent = i32::from((bits >> 10) & 0x1f);
++    let fraction = f32::from(bits & 0x3ff);
++    sign * if exponent == 0 {
++        fraction * 2f32.powi(-24)
++    } else {
++        (1024.0 + fraction) * 2f32.powi(exponent - 25)
++    }
++}
++
++fn relu(values: &mut Array2<f32>) {
++    values.mapv_inplace(|v| v.max(0.0));
++}
++
++fn far(distance: f32) -> f32 {
++    distance.signum() * distance.abs().ln_1p()
++}
++
++fn close(distance: f32) -> f32 {
++    (-(distance / 0.25) * (distance / 0.25)).exp()
++}
++
++/// Numbers that describe a neighbour as seen from the word.
++fn bond(tokens: &Tokens, at: usize, other: usize, drawn: u8) -> [f32; BOND] {
++    let (a, b) = (&tokens.boxes[at], &tokens.boxes[other]);
++    let s = (tokens.sizes[at] + tokens.sizes[other]) / 2.0;
++    let left = (b.x - a.x) / s;
++    let right = (b.right() - a.right()) / s;
++    let rise = ((b.y + b.bottom()) - (a.y + a.bottom())) / 2.0 / s;
++    let gap = (b.x - a.right()).max(a.x - b.right()) / s;
++    let drop = (b.y - a.bottom()).max(a.y - b.bottom()) / s;
++    let level = (tokens.baselines[other] - tokens.baselines[at]) / s;
++    let trait_of = |word: usize, which: usize| tokens.traits[word * TRAITS + which];
++    let mut out = [0.0; BOND];
++    out[..16].copy_from_slice(&[
++        far(left),
++        far(right),
++        far((left + right) / 2.0),
++        far(rise),
++        far(gap),
++        far(drop),
++        close(left),
++        close(right),
++        close((left + right) / 2.0),
++        close(level),
++        a.overlap_x(b) / a.w.min(b.w).max(0.1),
++        a.overlap_y(b) / a.h.min(b.h).max(0.1),
++        (tokens.sizes[other] / tokens.sizes[at])
++            .ln()
++            .clamp(-2.0, 2.0),
++        f32::from(u8::from(tokens.fonts[at] == tokens.fonts[other])),
++        f32::from(u8::from(trait_of(at, 1) == trait_of(other, 1))),
++        trait_of(at, 9) * trait_of(other, 9),
++    ]);
++    for bit in 0..6 {
++        out[16 + bit] = f32::from((drawn >> bit) & 1);
++    }
++    if let (Some(a), Some(b)) = (tokens.told.get(at), tokens.told.get(other)) {
++        for (to, holds) in out[22..].iter_mut().zip(a.relation(b)) {
++            *to = f32::from(u8::from(holds));
++        }
++    }
++    out
++}
++
++impl Net {
++    pub fn read(bytes: &[u8]) -> Option<Self> {
++        let mut source = Source(bytes);
++        let (width, layers, heads) = (source.count()?, source.count()?, source.count()?);
++        let (shape, bond, pair) = (source.count()?, source.count()?, source.count()?);
++        if heads == 0 || !width.is_multiple_of(heads) || layers > 32 {
++            return None;
++        }
++        let net = Self {
++            heads,
++            shape: source.table(SHAPES as usize, shape)?,
++            enter: source.linear(TRAITS + TOLD + shape, width)?,
++            enter2: source.linear(width, width)?,
++            slot: source.table(SLOTS, bond)?,
++            bond: source.linear(BOND, bond)?,
++            bond2: source.linear(bond, bond)?,
++            layers: (0..layers)
++                .map(|_| {
++                    Some(Layer {
++                        before: source.norm(width)?,
++                        ask: source.linear(width, 3 * width)?,
++                        lean: source.linear(bond, heads)?,
++                        answer: source.linear(width + heads * bond, width)?,
++                        between: source.norm(width)?,
++                        up: source.linear(width, 2 * width)?,
++                        down: source.linear(2 * width, width)?,
++                    })
++                })
++                .collect::<Option<_>>()?,
++            after: source.norm(width)?,
++            word: source.linear(width, WORD)?,
++            here: source.linear(width, pair)?,
++            there: source.linear(width, pair)?,
++            link: source.linear(bond, pair)?,
++            pair: source.linear(2 * pair, PAIR)?,
++        };
++        source.0.is_empty().then_some(net)
++    }
++
++    pub fn say(&self, tokens: &Tokens) -> Said {
++        let count = tokens.len();
++        let links = self.links(tokens);
++        let known = TRAITS + TOLD + self.shape.ncols();
++        let mut input = Array2::zeros((count, known));
++        for (at, mut row) in input.rows_mut().into_iter().enumerate() {
++            let shape = self.shape.row(tokens.shapes[at] as usize);
++            let traits = &tokens.traits[at * TRAITS..(at + 1) * TRAITS];
++            let told = tokens.told.get(at).map_or([0.0; TOLD], |told| {
++                let known = [true, told.table > 0, told.header];
++                known.map(|v| f32::from(u8::from(v)))
++            });
++            for (to, from) in row.iter_mut().zip(traits.iter().chain(&told).chain(shape)) {
++                *to = *from;
++            }
++        }
++        let mut x = self.enter.on(input.view());
++        relu(&mut x);
++        let mut x = self.enter2.on(x.view());
++        for layer in &self.layers {
++            x += &layer.answer.on(self.look(layer, &x, tokens, &links).view());
++            let mut wide = layer.up.on(layer.between.on(&x).view());
++            relu(&mut wide);
++            x += &layer.down.on(wide.view());
++        }
++        let x = self.after.on(&x);
++        let words = self.word.on(x.view());
++        Said {
++            words: words
++                .rows()
++                .into_iter()
++                .map(|r| std::array::from_fn(|i| r[i]))
++                .collect(),
++            pairs: self.relate(&x, tokens, &links),
++        }
++    }
++
++    fn links(&self, tokens: &Tokens) -> Array2<f32> {
++        let mut raw = Array2::zeros((tokens.near.len(), BOND));
++        for at in 0..tokens.len() {
++            for slot in 0..SLOTS {
++                if let Some(other) = tokens.near(at, slot) {
++                    let place = at * SLOTS + slot;
++                    let values = bond(tokens, at, other, tokens.drawn[place]);
++                    raw.row_mut(place).assign(&ndarray::aview1(&values));
++                }
++            }
++        }
++        let mut links = self.bond.on(raw.view());
++        for (place, mut row) in links.rows_mut().into_iter().enumerate() {
++            row += &self.slot.row(place % SLOTS);
++        }
++        relu(&mut links);
++        self.bond2.on(links.view())
++    }
++
++    /// One round of attention: what each word takes from its neighbours, and
++    /// how it stands to the neighbours it took it from.
++    fn look(
++        &self,
++        layer: &Layer,
++        x: &Array2<f32>,
++        tokens: &Tokens,
++        links: &Array2<f32>,
++    ) -> Array2<f32> {
++        let (count, width) = x.dim();
++        let each = width / self.heads;
++        let bond = links.ncols();
++        let asked = layer.ask.on(layer.before.on(x).view());
++        let lean = layer.lean.on(links.view());
++        let asked = asked.as_slice().unwrap_or_default();
++        let lean = lean.as_slice().unwrap_or_default();
++        let links = links.as_slice().unwrap_or_default();
++        let part = |at: usize, which: usize, head: usize| {
++            let from = at * 3 * width + which * width + head * each;
++            &asked[from..from + each]
++        };
++        let scale = 1.0 / (each as f32).sqrt();
++        let mut out = Array2::zeros((count, width + self.heads * bond));
++        for (at, mut row) in out.rows_mut().into_iter().enumerate() {
++            let row = row.as_slice_mut().unwrap_or_default();
++            let (seen, how) = row.split_at_mut(width);
++            let near: Vec<(usize, usize)> = (0..SLOTS)
++                .filter_map(|slot| Some((at * SLOTS + slot, tokens.near(at, slot)?)))
++                .collect();
++            let mut scores = [0.0f32; SLOTS];
++            for head in 0..self.heads {
++                let query = part(at, 0, head);
++                let mut top = 0.0f32;
++                for (score, (place, other)) in scores.iter_mut().zip(&near) {
++                    let key = part(*other, 1, head);
++                    *score = dot(query, key) * scale + lean[place * self.heads + head];
++                    top = top.max(*score);
++                }
++                let mut total = (-top).exp();
++                for score in &mut scores[..near.len()] {
++                    *score = (*score - top).exp();
++                    total += *score;
++                }
++                let seen = &mut seen[head * each..(head + 1) * each];
++                let how = &mut how[head * bond..(head + 1) * bond];
++                for (score, (place, other)) in scores.iter().zip(&near) {
++                    let share = score / total;
++                    for (to, from) in seen.iter_mut().zip(part(*other, 2, head)) {
++                        *to += share * from;
++                    }
++                    for (to, from) in how.iter_mut().zip(&links[place * bond..]) {
++                        *to += share * from;
++                    }
++                }
++            }
++        }
++        out
++    }
++
++    fn relate(
++        &self,
++        x: &Array2<f32>,
++        tokens: &Tokens,
++        links: &Array2<f32>,
++    ) -> Vec<[[f32; PAIR]; ASKED.len()]> {
++        let here = self.here.on(x.view());
++        let there = self.there.on(x.view());
++        let width = here.ncols();
++        let count = tokens.len();
++        let mut chosen = Array2::zeros((count * ASKED.len(), links.ncols()));
++        for (place, mut row) in chosen.rows_mut().into_iter().enumerate() {
++            let (at, slot) = (place / ASKED.len(), ASKED[place % ASKED.len()]);
++            row.assign(&links.row(at * SLOTS + slot));
++        }
++        let link = self.link.on(chosen.view());
++        let mut both = Array2::zeros((count * ASKED.len(), 2 * width));
++        for (place, mut row) in both.rows_mut().into_iter().enumerate() {
++            let (at, slot) = (place / ASKED.len(), ASKED[place % ASKED.len()]);
++            let Some(other) = tokens.near(at, slot) else {
++                continue;
++            };
++            for i in 0..width {
++                let (a, b) = (here[[at, i]], there[[other, i]]);
++                row[i] = (a + b + link[[place, i]]).max(0.0);
++                row[width + i] = a * b;
++            }
++        }
++        let pairs = self.pair.on(both.view());
++        (0..count)
++            .map(|at| {
++                std::array::from_fn(|k| std::array::from_fn(|i| pairs[[at * ASKED.len() + k, i]]))
++            })
++            .collect()
++    }
++}
+diff --git a/crates/librarian-core/src/layout/reader/place.rs b/crates/librarian-core/src/layout/reader/place.rs
+new file mode 100644
+index 0000000..586e520
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader/place.rs
+@@ -0,0 +1,154 @@
++//! The tables of the reader as the parser holds them: every slot has a cell,
++//! and every cell the area it covers.
++use super::grid::Table;
++use crate::layout::Rect;
++use crate::layout::geom::union_all;
++use crate::layout::tables::{TableCell, TableNode};
++use crate::layout::text::Ctx;
++
++/// Lines between tracks, half way between the contents of neighbours.
++fn edges(
++    count: usize,
++    held: impl Iterator<Item = (usize, usize, f32, f32)>,
++    low: f32,
++    high: f32,
++) -> Vec<f32> {
++    let mut ends = vec![(f32::MAX, f32::MIN); count];
++    for (from, to, start, end) in held {
++        ends[from].0 = ends[from].0.min(start);
++        ends[to - 1].1 = ends[to - 1].1.max(end);
++    }
++    let mut out = vec![low];
++    for track in 1..count {
++        let before = ends[..track].iter().rev().find(|e| e.1 > f32::MIN);
++        let after = ends[track..].iter().find(|e| e.0 < f32::MAX);
++        let middle = (before.map_or(low, |e| e.1) + after.map_or(high, |e| e.0)) / 2.0;
++        out.push(middle.clamp(out[track - 1], high.max(out[track - 1])));
++    }
++    out.push(high);
++    out
++}
++
++/// Dotted lines go to the cell they start from.
++fn lead(ctx: &Ctx, cells: &mut [(TableCell, Option<Rect>)], usable: &[bool]) {
++    let held: Vec<(Rect, usize)> = cells
++        .iter()
++        .enumerate()
++        .flat_map(|(at, (cell, _))| cell.words.iter().map(move |id| (ctx.word(*id).bbox, at)))
++        .collect();
++    let whole = union_all(held.iter().map(|(b, _)| *b));
++    for (id, word) in ctx.page.words.iter().enumerate() {
++        let dot = word.bbox;
++        if !usable[id] || !super::dots(&word.text) || !whole.contains_center(&dot) {
++            continue;
++        }
++        let before = held.iter().filter(|(b, _)| {
++            b.cx() < dot.x && dot.bottom() > b.y && dot.bottom() < b.bottom() + 0.5 * b.h
++        });
++        if let Some((_, at)) = before.max_by(|a, b| a.0.right().total_cmp(&b.0.right())) {
++            cells[*at].0.words.push(id as u32);
++        }
++    }
++}
++
++/// `usable` tells which words of the page are still free; a table that holds a
++/// word that is not loses that word.
++pub(super) fn node(ctx: &Ctx, ids: &[u32], table: Table, usable: &[bool]) -> Option<TableNode> {
++    let mut cells: Vec<(TableCell, Option<Rect>)> = table
++        .cells
++        .iter()
++        .map(|cell| {
++            let words: Vec<u32> = cell
++                .words
++                .iter()
++                .map(|at| ids[*at])
++                .filter(|id| usable[*id as usize])
++                .collect();
++            let ink =
++                (!words.is_empty()).then(|| union_all(words.iter().map(|id| ctx.word(*id).bbox)));
++            let made = TableCell {
++                row: cell.row as u32,
++                col: cell.col as u32,
++                rowspan: cell.rowspan as u32,
++                colspan: cell.colspan as u32,
++                header: cell.header,
++                words,
++                rect: Rect::default(),
++            };
++            (made, ink)
++        })
++        .collect();
++    lead(ctx, &mut cells, usable);
++    let filled = cells.iter().filter(|(_, ink)| ink.is_some()).count();
++    if filled < 2 || table.rows * table.cols < 2 {
++        return None;
++    }
++    let bbox = union_all(cells.iter().filter_map(|(_, ink)| *ink));
++    let columns = edges(
++        table.cols,
++        cells
++            .iter()
++            .filter(|(c, _)| c.colspan == 1)
++            .filter_map(|(c, ink)| {
++                ink.map(|i| (c.col as usize, c.col as usize + 1, i.x, i.right()))
++            }),
++        bbox.x,
++        bbox.right(),
++    );
++    let bands = edges(
++        table.rows,
++        cells
++            .iter()
++            .filter(|(c, _)| c.rowspan == 1)
++            .filter_map(|(c, ink)| {
++                ink.map(|i| (c.row as usize, c.row as usize + 1, i.y, i.bottom()))
++            }),
++        bbox.y,
++        bbox.bottom(),
++    );
++    let mut taken = vec![false; table.rows * table.cols];
++    for (cell, _) in &cells {
++        for row in cell.row..cell.row + cell.rowspan {
++            for col in cell.col..cell.col + cell.colspan {
++                taken[row as usize * table.cols + col as usize] = true;
++            }
++        }
++    }
++    for slot in (0..taken.len()).filter(|slot| !taken[*slot]) {
++        let (row, col) = (slot / table.cols, slot % table.cols);
++        let empty = TableCell {
++            row: row as u32,
++            col: col as u32,
++            rowspan: 1,
++            colspan: 1,
++            header: row < table.headings,
++            words: Vec::new(),
++            rect: Rect::default(),
++        };
++        cells.push((empty, None));
++    }
++    cells.sort_by_key(|(c, _)| (c.row, c.col));
++    let cells = cells
++        .into_iter()
++        .map(|(mut cell, _)| {
++            cell.rect = Rect::from_edges(
++                columns[cell.col as usize],
++                bands[cell.row as usize],
++                columns[(cell.col + cell.colspan) as usize],
++                bands[(cell.row + cell.rowspan) as usize],
++            );
++            cell
++        })
++        .collect();
++    let mut node = TableNode {
++        bbox,
++        rows: table.rows as u32,
++        cols: table.cols as u32,
++        cells,
++        ruled: false,
++        modelled: true,
++        confidence: (1.0 / (1.0 + (-table.sure).exp())).clamp(0.0, 0.95),
++    };
++    crate::layout::tables::drop_empty_tracks(&mut node);
++    Some(node)
++}
+diff --git a/crates/librarian-core/src/layout/reader/tokens.rs b/crates/librarian-core/src/layout/reader/tokens.rs
+new file mode 100644
+index 0000000..1b8446d
+--- /dev/null
++++ b/crates/librarian-core/src/layout/reader/tokens.rs
+@@ -0,0 +1,524 @@
++//! Words of a page as the table reader sees them: what each word looks like,
++//! and which words stand beside, above and below it.
++use super::super::geom::{Rect, median};
++use super::super::text::{word_baseline, word_size};
++use super::super::{Element, Font, PageInput, Role, Word};
++
++/// Numbers that describe one word.
++pub const TRAITS: usize = 48;
++/// Words that one word looks at: along its line, along its column at growing
++/// distance, and diagonally into the lines next to it.
++pub const SLOTS: usize = 32;
++/// Entries of the table of word shapes; zero stands for words without letters.
++pub const SHAPES: u32 = 4096;
++pub const NOBODY: u32 = u32::MAX;
++
++const ALONG: [usize; 6] = [1, 2, 3, 5, 8, 13];
++const DOWN: [usize; 8] = [1, 2, 3, 4, 6, 9, 14, 22];
++pub const LEFT: usize = 0;
++pub const RIGHT: usize = LEFT + ALONG.len();
++pub const ABOVE: usize = RIGHT + ALONG.len();
++pub const BELOW: usize = ABOVE + DOWN.len();
++/// Above left, above right, below left, below right.
++pub const SLANTED: usize = BELOW + DOWN.len();
++const _: () = assert!(SLANTED + 4 == SLOTS);
++
++#[derive(Debug, Clone, Default)]
++pub struct Tokens {
++    /// Word indices on the page.
++    pub ids: Vec<u32>,
++    pub boxes: Vec<Rect>,
++    pub sizes: Vec<f32>,
++    pub baselines: Vec<f32>,
++    pub fonts: Vec<u32>,
++    pub shapes: Vec<u32>,
++    /// `TRAITS` numbers for each word.
++    pub traits: Vec<f32>,
++    /// `SLOTS` positions in `ids` for each word, `NOBODY` where there is none.
++    pub near: Vec<u32>,
++    /// What is drawn between a word and each of its neighbours, as bits.
++    pub drawn: Vec<u8>,
++    /// Where the rules of the parser put each word.
++    pub told: Vec<Told>,
++}
++
++/// A place in a table that was found without the reader. Table 0 is none.
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
++pub struct Told {
++    pub table: u32,
++    pub rows: (u32, u32),
++    pub cols: (u32, u32),
++    pub header: bool,
++}
++
++impl Told {
++    /// Same table, row, column and cell; two tables; one in a table and one not.
++    pub fn relation(&self, other: &Self) -> [bool; 6] {
++        let same = self.table > 0 && self.table == other.table;
++        let meets = |a: (u32, u32), b: (u32, u32)| same && a.0 < b.1 && b.0 < a.1;
++        [
++            same,
++            meets(self.rows, other.rows),
++            meets(self.cols, other.cols),
++            same && self.rows == other.rows && self.cols == other.cols,
++            self.table > 0 && other.table > 0 && !same,
++            (self.table > 0) != (other.table > 0),
++        ]
++    }
++}
++
++/// Rules joined where they continue each other, sorted by position.
++struct Rules {
++    across: Vec<(f32, f32, f32)>,
++    down: Vec<(f32, f32, f32)>,
++}
++
++fn joined(mut lines: Vec<(f32, f32, f32)>) -> Vec<(f32, f32, f32)> {
++    lines.retain(|l| l.0.is_finite() && l.1.is_finite() && l.2.is_finite());
++    lines.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
++    let mut out: Vec<(f32, f32, f32)> = Vec::new();
++    let mut start = 0;
++    while start < lines.len() {
++        let at = lines[start].0;
++        let end = start
++            + lines[start..]
++                .iter()
++                .take_while(|l| l.0 - at <= 1.2)
++                .count();
++        let mut level: Vec<(f32, f32)> = lines[start..end].iter().map(|l| (l.1, l.2)).collect();
++        level.sort_by(|a, b| a.0.total_cmp(&b.0));
++        for (from, to) in super::super::geom::merge_intervals(level, 2.0) {
++            out.push((at, from, to));
++        }
++        start = end;
++    }
++    out
++}
++
++impl Rules {
++    fn of(page: &PageInput) -> Self {
++        let mut across = Vec::new();
++        let mut down = Vec::new();
++        for rule in &page.rules {
++            if rule.w >= rule.h && rule.w >= 3.0 {
++                across.push((rule.cy(), rule.x, rule.right()));
++            } else if rule.h > rule.w && rule.h >= 3.0 {
++                down.push((rule.cx(), rule.y, rule.bottom()));
++            }
++        }
++        Self {
++            across: joined(across),
++            down: joined(down),
++        }
++    }
++
++    /// Whether a line between two positions passes both spots, or one.
++    fn between(lines: &[(f32, f32, f32)], from: f32, to: f32, a: f32, b: f32) -> (bool, bool) {
++        let (from, to) = (from.min(to), from.max(to));
++        let first = lines.partition_point(|l| l.0 <= from);
++        let (mut both, mut one) = (false, false);
++        for line in lines[first..].iter().take_while(|l| l.0 < to) {
++            let holds = |spot: f32| spot >= line.1 - 1.0 && spot <= line.2 + 1.0;
++            let (x, y) = (holds(a), holds(b));
++            both |= x && y;
++            one |= x || y;
++        }
++        (both, one)
++    }
++
++    /// Distance to the nearest line on either side of a position.
++    fn nearest(lines: &[(f32, f32, f32)], low: f32, high: f32, spot: f32) -> (f32, f32) {
++        let middle = (low + high) / 2.0;
++        let first = lines.partition_point(|l| l.0 < middle);
++        let holds = |l: &&(f32, f32, f32)| spot >= l.1 - 1.0 && spot <= l.2 + 1.0;
++        let before = lines[..first].iter().rev().take(200).find(holds);
++        let after = lines[first..].iter().take(200).find(holds);
++        (
++            before.map_or(f32::MAX, |l| (low - l.0).max(0.0)),
++            after.map_or(f32::MAX, |l| (l.0 - high).max(0.0)),
++        )
++    }
++}
++
++fn shape(text: &str) -> u32 {
++    let mut hash = 0x811c_9dc5_u32;
++    let mut letters = 0;
++    let mut digit = false;
++    for c in text
++        .trim_matches(|c: char| !c.is_alphanumeric())
++        .chars()
++        .flat_map(char::to_lowercase)
++    {
++        let c = if c.is_numeric() {
++            if digit {
++                continue;
++            }
++            digit = true;
++            '0'
++        } else {
++            digit = false;
++            letters += usize::from(c.is_alphabetic());
++            c
++        };
++        hash = (hash ^ c as u32).wrapping_mul(0x0100_0193);
++    }
++    if letters == 0 {
++        return 0;
++    }
++    1 + (hash ^ (hash >> 15)) % (SHAPES - 1)
++}
++
++fn currency(c: char) -> bool {
++    matches!(c, '$' | '€' | '£' | '¥' | '₹' | '¢')
++}
++
++fn dash(c: char) -> bool {
++    matches!(c, '-' | '–' | '—' | '‐' | '‑' | '−')
++}
++
++fn far(distance: f32, reach: f32) -> f32 {
++    (-distance.max(0.0) / reach).exp()
++}
++
++fn yes(value: bool) -> f32 {
++    f32::from(u8::from(value))
++}
++
++fn letters(word: &Word, out: &mut Vec<f32>) {
++    let text = word.text.trim();
++    let count = text.chars().count().max(1) as f32;
++    let share = |of: fn(char) -> bool| text.chars().filter(|c| of(*c)).count() as f32 / count;
++    let digits = share(|c| c.is_numeric());
++    let alphabetic = share(char::is_alphabetic);
++    let first = text.chars().next().unwrap_or(' ');
++    let last = text.chars().next_back().unwrap_or(' ');
++    let figure = digits > 0.0
++        && text.chars().all(|c| {
++            c.is_numeric()
++                || currency(c)
++                || dash(c)
++                || matches!(c, '.' | ',' | '%' | '(' | ')' | '+' | '/' | '*' | ':')
++        });
++    let year = text.len() == 4
++        && text.chars().all(|c| c.is_ascii_digit())
++        && (text.starts_with("19") || text.starts_with("20"));
++    out.extend([
++        digits,
++        alphabetic,
++        share(char::is_uppercase),
++        yes(figure),
++        yes(text.contains(currency)),
++        yes(text.chars().all(currency)),
++        yes(text.contains('%')),
++        yes(first == '('),
++        yes(last == ')'),
++        yes(text.chars().all(dash)),
++        yes(last == ':'),
++        yes(last == '.'),
++        yes(last == ','),
++        yes(first.is_uppercase()),
++        yes(first.is_lowercase()),
++        yes(year),
++        (1.0 + count).ln() / 3.0,
++        yes(count == 1.0),
++        yes(text.contains("...") || text.contains('…')),
++        yes(word.superscript_start.is_some() || !word.scripts.is_empty()),
++        yes(matches!(first, '•' | '●' | '■' | '▪' | '○' | '►' | '✓')),
++        yes(word.marks.underline),
++    ]);
++}
++
++impl Tokens {
++    pub(crate) fn cut(page: &PageInput, fonts: &[Font], usable: impl Fn(&Word) -> bool) -> Self {
++        let mut ids: Vec<u32> = (0..page.words.len() as u32)
++            .filter(|id| {
++                let word = &page.words[*id as usize];
++                usable(word) && word.bbox.finite() && !word.text.trim().is_empty()
++            })
++            .collect();
++        // Top to bottom, so that the search for neighbours can stop early.
++        ids.sort_by(|a, b| {
++            let (a, b) = (&page.words[*a as usize].bbox, &page.words[*b as usize].bbox);
++            a.cy().total_cmp(&b.cy()).then(a.x.total_cmp(&b.x))
++        });
++        let word = |at: usize| &page.words[ids[at] as usize];
++        let count = ids.len();
++        let mut out = Self {
++            boxes: (0..count).map(|at| word(at).bbox).collect(),
++            sizes: (0..count).map(|at| word_size(word(at)).max(1.0)).collect(),
++            baselines: (0..count).map(|at| word_baseline(word(at))).collect(),
++            fonts: (0..count).map(|at| word(at).font).collect(),
++            shapes: (0..count).map(|at| shape(&word(at).text)).collect(),
++            ..Self::default()
++        };
++        if count == 0 {
++            return out;
++        }
++        let rules = Rules::of(page);
++        out.look_around();
++        let fills = out.fills(page);
++        out.draw(&rules, &fills);
++        out.describe(page, fonts, &rules, &fills, &ids);
++        out.ids = ids;
++        out
++    }
++
++    /// Take note of the tables found without the reader.
++    pub fn tell<'a>(&mut self, elements: impl Iterator<Item = &'a Element>) {
++        let mut place = std::collections::HashMap::new();
++        for (table, element) in elements.filter(|e| e.role == Role::Table).enumerate() {
++            for cell in &element.cells {
++                let told = Told {
++                    table: table as u32 + 1,
++                    rows: (cell.row, cell.row + cell.rowspan),
++                    cols: (cell.col, cell.col + cell.colspan),
++                    header: cell.header,
++                };
++                place.extend(cell.words.iter().map(|id| (*id, told)));
++            }
++        }
++        let find = |id| place.get(id).copied().unwrap_or_default();
++        self.told = self.ids.iter().map(find).collect();
++    }
++
++    pub fn len(&self) -> usize {
++        self.boxes.len()
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.boxes.is_empty()
++    }
++
++    pub fn near(&self, at: usize, slot: usize) -> Option<usize> {
++        let other = self.near[at * SLOTS + slot];
++        (other != NOBODY).then_some(other as usize)
++    }
++
++    fn level(&self, a: usize, b: usize) -> bool {
++        let (a, b) = (&self.boxes[a], &self.boxes[b]);
++        a.overlap_y(b) > 0.5 * a.h.min(b.h)
++    }
++
++    fn look_around(&mut self) {
++        let count = self.len();
++        let mut table = vec![NOBODY; count * SLOTS];
++        let tallest = self.boxes.iter().map(|b| b.h).fold(0.0, f32::max);
++        let mut line: Vec<(f32, usize)> = Vec::new();
++        for at in 0..count {
++            let here = self.boxes[at];
++            let size = self.sizes[at];
++            // Along the line.
++            line.clear();
++            let reach = (here.h + tallest) / 2.0;
++            let beside = |other: usize| (self.boxes[other].cy() - here.cy()).abs() <= reach;
++            let back = (0..at).rev().take_while(|o| beside(*o));
++            let ahead = (at + 1..count).take_while(|o| beside(*o));
++            line.extend(
++                back.chain(ahead)
++                    .filter(|o| self.level(at, *o))
++                    .map(|o| (self.boxes[o].cx(), o)),
++            );
++            line.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
++            let split = line.partition_point(|(x, _)| *x < here.cx());
++            for (slot, rank) in ALONG.iter().enumerate() {
++                if let Some((_, other)) = split.checked_sub(*rank).map(|i| line[i]) {
++                    table[at * SLOTS + LEFT + slot] = other as u32;
++                }
++                if let Some((_, other)) = line.get(split + rank - 1) {
++                    table[at * SLOTS + RIGHT + slot] = *other as u32;
++                }
++            }
++            // Up and down the column. Words on one line count as one step.
++            for down in [false, true] {
++                let mut step = 0;
++                let mut held: Option<(usize, f32)> = None;
++                let mut slot = 0;
++                let mut sides = [(f32::MAX, NOBODY); 2];
++                let base = at * SLOTS + if down { BELOW } else { ABOVE };
++                let order: Box<dyn Iterator<Item = usize>> = if down {
++                    Box::new(at + 1..count)
++                } else {
++                    Box::new((0..at).rev())
++                };
++                let near = &mut table;
++                let mut settle = |step: usize, other: usize, slot: &mut usize| {
++                    if DOWN.get(*slot) == Some(&step) {
++                        near[base + *slot] = other as u32;
++                        *slot += 1;
++                    }
++                };
++                for other in order {
++                    let there = self.boxes[other];
++                    if self.level(at, other) {
++                        continue;
++                    }
++                    let rise = (there.cy() - here.cy()).abs() / size;
++                    let gap = (there.x - here.right()).max(here.x - there.right());
++                    if gap > -0.05 * size {
++                        if rise <= 8.0 {
++                            let side = usize::from(there.cx() > here.cx());
++                            let cost = rise + 0.05 * gap.max(0.0) / size;
++                            if cost < sides[side].0 {
++                                sides[side] = (cost, other as u32);
++                            }
++                        }
++                        continue;
++                    }
++                    let apart = (there.cx() - here.cx()).abs();
++                    match held {
++                        Some((last, best)) if self.level(last, other) => {
++                            if apart < best {
++                                held = Some((other, apart));
++                            }
++                        }
++                        _ => {
++                            if let Some((last, _)) = held {
++                                step += 1;
++                                settle(step, last, &mut slot);
++                                if slot == DOWN.len() {
++                                    held = None;
++                                    break;
++                                }
++                            }
++                            held = Some((other, apart));
++                        }
++                    }
++                }
++                if let Some((last, _)) = held {
++                    settle(step + 1, last, &mut slot);
++                }
++                let slanted = at * SLOTS + SLANTED + if down { 2 } else { 0 };
++                table[slanted] = sides[0].1;
++                table[slanted + 1] = sides[1].1;
++            }
++        }
++        self.near = table;
++    }
++
++    /// The smallest filled area around each word.
++    fn fills(&self, page: &PageInput) -> Vec<u32> {
++        let whole = 0.6 * page.width * page.height;
++        let mut areas: Vec<(f32, Rect)> = page
++            .fills
++            .iter()
++            .filter(|f| f.finite() && f.area() < whole && f.w > 2.0 && f.h > 2.0)
++            .map(|f| (f.area(), *f))
++            .collect();
++        areas.sort_by(|a, b| a.0.total_cmp(&b.0));
++        self.boxes
++            .iter()
++            .map(|b| {
++                areas
++                    .iter()
++                    .position(|(_, area)| area.contains_center(b))
++                    .map_or(NOBODY, |i| i as u32)
++            })
++            .collect()
++    }
++
++    fn draw(&mut self, rules: &Rules, fills: &[u32]) {
++        self.drawn = vec![0; self.near.len()];
++        for at in 0..self.len() {
++            for slot in 0..SLOTS {
++                let Some(other) = self.near(at, slot) else {
++                    continue;
++                };
++                let (a, b) = (&self.boxes[at], &self.boxes[other]);
++                let across = Rules::between(&rules.across, a.cy(), b.cy(), a.cx(), b.cx());
++                let down = Rules::between(&rules.down, a.cx(), b.cx(), a.cy(), b.cy());
++                let same = fills[at] == fills[other];
++                self.drawn[at * SLOTS + slot] = u8::from(across.0)
++                    | u8::from(across.1) << 1
++                    | u8::from(down.0) << 2
++                    | u8::from(down.1) << 3
++                    | u8::from(same && fills[at] != NOBODY) << 4
++                    | u8::from(!same) << 5;
++            }
++        }
++    }
++
++    fn describe(
++        &mut self,
++        page: &PageInput,
++        fonts: &[Font],
++        rules: &Rules,
++        fills: &[u32],
++        ids: &[u32],
++    ) {
++        let count = self.len();
++        let usual = median(&mut self.sizes.clone()).max(1.0);
++        let mut tally = std::collections::HashMap::new();
++        for font in &self.fonts {
++            *tally.entry(*font).or_insert(0usize) += 1;
++        }
++        let common = tally
++            .into_iter()
++            .max_by_key(|(font, count)| (*count, std::cmp::Reverse(*font)))
++            .map_or(0, |(font, _)| font);
++        let left = self.boxes.iter().map(|b| b.x).fold(f32::MAX, f32::min);
++        let right = self.boxes.iter().map(Rect::right).fold(f32::MIN, f32::max);
++        let extent = (right - left).max(1.0);
++        let (width, height) = (page.width.max(1.0), page.height.max(1.0));
++        let mut out = Vec::with_capacity(count * TRAITS);
++        for (at, id) in ids.iter().enumerate() {
++            let word = &page.words[*id as usize];
++            let b = self.boxes[at];
++            let size = self.sizes[at];
++            let font = fonts
++                .get(word.font as usize)
++                .filter(|_| !word.ocr_typography());
++            out.extend([
++                (size / usual).ln().clamp(-2.0, 2.0),
++                yes(font.is_some_and(|f| f.bold)),
++                yes(font.is_some_and(|f| f.italic)),
++                yes(font.is_none()),
++                yes(word.font == common),
++                yes(word.rotated),
++            ]);
++            letters(word, &mut out);
++            let gap = |slot: usize, down: bool| {
++                self.near(at, slot).map_or(4.0, |o| {
++                    let o = &self.boxes[o];
++                    let gap = if down {
++                        (o.y - b.bottom()).max(b.y - o.bottom())
++                    } else {
++                        (o.x - b.right()).max(b.x - o.right())
++                    };
++                    (1.0 + gap.max(0.0) / size).ln().min(4.0)
++                })
++            };
++            let ranks = |from: usize| {
++                let seen = (0..ALONG.len())
++                    .rev()
++                    .find(|i| self.near(at, from + i).is_some());
++                seen.map_or(0.0, |i| (1.0 + ALONG[i] as f32).ln())
++            };
++            let level = Rules::nearest(&rules.across, b.y, b.bottom(), b.cx());
++            let upright = Rules::nearest(&rules.down, b.x, b.right(), b.cy());
++            out.extend([
++                b.x / width,
++                b.right() / width,
++                b.cy() / height,
++                (b.x - left) / extent,
++                (b.right() - left) / extent,
++                (1.0 + b.w / size).ln(),
++                gap(LEFT, false),
++                gap(RIGHT, false),
++                gap(ABOVE, true),
++                gap(BELOW, true),
++                ranks(LEFT),
++                ranks(RIGHT),
++                far(level.0 / size, 1.0),
++                far(level.1 / size, 1.0),
++                far(upright.0 / size, 2.0),
++                far(upright.1 / size, 2.0),
++                yes(fills[at] != NOBODY),
++                (extent / usual).ln() / 4.0,
++                (usual / 10.0).ln().clamp(-2.0, 2.0),
++                (1.0 + count as f32).ln() / 8.0,
++            ]);
++        }
++        debug_assert_eq!(out.len(), count * TRAITS);
++        self.traits = out;
++    }
++}
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index a849f05..3f175b8 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -532,7 +532,9 @@ pub fn plans(
+     }
+ }
+ 
+-fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
++/// The elements of one page. Tables that are `given` take the place of those
++/// the rules would find.
++fn page_elements(ctx: &Ctx, given: Option<Vec<TableNode>>, tally: &mut Tally) -> PageResult {
+     let page = ctx.page;
+     let number = page.number;
+     let page_area = (page.width * page.height).max(1.0);
+@@ -720,8 +722,20 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             atoms.push(Node::Table(table));
+         }
+     }
++    let ruled = given.is_none();
++    for mut table in given.unwrap_or_default() {
++        for cell in &mut table.cells {
++            cell.words.retain(|id| available[*id as usize]);
++        }
++        for id in table.words() {
++            available[id as usize] = false;
++            taken[id as usize] = true;
++        }
++        table_boxes.push(table.bbox);
++        atoms.push(Node::Table(table));
++    }
+     let proposed = table_boxes.len();
+-    for (index, grid) in grids.iter().enumerate() {
++    for (index, grid) in grids.iter().enumerate().filter(|_| ruled) {
+         if table_boxes[..proposed]
+             .iter()
+             .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+@@ -952,7 +966,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         }
+     }
+ 
+-    if let Some(sheet) = &sheet {
++    if let Some(sheet) = sheet.as_ref().filter(|_| ruled) {
+         for field in &fields {
+             if !eligible_field(field, &table_boxes, &figures) {
+                 continue;
+@@ -977,6 +991,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+ 
+     // A page made entirely of labels may yield no text field.
+     if learned
++        && ruled
+         && table_boxes.is_empty()
+         && let Some(table) = super::tables::paint::standalone(ctx, &available)
+             .or_else(|| super::tables::framed::schedule(ctx, &available))
+@@ -1153,6 +1168,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     while let Some((flow, mut node)) = nodes.next() {
+         if let Node::Table(head) = &mut node
+             && let Some((_, Node::Table(body))) = nodes.peek_mut()
++            && !head.modelled
+             && super::tables::grouped::join(ctx, head, body, false)
+         {
+             nodes.next();
+@@ -2049,7 +2065,18 @@ pub fn observe(
+             fonts: if typed { &proportional } else { &fonts },
+             stats: &stats,
+         };
+-        let result = page_elements(&ctx, &mut tally);
++        let mut own = Tally::default();
++        let mut result = page_elements(&ctx, None, &mut own);
++        if page.regions.is_none()
++            && !page.has_hidden_ocr_layer()
++            && !page.words.iter().any(|w| w.origin == Origin::Ocr)
++            && let Some(tables) = super::reader::review(&ctx, &result.elements)
++        {
++            own = Tally::default();
++            result = page_elements(&ctx, Some(tables), &mut own);
++        }
++        tally.hyphens_removed += own.hyphens_removed;
++        tally.hyphens_kept += own.hyphens_kept;
+         let start = elements.len();
+         for (index, (mut e, flow)) in result.elements.into_iter().zip(result.flows).enumerate() {
+             e.id = format!("p{}-e{index}", page.number);
+diff --git a/crates/librarian-core/src/layout/tables.rs b/crates/librarian-core/src/layout/tables.rs
+index 343121f..5a49fce 100644
+--- a/crates/librarian-core/src/layout/tables.rs
++++ b/crates/librarian-core/src/layout/tables.rs
+@@ -557,7 +557,7 @@ fn split_data_band(
+ 
+ /// Remove rows and columns in which no cell starts with content, renumbering
+ /// the rest. Drawn double borders and spacer tracks otherwise become empty cells.
+-fn drop_empty_tracks(table: &mut TableNode) {
++pub(super) fn drop_empty_tracks(table: &mut TableNode) {
+     let (rows, cols) = (table.rows as usize, table.cols as usize);
+     let mut row_used = vec![false; rows];
+     let mut col_used = vec![false; cols];
+diff --git a/crates/librarian-native/examples/table_pages.rs b/crates/librarian-native/examples/table_pages.rs
+new file mode 100644
+index 0000000..bfe38a7
+--- /dev/null
++++ b/crates/librarian-native/examples/table_pages.rs
+@@ -0,0 +1,35 @@
++//! Write the words and drawings of PDF pages as JSON lines, for training the
++//! table reader.
++//!
++//! cargo run --release -p librarian-native --example table_pages -- \
++//!     /path/to/libpdfium.so < list > pages.jsonl
++//!
++//! Each input line holds a name, a tab and the path of a PDF.
++use anyhow::{Context, Result};
++use librarian_native::parse;
++use std::io::{BufRead, Write};
++
++fn main() -> Result<()> {
++    let library = std::env::args()
++        .nth(1)
++        .context("path of the PDFium library")?;
++    let pdfium = parse::pdfium(library.as_ref(), Some(library.as_ref()))?;
++    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
++    for line in std::io::stdin().lock().lines() {
++        let line = line?;
++        let Some((name, path)) = line.split_once('\t') else {
++            continue;
++        };
++        match parse::parse(&pdfium, path.as_ref()) {
++            Ok(parsed) => {
++                serde_json::to_writer(
++                    &mut out,
++                    &serde_json::json!({"name": name, "input": parsed.input}),
++                )?;
++                out.write_all(b"\n")?;
++            }
++            Err(error) => eprintln!("{name}: {error:#}"),
++        }
++    }
++    Ok(())
++}
+diff --git a/tools/train/tables/README.md b/tools/train/tables/README.md
+new file mode 100644
+index 0000000..49fbe13
+--- /dev/null
++++ b/tools/train/tables/README.md
+@@ -0,0 +1,28 @@
++# Training the table reader
++
++The table reader (`crates/librarian-core/src/layout/reader`) is a small network over the words of a page. It sees positions, fonts, letter shapes and drawn lines, and no pixels. These scripts make its training data, train it and write the file of weights that the Rust code reads. No data is kept in the repository, and no benchmark is used for training.
++
++## Data
++
++| Set | Pages | Labels |
++|---|---|---|
++| FinTabNet, 400 random blocks of the archive, seed 7 | 14,950 | Corrected annotations of FinTabNet.c |
++| Pages made by `synth.py`, seeds 1000 and later, 40 pages per seed | 40 per seed | The cell of each printed word, taken from the page itself |
++
++Companies whose SHA-256 of the ticker begins with a byte below 13, and one in sixteen made documents, are kept for validation.
++
++## Steps
++
++| Step | Command |
++|---|---|
++| Examples that read pages | `cargo build --release -p librarian-native --example table_pages` and `cargo build --release -p librarian-core --example table_tokens --example table_reader` |
++| Annotations | `pack_fintabnet.py FinTabNet.c-PDF_Annotations.tar.gz ann.zip` |
++| Pages of FinTabNet | `fetch_fintabnet.py ann.zip index.tsv pdf 400 7` |
++| Made pages | `synth.py ann.zip made/s1000.html 40 1000`, then `node render.mjs PLAYWRIGHT_MODULE made/s1000.html` |
++| Words of the pages | Lines of `name<TAB>path` to `table_pages LIBPDFIUM`, compressed with gzip |
++| Labels | `label_fintabnet.py table_tokens ann.zip pages.jsonl.gz ftn` and `label_synth.py table_tokens made.jsonl.gz made syn` |
++| Training | `train.py model.pt --data ftn-train:0.55 --data syn-train:0.45 --val ftn-val --val syn-val` |
++| Weights | `export.py model.pt reader.bin` |
++| Whole tables on held-out pages | `check.py make table_tokens ann.zip pages.jsonl.gz made.jsonl.gz made val`, then `check.py score table_reader reader.bin val` |
++
++Python 3.12 with NumPy and PyTorch is enough, and training runs on the processor. `synth.py` draws the words of its tables from the annotations of the training companies.
+diff --git a/tools/train/tables/check.py b/tools/train/tables/check.py
+new file mode 100644
+index 0000000..921e101
+--- /dev/null
++++ b/tools/train/tables/check.py
+@@ -0,0 +1,154 @@
++"""Whole tables read by the program against the labels of held-out pages.
++
++usage: check.py make TOKENS ANNOTATIONS.zip PAGES.jsonl.gz|- SYNTH_PAGES.jsonl.gz SYNTH_FOLDER OUT
++       check.py score READER NET.bin|-|=ANSWERS OUT
++       check.py answers TOKENS OUT ANSWERS
++
++`make` keeps the pages of held-out companies and documents, whole, with their
++labels; `score` reads them with the example `table_reader`, or with the whole
++parser when the network is `-`. A table is split when two tables found hold
++parts of it, and sparse when a blank band of three lines runs through it. `answers`
++writes what a perfect network would say, to test the decoder on its own.
++"""
++import gzip
++import hashlib
++import json
++import pickle
++import subprocess
++import sys
++import zipfile
++import zlib
++from collections import Counter
++
++import numpy as np
++
++import common
++
++
++def make(binary, annotations, real, made, folder, out):
++    import label_fintabnet
++    import label_synth
++
++    archive = zipfile.ZipFile(annotations)
++    truth = {}
++    with gzip.open(f"{out}.jsonl.gz", "wb", 1) as keep:
++        lines, names = [], []
++        for line in () if real == "-" else gzip.open(real, "rb"):
++            name = json.loads(line)["name"]
++            if hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13 and len(lines) < 400:
++                lines.append(line)
++                names.append(name)
++        texts = [[w["text"] for w in json.loads(x)["input"]["pages"][0]["words"]] for x in lines]
++        for name, words, (_, _, _, ids, page) in zip(names, texts, common.tokens(binary, iter(lines))):
++            tables = json.loads(archive.read(f"{name}_tables.json"))
++            if label_fintabnet.label(page, [words[i] for i in ids], tables, None) == len(tables):
++                truth[f"{name}#0"] = ("real", page)
++        for line in lines:
++            keep.write(line)
++        lines = [x for x in gzip.open(made, "rb") if zlib.crc32(json.loads(x)["name"].encode()) % 16 == 0][:8]
++        for name, _, _, _, page in common.tokens(binary, iter(lines)):
++            document, number = name.rsplit("#", 1)
++            with open(f"{folder}/{document}.words.json") as f:
++                cells = json.load(f)[int(number)]
++            if len(page) and label_synth.label(page, cells):
++                truth[name] = ("made", page)
++        for line in lines:
++            keep.write(line)
++    with open(f"{out}.pickle", "wb") as f:
++        pickle.dump(truth, f)
++    print("pages", Counter(kind for kind, _ in truth.values()))
++
++
++def answers(binary, out, path):
++    from model import ASKED
++
++    with open(f"{out}.pickle", "rb") as f:
++        truth = pickle.load(f)
++    with gzip.open(f"{out}.jsonl.gz", "rb") as pages, open(path, "wb") as f:
++        for name, _, _, _, page in common.tokens(binary, iter(pages)):
++            page = truth[name][1] if name in truth else page
++            table, rows, cols, near = page["table"], page["rows"], page["cols"], page["near"][:, ASKED]
++            inside = table >= 0
++            wide = lambda r: r[:, 1] - r[:, 0] > 1
++            words = np.stack([inside, page["header"] > 0, page["section"] > 0, wide(cols), wide(rows)], -1)
++            meets = lambda r: np.minimum(r[near][..., 1], r[:, None, 1]) > np.maximum(r[near][..., 0], r[:, None, 0])
++            same = (near >= 0) & inside[:, None] & (table[near] == table[:, None])
++            pairs = np.stack([same, same & meets(rows), same & meets(cols), same & meets(rows) & meets(cols)], -1)
++            for part in (words, pairs):
++                f.write(np.where(part, 5, -5).astype("<f4").tobytes())
++
++
++def sparse(page, words):
++    """Whether a blank band of three lines or more runs through the table."""
++    box = page["box"][words]
++    order = np.argsort(box[:, 1])
++    below = np.maximum.accumulate(box[order, 3])
++    gaps = box[order[1:], 1] - below[:-1]
++    return bool(len(gaps)) and gaps.max() > 3 * np.median(page["size"][words])
++
++
++def score(binary, net, out):
++    with open(f"{out}.pickle", "rb") as f:
++        truth = pickle.load(f)
++    run = subprocess.run([binary, net], stdin=subprocess.Popen(["zcat", f"{out}.jsonl.gz"], stdout=subprocess.PIPE).stdout,
++                         capture_output=True, check=True)
++    sums = {"real": Counter(), "made": Counter()}
++    for line in run.stdout.splitlines():
++        record = json.loads(line)
++        if record["name"] not in truth:
++            continue
++        kind, page = truth[record["name"]]
++        found = [[(frozenset(c[6]), c[:6]) for c in t["cells"]] for t in record["tables"]]
++        # What nobody labelled is neither right nor wrong.
++        known = set(np.flatnonzero(page["table"] != -2))
++        held = [set().union(*(w for w, _ in t)) & known for t in found]
++        count = sums[kind]
++        used = set()
++        everything = [set(np.flatnonzero(page["table"] == t)) for t in set(page["table"][page["table"] >= 0])]
++        for h in held:
++            count["fused"] += sum(len(h & t) >= max(4, 0.2 * len(t)) for t in everything) > 1
++        for number in sorted(set(page["table"][page["table"] >= 0])):
++            words = np.flatnonzero(page["table"] == number)
++            count["tables"] += 1
++            split = sum(len(h.intersection(words)) >= max(3, 0.05 * len(words)) for h in held) > 1
++            count["split"] += split
++            if sparse(page, words):
++                count["sparse"] += 1
++                count["sparse split"] += split
++            best = max(range(len(found)), key=lambda t: len(held[t].intersection(words)), default=None)
++            if best is None or 2 * len(held[best].intersection(words)) < len(words):
++                continue
++            used.add(best)
++            count["found"] += 1
++            count["extent"] += held[best] == set(words)
++            # Judge the structure on the words both have.
++            both = held[best].intersection(words)
++            place = {w: c for ws, c in found[best] for w in ws}
++            exact = {}
++            for name, ours, theirs in (("rows", slice(0, 2), "rows"), ("cols", slice(2, 4), "cols")):
++                # The same words begin together and end together: numbering does not matter.
++                a, b = {}, {}
++                for w in both:
++                    a.setdefault(tuple(place[w][ours]), set()).add(w)
++                    b.setdefault(tuple(page[theirs][w]), set()).add(w)
++                runs = lambda side: {frozenset(v) for v in side.values()}
++                exact[name] = runs(a) == runs(b)
++                count[name] += exact[name]
++                body = {w for w in both if not page["header"][w] and not page["section"][w]}
++                inner = lambda side: {frozenset(v & body) for v in side.values() if v & body}
++                count[f"body {name}"] += inner(a) == inner(b)
++            head = all(bool(place[w][4]) == bool(page["header"][w]) for w in both)
++            count["header"] += head
++            count["whole"] += held[best] == set(words) and head and all(exact.values())
++        if not (page["table"] == -2).any():
++            count["extra"] += len(found) - len(used)
++    for kind, count in sums.items():
++        n = max(count["tables"], 1)
++        print(kind, count["tables"], "tables:", " ".join(f"{k} {100 * count[k] / n:.1f}" for k in
++              ("found", "extent", "body rows", "body cols", "rows", "cols", "header", "whole", "split", "fused")), "extra", count["extra"],
++              f"| sparse {count['sparse']}: split {100 * count['sparse split'] / max(count['sparse'], 1):.1f}")
++    print(run.stderr.decode().strip())
++
++
++if __name__ == "__main__":
++    {"make": make, "score": score, "answers": answers}[sys.argv[1]](*sys.argv[2:])
+diff --git a/tools/train/tables/common.py b/tools/train/tables/common.py
+new file mode 100644
+index 0000000..8b8b305
+--- /dev/null
++++ b/tools/train/tables/common.py
+@@ -0,0 +1,94 @@
++"""Reading and writing the records the table reader is trained on."""
++import json
++import struct
++import subprocess
++
++import numpy as np
++
++TRAITS, SLOTS = 48, 32
++NOBODY = 0xFFFFFFFF
++# One word of a training page. `table` is the number of the table the word is in, -1 outside of
++# every table and -2 where the source does not say. Rows and columns are half-open ranges.
++# `told` is what the rules of the parser say: table (0 is none), rows, columns, header.
++WORD = np.dtype([
++    ("box", "<f4", 4), ("size", "<f4"), ("base", "<f4"), ("font", "<u2"), ("shape", "<u2"),
++    ("traits", "<f2", TRAITS), ("near", "<i2", SLOTS), ("drawn", "u1", SLOTS),
++    ("told", "<i2", 6),
++    ("table", "<i2"), ("rows", "<i2", 2), ("cols", "<i2", 2), ("header", "i1"), ("section", "i1"),
++])
++
++
++def records(stream):
++    """The records of the example `table_tokens`."""
++    while head := stream.read(4):
++        data = stream.read(struct.unpack("<I", head)[0])
++        at = 4 + struct.unpack_from("<I", data)[0]
++        name = data[4:at].decode()
++        n = struct.unpack_from("<I", data, at)[0]
++        at += 4
++        reals = np.frombuffer(data, "<f4", 2 + n * (6 + TRAITS), at)
++        at += reals.nbytes
++        wholes = np.frombuffer(data, "<u4", n * (9 + SLOTS), at)
++        at += wholes.nbytes
++        page = np.zeros(n, WORD)
++        page["box"] = reals[2:2 + 4 * n].reshape(n, 4)
++        page["size"] = reals[2 + 4 * n:2 + 5 * n]
++        page["base"] = reals[2 + 5 * n:2 + 6 * n]
++        page["traits"] = reals[2 + 6 * n:].reshape(n, TRAITS)
++        ids = wholes[:n]
++        page["font"] = np.minimum(wholes[n:2 * n], 65535)
++        page["shape"] = wholes[2 * n:3 * n]
++        near = wholes[3 * n:(3 + SLOTS) * n].reshape(n, SLOTS).astype(np.int64)
++        page["told"] = wholes[(3 + SLOTS) * n:].reshape(n, 6)
++        near[near == NOBODY] = -1
++        page["near"] = near
++        page["drawn"] = np.frombuffer(data, "u1", n * SLOTS, at).reshape(n, SLOTS)
++        page["table"] = -1
++        yield name, reals[0], reals[1], ids, page
++
++
++def tokens(binary, lines):
++    """Pages as JSON lines (bytes) to records, through the example `table_tokens`."""
++    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as run:
++        import threading
++
++        def feed():
++            for line in lines:
++                run.stdin.write(line)
++            run.stdin.close()
++
++        thread = threading.Thread(target=feed, daemon=True)
++        thread.start()
++        yield from records(run.stdout)
++        thread.join()
++
++
++def cropped(page, keep):
++    """The page with only the words of the mask; neighbours that are gone become nobody."""
++    place = np.full(len(page) + 1, -1, np.int64)
++    place[:-1][keep] = np.arange(keep.sum())
++    out = page[keep].copy()
++    out["near"] = place[out["near"]]
++    return out
++
++
++class Writer:
++    """Pages packed in one file of words, with an index of (first word, number of words)."""
++
++    def __init__(self, path):
++        self.path, self.file, self.index, self.at = path, open(f"{path}.words", "wb"), [], 0
++
++    def add(self, name, page):
++        self.file.write(page.tobytes())
++        self.index.append((name, self.at, len(page)))
++        self.at += len(page)
++
++    def close(self):
++        self.file.close()
++        with open(f"{self.path}.json", "w") as f:
++            json.dump(self.index, f)
++
++
++def opened(path):
++    with open(f"{path}.json") as f:
++        return np.memmap(f"{path}.words", WORD, "r"), json.load(f)
+diff --git a/tools/train/tables/export.py b/tools/train/tables/export.py
+new file mode 100644
+index 0000000..de668a3
+--- /dev/null
++++ b/tools/train/tables/export.py
+@@ -0,0 +1,50 @@
++"""Write a trained model as the file the program embeds. usage: export.py MODEL.pt OUT.bin"""
++import struct
++import sys
++
++import numpy as np
++import torch
++
++from model import Reader, widened
++
++data = torch.load(sys.argv[1], map_location="cpu")
++model = Reader(**data["shape"])
++model.load_state_dict(widened(data["model"]))
++out = bytearray(struct.pack("<6I", model.enter2.weight.shape[0], len(model.layers), model.layers[0].heads,
++                            model.shape.weight.shape[1], model.bond2.weight.shape[0], model.here.weight.shape[0]))
++
++
++def put(*tensors):
++    for tensor in tensors:
++        out.extend(tensor.detach().numpy().astype("<f2").tobytes())
++
++
++def linear(layer):
++    put(layer.weight.T, layer.bias)
++
++
++def norm(layer):
++    put(layer.weight, layer.bias)
++
++
++put(model.shape.weight)
++linear(model.enter)
++linear(model.enter2)
++put(model.slot)
++linear(model.bond)
++linear(model.bond2)
++for layer in model.layers:
++    norm(layer.before)
++    linear(layer.ask)
++    linear(layer.lean)
++    linear(layer.answer)
++    norm(layer.between)
++    linear(layer.up)
++    linear(layer.down)
++norm(model.after)
++for layer in (model.word, model.here, model.there, model.link, model.pair):
++    linear(layer)
++assert np.isfinite(np.frombuffer(bytes(out[24:]), "<f2")).all()
++with open(sys.argv[2], "wb") as f:
++    f.write(out)
++print(len(out), "bytes, step", data["step"])
+diff --git a/tools/train/tables/fetch_fintabnet.py b/tools/train/tables/fetch_fintabnet.py
+new file mode 100644
+index 0000000..24aacc4
+--- /dev/null
++++ b/tools/train/tables/fetch_fintabnet.py
+@@ -0,0 +1,107 @@
++"""Fetch single-page PDFs of FinTabNet from a mirror of its archive, in blocks.
++
++usage: fetch_fintabnet.py ANNOTATIONS.zip INDEX.tsv OUT BLOCKS SEED
++
++The archive has 16.8 GB, so only blocks of 8 MB drawn at random are read, and
++of each block the pages that FinTabNet.c annotates. INDEX.tsv is the list of
++the members of the archive; it is made when it does not exist.
++"""
++import bisect
++import io
++import random
++import struct
++import sys
++import time
++import urllib.request
++import zipfile
++import zlib
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++URL = "https://huggingface.co/datasets/Leon1207/FinTabNet/resolve/main/archive.zip"
++SIZE = 16776878936
++BLOCK = 8 << 20
++
++
++class Remote(io.RawIOBase):
++    """A file read with HTTP range requests."""
++
++    pos, real, since = 0, None, 0.0
++
++    def target(self):
++        if self.real is None or time.time() - self.since > 600:
++            ask = urllib.request.Request(URL, headers={"Range": "bytes=0-0"})
++            self.real, self.since = urllib.request.urlopen(ask).geturl(), time.time()
++        return self.real
++
++    def fetch(self, start, end):
++        for attempt in range(6):
++            try:
++                ask = urllib.request.Request(self.target(), headers={"Range": f"bytes={start}-{end - 1}"})
++                return urllib.request.urlopen(ask, timeout=120).read()
++            except OSError as error:
++                print("retry", attempt, error, file=sys.stderr)
++                self.real = None
++                time.sleep(2**attempt)
++        raise OSError(f"bytes {start}-{end} could not be read")
++
++    def seekable(self):
++        return True
++
++    def readable(self):
++        return True
++
++    def tell(self):
++        return self.pos
++
++    def seek(self, offset, whence=0):
++        self.pos = {0: offset, 1: self.pos + offset, 2: SIZE + offset}[whence]
++        return self.pos
++
++    def readinto(self, buffer):
++        end = min(self.pos + len(buffer), SIZE)
++        data = self.fetch(self.pos, end) if end > self.pos else b""
++        self.pos += len(data)
++        buffer[: len(data)] = data
++        return len(data)
++
++
++def main():
++    annotated = set(zipfile.ZipFile(sys.argv[1]).namelist())
++    index, out, blocks, seed = Path(sys.argv[2]), Path(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
++    remote = Remote()
++    if not index.exists():
++        members = zipfile.ZipFile(io.BufferedReader(Remote(), 1 << 22)).infolist()
++        index.write_text("".join(f"{m.filename}\t{m.header_offset}\t{m.compress_size}\t{m.file_size}\t{m.compress_type}\n"
++                                 for m in members))
++    items = sorted((int(at), int(size), name, int(kind)) for name, at, size, _, kind in
++                   (line.split("\t") for line in index.read_text().splitlines()) if name.endswith(".pdf"))
++    offsets = [item[0] for item in items]
++    out.mkdir(parents=True, exist_ok=True)
++    remote.target()
++
++    def one(number):
++        start = offsets[0] + number * BLOCK
++        data, kept = remote.fetch(start, min(start + BLOCK, SIZE)), 0
++        for at, size, name, kind in items[bisect.bisect_left(offsets, start):]:
++            head = data[at - start:at - start + 30]
++            if len(head) < 30:
++                break
++            first = at - start + 30 + sum(struct.unpack("<HH", head[26:30]))
++            if first + size > len(data):
++                break
++            _, _, ticker, year, page = name.split("/")
++            key = f"{ticker}_{year}_{page[:-4]}"
++            if f"{key}_tables.json" in annotated:
++                raw = data[first:first + size]
++                (out / f"{key}.pdf").write_bytes(zlib.decompress(raw, -15) if kind == 8 else raw)
++                kept += 1
++        return kept
++
++    random.seed(seed)
++    with ThreadPoolExecutor(6) as pool:
++        print("pages", sum(pool.map(one, random.sample(range((offsets[-1] - offsets[0]) // BLOCK), blocks))))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/tables/label_fintabnet.py b/tools/train/tables/label_fintabnet.py
+new file mode 100644
+index 0000000..e55d498
+--- /dev/null
++++ b/tools/train/tables/label_fintabnet.py
+@@ -0,0 +1,111 @@
++"""Label pages of FinTabNet with the corrected annotations of FinTabNet.c.
++
++usage: label_fintabnet.py TOKENS ANNOTATIONS.zip PAGES.jsonl.gz OUT
++
++TOKENS is the built example `table_tokens`, PAGES the output of the example
++`table_pages` for the PDFs of FinTabNet, named TICKER_YEAR_page_N.
++"""
++import gzip
++import hashlib
++import json
++import random
++import re
++import sys
++import zipfile
++
++import numpy as np
++
++import common
++
++
++def plain(text):
++    return re.sub(r"[^0-9a-z]", "", text.lower())
++
++
++def label(page, words, tables, rng):
++    """Write the labels into the page; returns the number of tables that could be matched."""
++    boxes = page["box"]
++    cx, cy = (boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2
++    if any(t["exclude_for_detection"] for t in tables):
++        page["table"] = -2
++    matched = 0
++    for number, table in enumerate(tables):
++        x0, y0, x1, y1 = table["pdf_table_bbox"]
++        region = (cx > x0 - 2) & (cx < x1 + 2) & (cy > y0 - 2) & (cy < y1 + 2)
++        page["table"][region] = -2
++        owner = np.full(len(page), -1)
++        for grown, key in ((1.0, "pdf_text_tight_bbox"), (1.0, "pdf_bbox")):
++            for at, cell in enumerate(table["cells"]):
++                box = cell.get(key)
++                if not box or not cell["pdf_text_content"].strip():
++                    continue
++                inside = (cx > box[0] - grown) & (cx < box[2] + grown) & (cy > box[1] - grown) & (cy < box[3] + grown)
++                owner[inside & (owner < 0) & region] = at
++        # The text of the cells must be the text of the words in them.
++        texts = {}
++        for at in np.flatnonzero(owner >= 0):
++            texts.setdefault(owner[at], []).append(words[at])
++        good = total = 0
++        for at, cell in enumerate(table["cells"]):
++            wanted = sorted(plain(cell["pdf_text_content"]))
++            if wanted:
++                total += 1
++                good += wanted == sorted(plain("".join(texts.get(at, []))))
++        columns = 1 + max(max(c["column_nums"]) for c in table["cells"])
++        if total < 4 or good < 0.93 * total or table["exclude_for_structure"] or columns < 2:
++            continue
++        matched += 1
++        for at, cell in enumerate(table["cells"]):
++            mine = owner == at
++            page["table"][mine] = number
++            page["rows"][mine] = min(cell["row_nums"]), max(cell["row_nums"]) + 1
++            page["cols"][mine] = min(cell["column_nums"]), max(cell["column_nums"]) + 1
++            page["header"][mine] = cell["is_column_header"]
++            page["section"][mine] = cell["is_projected_row_header"]
++    return matched
++
++
++def main():
++    binary, annotations, pages, out = sys.argv[1:]
++    rng = random.Random(5)
++    archive = zipfile.ZipFile(annotations)
++    writers = {"train": common.Writer(f"{out}-train"), "val": common.Writer(f"{out}-val")}
++    texts = []
++
++    def lines():
++        with gzip.open(pages, "rb") as f:
++            for line in f:
++                data = json.loads(line)
++                if len(data["input"]["pages"]) != 1:
++                    continue
++                texts.append((data["name"], [w["text"] for w in data["input"]["pages"][0]["words"]]))
++                yield line
++
++    seen = kept = tables_seen = tables_kept = 0
++    for name, _, _, ids, page in common.tokens(binary, lines()):
++        key, words = texts.pop(0)
++        assert name == f"{key}#0"
++        tables = json.loads(archive.read(f"{key}_tables.json"))
++        words = [words[i] for i in ids]
++        matched = label(page, words, tables, rng)
++        seen, tables_seen, tables_kept = seen + 1, tables_seen + len(tables), tables_kept + matched
++        if not matched or len(page) > 6000:
++            continue
++        # Words far from every table teach little; keep a margin of random height.
++        inside = page["table"] >= 0
++        size = np.median(page["size"][inside])
++        margin = size * rng.choice([4, 10, 20, 40, 200])
++        near = np.zeros(len(page), bool)
++        for number in set(page["table"][inside]):
++            box = page["box"][page["table"] == number]
++            near |= (page["box"][:, 3] > box[:, 1].min() - margin) & (page["box"][:, 1] < box[:, 3].max() + margin)
++        split = "val" if hashlib.sha256(key.split("_")[0].encode()).digest()[0] < 13 else "train"
++        writers[split].add(key, common.cropped(page, near))
++        kept += 1
++    for writer in writers.values():
++        writer.close()
++    print(f"pages {seen} kept {kept} tables {tables_seen} kept {tables_kept}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/tables/label_synth.py b/tools/train/tables/label_synth.py
+new file mode 100644
+index 0000000..1a247f0
+--- /dev/null
++++ b/tools/train/tables/label_synth.py
+@@ -0,0 +1,87 @@
++"""Label pages made by synth.py and render.mjs.
++
++usage: label_synth.py TOKENS PAGES.jsonl.gz FOLDER OUT
++
++PAGES is the output of the example `table_pages` for FOLDER/NAME.pdf, and
++FOLDER/NAME.words.json holds the cell of every printed word.
++"""
++import gzip
++import json
++import sys
++import zlib
++
++import numpy as np
++
++import common
++
++
++def label(page, truth):
++    truth = np.array([w + [-1] * (11 - len(w)) for w in truth], np.float32).reshape(-1, 11)
++    if not len(truth):
++        return False
++    a, b = page["box"][:, None], truth[None, :, :4]
++    wide = np.minimum(a[..., 2], b[..., 2]) - np.maximum(a[..., 0], b[..., 0])
++    tall = np.minimum(a[..., 3], b[..., 3]) - np.maximum(a[..., 1], b[..., 1])
++    shared = np.clip(wide, 0, None) * np.clip(tall, 0, None)
++    best = shared.argmax(1)
++    found = shared[np.arange(len(page)), best] > 0
++    mark = truth[best, 4:].astype(np.int64)
++    page["table"] = np.where(found, mark[:, 0], -2)
++    inside = page["table"] >= 0
++    page["rows"][inside] = mark[inside, 1:3]
++    page["cols"][inside] = mark[inside, 3:5]
++    page["header"][inside] = mark[inside, 5]
++    page["section"][inside] = mark[inside, 6]
++    return found.mean() > 0.97
++
++
++def overprinted(page):
++    """Whether words of different cells are printed over each other."""
++    box, near = page["box"], page["near"].astype(np.int64)
++    other = near.clip(0)
++    wide = np.minimum(box[:, None, 2], box[other][..., 2]) - np.maximum(box[:, None, 0], box[other][..., 0])
++    tall = np.minimum(box[:, None, 3], box[other][..., 3]) - np.maximum(box[:, None, 1], box[other][..., 1])
++    size = page["size"][:, None]
++    return ((near >= 0) & (wide > 0.3 * size) & (tall > 0.5 * size)).any(1).mean() > 0.02
++
++
++def lost(text):
++    """Text whose letters did not survive the way through the PDF."""
++    return any(c == "\ufffd" or "\ue000" <= c <= "\uf8ff" or c < " " for c in text)
++
++
++def main():
++    binary, pages, folder, out = sys.argv[1:]
++    writers = {"train": common.Writer(f"{out}-train"), "val": common.Writer(f"{out}-val")}
++
++    def lines():
++        with gzip.open(pages, "rb") as f:
++            for line in f:
++                data = json.loads(line)
++                for at, page in enumerate(data["input"]["pages"]):
++                    words = page["words"]
++                    if sum(lost(w["text"]) for w in words) > 0.02 * len(words):
++                        damaged.add(f"{data['name']}#{at}")
++                yield line
++
++    damaged = set()
++    truth, name_of_truth = None, None
++    seen = kept = 0
++    for name, _, _, ids, page in common.tokens(binary, lines()):
++        document, number = name.rsplit("#", 1)
++        if document != name_of_truth:
++            with open(f"{folder}/{document}.words.json") as f:
++                truth, name_of_truth = json.load(f), document
++        seen += 1
++        if name in damaged:
++            continue
++        if int(number) < len(truth) and len(page) and not overprinted(page) and label(page, truth[int(number)]):
++            writers["val" if zlib.crc32(document.encode()) % 16 == 0 else "train"].add(name, page)
++            kept += 1
++    for writer in writers.values():
++        writer.close()
++    print(f"pages {seen} kept {kept}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/tables/model.py b/tools/train/tables/model.py
+new file mode 100644
+index 0000000..3cae20c
+--- /dev/null
++++ b/tools/train/tables/model.py
+@@ -0,0 +1,135 @@
++"""The network of the table reader."""
++import torch
++from torch import nn
++from torch.nn.functional import embedding
++
++TRAITS, SLOTS, SHAPES = 48, 32, 4096
++LEFT, RIGHT, ABOVE, BELOW, SLANTED = 0, 6, 12, 20, 28
++# The neighbours whose relation to the word is asked for.
++ASKED = [RIGHT, ABOVE, SLANTED, SLANTED + 1, BELOW, SLANTED + 2, SLANTED + 3]
++WORD_OUT = 5  # in a table, header, section row, spans columns, spans rows
++PAIR_OUT = 4  # same table, same row, same column, same cell
++BOND = 28
++TOLD = 3  # the rules were asked, they put the word in a table, in its heading
++
++
++def relations(a, b):
++    """How the places the rules give two words relate, as `Told::relation` in Rust."""
++    a = a[:, None]
++    same = (a[..., 0] > 0) & (a[..., 0] == b[..., 0])
++    meets = lambda k: same & (a[..., k] < b[..., k + 1]) & (b[..., k] < a[..., k + 1])
++    out = [same, meets(1), meets(3), same & (a[..., 1:5] == b[..., 1:5]).all(-1),
++           (a[..., 0] > 0) & (b[..., 0] > 0) & ~same, (a[..., 0] > 0) != (b[..., 0] > 0)]
++    return [v.float() for v in out]
++
++
++def bonds(page, near):
++    """Numbers that describe each neighbour as seen from the word: [words * slots, BOND]."""
++    box, size, base = page["box"], page["size"], page["base"]
++    other = near.clamp(min=0)
++    a, b = box[:, None, :], box[other]
++    s = (size[:, None] + size[other]) / 2
++    ha, hb = a[..., 3] - a[..., 1], b[..., 3] - b[..., 1]
++    wa, wb = a[..., 2] - a[..., 0], b[..., 2] - b[..., 0]
++    left, right = (b[..., 0] - a[..., 0]) / s, (b[..., 2] - a[..., 2]) / s
++    middle = (left + right) / 2
++    rise = ((b[..., 1] + b[..., 3]) - (a[..., 1] + a[..., 3])) / 2 / s
++    gap = torch.maximum(b[..., 0] - a[..., 2], a[..., 0] - b[..., 2]) / s
++    drop = torch.maximum(b[..., 1] - a[..., 3], a[..., 1] - b[..., 3]) / s
++    level = (base[other] - base[:, None]) / s
++    far = lambda d: torch.sign(d) * torch.log1p(d.abs())
++    close = lambda d: torch.exp(-((d / 0.25) ** 2))
++    shared = (torch.minimum(a[..., 2], b[..., 2]) - torch.maximum(a[..., 0], b[..., 0])).clamp(min=0)
++    tall = (torch.minimum(a[..., 3], b[..., 3]) - torch.maximum(a[..., 1], b[..., 1])).clamp(min=0)
++    drawn = page["drawn"].long()
++    traits = page["traits"]
++    out = [
++        far(left), far(right), far(middle), far(rise), far(gap), far(drop),
++        close(left), close(right), close(middle), close(level),
++        shared / torch.minimum(wa, wb).clamp(min=0.1), tall / torch.minimum(ha, hb).clamp(min=0.1),
++        torch.log(size[other] / size[:, None]).clamp(-2, 2),
++        (page["font"][other] == page["font"][:, None]).float(),
++        (traits[other][..., 1] == traits[:, None, 1]).float(),
++        traits[other][..., 9] * traits[:, None, 9],
++    ] + [((drawn >> bit) & 1).float() for bit in range(6)] + relations(page["told"], page["told"][other])
++    # Stacked by feature and turned: the product that follows takes that without a copy.
++    return (torch.stack(out) * (near >= 0)).view(BOND, -1).T
++
++
++class Layer(nn.Module):
++    def __init__(self, width, heads, bond):
++        super().__init__()
++        self.heads, self.width = heads, width
++        self.before = nn.LayerNorm(width)
++        self.ask = nn.Linear(width, 3 * width)
++        self.lean = nn.Linear(bond, heads)
++        self.answer = nn.Linear(width + heads * bond, width)
++        self.between = nn.LayerNorm(width)
++        self.up = nn.Linear(width, 2 * width)
++        self.down = nn.Linear(2 * width, width)
++
++    def forward(self, x, seek, gone, bond):
++        """`seek` holds the neighbours as rows of (word, head): [words * heads, slots]."""
++        n, h = len(x), self.heads
++        q, key, value = self.ask(self.before(x)).view(n, 3, h, -1).unbind(1)
++        d = q.shape[-1]
++        key = embedding(seek, key.reshape(n * h, d))
++        value = embedding(seek, value.reshape(n * h, d))
++        score = torch.bmm(key, q.reshape(n * h, d, 1)).view(n, h, -1) / d**0.5
++        score = score + self.lean(bond).transpose(1, 2)
++        score = score.masked_fill(gone[:, None], -1e4)
++        # A silent entry of score zero lets a word look at nobody.
++        score = torch.cat([score, score.new_zeros(n, h, 1)], -1).softmax(-1)[..., :-1]
++        seen = torch.bmm(score.reshape(n * h, 1, -1), value).view(n, -1)
++        how = torch.bmm(score, bond).view(n, -1)
++        x = x + self.answer(torch.cat([seen, how], -1))
++        return x + self.down(torch.relu(self.up(self.between(x))))
++
++
++class Reader(nn.Module):
++    def __init__(self, width=128, layers=5, heads=8, shape=24, bond=32, pair=64):
++        super().__init__()
++        self.shape = nn.Embedding(SHAPES, shape)
++        nn.init.normal_(self.shape.weight, std=0.1)
++        self.enter = nn.Linear(TRAITS + TOLD + shape, width)
++        self.enter2 = nn.Linear(width, width)
++        self.slot = nn.Parameter(torch.randn(SLOTS, bond) * 0.1)
++        self.bond = nn.Linear(BOND, bond)
++        self.bond2 = nn.Linear(bond, bond)
++        self.layers = nn.ModuleList(Layer(width, heads, bond) for _ in range(layers))
++        self.after = nn.LayerNorm(width)
++        self.word = nn.Linear(width, WORD_OUT)
++        self.here = nn.Linear(width, pair)
++        self.there = nn.Linear(width, pair)
++        self.link = nn.Linear(bond, pair)
++        self.pair = nn.Linear(2 * pair, PAIR_OUT)
++
++    def forward(self, page):
++        near = page["near"]
++        gone = near < 0
++        bond = self.bond(bonds(page, near)).view(len(near), SLOTS, -1)
++        bond = self.bond2(torch.relu(bond + self.slot))
++        heads = self.layers[0].heads
++        seek = near.clamp(min=0)[:, None] * heads + torch.arange(heads)[:, None]
++        seek = seek.view(-1, SLOTS)
++        told = page["told"]
++        told = torch.stack([told[:, 0] >= 0, told[:, 0] > 0, told[:, 5] > 0], -1).float()
++        x = torch.cat([page["traits"], told, self.shape(page["shape"])], -1)
++        x = self.enter2(torch.relu(self.enter(x)))
++        for layer in self.layers:
++            x = layer(x, seek, gone, bond)
++        x = self.after(x)
++        asked = near[:, ASKED].clamp(min=0)
++        here, there = self.here(x)[:, None], self.there(x)[asked]
++        both = torch.cat([torch.relu(here + there + self.link(bond[:, ASKED])), here * there], -1)
++        return self.word(x).float(), self.pair(both).float()
++
++
++def widened(state):
++    """Weights of a network that was trained without the hints of the rules."""
++    old = state["bond.weight"].shape[1]
++    if old < BOND:
++        grown = lambda w, at, more: torch.cat([w[:, :at], w.new_zeros(len(w), more), w[:, at:]], 1)
++        state["bond.weight"] = grown(state["bond.weight"], old, BOND - old)
++        state["enter.weight"] = grown(state["enter.weight"], TRAITS, TOLD)
++    return state
+diff --git a/tools/train/tables/pack_fintabnet.py b/tools/train/tables/pack_fintabnet.py
+new file mode 100644
+index 0000000..61f66ae
+--- /dev/null
++++ b/tools/train/tables/pack_fintabnet.py
+@@ -0,0 +1,36 @@
++"""Keep what training needs of the annotations of FinTabNet.c in one zip file.
++
++usage: pack_fintabnet.py FinTabNet.c-PDF_Annotations.tar.gz|FOLDER OUT.zip
++"""
++import json
++import sys
++import tarfile
++import zipfile
++from pathlib import Path
++
++TABLE = ("exclude_for_structure", "exclude_for_detection", "pdf_table_bbox")
++CELL = ("row_nums", "column_nums", "is_column_header", "is_projected_row_header", "pdf_text_content",
++        "pdf_text_tight_bbox", "pdf_bbox")
++
++
++def pages(source):
++    if source.is_dir():
++        for path in sorted(source.iterdir()):
++            yield path.name, path.read_bytes()
++        return
++    with tarfile.open(source) as archive:
++        for member in archive:
++            if member.name.endswith(".json"):
++                yield member.name.rsplit("/", 1)[-1], archive.extractfile(member).read()
++
++
++def main():
++    with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED, compresslevel=6) as out:
++        for name, data in pages(Path(sys.argv[1])):
++            tables = [{k: t[k] for k in TABLE} | {"cells": [{k: c.get(k) for k in CELL} for c in t["cells"]]}
++                      for t in json.loads(data, parse_float=lambda v: round(float(v), 2))]
++            out.writestr(name, json.dumps(tables, separators=(",", ":"), ensure_ascii=False))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/tables/render.mjs b/tools/train/tables/render.mjs
+new file mode 100644
+index 0000000..6dc7b5f
+--- /dev/null
++++ b/tools/train/tables/render.mjs
+@@ -0,0 +1,38 @@
++// Print pages made by synth.py and write down the cell of every word.
++// usage: node render.mjs PLAYWRIGHT_MODULE FILE.html... (writes FILE.pdf and FILE.words.json)
++import { pathToFileURL } from "node:url";
++import { writeFileSync } from "node:fs";
++const [, , library, ...files] = process.argv;
++const { chromium } = (await import(pathToFileURL(library).href)).default;
++const browser = await chromium.launch();
++for (const file of files) {
++  const page = await browser.newPage({ viewport: { width: 816, height: 1056 } });
++  await page.emulateMedia({ media: "print" });
++  await page.goto(pathToFileURL(file).href);
++  const words = await page.evaluate(() =>
++    [...document.querySelectorAll("section")].map((section) => {
++      const home = section.getBoundingClientRect();
++      const out = [];
++      const walk = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
++      while (walk.nextNode()) {
++        const node = walk.currentNode;
++        const cell = node.parentElement.closest("td");
++        const mark = cell?.dataset.c ? cell.dataset.c.split(",").map(Number) : null;
++        for (const m of node.data.matchAll(/\S+/g)) {
++          const range = document.createRange();
++          range.setStart(node, m.index);
++          range.setEnd(node, m.index + m[0].length);
++          for (const r of range.getClientRects()) {
++            const box = [r.left - home.left, r.top - home.top, r.right - home.left, r.bottom - home.top];
++            if (r.width > 0 && box[1] < home.height && box[0] < home.width) out.push([...box.map((v) => Math.round(v * 75) / 100), ...(mark ?? [-1])]);
++          }
++        }
++      }
++      return out;
++    }));
++  const base = file.replace(/\.html$/, "");
++  await page.pdf({ path: `${base}.pdf`, width: "816px", height: "1056px", printBackground: true, margin: { top: 0, right: 0, bottom: 0, left: 0 } });
++  writeFileSync(`${base}.words.json`, JSON.stringify(words));
++  await page.close();
++}
++await browser.close();
+diff --git a/tools/train/tables/synth.py b/tools/train/tables/synth.py
+new file mode 100644
+index 0000000..e7842ab
+--- /dev/null
++++ b/tools/train/tables/synth.py
+@@ -0,0 +1,687 @@
++"""Compose pages with tables of known structure as HTML.
++
++usage: synth.py ANNOTATIONS.zip OUT.html PAGES SEED
++
++Contents come from the annotations of FinTabNet.c (companies of the training
++part only) and from recipes for rate grids, text tables, lists and forms. The
++script render.mjs prints the page and writes down which word stands in which cell.
++"""
++import hashlib
++import html
++import json
++import random
++import sys
++import zipfile
++from pathlib import Path
++
++W, H = 816, 1056
++FONTS = ["Liberation Sans", "Liberation Serif", "Carlito", "Caladea", "Inter", "DejaVu Sans", "DejaVu Serif",
++         "Liberation Mono", "FreeSans", "FreeSerif", "Bitstream Charter", "Inter Display", "JetBrains Mono"]
++FONT_WEIGHTS = [22, 18, 16, 6, 8, 5, 3, 3, 5, 4, 3, 4, 1]
++
++
++class Pool:
++    """Tables and phrases taken from real annual reports."""
++
++    def __init__(self, folder, rng, count=4000):
++        archive = zipfile.ZipFile(folder)
++        files = sorted(archive.namelist())
++        rng.shuffle(files)
++        self.tables, self.labels, self.heads, self.prose = [], [], [], []
++        for name in files:
++            if hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13:
++                continue
++            for t in json.loads(archive.read(name)):
++                cells = [(min(c["row_nums"]), max(c["row_nums"]) + 1, min(c["column_nums"]), max(c["column_nums"]) + 1,
++                          c["pdf_text_content"].strip(), c["is_column_header"], c["is_projected_row_header"])
++                         for c in t["cells"]]
++                if t["exclude_for_structure"] or not any(c[5] for c in cells):
++                    continue
++                self.tables.append(cells)
++                for c in cells:
++                    if not c[4]:
++                        continue
++                    if c[5]:
++                        self.heads.append(c[4])
++                    elif c[2] == 0:
++                        (self.prose if len(c[4]) > 70 else self.labels).append(c[4])
++            if len(self.tables) >= count:
++                break
++
++    def sentence(self, rng, words):
++        out = []
++        while len(out) < words:
++            text = rng.choice(self.labels if rng.random() < 0.8 else self.prose).split()
++            text[0] = text[0].lower() if rng.random() < 0.7 else text[0]
++            out += text + rng.choice([["and"], ["of"], ["the"], ["in"], ["for"], ["to"], ["with"], [], ["by"], ["as"]])
++        out = out[:words]
++        return (" ".join(out)).capitalize() + rng.choice([".", ".", ".", ";", ":"])
++
++    def paragraph(self, rng, words):
++        out = []
++        while words > 0:
++            n = min(words, rng.randint(7, 28))
++            out.append(self.sentence(rng, max(n, 3)))
++            words -= n
++        return " ".join(out)
++
++
++# A table is a list of cells (row, end row, column, end column, text, header, section).
++
++def shape(cells):
++    return max(c[1] for c in cells), max(c[3] for c in cells)
++
++
++def number(rng, kind):
++    big = lambda: f"{int(10 ** rng.uniform(0, 6)):,}"
++    if kind == "money":
++        return big()
++    if kind == "rate":
++        return f"{rng.uniform(0, 3):.{rng.choice([2, 3, 3, 4])}f}"
++    if kind == "price":
++        return f"{10 ** rng.uniform(0.5, 4):,.2f}"
++    if kind == "percent":
++        return f"{rng.uniform(-20, 100):.{rng.choice([0, 1, 1, 2])}f}%"
++    if kind == "small":
++        return str(rng.randint(0, 99))
++    if kind == "signed":
++        text = big()
++        return f"({text})" if rng.random() < 0.4 else text
++    if kind == "code":
++        return "".join(rng.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(rng.randint(1, 6)))
++    if kind == "date":
++        return f"{rng.randint(1, 12)}/{rng.randint(1, 28)}/{rng.randint(1998, 2026)}"
++    if kind == "flag":
++        return rng.choice(["Y", "N", "X", "Yes", "No", "n/a", "N/A", "NA"])
++    return rng.choice(["-", "—", "–", "n/a", "N/A", "0", "0.00"])
++
++
++KINDS = ["money", "rate", "price", "percent", "small", "signed", "code", "date", "flag"]
++WORDS = ("Plan Rate Factor Territory Class Tier Base Premium Annual Monthly Regular Male Female Age Issue Attained Limit "
++         "Deductible Coverage Liability Collision Comprehensive Current Proposed Change Total Average Group Zone Code Form "
++         "Number Description Type Year Month Model Make Symbol Score Loss Ratio Earned Written Policy Policies Count Units "
++         "Standard Preferred Select Ultra Tobacco Non-Tobacco Smoker Single Joint Individual Family Benefit Period Days "
++         "Days/Week Option Elimination Lifetime Quarter Budget Actual Variance Region Country Product Price Quantity Status "
++         "Owner Date Start End Minimum Maximum Mean Median Low High Length Width Height Weight Volume Speed Power Voltage "
++         "Current Temperature Pressure Method Baseline Accuracy Precision Recall Name Title Department Location Address "
++         "Phone Email Notes Reference Section Item Part Page Schedule Exhibit Indicated Credibility Trend Frequency Severity "
++         "Incurred Paid Claims Exposure Fixed Expense Variable Commission Taxes Profit Selected Final").split()
++
++
++def phrase(rng, low, high):
++    return " ".join(rng.choice(WORDS) for _ in range(rng.randint(low, high)))
++
++
++def groups(rng, columns, least=2, most=6):
++    """Cut a range of columns into runs."""
++    first, last = columns
++    out = []
++    while first < last:
++        n = min(last - first, rng.randint(least, most))
++        out.append((first, first + n))
++        first += n
++    return out
++
++
++def grid(rng, pool, rows=None, cols=None):
++    """A table of figures with one to four levels of headings."""
++    cols = cols or rng.choice([3, 4, 5, 5, 6, 7, 8, 9, 10, 12, 14, 17, 21, 26])
++    rows = rows or int(10 ** rng.uniform(0.5, 1.8))
++    stub = rng.choice([1, 1, 1, 1, 1, 2, 2, 3])
++    stub = min(stub, cols - 1)
++    levels = rng.choices([0, 1, 2, 3, 4], [3, 45, 32, 15, 5])[0]
++    cells = []
++    if levels:
++        period = rng.choice([0, 0, 2, 3, 4, 5])
++        names = [rng.choice([phrase(rng, 1, 2), phrase(rng, 1, 3), str(rng.randint(1990, 2026)), number(rng, "small"),
++                             f"{rng.choice(WORDS)} {rng.choice('ABCDEFGHIJKLMN')}", rng.choice(pool.heads)[:60]])
++                 for _ in range(max(period, 1))]
++        style = rng.random()
++        run = rng.randint(0, 30)
++        for c in range(stub, cols):
++            if style < 0.12:
++                text = str(run + c)
++            elif style < 0.2:
++                text = str(2000 + (run + c) % 26)
++            elif period:
++                text = names[(c - stub) % period]
++            elif style < 0.6:
++                text = phrase(rng, 1, 3)
++            else:
++                text = rng.choice(pool.heads)[:rng.choice([12, 25, 60])]
++            cells.append([levels - 1, levels, c, c + 1, text, 1, 0])
++        spans = [(c, c + 1) for c in range(stub, cols)]
++        for level in range(levels - 2, -1, -1):
++            wide = period if period and level == levels - 2 else 0
++            top = level == 0 and rng.random() < 0.35
++            parts = [(stub, cols)] if top else (
++                [(c, min(c + wide, cols)) for c in range(stub, cols, wide)] if wide else
++                [(spans[a][0], spans[b - 1][1]) for a, b in groups(rng, (0, len(spans)), 1, 5)])
++            for a, b in parts:
++                text = "" if rng.random() < 0.06 else rng.choice(
++                    [phrase(rng, 1, 3), phrase(rng, 2, 5), rng.choice(pool.heads)[:60], str(rng.randint(1995, 2026)),
++                     f"({phrase(rng, 1, 2)})"])
++                if b - a == 1 and rng.random() < 0.4:
++                    # One heading over several levels.
++                    for c in cells:
++                        if c[2] == a and c[3] == b and c[0] == level + 1:
++                            c[0] = level
++                    continue
++                cells.append([level, level + 1, a, b, text, 1, 0])
++            spans = parts
++        for c in range(stub):
++            text = "" if rng.random() < 0.3 else rng.choice(
++                [phrase(rng, 1, 2), phrase(rng, 1, 1), "(in millions)", "(Dollars in thousands)", rng.choice(pool.heads)[:30]])
++            if levels > 1 and rng.random() < 0.5:
++                cells.append([0, levels, c, c + 1, text, 1, 0])
++            else:
++                cells.append([levels - 1, levels, c, c + 1, text, 1, 0])
++        if rng.random() < 0.12:
++            for c in cells:
++                c[0:2] = [c[0] + 1, c[1] + 1]
++            cells.append([0, 1, 0, cols, phrase(rng, 2, 6), 1, 0])
++            levels += 1
++        elif rng.random() < 0.12:
++            unit = [rng.choice(["($)", "(%)", "(mm)", "$000", "%", "(1)", "(a)", "(b)", "[A]", "(2)", "in %"]) for _ in range(cols)]
++            cells += [[levels, levels + 1, c, c + 1, unit[c] if c >= stub or rng.random() < 0.3 else "", 1, 0] for c in range(cols)]
++            levels += 1
++    same = rng.random() < 0.6
++    kind = rng.choice(KINDS[:6])
++    kinds = [kind if same else rng.choice(KINDS) for _ in range(cols)]
++    empty = rng.choice([0, 0, 0.02, 0.1, 0.3])
++    lead = rng.choice(["age", "label", "label", "label", "words", "year", "code", "range"])
++    start = rng.randint(0, 60)
++    r = levels
++    section = rng.choice([0, 0, 0, 0.08, 0.2])
++    for i in range(rows):
++        if rng.random() < section and i + 1 < rows:
++            cells.append([r, r + 1, 0, cols, rng.choice([rng.choice(pool.labels)[:60], phrase(rng, 1, 4)]) + rng.choice(["", ":"]), 0, 1])
++            r += 1
++        label = {"age": str(start + i), "year": str(1990 + (start + i) % 36), "label": rng.choice(pool.labels),
++                 "words": phrase(rng, 1, 4), "code": number(rng, "code"),
++                 "range": f"{start + 5 * i}-{start + 5 * i + 4}"}[lead]
++        cells.append([r, r + 1, 0, 1, label, 0, 0])
++        for c in range(1, stub):
++            cells.append([r, r + 1, c, c + 1, number(rng, rng.choice(["code", "date", "small"])) if rng.random() < 0.5 else phrase(rng, 1, 3), 0, 0])
++        for c in range(stub, cols):
++            text = "" if rng.random() < empty else number(rng, kinds[c]) if rng.random() < 0.95 else number(rng, "none")
++            cells.append([r, r + 1, c, c + 1, text, 0, 0])
++        r += 1
++    if stub > 1 and rows > 5 and rng.random() < 0.6:
++        cells = grouped(rng, cells, levels, r)
++    return cells
++
++
++def grouped(rng, cells, first, last):
++    """Join the first cells of runs of rows into one."""
++    out = [c for c in cells if not (c[2] == 0 and c[3] == 1 and c[0] >= first)]
++    breaks = {c[0] for c in cells if c[6]}
++    held = {c[0]: c for c in cells if c[2] == 0 and c[3] == 1 and c[0] >= first}
++    r = first
++    while r < last:
++        if r in breaks or r not in held:
++            r += 1
++            continue
++        end = r + 1
++        want = rng.randint(1, 7)
++        while end < last and end not in breaks and end in held and end - r < want:
++            end += 1
++        out.append([r, end, 0, 1, held[r][4], 0, 0])
++        r = end
++    return out
++
++
++def prosaic(rng, pool):
++    """A table of text whose cells run over several lines."""
++    cols = rng.choice([2, 2, 3, 3, 3, 4, 4, 5, 6, 7])
++    rows = rng.randint(2, 16)
++    cells = [[0, 1, c, c + 1, phrase(rng, 1, 3) if rng.random() < 0.95 else "", 1, 0] for c in range(cols)]
++    lengths = [rng.choice([1, 2, 3, 6, 12, 25]) for _ in range(cols)]
++    if rng.random() < 0.15:
++        cells = []
++    r = 1 if cells else 0
++    for _ in range(rows):
++        if rng.random() < 0.06:
++            cells.append([r, r + 1, 0, cols, phrase(rng, 1, 5), 0, 1])
++            r += 1
++        for c in range(cols):
++            n = max(1, int(lengths[c] * rng.uniform(0.4, 1.6)))
++            text = "" if rng.random() < 0.05 else (pool.sentence(rng, n) if n > 3 else rng.choice(
++                [phrase(rng, 1, 2), rng.choice(pool.labels)[:50], number(rng, rng.choice(KINDS))]))
++            cells.append([r, r + 1, c, c + 1, text, 0, 0])
++        r += 1
++    if cols > 2 and rng.random() < 0.3:
++        cells = grouped(rng, cells, 1 if cells[0][5] else 0, r)
++    return cells
++
++
++def statement(rng, pool):
++    """Sections with blank bands between them, columns that only some sections
++    fill, and totals that add up. Returns the cells and the space above rows."""
++    cols = rng.choice([2, 3, 3, 4, 4, 5, 6, 7, 9])
++    cells, breaks, r = [], {}, 0
++    if rng.random() < 0.8:
++        if cols > 3 and rng.random() < 0.4:
++            half = 1 + (cols - 1) // 2
++            for a, b in ((1, half), (half, cols)):
++                cells.append([0, 1, a, b, phrase(rng, 1, 3), 1, 0])
++            r = 1
++        for c in range(cols):
++            text = "" if c == 0 and rng.random() < 0.7 else rng.choice([str(rng.randint(1995, 2026)), phrase(rng, 1, 3)])
++            cells.append([r, r + 1, c, c + 1, text, 1, 0])
++        r += 1
++    band = rng.choice([0, 8, 14, 24, 40, 70])
++    wide = rng.choice([0, 0, 1])
++    places = rng.choice([0, 0, 0, 1, 2])
++    show = lambda v: f"({abs(v):,.{places}f})" if v < 0 else f"{v:,.{places}f}"
++    whole = [0.0] * cols
++    parts = rng.choice([1, 2, 2, 3, 3, 4, 6])
++    for part in range(parts):
++        # The columns this section fills; the last one often holds only sums.
++        used = [c for c in range(1, cols) if rng.random() < rng.choice([0.35, 0.7, 1])] or [rng.randrange(1, cols)]
++        if r:
++            breaks[r] = band * rng.uniform(0.5, 1.5) if part or rng.random() < 0.3 else 0
++        if rng.random() < 0.75:
++            cells.append([r, r + 1, 0, cols, rng.choice([phrase(rng, 1, 4), rng.choice(pool.labels)[:60]]) + rng.choice(["", ":"]), 0, 1])
++            r += 1
++        sums, lines = [0.0] * cols, rng.randint(1, 9)
++        for _ in range(lines):
++            cells.append([r, r + 1, 0, 1, rng.choice(pool.labels), 0, 0])
++            for c in used:
++                if rng.random() < 0.85:
++                    value = round(10 ** rng.uniform(0, 5) * rng.choice([1, 1, 1, 1, -1]), places)
++                    sums[c] += value
++                    cells.append([r, r + 1, c, c + 1, show(value), 0, 0])
++                elif rng.random() < 0.5:
++                    cells.append([r, r + 1, c, c + 1, rng.choice(["-", "—"]), 0, 0])
++            r += 1
++        if lines > 1 and rng.random() < 0.8:
++            if rng.random() < 0.3:
++                breaks[r] = band * rng.uniform(0.2, 1)
++            cells.append([r, r + 1, 0, 1, rng.choice(["", "Total", f"Total {phrase(rng, 1, 3).lower()}", "Subtotal"]), 0, 0])
++            cells += [[r, r + 1, c, c + 1, show(sums[c]), 0, 0] for c in used]
++            r += 1
++        whole = [a + b for a, b in zip(whole, sums)]
++    if parts > 1 and rng.random() < 0.7:
++        breaks[r] = band * rng.uniform(0.5, 2.5)
++        cells.append([r, r + 1, 0, 1, rng.choice(["Total", "Net", f"Net {phrase(rng, 1, 2).lower()}", "Balance"]), 0, 0])
++        cells += [[r, r + 1, c, c + 1, show(whole[c]), 0, 0] for c in range(1, cols) if whole[c] or wide]
++        r += 1
++    known = {(c[0], c[2]) for c in cells}
++    held = {c[0] for c in cells if c[6]}
++    cells += [[i, i + 1, c, c + 1, "", 0, 0] for i in range(max([c[1] for c in cells if c[5]] or [0]), r)
++              for c in range(cols) if i not in held and (i, c) not in known]
++    return cells, breaks
++
++
++def register(rng, pool):
++    """Names with one or two values: lists, contents, small forms."""
++    rows = rng.randint(3, 30)
++    cols = rng.choice([2, 2, 2, 3])
++    cells = []
++    r = 0
++    if rng.random() < 0.55:
++        blank = rng.random() < 0.5
++        for c in range(cols):
++            cells.append([0, 1, c, c + 1, "" if c == 0 and blank else phrase(rng, 1, 2), 1, 0])
++        r = 1
++    kind = rng.choice(KINDS + ["words", "words"])
++    page = rng.randint(1, 40)
++    leader = rng.random() < 0.25
++    for _ in range(rows):
++        page += rng.randint(0, 6)
++        label = rng.choice(pool.labels)[:rng.choice([30, 60, 100])]
++        if cols == 2 and leader:
++            label += " " + "." * rng.randint(5, 40)
++        row = [label] if cols == 2 else [f"Item {rng.randint(1, 20)}{rng.choice(['', 'A', 'B'])}.", label]
++        row.append(str(page) if leader else phrase(rng, 1, 4) if kind == "words" else number(rng, kind))
++        for c, text in enumerate(row):
++            cells.append([r, r + 1, c, c + 1, text, 0, 0])
++        r += 1
++    return cells
++
++
++def altered(rng, cells):
++    """A real table with columns or rows taken away or repeated."""
++    rows, cols = shape(cells)
++    cells = [list(c) for c in cells]
++    if cols > 3 and rng.random() < 0.3:
++        gone = rng.randrange(1, cols)
++        out = []
++        for c in cells:
++            if c[2] <= gone < c[3]:
++                c[3] -= 1
++            elif c[2] > gone:
++                c[2] -= 1
++                c[3] -= 1
++            if c[3] > c[2]:
++                out.append(c)
++        cells = out
++    if rng.random() < 0.25:
++        body = [r for r in range(rows) if not any(c[5] and c[0] <= r < c[1] for c in cells)
++                and all(c[1] - c[0] == 1 for c in cells if c[0] <= r < c[1])]
++        extra = rng.randint(1, 3) * len(body)
++        at = rows
++        for i in range(min(extra, 60)):
++            r = body[i % len(body)]
++            cells += [[at, at + 1, *c[2:]] for c in cells if c[0] == r and c[1] == r + 1]
++            at += 1
++    if rng.random() < 0.2:
++        # The stub heading is often missing in filings.
++        for c in cells:
++            if c[5] and c[2] == 0 and c[3] == 1:
++                c[4] = ""
++    return cells
++
++
++def aside(rng, cells):
++    """The same columns twice, side by side, as one table."""
++    rows, cols = shape(cells)
++    head = max([c[1] for c in cells if c[5]] or [0])
++    if any(c[1] - c[0] > 1 and c[0] >= head for c in cells) or any(c[6] for c in cells) or cols > 5:
++        return cells
++    out = [c for c in cells if c[0] < head]
++    body = rows - head
++    half = (body + 1) // 2
++    for c in cells:
++        if c[0] < head:
++            out.append([c[0], c[1], c[2] + cols, c[3] + cols, *c[4:]])
++        else:
++            i = c[0] - head
++            shift = cols if i >= half else 0
++            r = head + i % half if i >= half else c[0]
++            out.append([r, r + 1, c[2] + shift, c[3] + shift, *c[4:]])
++    return out
++
++
++def style(rng):
++    s = {
++        "size": rng.choice([5, 6, 6.5, 7, 7.5, 8, 8, 8.5, 9, 9, 9.5, 10, 10, 11, 12]),
++        "family": rng.choices(FONTS, FONT_WEIGHTS)[0],
++        "line": rng.choice([1.0, 1.05, 1.1, 1.15, 1.2, 1.3, 1.45]),
++        "px": rng.choice([0, 1, 2, 3, 4, 5, 6, 8, 12]),
++        "py": rng.choice([0, 0, 0.5, 1, 1, 2, 3, 4, 6]),
++        "rules": rng.choices(["none", "all", "rows", "head", "headband", "outer", "cols", "groups", "sparse"],
++                             [24, 26, 11, 10, 6, 4, 3, 11, 5])[0],
++        "ink": rng.choice(["#000", "#000", "#333", "#888", "#bbb", "#1a4f8b", "#c00"]),
++        "thick": rng.choice([0.5, 0.75, 1, 1, 1.5, 2]),
++        "zebra": rng.random() < 0.16,
++        "headfill": rng.choice(["", "", "", "#ddd", "#e8eef7", "#1f3864", "#cfe2cf", "#f4f4f4"]),
++        "headbold": rng.random() < 0.65,
++        "headalign": rng.choice(["center", "center", "center", "left", "right", "match"]),
++        "headbase": rng.choice(["bottom", "bottom", "middle", "top"]),
++        "align": rng.choice(["right", "right", "right", "center", "center", "left", "match"]),
++        "base": rng.choice(["top", "middle", "bottom", "baseline"]),
++        "stub": rng.choice(["left", "left", "left", "left", "center", "right"]),
++        "width": rng.choice(["auto", "auto", "100%", "100%", "85%", "70%", "50%"]),
++        "place": rng.choice(["0", "0", "0 auto", "0 auto", "0 0 0 40px"]),
++        "dollar": rng.choice(["", "", "", "near", "edge", "edge", "every"]),
++        "indent": rng.random() < 0.3,
++        "sectionbold": rng.random() < 0.6,
++        "stubbold": rng.random() < 0.12,
++        "totals": rng.random() < 0.3,
++        "nowrap": rng.random() < 0.35,
++        "vertical": rng.random() < 0.02,
++        "gap": rng.choice([0, 0, 0, 0, 6, 12, 20]),
++        "headitalic": rng.random() < 0.05,
++        "caps": rng.random() < 0.08,
++    }
++    if s["rules"] == "groups":
++        s["gap"] = s["gap"] or rng.choice([6, 10, 16])
++    return s
++
++
++def text_of(rng, s, cell, figure):
++    text, header = cell[4], cell[5]
++    out = html.escape(text)
++    if figure and not header and s["dollar"] and "%" not in text and text[:1].isdigit():
++        if s["dollar"] == "every" or cell[7]:
++            sign = '<span style="float:left">$</span>' if s["dollar"] != "near" else rng.choice(["$", "$ "])
++            out = sign + out
++    return out
++
++
++def table_html(rng, cells, number_of_table, s, breaks={}):
++    rows, cols = shape(cells)
++    if s["headalign"] == "match":
++        s["headalign"] = s["align"] if s["align"] != "match" else "left"
++    heads = max([c[1] for c in cells if c[5]] or [0])
++    figures = {}
++    for c in cells:
++        if not c[5] and c[3] - c[2] == 1 and c[4]:
++            figures.setdefault(c[2], []).append(any(ch.isdigit() for ch in c[4]) and len(c[4]) < 14)
++    aligns = [s["stub"] if c == 0 else (s["align"] if s["align"] != "match" else rng.choice(["left", "center", "right"]))
++              if sum(figures.get(c, [0])) * 2 >= len(figures.get(c, [0])) else rng.choice(["left", "left", "center"])
++              for c in range(cols)]
++    line = f"{s['thick']}px solid {s['ink']}"
++    grid_of = {}
++    for c in cells:
++        c = list(c)
++        c.append(c[0] == heads or (s["totals"] and c[0] == rows - 1))
++        grid_of.setdefault(c[0], []).append(c)
++    pads = [rng.choice([0, 8, 16, 24]) if s["indent"] else 0 for _ in range(rows)]
++    out = [f'<table style="border-collapse:{"separate" if s["gap"] else "collapse"};border-spacing:{s["gap"]}px 0;'
++           f'width:{s["width"]};margin:{s["place"]};font:{s["size"]}pt/{s["line"]} \'{s["family"]}\';'
++           + (f"border:{line};" if s["rules"] in ("all", "outer", "rows") and not s["gap"] else "")
++           + ("table-layout:fixed;" if s["width"] != "auto" and rng.random() < 0.1 else "") + '">']
++    widths = rng.random() < 0.25
++    if widths:
++        out.append("<colgroup>" + "".join(f'<col style="width:{rng.randint(20, 160)}px">' for _ in range(cols)) + "</colgroup>")
++    taken = set()
++    for r in range(rows):
++        fill = "background:#eee;" if s["zebra"] and r >= heads and (r - heads) % 2 else ""
++        last = r == rows - 1 and s["totals"]
++        out.append(f'<tr style="{fill}{"font-weight:bold;" if last else ""}">')
++        row = sorted(grid_of.get(r, []), key=lambda c: c[2])
++        column = 0
++        def blank(c):
++            css = f"border:{line};" if s["rules"] == "all" else ""
++            return f'<td style="padding:{s["py"]}px {s["px"]}px;{css}"></td>'
++        for c in row:
++            while column < c[2]:
++                if (r, column) not in taken:
++                    out.append(blank(column))
++                column += 1
++            r0, r1, c0, c1, text, header, section, _ = c
++            css = [f"padding:{s['py']}px {s['px']}px"]
++            if breaks.get(r):
++                css.append(f"padding-top:{s['py'] + breaks[r]:.0f}px")
++            css.append(f"vertical-align:{s['headbase'] if header else s['base']}")
++            align = s["headalign"] if header else aligns[c0]
++            if header and c1 - c0 > 1 and rng.random() < 0.8:
++                align = "center"
++            if section:
++                align = rng.choice(["left"] * 6 + ["center"])
++            if header and c0 == 0 and c1 == 1:
++                align = rng.choice(["left", "left", "center"])
++            css.append(f"text-align:{align}")
++            if header and s["headbold"] or section and s["sectionbold"] or c0 == 0 and s["stubbold"]:
++                css.append("font-weight:bold")
++            if header and s["headitalic"]:
++                css.append("font-style:italic")
++            if header and s["headfill"]:
++                css.append(f"background:{s['headfill']}")
++                if s["headfill"] == "#1f3864":
++                    css.append("color:#fff")
++            if header and s["caps"]:
++                css.append("text-transform:uppercase")
++            if header and s["vertical"] and c1 - c0 == 1 and c0:
++                css.append("writing-mode:vertical-rl;transform:rotate(180deg)")
++            if s["nowrap"] and len(text) < 60 or len(text) < 8:
++                css.append("white-space:nowrap")
++            if not header and c0 == 0 and pads[r0]:
++                css.append(f"padding-left:{s['px'] + pads[r0]}px")
++            if s["rules"] == "all":
++                css.append(f"border:{line}")
++            elif s["rules"] == "rows":
++                css.append(f"border-bottom:{line}")
++            elif s["rules"] == "cols":
++                css.append(f"border-left:{line};border-right:{line}")
++            elif s["rules"] == "groups" and header and text:
++                css.append(f"border-bottom:{line}")
++            elif s["rules"] == "headband" and header:
++                css.append(f"border-top:{line};border-bottom:{line}")
++            elif s["rules"] == "head" and r1 == heads:
++                css.append(f"border-bottom:{line}")
++            elif s["rules"] == "sparse" and not header and (r + 1) % 5 == 0:
++                css.append(f"border-bottom:{line}")
++            if last and s["rules"] not in ("all", "rows") and c0:
++                css.append(f"border-top:{line}")
++            span = (f' rowspan="{r1 - r0}"' if r1 - r0 > 1 else "") + (f' colspan="{c1 - c0}"' if c1 - c0 > 1 else "")
++            out.append(f'<td{span} data-c="{number_of_table},{r0},{r1},{c0},{c1},{int(header)},{int(section)}" '
++                       f'style="{";".join(css)}">{text_of(rng, s, c, c0 > 0)}</td>')
++            for i in range(r0, r1):
++                for j in range(c0, c1):
++                    taken.add((i, j))
++            column = c1
++        while column < cols:
++            if (r, column) not in taken:
++                out.append(blank(column))
++            column += 1
++        out.append("</tr>")
++    out.append("</table>")
++    return "".join(out)
++
++
++def titles(rng, pool, s):
++    """Lines above a table that are not part of it."""
++    out = []
++    align = rng.choice(["left", "left", "center", "center"])
++    for _ in range(rng.choice([0, 0, 1, 1, 1, 2, 2, 3, 4])):
++        size = s["size"] * rng.choice([1, 1, 1, 1.15, 1.3, 1.6])
++        text = rng.choice([lambda: phrase(rng, 2, 7), lambda: f"Table {rng.randint(1, 30)}{rng.choice(['.', ':', ''])} {phrase(rng, 2, 6)}",
++                           lambda: rng.choice(["(in millions)", "(Dollars in thousands, except per share data)", "Continued",
++                                               "(unaudited)", "in € m", "($ in millions)"]),
++                           lambda: f"{phrase(rng, 1, 3)} as of {rng.choice(['December', 'June', 'March'])} {rng.randint(1, 31)}, {rng.randint(1995, 2026)}",
++                           lambda: rng.choice(pool.labels), lambda: f"{phrase(rng, 1, 2)}: {phrase(rng, 1, 3)}",
++                           lambda: f"With {phrase(rng, 1, 2)} {number(rng, 'percent')} {phrase(rng, 1, 1)}"])()
++        weight = rng.choice(["bold", "bold", "normal"])
++        out.append(f'<div style="font:{weight} {size:.1f}pt/{rng.choice([1.05, 1.2, 1.4])} \'{s["family"]}\';text-align:{align};'
++                   f'margin:{rng.choice([0, 0, 1, 3, 6])}px 0">{html.escape(text)}</div>')
++    return "".join(out)
++
++
++def notes(rng, pool, s):
++    out = []
++    for i in range(rng.choice([0, 0, 0, 1, 1, 2, 3, 5])):
++        mark = rng.choice([f"({i + 1}) ", f"{i + 1} ", "* ", "Note: ", "Source: ", f"<sup>{i + 1}</sup>", ""])
++        out.append(f'<div style="font:{s["size"] * rng.choice([1, 0.85, 0.75]):.1f}pt/1.2 \'{s["family"]}\';margin:{rng.choice([0, 1, 3, 6])}px 0">'
++                   f"{mark}{html.escape(pool.sentence(rng, rng.randint(4, 40)))}</div>")
++    return "".join(out)
++
++
++def prose(rng, pool, family, size):
++    out = []
++    for _ in range(rng.choice([0, 1, 1, 2, 3])):
++        if rng.random() < 0.3:
++            out.append(f'<div style="font:bold {size * rng.choice([1, 1.2, 1.5]):.1f}pt/1.2 \'{family}\';margin:8px 0 4px">{html.escape(phrase(rng, 2, 7))}</div>')
++        if rng.random() < 0.2:
++            marks = rng.choice(["•", "–", "1", "a"])
++            for i in range(rng.randint(2, 6)):
++                mark = {"1": f"{i + 1}.", "a": f"({chr(97 + i)})"}.get(marks, marks)
++                out.append(f'<div style="font:{size}pt/1.25 \'{family}\';margin:2px 0;padding-left:26px;text-indent:-16px">'
++                           f'<span style="display:inline-block;width:16px;text-indent:0">{mark}</span>{html.escape(pool.sentence(rng, rng.randint(3, 40)))}</div>')
++        out.append(f'<p style="font:{size}pt/{rng.choice([1.15, 1.25, 1.5])} \'{family}\';margin:6px 0;text-align:{rng.choice(["left", "justify"])}">'
++                   f"{html.escape(pool.paragraph(rng, rng.randint(12, 130)))}</p>")
++    return "".join(out)
++
++
++def content(rng, pool):
++    if rng.random() < 0.17:
++        return statement(rng, pool)
++    pick = rng.random()
++    if pick < 0.42:
++        cells = altered(rng, rng.choice(pool.tables))
++    elif pick < 0.74:
++        cells = grid(rng, pool)
++    elif pick < 0.87:
++        cells = prosaic(rng, pool)
++    else:
++        cells = register(rng, pool)
++    if rng.random() < 0.05:
++        cells = aside(rng, cells)
++    breaks = {}
++    if rng.random() < 0.12:
++        band = rng.choice([6, 12, 24, 48])
++        for r in range(max([c[1] for c in cells if c[5]] or [1]), shape(cells)[0]):
++            if rng.random() < 0.15:
++                breaks[r] = band * rng.uniform(0.6, 1.4)
++    return cells, breaks
++
++
++def fitted(rng, cells, s):
++    """Type and padding that let a wide table fit the page."""
++    _, cols = shape(cells)
++    if cols > 8:
++        s["size"] = min(s["size"], rng.choice([5, 6, 7, 7.5]) if cols > 14 else rng.choice([6, 7, 8]))
++        s["px"] = min(s["px"], 3)
++        s["gap"] = min(s["gap"], 6)
++    return s
++
++
++def led(rng, cells):
++    """Dotted lines from the labels to the values."""
++    dots = rng.choice([" .", ".", ". ", " . "]) * rng.randint(4, 45)
++    return [[*c[:4], c[4] + " " + dots.strip(), *c[5:]]
++            if c[4] and c[2] == 0 and c[3] == 1 and not c[5] and not c[6] and rng.random() < 0.95 else c for c in cells]
++
++
++def page(rng, pool, number_of_page):
++    margin = rng.choice([24, 40, 56, 72, 90])
++    family, size = rng.choices(FONTS, FONT_WEIGHTS)[0], rng.choice([8, 9, 10, 10, 11, 12])
++    parts, count = [], 0
++    if rng.random() < 0.4:
++        parts.append(f'<div style="font:8pt \'{family}\';text-align:{rng.choice(["left", "right", "center"])};margin-bottom:12px">{html.escape(phrase(rng, 1, 6))}</div>')
++    common = style(rng)
++    crowd = rng.choices([1, 2, 3, 5], [52, 28, 12, 8])[0]
++    for i in range(crowd):
++        s = dict(common) if rng.random() < 0.75 else style(rng)
++        if rng.random() < 0.55:
++            parts.append(prose(rng, pool, family, size))
++        gap = rng.choice([0, 2, 6, 12, 20])
++        if rng.random() < 0.09:
++            # Two or three tables beside each other.
++            inner = []
++            similar = rng.random() < 0.6
++            rows = rng.randint(3, 30)
++            base = grid(rng, pool, rows, rng.randint(2, 5))
++            for _ in range(rng.choice([2, 2, 3])):
++                cells = grid(rng, pool, rows, rng.randint(2, 5)) if not similar else [list(c) for c in base]
++                t = fitted(rng, cells + [[0, 1, 0, 9, "", 0, 0]], dict(s))
++                t["width"], t["place"] = rng.choice(["auto", "100%"]), "0"
++                inner.append(f"<div>{titles(rng, pool, t) if rng.random() < 0.5 else ''}{table_html(rng, cells, count, t)}</div>")
++                count += 1
++            parts.append(f'<div style="display:flex;gap:{rng.choice([10, 20, 40, 70])}px;margin:{gap}px 0">{"".join(inner)}</div>')
++            continue
++        cells, breaks = content(rng, pool)
++        s = fitted(rng, cells, s)
++        if rng.random() < 0.07:
++            cells = led(rng, cells)
++        if rng.random() < 0.07 and cells[0][5]:
++            # Tables of the same columns close above each other, each with its own headings.
++            for _ in range(rng.choice([2, 2, 3])):
++                parts.append(f'<div style="margin:{rng.choice([4, 8, 14, 22])}px 0">{table_html(rng, altered(rng, cells), count, dict(s))}</div>')
++                count += 1
++            continue
++        parts.append(f'<div style="margin:{gap}px 0">{titles(rng, pool, s)}{table_html(rng, cells, count, s, breaks)}{notes(rng, pool, s)}</div>')
++        count += 1
++    parts.append(prose(rng, pool, family, size))
++    columns = rng.random() < 0.06
++    inner = "".join(parts)
++    body = f'<div style="columns:2;column-gap:24px">{inner}</div>' if columns else inner
++    foot = f'<div style="position:absolute;bottom:18px;left:0;right:0;text-align:center;font:8pt \'{family}\'">{number_of_page + 1}</div>' if rng.random() < 0.6 else ""
++    return (f'<section style="position:relative;width:{W}px;height:{H}px;overflow:hidden;box-sizing:border-box;padding:{margin}px;'
++            f'break-after:page">{body}{foot}</section>')
++
++
++def main():
++    folder, out, pages, seed = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
++    rng = random.Random(seed)
++    pool = Pool(folder, rng, 1500)
++    body = "".join(page(rng, pool, i) for i in range(pages))
++    Path(out).write_text("<!doctype html><meta charset=utf-8><style>*{margin:0}table{break-inside:avoid}body{width:816px}"
++                         f"@page{{size:{W}px {H}px;margin:0}}</style>{body}", encoding="utf-8")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train/tables/train.py b/tools/train/tables/train.py
+new file mode 100644
+index 0000000..64b4014
+--- /dev/null
++++ b/tools/train/tables/train.py
+@@ -0,0 +1,219 @@
++"""Train the table reader. usage: train.py OUT.pt --data SET[:SHARE] ... [--val SET] [--steps N]
++
++One thread is faster than two on a machine that is busy with other work.
++Every batch has another shape; ONEDNN_PRIMITIVE_CACHE_CAPACITY=16 keeps the
++library from holding a compiled kernel for each of them.
++"""
++import argparse
++import json
++import math
++import resource
++import time
++
++import numpy as np
++import torch
++from torch.nn.functional import binary_cross_entropy_with_logits as bce
++
++import common
++from model import ASKED, Reader, widened
++
++
++def batch(pages, rng=None):
++    """Pages of words joined into one graph."""
++    shift, parts = 0, []
++    for number, page in enumerate(pages):
++        page = np.array(page) if rng is None else trimmed(page, rng)
++        near = page["near"].astype(np.int64)
++        if rng is not None and rng.random() < 0.5:
++            page, near = spoiled(page, near, rng)
++        parts.append((page, np.where(near >= 0, near + shift, -1), np.full(len(page), number)))
++        shift += len(page)
++    page = np.concatenate([p[0] for p in parts])
++    out = {k: torch.from_numpy(page[k].astype(np.float32)) for k in ("box", "size", "base", "traits")}
++    out |= {k: torch.from_numpy(page[k].astype(np.int64)) for k in ("font", "shape", "drawn", "told", "table", "rows", "cols")}
++    out |= {k: torch.from_numpy(page[k].astype(np.float32)) for k in ("header", "section")}
++    out["near"] = torch.from_numpy(np.concatenate([p[1] for p in parts]))
++    out["page"] = torch.from_numpy(np.concatenate([p[2] for p in parts]))
++    return out
++
++
++def trimmed(page, rng):
++    """Leave out words far above and below the tables; those without a label sooner than others."""
++    inside = page["table"] >= 0
++    if not inside.any():
++        return np.array(page)
++    top, bottom = page["box"][inside, 1].min(), page["box"][inside, 3].max()
++    size = np.median(page["size"][inside])
++    off = np.maximum(top - page["box"][:, 3], page["box"][:, 1] - bottom) / size
++    keep = off < np.where(page["table"] == -2, 5, rng.choice([3, 8, 20, 1000]))
++    return np.array(page) if keep.all() else common.cropped(page, keep)
++
++
++def band(page, most, rng):
++    """A band across a page that has more words than a batch may hold."""
++    order = np.argsort(page["box"][:, 1] + page["box"][:, 3])
++    first = rng.integers(len(page) - most + 1)
++    keep = np.zeros(len(page), bool)
++    keep[order[first:first + most]] = True
++    return common.cropped(page, keep)
++
++
++def spoiled(page, near, rng):
++    """Take away what a file may not tell: type style, drawings, known word shapes."""
++    if rng.random() < 0.25:
++        page["traits"][:, 1:3] = 0
++        page["traits"][:, 3] = 1
++        page["traits"][:, 4] = 0
++        page["font"] = 0
++    if rng.random() < 0.2:
++        page["drawn"] = 0
++        page["traits"][:, 40:45] = 0
++    if rng.random() < 0.5:
++        # Without the hints of the rules the network must read on its own.
++        page["told"] = 0
++        page["told"][:, 0] = -1
++    page["shape"][rng.random(len(page)) < rng.choice([0.05, 0.2, 1.0], p=[0.5, 0.35, 0.15])] = 0
++    return page, near
++
++
++def losses(word, pair, page, weight):
++    """Mean loss of every output, and how often it is right."""
++    table, rows, cols = page["table"], page["rows"], page["cols"]
++    known, inside = table != -2, table >= 0
++    spans = lambda r: (r[:, 1] - r[:, 0] > 1).float()
++    wanted = torch.stack([inside.float(), page["header"], page["section"], spans(cols), spans(rows)], -1)
++    counts = torch.stack([known] + [inside] * 4, -1).float() * weight[:, None]
++    loss = bce(word, wanted, reduction="none") * counts
++    near = page["near"][:, ASKED]
++    other = near.clamp(min=0)
++    both = (near >= 0) & known[:, None] & known[other]
++    mates = both & inside[:, None] & (table[other] == table[:, None])
++    meets = lambda r: (torch.minimum(r[other][..., 1], r[:, None, 1]) > torch.maximum(r[other][..., 0], r[:, None, 0]))
++    row, col = meets(rows), meets(cols)
++    aims = torch.stack([mates, row, col, row & col], -1).float()
++    masks = torch.stack([both & (inside[:, None] | inside[other]), mates, mates, mates], -1).float()
++    masks = masks * weight[:, None, None]
++    # Neighbours in two different tables are rare and decide whether tables are told apart.
++    apart = both & inside[:, None] & inside[other] & ~mates
++    masks[..., 0] = masks[..., 0] * torch.where(apart, APART, 1.0)
++    link = bce(pair, aims, reduction="none") * masks
++    right = [((word > 0) == (wanted > 0)) * counts, ((pair > 0) == (aims > 0)) * masks]
++    parts = torch.cat([loss.sum(0) / counts.sum(0).clamp(min=1), link.sum((0, 1)) / masks.sum((0, 1)).clamp(min=1)])
++    hits = torch.cat([right[0].sum(0) / counts.sum(0).clamp(min=1), right[1].sum((0, 1)) / masks.sum((0, 1)).clamp(min=1)])
++    split = ((pair[..., 0] < 0) & apart).sum() / apart.sum()  # not a number without such pairs
++    return parts, torch.cat([hits, split[None]])
++
++
++APART = 12.0
++NAMES = ["in", "head", "sect", "cspan", "rspan", "table", "row", "col", "cell", "apart"]
++SCALE = torch.tensor([1.0, 0.7, 0.4, 0.5, 0.4, 1.0, 2.0, 2.0, 1.0])
++
++
++def weights(page):
++    """A large page counts more than a small one, but not in proportion to its words."""
++    count = torch.bincount(page["page"]).float()
++    return (count.clamp(min=30) ** -0.4)[page["page"]] * 10
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("out")
++    ap.add_argument("--data", action="append", required=True)
++    ap.add_argument("--val", action="append", default=[])
++    ap.add_argument("--steps", type=int, default=2000)
++    ap.add_argument("--words", type=int, default=2400)
++    ap.add_argument("--rate", type=float, default=2e-3)
++    ap.add_argument("--width", type=int, default=96)
++    ap.add_argument("--layers", type=int, default=5)
++    ap.add_argument("--start")
++    ap.add_argument("--seed", type=int, default=1)
++    ap.add_argument("--threads", type=int, default=1)
++    args = ap.parse_args()
++    torch.set_num_threads(args.threads)
++    torch.set_flush_denormal(True)
++    torch.manual_seed(args.seed)
++    rng = np.random.default_rng(args.seed)
++    sets = []
++    for item in args.data:
++        path, _, share = item.partition(":")
++        sets.append((*common.opened(path), float(share or 1)))
++    shares = np.array([s[2] for s in sets])
++    shares /= shares.sum()
++    shape = {"width": args.width, "layers": args.layers, "heads": args.width // 16}
++    model = Reader(**shape)
++    if args.start:
++        model.load_state_dict(widened(torch.load(args.start)["model"]))
++    print("parameters", sum(p.numel() for p in model.parameters()), "pages", [len(s[1]) for s in sets], flush=True)
++    decay = [p for p in model.parameters() if p.dim() > 1]
++    plain = [p for p in model.parameters() if p.dim() <= 1]
++    adam = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": plain, "weight_decay": 0.0}],
++                             lr=args.rate, betas=(0.9, 0.98))
++    pace = lambda s: min(1, (s + 1) / 200) * (0.02 + 0.98 * 0.5 * (1 + math.cos(math.pi * min(1, s / args.steps))))
++    sched = torch.optim.lr_scheduler.LambdaLR(adam, pace)
++    mean = {k: v.detach().clone() for k, v in model.state_dict().items()}
++    orders = [iter(()) for _ in sets]
++
++    def draw():
++        pages, total = [], 0
++        while total < args.words:
++            at = rng.choice(len(sets), p=shares)
++            words, index, _ = sets[at]
++            try:
++                pick = next(orders[at])
++            except StopIteration:
++                orders[at] = iter(rng.permutation(len(index)))
++                pick = next(orders[at])
++            _, first, count = index[pick]
++            page = words[first:first + count]
++            if count > args.words:
++                page = band(page, args.words, rng)
++            pages.append(page)
++            total += len(page)
++        return batch(pages, rng)
++
++    start, sums, seen = time.time(), torch.zeros(len(NAMES)), torch.zeros(len(NAMES))
++    model.train()
++    for step in range(args.steps):
++        page = draw()
++        with torch.autocast("cpu", dtype=torch.bfloat16):
++            word, pair = model(page)
++        parts, hits = losses(word, pair, page, weights(page))
++        (parts * SCALE).sum().backward()
++        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
++        adam.step()
++        sched.step()
++        adam.zero_grad()
++        keep = min(0.999, (step + 1) / (step + 20))
++        with torch.no_grad():
++            for k, v in model.state_dict().items():
++                mean[k].lerp_(v, 1 - keep)
++        sums += hits.detach().nan_to_num(0)
++        seen += ~hits.isnan()
++        if step % 50 == 49:
++            text = " ".join(f"{n} {100 * h:.2f}" for n, h in zip(NAMES, sums / seen.clamp(min=1)))
++            print(f"{step + 1} {(time.time() - start) / (step + 1):.2f}s/step {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss >> 10} MB {text}", flush=True)
++            sums, seen = torch.zeros(len(NAMES)), torch.zeros(len(NAMES))
++        if step % 250 == 249 or step + 1 == args.steps:
++            torch.save({"model": mean, "shape": shape, "step": step + 1, "args": vars(args)}, args.out)
++            check(Reader(**shape), mean, args.val)
++
++
++def check(model, state, paths):
++    model.load_state_dict(state)
++    model.eval()
++    for path in paths:
++        words, index = common.opened(path)
++        sums, n = torch.zeros(len(NAMES)), torch.zeros(len(NAMES))
++        for _, first, count in index[:300]:
++            page = batch([words[first:first + count]])
++            with torch.no_grad():
++                word, pair = model(page)
++            hits = losses(word, pair, page, weights(page))[1]
++            sums += hits.nan_to_num(0)
++            n += ~hits.isnan()
++        text = " ".join(f"{n} {100 * h:.2f}" for n, h in zip(NAMES, sums / n.clamp(min=1)))
++        print(f"   {path.rsplit('/', 1)[-1]}: {text}", flush=True)
++
++
++if __name__ == "__main__":
++    main()

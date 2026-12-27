@@ -1,0 +1,551 @@
+diff --git a/crates/librarian-cli/src/gui/library/parsing.rs b/crates/librarian-cli/src/gui/library/parsing.rs
+index 3593cff..1363f6e 100644
+--- a/crates/librarian-cli/src/gui/library/parsing.rs
++++ b/crates/librarian-cli/src/gui/library/parsing.rs
+@@ -216,6 +216,7 @@ fn execute(
+             .ocr
+             .then_some(&plan.config.processing.ocr_language),
+         selective: false,
++        automatic: false,
+         multilingual: false,
+         server: None,
+         careful: Default::default(),
+diff --git a/crates/librarian-cli/src/main.rs b/crates/librarian-cli/src/main.rs
+index 48023c6..39a03cd 100644
+--- a/crates/librarian-cli/src/main.rs
++++ b/crates/librarian-cli/src/main.rs
+@@ -334,16 +334,20 @@ enum Command {
+         /// Include word indices and positioned words in the JSON.
+         #[arg(long)]
+         words: bool,
+-        /// Read pages that have no text with local OCR: the bundled engine when
+-        /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+-        /// The bundled reader can recheck the script on later lines of a mixed scan.
+-        /// Verify amounts and language changes against the original.
++        /// Read pictures of text with local OCR: the bundled engine when it is
++        /// installed, otherwise Tesseract. Pages without text of their own are
++        /// routed `review`. Verify amounts and language changes against the original.
++        /// `auto` is what happens without this option: scans and large regions
++        /// without text are read when an engine is installed, with the installed
++        /// page structure models on pages that come from OCR. The engine starts
++        /// only for a file that needs it. `off` reads no picture. `--ocr` alone
++        /// is `standard`, which also reads small illustrations.
+         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+         /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
+         /// doubtful lines with a local vision model, which is much slower.
+-        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
+-        ocr: Option<OcrEffort>,
++        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard", default_value = "auto", hide_default_value = true)]
++        ocr: OcrEffort,
+         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
+         #[arg(long, value_name = "PATH")]
+         llama_server: Option<PathBuf>,
+@@ -403,6 +407,8 @@ enum ConfigCommand {
+ }
+ #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+ enum OcrEffort {
++    Auto,
++    Off,
+     Selective,
+     Multilingual,
+     Standard,
+@@ -615,12 +621,13 @@ async fn run(cli: Cli) -> Result<u8> {
+                 recursive,
+                 options,
+                 words,
+-                ocr: ocr.map(|_| language.as_str()),
+-                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
+-                multilingual: ocr == Some(OcrEffort::Multilingual),
++                ocr: (ocr != OcrEffort::Off).then_some(language.as_str()),
++                selective: matches!(ocr, OcrEffort::Selective | OcrEffort::Multilingual),
++                automatic: ocr == OcrEffort::Auto,
++                multilingual: ocr == OcrEffort::Multilingual,
+                 server: llama_server.as_deref(),
+                 careful: parse_cmd::Careful {
+-                    lines: ocr == Some(OcrEffort::Careful),
++                    lines: ocr == OcrEffort::Careful,
+                     tables: structure == Some(StructureScope::Careful),
+                 },
+                 structure: structure.map(|scope| match scope {
+diff --git a/crates/librarian-cli/src/parse_cmd.rs b/crates/librarian-cli/src/parse_cmd.rs
+index e61554f..3283c11 100644
+--- a/crates/librarian-cli/src/parse_cmd.rs
++++ b/crates/librarian-cli/src/parse_cmd.rs
+@@ -32,6 +32,8 @@ pub struct Request<'a> {
+     pub pdfium: Option<&'a Path>,
+     pub ocr: Option<&'a str>,
+     pub selective: bool,
++    /// Read scans when an engine is installed. The choice of regions is the selective one.
++    pub automatic: bool,
+     pub multilingual: bool,
+     pub server: Option<&'a Path>,
+     pub careful: Careful,
+@@ -422,16 +424,23 @@ fn visual_runtimes(request: &Request<'_>) -> Result<BTreeMap<String, Option<Stri
+         library.as_deref().map(runtime_digest).transpose()?,
+     );
+     let root = request.root.join("engines");
++    if request.automatic {
++        let scans = ["onnxruntime", "det", "rec"].iter();
++        for folder in scans.chain(assets::LANGUAGES).chain(assets::STRUCTURE) {
++            values.insert((*folder).into(), assets::pinned(&root, folder).ok());
++        }
++    }
+     let mut add = |folder: &str, name: &str| -> Result<()> {
+         let path = assets::locate(&root, folder, name).ok();
+         let digest = path.as_deref().map(runtime_digest).transpose()?;
+         values.insert(format!("{folder}/{name}"), digest);
+         Ok(())
+     };
+-    if request.structure.is_some() || request.ocr.is_some() {
++    let read = request.ocr.is_some() && !request.automatic;
++    if request.structure.is_some() || read {
+         add("onnxruntime", assets::runtime_name())?;
+     }
+-    if request.ocr.is_some() {
++    if read {
+         for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
+             add(folder, "inference.onnx")?;
+             add(folder, "inference.yml")?;
+@@ -471,6 +480,9 @@ fn work(
+     if request.selective {
+         settings.push("selective".into());
+     }
++    if request.automatic {
++        settings.push("automatic".into());
++    }
+     if request.multilingual {
+         settings.push("multilingual".into());
+     }
+diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
+index 2ff1ec5..5866c66 100644
+--- a/crates/librarian-cli/src/parse_cmd/crew.rs
++++ b/crates/librarian-cli/src/parse_cmd/crew.rs
+@@ -229,7 +229,8 @@ impl<'a> Crew<'a> {
+                 options: request.options,
+                 words: request.words,
+                 ocr: request.ocr.map(str::to_owned),
+-                selective: request.selective,
++                selective: request.selective || request.automatic,
++                automatic: request.automatic,
+                 multilingual: request.multilingual,
+                 vision: None,
+                 structure: request.structure,
+diff --git a/crates/librarian-cli/src/parse_cmd/worker.rs b/crates/librarian-cli/src/parse_cmd/worker.rs
+index 22052a7..773a791 100644
+--- a/crates/librarian-cli/src/parse_cmd/worker.rs
++++ b/crates/librarian-cli/src/parse_cmd/worker.rs
+@@ -75,6 +75,8 @@ pub struct Settings {
+     pub words: bool,
+     pub ocr: Option<String>,
+     pub selective: bool,
++    /// Read scans when an engine is installed, and say nothing of it when no page needed one.
++    pub automatic: bool,
+     #[serde(default)]
+     pub multilingual: bool,
+     pub vision: Option<String>,
+@@ -197,7 +199,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
+ struct Bench {
+     settings: Settings,
+     root: PathBuf,
+-    reader: Option<Option<parse::Reader>>,
++    reader: Option<Option<parse::Standby>>,
+     modelled: Option<parse::Modelled>,
+ }
+ 
+@@ -229,7 +231,7 @@ impl Bench {
+         if let Some(language) = &self.settings.ocr
+             && self.reader.is_none()
+         {
+-            let mut reader = parse::Reader::find(&self.root, "paddle", language);
++            let mut reader = parse::Standby::find(&self.root, language);
+             if self.settings.multilingual {
+                 reader
+                     .as_mut()
+@@ -241,7 +243,7 @@ impl Bench {
+             {
+                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
+             }
+-            if reader.is_none() {
++            if reader.is_none() && !self.settings.automatic {
+                 reply(&Reply::Note(
+                     "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
+                         .into(),
+@@ -249,18 +251,19 @@ impl Bench {
+             }
+             self.reader = Some(reader);
+         }
+-        if let Some(scope) = self.settings.structure
+-            && self.modelled.is_none()
+-        {
+-            let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
+-                "The page structure models could not be loaded. Run `librarian engines install --structure`",
+-            )?;
+-            if let Some(endpoint) = &self.settings.vision
+-                && self.settings.careful.tables
+-            {
+-                modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
++        if self.modelled.is_none() {
++            let engines = self.root.join("engines");
++            if let Some(scope) = self.settings.structure {
++                let mut modelled = parse::Modelled::find(engines, scope)?;
++                if let Some(endpoint) = &self.settings.vision
++                    && self.settings.careful.tables
++                {
++                    modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
++                }
++                self.modelled = Some(modelled);
++            } else if self.settings.automatic && matches!(self.reader, Some(Some(_))) {
++                self.modelled = parse::Modelled::find(engines, parse::Scope::Scanned).ok();
+             }
+-            self.modelled = Some(modelled);
+         }
+         Ok(())
+     }
+@@ -269,11 +272,7 @@ impl Bench {
+         if !parse::drawn(source) {
+             return None;
+         }
+-        Some(match self.reader.as_ref()?.as_ref()? {
+-            parse::Reader::Paddle(_) if self.settings.multilingual => "paddle+tesseract",
+-            parse::Reader::Paddle(_) => "paddle",
+-            parse::Reader::Tesseract(_) => "tesseract",
+-        })
++        Some(self.reader.as_ref()?.as_ref()?.name())
+     }
+ 
+     fn take(&mut self, job: Job) -> Result<()> {
+@@ -315,6 +314,7 @@ impl Bench {
+             parse::Engines::default()
+         } else {
+             if self.settings.ocr.is_some()
++                && !self.settings.automatic
+                 && parse::drawn(source)
+                 && !matches!(self.reader, Some(Some(_)))
+             {
+@@ -376,6 +376,15 @@ impl Bench {
+                 Ok(())
+             },
+         )?;
++        if self.settings.automatic && matches!(self.reader, Some(None)) {
++            let left = parsed.document.routing.iter();
++            let left = left.filter(|page| page.tier == layout::Tier::Ocr).count();
++            if left > 0 {
++                note = Some(format!(
++                    "{left} page(s) hold pictures of text that were not read, because no local OCR engine is installed. Run `librarian engines install`"
++                ));
++            }
++        }
+         let markdown = layout::markdown(&parsed.document, self.settings.options);
+         let stats = &parsed.document.stats;
+         let mut record = Parsed {
+diff --git a/crates/librarian-cli/src/parse_tui.rs b/crates/librarian-cli/src/parse_tui.rs
+index 2105093..dd85ca0 100644
+--- a/crates/librarian-cli/src/parse_tui.rs
++++ b/crates/librarian-cli/src/parse_tui.rs
+@@ -380,6 +380,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
+                             words,
+                             ocr: language.as_deref(),
+                             selective: false,
++                            automatic: false,
+                             multilingual: false,
+                             server: None,
+                             careful: Default::default(),
+diff --git a/crates/librarian-native/src/assets.rs b/crates/librarian-native/src/assets.rs
+index 7c77176..c1ea0e5 100644
+--- a/crates/librarian-native/src/assets.rs
++++ b/crates/librarian-native/src/assets.rs
+@@ -333,7 +333,15 @@ fn copy_entry(
+     Ok(())
+ }
+ 
+-pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
++/// The pinned asset that an installed engine comes from. The files themselves
++/// are verified when `locate` hands them out.
++pub fn pinned(root: &Path, folder: &str) -> Result<String> {
++    let (_, manifest) = manifest(root, folder)?;
++    let asset = manifest["asset"]["sha256"].as_str();
++    Ok(asset.unwrap_or_default().to_owned())
++}
++
++fn manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Value)> {
+     let managed = root.join(folder);
+     let bundled = std::env::current_exe()?
+         .parent()
+@@ -364,6 +372,11 @@ pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
+             "Installed {folder} engine belongs to a different version; install this release's pinned engines"
+         );
+     }
++    Ok((base, manifest))
++}
++
++pub fn locate(root: &Path, folder: &str, filename: &str) -> Result<PathBuf> {
++    let (base, manifest) = manifest(root, folder)?;
+     let files = manifest["files"]
+         .as_array()
+         .context("Invalid engine manifest")?;
+diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
+index e146c31..873584c 100644
+--- a/crates/librarian-native/src/parse.rs
++++ b/crates/librarian-native/src/parse.rs
+@@ -22,12 +22,14 @@ mod scans;
+ mod shapes;
+ mod sheets;
+ mod spacing;
++mod standby;
+ pub(crate) mod symbols;
+ mod transcript;
+ pub(crate) use frames::tiff_frames;
+ pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
+ pub(crate) use refinement::{structure_for_studio, structure_skip};
+ pub(crate) use scans::read_page_from_ink;
++pub use standby::Standby;
+ 
+ use crate::{
+     hands::Stock,
+@@ -292,10 +294,15 @@ pub(crate) fn raster_document(
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(rename_all = "snake_case")]
+ pub enum Scope {
++    /// The pages whose words come from OCR.
++    Scanned,
+     Routed,
+     Every,
+ }
+ 
++pub const UNLOADED: &str =
++    "The page structure models could not be loaded. Run `librarian engines install --structure`";
++
+ pub struct Modelled {
+     engines: PathBuf,
+     readers: Stock<Structure>,
+@@ -323,14 +330,27 @@ fn measured_tables(document: &Document, number: u32) -> Vec<Rect> {
+ 
+ impl Modelled {
+     pub fn load(engines: PathBuf, scope: Scope) -> Result<Self> {
+-        let readers = Stock::default();
+-        readers.put(Structure::load(&engines, inference::threads())?);
+-        Ok(Self {
++        let modelled = Self::standby(engines, scope);
++        let first = Structure::load(&modelled.engines, inference::threads())?;
++        modelled.readers.put(first);
++        Ok(modelled)
++    }
++
++    /// The installed models, loaded for the first page that wants them.
++    pub fn find(engines: PathBuf, scope: Scope) -> Result<Self> {
++        for folder in crate::assets::STRUCTURE {
++            crate::assets::pinned(&engines, folder).context(UNLOADED)?;
++        }
++        Ok(Self::standby(engines, scope))
++    }
++
++    fn standby(engines: PathBuf, scope: Scope) -> Self {
++        Self {
+             engines,
+-            readers,
++            readers: Stock::default(),
+             scope,
+             vision: None,
+-        })
++        }
+     }
+ 
+     pub fn consult(&mut self, vision: crate::ocr::Vision) {
+@@ -376,12 +396,20 @@ impl Modelled {
+     }
+ 
+     fn wants(&self, page: &PageInput, document: &Document) -> bool {
+-        self.scope == Scope::Every
+-            || !page.images.is_empty()
+-            || document
+-                .elements
+-                .iter()
+-                .any(|e| e.page == page.number && e.role == layout::Role::Table)
++        match self.scope {
++            Scope::Every => true,
++            Scope::Scanned => {
++                let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
++                read.count() * 2 > page.words.len()
++            }
++            Scope::Routed => {
++                !page.images.is_empty()
++                    || document
++                        .elements
++                        .iter()
++                        .any(|e| e.page == page.number && e.role == layout::Role::Table)
++            }
++        }
+     }
+ 
+     fn read(
+@@ -416,7 +444,7 @@ impl Modelled {
+             || {
+                 let threads = inference::threads();
+                 let share = threads / inference::hands().clamp(1, count.max(1));
+-                Structure::load(&self.engines, share)
++                Structure::load(&self.engines, share).context(UNLOADED)
+             },
+             |reader, (page, image, measured)| {
+                 reader.read(&image, page, &measured)?;
+@@ -499,14 +527,25 @@ pub fn parse_file(
+     engines: Engines<'_>,
+     progress: impl FnMut(usize, usize) -> Result<()>,
+ ) -> Result<Parsed> {
+-    parse_file_with_routing(pdfium, path, engines, false, progress)
++    read_file(pdfium, path, engines, false, progress)
+ }
+ 
+-/// Selective OCR leaves small illustrations on text-rich sheets for review.
++/// As `parse_file`, with an engine that starts at the first picture it has to
++/// read. Selective OCR leaves small illustrations on text-rich sheets for review.
+ pub fn parse_file_with_routing(
+     pdfium: impl FnOnce() -> Result<Pdfium>,
+     path: &Path,
+-    engines: Engines<'_>,
++    engines: Engines<'_, Standby>,
++    selective: bool,
++    progress: impl FnMut(usize, usize) -> Result<()>,
++) -> Result<Parsed> {
++    read_file(pdfium, path, engines, selective, progress)
++}
++
++fn read_file<R: ReadRaster>(
++    pdfium: impl FnOnce() -> Result<Pdfium>,
++    path: &Path,
++    engines: Engines<'_, R>,
+     selective: bool,
+     progress: impl FnMut(usize, usize) -> Result<()>,
+ ) -> Result<Parsed> {
+diff --git a/crates/librarian-native/src/parse/standby.rs b/crates/librarian-native/src/parse/standby.rs
+new file mode 100644
+index 0000000..6bca75f
+--- /dev/null
++++ b/crates/librarian-native/src/parse/standby.rs
+@@ -0,0 +1,126 @@
++//! The local OCR engine, started by the first picture that needs it. Most PDF
++//! files hold their own text, and loading the models takes longer than parsing.
++use super::{ReadRaster, Reader, Recruit};
++use crate::ocr::{OcrWord, Paddle, Vision};
++use anyhow::{Context, Result, ensure};
++use image::DynamicImage;
++use std::path::{Path, PathBuf};
++
++const ENGINES: [&str; 3] = ["onnxruntime", "det", "rec"];
++
++pub struct Standby {
++    engines: PathBuf,
++    language: String,
++    paddle: bool,
++    multilingual: bool,
++    vision: Option<Vision>,
++    started: Option<Reader>,
++}
++
++impl Standby {
++    /// The bundled engine when its files are installed, otherwise Tesseract
++    /// when the program is installed.
++    pub fn find(library_root: &Path, language: &str) -> Option<Self> {
++        let engines = library_root.join("engines");
++        let ready = |folder| crate::assets::pinned(&engines, folder).is_ok();
++        let paddle = ENGINES.into_iter().all(ready);
++        (paddle || Reader::find(library_root, "tesseract", language).is_some()).then(|| Self {
++            engines,
++            language: language.to_owned(),
++            paddle,
++            multilingual: false,
++            vision: None,
++            started: None,
++        })
++    }
++
++    pub fn enable_multilingual(&mut self) -> Result<()> {
++        ensure!(
++            self.paddle,
++            "Multilingual OCR requires the bundled Paddle engine"
++        );
++        crate::ocr::recovery::check()?;
++        self.multilingual = true;
++        Ok(())
++    }
++
++    pub fn consult(&mut self, vision: Vision) -> Result<()> {
++        ensure!(
++            self.paddle,
++            "Careful reading needs the bundled OCR engine; run librarian engines install --careful"
++        );
++        self.vision = Some(vision);
++        Ok(())
++    }
++
++    /// The name that goes into the record of a parsed file.
++    pub fn name(&self) -> &'static str {
++        match (self.paddle, self.multilingual) {
++            (true, true) => "paddle+tesseract",
++            (true, false) => "paddle",
++            _ => "tesseract",
++        }
++    }
++
++    fn reader(&mut self) -> Result<&mut Reader> {
++        if self.started.is_none() {
++            let reader = if self.paddle {
++                match Paddle::load(&self.engines) {
++                    Ok(engine) => self.equip(engine)?,
++                    Err(fault) => {
++                        // The files are there and do not load.
++                        let root = self.engines.parent().unwrap_or(&self.engines);
++                        let other = Reader::find(root, "tesseract", &self.language);
++                        let other = other
++                            .filter(|_| !self.multilingual && self.vision.is_none())
++                            .ok_or(fault)
++                            .context("The local OCR engine did not start. Run `librarian engines install`")?;
++                        self.paddle = false;
++                        other
++                    }
++                }
++            } else {
++                Reader::Tesseract(self.language.clone())
++            };
++            self.started = Some(reader);
++        }
++        self.started.as_mut().context("No OCR engine")
++    }
++
++    fn equip(&self, mut engine: Paddle) -> Result<Reader> {
++        engine.multilingual = self.multilingual;
++        if let Some(vision) = &self.vision {
++            engine.consult(vision.again()?);
++        }
++        Ok(Reader::Paddle(Box::new(engine)))
++    }
++}
++
++impl ReadRaster for Standby {
++    fn crew(&mut self) -> Option<(Recruit, &mut (dyn ReadRaster + Send))> {
++        let more = Self {
++            engines: self.engines.clone(),
++            language: self.language.clone(),
++            paddle: self.paddle,
++            multilingual: self.multilingual,
++            vision: self.vision.as_ref().and_then(|vision| vision.again().ok()),
++            started: None,
++        };
++        let recruit: Recruit = Box::new(move |threads| {
++            Ok(Box::new(if more.paddle {
++                more.equip(Paddle::staffed(&more.engines, threads)?)?
++            } else {
++                Reader::Tesseract(more.language.clone())
++            }))
++        });
++        Some((recruit, self))
++    }
++
++    fn read(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
++        self.reader()?.read(image)
++    }
++
++    fn glance(&mut self, image: &DynamicImage) -> Result<Vec<OcrWord>> {
++        self.reader()?.glance(image)
++    }
++}

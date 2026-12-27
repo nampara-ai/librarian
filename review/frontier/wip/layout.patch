@@ -1,0 +1,1296 @@
+diff --git a/crates/librarian-cli/src/onboarding.rs b/crates/librarian-cli/src/onboarding.rs
+index f6e19a7..553f129 100644
+--- a/crates/librarian-cli/src/onboarding.rs
++++ b/crates/librarian-cli/src/onboarding.rs
+@@ -283,7 +283,7 @@ pub(crate) fn verify_engines(engines: &Path, need: &[&str], tesseract: Option<&s
+     } else {
+         assets::load_pdf(engines)?;
+     }
+-    if need.contains(&"layout") {
++    if need.contains(&"page-layout") {
+         parse::Modelled::load(engines.to_owned(), parse::Scope::Every)?;
+     }
+     if let Some(language) = tesseract {
+@@ -354,7 +354,7 @@ pub fn ensure_engines(
+     if assets::missing(&root.join("engines"), need).is_empty() {
+         return Ok(true);
+     }
+-    let description = match (need.contains(&"rec"), need.contains(&"layout")) {
++    let description = match (need.contains(&"rec"), need.contains(&"page-layout")) {
+         (true, true) => {
+             "The PDF engine, the OCR models or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+         }
+@@ -362,7 +362,7 @@ pub fn ensure_engines(
+             "The PDF engine and the OCR models are not installed yet. They are downloaded once into the workspace and verified against pinned checksums. Nothing else is installed."
+         }
+         (false, true) => {
+-            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 282 MB. Nothing else is installed."
++            "The PDF engine or the page structure models are not installed yet. What is missing is downloaded once into the workspace and verified against pinned checksums. The models take 350 MB. Nothing else is installed."
+         }
+         (false, false) => {
+             "The PDF engine is not installed yet. It is downloaded once into the workspace and verified against a pinned checksum. Nothing else is installed."
+diff --git a/crates/librarian-core/examples/relayout.rs b/crates/librarian-core/examples/relayout.rs
+index b8baa17..f9d25d3 100644
+--- a/crates/librarian-core/examples/relayout.rs
++++ b/crates/librarian-core/examples/relayout.rs
+@@ -34,6 +34,14 @@ fn main() {
+             )
+             .expect("JSON can be written");
+         }
++        if set("LAYOUT") {
++            std::fs::write(
++                output.join(format!("{stem}.layout.json")),
++                serde_json::to_vec(&serde_json::json!({ "document": document }))
++                    .expect("document is serializable"),
++            )
++            .expect("layout file can be written");
++        }
+         std::fs::write(
+             output.join(format!("{stem}.md")),
+             layout::markdown(&document, options),
+diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
+index bf013be..e2e7107 100644
+--- a/crates/librarian-core/src/layout.rs
++++ b/crates/librarian-core/src/layout.rs
+@@ -19,6 +19,7 @@ mod lattice;
+ mod marks;
+ mod numbering;
+ mod outline;
++mod panes;
+ mod reconstruct;
+ mod regions;
+ pub(crate) mod render;
+@@ -41,6 +42,7 @@ pub use render::{
+     CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
+     markdown_with_sources,
+ };
++pub use turns::Upright;
+ 
+ pub(crate) use text::ends_with_break_hyphen;
+ 
+@@ -222,6 +224,21 @@ pub enum RegionKind {
+     CheckboxUnselected,
+     Form,
+     KeyValueRegion,
++    Chart,
++    Seal,
++    PageNumber,
++    /// Text beside the reading flow, such as a margin note.
++    Aside,
++    /// One entry of a bibliography.
++    Reference,
++    FormulaNumber,
++}
++
++impl RegionKind {
++    /// Whether the region is drawn, not written.
++    pub fn pictorial(self) -> bool {
++        matches!(self, Self::Picture | Self::Chart | Self::Seal)
++    }
+ }
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+@@ -253,6 +270,9 @@ pub struct ModelRegion {
+     pub kind: RegionKind,
+     pub bbox: Rect,
+     pub score: f32,
++    /// Rank in the reading order of the page, when the model gave one.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub order: Option<u32>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub table: Option<TableShape>,
+ }
+diff --git a/crates/librarian-core/src/layout/blocks.rs b/crates/librarian-core/src/layout/blocks.rs
+index 2d0b58c..62fe948 100644
+--- a/crates/librarian-core/src/layout/blocks.rs
++++ b/crates/librarian-core/src/layout/blocks.rs
+@@ -24,6 +24,24 @@ pub(crate) struct Draft {
+ }
+ 
+ impl Draft {
++    /// Append the text that comes next in the same block.
++    pub fn join(&mut self, next: Draft) {
++        let shift = self.text.len() as u32 + 1;
++        self.text = format!("{} {}", self.text, next.text);
++        self.spans.extend(next.spans.into_iter().map(|span| Span {
++            start: span.start + shift,
++            end: span.end + shift,
++            ..span
++        }));
++        self.bbox = self.bbox.union(&next.bbox);
++        self.words.extend(next.words);
++        self.lines += next.lines;
++        self.bold &= next.bold;
++        self.italic &= next.italic;
++        self.hyphens_removed += next.hyphens_removed;
++        self.hyphens_kept += next.hyphens_kept;
++    }
++
+     fn follow(&mut self, number: Draft) {
+         let shift = number.text.len() as u32 + 1;
+         for span in &mut self.spans {
+diff --git a/crates/librarian-core/src/layout/guide.rs b/crates/librarian-core/src/layout/guide.rs
+index 5d2da7a..60243c9 100644
+--- a/crates/librarian-core/src/layout/guide.rs
++++ b/crates/librarian-core/src/layout/guide.rs
+@@ -7,6 +7,8 @@ fn textual(kind: RegionKind) -> bool {
+     !matches!(
+         kind,
+         RegionKind::Picture
++            | RegionKind::Chart
++            | RegionKind::Seal
+             | RegionKind::Table
+             | RegionKind::Form
+             | RegionKind::KeyValueRegion
+diff --git a/crates/librarian-core/src/layout/panes.rs b/crates/librarian-core/src/layout/panes.rs
+new file mode 100644
+index 0000000..b43cf74
+--- /dev/null
++++ b/crates/librarian-core/src/layout/panes.rs
+@@ -0,0 +1,208 @@
++//! A page divided by the regions of the page layout model. Every word belongs
++//! to one region or to none, and a line of text is never cut by the edge of a
++//! region. Words that no region holds keep the measured segmentation.
++use super::blocks::{Draft, flow_blocks};
++use super::geom::union_all;
++use super::regions::{Node, segment};
++use super::text::{Ctx, lines_from, word_size};
++use super::{Rect, RegionKind, Role};
++
++pub(super) fn trial(letter: char) -> bool {
++    static SET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
++    SET.get_or_init(|| std::env::var("PANES").unwrap_or_default())
++        .contains(letter)
++}
++
++pub(super) struct Pane {
++    pub kind: RegionKind,
++    pub rank: u32,
++    pub score: f32,
++    /// The box the model drew.
++    pub drawn: Rect,
++    pub words: Vec<u32>,
++}
++
++/// Whether the regions of the page came with a reading order.
++pub(super) fn ranked(ctx: &Ctx) -> bool {
++    let mut regions = ctx.page.regions.iter().flatten();
++    regions.any(|region| region.order.is_some())
++}
++
++/// Give each free word to the smallest region around its centre.
++pub(super) fn cut(ctx: &Ctx, free: &[bool]) -> Vec<Pane> {
++    let mut panes: Vec<Pane> = ctx
++        .page
++        .regions
++        .iter()
++        .flatten()
++        .filter(|region| !region.tabular() && region.bbox.finite())
++        .filter_map(|region| {
++            Some(Pane {
++                kind: region.kind,
++                rank: region.order?,
++                score: region.score,
++                drawn: region.bbox,
++                words: Vec::new(),
++            })
++        })
++        .collect();
++    let owner = |word: &Rect| {
++        (0..panes.len())
++            .filter(|&at| panes[at].drawn.contains_center(word))
++            .min_by(|&a, &b| panes[a].drawn.area().total_cmp(&panes[b].drawn.area()))
++    };
++    let words: Vec<u32> = (0..free.len() as u32)
++        .filter(|&id| free[id as usize])
++        .collect();
++    let mut held: Vec<(usize, u32)> = Vec::new();
++    for line in lines_from(ctx, &words) {
++        let mut ids = line.words;
++        ids.sort_by(|a, b| ctx.word(*a).bbox.x.total_cmp(&ctx.word(*b).bbox.x));
++        let near = |a: &u32, b: &u32| {
++            let (a, b) = (ctx.word(*a), ctx.word(*b));
++            b.bbox.x - a.bbox.right() < 0.8 * word_size(a).max(word_size(b))
++        };
++        for run in ids.chunk_by(near) {
++            let owners: Vec<Option<usize>> =
++                run.iter().map(|&id| owner(&ctx.word(id).bbox)).collect();
++            // The words that a box cut off go with the rest of their run.
++            let mut known = owners.iter().flatten();
++            let only = known
++                .next()
++                .copied()
++                .filter(|first| known.all(|other| other == first))
++                .filter(|_| owners.iter().flatten().count() * 2 >= owners.len());
++            for (&id, owner) in run.iter().zip(&owners) {
++                if let Some(at) = owner.or(only) {
++                    held.push((at, id));
++                }
++            }
++        }
++    }
++    for (at, id) in held {
++        panes[at].words.push(id);
++    }
++    // Dense text over a picture is a framed or tinted box of text.
++    if trial('i') {
++        panes.retain(|pane| {
++            let ink: f32 = pane.words.iter().map(|&id| ctx.word(id).bbox.area()).sum();
++            pane.kind != RegionKind::Picture
++                || pane.words.len() <= 25
++                || ink <= 0.12 * pane.drawn.area()
++        });
++    }
++    panes
++}
++
++/// Put the parts of the page in reading order: the regions by their rank, and
++/// everything else after what it follows on the page.
++pub(super) fn arrange(
++    ctx: &Ctx,
++    panes: &[Pane],
++    loose: &[u32],
++    mut atoms: Vec<Node>,
++    rules: &[Rect],
++) -> Vec<Node> {
++    for (at, pane) in panes.iter().enumerate() {
++        if pane.kind.pictorial() || !pane.words.is_empty() {
++            atoms.push(Node::Pane(at, pane.bounds(ctx)));
++        }
++    }
++    let mut parts: Vec<(Option<u32>, Vec<Node>)> = vec![(None, Vec::new())];
++    let nodes = segment(ctx, loose, atoms, rules, None);
++    if trial('o') {
++        return nodes;
++    }
++    for node in nodes {
++        match rank(ctx, panes, &node) {
++            Some(rank) => parts.push((Some(rank), vec![node])),
++            None => {
++                if let Some((_, part)) = parts.last_mut() {
++                    part.push(node);
++                }
++            }
++        }
++    }
++    parts.sort_by_key(|(rank, _)| *rank);
++    parts.into_iter().flat_map(|(_, part)| part).collect()
++}
++
++fn rank(ctx: &Ctx, panes: &[Pane], node: &Node) -> Option<u32> {
++    match node {
++        Node::Pane(at, _) => Some(panes[*at].rank),
++        Node::Table(table) => ctx
++            .page
++            .regions
++            .iter()
++            .flatten()
++            .map(|region| (region.bbox.intersection_area(&table.bbox), region))
++            .filter(|(shared, region)| *shared > 0.5 * region.bbox.area().min(table.bbox.area()))
++            .max_by(|a, b| a.0.total_cmp(&b.0))
++            .and_then(|(_, region)| region.order),
++        _ => None,
++    }
++}
++
++impl Pane {
++    /// The words the region holds bound it more exactly than the model does.
++    pub fn bounds(&self, ctx: &Ctx) -> Rect {
++        if self.kind.pictorial() || self.words.is_empty() {
++            self.drawn
++        } else {
++            union_all(self.words.iter().map(|&id| ctx.word(id).bbox))
++        }
++    }
++
++    fn role(&self, ctx: &Ctx) -> Option<Role> {
++        use RegionKind::*;
++        Some(match self.kind {
++            Title | SectionHeader => Role::Heading,
++            Caption => Role::Caption,
++            Footnote => Role::Footnote,
++            PageHeader => Role::Header,
++            PageFooter => Role::Footer,
++            PageNumber => Role::PageNumber,
++            Aside => {
++                let (left, right) = (self.drawn.x, ctx.page.width - self.drawn.right());
++                if left.min(right) > 0.1 * ctx.page.width {
++                    return None;
++                }
++                Role::Header
++            }
++            _ => return None,
++        })
++    }
++
++    /// The blocks of the region. A region of one kind is one block; running
++    /// text keeps the lists, code and entries measured in it.
++    pub fn blocks(&self, ctx: &Ctx) -> Vec<Draft> {
++        let mut drafts = flow_blocks(ctx, &self.words);
++        let role = self.role(ctx);
++        if let Some(role) = role {
++            let mut rest = drafts.into_iter();
++            let Some(mut whole) = rest.next() else {
++                return Vec::new();
++            };
++            rest.for_each(|draft| whole.join(draft));
++            whole.role = role;
++            return vec![whole];
++        }
++        for draft in &mut drafts {
++            if draft.role.furniture() || (draft.role == Role::Heading && !trial('h')) {
++                draft.role = Role::Paragraph;
++            }
++        }
++        if trial('w') {
++            let mut rest = drafts.into_iter();
++            let mut whole: Vec<Draft> = rest.next().into_iter().collect();
++            for draft in rest {
++                match whole.last_mut() {
++                    Some(last) if last.role == draft.role => last.join(draft),
++                    _ => whole.push(draft),
++                }
++            }
++            return whole;
++        }
++        drafts
++    }
++}
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index a849f05..cac3e7e 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -67,6 +67,19 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
+     e
+ }
+ 
++fn picture(ctx: &Ctx, bbox: Rect, words: Vec<u32>, tally: &mut Tally) -> Element {
++    let mut e = element(ctx.page.number, Role::Picture, bbox);
++    let composed = figure_text(ctx, &words);
++    tally.hyphens_kept += composed.hyphens_kept;
++    tally.hyphens_removed += composed.hyphens_removed;
++    e.text = composed.text;
++    e.spans = composed.spans;
++    let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
++    e.font_size = super::geom::median(&mut sizes);
++    e.words = words;
++    e
++}
++
+ /// Keep currency rows in the body. Column names may extend onto one or
+ /// two lines above a stable run of numeric rows, even in an unruled table.
+ fn settle_body_boundary(table: &mut Element) {
+@@ -842,8 +855,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             continue;
+         }
+         let pictured = page.regions.iter().flatten().any(|r| {
+-            r.kind == RegionKind::Picture
+-                && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
++            r.kind.pictorial() && r.bbox.intersection_area(&grid.bbox) > 0.6 * grid.bbox.area()
+         });
+         // A grid the author captioned as a figure is a drawing of a table.
+         if grid.bbox.area() < 0.25 * page_area && caption == Some(true) {
+@@ -991,6 +1003,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         table_boxes.push(table.bbox);
+         atoms.push(Node::Table(table));
+     }
++    // The page layout model saw the page as a reader does: what it calls a
++    // picture is one, and a scan behind the text is not.
++    let panes = if super::panes::ranked(ctx) {
++        super::panes::cut(ctx, &available)
++    } else {
++        Vec::new()
++    };
++    let paned = !panes.is_empty();
++    for &id in panes.iter().flat_map(|pane| &pane.words) {
++        available[id as usize] = false;
++    }
+     // Vector figures, with the words drawn inside them. A single shape that
+     // holds running text is a panel or frame around content, not a figure:
+     // left in, it would glue everything it surrounds into one picture.
+@@ -1031,12 +1054,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+             None => figures.push(region),
+         }
+     }
+-    for region in page
+-        .regions
+-        .iter()
+-        .flatten()
+-        .filter(|r| r.kind == RegionKind::Picture)
+-    {
++    for region in page.regions.iter().flatten().filter(|r| r.kind.pictorial()) {
+         let bbox = region.bbox;
+         if bbox.area() < 0.0015 * page_area
+             || bbox.area() >= 0.6 * page_area
+@@ -1049,8 +1067,45 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
+         figures.push(bbox);
+     }
++    if paned {
++        backgrounds.clear();
++        let known: Vec<Rect> = panes
++            .iter()
++            .filter(|pane| pane.kind.pictorial())
++            .map(|pane| pane.drawn)
++            .collect();
++        // The model overlooks small pictures. The file names them.
++        if super::panes::trial('n') {
++            let free = |figure: &Rect| {
++                let shared = |rect: &Rect| rect.intersection_area(figure);
++                !known
++                    .iter()
++                    .chain(&table_boxes)
++                    .any(|r| shared(r) > 0.1 * figure.area())
++                    && !panes.iter().any(|pane| {
++                        !pane.kind.pictorial()
++                            && shared(&pane.drawn) > 0.3 * figure.area().min(pane.drawn.area())
++                    })
++                    && figure.area() < 0.3 * page_area
++                    && figure.w.min(figure.h) >= 6.0
++                    && !(0..total)
++                        .any(|id| available[id] && figure.contains_center(&page.words[id].bbox))
++            };
++            let small: Vec<Rect> = figures.iter().copied().filter(free).collect();
++            atoms.extend(
++                small
++                    .into_iter()
++                    .map(|figure| Node::Figure(figure, Vec::new())),
++            );
++        }
++        figures = known;
++    }
+     let mut meaningful: Vec<Rect> = Vec::new();
+-    for region in figures.iter().copied() {
++    if paned {
++        let large = |figure: &&Rect| figure.area() >= 0.03 * page_area;
++        meaningful.extend(figures.iter().filter(large));
++    }
++    for region in figures.iter().copied().filter(|_| !paned) {
+         let mut inside: Vec<u32> = (0..total as u32)
+             .filter(|id| {
+                 let bbox = &ctx.word(*id).bbox;
+@@ -1134,13 +1189,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+         .filter(|r| r.h <= 1.5 && r.w >= 6.0)
+         .copied()
+         .collect();
+-    let nodes = segment(
+-        ctx,
+-        &free,
+-        atoms,
+-        &horizontal,
+-        learned.then_some(expected.as_slice()),
+-    );
++    let nodes = if paned {
++        super::panes::arrange(ctx, &panes, &free, atoms, &horizontal)
++    } else {
++        segment(
++            ctx,
++            &free,
++            atoms,
++            &horizontal,
++            learned.then_some(expected.as_slice()),
++        )
++    };
+ 
+     let mut elements: Vec<Element> = Vec::new();
+     let mut flows: Vec<u32> = Vec::new();
+@@ -1181,18 +1240,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+                 flows.push(flow as u32);
+             }
+             Node::Figure(rect, words) => {
+-                let mut e = element(number, Role::Picture, rect);
+-                let composed = figure_text(ctx, &words);
+-                tally.hyphens_kept += composed.hyphens_kept;
+-                tally.hyphens_removed += composed.hyphens_removed;
+-                e.text = composed.text;
+-                e.spans = composed.spans;
+-                let mut sizes: Vec<f32> = words.iter().map(|id| ctx.word(*id).size).collect();
+-                e.font_size = super::geom::median(&mut sizes);
+-                e.words = words;
+-                elements.push(e);
++                elements.push(picture(ctx, rect, words, tally));
+                 flows.push(flow as u32);
+             }
++            Node::Pane(at, rect) => {
++                let pane = &panes[at];
++                let blocks = if pane.kind.pictorial() {
++                    vec![picture(ctx, rect, pane.words.clone(), tally)]
++                } else {
++                    let drafts = pane.blocks(ctx).into_iter();
++                    drafts.map(|d| from_draft(number, d, tally)).collect()
++                };
++                for mut e in blocks {
++                    e.evidence = Evidence::Model;
++                    e.confidence = pane.score;
++                    elements.push(e);
++                    flows.push(flow as u32);
++                }
++            }
+         }
+     }
+     // 4. Words outside the reading flow stay in the model, out of the text.
+diff --git a/crates/librarian-core/src/layout/regions.rs b/crates/librarian-core/src/layout/regions.rs
+index a0e6a90..8c26cb1 100644
+--- a/crates/librarian-core/src/layout/regions.rs
++++ b/crates/librarian-core/src/layout/regions.rs
+@@ -12,6 +12,8 @@ pub(crate) enum Node {
+     Table(TableNode),
+     /// A picture or vector figure with the words drawn inside it.
+     Figure(Rect, Vec<u32>),
++    /// A region of the page layout model, by its position in the list of panes.
++    Pane(usize, Rect),
+ }
+ 
+ impl Node {
+@@ -19,7 +21,7 @@ impl Node {
+         match self {
+             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
+             Node::Table(table) => table.bbox,
+-            Node::Figure(rect, _) => *rect,
++            Node::Figure(rect, _) | Node::Pane(_, rect) => *rect,
+         }
+     }
+ }
+diff --git a/crates/librarian-core/src/layout/tests.rs b/crates/librarian-core/src/layout/tests.rs
+index e90b9ae..0da4a53 100644
+--- a/crates/librarian-core/src/layout/tests.rs
++++ b/crates/librarian-core/src/layout/tests.rs
+@@ -271,6 +271,67 @@ fn offset_columns_read_down_each_column() {
+     assert!(!document.elements.iter().any(|e| e.role == Role::Table));
+ }
+ 
++/// The regions of the layout model own words, never parts of a line, and set
++/// the order. What no region holds is read where it stands.
++#[test]
++fn ranked_regions_hold_whole_lines_and_lead_the_reading() {
++    let mut words = Vec::new();
++    line(
++        &mut words,
++        &["Second", "story", "ends", "here"],
++        72.0,
++        100.0,
++        10.0,
++    );
++    line(
++        &mut words,
++        &["First", "story", "comes", "before"],
++        330.0,
++        100.0,
++        10.0,
++    );
++    line(&mut words, &["Inset", "label"], 350.0, 300.0, 10.0);
++    line(
++        &mut words,
++        &["Unclaimed", "closing", "line"],
++        72.0,
++        600.0,
++        10.0,
++    );
++    let region = |kind, x: f32, y: f32, w: f32, h: f32, order| ModelRegion {
++        kind,
++        bbox: Rect::new(x, y, w, h),
++        score: 0.9,
++        order: Some(order),
++        table: None,
++    };
++    let mut sheet = page(1, words);
++    sheet.regions = Some(vec![
++        region(RegionKind::Text, 330.0, 88.0, 120.0, 16.0, 0),
++        // The box ends before the last word of its line.
++        region(RegionKind::Text, 72.0, 88.0, 75.0, 16.0, 1),
++        region(RegionKind::Picture, 330.0, 200.0, 200.0, 200.0, 2),
++        region(RegionKind::Caption, 345.0, 290.0, 80.0, 16.0, 3),
++    ]);
++    let document = document(vec![sheet]);
++    assert!(document.stats.accounted(), "{:?}", document.stats);
++    let read: Vec<(Role, &str)> = document
++        .elements
++        .iter()
++        .map(|e| (e.role, e.text.as_str()))
++        .collect();
++    assert_eq!(
++        read,
++        [
++            (Role::Paragraph, "First story comes before"),
++            (Role::Paragraph, "Second story ends here"),
++            (Role::Picture, ""),
++            (Role::Caption, "Inset label"),
++            (Role::Paragraph, "Unclaimed closing line"),
++        ]
++    );
++}
++
+ /// A hyphen at a line end is a compound unless the document shows otherwise.
+ /// Characters are accounted for either way.
+ #[test]
+diff --git a/crates/librarian-core/src/layout/turns.rs b/crates/librarian-core/src/layout/turns.rs
+index 6abddf9..ec5d2fa 100644
+--- a/crates/librarian-core/src/layout/turns.rs
++++ b/crates/librarian-core/src/layout/turns.rs
+@@ -1,6 +1,6 @@
+ //! Do layout in the dominant writing direction, then return all geometry
+ //! to the PDF viewer. Keep a borrowed page for the ordinary upright case.
+-use super::{PageInput, Rect};
++use super::{ModelRegion, PageInput, Rect};
+ use std::borrow::Cow;
+ 
+ /// Clockwise quarter turns from reading coordinates to the displayed PDF.
+@@ -85,9 +85,92 @@ pub(super) fn reading(p: &PageInput, turn: u32) -> Cow<'_, PageInput> {
+     for link in &mut view.links {
+         link.rect = unrotate(link.rect);
+     }
++    if let Some(regions) = &mut view.regions {
++        turn_regions(regions, unrotate);
++    }
+     Cow::Owned(view)
+ }
+ 
++fn turn_regions(regions: &mut [ModelRegion], turned: impl Fn(Rect) -> Rect) {
++    for region in regions {
++        region.bbox = turned(region.bbox);
++        for cell in region.table.iter_mut().flat_map(|table| &mut table.cells) {
++            cell.bbox = turned(cell.bbox);
++        }
++    }
++}
++
++/// A page printed sideways, turned the way it is read.
++pub struct Upright {
++    pub page: PageInput,
++    /// Clockwise quarter turns from here to the displayed page.
++    pub turns: u32,
++}
++
++impl Upright {
++    pub fn of(page: &PageInput) -> Option<Self> {
++        let turns = direction(page);
++        (turns != 0).then(|| Self {
++            page: reading(page, turns).into_owned(),
++            turns,
++        })
++    }
++
++    /// Where a place on the displayed page is found here.
++    pub fn place(&self, displayed: Rect) -> Rect {
++        let (width, height) = if self.turns % 2 == 1 {
++            (self.page.height, self.page.width)
++        } else {
++            (self.page.width, self.page.height)
++        };
++        rotate(displayed, width, height, 4 - self.turns)
++    }
++
++    /// The regions found here, in the coordinates of the displayed page.
++    pub fn regions(mut self) -> Option<Vec<ModelRegion>> {
++        let mut regions = self.page.regions.take()?;
++        turn_regions(&mut regions, |r| display(r, &self.page, self.turns));
++        Some(regions)
++    }
++}
++
+ pub(super) fn display(r: Rect, reading: &PageInput, turn: u32) -> Rect {
+     rotate(r, reading.width, reading.height, turn)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::layout::{RegionKind, Word};
++
++    #[test]
++    fn regions_found_upright_return_to_the_displayed_words() {
++        for turns in 1..=3 {
++            let words = (0..8).map(|k| Word {
++                text: "sideways".into(),
++                bbox: Rect::new(100.0 + 30.0 * k as f32, 500.0, 8.0, 40.0),
++                size: 8.0,
++                quarter_turns: turns,
++                rotated: true,
++                ..Default::default()
++            });
++            let page = PageInput {
++                width: 612.0,
++                height: 792.0,
++                words: words.collect(),
++                ..Default::default()
++            };
++            let mut view = Upright::of(&page).expect("the page is read sideways");
++            let (shown, turned) = (page.words[2].bbox, view.page.words[2].bbox);
++            assert_eq!(view.place(shown), turned);
++            view.page.regions = Some(vec![ModelRegion {
++                kind: RegionKind::Text,
++                bbox: turned,
++                score: 0.9,
++                order: Some(0),
++                table: None,
++            }]);
++            assert_eq!(view.regions().expect("regions are kept")[0].bbox, shown);
++        }
++    }
++}
+diff --git a/crates/librarian-native/src/assets.rs b/crates/librarian-native/src/assets.rs
+index 7c77176..2164eaf 100644
+--- a/crates/librarian-native/src/assets.rs
++++ b/crates/librarian-native/src/assets.rs
+@@ -112,7 +112,7 @@ pub const LANGUAGES: &[&str] = &[
+ ];
+ pub const STRUCTURE: &[&str] = &[
+     "onnxruntime",
+-    "layout",
++    "page-layout",
+     "table-encoder",
+     "table-decoder",
+     "table-boxes",
+diff --git a/crates/librarian-native/src/engine-assets.json b/crates/librarian-native/src/engine-assets.json
+index 0748c3e..53b546f 100644
+--- a/crates/librarian-native/src/engine-assets.json
++++ b/crates/librarian-native/src/engine-assets.json
+@@ -313,17 +313,14 @@
+     ],
+     "structure": [
+         {
+-            "name": "Page layout model (docling-layout-heron)",
+-            "url": "https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx/resolve/dc6c61cf80f3771f3224c59e85b921310802682f/docling-layout-heron-int8.onnx",
+-            "sha256": "087ed4fa1ae3ee03003d8f02f8e5c4d1497cb45e4122e62dfa531acbbe841364",
++            "name": "Page layout model (PP-DocLayoutV4)",
++            "url": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx/resolve/beb3488e0d7f3a3610d5dc9c2277de8fbdf40d1c/inference.onnx",
++            "sha256": "47e158c877ba082674a00463e01a52aa84917f3ba5a2c77731688c85eb4b6e75",
+             "archive": "file",
+-            "folder": "layout",
++            "folder": "page-layout",
+             "members": {
+-                "docling-layout-heron-int8.onnx": "model.onnx"
+-            },
+-            "upgrades": [
+-                "59c81a3a2923042d85034ffc487f8f47e4854117e879aef89b2b9f728fb4922a"
+-            ]
++                "inference.onnx": "model.onnx"
++            }
+         },
+         {
+             "name": "Table model, image encoder (TableFormer)",
+diff --git a/crates/librarian-native/src/parse.rs b/crates/librarian-native/src/parse.rs
+index e146c31..ef43350 100644
+--- a/crates/librarian-native/src/parse.rs
++++ b/crates/librarian-native/src/parse.rs
+@@ -37,7 +37,7 @@ use crate::{
+ use anyhow::{Context, Result, bail};
+ use librarian_core::layout::{
+     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
+-    Rect, ScriptRun, Word,
++    Rect, ScriptRun, Upright, Word,
+ };
+ pub use pdfium_render::prelude::Pdfium;
+ use pdfium_render::prelude::*;
+@@ -396,7 +396,9 @@ impl Modelled {
+         let mut wanted: Vec<(usize, &mut PageInput)> = input.pages.iter_mut().enumerate().collect();
+         wanted.retain(|(_, page)| {
+             let sideways = page.words.iter().filter(|w| w.quarter_turns != 0).count();
+-            !page.words.is_empty() && sideways * 2 <= page.words.len() && self.wants(page, document)
++            !page.words.is_empty()
++                && (sideways * 2 <= page.words.len() || Upright::of(page).is_some())
++                && self.wants(page, document)
+         });
+         let count = wanted.len();
+         let jobs = wanted.into_iter().map(|(index, page)| {
+@@ -418,8 +420,21 @@ impl Modelled {
+                 let share = threads / inference::hands().clamp(1, count.max(1));
+                 Structure::load(&self.engines, share)
+             },
+-            |reader, (page, image, measured)| {
+-                reader.read(&image, page, &measured)?;
++            |reader, (page, image, mut measured)| {
++                if let Some(mut view) = Upright::of(page) {
++                    let image = match view.turns {
++                        1 => image.rotate270(),
++                        2 => image.rotate180(),
++                        _ => image.rotate90(),
++                    };
++                    for bbox in &mut measured {
++                        *bbox = view.place(*bbox);
++                    }
++                    reader.read(&image, &mut view.page, &measured)?;
++                    page.regions = view.regions();
++                } else {
++                    reader.read(&image, page, &measured)?;
++                }
+                 Ok(page.number)
+             },
+         )
+diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
+index b3764b2..6585e7c 100644
+--- a/crates/librarian-native/src/structure.rs
++++ b/crates/librarian-native/src/structure.rs
+@@ -14,6 +14,7 @@ use std::path::Path;
+ mod decoder;
+ pub(crate) mod markup;
+ mod placing;
++mod sheet;
+ mod slices;
+ pub(crate) mod transcripts;
+ mod verified;
+@@ -23,36 +24,15 @@ pub(crate) use verified::{checked_readings, tables};
+ 
+ use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
+ 
+-const LAYOUT_SIDE: u32 = 640;
+ const TABLE_SIDE: u32 = 448;
+ const MEMORY: usize = 784;
+ const CELLS: usize = 16;
+ const FIRST_REACH: usize = 4;
+ const LAST_REACH: usize = 48;
+-const MIN_SCORE: f32 = 0.5;
++const MIN_SCORE: f32 = 0.3;
+ const MEAN: [f32; 3] = [0.942_478_5, 0.942_546_7, 0.942_926_1];
+ const SPREAD: [f32; 3] = [0.179_109_56, 0.179_404_03, 0.179_316_63];
+ 
+-const KINDS: [RegionKind; 17] = [
+-    RegionKind::Caption,
+-    RegionKind::Footnote,
+-    RegionKind::Formula,
+-    RegionKind::ListItem,
+-    RegionKind::PageFooter,
+-    RegionKind::PageHeader,
+-    RegionKind::Picture,
+-    RegionKind::SectionHeader,
+-    RegionKind::Table,
+-    RegionKind::Text,
+-    RegionKind::Title,
+-    RegionKind::DocumentIndex,
+-    RegionKind::Code,
+-    RegionKind::CheckboxSelected,
+-    RegionKind::CheckboxUnselected,
+-    RegionKind::Form,
+-    RegionKind::KeyValueRegion,
+-];
+-
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+ enum Tag {
+     Empty,
+@@ -178,7 +158,7 @@ impl Structure {
+                 .commit_from_file(path)?)
+         };
+         Ok(Self {
+-            layout: open("layout")?,
++            layout: open("page-layout")?,
+             encoder: open("table-encoder")?,
+             decoder: Decoder::read(&std::fs::read(crate::assets::locate(
+                 engines,
+@@ -198,8 +178,8 @@ impl Structure {
+     ) -> Result<()> {
+         let rgb = image.to_rgb8();
+         let (width, height) = (page.width, page.height);
+-        page.regions = Some(self.regions(&rgb, width, height)?);
+-        let mut regions = page.regions.clone().unwrap_or_default();
++        let mut regions = sheet::find(&mut self.layout, &rgb, width, height)?;
++        page.regions = Some(regions.clone());
+         for bbox in measured {
+             let known = regions.iter().any(|r| {
+                 r.tabular() && r.bbox.intersection_area(bbox) > 0.3 * r.bbox.area().min(bbox.area())
+@@ -208,6 +188,7 @@ impl Structure {
+                 kind: RegionKind::Table,
+                 bbox: *bbox,
+                 score: MIN_SCORE,
++                order: None,
+                 table: None,
+             };
+             if !known && !written_out(&table, &regions) {
+@@ -274,69 +255,6 @@ impl Structure {
+         Ok(())
+     }
+ 
+-    fn regions(&mut self, page: &RgbImage, width: f32, height: f32) -> Result<Vec<ModelRegion>> {
+-        let side = LAYOUT_SIDE as usize;
+-        let resized = image::imageops::resize(page, LAYOUT_SIDE, LAYOUT_SIDE, FilterType::Triangle);
+-        let mut pixels = vec![0u8; 3 * side * side];
+-        for (i, pixel) in resized.pixels().enumerate() {
+-            for c in 0..3 {
+-                pixels[c * side * side + i] = pixel[c];
+-            }
+-        }
+-        let output = self.layout.run(ort::inputs![
+-            "images" => Tensor::from_array(([1, 3, side, side], pixels))?,
+-            "orig_target_sizes" => Tensor::from_array(([1usize, 2], vec![1i64, 1]))?,
+-        ])?;
+-        let (_, labels) = output["labels"].try_extract_tensor::<i64>()?;
+-        let (_, boxes) = output["boxes"].try_extract_tensor::<f32>()?;
+-        let (_, scores) = output["scores"].try_extract_tensor::<f32>()?;
+-        ensure!(
+-            labels.len() == scores.len() && boxes.len() == 4 * scores.len(),
+-            "Unexpected layout model output"
+-        );
+-        let sheet = Rect::new(0.0, 0.0, width, height);
+-        let mut found: Vec<ModelRegion> = labels
+-            .iter()
+-            .zip(scores)
+-            .zip(boxes.chunks_exact(4))
+-            .filter(|((_, score), _)| **score >= MIN_SCORE)
+-            .filter_map(|((label, score), b)| {
+-                let bbox = Rect::from_edges(
+-                    (b[0] * width).max(sheet.x),
+-                    (b[1] * height).max(sheet.y),
+-                    (b[2] * width).min(sheet.right()),
+-                    (b[3] * height).min(sheet.bottom()),
+-                );
+-                (bbox.finite() && bbox.w > 0.0 && bbox.h > 0.0).then_some(ModelRegion {
+-                    kind: *KINDS.get(usize::try_from(*label).ok()?)?,
+-                    bbox,
+-                    score: *score,
+-                    table: None,
+-                })
+-            })
+-            .collect();
+-        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+-        let mut kept: Vec<ModelRegion> = Vec::new();
+-        for region in found {
+-            let repeated = kept.iter().any(|k| {
+-                (k.kind == region.kind || (k.tabular() && region.tabular()))
+-                    && k.bbox.intersection_area(&region.bbox)
+-                        > 0.7 * k.bbox.area().min(region.bbox.area())
+-            });
+-            let outvoted = region.tabular() && written_out(&region, &kept);
+-            if !repeated && !outvoted {
+-                kept.push(region);
+-            }
+-        }
+-        kept.sort_by(|a, b| {
+-            a.bbox
+-                .y
+-                .total_cmp(&b.bbox.y)
+-                .then(a.bbox.x.total_cmp(&b.bbox.x))
+-        });
+-        Ok(kept)
+-    }
+-
+     fn shape(
+         &mut self,
+         crop: &RgbImage,
+diff --git a/crates/librarian-native/src/structure/placing.rs b/crates/librarian-native/src/structure/placing.rs
+index c108112..9f86f8a 100644
+--- a/crates/librarian-native/src/structure/placing.rs
++++ b/crates/librarian-native/src/structure/placing.rs
+@@ -638,6 +638,7 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
+             kind: RegionKind::Table,
+             bbox: hull,
+             score: covered,
++            order: None,
+             table: Some(TableShape {
+                 rows,
+                 cols: columns,
+@@ -1338,6 +1339,7 @@ mod source_order_tests {
+             kind: RegionKind::Table,
+             bbox: Rect::new(45.0, 90.0, 360.0, 25.0 * (rows + 1) as f32),
+             score: 0.97,
++            order: None,
+             table: Some(TableShape {
+                 rows: (rows + 1) as u32,
+                 cols: 3,
+diff --git a/crates/librarian-native/src/structure/sheet.rs b/crates/librarian-native/src/structure/sheet.rs
+new file mode 100644
+index 0000000..e3f3829
+--- /dev/null
++++ b/crates/librarian-native/src/structure/sheet.rs
+@@ -0,0 +1,255 @@
++//! The regions of a page, their kinds and their reading order, found by the
++//! page layout model.
++use super::MIN_SCORE;
++use anyhow::{Result, ensure};
++use image::{RgbImage, imageops::FilterType};
++use librarian_core::layout::{ModelRegion, Rect, RegionKind};
++use ort::{session::Session, value::Tensor};
++
++const SIDE: u32 = 800;
++const FIELDS: usize = 10;
++
++fn kind(class: usize) -> Option<RegionKind> {
++    use RegionKind::*;
++    Some(match class {
++        0 | 22 | 23 => Text,
++        1 => Code,
++        2 => Aside,
++        3 => Chart,
++        4 => DocumentIndex,
++        5 => Formula,
++        6 => Title,
++        7 => Caption,
++        8 => PageFooter,
++        9 | 13 | 14 => Picture,
++        10 | 24 => Footnote,
++        11 => FormulaNumber,
++        12 => PageHeader,
++        16 => PageNumber,
++        17 => SectionHeader,
++        19 => Reference,
++        20 => Seal,
++        21 => Table,
++        // Formulas inside a line and the frame around a whole bibliography
++        // repeat what the regions around or inside them say.
++        _ => return None,
++    })
++}
++
++struct Found {
++    region: ModelRegion,
++    query: usize,
++}
++
++pub(super) fn find(
++    model: &mut Session,
++    page: &RgbImage,
++    width: f32,
++    height: f32,
++) -> Result<Vec<ModelRegion>> {
++    let side = SIDE as usize;
++    let resized = image::imageops::resize(page, SIDE, SIDE, FilterType::CatmullRom);
++    let mut pixels = vec![0f32; 3 * side * side];
++    for (i, pixel) in resized.pixels().enumerate() {
++        for c in 0..3 {
++            pixels[c * side * side + i] = f32::from(pixel[c]) / 255.0;
++        }
++    }
++    let output = model.run(ort::inputs![
++        "im_shape" => Tensor::from_array(([1usize, 2], vec![SIDE as f32; 2]))?,
++        "image" => Tensor::from_array(([1, 3, side, side], pixels))?,
++        "scale_factor" => Tensor::from_array(([1usize, 2], vec![1f32; 2]))?,
++    ])?;
++    let (_, rows) = output[0].try_extract_tensor::<f32>()?;
++    let (_, queries) = output[2].try_extract_tensor::<i64>()?;
++    let (shape, ahead) = output[3].try_extract_tensor::<f32>()?;
++    let (_, next) = output[4].try_extract_tensor::<f32>()?;
++    let count = queries.len();
++    let known = shape.last().map_or(0, |n| *n as usize);
++    ensure!(
++        rows.len() == FIELDS * count
++            && ahead.len() == known * known
++            && next.len() == known * known
++            && queries
++                .iter()
++                .all(|q| usize::try_from(*q).is_ok_and(|q| q < known)),
++        "Unexpected layout model output"
++    );
++    let (sx, sy) = (width / SIDE as f32, height / SIDE as f32);
++    let mut found: Vec<Found> = rows
++        .chunks_exact(FIELDS)
++        .zip(queries)
++        .filter(|(row, _)| row[1] >= MIN_SCORE)
++        .filter_map(|(row, query)| {
++            let edge = |from: usize, best: fn(f32, f32) -> f32| {
++                (0..4)
++                    .map(|corner| row[from + 2 * corner])
++                    .reduce(best)
++                    .unwrap_or_default()
++            };
++            let bbox = Rect::from_edges(
++                (edge(2, f32::min) * sx).max(0.0),
++                (edge(3, f32::min) * sy).max(0.0),
++                (edge(2, f32::max) * sx).min(width),
++                (edge(3, f32::max) * sy).min(height),
++            );
++            (bbox.finite() && bbox.w > 0.0 && bbox.h > 0.0).then_some(Found {
++                region: ModelRegion {
++                    kind: kind(row[0] as usize)?,
++                    bbox,
++                    score: row[1],
++                    order: None,
++                    table: None,
++                },
++                query: *query as usize,
++            })
++        })
++        .collect();
++    found.sort_by(|a, b| b.region.score.total_cmp(&a.region.score));
++    let mut kept: Vec<Found> = Vec::new();
++    for one in found {
++        if !kept.iter().any(|k| repeats(&k.region, &one.region)) {
++            kept.push(one);
++        }
++    }
++    let among = |matrix: &[f32]| -> Vec<Vec<f32>> {
++        kept.iter()
++            .map(|a| {
++                kept.iter()
++                    .map(|b| matrix[a.query * known + b.query])
++                    .collect()
++            })
++            .collect()
++    };
++    let ranks = succession(&among(next), &among(ahead));
++    let mut regions: Vec<ModelRegion> = kept
++        .into_iter()
++        .zip(ranks)
++        .map(|(one, rank)| ModelRegion {
++            order: Some(rank as u32),
++            ..one.region
++        })
++        .collect();
++    regions.sort_by_key(|region| region.order);
++    Ok(regions)
++}
++
++/// Whether a surer region already says what this one says.
++fn repeats(kept: &ModelRegion, other: &ModelRegion) -> bool {
++    let shared = kept.bbox.intersection_area(&other.bbox);
++    shared > 0.7 * (kept.bbox.area() + other.bbox.area() - shared)
++}
++
++/// Ranks in reading order. `next` holds how strongly the region of a column
++/// directly follows that of a row, `ahead` how strongly it comes anywhere
++/// after it. Confident direct links are followed first; what they leave open is
++/// settled by the general order.
++fn succession(next: &[Vec<f32>], ahead: &[Vec<f32>]) -> Vec<usize> {
++    let count = next.len();
++    let before: Vec<Vec<f32>> = ahead
++        .iter()
++        .enumerate()
++        .map(|(a, row)| {
++            row.iter()
++                .enumerate()
++                .map(|(b, v)| {
++                    if a == b {
++                        0.0
++                    } else {
++                        1.0 / (1.0 + (-v).exp())
++                    }
++                })
++                .collect()
++        })
++        .collect();
++    let mut links: Vec<(usize, usize, f32)> = (0..count)
++        .flat_map(|a| (0..count).map(move |b| (a, b)))
++        .filter(|&(a, b)| a != b && next[a][b] > 0.0)
++        .map(|(a, b)| (a, b, next[a][b]))
++        .collect();
++    // Admitting the surest links first leaves out the weakest of every cycle.
++    links.sort_by(|x, y| y.2.total_cmp(&x.2).then((x.0, x.1).cmp(&(y.0, y.1))));
++    let mut follows: Vec<Vec<usize>> = vec![Vec::new(); count];
++    let mut group: Vec<usize> = (0..count).collect();
++    for (a, b, _) in links {
++        let mut open = vec![b];
++        let mut seen = vec![false; count];
++        let mut circular = false;
++        while let Some(at) = open.pop() {
++            circular |= at == a;
++            if !std::mem::replace(&mut seen[at], true) {
++                open.extend(&follows[at]);
++            }
++        }
++        if circular {
++            continue;
++        }
++        follows[a].push(b);
++        let (from, to) = (group[b], group[a]);
++        group
++            .iter_mut()
++            .filter(|g| **g == from)
++            .for_each(|g| *g = to);
++    }
++    let earlier: Vec<f32> = (0..count)
++        .map(|b| before.iter().map(|row| row[b]).sum())
++        .collect();
++    let mut groups: Vec<(f32, Vec<usize>)> = (0..count)
++        .filter_map(|g| {
++            let held: Vec<usize> = (0..count).filter(|&at| group[at] == g).collect();
++            let mean = held.iter().map(|&at| earlier[at]).sum::<f32>() / held.len() as f32;
++            (!held.is_empty()).then_some((mean, held))
++        })
++        .collect();
++    groups.sort_by(|a, b| a.0.total_cmp(&b.0));
++    let mut waiting = vec![0usize; count];
++    follows.iter().flatten().for_each(|&b| waiting[b] += 1);
++    let mut ranks = vec![0; count];
++    let mut rank = 0;
++    for (_, held) in groups {
++        let mut ready: Vec<usize> = held.into_iter().filter(|&at| waiting[at] == 0).collect();
++        while !ready.is_empty() {
++            let lead = |a: usize| ready.iter().map(|&b| before[a][b]).sum::<f32>();
++            let first = (0..ready.len())
++                .max_by(|&a, &b| lead(ready[a]).total_cmp(&lead(ready[b])).then(b.cmp(&a)))
++                .unwrap_or(0);
++            let at = ready.swap_remove(first);
++            ranks[at] = rank;
++            rank += 1;
++            for &b in &follows[at] {
++                waiting[b] -= 1;
++                if waiting[b] == 0 {
++                    ready.push(b);
++                }
++            }
++        }
++    }
++    ranks
++}
++
++#[cfg(test)]
++mod tests {
++    use super::succession;
++
++    #[test]
++    fn direct_links_lead_and_the_general_order_settles_the_rest() {
++        let none = vec![vec![-5.0f32; 4]; 4];
++        let wanted = [1usize, 3, 0, 2];
++        let ahead: Vec<Vec<f32>> = (0..4)
++            .map(|a| {
++                (0..4)
++                    .map(|b| if wanted[a] < wanted[b] { 4.0 } else { -4.0 })
++                    .collect()
++            })
++            .collect();
++        assert_eq!(succession(&none, &ahead), wanted);
++        // The chain 2, 0, 1, 3 overrules the general order, and the weakest
++        // link, which would close it into a cycle, is left out.
++        let mut next = none;
++        next[2][0] = 3.0;
++        next[0][1] = 3.0;
++        next[1][3] = 2.0;
++        next[3][2] = 1.0;
++        assert_eq!(succession(&next, &ahead), [1, 2, 0, 3]);
++    }
++}
+diff --git a/docs/PARSING_FOUNDATION.md b/docs/PARSING_FOUNDATION.md
+index bba7748..154f147 100644
+--- a/docs/PARSING_FOUNDATION.md
++++ b/docs/PARSING_FOUNDATION.md
+@@ -442,7 +442,7 @@ Spacing, type size, indentation and a following list restart can identify a head
+ 
+ | Model | Returns |
+ | --- | --- |
+-| Heron page layout model | Regions of the page with a kind and a score: title, section header, text, list item, table, picture, caption, footnote, formula, code, form, page header, page footer and others. Regions scoring below 0.5 are dropped. The weights are stored in 8 bits. The runtime is set to give the same result on processors with and without 8-bit dot products |
++| PP-DocLayoutV4 page layout model | Regions of the page with a kind, a score and a place in the reading order: title, section header, text, table, contents, picture, chart, seal, caption, footnote, formula, formula number, code, reference, side text, page header, page footer and page number. The page is scaled to 800 by 800 pixels for the model. Regions scoring below 0.3 are dropped, and of two regions that cover the same place the one with the higher score is kept |
+ | TableFormer | For the image of one table, the grid of rows and columns, the merged cells, the header cells and a box for each cell |
+ 
+ The page is first reconstructed without the models (section 4.2). `routed` then selects the pages on which it found a table or an image; `all` selects every page. A selected page is rendered, read by the models and reconstructed again with the regions as evidence.
+diff --git a/docs/RUST_FOUNDATION.md b/docs/RUST_FOUNDATION.md
+index e3977a9..1b07e8f 100644
+--- a/docs/RUST_FOUNDATION.md
++++ b/docs/RUST_FOUNDATION.md
+@@ -1072,7 +1072,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
+ | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
+ | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
+ | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
+-| `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 282 MB |
++| `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 350 MB |
+ | `engines install --careful` | The same, with the vision model that `parse --ocr=careful` and `parse --structure=careful` use. It adds 1.0 GB |
+ | `engines list` | Print the pinned engine assets for this platform |
+ | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
+@@ -1273,7 +1273,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
+ | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
+ | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
+ | LightOnOCR | 3, 0.8B, GGUF | Reading of pages with doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
+-| Heron page layout model | docling-layout-heron | Page regions for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
++| Page layout model | PP-DocLayoutV4, PaddleOCR | Page regions and their reading order for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
+ | TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
+ | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
+ | Tesseract | external | Optional OCR. Not supplied |
+diff --git a/docs/THIRD_PARTY.md b/docs/THIRD_PARTY.md
+index de476be..5864a15 100644
+--- a/docs/THIRD_PARTY.md
++++ b/docs/THIRD_PARTY.md
+@@ -10,7 +10,7 @@ The local Mac packager copies the engine directories supplied with `--engines`.
+ - [ONNX Runtime](https://github.com/microsoft/onnxruntime), 1.22.0, MIT. This CPU runtime has binaries for all four supported native targets, including Intel macOS. Bindings use its compatible API 21 surface to retain explicit CPU execution; API 22 automatic-device selection in this runtime fails when no discoverable EP devices are registered. The runtime is taken from Microsoft's NuGet package `Microsoft.ML.OnnxRuntime` 1.22.0 (https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.22.0), which names source commit f217402897f40ebba457e2421bc0a4702771968e. The archives first pinned, on the GitHub releases page of microsoft/onnxruntime, answered HTTP 404 from November 2026. The Linux library in the NuGet package is byte-for-byte that of the original Linux archive. The package's LICENSE and ThirdPartyNotices.txt are installed in the engine directory.
+ - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models, official ONNX exports published by PaddlePaddle on Hugging Face, Apache-2.0: the PP-OCRv6 small detection model, the PP-OCRv6 small and tiny recognition models, and the PP-OCRv5 mobile recognition models for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek. Model configuration and character dictionaries travel with the weights. Use configured Tesseract language data or a vision provider for other scripts.
+ - [LightOnOCR 3, 0.8B](https://huggingface.co/lightonai/LightOnOCR-3-0.8B), a vision model by LightOn, Apache-2.0, in the [GGUF conversion by prithivMLmods](https://huggingface.co/prithivMLmods/LightOnOCR-3-0.8B-GGUF), Apache-2.0. The language part is stored in 8 bits. Installed on request for `parse --ocr=careful` and `parse --structure=careful`; not part of the packages. It runs in the `llama-server` program of [llama.cpp](https://github.com/ggml-org/llama.cpp), MIT, which the user installs.
+-- [docling-layout-heron](https://huggingface.co/docling-project/docling-layout-heron-onnx), the page layout model of the Docling project, Apache-2.0, in the [8-bit version by stefanj0](https://huggingface.co/stefanj0/docling-layout-heron-int8-onnx) of the official ONNX export, Apache-2.0. Installed on request for `parse --structure`; not part of the packages.
++- [PP-DocLayoutV4](https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx), the page layout model of PaddleOCR, in the official ONNX export published by PaddlePaddle, Apache-2.0. Installed on request for `parse --structure`; not part of the packages.
+ - TableFormer V1, accurate, the table model of the Docling project, in the [ONNX export by m92](https://huggingface.co/m92/tableformer-accurate-onnx), Apache-2.0. The original weights are published in [docling-models](https://huggingface.co/docling-project/docling-models) under CDLA-Permissive-2.0 and Apache-2.0. Installed on request for `parse --structure`; not part of the packages. The image encoder and the cell-box decoder run in ONNX Runtime. The structure decoder is implemented in Rust and reads its weights from the exported file.
+ - The decision trees in `crates/librarian-core/src/layout/trees/` are computed results. They contain no page, text or annotation of the collections they were fitted to: [DocLayNet v1.2](https://huggingface.co/datasets/docling-project/DocLayNet-v1.2) by IBM, CDLA-Permissive-1.0; [FinTabNet](https://developer.ibm.com/exchanges/data/all/fintabnet/) by IBM, CDLA-Permissive-1.0, with the corrected annotations of [FinTabNet.c](https://huggingface.co/datasets/bsmock/FinTabNet.c) by Brandon Smock and colleagues, CDLA-Permissive-2.0; and [PubTables-v2](https://huggingface.co/datasets/kensho/PubTables-v2) by Kensho, CDLA-Permissive-2.0. The trees were fitted with [LightGBM](https://github.com/microsoft/LightGBM), MIT, which is not part of the program. The scripts that fitted the trees are not in this repository.
+ - [PaddleOCR.js](https://github.com/PaddlePaddle/PaddleOCR/tree/main/paddleocr-js), Apache-2.0, informed the preprocessing and CTC-decoding conventions. Librarian implements native preprocessing, region extraction, and decoding in Rust.

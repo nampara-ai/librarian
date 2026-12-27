@@ -1,0 +1,1836 @@
+diff --git a/crates/librarian-core/examples/table_judge.rs b/crates/librarian-core/examples/table_judge.rs
+new file mode 100644
+index 0000000..ff9d81c
+--- /dev/null
++++ b/crates/librarian-core/examples/table_judge.rs
+@@ -0,0 +1,648 @@
++//! Training examples for the judge between table readings.
++//!
++//! Each input line is a document with the true tables of its pages:
++//! {"name", "input", "pages": [{"tables": [[[r0, r1, c0, c1, header, [words]], ...], ...],
++//! "unknown": [words]} or null, ...]}. For every table the program collects the readings of
++//! the parser, with and without the regions of the models, and disturbed copies of the
++//! truth and of the readings. It writes the measurements of each and how good it is.
++//!
++//! usage: table_judge OUT < pages.jsonl      writes OUT.bin and OUT.names
++use librarian_core::layout::umpire::{Grid, Slot, TRAITS, traits};
++use librarian_core::layout::{Document, DocumentInput, PageInput, Rect, Role, reconstruct};
++use std::collections::{BTreeMap, HashMap, HashSet};
++use std::io::{BufRead, Write};
++
++type Entry = (u32, u32, u32, u32, u8, Vec<u32>);
++
++#[derive(serde::Deserialize)]
++struct Truth {
++    tables: Vec<Vec<Entry>>,
++    #[serde(default)]
++    unknown: Vec<u32>,
++    /// Every table of the page is known, so that any other is false.
++    #[serde(default)]
++    complete: bool,
++}
++
++#[derive(serde::Deserialize)]
++struct Line {
++    name: String,
++    input: DocumentInput,
++    pages: Vec<Option<Truth>>,
++}
++
++fn grid(entries: &[Entry]) -> Grid {
++    let slots: Vec<Slot> = entries
++        .iter()
++        .map(|(r0, r1, c0, c1, header, words)| Slot {
++            row: *r0,
++            rows: r1 - r0,
++            col: *c0,
++            cols: c1 - c0,
++            header: *header > 0,
++            words: words.clone(),
++        })
++        .collect();
++    tidy(Grid {
++        rows: entries.iter().map(|e| e.1).max().unwrap_or(0),
++        cols: entries.iter().map(|e| e.3).max().unwrap_or(0),
++        slots,
++    })
++}
++
++/// Drop rows and columns without a word, and let a lone cell stand in one column.
++fn tidy(mut grid: Grid) -> Grid {
++    grid.slots.retain(|s| !s.words.is_empty());
++    for row in 0..grid.rows {
++        let mut line = grid.slots.iter_mut().filter(|s| s.row == row && !s.header);
++        if let (Some(only), None) = (line.next(), line.next())
++            && only.col == 0
++        {
++            only.cols = 1;
++        }
++    }
++    let mut squeeze = |count: u32, place: fn(&mut Slot) -> (&mut u32, &mut u32)| {
++        let mut held = vec![false; count as usize + 1];
++        for slot in &mut grid.slots {
++            let (at, span) = place(slot);
++            if *span == 1 {
++                held[*at as usize] = true;
++            }
++        }
++        for slot in &mut grid.slots {
++            let (at, span) = place(slot);
++            if !held[*at as usize..(*at + *span) as usize].contains(&true) {
++                held[*at as usize] = true;
++            }
++        }
++        let new: Vec<u32> = held
++            .iter()
++            .scan(0, |n, h| {
++                let at = *n;
++                *n += u32::from(*h);
++                Some(at)
++            })
++            .collect();
++        for slot in &mut grid.slots {
++            let (at, span) = place(slot);
++            let end = new[(*at + *span) as usize];
++            *at = new[*at as usize];
++            *span = end.saturating_sub(*at).max(1);
++        }
++        new[count as usize]
++    };
++    let rows = squeeze(grid.rows, |s| (&mut s.row, &mut s.rows));
++    let cols = squeeze(grid.cols, |s| (&mut s.col, &mut s.cols));
++    grid.rows = rows;
++    grid.cols = cols;
++    grid
++}
++
++fn tables(document: &Document, page: u32) -> Vec<Grid> {
++    document
++        .elements
++        .iter()
++        .filter(|e| e.role == Role::Table && e.page == page)
++        .map(Grid::of)
++        .collect()
++}
++
++fn hull<'a>(page: &PageInput, words: impl IntoIterator<Item = &'a u32>) -> Option<Rect> {
++    words
++        .into_iter()
++        .map(|id| page.words[*id as usize].bbox)
++        .reduce(|a, b| Rect {
++            x: a.x.min(b.x),
++            y: a.y.min(b.y),
++            w: (a.x + a.w).max(b.x + b.w) - a.x.min(b.x),
++            h: (a.y + a.h).max(b.y + b.h) - a.y.min(b.y),
++        })
++}
++
++// ---------------------------------------------------------------- how good a reading is
++
++struct Flat {
++    rows: usize,
++    cols: usize,
++    owner: Vec<usize>,
++    cells: Vec<Vec<u32>>,
++    head: usize,
++}
++
++fn flat(grid: &Grid) -> Flat {
++    let (rows, cols) = (grid.rows as usize, grid.cols as usize);
++    let mut owner = vec![0; rows * cols];
++    let mut cells = vec![Vec::new()];
++    let mut headed = vec![(0, 0); rows];
++    for slot in &grid.slots {
++        cells.push(slot.words.clone());
++        for r in slot.row..slot.row + slot.rows {
++            headed[r as usize].0 += usize::from(slot.header);
++            headed[r as usize].1 += 1;
++            for c in slot.col..slot.col + slot.cols {
++                owner[r as usize * cols + c as usize] = cells.len() - 1;
++            }
++        }
++    }
++    let head = headed
++        .iter()
++        .take_while(|(h, all)| *all > 0 && 2 * h > *all)
++        .count();
++    Flat { rows, cols, owner, cells, head }
++}
++
++/// Longest common subsequence with rewards; the pairs of the best alignment.
++fn align(n: usize, m: usize, reward: impl Fn(usize, usize) -> f32) -> (f32, Vec<(usize, usize)>) {
++    let mut best = vec![0f32; (n + 1) * (m + 1)];
++    let at = |i: usize, j: usize| i * (m + 1) + j;
++    for i in 1..=n {
++        for j in 1..=m {
++            let take = best[at(i - 1, j - 1)] + reward(i - 1, j - 1);
++            best[at(i, j)] = take.max(best[at(i - 1, j)]).max(best[at(i, j - 1)]);
++        }
++    }
++    let (mut i, mut j, mut pairs) = (n, m, Vec::new());
++    while i > 0 && j > 0 {
++        if best[at(i, j)] == best[at(i - 1, j)] {
++            i -= 1;
++        } else if best[at(i, j)] == best[at(i, j - 1)] {
++            j -= 1;
++        } else {
++            (i, j) = (i - 1, j - 1);
++            pairs.push((i, j));
++        }
++    }
++    pairs.reverse();
++    (best[at(n, m)], pairs)
++}
++
++/// Half the agreement of the cells in their places, half the values under the right names.
++fn quality(truth: &Grid, read: &Grid, letters: &dyn Fn(u32) -> f32) -> Option<f32> {
++    let (a, b) = (flat(truth), flat(read));
++    if a.owner.is_empty() || b.owner.is_empty() {
++        return Some(0.0);
++    }
++    if a.owner.len() as f64 * b.owner.len() as f64 > 4e7 {
++        return None;
++    }
++    let total = |words: &[u32]| words.iter().map(|w| letters(*w)).sum::<f32>();
++    let dice = |x: &[u32], y: &[u32]| {
++        if x.is_empty() && y.is_empty() {
++            return 1.0;
++        }
++        let both: f32 = x.iter().filter(|w| y.contains(w)).map(|w| letters(*w)).sum();
++        2.0 * both / (total(x) + total(y)).max(1.0)
++    };
++    // Cells that share a word; every other pair agrees only when both are empty.
++    let mut home: HashMap<u32, Vec<usize>> = HashMap::new();
++    for (at, words) in b.cells.iter().enumerate() {
++        words.iter().for_each(|w| home.entry(*w).or_default().push(at));
++    }
++    let mut same: HashMap<(usize, usize), f32> = HashMap::from([((0, 0), 1.0)]);
++    for (at, words) in a.cells.iter().enumerate() {
++        for other in words.iter().filter_map(|w| home.get(w)).flatten() {
++            same.entry((at, *other)).or_insert_with(|| dice(words, &b.cells[*other]));
++        }
++    }
++    let width = b.cells.len();
++    let mut table = vec![0f32; a.cells.len() * width];
++    same.iter().for_each(|((x, y), s)| table[x * width + y] = *s);
++    let agree = |i: usize, c: usize, j: usize, d: usize| {
++        table[a.owner[i * a.cols + c] * width + b.owner[j * b.cols + d]]
++    };
++    let mut by_row = vec![0f32; a.rows * b.rows];
++    for i in 0..a.rows {
++        for j in 0..b.rows {
++            by_row[i * b.rows + j] = align(a.cols, b.cols, |c, d| agree(i, c, j, d)).0;
++        }
++    }
++    let rows = align(a.rows, b.rows, |i, j| by_row[i * b.rows + j]).1;
++    let mut by_col = vec![0f32; a.cols * b.cols];
++    for c in 0..a.cols {
++        for d in 0..b.cols {
++            by_col[c * b.cols + d] = align(a.rows, b.rows, |i, j| agree(i, c, j, d)).0;
++        }
++    }
++    let cols = align(a.cols, b.cols, |c, d| by_col[c * b.cols + d]).1;
++    let mut sum = 0.0;
++    for (i, j) in &rows {
++        for (c, d) in &cols {
++            sum += agree(*i, *c, *j, *d);
++        }
++    }
++    let cells = 2.0 * sum / (a.owner.len() + b.owner.len()) as f32;
++    let key = |side: &Flat, col: usize| -> Vec<u32> {
++        let mut words: Vec<u32> = (0..side.head)
++            .flat_map(|row| side.cells[side.owner[row * side.cols + col]].iter().copied())
++            .collect();
++        words.sort_unstable();
++        words.dedup();
++        words
++    };
++    let filled = |side: &Flat| {
++        side.owner[side.head * side.cols..].iter().filter(|at| **at > 0).count()
++    };
++    let mut good = 0.0;
++    for (c, d) in &cols {
++        if dice(&key(&a, *c), &key(&b, *d)) < 0.9 {
++            continue;
++        }
++        for (i, j) in rows.iter().filter(|(i, j)| *i >= a.head && *j >= b.head) {
++            if a.owner[i * a.cols + c] > 0 {
++                good += agree(*i, *c, *j, *d);
++            }
++        }
++    }
++    let records = 2.0 * good / (filled(&a) + filled(&b)).max(1) as f32;
++    Some(0.5 * cells + 0.5 * records.min(1.0))
++}
++
++fn worth(truth: &[Grid], read: &[Grid], letters: &dyn Fn(u32) -> f32) -> Option<f32> {
++    let weight = |grid: &Grid| grid.words().map(letters).sum::<f32>();
++    if truth.is_empty() {
++        return Some(if read.is_empty() { 1.0 } else { 0.2 });
++    }
++    let read: Vec<Grid> = read.iter().cloned().map(tidy).filter(|g| !g.slots.is_empty()).collect();
++    let mut pairs = Vec::new();
++    for (i, t) in truth.iter().enumerate() {
++        let words: HashSet<u32> = t.words().collect();
++        for (j, r) in read.iter().enumerate() {
++            if r.words().any(|w| words.contains(&w)) {
++                pairs.push((quality(t, r, letters)?, i, j));
++            }
++        }
++    }
++    pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
++    let (mut done, mut used, mut sum) = (HashSet::new(), HashSet::new(), 0.0);
++    for (score, i, j) in pairs {
++        if !done.contains(&i) && !used.contains(&j) {
++            done.insert(i);
++            used.insert(j);
++            sum += score * weight(&truth[i]);
++        }
++    }
++    let known: HashSet<u32> = truth.iter().flat_map(Grid::words).collect();
++    let all: f32 = truth.iter().map(weight).sum();
++    let foreign: f32 = (0..read.len())
++        .filter(|j| !used.contains(j))
++        .flat_map(|j| read[j].words())
++        .filter(|w| !known.contains(w))
++        .map(letters)
++        .sum();
++    Some(sum / (all + foreign).max(1.0))
++}
++
++// ---------------------------------------------------------------- disturbed readings
++
++struct Luck(u64);
++
++impl Luck {
++    fn below(&mut self, count: usize) -> usize {
++        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
++        let x = (self.0 ^ (self.0 >> 31)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
++        ((x >> 33) as usize) % count.max(1)
++    }
++}
++
++fn heads(grid: &Grid) -> u32 {
++    let mut head = 0;
++    while head < grid.rows {
++        let mut line = grid.slots.iter().filter(|s| s.row == head).peekable();
++        if line.peek().is_none() || !line.all(|s| s.header) {
++            break;
++        }
++        head += 1;
++    }
++    head
++}
++
++fn heading(mut grid: Grid, head: u32) -> Grid {
++    grid.slots.iter_mut().for_each(|s| s.header = s.row < head);
++    grid
++}
++
++/// Join the tracks `at` and `at + 1` of one direction.
++fn join(mut grid: Grid, at: u32, across: bool) -> Grid {
++    let fold = |from: &mut u32, span: &mut u32| {
++        let mut end = *from + *span;
++        if *from > at {
++            *from -= 1;
++        }
++        if end > at + 1 {
++            end -= 1;
++        }
++        *span = (end - *from).max(1);
++    };
++    for slot in &mut grid.slots {
++        if across {
++            fold(&mut slot.col, &mut slot.cols);
++        } else {
++            fold(&mut slot.row, &mut slot.rows);
++        }
++    }
++    if across {
++        grid.cols -= 1;
++    } else {
++        grid.rows -= 1;
++    }
++    let mut cells: BTreeMap<(u32, u32), Slot> = BTreeMap::new();
++    for slot in grid.slots {
++        match cells.get_mut(&(slot.row, slot.col)) {
++            Some(old) => {
++                old.words.extend(slot.words);
++                old.rows = old.rows.max(slot.rows);
++                old.cols = old.cols.max(slot.cols);
++            }
++            None => {
++                cells.insert((slot.row, slot.col), slot);
++            }
++        }
++    }
++    grid.slots = cells.into_values().collect();
++    grid
++}
++
++/// Open a new track after `at`; `goes` says which words move there.
++fn part(mut grid: Grid, at: u32, across: bool, goes: impl Fn(&Slot) -> Vec<u32>) -> Grid {
++    let mut more = Vec::new();
++    for slot in &mut grid.slots {
++        let (from, span) = if across { (slot.col, slot.cols) } else { (slot.row, slot.rows) };
++        let (from, span) = if from > at {
++            (from + 1, span)
++        } else if from + span > at + 1 {
++            (from, span + 1)
++        } else if from == at && span == 1 {
++            let moved = goes(slot);
++            if !moved.is_empty() {
++                slot.words.retain(|w| !moved.contains(w));
++                let mut new = Slot { words: moved, ..slot.clone() };
++                *(if across { &mut new.col } else { &mut new.row }) += 1;
++                more.push(new);
++            }
++            (from, 1)
++        } else {
++            (from, span)
++        };
++        if across {
++            (slot.col, slot.cols) = (from, span);
++        } else {
++            (slot.row, slot.rows) = (from, span);
++        }
++    }
++    grid.slots.extend(more);
++    *(if across { &mut grid.cols } else { &mut grid.rows }) += 1;
++    grid
++}
++
++fn window(grid: &Grid, rows: std::ops::Range<u32>, cols: std::ops::Range<u32>) -> Grid {
++    let slots = grid
++        .slots
++        .iter()
++        .filter(|s| rows.contains(&s.row) && cols.contains(&s.col))
++        .map(|s| Slot {
++            row: s.row - rows.start,
++            col: s.col - cols.start,
++            rows: s.rows.min(rows.end - s.row),
++            cols: s.cols.min(cols.end - s.col),
++            ..s.clone()
++        })
++        .collect();
++    Grid { rows: rows.end - rows.start, cols: cols.end - cols.start, slots }
++}
++
++const WAYS: usize = 15;
++
++fn disturbed(page: &PageInput, grid: &Grid, way: usize, luck: &mut Luck) -> Option<Vec<Grid>> {
++    let head = heads(grid);
++    let body = grid.rows - head;
++    let word = |id: u32| &page.words[id as usize];
++    let g = grid.clone();
++    let one = |grid: Grid| Some(vec![grid]);
++    match way {
++        0 if grid.cols > 2 => one(join(g, luck.below(grid.cols as usize - 1) as u32, true)),
++        // The last or the first word of each cell becomes a column of its own.
++        1 => {
++            let at = luck.below(grid.cols as usize) as u32;
++            let last = luck.below(2) == 0;
++            one(part(g, at, true, |slot| {
++                let mut words = slot.words.clone();
++                words.sort_by(|a, b| word(*a).bbox.x.total_cmp(&word(*b).bbox.x));
++                if words.len() < 2 {
++                    Vec::new()
++                } else if last {
++                    vec![words[words.len() - 1]]
++                } else {
++                    words[1..].to_vec()
++                }
++            }))
++        }
++        2 if head > 0 => one(heading(g, head - 1)),
++        3 if body > 2 => one(heading(g, head + 1)),
++        4 if head > 1 => one(heading(g, 1)),
++        5 if grid.slots.iter().any(|s| s.cols > 1) => {
++            let mut g = g;
++            g.slots.iter_mut().for_each(|s| s.cols = 1);
++            one(g)
++        }
++        6 if body > 2 => one(join(g, head + luck.below(body as usize - 1) as u32, false)),
++        // Every wrapped row falls apart into its lines.
++        7 => {
++            let mut g = g;
++            let mut row = 0;
++            let mut changed = false;
++            while row < g.rows {
++                let mut bases: Vec<f32> = g
++                    .slots
++                    .iter()
++                    .filter(|s| s.row == row && s.rows == 1)
++                    .flat_map(|s| s.words.iter().map(|w| word(*w).bbox.y + word(*w).bbox.h / 2.0))
++                    .collect();
++                bases.sort_by(f32::total_cmp);
++                let size = g.words().next().map_or(10.0, |w| word(w).size.max(4.0));
++                let cut = bases.windows(2).find(|p| p[1] - p[0] > 0.7 * size);
++                if let Some(cut) = cut.map(|p| (p[0] + p[1]) / 2.0) {
++                    changed = true;
++                    let below = |w: &u32| word(*w).bbox.y + word(*w).bbox.h / 2.0 > cut;
++                    let goes = |slot: &Slot| slot.words.iter().copied().filter(below).collect();
++                    g = part(g, row, false, goes);
++                }
++                row += 1;
++            }
++            changed.then(|| vec![g])
++        }
++        8 if body > 3 => {
++            let at = head + 1 + luck.below(body as usize - 2) as u32;
++            let top = window(grid, 0..at, 0..grid.cols);
++            let low = window(grid, at..grid.rows, 0..grid.cols);
++            Some(vec![top, heading(low, luck.below(2) as u32)])
++        }
++        9 if grid.rows > 3 => {
++            let at = 1 + luck.below(2.min(grid.rows as usize - 2)) as u32;
++            one(window(grid, at..grid.rows, 0..grid.cols))
++        }
++        10 if body > 3 => {
++            let less = 1 + luck.below(2) as u32;
++            one(window(grid, 0..grid.rows - less, 0..grid.cols))
++        }
++        11 if grid.cols > 3 => {
++            let at = 1 + luck.below(grid.cols as usize - 2) as u32;
++            Some(vec![
++                window(grid, 0..grid.rows, 0..at),
++                window(grid, 0..grid.rows, at..grid.cols),
++            ])
++        }
++        // The line above the table becomes its first row, as a name does.
++        12 => {
++            let bbox = hull(page, grid.words().collect::<Vec<_>>().iter())?;
++            let own: HashSet<u32> = grid.words().collect();
++            let near = |w: &(usize, &librarian_core::layout::Word)| {
++                let b = &w.1.bbox;
++                !own.contains(&(w.0 as u32))
++                    && b.y + b.h <= bbox.y + 1.0
++                    && b.x < bbox.x + bbox.w
++                    && b.x + b.w > bbox.x
++                    && bbox.y - b.y < 4.0 * b.h.max(5.0)
++            };
++            let above: Vec<(usize, _)> = page.words.iter().enumerate().filter(near).collect();
++            let low = above.iter().map(|(_, w)| w.bbox.y).max_by(f32::total_cmp)?;
++            let words: Vec<u32> = above
++                .iter()
++                .filter(|(_, w)| (w.bbox.y - low).abs() < 0.5 * w.bbox.h.max(1.0))
++                .map(|(i, _)| *i as u32)
++                .collect();
++            let mut g = g;
++            g.rows += 1;
++            g.slots.iter_mut().for_each(|s| s.row += 1);
++            let header = luck.below(3) > 0;
++            g.slots.push(Slot { row: 0, rows: 1, col: 0, cols: grid.cols, header, words });
++            one(g)
++        }
++        13 if head > 0 => one(heading(g, 0)),
++        // Two disturbances at once.
++        14 => {
++            let first = disturbed(page, grid, luck.below(13), luck)?;
++            let [first] = <[Grid; 1]>::try_from(first).ok()?;
++            disturbed(page, &first, luck.below(13), luck)
++        }
++        _ => None,
++    }
++}
++
++// ---------------------------------------------------------------- examples
++
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    let out = std::env::args().nth(1).ok_or("where to write")?;
++    let mut file = std::io::BufWriter::new(std::fs::File::create(format!("{out}.bin"))?);
++    let mut names = std::io::BufWriter::new(std::fs::File::create(format!("{out}.names"))?);
++    let mut spent = std::time::Duration::ZERO;
++    let (mut group, mut measured) = (0u32, 0u32);
++    for line in std::io::stdin().lock().lines() {
++        let line: Line = serde_json::from_str(&line?)?;
++        let mut plain = line.input.clone();
++        let mut modelled = false;
++        for page in &mut plain.pages {
++            modelled |= page.regions.take().is_some();
++        }
++        let mut documents = vec![(0u32, reconstruct(&plain))];
++        if modelled {
++            documents.push((1, reconstruct(&line.input)));
++        }
++        for (at, (page, truth)) in line.input.pages.iter().zip(&line.pages).enumerate() {
++            let Some(truth) = truth else { continue };
++            let known: Vec<Grid> = truth.tables.iter().map(|t| grid(t)).collect();
++            let unknown: HashSet<u32> = truth.unknown.iter().copied().collect();
++            let readings: Vec<(u32, Vec<Grid>)> = documents
++                .iter()
++                .map(|(tag, d)| (*tag, tables(d, page.number)))
++                .collect();
++            // Tables that share a word are one dispute.
++            let mut disputes: Vec<HashSet<u32>> = Vec::new();
++            for table in known.iter().chain(readings.iter().flat_map(|(_, r)| r)) {
++                let mut words: HashSet<u32> = table.words().collect();
++                disputes.retain(|d| {
++                    let apart = d.is_disjoint(&words);
++                    if !apart {
++                        words.extend(d);
++                    }
++                    apart
++                });
++                disputes.push(words);
++            }
++            for words in disputes {
++                if words.iter().any(|w| unknown.contains(w)) {
++                    continue;
++                }
++                let within = |grids: &[Grid]| -> Vec<Grid> {
++                    let mine = |g: &&Grid| g.words().any(|w| words.contains(&w));
++                    grids.iter().filter(mine).cloned().collect()
++                };
++                let truth_here = within(&known);
++                if truth_here.is_empty() && !truth.complete {
++                    continue;
++                }
++                let mut readings: Vec<(u32, Vec<Grid>)> =
++                    readings.iter().map(|(tag, r)| (*tag, within(r))).collect();
++                let read: Vec<u32> =
++                    readings.iter().flat_map(|(_, r)| r).flat_map(Grid::words).collect();
++                let area = if read.is_empty() { words.iter().copied().collect() } else { read };
++                let Some(area) = hull(page, &area) else { continue };
++                let area: Vec<u32> = (0..page.words.len() as u32)
++                    .filter(|id| {
++                        let w = &page.words[*id as usize];
++                        w.excluded.is_none()
++                            && !w.hidden
++                            && w.bbox.finite()
++                            && area.contains_center(&w.bbox)
++                    })
++                    .collect();
++                let mut luck = Luck(
++                    line.name.bytes().chain([at as u8, group as u8]).fold(7, |h, b| {
++                        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
++                    }),
++                );
++                for (from, sources) in [(2, truth_here.clone()), (3, readings[0].1.clone())] {
++                    let first = luck.below(WAYS);
++                    for step in 0..if from == 2 { 5 } else { 2 } {
++                        if sources.is_empty() {
++                            break;
++                        }
++                        let which = luck.below(sources.len());
++                        let way = (first + step * 4) % WAYS;
++                        if let Some(new) = disturbed(page, &sources[which], way, &mut luck) {
++                            let mut all = sources.clone();
++                            all.splice(which..=which, new);
++                            readings.push((from * 100 + way as u32, all));
++                        }
++                    }
++                }
++                readings.push((99, truth_here.clone()));
++                if !truth_here.is_empty() {
++                    readings.push((98, Vec::new()));
++                }
++                let letters =
++                    |id: u32| page.words[id as usize].text.chars().count().min(40) as f32;
++                let weight: f32 = area.iter().map(|w| letters(*w)).sum();
++                for (tag, grids) in &readings {
++                    let Some(score) = worth(&truth_here, grids, &letters) else { continue };
++                    let start = std::time::Instant::now();
++                    let found = traits(page, &line.input.fonts, &area, grids);
++                    spent += start.elapsed();
++                    measured += 1;
++                    for whole in [group, *tag] {
++                        file.write_all(&whole.to_le_bytes())?;
++                    }
++                    for real in [score, weight].iter().chain(&found) {
++                        file.write_all(&real.to_le_bytes())?;
++                    }
++                }
++                writeln!(names, "{}#{at}", line.name)?;
++                group += 1;
++            }
++        }
++    }
++    eprintln!(
++        "{group} groups, {measured} readings of {TRAITS} measurements, {:.1} microseconds each",
++        spent.as_secs_f64() * 1e6 / f64::from(measured.max(1))
++    );
++    Ok(())
++}
+diff --git a/crates/librarian-core/src/layout.rs b/crates/librarian-core/src/layout.rs
+index bf013be..91ac2da 100644
+--- a/crates/librarian-core/src/layout.rs
++++ b/crates/librarian-core/src/layout.rs
+@@ -29,6 +29,7 @@ mod text;
+ pub mod traits;
+ mod turns;
+ mod typewriter;
++pub mod umpire;
+ 
+ pub use apparent::{Placed, headings as apparent_headings};
+ pub use geom::Rect;
+diff --git a/crates/librarian-core/src/layout/umpire.rs b/crates/librarian-core/src/layout/umpire.rs
+new file mode 100644
+index 0000000..82bdfdb
+--- /dev/null
++++ b/crates/librarian-core/src/layout/umpire.rs
+@@ -0,0 +1,1019 @@
++//! A judge between readings of the same tables. It measures how well a grid
++//! fits the words, lines and fills on the page and the numbers in its cells.
++//! Where the grid came from is not among the measurements, so that any number
++//! of readers can be compared.
++use super::text::{word_baseline, word_size};
++use super::{Element, Font, PageInput, Rect, Word};
++use std::collections::HashMap;
++
++#[derive(Debug, Clone, Default)]
++pub struct Slot {
++    pub row: u32,
++    pub rows: u32,
++    pub col: u32,
++    pub cols: u32,
++    pub header: bool,
++    pub words: Vec<u32>,
++}
++
++/// One table as a reader saw it. The words are indices into the page.
++#[derive(Debug, Clone, Default)]
++pub struct Grid {
++    pub rows: u32,
++    pub cols: u32,
++    pub slots: Vec<Slot>,
++}
++
++impl Grid {
++    pub fn of(element: &Element) -> Self {
++        Self {
++            rows: element.rows,
++            cols: element.cols,
++            slots: element
++                .cells
++                .iter()
++                .map(|cell| Slot {
++                    row: cell.row,
++                    rows: cell.rowspan.max(1),
++                    col: cell.col,
++                    cols: cell.colspan.max(1),
++                    header: cell.header,
++                    words: cell.words.clone(),
++                })
++                .collect(),
++        }
++    }
++
++    pub fn words(&self) -> impl Iterator<Item = u32> + '_ {
++        self.slots.iter().flat_map(|slot| slot.words.iter().copied())
++    }
++}
++
++macro_rules! traits {
++    ($($name:ident),* $(,)?) => {
++        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
++        #[derive(Clone, Copy)]
++        enum T { $($name),* }
++        /// The names of the measurements, in order.
++        pub const NAMES: &[&str] = &[$(stringify!($name)),*];
++    };
++}
++
++traits!(
++    // The whole disputed area.
++    tables, log_rows, log_cols, covered, stranded, stranded_numbers, lines_tabular, area_numbers,
++    beside_rows,
++    // Columns and rows against the ink.
++    col_overlap, col_gap_least, col_gap_middle, words_astray, row_overlap, row_gap_least,
++    row_gap_middle, row_gap_spread, line_torn, lines_per_row, rows_tall, rows_merged,
++    // Gaps inside cells, and white corridors through the body.
++    gap_wide, gap_huge, gap_most, corridors_missed, corridors_absent, corridor_balance,
++    // Columns: edges and kinds.
++    align_mean, align_good, purity, numbers, number_cols, number_cols_foreign,
++    // Empty places.
++    empty, empty_first, cols_bare, cols_headed_only, cols_alternate, rows_single, rows_single_later,
++    // Contents of cells.
++    symbols, numbers_many, words_per_cell, long_cells, lower_rows, wrapped_rows,
++    // The header.
++    head_rows, head_share, head_numbers, head_years, body_first_text, body_first_bold, head_bold,
++    body_bold, keys_empty, keys_double, title_first, single_first, rule_at_head, rule_in_head,
++    rule_below_head, fill_at_head, head_repeated, head_empty, head_types_differ,
++    // Spans.
++    span_head, span_body, span_centred, span_narrow, tall_body,
++    // Drawn lines and fills.
++    rules_between, rules_through, verticals_between, verticals_through, borders_ruled,
++    fills_between, fills_through,
++    // Arithmetic.
++    sums_down, sums_down_log, sums_across,
++);
++
++pub const TRAITS: usize = NAMES.len();
++
++/// A share gathered over several tables.
++#[derive(Default, Clone, Copy)]
++struct Share(f32, f32);
++
++impl Share {
++    fn count(&mut self, part: bool) {
++        self.0 += f32::from(u8::from(part));
++        self.1 += 1.0;
++    }
++    fn add(&mut self, value: f32, weight: f32) {
++        self.0 += value * weight;
++        self.1 += weight;
++    }
++}
++
++struct Sheet {
++    shares: [Share; TRAITS],
++}
++
++impl Sheet {
++    fn at(&mut self, which: T) -> &mut Share {
++        &mut self.shares[which as usize]
++    }
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum Kind {
++    Empty,
++    Text,
++    Number,
++    Symbol,
++}
++
++fn kind(text: &str) -> Kind {
++    let (mut digits, mut letters, mut marks) = (0, 0, 0);
++    for c in text.chars() {
++        if c.is_numeric() {
++            digits += 1;
++        } else if c.is_alphabetic() {
++            letters += 1;
++        } else if !c.is_whitespace() {
++            marks += 1;
++        }
++    }
++    match (digits, letters, marks) {
++        (0, 0, 0) => Kind::Empty,
++        (0, 0, _) if matches!(text.trim(), "-" | "–" | "—" | "−" | "--") => Kind::Number,
++        (0, 0, _) => Kind::Symbol,
++        (d, l, _) if d > l => Kind::Number,
++        _ => Kind::Text,
++    }
++}
++
++fn year(text: &str) -> bool {
++    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
++    digits.len() == 4 && (digits.starts_with("19") || digits.starts_with("20")) && !text.contains(',')
++}
++
++/// The value of a cell in units of its last printed digit, and the unit.
++fn value(text: &str) -> Option<(f64, i32)> {
++    let mut digits = String::new();
++    let mut decimals = None;
++    let mut below = false;
++    for c in text.trim().chars() {
++        match c {
++            '0'..='9' => {
++                digits.push(c);
++                if let Some(places) = decimals.as_mut() {
++                    *places += 1;
++                }
++            }
++            '.' if decimals.is_none() => decimals = Some(0),
++            '(' | '-' | '−' | '–' if digits.is_empty() => below = true,
++            ',' | ')' | '$' | '€' | '£' | '¥' | '%' | ' ' | '*' => {}
++            _ => return None,
++        }
++    }
++    let places = decimals.unwrap_or(0);
++    let number: f64 = digits.parse().ok()?;
++    let number = number / 10f64.powi(places);
++    Some((if below { -number } else { number }, places))
++}
++
++fn whole_numbers(texts: &[&str]) -> usize {
++    texts
++        .iter()
++        .filter(|text| {
++            text.chars().filter(char::is_ascii_digit).count() >= 2
++                && !text.contains(char::is_alphabetic)
++        })
++        .count()
++}
++
++fn middle(values: &mut [f32]) -> Option<f32> {
++    if values.is_empty() {
++        return None;
++    }
++    let at = values.len() / 2;
++    Some(*values.select_nth_unstable_by(at, f32::total_cmp).1)
++}
++
++struct Cell<'a> {
++    slot: &'a Slot,
++    bbox: Option<Rect>,
++    text: String,
++    kind: Kind,
++    lines: Vec<Vec<u32>>,
++}
++
++struct Look<'a> {
++    page: &'a PageInput,
++    fonts: &'a [Font],
++    rows: usize,
++    cols: usize,
++    cells: Vec<Cell<'a>>,
++    /// The cell at each row and column.
++    owner: Vec<Option<usize>>,
++    head: usize,
++    size: f32,
++    bbox: Rect,
++}
++
++fn lines(page: &PageInput, words: &[u32], size: f32) -> Vec<Vec<u32>> {
++    let word = |id: &u32| &page.words[*id as usize];
++    let mut sorted = words.to_vec();
++    sorted.sort_by(|a, b| word_baseline(word(a)).total_cmp(&word_baseline(word(b))));
++    let mut lines: Vec<(f32, Vec<u32>)> = Vec::new();
++    for id in sorted {
++        let base = word_baseline(word(&id));
++        match lines.last_mut() {
++            Some((at, line)) if base - *at <= 0.35 * size => line.push(id),
++            _ => lines.push((base, vec![id])),
++        }
++    }
++    lines
++        .into_iter()
++        .map(|(_, mut line)| {
++            line.sort_by(|a, b| word(a).bbox.x.total_cmp(&word(b).bbox.x));
++            line
++        })
++        .collect()
++}
++
++fn hull(page: &PageInput, words: &[u32]) -> Option<Rect> {
++    words
++        .iter()
++        .map(|id| page.words[*id as usize].bbox)
++        .reduce(|a, b| a.union(&b))
++}
++
++fn typical(page: &PageInput, words: impl Iterator<Item = u32>) -> f32 {
++    let mut sizes: Vec<f32> = words.map(|id| word_size(&page.words[id as usize])).collect();
++    middle(&mut sizes).unwrap_or(10.0).max(1.0)
++}
++
++impl<'a> Look<'a> {
++    fn at(page: &'a PageInput, fonts: &'a [Font], grid: &'a Grid) -> Option<Self> {
++        let (rows, cols) = (grid.rows as usize, grid.cols as usize);
++        if rows == 0 || cols == 0 || rows * cols > 200_000 {
++            return None;
++        }
++        let words: Vec<u32> = grid.words().collect();
++        let bbox = hull(page, &words)?;
++        let size = typical(page, words.iter().copied());
++        let mut owner = vec![None; rows * cols];
++        let mut cells = Vec::with_capacity(grid.slots.len());
++        for slot in &grid.slots {
++            for row in slot.row..(slot.row + slot.rows).min(grid.rows) {
++                for col in slot.col..(slot.col + slot.cols).min(grid.cols) {
++                    owner[row as usize * cols + col as usize].get_or_insert(cells.len());
++                }
++            }
++            let lines = lines(page, &slot.words, size);
++            let text = lines
++                .iter()
++                .flatten()
++                .map(|id| page.words[*id as usize].text.as_str())
++                .collect::<Vec<_>>()
++                .join(" ");
++            cells.push(Cell {
++                slot,
++                bbox: hull(page, &slot.words),
++                kind: kind(&text),
++                text,
++                lines,
++            });
++        }
++        let titled = |row: usize| {
++            let mut line = cells
++                .iter()
++                .filter(|c| c.slot.row as usize == row && c.kind != Kind::Empty)
++                .peekable();
++            line.peek().is_some() && line.all(|c| c.slot.header)
++        };
++        let mut head = 0;
++        while head < rows && titled(head) {
++            head += 1;
++        }
++        Some(Self {
++            page,
++            fonts,
++            rows,
++            cols,
++            cells,
++            owner,
++            head,
++            size,
++            bbox,
++        })
++    }
++
++    fn word(&self, id: u32) -> &Word {
++        &self.page.words[id as usize]
++    }
++
++    fn bold(&self, id: u32) -> bool {
++        self.fonts
++            .get(self.word(id).font as usize)
++            .is_some_and(|font| font.bold)
++    }
++
++    fn cell(&self, row: usize, col: usize) -> Option<&Cell<'a>> {
++        self.owner[row * self.cols + col].map(|at| &self.cells[at])
++    }
++
++    /// Cells of the body that begin at this row.
++    fn row(&self, row: usize) -> impl Iterator<Item = &Cell<'a>> {
++        self.cells
++            .iter()
++            .filter(move |c| c.slot.row as usize == row && c.kind != Kind::Empty)
++    }
++
++    fn body(&self, col: usize) -> impl Iterator<Item = (usize, Option<&Cell<'a>>)> {
++        (self.head..self.rows).map(move |row| {
++            let cell = self.cell(row, col).filter(|c| {
++                c.kind != Kind::Empty && c.slot.cols == 1 && c.slot.row as usize == row
++            });
++            (row, cell)
++        })
++    }
++
++    fn measure(&self, sheet: &mut Sheet) {
++        let weight = self.cells.iter().map(|c| c.slot.words.len()).sum::<usize>() as f32;
++        sheet.at(T::log_rows).add((self.rows as f32).ln(), 1.0);
++        sheet.at(T::log_cols).add((self.cols as f32).ln(), 1.0);
++        self.tracks(sheet, weight);
++        self.insides(sheet, weight);
++        self.corridors(sheet, weight);
++        self.columns(sheet);
++        self.header(sheet, weight);
++        self.spans(sheet);
++        self.drawn(sheet);
++        self.sums(sheet);
++    }
++
++    fn tracks(&self, sheet: &mut Sheet, weight: f32) {
++        let mut across = vec![(f32::INFINITY, f32::NEG_INFINITY); self.cols];
++        let mut down = vec![(f32::INFINITY, f32::NEG_INFINITY); self.rows];
++        for cell in &self.cells {
++            let Some(bbox) = cell.bbox else { continue };
++            let (row, col) = (cell.slot.row as usize, cell.slot.col as usize);
++            if cell.slot.cols == 1 && row >= self.head {
++                let e = &mut across[col];
++                *e = (e.0.min(bbox.x), e.1.max(bbox.right()));
++            }
++            if cell.slot.rows == 1 {
++                let base = |line: Option<&Vec<u32>>| {
++                    line.and_then(|l| l.first()).map(|id| word_baseline(self.word(*id)))
++                };
++                if let (Some(first), Some(last)) = (base(cell.lines.first()), base(cell.lines.last()))
++                {
++                    let e = &mut down[row];
++                    *e = (e.0.min(first - 0.8 * self.size), e.1.max(last));
++                }
++            }
++        }
++        let gaps = |extents: &[(f32, f32)]| -> Vec<f32> {
++            let mut gaps = Vec::new();
++            let mut end = f32::NEG_INFINITY;
++            for extent in extents.iter().filter(|e| e.0 <= e.1) {
++                if end.is_finite() {
++                    gaps.push((extent.0 - end) / self.size);
++                }
++                end = end.max(extent.1);
++            }
++            gaps
++        };
++        let mut columns = gaps(&across);
++        for gap in &columns {
++            sheet.at(T::col_overlap).count(*gap < 0.0);
++        }
++        if let Some(least) = columns.iter().copied().min_by(f32::total_cmp) {
++            sheet.at(T::col_gap_least).add(least.clamp(-5.0, 10.0), weight);
++        }
++        if let Some(mid) = middle(&mut columns) {
++            sheet.at(T::col_gap_middle).add(mid.clamp(-5.0, 10.0), weight);
++        }
++        for cell in self.cells.iter().filter(|c| c.slot.cols == 1) {
++            let col = cell.slot.col as usize;
++            for id in &cell.slot.words {
++                let x = self.word(*id).bbox.cx();
++                let foreign = (col > 0 && x < across[col - 1].1 && across[col - 1].0 <= across[col - 1].1)
++                    || (col + 1 < self.cols && x > across[col + 1].0);
++                sheet.at(T::words_astray).count(foreign);
++            }
++        }
++        let mut rows = gaps(&down);
++        for gap in &rows {
++            sheet.at(T::row_overlap).count(*gap < -0.1);
++        }
++        if let Some(least) = rows.iter().copied().min_by(f32::total_cmp) {
++            sheet.at(T::row_gap_least).add(least.clamp(-3.0, 5.0), weight);
++        }
++        if let Some(mid) = middle(&mut rows) {
++            sheet.at(T::row_gap_middle).add(mid.clamp(-3.0, 5.0), weight);
++            let mut off: Vec<f32> = rows.iter().map(|g| (g - mid).abs()).collect();
++            if let Some(spread) = middle(&mut off) {
++                sheet.at(T::row_gap_spread).add(spread.min(5.0), weight);
++            }
++        }
++        // One printed line belongs to one row.
++        let mut home: HashMap<u32, (u32, u32)> = HashMap::new();
++        for cell in &self.cells {
++            for id in &cell.slot.words {
++                home.insert(*id, (cell.slot.row, cell.slot.row + cell.slot.rows));
++            }
++        }
++        let all: Vec<u32> = home.keys().copied().collect();
++        for line in lines(self.page, &all, self.size) {
++            for pair in line.windows(2) {
++                let (a, b) = (home[&pair[0]], home[&pair[1]]);
++                sheet.at(T::line_torn).count(a.1 <= b.0 || b.1 <= a.0);
++            }
++        }
++        for row in self.head..self.rows {
++            let mut most = 0;
++            let mut stacked = 0;
++            for cell in self.row(row).filter(|c| c.slot.rows == 1) {
++                most = most.max(cell.lines.len());
++                let numbers = |line: &&Vec<u32>| {
++                    let text: String = line.iter().map(|id| self.word(*id).text.as_str()).collect();
++                    kind(&text) == Kind::Number
++                };
++                stacked += usize::from(cell.lines.iter().filter(numbers).count() >= 2);
++            }
++            if most > 0 {
++                sheet.at(T::lines_per_row).add(most.min(10) as f32, 1.0);
++                sheet.at(T::rows_tall).count(most > 1);
++                sheet.at(T::rows_merged).count(stacked >= 2);
++            }
++        }
++    }
++
++    fn insides(&self, sheet: &mut Sheet, weight: f32) {
++        let mut most = 0f32;
++        for cell in self.cells.iter().filter(|c| c.kind != Kind::Empty) {
++            let mut widest = 0f32;
++            for line in &cell.lines {
++                for pair in line.windows(2) {
++                    let gap = self.word(pair[1]).bbox.x - self.word(pair[0]).bbox.right();
++                    widest = widest.max(gap / self.size);
++                }
++            }
++            most = most.max(widest);
++            sheet.at(T::gap_wide).count(widest > 1.2);
++            sheet.at(T::gap_huge).count(widest > 2.5);
++            sheet.at(T::words_per_cell).add(cell.slot.words.len().min(50) as f32, 1.0);
++            sheet.at(T::long_cells).count(cell.slot.words.len() > 12);
++            if cell.slot.row as usize >= self.head {
++                sheet.at(T::symbols).count(cell.kind == Kind::Symbol);
++                let texts: Vec<&str> = cell
++                    .slot
++                    .words
++                    .iter()
++                    .map(|id| self.word(*id).text.as_str())
++                    .collect();
++                sheet
++                    .at(T::numbers_many)
++                    .count(cell.kind == Kind::Number && whole_numbers(&texts) >= 2);
++            }
++        }
++        sheet.at(T::gap_most).add(most.min(20.0), weight);
++    }
++
++    /// White corridors that run through the body, against the column borders.
++    fn corridors(&self, sheet: &mut Sheet, weight: f32) {
++        let mut runs: Vec<(f32, f32)> = Vec::new();
++        let mut count = 0;
++        let body: Vec<u32> = self
++            .cells
++            .iter()
++            .filter(|c| c.slot.row as usize >= self.head && c.slot.cols == 1)
++            .flat_map(|c| c.slot.words.iter().copied())
++            .collect();
++        for line in lines(self.page, &body, self.size) {
++            count += 1;
++            let mut open: Option<(f32, f32)> = None;
++            for id in line {
++                let b = self.word(id).bbox;
++                match open.as_mut() {
++                    Some(run) if b.x - run.1 < 0.5 * self.size => run.1 = run.1.max(b.right()),
++                    _ => {
++                        runs.extend(open.take());
++                        open = Some((b.x, b.right()));
++                    }
++                }
++            }
++            runs.extend(open);
++        }
++        if count < 3 {
++            return;
++        }
++        // Sweep from left to right; a corridor may be crossed by few lines.
++        let allowed = (count as f32 * 0.04).floor() as i32;
++        let mut events: Vec<(f32, i32)> = runs
++            .iter()
++            .flat_map(|r| [(r.0, 1), (r.1, -1)])
++            .collect();
++        events.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
++        let mut depth = 0;
++        let mut found: Vec<(f32, f32)> = Vec::new();
++        let mut from = None;
++        for (x, step) in events {
++            let before = depth;
++            depth += step;
++            if before > allowed && depth <= allowed {
++                from = Some(x);
++            } else if before <= allowed
++                && depth > allowed
++                && let Some(start) = from.take()
++                && x - start >= 0.6 * self.size
++            {
++                found.push((start, x));
++            }
++        }
++        // The borders are where the middles of the columns part.
++        let mut middles = Vec::new();
++        for col in 0..self.cols {
++            let mut spots: Vec<f32> = self
++                .body(col)
++                .filter_map(|(_, c)| c?.bbox.map(|b| b.cx()))
++                .collect();
++            if let Some(mid) = middle(&mut spots) {
++                middles.push(mid);
++            }
++        }
++        let borders = middles.len().saturating_sub(1);
++        let between = |a: f32, b: f32| found.iter().filter(|c| (c.0 + c.1) / 2.0 > a && (c.0 + c.1) / 2.0 < b).count();
++        let mut matched = 0;
++        for pair in middles.windows(2) {
++            let held = between(pair[0], pair[1]);
++            matched += usize::from(held > 0);
++            sheet.at(T::corridors_absent).count(held == 0);
++        }
++        let missed = found.len().saturating_sub(matched);
++        sheet
++            .at(T::corridors_missed)
++            .add(missed.min(10) as f32, weight);
++        sheet
++            .at(T::corridor_balance)
++            .add((borders as f32 - found.len() as f32).clamp(-10.0, 10.0), weight);
++    }
++
++    fn columns(&self, sheet: &mut Sheet) {
++        let body = self.rows - self.head;
++        let mut filled = vec![vec![false; self.cols]; self.rows];
++        for col in 0..self.cols {
++            let mut kinds = [0usize; 4];
++            let (mut left, mut mid, mut right) = (Vec::new(), Vec::new(), Vec::new());
++            for (row, cell) in self.body(col) {
++                let Some(cell) = cell else { continue };
++                filled[row][col] = true;
++                kinds[cell.kind as usize] += 1;
++                if let Some(b) = cell.bbox {
++                    left.push(b.x);
++                    mid.push(b.cx());
++                    right.push(b.right());
++                }
++            }
++            let held: usize = kinds.iter().sum();
++            sheet.at(T::cols_bare).count(held <= 1 && body >= 3);
++            let headed = (0..self.head)
++                .any(|row| self.cell(row, col).is_some_and(|c| c.kind != Kind::Empty));
++            sheet.at(T::cols_headed_only).count(held == 0 && headed && body > 0);
++            sheet.at(T::numbers).add(kinds[Kind::Number as usize] as f32 / held.max(1) as f32, held as f32);
++            if held < 3 {
++                continue;
++            }
++            let spread = [&mut left, &mut mid, &mut right]
++                .into_iter()
++                .filter_map(|edges| {
++                    let at = middle(edges)?;
++                    let off = edges.iter().map(|e| (e - at).abs().min(3.0 * self.size));
++                    Some(off.sum::<f32>() / edges.len() as f32 / self.size)
++                })
++                .min_by(f32::total_cmp)
++                .unwrap_or(3.0);
++            sheet.at(T::align_mean).add(spread, held as f32);
++            sheet.at(T::align_good).count(spread < 0.3);
++            let most = kinds.iter().max().copied().unwrap_or(0);
++            sheet.at(T::purity).add(most as f32 / held as f32, held as f32);
++            let numbers = kinds[Kind::Number as usize];
++            sheet.at(T::number_cols).count(2 * numbers > held);
++            if 2 * numbers > held {
++                sheet
++                    .at(T::number_cols_foreign)
++                    .add((held - numbers) as f32 / held as f32, held as f32);
++            }
++        }
++        for row in self.head..self.rows {
++            for col in 0..self.cols {
++                let empty = self.cell(row, col).is_none_or(|c| c.kind == Kind::Empty);
++                sheet.at(T::empty).count(empty);
++                if col == 0 {
++                    sheet.at(T::empty_first).count(empty);
++                }
++            }
++            let single = self.row(row).count() == 1;
++            sheet.at(T::rows_single).count(single);
++            sheet
++                .at(T::rows_single_later)
++                .count(single && self.row(row).next().is_some_and(|c| c.slot.col > 0));
++            let first = self.row(row).min_by_key(|c| c.slot.col);
++            let lower = first.is_some_and(|c| c.text.chars().next().is_some_and(char::is_lowercase));
++            sheet.at(T::lower_rows).count(lower);
++            // A label that goes on in the next row while its values stand in this one.
++            let wrapped = lower && row > self.head && self.row(row - 1).count() >= 1 && single;
++            sheet.at(T::wrapped_rows).count(wrapped);
++        }
++        for col in 1..self.cols {
++            let (mut one, mut both) = (0, 0);
++            for line in &filled[self.head..] {
++                one += usize::from(line[col - 1] != line[col]);
++                both += usize::from(line[col - 1] && line[col]);
++            }
++            sheet.at(T::cols_alternate).count(both == 0 && one >= 2);
++        }
++    }
++
++    fn header(&self, sheet: &mut Sheet, weight: f32) {
++        sheet.at(T::head_rows).add(self.head.min(8) as f32, weight);
++        sheet
++            .at(T::head_share)
++            .add(self.head as f32 / self.rows as f32, weight);
++        for cell in self.cells.iter().filter(|c| c.kind != Kind::Empty) {
++            let top = (cell.slot.row as usize) < self.head;
++            if top {
++                let years = cell.text.split_whitespace().any(year);
++                sheet.at(T::head_years).count(years);
++                sheet
++                    .at(T::head_numbers)
++                    .count(cell.kind == Kind::Number && !years);
++            }
++            for id in &cell.slot.words {
++                let which = if top { T::head_bold } else { T::body_bold };
++                sheet.at(which).count(self.bold(*id));
++            }
++        }
++        for row in 0..self.head {
++            for col in 0..self.cols {
++                sheet
++                    .at(T::head_empty)
++                    .count(self.cell(row, col).is_none_or(|c| c.kind == Kind::Empty));
++            }
++        }
++        if self.head > 0 {
++            let key = |col: usize| -> Vec<usize> {
++                let mut key: Vec<usize> = (0..self.head)
++                    .filter_map(|row| self.owner[row * self.cols + col])
++                    .filter(|at| self.cells[*at].kind != Kind::Empty)
++                    .collect();
++                key.dedup();
++                key
++            };
++            let keys: Vec<Vec<usize>> = (0..self.cols).map(key).collect();
++            for (col, key) in keys.iter().enumerate() {
++                if col > 0 {
++                    sheet.at(T::keys_empty).count(key.is_empty());
++                }
++                sheet
++                    .at(T::keys_double)
++                    .count(!key.is_empty() && keys[..col].contains(key));
++            }
++        }
++        let first = self.row(0).count();
++        sheet.at(T::single_first).count(first == 1 && self.cols > 1);
++        sheet.at(T::title_first).count(
++            first == 1
++                && self.cols > 1
++                && self.row(0).any(|c| {
++                    c.slot.header && (c.slot.cols as usize == self.cols || c.slot.words.len() >= 4)
++                }),
++        );
++        if self.head < self.rows {
++            let line: Vec<&Cell> = self.row(self.head).collect();
++            let number_cols: Vec<bool> = (0..self.cols)
++                .map(|col| {
++                    let kinds: Vec<Kind> =
++                        self.body(col).filter_map(|(_, c)| c.map(|c| c.kind)).collect();
++                    let numbers = kinds.iter().filter(|k| **k == Kind::Number).count();
++                    kinds.len() >= 3 && 2 * numbers > kinds.len()
++                })
++                .collect();
++            let expected = number_cols.iter().any(|n| *n);
++            let numeric = line.iter().any(|c| c.kind == Kind::Number && !year(&c.text));
++            sheet
++                .at(T::body_first_text)
++                .count(expected && !numeric && line.len() >= 2);
++            let words: Vec<u32> = line.iter().flat_map(|c| c.slot.words.clone()).collect();
++            let bold = words.iter().filter(|id| self.bold(**id)).count();
++            sheet
++                .at(T::body_first_bold)
++                .count(!words.is_empty() && 5 * bold >= 4 * words.len());
++            // Do the labels differ in kind from what stands below them?
++            for (col, _) in number_cols.iter().enumerate().filter(|(_, n)| **n) {
++                let label = (0..self.head)
++                    .rev()
++                    .filter_map(|row| self.cell(row, col))
++                    .find(|c| c.kind != Kind::Empty);
++                sheet.at(T::head_types_differ).count(
++                    label.is_some_and(|c| c.kind != Kind::Number || c.text.split_whitespace().any(year)),
++                );
++            }
++        }
++        // A header printed again inside the body.
++        if self.head > 0 {
++            let line = |row: usize| self.row(row).map(|c| c.text.as_str()).collect::<Vec<_>>();
++            let last = line(self.head - 1);
++            sheet
++                .at(T::head_repeated)
++                .count(last.len() >= 2 && (self.head..self.rows).any(|row| line(row) == last));
++        }
++        // Lines and fills near the border between header and body.
++        let extent = |from: usize, to: usize| {
++            let boxes = self.cells.iter().filter(|c| {
++                c.slot.rows == 1 && (c.slot.row as usize) >= from && (c.slot.row as usize) < to
++            });
++            boxes.filter_map(|c| c.bbox).reduce(|a, b| a.union(&b))
++        };
++        let wide = |r: &&Rect| {
++            r.h <= 2.5 && r.w >= 1.5 * self.size && r.overlap_x(&self.bbox) > 0.8 * r.w.min(self.bbox.w)
++        };
++        let (top, body) = (extent(0, self.head), extent(self.head, self.rows));
++        let ruled = |from: f32, to: f32| {
++            let across: f32 = self
++                .page
++                .rules
++                .iter()
++                .filter(wide)
++                .filter(|r| r.cy() > from && r.cy() < to)
++                .map(|r| r.overlap_x(&self.bbox))
++                .sum();
++            across > 0.3 * self.bbox.w
++        };
++        let slack = 0.3 * self.size;
++        if let (Some(top), Some(body)) = (top, body) {
++            sheet
++                .at(T::rule_at_head)
++                .count(ruled(top.bottom() - slack, body.y + slack));
++            sheet
++                .at(T::rule_in_head)
++                .count(self.head > 1 && ruled(top.y + self.size, top.bottom() - self.size));
++            let limit = self.page.fills.iter().any(|f| {
++                f.overlap_x(&self.bbox) > 0.5 * self.bbox.w
++                    && f.h < 0.6 * self.bbox.h
++                    && f.bottom() > top.bottom() - slack
++                    && f.bottom() < body.y + slack
++                    && f.y < top.bottom() - 0.5 * self.size
++            });
++            sheet.at(T::fill_at_head).count(limit);
++        }
++        if let Some(second) = (self.head + 2 <= self.rows)
++            .then(|| extent(self.head, self.head + 1).zip(extent(self.head + 1, self.head + 2)))
++            .flatten()
++        {
++            sheet
++                .at(T::rule_below_head)
++                .count(ruled(second.0.bottom() - slack, second.1.y + slack));
++        }
++    }
++
++    fn spans(&self, sheet: &mut Sheet) {
++        for cell in self.cells.iter().filter(|c| c.kind != Kind::Empty) {
++            let top = (cell.slot.row as usize) < self.head;
++            let wide = cell.slot.cols > 1;
++            sheet
++                .at(if top { T::span_head } else { T::span_body })
++                .count(wide);
++            if !top {
++                sheet.at(T::tall_body).count(cell.slot.rows > 1);
++            }
++            let Some(bbox) = cell.bbox.filter(|_| wide) else {
++                continue;
++            };
++            // The columns under a wide cell: is it centred on them, and does it need them?
++            let mut under: Option<(f32, f32)> = None;
++            let mut touched = 0;
++            for col in cell.slot.col as usize..(cell.slot.col + cell.slot.cols) as usize {
++                let extent = self
++                    .cells
++                    .iter()
++                    .filter(|c| c.slot.cols == 1 && c.slot.col as usize == col)
++                    .filter_map(|c| c.bbox)
++                    .fold(None, |e: Option<(f32, f32)>, b| {
++                        Some(e.map_or((b.x, b.right()), |e| (e.0.min(b.x), e.1.max(b.right()))))
++                    });
++                if let Some(e) = extent {
++                    touched += usize::from(bbox.x < e.1 && bbox.right() > e.0);
++                    under = Some(under.map_or(e, |u| (u.0.min(e.0), u.1.max(e.1))));
++                }
++            }
++            if let Some((from, to)) = under {
++                let off = ((from + to) / 2.0 - bbox.cx()).abs() / (to - from).max(1.0);
++                sheet.at(T::span_centred).add(off.min(1.0), 1.0);
++                sheet.at(T::span_narrow).count(touched <= 1);
++            }
++        }
++    }
++
++    fn drawn(&self, sheet: &mut Sheet) {
++        // Vertical extents of the rows and horizontal extents of the columns, by their ink.
++        let mut rows: Vec<Option<(f32, f32)>> = vec![None; self.rows];
++        let mut cols: Vec<Option<(f32, f32)>> = vec![None; self.cols];
++        let widen = |e: &mut Option<(f32, f32)>, a: f32, b: f32| {
++            *e = Some(e.map_or((a, b), |e| (e.0.min(a), e.1.max(b))));
++        };
++        for cell in &self.cells {
++            let Some(b) = cell.bbox else { continue };
++            if cell.slot.rows == 1 {
++                widen(&mut rows[cell.slot.row as usize], b.y, b.bottom());
++            }
++            if cell.slot.cols == 1 {
++                widen(&mut cols[cell.slot.col as usize], b.x, b.right());
++            }
++        }
++        let slack = 0.25 * self.size;
++        let through = |tracks: &[Option<(f32, f32)>], at: f32| {
++            tracks
++                .iter()
++                .flatten()
++                .any(|e| at > e.0 + slack && at < e.1 - slack)
++        };
++        let (mut across, mut down, mut borders) = (0, 0, std::collections::BTreeSet::new());
++        let inside = self.bbox.grow(0.5 * self.size);
++        for rule in self.page.rules.iter().filter(|r| inside.contains_center(r)) {
++            if rule.h <= 2.5 && rule.w >= 2.0 * self.size && across < 2000 {
++                across += 1;
++                // Only the cells above and below this line matter.
++                let crossed = self.cells.iter().any(|c| {
++                    c.lines.len() > 1
++                        && c.bbox.is_some_and(|b| {
++                            b.overlap_x(rule) > 0.5 * b.w
++                                && rule.cy() > b.y + slack
++                                && rule.cy() < b.bottom() - slack
++                        })
++                });
++                sheet.at(T::rules_through).count(crossed);
++                let row = rows.iter().flatten().take_while(|e| e.1 - slack < rule.cy()).count();
++                if !through(&rows, rule.cy()) && row > 0 && row < self.rows {
++                    borders.insert(row);
++                }
++            } else if rule.w <= 2.5 && rule.h >= 0.8 * self.size && down < 2000 {
++                down += 1;
++                let crossed = self.cells.iter().any(|c| {
++                    c.slot.cols == 1
++                        && c.bbox.is_some_and(|b| {
++                            b.overlap_y(rule) > 0.5 * b.h.min(rule.h)
++                                && rule.cx() > b.x + slack
++                                && rule.cx() < b.right() - slack
++                        })
++                });
++                sheet.at(T::verticals_through).count(crossed);
++            }
++        }
++        let body = self.rows.saturating_sub(1).max(1) as f32;
++        sheet.at(T::borders_ruled).add(borders.len() as f32 / body, body);
++        sheet.at(T::rules_between).add((across as f32 / body).min(5.0), body);
++        sheet
++            .at(T::verticals_between)
++            .add((down as f32 / self.cols as f32).min(5.0), body);
++        for fill in self
++            .page
++            .fills
++            .iter()
++            .filter(|f| {
++                f.h >= 0.8 * self.size
++                    && f.h < 0.5 * self.bbox.h
++                    && f.w >= 0.4 * self.bbox.w
++                    && inside.contains_center(f)
++            })
++            .take(2000)
++        {
++            for edge in [fill.y, fill.bottom()] {
++                if edge > self.bbox.y && edge < self.bbox.bottom() {
++                    let crossed = through(&rows, edge);
++                    sheet.at(T::fills_through).count(crossed);
++                    sheet.at(T::fills_between).add(1.0, 1.0 / body);
++                }
++            }
++        }
++    }
++
++    /// Printed totals that the numbers above them, or beside them, add up to.
++    fn sums(&self, sheet: &mut Sheet) {
++        let rows = self.rows - self.head;
++        if rows > 400 {
++            return;
++        }
++        let number = |row: usize, col: usize| {
++            self.cell(row, col)
++                .filter(|c| c.kind == Kind::Number && c.slot.cols == 1)
++                .and_then(|c| value(&c.text))
++        };
++        // A sum is a proof when its value has enough digits not to be luck.
++        let equal = |sum: f64, total: (f64, i32), terms: usize| {
++            let unit = 10f64.powi(-total.1);
++            (sum - total.0).abs() <= unit * (0.05 + 0.5 * (terms as f64 - 1.0).min(2.0))
++                && total.0.abs() >= 200.0 * unit
++        };
++        let (mut proofs, mut columns) = (0, 0);
++        for col in 0..self.cols {
++            let numbers: Vec<(f64, i32)> =
++                (self.head..self.rows).filter_map(|row| number(row, col)).collect();
++            if numbers.len() < 3 {
++                continue;
++            }
++            columns += 1;
++            for at in 2..numbers.len() {
++                let mut sum = 0.0;
++                for back in 1..=at.min(40) {
++                    sum += numbers[at - back].0;
++                    if back >= 2 && numbers[at - back].0 != 0.0 && equal(sum, numbers[at], back) {
++                        proofs += 1;
++                        break;
++                    }
++                }
++            }
++        }
++        if columns > 0 {
++            sheet
++                .at(T::sums_down)
++                .add((proofs as f32 / columns as f32).min(10.0), columns as f32);
++        }
++        let log = sheet.at(T::sums_down_log);
++        log.0 += (1.0 + proofs as f32).ln();
++        log.1 = 1.0;
++        for row in self.head..self.rows {
++            let numbers: Vec<(f64, i32)> =
++                (0..self.cols).filter_map(|col| number(row, col)).collect();
++            if numbers.len() < 3 {
++                continue;
++            }
++            let found = (2..numbers.len()).any(|at| {
++                let (a, b) = (numbers[at - 2].0, numbers[at - 1].0);
++                let all: f64 = numbers[..at].iter().map(|n| n.0).sum();
++                a != 0.0
++                    && b != 0.0
++                    && (equal(a + b, numbers[at], 2)
++                        || equal(a - b, numbers[at], 2)
++                        || equal(all, numbers[at], at))
++            });
++            sheet.at(T::sums_across).count(found);
++        }
++    }
++}
++
++/// Words of the area cut where a line has a wide gap.
++fn pieces(page: &PageInput, area: &[u32], size: f32) -> Vec<Vec<Rect>> {
++    lines(page, area, size)
++        .into_iter()
++        .map(|line| {
++            let mut parts: Vec<Rect> = Vec::new();
++            for id in line {
++                let b = page.words[id as usize].bbox;
++                match parts.last_mut() {
++                    Some(part) if b.x - part.right() < size => *part = part.union(&b),
++                    _ => parts.push(b),
++                }
++            }
++            parts
++        })
++        .collect()
++}
++
++/// Measure one way of reading the words of an area as tables. No table at all
++/// is also a reading.
++pub fn traits(page: &PageInput, fonts: &[Font], area: &[u32], grids: &[Grid]) -> [f32; TRAITS] {
++    let mut sheet = Sheet {
++        shares: [Share::default(); TRAITS],
++    };
++    let looks: Vec<Look> = grids
++        .iter()
++        .filter_map(|grid| Look::at(page, fonts, grid))
++        .collect();
++    for look in &looks {
++        look.measure(&mut sheet);
++    }
++    let size = typical(page, area.iter().copied());
++    let held: std::collections::HashSet<u32> = grids.iter().flat_map(Grid::words).collect();
++    let numeric = |id: u32| kind(&page.words[id as usize].text) == Kind::Number;
++    for id in area {
++        let inside = held.contains(id);
++        sheet.at(T::covered).count(inside);
++        sheet.at(T::area_numbers).count(numeric(*id));
++        if numeric(*id) {
++            sheet.at(T::stranded_numbers).count(!inside);
++        }
++        if !inside {
++            let spot = &page.words[*id as usize].bbox;
++            let within = looks.iter().any(|look| look.bbox.contains_center(spot));
++            sheet.at(T::stranded).count(within);
++        }
++    }
++    for line in pieces(page, area, size) {
++        sheet.at(T::lines_tabular).count(line.len() >= 2);
++    }
++    // Lines left out of the tables that are cut like rows.
++    let outside: Vec<u32> = area.iter().copied().filter(|id| !held.contains(id)).collect();
++    let left = pieces(page, &outside, size);
++    let rows: f32 = looks.iter().map(|l| l.rows as f32).sum();
++    let cut = left.iter().filter(|line| line.len() >= 2).count() as f32;
++    *sheet.at(T::beside_rows) = Share(cut, rows.max(1.0));
++    *sheet.at(T::tables) = Share(looks.len() as f32, 1.0);
++    std::array::from_fn(|at| {
++        let Share(part, whole) = sheet.shares[at];
++        if whole > 0.0 { part / whole } else { -9.0 }
++    })
++}
+diff --git a/tools/train/judge/truth.py b/tools/train/judge/truth.py
+new file mode 100644
+index 0000000..1229eeb
+--- /dev/null
++++ b/tools/train/judge/truth.py
+@@ -0,0 +1,139 @@
++"""The true tables of training pages as cells of word numbers, for the example `table_judge`.
++
++usage: truth.py fintabnet ANNOTATIONS.zip PAGES.jsonl.gz train|val [SHARE] > pages.jsonl
++       truth.py made FOLDER PAGES.jsonl.gz|LAYOUTS train|val [SHARE] > pages.jsonl
++
++PAGES is the output of the example `table_pages`. LAYOUTS is a folder of files written by
++`parse --words`, which can hold the regions of the models. FOLDER/NAME.words.json has the cell of
++every printed word of a made page. Companies and documents that validate the table reader are the
++part `val`; SHARE takes that part of the rest, by name.
++"""
++import gzip
++import hashlib
++import json
++import re
++import sys
++import zipfile
++import zlib
++from pathlib import Path
++
++import numpy as np
++
++
++def plain(text):
++    return re.sub(r"[^0-9a-z]", "", text.lower())
++
++
++def taken(name, share):
++    return int(hashlib.sha256(b"share" + name.encode()).hexdigest(), 16) % 1000 < 1000 * share
++
++
++def corners(words):
++    return np.array([[w["bbox"]["x"], w["bbox"]["y"], w["bbox"]["x"] + w["bbox"]["w"], w["bbox"]["y"] + w["bbox"]["h"]]
++                     for w in words]).reshape(-1, 4)
++
++
++def annotated(page, tables):
++    """The tables of a FinTabNet.c page; words of tables that cannot be matched are unknown."""
++    words = page["words"]
++    boxes = corners(words)
++    cx, cy = (boxes[:, 0] + boxes[:, 2]) / 2, (boxes[:, 1] + boxes[:, 3]) / 2
++    found, unknown = [], set()
++    if any(t["exclude_for_detection"] for t in tables):
++        return None
++    for table in tables:
++        x0, y0, x1, y1 = table["pdf_table_bbox"]
++        region = (cx > x0 - 2) & (cx < x1 + 2) & (cy > y0 - 2) & (cy < y1 + 2)
++        owner = np.full(len(words), -1)
++        for key in ("pdf_text_tight_bbox", "pdf_bbox"):
++            for at, cell in enumerate(table["cells"]):
++                box = cell.get(key)
++                if not box or not cell["pdf_text_content"].strip():
++                    continue
++                inside = (cx > box[0] - 1) & (cx < box[2] + 1) & (cy > box[1] - 1) & (cy < box[3] + 1)
++                owner[inside & (owner < 0) & region] = at
++        held = {}
++        for word in np.flatnonzero(owner >= 0):
++            held.setdefault(int(owner[word]), []).append(int(word))
++        good = total = 0
++        for at, cell in enumerate(table["cells"]):
++            wanted = sorted(plain(cell["pdf_text_content"]))
++            if wanted:
++                total += 1
++                good += wanted == sorted(plain("".join(words[w]["text"] for w in held.get(at, []))))
++        columns = 1 + max(max(c["column_nums"]) for c in table["cells"])
++        if total < 4 or good < 0.93 * total or table["exclude_for_structure"] or columns < 2:
++            unknown.update(np.flatnonzero(region).tolist())
++            continue
++        unknown.update(np.flatnonzero(region & (owner < 0)).tolist())
++        found.append([[min(c["row_nums"]), max(c["row_nums"]) + 1, min(c["column_nums"]), max(c["column_nums"]) + 1,
++                       int(c["is_column_header"]), held.get(at, [])] for at, c in enumerate(table["cells"])])
++    return {"tables": found, "unknown": sorted(unknown)} if found else None
++
++
++def made(page, truth):
++    """The tables of a made page, from the cells of the words the browser printed."""
++    boxes = corners(page["words"])
++    truth = np.array([w + [-1] * (11 - len(w)) for w in truth], np.float32).reshape(-1, 11)
++    if not len(truth) or not len(boxes):
++        return None
++    a, b = boxes[:, None], truth[None, :, :4]
++    wide = np.minimum(a[..., 2], b[..., 2]) - np.maximum(a[..., 0], b[..., 0])
++    tall = np.minimum(a[..., 3], b[..., 3]) - np.maximum(a[..., 1], b[..., 1])
++    shared = np.clip(wide, 0, None) * np.clip(tall, 0, None)
++    best = shared.argmax(1)
++    found = shared[np.arange(len(boxes)), best] > 0
++    if found.mean() <= 0.97:
++        return None
++    tables = {}
++    for word in np.flatnonzero(found):
++        table, r0, r1, c0, c1, header, _ = truth[best[word], 4:].astype(int).tolist()
++        if table >= 0:
++            tables.setdefault(table, {}).setdefault((r0, r1, c0, c1), [header, []])[1].append(int(word))
++    return {"tables": [[[*place, header, words] for place, (header, words) in cells.items()] for cells in tables.values()],
++            "unknown": np.flatnonzero(~found).tolist(), "complete": True}
++
++
++def lost(words):
++    bad = sum(any(c == "\ufffd" or "\ue000" <= c <= "\uf8ff" or c < " " for c in w["text"]) for w in words)
++    return bad > 0.02 * len(words)
++
++
++def documents(source):
++    if Path(source).is_dir():
++        for path in sorted(Path(source).glob("*.layout.json")):
++            data = json.loads(path.read_bytes())
++            yield {"name": path.name.removesuffix(".layout.json").removesuffix(".pdf"),
++                   "input": {"format": data["document"]["format"], "pages": data["pages"], "fonts": data["fonts"],
++                             "outline": data.get("outline") or []}}
++    else:
++        with gzip.open(source, "rb") as f:
++            for line in f:
++                yield json.loads(line)
++
++
++def main():
++    kind, truths, source, part = sys.argv[1:5]
++    share = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0
++    archive = zipfile.ZipFile(truths) if kind == "fintabnet" else None
++    for data in documents(source):
++        name, pages = data["name"], data["input"]["pages"]
++        if archive:
++            held = hashlib.sha256(name.split("_")[0].encode()).digest()[0] < 13
++        else:
++            held = zlib.crc32(name.encode()) % 16 == 0
++        if held != (part == "val") or not taken(name, share):
++            continue
++        if archive:
++            if len(pages) != 1:
++                continue
++            truth = [annotated(pages[0], json.loads(archive.read(f"{name}_tables.json")))]
++        else:
++            cells = json.loads((Path(truths) / f"{name}.words.json").read_text())
++            truth = [None if lost(p["words"]) or at >= len(cells) else made(p, cells[at]) for at, p in enumerate(pages)]
++        if any(truth):
++            print(json.dumps({"name": name, "input": data["input"], "pages": truth}))
++
++
++if __name__ == "__main__":
++    main()

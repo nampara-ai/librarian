@@ -1,0 +1,126 @@
+diff --git a/crates/librarian-cli/src/parse_cmd/crew.rs b/crates/librarian-cli/src/parse_cmd/crew.rs
+index 2ff1ec5..a8e7104 100644
+--- a/crates/librarian-cli/src/parse_cmd/crew.rs
++++ b/crates/librarian-cli/src/parse_cmd/crew.rs
+@@ -20,6 +20,9 @@ const BATCH_ITEMS: usize = 16;
+ const BATCH_BYTES: u64 = 64 << 20;
+ const BATCH_AGE: Duration = Duration::from_millis(200);
+ const PASSED: &[&str] = &[
++    "EXP_HEADS",
++    "EXP_OCR",
++    "EXP_PIC",
+     "PATH",
+     "HOME",
+     "TMPDIR",
+diff --git a/crates/librarian-core/src/layout/reconstruct.rs b/crates/librarian-core/src/layout/reconstruct.rs
+index a849f05..3a54611 100644
+--- a/crates/librarian-core/src/layout/reconstruct.rs
++++ b/crates/librarian-core/src/layout/reconstruct.rs
+@@ -688,7 +688,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
+     // 2. Tables whose grid was drawn.
+     let mut table_boxes: Vec<Rect> = Vec::new();
+     let grids = grids(page, &captions);
+-    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
++    // A few words read in a logo or a chart do not make the page a scan.
++    let read = page.words.iter().filter(|w| w.origin == Origin::Ocr);
++    let scanned = if std::env::var_os("EXP_OCR").is_some() {
++        2 * read.count() > total
++    } else {
++        ocr_read
++    };
++    let learned = page.regions.is_none() && !ocr_layer && !scanned;
+     let sheet = learned.then(|| Sheet::cut(ctx, &available));
+     let (likely, fields) = sheet
+         .as_ref()
+diff --git a/crates/librarian-core/src/layout/render.rs b/crates/librarian-core/src/layout/render.rs
+index 4bd7937..b598bcd 100644
+--- a/crates/librarian-core/src/layout/render.rs
++++ b/crates/librarian-core/src/layout/render.rs
+@@ -500,6 +500,29 @@ pub(crate) fn html_table(
+     out
+ }
+ 
++// The header mark already sets a header row apart. Type that every cell of the
++// row shares says no more than that. Type of single cells does.
++fn shared_type(element: &Element, set: fn(&Span) -> bool) -> std::collections::HashSet<u32> {
++    let whole = |cell: &Cell| {
++        let mut at = 0;
++        for span in cell.spans.iter().filter(|span| set(span)) {
++            let gap = cell.text.get(at..span.start as usize);
++            if gap.is_none_or(|gap| gap.contains(char::is_alphanumeric)) {
++                return false;
++            }
++            at = span.end as usize;
++        }
++        let rest = cell.text.get(at..).unwrap_or_default();
++        !rest.contains(char::is_alphanumeric)
++    };
++    let filled = || element.cells.iter().filter(|c| !c.text.trim().is_empty());
++    let mut rows: std::collections::HashSet<u32> = filled().map(|cell| cell.row).collect();
++    for cell in filled().filter(|cell| !cell.header || !whole(cell)) {
++        rows.remove(&cell.row);
++    }
++    rows
++}
++
+ pub(crate) fn table(
+     element: &Element,
+     options: RenderOptions,
+@@ -519,11 +542,27 @@ pub(crate) fn table(
+         .unwrap_or(0);
+     // A Markdown table can express grouped column headings by naming the whole
+     // path. A body cell spanning rows or columns still needs the original HTML.
++    let mode = std::env::var("EXP_HEADS").unwrap_or_default();
++    let shared = [
++        shared_type(element, |s| s.bold),
++        shared_type(element, |s| s.italic),
++    ];
+     let written = |cell: &Cell, html: bool| {
+         // Header status describes a cell's role. Only the recorded spans
+         // determine which printed words receive inline emphasis.
+         let setting = if html { Setting::Html } else { Setting::Cell };
+         if options.styles {
++            let plain = shared.each_ref().map(|rows| {
++                cell.header && (mode == "drop" || mode == "shared" && rows.contains(&cell.row))
++            });
++            if plain.contains(&true) {
++                let mut spans = cell.spans.clone();
++                for span in &mut spans {
++                    span.bold &= !plain[0];
++                    span.italic &= !plain[1];
++                }
++                return projected(&cell.text, &spans, 0, setting, options);
++            }
+             projected(&cell.text, &cell.spans, 0, setting, options)
+         } else {
+             dressed(&cell.text, &changes(&cell.spans), 0, setting)
+diff --git a/crates/librarian-native/src/structure.rs b/crates/librarian-native/src/structure.rs
+index b3764b2..924ed70 100644
+--- a/crates/librarian-native/src/structure.rs
++++ b/crates/librarian-native/src/structure.rs
+@@ -164,6 +164,15 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
+     area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
+ }
+ 
++// Labels and values inside a chart line up like cells.
++fn drawn(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
++    surer.iter().any(|r| {
++        r.kind == RegionKind::Picture
++            && r.score >= table.score + 0.3
++            && r.bbox.intersection_area(&table.bbox) > 0.6 * table.bbox.area()
++    })
++}
++
+ impl Structure {
+     pub fn load(engines: &Path, threads: usize) -> Result<Self> {
+         let environment = crate::inference::environment(engines)?;
+@@ -210,7 +219,8 @@ impl Structure {
+                 score: MIN_SCORE,
+                 table: None,
+             };
+-            if !known && !written_out(&table, &regions) {
++            let drawn = std::env::var_os("EXP_PIC").is_some() && drawn(&table, &regions);
++            if !known && !drawn && !written_out(&table, &regions) {
+                 regions.push(table);
+             }
+         }
