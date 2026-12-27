@@ -5,7 +5,7 @@ Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 
 ## From PDF to finished copy
 
 1. Choose **Open PDF** or drop one PDF on the window. To resume work, open the `.librarian` project instead. Opening the PDF again starts a new project.
-2. Check **Pages** and **Source findings**. For scans or missing text, run **OCR** before editing. Choose **Open project** in the result to work on the new reading.
+2. Check **Pages** and **Source findings**. For scans or missing text, use **Reread** before editing. Choose **Open project** in the result to work on the new reading.
 3. Use **Compare** to check saved page text against the PDF. Switch to **Edit** to correct blocks in the inspector and save each one. Use **Review changes** for alternative readings. **Clean with AI** creates an optional proposal. Accepting a choice saves the correction.
 4. Check **Markdown**, then **Export**. Verify the edition and inspect its text and images before sharing.
 
@@ -23,7 +23,7 @@ Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 
 
 Import reads the PDF text layer without running OCR. The project opens on success. The footer result link reopens the latest report while available. Check page, word, block and finding counts. For a destination dialog, choose an unused name in a writable location. Studio does not replace an existing item.
 
-**Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, OCR, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
+**Reading on hold** can appear when an older project uses unsupported source words. Studio opens Source for private inspection. Review, Reread, cleaning and export cannot proceed. Import the project’s `source.pdf` as a new project. Keep the original project and its journal to compare saved edits. The new import does not carry them over.
 
 ## Navigate and compare
 
@@ -67,25 +67,30 @@ Both tools accept **X**, **Y**, **Width** and **Height** in PDF points from the 
 
 **Direct page changes save separately.** Drag a selected block or its handles to move or resize it. Release to submit. For **Add text** or **Add image from file**, draw a box or choose **Center on page**. Enter a paragraph and choose **Insert**, or select a PNG or JPEG. Canceling entered text asks whether to discard it. Use project undo for saved placements, insertions, crops and removals.
 
-## Read scans with OCR
+## Reread a PDF
 
-Choose **OCR** to open **Read again with OCR**. Apple Vision runs on the Mac. Select **All pages**, **Current page** or **Selected pages**. Enter PDF page numbers, counting from 1, separated by commas. For example, `3, 5–8, 7` selects five pages. The list accepts up to 4,096 characters and 2,000 distinct pages. Avoid printed folios if they differ from the PDF page numbers.
+Choose **Reread** or **File → OCR or Structure…**. Choose **All pages**, **Current page** or **Selected pages**. Use the PDF page numbers starting at 1. They can differ from the printed numbers. Enter pages and ranges separated by commas. For example, `3, 5–8, 7` selects five pages. The list accepts up to 4,096 characters and 2,000 distinct pages.
 
-| Choice | Use it for |
+| Mode | Effect in the new project |
 | --- | --- |
-| Focused | Gaps and suspect existing text. This is the usual starting point. |
-| Missing | Gaps only. |
-| All unread image regions | A wider, slower pass limited to unread images. |
-| Scan | OCR only. Replace the text, links and bookmarks on specific pages of a new project with readings from visible print. |
-| Off | Cleaning only. Use existing readings. Studio starts here when local words are present or a Focused plan finds no eligible pages. |
+| Focused | Check gaps, list markers and suspect text. Start here for mixed pages. |
+| Missing | Read gaps only. |
+| All unread image regions | Make a wider pass through unread images. |
+| Selective | Run Apple Vision on likely text in unread images. Some images may remain unread. |
+| Structure | Infer layout and tables from existing words and page images. This does no OCR. Check reading order and cell boundaries. The option requires the installed local layout and table models. |
+| Scan | Replace text, links and bookmarks on the selected pages with a new reading from visible print. Choose specific pages. Scanning cannot certify redaction. |
 
-Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast**. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save**. The same cache choices apply to cleaning. Turning reuse off does not delete earlier results.
+Under **Advanced options**, choose **Apple Vision → Accurate** or **Fast** for OCR. Fast may miss detail. **Results cache** offers **Reuse saved results**, **Run again and save results** or **Neither reuse nor save** when supported. Disabling reuse keeps earlier results. Selective and Structure run without the cache. Structure has no reader setting.
 
-Select **Review OCR plan…**. Check the PDF page numbers, regions, list markers, protected pages, reader and cache policy. The plan runs without recognizing text or writing a project. **Change settings…** returns to the selection. When there is work, choose **Create OCR copy…** or **Save scanned copy…** and give the project a new name. Studio suggests `Name — OCR.librarian`.
+Choose **Review plan…**. Check the PDF pages, regions or layout work, list markers and protected pages. A plan reads the project without running inference or writing a new project. **Change settings…** returns to the selection. To inspect a listed page first, enter its number and choose **Show page in original**. Reopen **Reread** on the same revision to return to the selection. Review the plan again. Changing the page in the viewer does not change the submitted selection.
 
-An ordinary reread skips pages with edit history, even after Undo. A scan needs a specific selection. If any selected page is protected, change the selection before continuing. Scan protection can also result from covered text, redactions or incomplete annotation checks. The new copy retains the PDF. Check all scanned pages, especially any with no recognized text. Scanning cannot certify redaction.
+A reread skips pages with edit history, even after Undo. Selective, Structure and Scan also protect pages with covered text, redactions or incomplete annotation checks. A scan stops if any selected page is protected. Reselect eligible pages. A link to the next page can affect a page outside the selection. If a protected link would have to change, keep the original and resolve the conflict before trying again.
 
-In the result, check new calls, cache hits, words added or replaced and conflicts. Compare disagreements against Source. Cached readings can eliminate new calls.
+Choose **Save new project…** for Structure, **Save scanned copy…** for Scan or **Create OCR copy…** for the other modes. Use a new destination. The copy retains the full PDF and can include sensitive material from before edits. The saving step includes verification. If Studio can only locate the output folder after an interrupted job, use Finder to inspect it. A folder alone does not establish success.
+
+In the result, check the processed and skipped pages, removed joins and scans without text. Select **Open project** or enter a listed page and select **Open page in copy**. Studio checks the saved source, revision and page count when it first opens the result. Check new words, replacements and conflicts against Source. Cached results can eliminate new OCR calls.
+
+In **Clean with AI**, **Additional OCR** also offers **Off** to use existing readings. Studio starts there when local words are present or Focused has no eligible pages. Selective and Structure are separate passes. Open the new project before cleaning it.
 
 ## Check this installation
 

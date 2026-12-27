@@ -243,6 +243,8 @@ Either mode can run on its own. To use both, review the OCR copy before applying
 - **Selective** runs local OCR on unread image regions the parser selects. The desk asks for a reader. The CLI defaults to `auto`. Review added words and conflicts. Some images may remain unread. The desk reports pending OCR across the copy. Check `pending_ocr_pages` with `studio inspect`.
 - **Structure** uses installed models to infer layout and tables from rendered pages and existing words. It runs no OCR and rejects `--reader` even for plans. Missing models stop execution on eligible pages. Check reading order and tables against the PDF.
 
+On Mac, choose **Reread** and **Review plan…** before saving either pass. The CLI polls for interruption during planning and between operations, including the final reversible save step. An active engine call can take time to return. If a stop arrives after publication, check the saved copy.
+
 Both modes require a new destination outside the original project. They leave the input unchanged and run without a cache. `--no-cache` is optional. `--fresh` fails even with `--plan-only`. Both skip pages with edit history (including undone edits), covered text, redactions or missing or incomplete annotation checks. These pages appear in `protected` and remain in the copy.
 
 Studio can classify a scanned title at the bottom edge as a footer when established footers on both sides support it. Check the transcript for running matter omitted from the reading copy.

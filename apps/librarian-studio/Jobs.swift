@@ -217,7 +217,8 @@ final class StudioJob {
         guard let r = try? JSONDecoder().decode(Record.self, from: line) else { return }
         switch r.phase {
         case "read": guard r.page != nil, r.file != nil, r.files != nil, r.pages != nil else { return }
-        case "reread", "check_held": guard r.page != nil, r.done != nil, r.total != nil else { return }
+        case "reread", "check_held":
+            guard r.done != nil, r.total != nil, r.page != nil || r.step == .saving else { return }
         case "prepare", "connect", "compare", "publish":
             guard r.done != nil, r.total != nil, r.cached != nil else { return }
         default: return
@@ -231,7 +232,7 @@ final class StudioJob {
         case .images:
             guard r.phase == "publish", let i = r.region, let n = r.regions, i > 0, i <= n else { return }
         case .saving:
-            guard r.phase == "publish" else { return }
+            guard r.phase == "publish" || (r.phase == "reread" && r.page == nil && r.done == r.total) else { return }
         case nil: break
         }
         guard let data = try? JSONEncoder().encode(r) else { return }

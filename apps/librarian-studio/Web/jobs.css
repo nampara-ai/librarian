@@ -130,25 +130,51 @@
 .setup-more summary:hover, .setup-more[open] summary { color: var(--blue); }
 .setup-more .setup-field { margin-top: 10px; }
 
-.ocr-pages {
+dialog.reread-dialog[open] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(500px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.reread-dialog section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+  outline-offset: -3px;
+}
+.reread-dialog .setup-jump, .reread-dialog .setup-jump label {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.reread-dialog .setup-jump { margin-top: 14px; font-size: 12px; }
+.setup-jump input { width: 76px; height: 28px; font: 12px var(--mono); }
+div.ocr-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.ocr-pages {
   background: var(--bg);
   border: 1px solid var(--line);
   border-left: 2px solid var(--blue);
   border-radius: 5px;
-  margin-top: 13px;
-  padding: 9px 12px;
+  margin-top: 9px;
+  padding: 6px 10px;
   font-size: 12px;
 }
-.ocr-pages strong { font-weight: 500; color: var(--blue); }
+.ocr-pages summary { cursor: pointer; }
+.ocr-pages[open] span { margin-top: 4px; }
+.ocr-pages :is(strong, summary) { font-weight: 500; color: var(--blue); }
 .ocr-pages.warn { border-left-color: var(--amber); }
-.ocr-pages.warn strong { color: var(--amber); }
+.ocr-pages.warn :is(strong, summary) { color: var(--amber); }
 .ocr-pages span {
   display: block;
-  max-height: 18vh;
-  overflow: auto;
+  min-width: 0;
   overflow-wrap: anywhere;
   font: 12px/1.6 var(--mono);
   -webkit-user-select: text;

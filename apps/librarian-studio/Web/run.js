@@ -1,15 +1,23 @@
 (function () {
   'use strict';
   const {$,call,tag,notice,error,dialog,quantity,pairs}=studioUI;
-  const titles={doctor:'System check',import:'Import PDF',reread:'Read with OCR',clean:'Clean with AI',
+  const titles={doctor:'System check',import:'Import PDF',reread:'Reread',clean:'Clean with AI',
     'check-held':'Check held words',verify:'Verify edition',export:'Export Markdown',image:'Stage image'};
   const labels={doctor:'Checking local tools',import:'Preparing import',reread:'Planning reread',clean:'Preparing proposal',
     'check-held':'Reading held words from the original PDF',verify:'Checking edition inventory',export:'Preparing export',image:'Selecting or staging image'};
   const phases={read:'Reading PDF',check_held:'Checking print for held words',reread:'Checking regions and list markers',prepare:'Preparing comparisons',
     connect:'Preparing model',compare:'Comparing readings',publish:'Preparing edition'};
+  const rereadModes={
+    focused:{name:'Focused'}, all:{name:'All unread regions'},
+    missing:{name:'Missing regions',phase:'Reading missing text',unit:'region'},
+    scan:{name:'Scan pages',phase:'Scanning pages',unit:'page'},
+    selective:{name:'Selective OCR',phase:'Selective OCR',unit:'region'},
+    structure:{name:'Structure',phase:'Inferring layout',unit:'page'}
+  };
   const checks={check_paint:'Checking for covered text',check_ink:'Checking OCR against print'};
   window.studioRuns=function (api) {
-    let current=null, last=null, started=0, interval=0, stopping=false, showingPage=false;
+    let savedReread=null;
+    let current=null, rereadMode=null, last=null, started=0, interval=0, stopping=false, showingPage=false;
     const setup=window.studioSetup({call});
     function time(ms) {return (ms/1000).toFixed(ms<1000?2:1)+' s';}
     function paintModel() {
@@ -28,7 +36,7 @@
       if (e.started) {
         started=performance.now();
         $('progress').hidden=false;
-        if (current==='check-held') $('progress').querySelector('button').focus({preventScroll:true});
+        if (current==='check-held' || current==='reread') $('progress').querySelector('button').focus({preventScroll:true});
         return;
       }
       let record;
@@ -39,11 +47,18 @@
       const model=step==='checking_model';
       const images=step==='images';
       const saving=step==='saving';
-      const label=checking?checks[step]:model?'Verifying local model':images?'Preparing images':
+      const rereading=phase==='reread' && !!rereadMode;
+      let label=checking?checks[step]:model?'Verifying local model':images?'Preparing images':
         saving?'Saving and verifying edition':phases[phase]||labels[current];
+      if (rereading) {
+        label=saving?(total===0?'Saving unchanged copy':'Saving and verifying copy'):
+          total===0?'No eligible work':rereadMode.phase || phases.reread;
+        if (page>0) label+=' · Page '+page;
+      }
       $('phase').textContent=label;
       const meter=$('jobMeter');
       meter.setAttribute('aria-label',label);
+      meter.removeAttribute('aria-valuetext');
       // A sparse source check reports the current page, not a completion percentage.
       const max=images?regions:total??pages, value=images?region:done??page;
       if (checking) {
@@ -54,15 +69,20 @@
         $('step').textContent=time(performance.now()-started);
       } else {
         meter.max=max; meter.value=images?value-1:value;
-        $('step').textContent=(images?'Region ':'')+value+' / '+max;
+        const count=rereading && rereadMode.unit ? quantity(max,rereadMode.unit) : max;
+        $('step').textContent=(images?'Region ':'')+value+' / '+count;
+        if (rereading) meter.setAttribute('aria-valuetext',value+' of '+count+' complete');
       }
     }
-    function start(kind) {
+    function start(kind,params) {
       current=kind; stopping=false; showingPage=false; started=performance.now();
+      rereadMode=kind==='reread' && !params.planOnly ? rereadModes[params.mode] : null;
+      const label=rereadMode ? rereadMode.phase || 'Preparing reread' : labels[kind];
       $('step').textContent='';
-      $('phase').textContent=labels[kind];
+      $('phase').textContent=label;
       $('jobMeter').removeAttribute('value');
-      $('jobMeter').setAttribute('aria-label',labels[kind]);
+      $('jobMeter').removeAttribute('aria-valuetext');
+      $('jobMeter').setAttribute('aria-label',label);
       // Native confirmation and save panels run before the helper starts.
       $('progress').hidden=true;
       const stop=$('progress').querySelector('button');
@@ -84,7 +104,7 @@
       try { await call('cancel'); } catch (e) { error(e); }
     }
     async function execute(kind,params) {
-      start(kind);
+      start(kind,params);
       try { return await call('job',{...params,kind}); }
       finally { done(); }
     }
@@ -124,46 +144,99 @@
       }
       return result.join(', ');
     }
-    function pageGroup(body,label,pages,warning=false) {
-      if (!pages?.length) return;
-      const row=tag('div',warning?'ocr-pages warn':'ocr-pages');
-      row.append(tag('strong','',label+' · '+pages.length.toLocaleString()),tag('span','',ranges(pages)));
-      body.append(row);
+    function workPages(r) {
+      return r.mode==='structure' ? r.structure_pages ?? r.page_numbers : r.page_numbers;
     }
-    async function reviewOCR(params) {
+    function rereadPages(info,r,joinsOnly=false) {
+      const plan=r.plan_only, layout=r.mode==='structure', selective=r.mode==='selective';
+      const blocked=r.scan && r.protected_pages.length>0;
+      const listed=new Set();
+      function group(label,pages,warning=false) {
+        if (!pages?.length) return;
+        const numbers=ranges(pages);
+        // Keep long sparse lists from pushing warnings and other groups out of view.
+        const long=numbers.length>56;
+        const row=tag(long?'details':'div',warning?'ocr-pages warn':'ocr-pages');
+        row.append(tag(long?'summary':'strong','',label+' · '+pages.length.toLocaleString()),tag('span','',numbers));
+        info.append(row);
+        for (const page of pages) listed.add(page);
+      }
+      if (!plan) {
+        group('Scanned pages without text',r.scan_no_text,true);
+        // A join belongs to the preceding page, which may be outside the requested pages.
+        if (r.detached_pages?.length) {
+          group('Joins removed after these pages',r.detached_pages,true);
+          info.append(tag('p','','This avoids joining unrelated text. A listed page may be outside your selection.'));
+        }
+      }
+      if (joinsOnly) return listed;
+      if (plan || !r.scan || r.scan_no_text?.length!==r.pages) {
+        const label=layout ? (plan?'Pages for layout and tables':'Pages processed for layout') :
+          blocked?'Eligible PDF pages':plan?'PDF pages in plan':r.scan?'Scanned PDF pages':'PDF pages processed';
+        group(label,workPages(r));
+      }
+      group(blocked?'Protected pages':layout || selective?'Protected or sensitive pages skipped':'Protected pages skipped',r.protected_pages,true);
+      if (r.protected_pages.length) {
+        info.append(tag('p','',r.scan || layout || selective ?
+          'Edit history, covered text, redactions or incomplete annotation checks can protect a page.' :
+          'Pages with edit history stay protected, even after Undo.'));
+      }
+      if (layout) {
+        const skipped=Object.entries(r.structure_skipped || {});
+        for (const [reason,label] of [['sideways','Mostly sideways text'],['unopened','Page unavailable'],['no_readable_words','No readable words']]) {
+          group('Skipped · '+label,skipped.filter(([,why])=>why===reason).map(([page])=>Number(page)),true);
+        }
+      }
+      return listed;
+    }
+    async function reviewReread(params) {
       const result=await execute('reread',{...params,planOnly:true});
       if (!result || result.cancelled) return;
       if (!result.ok) { await display(result); return; }
-      const r=result.report;
-      const blocked=r.scan && r.protected>0;
-      const canRun=r.pages>0 && !blocked;
+      const r={mode:params.mode,...result.report};
+      if (r.plan_only!==true || r.mode!==params.mode || r.scan!==(params.mode==='scan')) {
+        throw new Error('The plan does not match this request. Review the settings again.');
+      }
+      const layout=params.mode==='structure', selective=params.mode==='selective';
+      const blocked=r.scan && r.protected_pages.length>0;
+      const canRun=!blocked && r.pages>0 && workPages(r).length>0 && (!selective || r.regions>0);
       const info=tag('div','ocr-plan');
-      const settings={focused:'Focused',missing:'Missing regions',all:'All unread regions',scan:'Scan pages'};
-      const title=blocked?'Choose other pages':r.pages?'Review OCR plan':'No eligible pages';
+      const title=blocked?'Choose other pages':canRun?'Reread plan':
+        layout?'No eligible layout pages':selective?'No regions for selective OCR':'No eligible pages';
       const body=blocked?'A scan cannot replace protected pages. Change the selection to continue.':
-        !r.pages?'The current selection has no work for this mode. No OCR ran.':
-        r.scan?'The new project will replace all text, links and bookmarks on the listed pages. Check each scan for missing text.':
-        'Apple Vision will check these pages in a new project. The original project stays unchanged.';
-      info.append(pairs([['Coverage',settings[params.mode]],
-        ['Apple Vision',params.reader==='vision-fast'?'Fast':'Accurate'],
+        !canRun?'No project was created. Try another mode or page selection.':
+        layout?'Local models use existing words to infer layout and tables without OCR. Reading order may change.':
+        selective?'Apple Vision reads image regions likely to contain text. Some regions may remain unread.':
+        r.scan?'The new project will replace text, links and bookmarks on these pages. Check each scan for missing text.':
+        'Studio saves the readings in a new project. The original revision stays available.';
+      const selected=params.pages;
+      const scope=!selected ? 'All pages' : selected.length===1 ? 'Page '+selected[0] :
+        selected.length<=10 ? ranges(selected) : quantity(selected.length,'selected page');
+      info.append(pairs([['Mode',rereadModes[params.mode].name],['Requested',scope],
+        ['Apple Vision',layout || !r.regions ? null : params.reader==='vision-fast'?'Fast':'Accurate'],
         ['Results cache',{reuse:'Reuse',fresh:'Refresh',off:'Off'}[params.cache]],
-        [r.scan?'Whole pages':'OCR regions',r.regions],
-        ['List markers to check',r.scan?null:r.marker_probes]]));
-      pageGroup(info,blocked?'Eligible PDF pages':'PDF pages to read',r.page_numbers);
-      pageGroup(info,blocked?'Protected pages':'Protected pages skipped',r.protected_pages,true);
-      if (r.protected) info.append(tag('p','',r.scan?
-        'Edit history, covered text, redactions or incomplete annotation checks can protect a page from replacement.':
-        'Pages with an edit history stay protected, including after Undo.'));
+        [r.scan?'Whole pages':'OCR regions',layout?null:r.regions],
+        ['List markers to check',r.scan || layout || selective?null:r.marker_probes]]));
+      if (canRun && (layout || selective)) info.append(tag('p','','Save outside the original project. The copy keeps skipped pages.'));
+      if (canRun && params.cache!=='off') info.append(tag('p','','The original project may store new readings in its local cache.'));
       if (r.scan && canRun) info.append(tag('p','','The copy keeps the original PDF. Scanning cannot certify redaction.'));
+      const pages=rereadPages(info,r);
+      if (params.pages) {
+        const requested=new Set(params.pages);
+        if ([...pages].some(n=>!requested.has(n)) || (r.scan && pages.size!==requested.size)) {
+          throw new Error('The plan does not match the selected PDF pages. Review the selection again.');
+        }
+      }
       const choices=[['Cancel','cancel'],['Change settings…','change']];
-      if (canRun) choices.push([r.scan?'Save scanned copy…':'Create OCR copy…','run','primary']);
-      return dialog(title,body,choices,info);
+      if (canRun) choices.push([layout?'Save new project…':r.scan?'Save scanned copy…':'Create OCR copy…','run','primary']);
+      return setup.rereadDialog(title,body,choices,info,pages,true);
     }
     function summary(result) {
       const r=result.report;
       if (result.kind==='doctor' && typeof r.rip_ready==='boolean') {
         const present=yes=>yes?'Installed':'Unavailable';
         return [['PDFium',r.rip_ready?'Loaded':'Unavailable'],['Apple Vision helper',present(r.vision_present)],
+          ['Structure models',typeof r.structure_installed==='boolean' ? present(r.structure_installed) : 'Unknown'],
           ['GGUF scorer',present(r.ranker_present)],['GGUF generation engine',present(r.server_present)]];
       }
       if (!result.ok) return [];
@@ -171,6 +244,9 @@
       switch(result.kind) {
         case 'import': return [['Pages',r.pages],['Words',r.words],['Blocks',r.blocks],['Findings',r.findings]];
         case 'reread':
+          if (r.mode==='structure') return [['Mode',rereadModes.structure.name],['Pages rendered',r.pages_rendered]];
+          if (r.mode==='selective') return [['Mode',rereadModes.selective.name],['OCR regions',r.regions],
+            ['Pages rendered',r.pages_rendered],['OCR calls',r.recognized],['Words added',r.words_added],['New conflicts',r.new_conflicts]];
           if (r.plan_only) return [['Eligible pages',r.pages],['Protected pages',r.protected],['OCR regions',r.regions],['List marker probes',r.marker_probes]];
           if (r.scan) return [['Pages rendered',r.pages_rendered],['New OCR calls',r.recognized],
             ['OCR cache hits',r.cached],['Prior words replaced',r.words_replaced],['Words in scans',r.words_added]];
@@ -193,7 +269,8 @@
     }
     async function display(item=last) {
       if (!item) return;
-      const {ok,cancelled,project,edition,kind,report,source}=item;
+      const {ok,cancelled,project,edition,kind,report,source,recovery}=item;
+      const live=!!item.openedTicket && item.openedTicket===api.pins().project;
       const headers={doctor:'System check',import:'Project created',clean:'Proposed edition saved',
         reread:report.plan_only?'Reread plan':'Reread project saved',
         verify:report.marks_current===false?'Inventory matches · review marks changed':'Edition inventory matches',
@@ -204,9 +281,9 @@
       if (!ok) detail.push(item.message || 'Check the source and destination.');
       if (ok && cancelled) detail.push('The operation finished before it could be stopped.');
       if (kind==='doctor' && typeof report.rip_ready==='boolean') {
-        detail.push('Only PDFium was tested. The other entries show installed tools. No OCR, model or service was run.');
+        detail.push('Only PDFium reports whether it loaded. The other entries show installation status. No OCR, model or service ran.');
       }
-      if (report.sensitive_copy) detail.push('Internal copy only. Affected pages: '+report.sensitive_page_count+'. Covered text or other sensitive material may be visible. Check before sharing.');
+      if (report.sensitive_copy) detail.push('Internal copy only. Covered text or other sensitive material may be visible on '+quantity(report.sensitive_page_count,'page')+'. Check before sharing.');
       if (kind==='import' && ok) detail.push('The project includes the original PDF and unreviewed extraction. Keep it with your working files.');
       if (kind==='clean' && ok) {
         if (Number.isInteger(report.eligible)) {
@@ -226,16 +303,17 @@
         detail.push('Keep the receipt with the project. Check the Markdown and each image before sharing.');
       }
       if (kind==='reread' && ok) {
-        if (report.scan_no_text?.length) detail.push('No text was found on some scanned pages. Check the original before using this copy.');
-        if (report.scan && !report.plan_only) detail.push('These scans replaced the text layer, links and bookmarks on the selected pages in the new project.');
-        if (report.plan_only) detail.push('Plan only. No OCR ran and no project was created.');
-        else {
-          detail.push('The original project remains available.');
-          if (!report.recognized) detail.push(report.cached?'OCR readings came from cache.':'No new OCR readings were requested.');
+        if (report.plan_only) detail.push('Plan only. No project was created.');
+        else if (!report.pages) detail.push('No pages were eligible. The copy keeps the existing readings.');
+        else if (report.mode==='structure') {
+          detail.push('Check reading order and tables in the copy. Studio used existing words without OCR.');
+        } else {
+          if (report.mode==='selective') detail.push('Some images may still need OCR. Check the copy for missing text.');
+          if (report.scan) detail.push('The scans replaced the text layer, links and bookmarks on the selected pages in the copy.');
+          if (report.scan_no_text?.length) detail.push('Some scans returned no text. Check the original before using this copy.');
+          if (report.recognized===0) detail.push(report.cached?'OCR readings came from cache.':'No new OCR readings were requested.');
           if (report.new_conflicts) detail.push('Compare conflicting readings with the source PDF.');
         }
-        if (!report.pages) detail.push('No eligible regions or list markers were found.');
-        if (report.protected) detail.push('Pages protected by edit history are excluded from rereading.');
       }
       if (kind==='verify' && ok) {
         if (report.marks_current===false) detail.push('The project revision matches, but review marks have changed since publication. Review the current marks and regenerate the proposal before applying changes.');
@@ -244,31 +322,63 @@
         if (!report.pinned) detail.push('No independent receipt digest was supplied. The inventory was checked against the included receipt.');
         detail.push('Verification checks file integrity. Check source accuracy and sensitive content separately.');
       }
+      if (recovery) detail.push('A folder exists at the destination. Studio could not confirm its contents. Inspect it in Finder before opening it separately.');
       if (!ok && project) detail.push('A project exists at the destination. Open it to check what was saved.');
       if (!ok && edition) detail.push('An output folder exists. Check its receipt before using it.');
       if (edition) detail.push(edition.name);
       else if (project) detail.push(project.name);
       const info=tag('div');
       info.append(pairs([...summary(item),['Elapsed',time(item.elapsed)]]));
-      pageGroup(info,'Scanned pages without text',report.scan_no_text,true);
-      if (!report.scan || report.scan_no_text?.length!==report.pages) {
-        pageGroup(info,report.plan_only?'PDF pages in plan':report.scan?'Scanned PDF pages':'PDF pages checked',report.page_numbers);
-      }
-      pageGroup(info,'Protected pages skipped',report.protected_pages,true);
+      const showJoins=kind==='clean' && ok && report.detached_pages?.length>0;
+      const pages=ok && (kind==='reread' || showJoins) ? rereadPages(info,report,showJoins) : null;
       if (report.receipt_blake3) info.append(tag('p','','Receipt digest (BLAKE3)'),tag('code','break',report.receipt_blake3));
       const actions=[['Done','done']];
-      if (edition || project) actions.push(['Show in Finder','show']);
+      if (recovery && edition) actions.push(['Show project folder','recover']);
+      if (edition || project || recovery) actions.push([recovery && edition?'Show edition folder':'Show in Finder','show']);
       if (edition) actions.push(['Verify','verify']);
-      if (project) actions.push([ok && kind==='clean'?'Review':'Open project','open','primary']);
-      const answer=await dialog(header,detail.join('\n\n'),actions,info);
-      if (answer==='show') return call('reveal',{ticket:(edition||project).ticket});
-      if (answer==='open') return api.open(project,ok && kind==='clean');
+      if (project && !live) actions.push([ok && kind==='clean'?'Review':'Open project','open','primary']);
+      const answer=kind==='reread' || showJoins ?
+        await setup.rereadDialog(header,detail.join('\n\n'),actions,info,project && !report.plan_only ? pages : null,false) :
+        await dialog(header,detail.join('\n\n'),actions,info);
+      if (answer?.page || answer==='open') {
+        // Navigate the already verified live copy without reloading an older
+        // revision. Reopening from anywhere else still checks its saved ticket.
+        if (live && answer.page) return api.openPage(answer.page);
+        const opened=await api.open(project,answer==='open' && ok && kind==='clean',
+          answer.page?{page:answer.page}:{});
+        if (opened && (kind==='reread' || showJoins)) item.openedTicket=api.pins().project;
+        return opened;
+      }
+      if (answer==='recover') return call('reveal',{ticket:recovery.ticket});
+      if (answer==='show') return call('reveal',{ticket:(edition||project||recovery).ticket});
       if (answer==='verify') {
         // A combined clean publishes against its new OCR project, not the parent.
         const publicationSource=ok ? project?.ticket || source : undefined;
         const saved=await execute('verify',{ticket:edition.ticket,...(publicationSource?{publicationSource}:{})});
         if (saved) await display({...saved,source});
       }
+    }
+    async function checkTools() {
+      // Inventory verifies installed models. A successful inference still
+      // depends on the engine being able to load the selected files.
+      window.studioSetup.structureInstalled=undefined;
+      const result=await execute('doctor',{});
+      const installed=result?.report?.structure_installed;
+      if (!result?.cancelled && typeof installed==='boolean') {
+        window.studioSetup.structureInstalled=installed;
+      }
+      return result;
+    }
+    async function canOfferReread() {
+      if (typeof window.studioSetup.structureInstalled==='boolean') return true;
+      try {
+        const check=await checkTools();
+        if (check?.cancelled) return false;
+      } catch {
+        // OCR is independent of structure models.
+        notice('Could not check layout models. Run System check to try again.',true);
+      }
+      return true;
     }
     async function run(kind,item) {
       if (current) return;
@@ -278,7 +388,7 @@
       }
       if (kind==='result') return display();
       if (kind==='doctor') {
-        const check=await execute(kind,{});
+        const check=await checkTools();
         if (check) await display(check);
         return;
       }
@@ -309,24 +419,36 @@
             info.focusedPages=null;
           } else info.focusedPages=plan.report.pages;
         }
-        const rereadOptions={};
+        if (kind==='reread' && !await canOfferReread()) return;
+        const resume=savedReread && savedReread.project===params.project && savedReread.revision===params.revision;
+        const rereadOptions=resume ? {...savedReread.options} : {};
         let options=await setup.choose(kind,kind==='reread'?{...info,rereadOptions}:info);
         if (kind==='export' && options==='reread') {
           kind='reread';
+          if (!await canOfferReread()) return;
           options=await setup.choose(kind,{...info,rereadOptions});
         }
         paintModel();
         if (kind==='reread') {
           while (options) {
-            const decision=await reviewOCR({...params,...options});
-            if (decision==='run') break;
+            // Store only submitted choices. A plan is always recomputed.
+            savedReread={project:params.project,revision:params.revision,options:{...rereadOptions}};
+            const decision=await reviewReread({...params,...options});
+            if (decision==='run' || decision?.page) {
+              const currentPin=api.pins();
+              if (params.project!==currentPin.project || params.revision!==currentPin.revision) {
+                throw new Error('The project changed. Refresh and check the plan again.');
+              }
+              if (decision.page) {
+                if (await api.openPage(decision.page,{source:true})) {
+                  notice('Open Reread to resume with these pages and settings.');
+                }
+                return;
+              }
+              break;
+            }
             if (decision!=='change') return;
             options=await setup.choose(kind,{...info,rereadOptions});
-          }
-          if (!options) return;
-          const currentPin=api.pins();
-          if (params.project!==currentPin.project || params.revision!==currentPin.revision) {
-            throw new Error('The project changed. Refresh and check the plan again.');
           }
         }
         if (!options) return;
@@ -344,6 +466,7 @@
       }
       const result=await execute(kind,params);
       if (!result) return;
+      if (kind==='reread' && result.ok) savedReread=null;
       remember(result,params.project);
       if (kind==='import' && result.ok && result.project) {
         const opened=await api.open(result.project,false);
@@ -353,7 +476,7 @@
           const imported=quantity(pages,'page')+' imported';
           if (gap) {
             const text=words===0?'No words extracted. ':'';
-            notice(`${imported}. ${text}${gap}. Choose OCR to read with Apple Vision, then open the new project.`,true);
+            notice(`${imported}. ${text}${gap}. Choose Reread to use Apple Vision, then open the new project.`,true);
           } else notice(imported+' in '+time(result.elapsed));
           return;
         }
@@ -365,7 +488,8 @@
       return setup.ocrGap(info.summary?.pages,info.pendingOcrCount);
     }
     paintModel();
-    return {run,stage,checkHeld,progress,cancel,ocrGap,active:()=>current,clear(){
+    return {run,stage,checkHeld,progress,cancel,ocrGap,active:()=>current,
+      forgetReread(){ savedReread=null; },clear(){
       last=null; $('resultLink').hidden=true;
     }};
   };

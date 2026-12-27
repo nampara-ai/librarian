@@ -11,6 +11,8 @@ final class Workspace {
     var current: Location?
     var worker: SessionWorker?
     var active: StudioJob?
+    // Only a validated CLI inventory can enable a structure request.
+    var structureInstalled: Bool?
     private let pressure = DispatchSource.makeMemoryPressureSource(
         eventMask: [.normal, .warning, .critical], queue: .main)
     private var memoryPressure = false
@@ -25,6 +27,7 @@ final class Workspace {
     var service: StudioService?
     #endif
     var revision = ""
+    private(set) var sourceDigest = ""
     private(set) var pageCount = 0
     var sensitive: [Int] = []
     var dirty = false
@@ -100,18 +103,19 @@ final class Workspace {
     }
 
     @discardableResult
-    func remember(_ url: URL, as kind: ItemKind, edition: URL? = nil) -> Location {
-        let location = Location(url: url, kind: kind, edition: edition)
+    func remember(_ url: URL, as kind: ItemKind, edition: URL? = nil, reread: OCRRequest.Child? = nil,
+                  revealOnly: Bool = false) -> Location {
+        let location = Location(url: url, kind: kind, edition: edition, reread: reread, revealOnly: revealOnly)
         locations.append(location)
         if locations.count > 96 { locations.removeFirst() }
         return location
     }
 
-    func resolve(_ ticket: Any?) -> Location? {
+    func resolve(_ ticket: Any?, forReveal: Bool = false) -> Location? {
         guard let key = ticket as? String else { return nil }
         if current?.ticket == key { return current }
         if let draft = recovered.last(where: { $0.location.ticket == key }) { return draft.location }
-        return locations.last { $0.ticket == key }
+        return locations.last { $0.ticket == key && (forReveal || !$0.revealOnly) }
     }
 
     private var pendingOffer: Location?
@@ -184,7 +188,7 @@ final class Workspace {
                 reply(response, nil)
             }
         case "reveal":
-            guard let item = resolve(data["ticket"]) else { return reply(nil, "That item is no longer open.") }
+            guard let item = resolve(data["ticket"], forReveal: true) else { return reply(nil, "That item is no longer open.") }
             NSWorkspace.shared.activateFileViewerSelecting([item.url])
             reply(true, nil)
         default:
@@ -223,7 +227,7 @@ final class Workspace {
                         }
                     }
                 }
-                open(target.url, edition: edition, draftAction: draft, reply)
+                open(target, edition: edition, page: data["page"], draftAction: draft, reply)
             case "close":
                 guard matches(data) else { return reply(nil, "This project has changed.") }
                 close()
@@ -244,12 +248,16 @@ final class Workspace {
     }
 
     private func adoptVersion(_ summary: Object) {
-        if let value = (summary["version"] as? Object)?["revision"] as? String { revision = value }
+        if let version = summary["version"] as? Object, let value = version["revision"] as? String {
+            revision = value
+            sourceDigest = version["source_blake3"] as? String ?? ""
+        }
         if let pages = summary["pages"] as? [Object] { pageCount = pages.count }
         if let pages = summary["sensitive_pages"] as? [Int] { sensitive = pages }
     }
 
-    private func open(_ url: URL, edition: URL?, draftAction: String?, _ reply: @escaping Reply) {
+    private func open(_ target: Location, edition: URL?, page: Any?, draftAction: String?, _ reply: @escaping Reply) {
+        let url = target.url
         let pending = editing?.key
         switching = true
         let epoch = generation
@@ -265,6 +273,10 @@ final class Workspace {
                 let error = (response["error"] as? Object)?["message"] as? String ?? "Check the project files in Finder."
                 return reply(nil, "Could not open the project. \(error)")
             }
+            if let child = target.reread, !child.matches(summary, pages: pages, page: page) {
+                next.close()
+                return reply(nil, "The reread copy changed or the requested page is unavailable. Open the project separately to inspect it.")
+            }
             guard pending == editing?.key else {
                 next.close()
                 return reply(nil, "The draft changed. Check the fields and try again.")
@@ -274,6 +286,7 @@ final class Workspace {
             if draftAction == "discard" { editing = nil }
             worker?.close()
             worker = next
+            // Only the result ticket stays pinned. The live project can advance to another revision.
             let item = remember(url, as: .project, edition: edition)
             current = item
             sensitive = []
@@ -330,6 +343,7 @@ final class Workspace {
         switching = false
         dirty = false
         revision = ""
+        sourceDigest = ""
         pageCount = 0
         sensitive = []
         window.title = "Librarian Studio"

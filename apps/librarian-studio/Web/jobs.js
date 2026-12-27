@@ -3,7 +3,7 @@
 
   const screens = {
     clean: ['spark', 'Clean with AI', 'Create a new edition with proposed changes. Review the choices before applying any edits.'],
-    reread: ['eye', 'Read again with OCR', 'Apple Vision reads the PDF locally. Studio saves the additional readings in a new project and keeps the current revision intact.'],
+    reread: ['eye', 'Reread locally', 'The new project keeps the entire PDF, including skipped pages. Your original revision stays available.'],
     export: ['download', 'Export Markdown', 'Export saved changes only. Even a text-only folder includes a receipt with source and editing details. Review each file before sharing.'],
     verify: ['shield', 'Verify an edition', 'Choose an edition folder. Studio checks files against the receipt and checks proposals for consistency. Review the content separately.'],
     configure: ['settings', 'Local model', 'Choose a GGUF file on this Mac or an approved local service. Changes take effect immediately for this session.']
@@ -137,23 +137,31 @@
   function recognition(body, clean, info, model, profiles) {
     const {page: current, rereadOptions: previous, focusedPages}=info;
     const pages=info.summary?.pages;
+    const structureInstalled = window.studioSetup.structureInstalled === true;
     const modes = [
       ['focused', 'Focused — gaps and suspect text'],
       ['missing', 'Missing — gaps only'],
       ['all', 'All unread image regions — slower']
     ];
     if (clean) modes.push(['off', 'Off — use existing readings']);
-    else modes.push(['scan', 'Scan — replace text from visible print']);
-    const mode = field(body, clean ? 'Additional OCR' : 'Coverage', modes);
+    else {
+      modes.push(['selective', 'Selective — OCR for likely text in unread images']);
+      if (structureInstalled) modes.push(['structure', 'Structure — layout and tables without OCR']);
+      modes.push(['scan', 'Scan — replace text from visible print']);
+    }
+    const mode = field(body, clean ? 'Additional OCR' : 'Mode', modes);
     if (clean && (!focusedPages || pages?.some(page => page.local > 0))) mode.value = 'off';
     if (clean && focusedPages == null) mode.disabled = true;
     if (clean && focusedPages === 0) mode.querySelector('option[value="focused"]').disabled = true;
     const note = node('p', 'hint');
-    if (clean) body.append(note);
+    body.append(note);
 
     let resolvePages = () => undefined;
     let updateScope = () => {};
     if (!clean) {
+      note.id = 'rereadHint';
+      note.setAttribute('role', 'status');
+      const unavailable = structureInstalled ? '' : 'Structure is unavailable. It needs local layout and table models.';
       const totalPages = pages?.length || 0;
       const currentPage = Number.isSafeInteger(current) && current >= 1 && current <= totalPages ? current : null;
       const scopeChoices = [['all', 'All pages']];
@@ -176,9 +184,20 @@
       customInput.spellcheck = false;
       customInput.setAttribute('autocapitalize', 'off');
       if (previous?.scope) {
-        mode.value = previous.mode;
-        scope.value = previous.scope;
-        customInput.value = previous.list;
+        // A saved Current page means the original page number, even after
+        // inspecting a different page. Never rebind it to the new location.
+        const changed = previous.scope === 'current' && previous.page !== currentPage;
+        scope.value = changed ? 'custom' : previous.scope;
+        customInput.value = changed ? String(previous.page) : previous.list;
+        if (previous.mode === 'structure' && !structureInstalled) {
+          const placeholder = node('option', '', 'Select another mode');
+          placeholder.value = '';
+          placeholder.disabled = true;
+          mode.prepend(placeholder);
+          mode.value = '';
+          mode.required = true;
+        } else mode.value = previous.mode;
+        body.append(node('p', 'hint', 'Restored your last page selection. Preview the plan again before saving.'));
       }
       customRow.append(customInput);
       body.append(customRow);
@@ -190,6 +209,7 @@
       body.append(pageError);
 
       const scanWarning = node('div', 'warning');
+      scanWarning.id = 'scanWarning';
       scanWarning.append(window.studioIcon('alert'), node('span', '', 'The new copy loses the prior text, links and bookmarks on these pages. A scan cannot certify redaction.'));
       body.append(scanWarning);
 
@@ -199,9 +219,16 @@
       }
 
       // A temporary switch to Scan must not silently narrow All pages.
-      let narrowed = previous?.narrowed ?? false;
+      // After submitting a plan, its page selection is the new starting point.
+      let narrowed = false;
       updateScope = () => {
+        const hint = mode.value === 'selective' ? 'Apple Vision may leave some images unread.' :
+          mode.value === 'structure' ? 'Reading order and tables may change.' : '';
+        const help = [hint, hint && 'Studio skips protected and sensitive pages and uses no cache.', unavailable].filter(Boolean).join(' ');
+        note.hidden = !help;
+        if (note.textContent !== help) note.textContent = help;
         const isScan = mode.value === 'scan';
+        mode.setAttribute('aria-describedby', isScan ? note.id + ' ' + scanWarning.id : note.id);
         allOption.disabled = isScan;
         if (isScan && scope.value === 'all') {
           narrowed = true;
@@ -219,8 +246,8 @@
       customInput.addEventListener('input', () => { narrowed = false; clearError(); });
       resolvePages = () => {
         if (previous) {
-          previous.narrowed = narrowed;
           previous.scope = scope.value;
+          previous.page = currentPage;
           previous.list = customInput.value;
         }
         const isScan = mode.value === 'scan';
@@ -250,8 +277,13 @@
     const reader = field(more, 'Apple Vision', [
       ['vision', 'Accurate'], ['vision-fast', 'Fast — may miss detail']
     ]);
+    const usesCache = () => mode.value !== 'structure' && mode.value !== 'selective';
     function updateReader() {
-      reader.disabled = mode.value === 'off';
+      const structure = mode.value === 'structure';
+      reader.disabled = structure || mode.value === 'off';
+      more.hidden = structure;
+      cache.disabled = !usesCache();
+      cache.parentElement.hidden = cache.disabled;
       if (clean) {
         const eligible = focusedPages == null ? 'OCR plan unavailable.' :
           focusedPages ? window.studioUI.quantity(focusedPages, 'page') + ' eligible for focused OCR.' :
@@ -261,8 +293,6 @@
       }
       updateScope();
     }
-    updateReader();
-    mode.addEventListener('change', updateReader);
     const captions = {
       likelihood: 'Likelihood — score both readings locally',
       portable: 'Portable — consistent chat choices',
@@ -279,15 +309,23 @@
       cache.value = previous.cache;
     }
     body.append(more);
+    updateReader();
+    mode.addEventListener('change', updateReader);
     return {
       updateProfile() {
         if (profile) profile.parentElement.hidden = model()?.kind !== 'standalone';
       },
       options() {
+        if (!mode.value) {
+          mode.reportValidity();
+          return null;
+        }
         const selectedPages = resolvePages();
         if (selectedPages === null) return null;
-        const result = { mode: mode.value, reader: reader.value, cache: cache.value };
-        if (previous) Object.assign(previous, result);
+        // Keep the user's advanced choices when returning from a plan that cannot use them.
+        if (previous) Object.assign(previous, { mode: mode.value, reader: reader.value, cache: cache.value });
+        const result = { mode: mode.value, cache: usesCache() ? cache.value : 'off' };
+        if (mode.value !== 'structure') result.reader = reader.value;
         if (selectedPages !== undefined) result.pages = selectedPages;
         if (clean) result.profile = model().kind === 'service' ? model().profile : profile ? profile.value : profiles[0];
         return result;
@@ -298,12 +336,54 @@
   function trapTab(event) {
     event.stopPropagation();
     if (event.key !== 'Tab') return;
-    const stops = Array.from(event.currentTarget.querySelectorAll('button, input, textarea, select, summary'))
+    const stops = Array.from(event.currentTarget.querySelectorAll('button, input, textarea, select, summary, [tabindex="0"]'))
       .filter(el => !el.disabled && el.getClientRects().length);
     const index = stops.indexOf(document.activeElement);
     event.preventDefault();
     const next = index < 0 ? (event.shiftKey ? stops.length - 1 : 0) : index + (event.shiftKey ? -1 : 1);
     stops[(next + stops.length) % stops.length]?.focus();
+  }
+
+  function rereadDialog(title, text, actions, info, pages, planOnly) {
+    return window.studioUI.dialog(title, text, actions, info, (dialog, close) => {
+      dialog.classList.add('reread-dialog');
+      dialog.addEventListener('keydown', trapTab);
+      const section = dialog.querySelector('section');
+      section.tabIndex = 0;
+      section.setAttribute('aria-label', planOnly ? 'Plan details' : 'Reread details');
+      const message = section.querySelector(':scope > p');
+      if (message) {
+        message.id = 'rereadMessage';
+        dialog.setAttribute('aria-describedby', message.id);
+      }
+      if (!pages?.size) return section;
+
+      // This goes to a reported page. It never changes the pages submitted for work.
+      const jump = node('form', 'jump');
+      const label = node('label', '', 'PDF page');
+      const field = node('input');
+      field.inputMode = 'numeric';
+      field.autocomplete = 'off';
+      field.value = String(pages.values().next().value);
+      field.addEventListener('focus', () => field.select());
+      field.addEventListener('input', () => field.setCustomValidity(''));
+      label.append(field);
+      const show = node('button', '', planOnly ? 'Show page in original' : 'Open page in copy');
+      show.type = 'submit';
+      jump.append(label, show);
+      jump.addEventListener('submit', event => {
+        event.preventDefault();
+        const value = field.value.trim();
+        if (!/^\d+$/.test(value) || !pages.has(Number(value))) {
+          field.setCustomValidity('Enter a PDF page listed above.');
+          field.reportValidity();
+          return;
+        }
+        close({ page: Number(value) });
+      });
+      info.append(jump);
+      return section;
+    });
   }
 
   window.studioSetup = function studioSetup(api) {
@@ -342,9 +422,9 @@
         warning.append(window.studioIcon('alert'), node('span', '', `${gap}. The exported text may be incomplete. To include new readings, run Apple Vision and export from the new project.`));
         body.append(warning);
       }
-      if ((clean || kind === 'export') && info.checkedCount > 0) {
+      if ((clean || kind === 'export' || kind === 'reread') && info.checkedCount > 0) {
         const pending = info.checkedCount === 1 ? '1 checked change is' : `${info.checkedCount} checked changes are`;
-        const output = clean ? 'the new edition' : 'the export';
+        const output = clean ? 'the new edition' : kind === 'reread' ? 'the new project' : 'the export';
         body.append(node('p', 'notice', `${pending} pending. Checked changes have no effect on saved text or ${output} until you accept them.`));
       }
       body.append(node('p', 'intro', intro));
@@ -368,12 +448,12 @@
       }
       function dismiss() { finish(null); }
       const footer = node('footer', 'footer');
-      const submit = node('button', '', manage ? 'Done' : kind === 'verify' ? 'Choose edition…' : kind === 'reread' ? 'Review OCR plan…' : 'Choose destination…');
+      const submit = node('button', '', manage ? 'Done' : kind === 'verify' ? 'Choose edition…' : kind === 'reread' ? 'Review plan…' : 'Choose destination…');
       submit.type = 'submit';
       submit.className = 'primary';
       footer.append(button('Cancel', dismiss));
       if (gap) {
-        footer.append(button('Apple Vision first…', () => finish('reread')));
+        footer.append(button('Reread first…', () => finish('reread')));
         submit.textContent = 'Export anyway…';
       }
       footer.append(submit);
@@ -480,7 +560,7 @@
     }
 
     return {
-      model, forget, ocrGap,
+      model, forget, ocrGap, rereadDialog,
       async configure() { await open('configure'); },
       async choose(kind, info) {
         if (!['clean', 'reread', 'export', 'verify'].includes(kind)) return null;

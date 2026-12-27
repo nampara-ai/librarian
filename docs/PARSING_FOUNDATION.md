@@ -6,6 +6,8 @@ Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose 
 
 ## PDF Studio projects
 
+On Mac, **Reread** offers separate Selective and Structure passes. **Review plan…** shows the eligible and protected pages. **Show page in original** navigates without saving. **Open page in copy** checks the saved result before opening a listed page. The first open must match the expected source digest, child revision and page count. Subsequent navigation in that open project keeps saved edits.
+
 ### Nonprinting text and image evidence
 
 For Studio, unpainted native words outside a supported embedded text layer receive the `invisible` exclusion. The original slots, strings and boxes stay in the private source map. An inferred dense layer needs at least eight embedded words, at least four fifths hidden, and image support at the word center on the page. Sparse pages with one through seven hidden native words can qualify individually on a nearly page-sized scan after a bounded pixel check. A narrow letter or digit can use evidence from an adjacent multi-stroke word on its line. Explicit OCR-layer labels and prior exclusions retain their meaning. These checks can miss faint glyphs or accept stale OCR aligned over other ink.

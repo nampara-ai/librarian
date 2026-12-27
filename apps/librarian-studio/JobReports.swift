@@ -3,85 +3,198 @@ import Foundation
 /// One-based PDF pages. Omission alone means the whole project. A malformed
 /// selection must never broaden a request or turn an OCR plan into a scan.
 struct OCRRequest {
-    let mode: String
-    let revision: String
-    let pageCount: Int
-    let selection: [Int]?
+    enum Mode: String {
+        case missing, focused, all, scan, selective, structure
 
-    init?(_ data: Object, revision: String, pageCount: Int) {
-        guard let mode = data["mode"] as? String, ["missing", "focused", "all", "scan"].contains(mode),
-              pageCount > 0 else { return nil }
+        var isRefinement: Bool { self == .selective || self == .structure }
+    }
+
+    /// A saved reread keeps the entire source PDF, including skipped pages.
+    struct Child {
+        let sourceDigest: String
+        let revision: String
+        let pageCount: Int
+
+        func matches(_ snapshot: Object, pages: [Object], page: Any?) -> Bool {
+            guard let version = snapshot["version"] as? Object,
+                  version["revision"] as? String == revision,
+                  version["source_blake3"] as? String == sourceDigest,
+                  (snapshot["source"] as? Object)?["blake3"] as? String == sourceDigest,
+                  pages.count == pageCount else { return false }
+            guard let page else { return true }
+            guard let n = OCRRequest.count(page), n > 0, n <= pages.count else { return false }
+            return OCRRequest.count(pages[n - 1]["page"]) == n
+        }
+    }
+
+    let mode: Mode
+    let revision: String
+    let sourceDigest: String
+    let pageCount: Int
+    private let selection: [Int]?
+    private let sensitive: [Int]
+    private let reader: String?
+    private let cache: String
+
+    init?(_ data: Object, revision: String, sourceDigest: String, pageCount: Int, sensitive: [Int]) {
+        guard let rawMode = data["mode"] as? String, let mode = Mode(rawValue: rawMode), pageCount > 0,
+              let cache = (data["cache"] ?? "reuse") as? String,
+              cache == "off" || cache == "reuse" || (cache == "fresh" && !mode.isRefinement) else { return nil }
         self.mode = mode
         self.revision = revision
+        self.sourceDigest = sourceDigest
         self.pageCount = pageCount
+        self.sensitive = sensitive
+        self.cache = mode.isRefinement ? "off" : cache
+        if mode == .structure {
+            guard data["reader"] == nil else { return nil }
+            reader = nil
+        } else {
+            guard let name = (data["reader"] ?? "vision") as? String,
+                  ["vision", "vision-fast"].contains(name) else { return nil }
+            reader = name
+        }
         if let value = data["pages"] {
             guard let pages = value as? [Any], !pages.isEmpty, pages.count <= 2_000,
                   let checked = Self.indices(pages, through: pageCount) else { return nil }
             selection = checked
         } else {
-            guard mode != "scan" else { return nil }
+            guard mode != .scan else { return nil }
             selection = nil
         }
     }
 
     var arguments: [String] {
-        var args = mode == "scan" ? [] : ["--mode",mode]
+        var args = mode == .scan ? [] : ["--mode", mode.rawValue]
         if let selection {
-            args += [mode == "scan" ? "--scan-pages" : "--pages", selection.map(String.init).joined(separator: ",")]
+            args += [mode == .scan ? "--scan-pages" : "--pages", selection.map(String.init).joined(separator: ",")]
         }
+        if let reader { args += ["--reader", reader] }
+        if cache == "off" { args.append("--no-cache") }
+        if cache == "fresh" { args.append("--fresh") }
         return args
     }
 
     // WebKit can send an integral JavaScript Number as a double. Require
     // an exact, in-range Int and exclude bridging of true and false to 1 and 0.
-    fileprivate static func indices(_ values: [Any], through limit: Int) -> [Int]? {
+    private static func count(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let n = number as? Int, n >= 0 else { return nil }
+        return n
+    }
+
+    static func indices(_ values: [Any], through limit: Int) -> [Int]? {
         var pages: [Int] = []
         for value in values {
-            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-                  let page = number as? Int, page > (pages.last ?? 0), page <= limit else { return nil }
+            guard let page = count(value), page > (pages.last ?? 0), page <= limit else { return nil }
             pages.append(page)
         }
         return pages
     }
 
-    /// Retain page numbers and counts only. No file paths, coordinates or
-    /// OCR readings enter the confirmation sheet.
+    private func optionalPages(_ value: Any?) -> [Int]? {
+        guard let values = (value ?? []) as? [Any] else { return nil }
+        return Self.indices(values, through: pageCount)
+    }
+
+    // Structure and scan account for every requested page. Selective can
+    // omit unprotected pages with no eligible unread placements.
+    private func covers(_ pages: [Int], protected: [Int], skipped: [String: String]) -> Bool {
+        var covered = Set(pages)
+        guard covered.isDisjoint(with: protected) else { return false }
+        covered.formUnion(protected)
+        for (key, reason) in skipped {
+            guard let page = Int(key), String(page) == key, page > 0, page <= pageCount,
+                  ["unopened", "no_readable_words", "sideways"].contains(reason),
+                  covered.insert(page).inserted else { return false }
+        }
+        let wanted = selection.map { Set($0) }
+        if let wanted, !covered.isSubset(of: wanted) { return false }
+        if mode == .structure || mode == .scan {
+            guard covered.count == (selection?.count ?? pageCount) else { return false }
+        }
+        if mode.isRefinement || mode == .scan {
+            let selectedSensitive = wanted?.intersection(sensitive) ?? Set(sensitive)
+            guard selectedSensitive.isSubset(of: protected) else { return false }
+        }
+        return true
+    }
+
+    /// Keep only validated page numbers, skip reasons and counts. Paths,
+    /// coordinates and OCR readings stay out of the confirmation sheet.
     func summary(_ raw: Object, planOnly: Bool) -> Object? {
         guard let plan = planOnly ? raw : raw["plan"] as? Object,
-              (plan["parent"] as? Object)?["revision"] as? String == revision,
-              plan["mode"] as? String == mode, let jobs = plan["pages"] as? [Object],
-              let skipped = plan["protected"] as? [Any],
-              let protected = Self.indices(skipped, through: pageCount),
-              let pages = Self.indices(jobs.compactMap { $0["page"] }, through: pageCount),
-              pages.count == jobs.count, Set(pages).isDisjoint(with: protected) else { return nil }
-        let covered = Set(pages + protected)
-        let scan = mode == "scan"
-        if let selection {
-            guard covered.isSubset(of: selection), !scan || selection.count == covered.count else { return nil }
-        }
+              let parent = plan["parent"] as? Object, parent["revision"] as? String == revision,
+              parent["source_blake3"] as? String == sourceDigest, plan["mode"] as? String == mode.rawValue,
+              let jobs = plan["pages"] as? [Object], let excluded = plan["protected"] as? [Any],
+              let protected = Self.indices(excluded, through: pageCount),
+              let ocr = Self.indices(jobs.compactMap { $0["page"] }, through: pageCount),
+              ocr.count == jobs.count, plan["detached_pages"] == nil,
+              let structure = optionalPages(plan["structure_pages"]),
+              let skipped = (plan["structure_skipped"] ?? [String: String]()) as? [String: String],
+              mode == .structure ? jobs.isEmpty : structure.isEmpty && skipped.isEmpty else { return nil }
+        let pages = mode == .structure ? structure : ocr
+        guard covers(pages, protected: protected, skipped: skipped) else { return nil }
         var regions = 0, probes = 0
         for job in jobs {
             guard let crops = job["regions"] as? [Any],
                   let markers = (job["marker_probes"] ?? []) as? [Any],
+                  mode == .focused || mode == .all || markers.isEmpty,
+                  mode != .scan || crops.count == 1,
                   !crops.isEmpty || !markers.isEmpty else { return nil }
             regions += crops.count
             probes += markers.count
         }
-        guard plan["regions"] as? Int == regions, plan["marker_probes"] as? Int == probes else { return nil }
+        guard Self.count(plan["regions"]) == regions, Self.count(plan["marker_probes"]) == probes else { return nil }
         var result: Object = [
-            "plan_only": planOnly, "scan": scan, "pages": pages.count, "protected": protected.count,
+            "plan_only": planOnly, "mode": mode.rawValue, "scan": mode == .scan,
+            "pages": pages.count, "protected": protected.count,
             "page_numbers": pages, "protected_pages": protected,
+            "structure_pages": structure, "structure_skipped": skipped,
             "regions": regions, "marker_probes": probes
         ]
-        if scan && !planOnly {
-            guard protected.isEmpty, let replaced = raw["words_replaced"] as? Int, replaced >= 0,
-                  let empty = (raw["scan_no_text"] ?? []) as? [Any],
-                  let missing = Self.indices(empty, through: pageCount),
+        if planOnly { return result }
+
+        // The child has its own revision. It must retain the source PDF.
+        // Detachment can affect pages outside this pass's selection.
+        guard (raw["version"] as? Object)?["source_blake3"] as? String == sourceDigest,
+              optionalPages(raw["structure_pages"]) == structure,
+              let detached = optionalPages(raw["detached_pages"]),
+              let counts = completionCounts(raw, pages: pages.count, regions: regions) else { return nil }
+        result["detached_pages"] = detached
+        for (key, value) in counts { result[key] = value }
+        if mode == .scan {
+            guard protected.isEmpty, let replaced = Self.count(raw["words_replaced"]),
+                  let missing = optionalPages(raw["scan_no_text"]),
                   Set(missing).isSubset(of: pages) else { return nil }
             result["words_replaced"] = replaced
             result["scan_no_text"] = missing
+        } else if raw["words_replaced"] != nil || raw["scan_no_text"] != nil {
+            return nil
         }
         return result
+    }
+
+    private func completionCounts(_ raw: Object, pages: Int, regions: Int) -> [String: Int]? {
+        var counts = [String: Int]()
+        for key in ["cached", "recognized", "words_added", "new_conflicts", "pages_rendered",
+                    "list_markers_found", "marker_pages_cached"] {
+            guard let n = Self.count(raw[key]) else { return nil }
+            counts[key] = n
+        }
+        guard mode.isRefinement else { return counts }
+        guard raw["cache"] as? String == "off", counts["cached"] == 0,
+              counts["pages_rendered"] == pages, counts["recognized"] == regions,
+              counts["list_markers_found"] == 0, counts["marker_pages_cached"] == 0 else { return nil }
+        if regions == 0 {
+            guard raw["reader"] is NSNull, raw["reader_id"] is NSNull,
+                  counts["words_added"] == 0, counts["new_conflicts"] == 0 else { return nil }
+        } else {
+            // Clap takes vision-fast. Serde reports vision_fast.
+            let expected = reader == "vision-fast" ? "vision_fast" : "vision"
+            guard raw["reader"] as? String == expected else { return nil }
+        }
+        return counts
     }
 }
 
@@ -89,12 +202,16 @@ enum JobReports {
     static func inventory(_ raw: Object) -> Object? {
         guard let ready = raw["rip_ready"] as? Bool,
               let pdf = raw["pdfium"] as? Object, pdf["loadable"] as? Bool == ready,
+              let structure = raw["structure"] as? Object,
+              let installedStructure = structure["installed"] as? NSNumber,
+              CFGetTypeID(installedStructure) == CFBooleanGetTypeID(),
               let apple = (raw["ocr"] as? Object)?["apple"] as? Object else { return nil }
         func installed(_ name: String) -> Bool {
             guard let engine = raw[name] as? Object else { return false }
             return engine["sibling_present"] as? Bool == true && engine["execute_bit"] as? Bool == true
         }
         return ["rip_ready": ready, "vision_present": apple["status"] as? String == "present_not_run",
+                "structure_installed": installedStructure.boolValue,
                 "ranker_present": installed("ranker"), "server_present": installed("llama_server")]
     }
 
@@ -102,6 +219,12 @@ enum JobReports {
         guard let raw, raw["schema"] as? String == "librarian.failure.v1",
               raw["ok"] as? Bool == false, let code = raw["error_code"] as? String else { return nil }
         switch code {
+        case "protected_continuation", "refinement_check":
+            guard let value = raw["page"], let page = OCRRequest.indices([value], through: Int(UInt32.max))?.first else { return nil }
+            if code == "protected_continuation" {
+                return "A continuation crosses into protected page \(page). The original is unchanged. Select pages away from that join."
+            }
+            return "Studio could not rule out covered text on page \(page). Inspect source.pdf and import it as a new project before refining."
         case "busy": return "Another operation holds this project. Wait for it to finish, then try again."
         case "stale": return "The project changed on disk. Refresh and review the latest revision before retrying."
         case "marks_changed", "inspections_changed":

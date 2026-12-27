@@ -818,6 +818,8 @@ On native pages without layout proposals, the parser checks numeric rows against
 
 For managed engines, `engines install` stops on an unrecognized or missing archive checksum in an existing manifest. Keep that engine folder and move it aside before reinstalling the pinned version. The installer can still update recognized versions listed for upgrade.
 
+In the Mac app, **Reread** opens **OCR or Structure…**. Choose a mode and page range. **Review plan…** lets you inspect work and exclusions before choosing a new destination. **Show page in original** takes a listed page number. Reopen Reread on the same revision to review those settings again. **Save new project…** runs Structure. **Create OCR copy…** runs Selective or another regional OCR pass. **Save scanned copy…** replaces selected pages. **Open page in copy** checks the saved result before opening it. A failed job may leave a folder to inspect in Finder.
+
 Every reread copies the full PDF. Its raw transcript can include text from before manual edits. Keep the copy private. Selective and Structure check eligible pages for original text covered by a later fill, including words outside current blocks. If the check fails, inspect `source.pdf` and import a new project. Saved inspection IDs in `inspections.json` carry over. Only matching pairs appear as inspected. `studio clean --reread` includes `detached_pages` in the result when a continuation was removed.
 
 During `studio reread --progress`, the `saving` step has no page number. Wait for a successful exit before using the new project. With `--json --job-errors`, `refinement_check` and `protected_continuation` include the one-based PDF `page` that blocked the copy.
