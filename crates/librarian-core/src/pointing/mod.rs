@@ -3,6 +3,7 @@
 //! sufficient evidence stays empty and says why.
 mod choose;
 mod find;
+mod near;
 mod rows;
 mod shape;
 mod sheet;
@@ -21,7 +22,7 @@ use choose::Choice;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SCHEMA: &str = "librarian-extract-v1";
 
@@ -33,6 +34,39 @@ struct Input {
     pages: Vec<PageInput>,
     #[serde(default)]
     fonts: Vec<layout::Font>,
+}
+
+/// A field of a printed form as the form reader writes it into the layout.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Answer {
+    page: u32,
+    #[serde(default)]
+    section: Option<String>,
+    #[serde(default)]
+    options: Vec<Tick>,
+    #[serde(default)]
+    caption_words: Vec<u32>,
+    #[serde(default)]
+    value_words: Vec<u32>,
+}
+
+/// One box of a question: the box as a word, then its label.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Tick {
+    ticked: bool,
+    #[serde(default)]
+    words: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Forms {
+    document: Answers,
+}
+
+#[derive(Deserialize)]
+struct Answers {
+    #[serde(default)]
+    fields: Vec<Answer>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -104,6 +138,18 @@ pub struct Report {
     pub source_blake3: String,
     pub data: Value,
     pub fields: Vec<Found>,
+    /// Every value the captions point to, when asked for. For fitting a chooser.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Claim {
+    pub path: String,
+    pub printed: String,
+    pub value: Option<Value>,
+    pub features: Features,
+    pub score: f32,
 }
 
 struct Reader<'a> {
@@ -116,6 +162,10 @@ struct Reader<'a> {
     titles: Vec<&'a Element>,
     /// Confidence below which a value is withheld.
     certain: f32,
+    record: bool,
+    claims: Vec<Claim>,
+    /// Tables that belong to another list of the same object.
+    denied: BTreeSet<usize>,
     found: Vec<Found>,
 }
 
@@ -168,6 +218,7 @@ pub fn extract(
     shape: &Field,
     chooser: &dyn Chooser,
     certain: f32,
+    record: bool,
 ) -> Result<Report, String> {
     let input: Input = serde_json::from_slice(layout)
         .map_err(|e| format!("Expected a parse layout with words: {e}"))?;
@@ -177,6 +228,7 @@ pub fn extract(
     if input.pages.is_empty() && input.document.stats.elements > 0 {
         return Err("The parse layout has no word positions. Parse again with --words".into());
     }
+    let forms: Forms = serde_json::from_slice(layout).map_err(|e| e.to_string())?;
     fill(
         &DocumentInput {
             format: input.document.format.clone(),
@@ -185,28 +237,35 @@ pub fn extract(
             outline: vec![],
         },
         &input.document,
+        &forms.document.fields,
         &input.source_blake3,
         shape,
         chooser,
         certain,
+        record,
     )
 }
 
 pub fn fill(
     input: &DocumentInput,
     document: &layout::Document,
+    answers: &[Answer],
     source: &str,
     shape: &Field,
     chooser: &dyn Chooser,
     certain: f32,
+    record: bool,
 ) -> Result<Report, String> {
     let mut vocabulary = sheet::Vocabulary::default();
     let bold = |font: u32| input.fonts.get(font as usize).is_some_and(|f| f.bold);
-    let sheets: Vec<_> = input
+    let mut sheets: Vec<_> = input
         .pages
         .iter()
         .map(|p| sheet::read(p, document, bold, &mut vocabulary))
         .collect();
+    for sheet in &mut sheets {
+        sheet.attach(answers, &mut vocabulary);
+    }
     let habits = value::habits(
         sheets
             .iter()
@@ -240,6 +299,9 @@ pub fn fill(
             .collect(),
         chooser,
         certain,
+        record,
+        claims: vec![],
+        denied: BTreeSet::new(),
         found: vec![],
     };
     let mut data = skeleton(shape);
@@ -256,6 +318,7 @@ pub fn fill(
         source_blake3: source.into(),
         data,
         fields: reader.found,
+        claims: reader.claims,
     })
 }
 
@@ -266,11 +329,49 @@ impl Reader<'_> {
         let candidates = self.gather(&leaves);
         self.settle(&leaves, &candidates, path, data, region);
         self.titled(&leaves, path, data, region, false);
-        for (field, _, at) in lists {
-            if let Some(slot) = data.pointer_mut(&at) {
-                self.list(field, &format!("{path}{at}"), slot, region);
+        // A table belongs to the one list that it fits best.
+        let mut owner: BTreeMap<usize, (f32, usize)> = BTreeMap::new();
+        if lists.len() > 1 {
+            for (i, (field, _, _)) in lists.iter().enumerate() {
+                for (grid, score) in self.fitting(field, region) {
+                    if owner.get(&grid).is_none_or(|o| score > o.0) {
+                        owner.insert(grid, (score, i));
+                    }
+                }
             }
         }
+        let before = self.denied.clone();
+        for (i, (field, _, at)) in lists.iter().enumerate() {
+            self.denied
+                .extend(owner.iter().filter(|o| o.1.1 != i).map(|o| *o.0));
+            if let Some(slot) = data.pointer_mut(at) {
+                self.list(field, &format!("{path}{at}"), slot, region);
+            }
+            self.denied = before.clone();
+        }
+    }
+
+    /// The tables a list can be read from, and how well each fits.
+    fn fitting(&self, list: &Field, region: Region) -> Vec<(usize, f32)> {
+        let Kind::List(item) = &list.kind else {
+            return vec![];
+        };
+        let Kind::Object(fields) = &item.kind else {
+            return vec![];
+        };
+        let (mut leaves, mut inner) = (vec![], vec![]);
+        flatten(fields, "", &[], &mut leaves, &mut inner);
+        let deeper: Vec<(usize, f32)> = inner
+            .iter()
+            .flat_map(|(f, _, _)| self.fitting(f, region))
+            .collect();
+        if !deeper.is_empty() {
+            return deeper;
+        }
+        self.tables(&leaves, !inner.is_empty(), region)
+            .iter()
+            .map(|m| (m.grid, m.score))
+            .collect()
     }
 
     fn gather(&self, leaves: &Leaves<'_>) -> Vec<Candidate> {
@@ -377,6 +478,22 @@ impl Reader<'_> {
                 }
             }
             found.offers = offers;
+            if self.record {
+                for (i, c) in candidates
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.field == f && !c.value.is_empty())
+                {
+                    let printed = trimmed(&say(c.site.sheet, &c.value)).to_owned();
+                    self.claims.push(Claim {
+                        path: found.path.clone(),
+                        value: value::meaning(field, &printed, &self.habits),
+                        printed,
+                        features: c.features,
+                        score: scores[i],
+                    });
+                }
+            }
             self.found.push(found);
         }
         count
@@ -392,17 +509,26 @@ impl Reader<'_> {
         region: Region,
         nearest: bool,
     ) {
+        // Of a region with a table, what stands above the table.
+        let top = self
+            .grids
+            .iter()
+            .filter(|g| nearest && region.holds(self.at(g.table.page), &g.bbox))
+            .map(|g| (self.at(g.table.page), g.bbox.y + 2.))
+            .next_back();
         for (field, _, at) in leaves {
-            let asks = text::tokens(&field.name)
+            let tokens = text::tokens(&field.name);
+            let asks = tokens
                 .iter()
                 .any(|t| matches!(t.as_str(), "title" | "heading"));
-            if !asks
-                || !matches!(field.kind, Kind::Text)
-                || !data.pointer(at).is_some_and(Value::is_null)
-            {
+            let numbered = tokens.len() <= 2 && tokens.iter().any(|t| t == "number");
+            if !(asks || numbered && nearest) || !matches!(field.kind, Kind::Text) {
                 continue;
             }
-            let inside = |e: &&&Element| region.holds(self.at(e.page), &e.bbox);
+            let inside = |e: &&&Element| {
+                region.holds(self.at(e.page), &e.bbox)
+                    && top.is_none_or(|t| (self.at(e.page), e.bbox.y) < t)
+            };
             let title = if nearest {
                 self.titles.iter().filter(inside).next_back()
             } else {
@@ -412,13 +538,24 @@ impl Reader<'_> {
                     .find(|e| e.role == Role::Title)
             };
             let Some(title) = title else { continue };
+            // Table 34. Persons by age: a number and a title.
+            let (number, rest) = numbered_title(&title.text);
+            let printed = match (asks, number) {
+                (true, _) => rest,
+                // The caption must name the same thing as the key: table number.
+                (false, Some((noun, number))) if tokens.contains(&noun) => number,
+                _ => continue,
+            };
+            if asks && !data.pointer(at).is_some_and(Value::is_null) {
+                continue;
+            }
             let pointer = format!("{path}{at}");
             if let Some(slot) = data.pointer_mut(at) {
-                *slot = Value::String(title.text.clone());
+                *slot = Value::String(printed.to_owned());
             }
             self.found.retain(|f| f.path != pointer);
             self.found.push(Found {
-                printed: Some(title.text.clone()),
+                printed: Some(printed.to_owned()),
                 page: Some(title.page),
                 bbox: Some(title.bbox),
                 words: title.words.clone(),
@@ -436,7 +573,9 @@ impl Reader<'_> {
             .grids
             .iter()
             .enumerate()
-            .filter(|(_, g)| region.holds(self.at(g.table.page), &g.bbox))
+            .filter(|(i, g)| {
+                !self.denied.contains(i) && region.holds(self.at(g.table.page), &g.bbox)
+            })
             .map(|(i, g)| {
                 (
                     i,
@@ -607,26 +746,40 @@ impl Reader<'_> {
                     .then(a.2.total_cmp(&b.2))
             });
         }
-        // The number of records is the number of times most captions stand there.
-        let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
-        for p in places.iter().filter(|p| p.len() >= 2) {
-            *votes.entry(p.len()).or_default() += 1;
-        }
-        let Some((&count, _)) = votes
+        // The caption that divides the document into the fullest records: many
+        // different captions in each part, and few of them twice.
+        let mut best: Option<(f32, usize)> = None;
+        for (f, anchors) in places
             .iter()
-            .filter(|v| *v.1 >= 2)
-            .max_by_key(|v| (*v.1, *v.0))
-        else {
+            .enumerate()
+            .filter(|(_, p)| p.len() >= 2 && p.len() <= 200)
+        {
+            let key = |p: &(usize, f32, f32)| (p.0, p.1);
+            let mut full = 0.;
+            for (_, other) in places.iter().enumerate().filter(|(g, _)| *g != f) {
+                let mut counts = vec![0usize; anchors.len()];
+                for p in other {
+                    if let Some(i) = anchors.iter().rposition(|a| key(a) <= (p.0, p.1 + 3.)) {
+                        counts[i] += 1;
+                    }
+                }
+                full += counts
+                    .iter()
+                    .map(|&n| if n == 0 { 0. } else { 1. / n as f32 })
+                    .sum::<f32>()
+                    / anchors.len() as f32;
+            }
+            if full >= 1.5
+                && full >= 0.25 * leaves.len() as f32
+                && best.is_none_or(|b| full > b.0 + 1e-3)
+            {
+                best = Some((full, f));
+            }
+        }
+        let Some((_, anchor)) = best else {
             return vec![];
         };
-        let first = |p: &&Vec<(usize, f32, f32)>| (p[0].0, p[0].1, p[0].2);
-        let Some(anchors) = places.iter().filter(|p| p.len() == count).min_by(|a, b| {
-            first(a)
-                .partial_cmp(&first(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        }) else {
-            return vec![];
-        };
+        let anchors = &places[anchor];
         let slack = 3.;
         let mut out = Vec::new();
         let mut lines: Vec<Vec<(usize, f32, f32)>> = Vec::new();
@@ -821,7 +974,8 @@ impl Reader<'_> {
         if printed.is_empty() {
             return false;
         }
-        let confidence = strength.min(1.);
+        // The columns were accepted as a whole; what is left is how well one is named.
+        let confidence = (0.5 + 0.8 * (strength - 0.42)).clamp(0.5, 0.98);
         // A cell that swallowed its neighbours is no value.
         let meaning = value::meaning(field, &printed, &self.habits)
             .filter(|_| cell.words.len() <= 80 && confidence >= self.certain);
@@ -872,10 +1026,11 @@ impl Reader<'_> {
                 .grids
                 .iter()
                 .find(|g| region.holds(self.at(g.table.page), &g.bbox));
+            let named = grid.is_some_and(|g| rows::names_rows(g));
             for column in grid
                 .iter()
                 .flat_map(|g| &g.table.columns)
-                .filter(|c| !c.path.is_empty())
+                .filter(|c| !c.path.is_empty() && !(named && c.col == 0))
             {
                 let table = &grid.expect("a column has a table").table;
                 let cells: Vec<&Cell> = column
@@ -1005,9 +1160,42 @@ impl Region {
     }
 }
 
+/// The number of a caption with the noun it belongs to, and the rest.
+fn numbered_title(caption: &str) -> (Option<(String, &str)>, &str) {
+    let mut parts = caption.splitn(3, char::is_whitespace);
+    let (Some(noun), Some(number), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+        return (None, caption);
+    };
+    let plain = number.trim_end_matches(['.', ':', '-', '—', ')']);
+    let numeral = plain.starts_with(|c: char| c.is_ascii_digit())
+        || (plain.len() <= 5 && !plain.is_empty() && plain.chars().all(|c| "IVXLC".contains(c)));
+    let known = [
+        "table", "figure", "exhibit", "schedule", "chart", "appendix", "annex",
+    ];
+    let noun = noun.to_lowercase();
+    if numeral && known.contains(&noun.as_str()) {
+        (
+            Some((noun, plain)),
+            rest.trim_start_matches(['.', ':', '-', '—', ' ']),
+        )
+    } else {
+        (None, caption)
+    }
+}
+
+/// A printed text without the row of dots that leads the eye to the next column.
+fn led(printed: &str) -> &str {
+    let short = printed.trim_end_matches(|c: char| c == '.' || c == '…' || c.is_whitespace());
+    let tail = printed[short.len()..]
+        .chars()
+        .filter(|&c| c == '.' || c == '…')
+        .count();
+    if tail >= 3 { short } else { printed }
+}
+
 /// A value without the marks that only separate it from its neighbours.
 fn trimmed(printed: &str) -> &str {
-    printed
+    led(printed)
         .trim()
         .trim_end_matches([':', ';', '|'])
         .trim_start_matches([':', '|'])
@@ -1042,8 +1230,15 @@ pub fn unsourced(report: &Report, pages: &BTreeMap<u32, Vec<String>>) -> usize {
                 .map(plain)
                 .filter(|w| !w.is_empty())
                 .any(|word| {
-                    let at = source.iter().position(|s| *s == word);
-                    at.map(|i| source.swap_remove(i)).is_none()
+                    if let Some(i) = source.iter().position(|s| *s == word) {
+                        source.remove(i);
+                        return false;
+                    }
+                    // A word broken at the end of a line stands there in two parts.
+                    let broken = source
+                        .windows(2)
+                        .position(|p| word.strip_prefix(p[0].as_str()) == Some(p[1].as_str()));
+                    broken.map(|i| source.drain(i..i + 2)).is_none()
                 })
         })
         .count()

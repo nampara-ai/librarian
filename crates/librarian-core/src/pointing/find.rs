@@ -1,6 +1,7 @@
 //! Candidates for one value: where a field's caption stands on the page and
 //! which printed words the caption points to.
 use super::{
+    near::{self, Meaning},
     shape::{Field, Kind},
     sheet::{Sheet, Vocabulary, bottom, right, union},
     text,
@@ -27,14 +28,39 @@ pub enum Place {
     Cell,
     /// A title, heading or caption of the document itself.
     Heading,
+    /// The place that a form provides for the answer.
+    Box,
 }
 
-pub const FEATURES: usize = 21;
+pub const FEATURES: usize = 26;
 pub type Features = [f32; FEATURES];
 pub const NAMES: [&str; FEATURES] = [
-    "bias", "likeness", "cover", "clean", "quoted", "starts", "colon", "ends", "inline", "right",
-    "below", "before", "distance", "fit", "crowded", "avoid", "sample", "late", "runs_on", "twin",
+    "bias",
+    "likeness",
+    "cover",
+    "clean",
+    "quoted",
+    "starts",
+    "colon",
+    "ends",
+    "inline",
+    "right",
+    "below",
+    "before",
+    "distance",
+    "fit",
+    "crowded",
+    "avoid",
+    "sample",
+    "late",
+    "runs_on",
+    "twin",
     "section",
+    "other_caption",
+    "echo",
+    "boxed",
+    "against_box",
+    "near",
 ];
 
 /// A phrase that may be printed as the caption of a field.
@@ -52,6 +78,7 @@ pub struct Wanted<'a> {
     avoid: Vec<Phrase>,
     sections: Vec<Phrase>,
     samples: Vec<String>,
+    meaning: Option<Meaning>,
 }
 
 pub struct Lens<'a> {
@@ -76,6 +103,7 @@ pub struct Site {
     runs_on: bool,
     section: bool,
     avoid: f32,
+    near: f32,
 }
 
 #[derive(Clone)]
@@ -194,6 +222,7 @@ impl Lens<'_> {
                     phrases,
                     avoid,
                     samples: field.examples.iter().map(|e| outline(e)).collect(),
+                    meaning: near::meaning(&field.name),
                 }
             })
             .collect();
@@ -276,6 +305,76 @@ impl Lens<'_> {
         let best = wanted.phrases.iter().map(of).fold(0., f32::max);
         let rival = wanted.avoid.iter().map(of).fold(0., f32::max);
         if rival > best { best * 0.6 } else { best }
+    }
+
+    /// How much of a run of words the captions of one field explain, when the run
+    /// names a fair part of them.
+    fn explains(&self, field: usize, printed: &[u32], vocabulary: &Vocabulary) -> f32 {
+        let of = |p: &Phrase| match self.compare(p, printed, &[], vocabulary) {
+            (cover, clean) if cover >= 0.4 => clean,
+            _ => 0.,
+        };
+        self.wanted[field].phrases.iter().map(of).fold(0., f32::max)
+    }
+
+    /// Nearness of meaning between a field and printed words.
+    fn near(&self, field: usize, sheet: &Sheet, words: &[usize]) -> f32 {
+        let printed = words
+            .iter()
+            .map(|&w| sheet.words[w].text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        match (&self.wanted[field].meaning, near::meaning(&printed)) {
+            (Some(a), Some(b)) => near::near(a, &b).max(0.),
+            _ => 0.,
+        }
+    }
+
+    /// The caption of a form's own place as the caption of a field.
+    fn boxed(
+        &self,
+        field: usize,
+        at: usize,
+        sheet: &Sheet,
+        pair: &super::sheet::Pair,
+        vocabulary: &Vocabulary,
+    ) -> Option<Site> {
+        let printed: Vec<u32> = pair
+            .caption
+            .iter()
+            .flat_map(|&w| sheet.words[w].tokens.iter().copied())
+            .collect();
+        let (wanted, mut best) = (&self.wanted[field], None::<Site>);
+        for phrase in &wanted.phrases {
+            let (cover, clean) = self.compare(phrase, &printed, &pair.section, vocabulary);
+            let likeness = blend(cover, clean) * phrase.trust;
+            if likeness >= 0.5 && best.as_ref().is_none_or(|b| likeness > b.likeness) {
+                best = Some(Site {
+                    sheet: at,
+                    words: pair.caption.clone(),
+                    likeness,
+                    cover,
+                    clean,
+                    quoted: phrase.quoted,
+                    starts: true,
+                    colon: false,
+                    ends: true,
+                    runs_on: false,
+                    section: wanted
+                        .sections
+                        .iter()
+                        .any(|p| self.compare(p, &pair.section, &[], vocabulary).0 >= 0.8),
+                    avoid: wanted
+                        .avoid
+                        .iter()
+                        .map(|p| self.compare(p, &printed, &[], vocabulary))
+                        .map(|(a, b)| blend(a, b))
+                        .fold(0., f32::max),
+                    near: self.near(field, sheet, &pair.caption),
+                });
+            }
+        }
+        best
     }
 
     /// Every place on a sheet where the caption of a field may stand, best first.
@@ -383,6 +482,7 @@ impl Lens<'_> {
                                 runs_on,
                                 section: false,
                                 avoid: 0.,
+                                near: 0.,
                             };
                             let flag = |b: bool| f32::from(u8::from(b));
                             let rank = |s: &Site| {
@@ -417,7 +517,47 @@ impl Lens<'_> {
                 out.push(site);
             }
         }
-        out.sort_by(|a, b| b.likeness.total_cmp(&a.likeness));
+        for site in &mut out {
+            site.near = self.near(field, sheet, &site.words);
+        }
+        // Captions that say the same in other words. They share no word with the
+        // key, so they are only offered; the evidence has to come from elsewhere.
+        if let Some(meaning) = &wanted.meaning {
+            let mut close: Vec<(f32, usize)> = sheet
+                .meanings
+                .iter()
+                .enumerate()
+                .filter_map(|(s, m)| Some((near::near(meaning, m.as_ref()?), s)))
+                .filter(|(n, s)| {
+                    *n >= 0.4 && !out.iter().any(|o| sheet.words[o.words[0]].segment == *s)
+                })
+                .collect();
+            close.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            for (near, s) in close.into_iter().take(5) {
+                let words: Vec<usize> = sheet.caption(s).collect();
+                let last = &sheet.words[*words.last().expect("a segment holds words")];
+                out.push(Site {
+                    sheet: at,
+                    likeness: 0.,
+                    cover: 0.,
+                    clean: 0.,
+                    quoted: false,
+                    starts: true,
+                    colon: last.colon,
+                    ends: true,
+                    runs_on: false,
+                    section: false,
+                    avoid: 0.,
+                    near,
+                    words,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.likeness
+                .total_cmp(&a.likeness)
+                .then(b.near.total_cmp(&a.near))
+        });
         out.truncate(64);
         out
     }
@@ -542,6 +682,54 @@ pub fn candidates(
             ));
         }
     }
+    for (at, sheet) in sheets.iter().enumerate() {
+        for pair in &sheet.pairs {
+            for f in (0..lens.wanted.len()).filter(|&f| lens.wanted[f].field.leaf()) {
+                let mark = lens.wanted[f].sort == Sort::Mark;
+                if pair.ticks && !mark && !matches!(lens.wanted[f].field.kind, Kind::Choice(_)) {
+                    continue;
+                }
+                if let Some(site) = lens.boxed(f, at, sheet, pair, vocabulary) {
+                    let free = vec![false; sheet.words.len()];
+                    out.extend(candidate(
+                        f,
+                        &lens.wanted[f],
+                        sheet,
+                        &site,
+                        Place::Box,
+                        pair.value.clone(),
+                        0.,
+                        &free,
+                        comma,
+                    ));
+                }
+            }
+        }
+    }
+    for c in &mut out {
+        let sheet = &sheets[c.site.sheet];
+        let tokens: Vec<u32> = c
+            .value
+            .iter()
+            .flat_map(|&w| sheet.words[w].tokens.iter().copied())
+            .collect();
+        if !tokens.is_empty() && lens.wanted[c.field].sort != Sort::Mark {
+            c.features[21] = (0..lens.wanted.len())
+                .filter(|&f| f != c.field)
+                .map(|f| lens.explains(f, &tokens, vocabulary))
+                .fold(0., f32::max);
+            c.features[22] = lens.explains(c.field, &tokens, vocabulary);
+        }
+        c.features[23] = f32::from(u8::from(c.place == Place::Box));
+        // A form keeps an answer in the box of its caption: words of another box,
+        // and words outside the box of this caption, are not the answer.
+        let against = c.place != Place::Box
+            && sheet.pairs.iter().any(|p| {
+                p.value.iter().any(|w| c.value.contains(w))
+                    || p.caption.iter().any(|w| c.site.words.contains(w))
+            });
+        c.features[24] = f32::from(u8::from(against && !c.value.is_empty()));
+    }
     out
 }
 
@@ -584,6 +772,20 @@ fn items(sheet: &Sheet) -> Vec<usize> {
         }
     }
     out
+}
+
+/// One or two digits with a point, as printed in front of an item.
+fn numbers_an_item(sheet: &Sheet, w: usize) -> bool {
+    let word = &sheet.words[w];
+    let digits = word.text.strip_suffix('.').unwrap_or("");
+    let segment = &sheet.segments[word.segment];
+    let followed = sheet.words.get(w + 1).is_some_and(|n| {
+        n.segment == word.segment && n.text.starts_with(|c: char| c.is_alphabetic())
+    });
+    (1..=2).contains(&digits.len())
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && w == segment.words.start
+        && (followed || segment.words.len() == 1)
 }
 
 /// The runs of words a caption may point to.
@@ -654,8 +856,15 @@ fn regions(sheet: &Sheet, site: &Site, taken: &[bool]) -> Vec<(Place, Vec<usize>
         }
     }
     // A tick box or a cross stands in front of its label.
+    // The word Yes in front of No is the label of the other box.
     if first > 0
         && value::ticked(&sheet.words[first - 1].text).is_some()
+        && sheet.words[first - 1]
+            .text
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .count()
+            <= 1
         && sheet.segments[sheet.words[first - 1].segment].line
             == sheet.segments[sheet.words[first].segment].line
     {
@@ -711,6 +920,12 @@ fn candidate(
         let mine = outline(&printed);
         f32::from(u8::from(wanted.samples.contains(&mine)))
     };
+    // 17. alone, or in front of a word, numbers the next item of the form.
+    if let [w] = value[..]
+        && numbers_an_item(sheet, w)
+    {
+        return None;
+    }
     let twin = !site.colon
         && place != Place::Below
         && !value.is_empty()
@@ -742,6 +957,11 @@ fn candidate(
         flag(site.runs_on && place == Place::Inline),
         flag(twin),
         flag(site.section),
+        0.,
+        0.,
+        0.,
+        0.,
+        site.near,
     ];
     Some(Candidate {
         field,

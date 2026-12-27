@@ -10,7 +10,7 @@ Every cell the official scorer counts falls in one class:
   invented   truth is null or has no such cell, ours is a value  ("filled in" where nothing belongs)
   blank      ours is null and that is accepted
 unsourced counts values that the document does not contain; it must be 0 by construction."""
-import argparse, collections, json, sys, tempfile
+import argparse, collections, json, re, sys, tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 HERE = Path(__file__).parent
@@ -77,26 +77,73 @@ def blank(schema, root, depth=0):
     if s.get("type") == "array" or "items" in s: return []
     return None
 
+def plain(v):
+    """A loose form in which a printed value and a true value can be compared."""
+    if isinstance(v, bool) or v is None: return ("b", str(v))
+    s = str(v).strip(); n = re.sub(r"[\s$€£,%]", "", s); n = "-" + n[1:-1] if re.fullmatch(r"\(.+\)", n) else n
+    try: return ("n", round(float(n), 4))
+    except ValueError: pass
+    d = re.fullmatch(r"(\d{4})-(\d\d?)-(\d\d?)", s) or re.fullmatch(r"(\d\d?)[/.-](\d\d?)[/.-](\d{2,4})", s)
+    if d: return ("d", tuple(sorted(int(x) % 100 for x in d.groups())))
+    return ("s", re.sub(r"\W", "", s).lower())
+
+def pointer(path): return "/" + re.sub(r"\[(\d+)\]", r"/\1", path).replace(".", "/")
+
+def causes(detail, fields):
+    """Why a true value was not given: never a candidate, or a candidate that was not chosen."""
+    by = {f["path"]: f for f in fields}; c = collections.Counter()
+    for kind, gp, pp, g, p in detail:
+        if kind not in ("abstained", "wrong"): continue
+        f = by.get(pointer(pp or gp)); inlist = "[" in (gp or pp)
+        said = [] if f is None else [o[0] for o in f.get("offers", [])] + ([f["printed"]] if f.get("printed") else [])
+        c[(kind, "candidate, not chosen" if plain(g) in map(plain, said) else "never a candidate", "in a list" if inlist else "single")] += 1
+    return c
+
+mean = lambda v: sum(v) / len(v) if v else 0.
+share = lambda a, b: 100 * a / b if b else None
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("pred"); ap.add_argument("--half", default="dev"); ap.add_argument("--per-doc", action="store_true")
+    ap.add_argument("--per-type", action="store_true"); ap.add_argument("--curve", action="store_true", help="PRED_DIR must come from a run that withholds nothing")
     a = ap.parse_args()
-    if a.half != "dev" and a.per_doc: sys.exit("the held-out half is read as an aggregate only")
-    halves = json.load(open(HERE / "split.json")); total = collections.Counter(); floor = []; f1s = []; bytype = collections.defaultdict(list); ms = []; uns = 0; cells_by_type = collections.defaultdict(collections.Counter)
+    if a.half != "dev" and (a.per_doc or a.per_type): sys.exit("the held-out half is read as an aggregate only")
+    halves = json.load(open(HERE / "split.json")); kinds = collections.defaultdict(collections.Counter); why = collections.Counter()
+    f1s = collections.defaultdict(list); floor = collections.defaultdict(list); ms = []; uns = 0; claims = collections.defaultdict(list)
     for row in sp.load():
         if halves.get(row["id"], [None, None])[1] != a.half: continue
         f = Path(a.pred) / f"{name(row['id'])}.json"
         if not f.exists(): continue
-        p = json.load(open(f)); s = json.loads(row["data_schema"])
-        f1, c, _ = score(row, p["data"]); total += c; cells_by_type[halves[row['id']][0]] += c; f1s.append(f1); bytype[halves[row["id"]][0]].append(f1)
-        floor.append(score(row, blank(s, s))[0]); ms.append(p.get("ms", 0)); uns += p.get("missing_source", 0)
-        if a.per_doc: print(f"{f1:.3f} floor {floor[-1]:.3f} {halves[row['id']][0]} {row['id']} {dict(c)}")
-    n = len(f1s)
-    if not n: sys.exit("no predictions")
-    ms.sort()
-    r = rates(total); by = lambda v: sum(v) / len(v)
-    exact_by_type = [100 * c["exact"] / max(1, c["exact"] + c["wrong"] + c["abstained"]) for c in cells_by_type.values()]
-    print(f"{a.half}: {n} documents, {len(bytype)} types, {r['filled']} fields with a value")
-    print(f"  of the fields with a value: exact {r['exact']}%  wrong {r['wrong']}%  abstained {r['abstained']}%   (mean over types: exact {by(exact_by_type):.1f}%)")
-    print(f"  of the values we gave:      right {r['precision']}%  filled in where nothing belongs {r['invented_per_given']}%  not in the document {uns}")
-    print(f"  official value F1 {by(f1s):.3f}  (all null scores {by(floor):.3f});  mean over types {by([by(v) for v in bytype.values()]):.3f}")
+        p = json.load(open(f)); s = json.loads(row["data_schema"]); t = halves[row["id"]][0]
+        f1, c, detail = score(row, p["data"]); kinds[t] += c; f1s[t].append(f1); floor[t].append(score(row, blank(s, s))[0])
+        ms.append(p.get("ms", 0)); uns += p.get("missing_source", 0); why += causes(detail, p["fields"])
+        if a.curve:
+            by = {x["path"]: x["confidence"] for x in p["fields"]}
+            claims[t] += [(k, by.get(pointer(pp), 0.) if pp else 0.) for k, _, pp, _, _ in detail]
+        if a.per_doc: print(f"{f1:.3f} floor {floor[t][-1]:.3f} {t} {row['id']} {dict(c)}")
+    if not ms: sys.exit("no predictions")
+    ms.sort(); n = len(ms); total = sum(kinds.values(), collections.Counter())
+    full = lambda c: c["exact"] + c["wrong"] + c["abstained"]; given = lambda c: c["exact"] + c["wrong"] + c["invented"]
+    def line(label, k): print(f"  {label:34} by type {mean([share(c[k], full(c)) for c in kinds.values() if full(c)]):5.1f}%   pooled {share(total[k], full(total)):5.1f}%")
+    print(f"{a.half}: {n} documents, {len(kinds)} types, {full(total)} fields with a value")
+    line("exact", "exact"); line("wrong", "wrong"); line("abstained", "abstained")
+    sure = [share(c["exact"], given(c)) for c in kinds.values() if given(c)]
+    print(f"  {'right, of the values given':34} by type {mean(sure):5.1f}%   pooled {share(total['exact'], given(total)):5.1f}%")
+    inv = [share(c["invented"], given(c)) for c in kinds.values() if given(c)]
+    print(f"  {'filled in where nothing belongs':34} by type {mean(inv):5.1f}%   pooled {share(total['invented'], given(total)):5.1f}%   (of the values given);  not in the document {uns}")
+    print(f"  official value F1 by type {mean([mean(v) for v in f1s.values()]):.3f} (all null {mean([mean(v) for v in floor.values()]):.3f}), by document {mean(sum(f1s.values(), [])):.3f} (all null {mean(sum(floor.values(), [])):.3f})")
     print(f"  time to fill the schema: median {ms[n // 2]:.1f} ms, 95th percentile {ms[int(n * .95)]:.1f} ms per document;  cells {dict(total)}")
+    if a.half == "dev":
+        print("  true values not given, by cause:", "; ".join(f"{k[0]}, {k[1]}, {k[2]} {v}" for k, v in sorted(why.items())))
+    if a.per_type:
+        for t, c in sorted(kinds.items(), key=lambda x: -mean(f1s[x[0]])):
+            r = lambda k: f"{share(c[k], full(c)) or 0:5.1f}"
+            print(f"    {t[:12]:12} n={len(f1s[t]):2} fields {full(c):6} exact {r('exact')} wrong {r('wrong')} abstained {r('abstained')} invented {c['invented']:4}  F1 {mean(f1s[t]):.3f} (all null {mean(floor[t]):.3f})")
+    if a.curve:
+        print("  withheld below   exact  wrong  abstained   right of given   (means over types)")
+        for cut in (0, .1, .2, .3, .4, .5, .6, .7, .8, .9, .95, .98):
+            rows = []
+            for t, v in claims.items():
+                k = collections.Counter(x if x in ("abstained", "blank") or conf >= cut else ("blank" if x == "invented" else "abstained") for x, conf in v)
+                rows.append((share(k["exact"], full(k)), share(k["wrong"], full(k)), share(k["abstained"], full(k)), share(k["exact"], given(k))))
+            m = [mean([r[i] for r in rows if r[i] is not None]) for i in range(4)]
+            print(f"    {cut:4}         {m[0]:6.1f} {m[1]:6.1f} {m[2]:9.1f} {m[3]:13.1f}")

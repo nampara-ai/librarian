@@ -22,6 +22,10 @@ pub struct Grid {
     context: Vec<u32>,
     /// Horizontal extent of every column.
     extent: Vec<(f32, f32)>,
+    /// Share of digits in every column, where it holds anything.
+    digits: Vec<Option<f32>>,
+    /// The table is the header of the next one and holds no record.
+    headed: bool,
 }
 
 #[derive(Clone)]
@@ -44,10 +48,31 @@ pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabula
             .map(|t| vocabulary.id(t))
             .collect()
     };
+    let rest: String = body(&table, table.header_rows)
+        .flat_map(|r| &r.cells)
+        .map(|c| c.text.as_str())
+        .collect();
+    let figures = rest.chars().filter(char::is_ascii_digit).count();
+    let headed = table.cols >= 3
+        && table.rows <= 6
+        && table.header_rows > 0
+        && table.header_rows < table.rows
+        && figures * 20 < rest.chars().count();
     let headers = table
         .columns
         .iter()
-        .map(|c| ids(&c.path.join(" ")))
+        .map(|c| {
+            let below = table
+                .records
+                .iter()
+                .filter(|r| headed && r.row >= table.header_rows)
+                .flat_map(|r| &r.cells);
+            let below: Vec<&str> = below
+                .filter(|x| x.col == c.col)
+                .map(|x| x.text.as_str())
+                .collect();
+            ids(&format!("{} {}", c.path.join(" "), below.join(" ")))
+        })
         .collect();
     let names = table
         .records
@@ -71,6 +96,14 @@ pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabula
         let e = &mut extent[c.col as usize];
         *e = (e.0.min(c.bbox.x), e.1.max(c.bbox.x + c.bbox.w));
     }
+    let digits = (0..table.cols)
+        .map(|c| {
+            let printed: String = column(&table, c, 0).collect();
+            let all = printed.chars().filter(|c| c.is_alphanumeric()).count();
+            (all > 0)
+                .then(|| printed.chars().filter(char::is_ascii_digit).count() as f32 / all as f32)
+        })
+        .collect();
     Grid {
         table,
         bbox,
@@ -78,6 +111,8 @@ pub fn grid(table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabula
         names,
         context,
         extent,
+        digits,
+        headed,
     }
 }
 
@@ -158,7 +193,11 @@ pub fn map(
         for (c, header) in grid.headers.iter().enumerate() {
             let c = c as u32;
             let like = lens.header(f, header, &grid.context, vocabulary);
-            let (fit, cells) = fit(lens, f, column(table, c, table.header_rows), habits);
+            let (fit, cells) = if grid.headed {
+                (0.7, 0)
+            } else {
+                fit(lens, f, column(table, c, table.header_rows), habits)
+            };
             // The words of a closed list identify their column under any header.
             let known = matches!(wanted.field.kind, Kind::Choice(_)) && cells >= 2 && fit >= 0.9;
             if like >= 0.45 || known {
@@ -188,18 +227,36 @@ pub fn map(
     }
     let score: f32 = columns.iter().flatten().map(|c| c.1).sum();
     let upright = ((enough(&columns, fields) || (spread && score > 0.))
-        && body(table, table.header_rows).next().is_some())
+        && (grid.headed || body(table, table.header_rows).next().is_some()))
     .then(|| {
         name_column(lens, grid, &mut columns, habits);
+        let from = if grid.headed {
+            table.rows
+        } else {
+            table.header_rows
+        };
         Mapping {
             grid: at,
             columns,
             sideways: false,
-            from: table.header_rows,
+            from,
             score,
             follows: false,
         }
     });
+    if upright.is_none()
+        && let Some(columns) = labelled(lens, grid, habits)
+    {
+        // The first row of such a table is a record like the others.
+        return Some(Mapping {
+            grid: at,
+            columns,
+            sideways: false,
+            from: 0,
+            score: 1.,
+            follows: false,
+        });
+    }
     let mut pairs = Vec::new();
     for f in 0..fields {
         for (r, name) in grid.names.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
@@ -232,6 +289,40 @@ pub fn map(
         });
     }
     upright
+}
+
+/// A table of labels and values: the schema asks for a name and what stands
+/// beside it, and no header says which column is which.
+fn labelled(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<(u32, f32)>>> {
+    let table = &grid.table;
+    if !(2..=4).contains(&table.cols) || body(table, 0).count() < 2 {
+        return None;
+    }
+    let named = |names: &[&str], not: Option<usize>| {
+        names.iter().find_map(|n| {
+            (0..lens.wanted.len()).find(|&f| {
+                Some(f) != not
+                    && super::text::tokens(&lens.wanted[f].field.name)
+                        .iter()
+                        .any(|t| t == n)
+            })
+        })
+    };
+    let label = named(
+        &["name", "label", "parameter", "item", "title", "description"],
+        None,
+    )
+    .filter(|&f| lens.wanted[f].sort == Sort::Text)?;
+    let value = named(&["value", "result", "rate"], Some(label))?;
+    let words = grid.digits[0].is_some_and(|d| d < 0.4);
+    let (fit, cells) = fit(lens, value, column(table, 1, 0), habits);
+    if !words || cells < 2 || fit < 0.3 {
+        return None;
+    }
+    let mut columns = vec![None; lens.wanted.len()];
+    columns[label] = Some((0, 0.6));
+    columns[value] = Some((1, 0.6));
+    Some(columns)
 }
 
 /// The first column often names the rows under a blank header. It goes to the
@@ -292,12 +383,15 @@ pub fn follow(
         {
             continue;
         }
-        let (fit, cells) = fit(lens, f, column(&grid.table, col, 0), habits);
-        if cells > 0 {
-            fits += fit;
+        // A continued column holds the same kind of print as before.
+        if let (Some(a), Some(b)) = (before.digits[c as usize], grid.digits[col as usize]) {
+            if !before.headed && (a - b).abs() > 0.4 {
+                return None;
+            }
+            fits += fit(lens, f, column(&grid.table, col, 0), habits).0;
             count += 1;
         }
-        columns[f] = Some((col, strength * 0.95));
+        columns[f] = Some((col, strength));
     }
     let matched = first.columns.iter().flatten().count();
     if count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
@@ -331,6 +425,18 @@ pub fn follow(
         score,
         follows: true,
     })
+}
+
+/// The first column holds words and the others mostly figures.
+pub fn names_rows(grid: &Grid) -> bool {
+    let rest: Vec<f32> = grid.digits.iter().skip(1).flatten().copied().collect();
+    grid.digits
+        .first()
+        .copied()
+        .flatten()
+        .is_some_and(|d| d < 0.4)
+        && !rest.is_empty()
+        && rest.iter().sum::<f32>() / rest.len() as f32 > 0.6
 }
 
 /// The section row that stands above a row.

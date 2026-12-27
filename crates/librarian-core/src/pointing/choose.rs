@@ -1,6 +1,6 @@
 //! Which candidate a field takes, or none. The features of a candidate go in, a
 //! probability comes out; anything that can do that may choose.
-use super::find::{Candidate, FEATURES, Lens};
+use super::find::{Candidate, FEATURES, Lens, Place};
 
 pub trait Chooser {
     fn score(&self, lens: &Lens<'_>, candidate: &Candidate) -> f32;
@@ -13,7 +13,7 @@ impl Default for Weights {
     fn default() -> Self {
         Self([
             -7.6, 6.0, 1.0, 0.8, 0.4, 0.9, 1.0, 0.5, 0.6, 0.5, 0.2, 0.6, -2.5, 1.5, -2.5, -2.0,
-            0.6, -1.5, -2.0, -1.2, 0.6,
+            0.6, -1.5, -2.0, -1.2, 0.6, -2.5, -3.0, 2.0, -4.0, 0.8,
         ])
     }
 }
@@ -67,6 +67,16 @@ pub fn choose(
             best_site[c.field] = (strong, i);
         }
     }
+    let mut vacant: Vec<Option<(f32, usize)>> = vec![None; lens.wanted.len()];
+    for (i, c) in candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.place == Place::Box && c.value.is_empty())
+    {
+        if vacant[c.field].is_none_or(|v| c.site.likeness > v.0) {
+            vacant[c.field] = Some((c.site.likeness, i));
+        }
+    }
     for i in order {
         let c = &candidates[i];
         if !matches!(out[c.field], Choice::Absent) || c.value.is_empty() {
@@ -83,6 +93,14 @@ pub fn choose(
         let (top, at) = best_site[c.field];
         let elsewhere =
             candidates[at].site.words != c.site.words || candidates[at].site.sheet != c.site.sheet;
+        // The form has a place for this field and it is empty. Only words that say
+        // the name of the field better may fill it.
+        let vacant =
+            vacant[c.field].filter(|v| v.0 >= c.site.likeness - 0.02 && c.place != Place::Box);
+        if let Some((_, empty)) = vacant {
+            out[c.field] = Choice::Blank(empty, scores[empty]);
+            continue;
+        }
         if elsewhere && top > c.site.likeness + 0.15 {
             // A much better caption has no value. A weaker one does not speak for it.
             out[c.field] = Choice::Blank(at, scores[at]);

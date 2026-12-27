@@ -31,6 +31,18 @@ pub struct Sheet {
     /// Nearest heading above, for every segment.
     pub heading: Vec<Option<u32>>,
     pub headings: Vec<Vec<u32>>,
+    pub pairs: Vec<Pair>,
+    /// What the caption part of every segment means.
+    pub meanings: Vec<Option<super::near::Meaning>>,
+}
+
+/// A place for an answer on a form, with the words of its caption and answer.
+pub struct Pair {
+    pub caption: Vec<usize>,
+    pub value: Vec<usize>,
+    pub section: Vec<u32>,
+    /// The answer is given by ticking.
+    pub ticks: bool,
 }
 
 /// Every distinct token once, so that likenesses are computed once.
@@ -110,6 +122,8 @@ pub fn read(
         lines: vec![],
         heading: vec![],
         headings: vec![],
+        pairs: vec![],
+        meanings: vec![],
     };
     for (l, mut line) in lines.into_iter().enumerate() {
         line.sort_by(|&a, &b| page.words[a].bbox.x.total_cmp(&page.words[b].bbox.x));
@@ -187,5 +201,102 @@ pub fn read(
                 .map(|h| h.1)
         })
         .collect();
+    sheet.meanings = (0..sheet.segments.len())
+        .map(|s| {
+            let words: Vec<&str> = sheet
+                .caption(s)
+                .map(|w| sheet.words[w].text.as_str())
+                .collect();
+            let letters = words
+                .iter()
+                .flat_map(|w| w.chars())
+                .filter(|c| c.is_alphabetic())
+                .count();
+            (words.len() <= 10 && letters >= 2)
+                .then(|| super::near::meaning(&words.join(" ")))
+                .flatten()
+        })
+        .collect();
     sheet
+}
+
+impl Sheet {
+    /// The words of a segment up to its first colon.
+    pub fn caption(&self, segment: usize) -> Range<usize> {
+        let words = self.segments[segment].words.clone();
+        let end = words
+            .clone()
+            .find(|&w| self.words[w].colon)
+            .map_or(words.end, |w| w + 1);
+        words.start..end
+    }
+
+    /// Attach the fields that the form reader found on this page.
+    pub fn attach(&mut self, answers: &[super::Answer], vocabulary: &mut Vocabulary) {
+        let at: BTreeMap<u32, usize> = self
+            .words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (w.index, i))
+            .collect();
+        let here = |words: &[u32]| {
+            words
+                .iter()
+                .filter_map(|w| at.get(w).copied())
+                .collect::<Vec<_>>()
+        };
+        for a in answers.iter().filter(|a| a.page == self.number) {
+            let section = super::text::tokens(a.section.as_deref().unwrap_or(""))
+                .into_iter()
+                .map(|t| vocabulary.id(t))
+                .collect::<Vec<_>>();
+            let question = here(&a.caption_words);
+            if a.options.is_empty() {
+                if !question.is_empty() {
+                    self.pairs.push(Pair {
+                        value: here(&a.value_words),
+                        caption: question,
+                        section,
+                        ticks: false,
+                    });
+                }
+                continue;
+            }
+            // The label of the ticked box answers the question.
+            let ticked: Vec<&super::Tick> = a.options.iter().filter(|o| o.ticked).collect();
+            if !question.is_empty() && a.options.len() > 1 {
+                let value = if let [one] = ticked[..] {
+                    here(one.words.get(1..).unwrap_or(&[]))
+                } else {
+                    vec![]
+                };
+                self.pairs.push(Pair {
+                    caption: question.clone(),
+                    value,
+                    section: section.clone(),
+                    ticks: true,
+                });
+            }
+            // Every box also answers for its own label.
+            let mut around = section;
+            around.extend(
+                question
+                    .iter()
+                    .flat_map(|&w| self.words[w].tokens.iter().copied()),
+            );
+            for o in &a.options {
+                let words = here(&o.words);
+                if let [mark, label @ ..] = &words[..]
+                    && !label.is_empty()
+                {
+                    self.pairs.push(Pair {
+                        caption: label.to_vec(),
+                        value: vec![*mark],
+                        section: around.clone(),
+                        ticks: true,
+                    });
+                }
+            }
+        }
+    }
 }
