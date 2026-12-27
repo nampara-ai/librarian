@@ -4,6 +4,7 @@ use crate::ocr::OcrWord;
 use image::{DynamicImage, GrayImage, Luma};
 use librarian_core::layout::{RasterRegion, RasterStatus};
 use librarian_core::studio::targets::PhraseProbe;
+use std::collections::BTreeSet;
 
 // Outlined lettering is drawn with paths. A PDF can have thousands of
 // these, one small bitmap and a few selectable words in the footer. Look
@@ -47,21 +48,94 @@ fn outlined_text(page: &PageInput) -> bool {
     lines >= 4
 }
 
-pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
-    if studio && outlined_text(page) {
+// Keep scan coverage on sparse pages (including forms with a few typed
+// answers). On a text-rich page, leave small illustrations in the review
+// queue. A substantial pre-existing OCR layer can supply the words.
+pub(super) fn select(page: &PageInput, region: Rect) -> bool {
+    let substantial = region.area() >= 0.15 * page.width * page.height;
+    let sparse = || {
+        page.words
+            .iter()
+            .filter(|w| w.excluded.is_none() && w.text.contains(char::is_alphanumeric))
+            .take(24)
+            .count()
+            < 24
+    };
+    if !substantial && !sparse() || !page.needs_reading(region) {
+        return false;
+    }
+    // A full-page picture can sit behind selectable text. Count occupied
+    // areas as well as words so a few typed answers, a masthead or a
+    // single narrow column cannot suppress the reading of a form.
+    if !substantial || page.words.len() < 120 {
+        return true;
+    }
+    let mut mask = 0_u64;
+    let mut count = 0;
+    for word in &page.words {
+        if word.hidden
+            || word.excluded.is_some()
+            || word.rotated
+            || !word.bbox.finite()
+            || !region.contains_center(&word.bbox)
+            || word.text.contains('\u{fffd}')
+            || !word.text.contains(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let x = (8. * (word.bbox.cx() - region.x) / region.w) as u32;
+        let y = (8. * (word.bbox.cy() - region.y) / region.h) as u32;
+        mask |= 1 << (8 * y.min(7) + x.min(7));
+        count += 1;
+        if count >= 120 && mask.count_ones() >= 40 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Route the original unread placements together, before any OCR changes
+/// the page. A suspect transcript still uses Studio's alternate readings.
+pub(crate) fn select_for_studio(
+    page: &PageInput,
+    unread: impl Iterator<Item = (usize, Rect)>,
+) -> impl Iterator<Item = (usize, Rect)> {
+    let (slots, regions): (Vec<_>, Vec<_>) = unread
+        .map(|(slot, bbox)| (slot, (bbox, select(page, bbox))))
+        .unzip();
+    let suspect = super::transcript::suspect(page, &regions);
+    slots
+        .into_iter()
+        .zip(regions)
+        .filter_map(move |(slot, (bbox, selected))| (selected || suspect).then_some((slot, bbox)))
+}
+
+fn sizable(page: &PageInput, region: &Rect) -> bool {
+    region.w >= 14. && region.h >= 14. && region.area() >= 0.0015 * page.width * page.height
+}
+
+const SLICES: usize = 5000;
+
+pub(super) fn placements(page: &PageInput, studio: bool, lettering: bool) -> Vec<Rect> {
+    if (studio && outlined_text(page)) || page.images.len() > SLICES {
         // One composed view covers the paths and any bitmap placements
         // without sending overlapping crops to the reader a second time.
         return vec![Rect::new(0., 0., page.width, page.height)];
     }
     let mut regions: Vec<Rect> = Vec::new();
-    for rect in &page.images {
+    let drawn = if lettering {
+        shapes::lettering(page)
+    } else {
+        Vec::new()
+    };
+    for rect in page.images.iter().chain(&drawn) {
         let mut rect = Rect::from_edges(
             rect.x.max(0.),
             rect.y.max(0.),
             rect.right().min(page.width),
             rect.bottom().min(page.height),
         );
-        if !rect.finite() || rect.w < 14. || rect.h < 14. {
+        if !rect.finite() || rect.w <= 0. || rect.h <= 0. {
             continue;
         }
         // Adjacent image tiles can hold different pieces of the same word.
@@ -73,26 +147,60 @@ pub(super) fn placements(page: &PageInput, studio: bool) -> Vec<Rect> {
         }
         regions.push(rect);
     }
-    regions.retain(|r| r.area() >= 0.0015 * page.width * page.height);
+    regions.retain(|region| sizable(page, region));
+    if regions.is_empty() && !studio {
+        let left = page.residue.iter().flatten().map(|area| {
+            let around = area.grow(6.0);
+            Rect::from_edges(
+                around.x.max(0.),
+                around.y.max(0.),
+                around.right().min(page.width),
+                around.bottom().min(page.height),
+            )
+        });
+        regions.extend(left.filter(|region| sizable(page, region)));
+    }
     regions
+}
+
+pub(super) fn cut(
+    image: &DynamicImage,
+    bbox: Rect,
+    width: f32,
+    height: f32,
+) -> Option<DynamicImage> {
+    let (sx, sy) = (image.width() as f32 / width, image.height() as f32 / height);
+    let (x, y) = ((bbox.x * sx).floor() as u32, (bbox.y * sy).floor() as u32);
+    let right = ((bbox.right() * sx).ceil() as u32).min(image.width());
+    let bottom = ((bbox.bottom() * sy).ceil() as u32).min(image.height());
+    (x < right && y < bottom).then(|| image.crop_imm(x, y, right - x, bottom - y))
 }
 
 pub(super) fn read_region(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
+    drawn: bool,
     save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
 ) -> Result<()> {
-    read(page, bbox, image, reader, font, save, Policy::Legacy)
+    read(
+        page,
+        bbox,
+        image,
+        reader,
+        font,
+        save,
+        Policy::Legacy { drawn },
+    )
 }
 
 pub(crate) fn read_for_studio(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
     save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
 ) -> Result<()> {
@@ -105,7 +213,7 @@ pub(crate) fn read_slice(
     page: &mut PageInput,
     bbox: Rect,
     image: &DynamicImage,
-    reader: &mut impl ReadRaster,
+    reader: &mut (impl ReadRaster + ?Sized),
     font: u32,
     probe: Option<PhraseProbe>,
 ) -> Result<()> {
@@ -121,7 +229,7 @@ pub(crate) fn read_slice(
 }
 
 enum Policy {
-    Legacy,
+    Legacy { drawn: bool },
     Alternate,
     Corroborate(Option<PhraseProbe>),
 }
@@ -130,7 +238,7 @@ fn read(
     page: &mut PageInput,
     bbox: Rect,
     image: Option<&DynamicImage>,
-    reader: Option<&mut impl ReadRaster>,
+    reader: Option<&mut (impl ReadRaster + ?Sized)>,
     font: u32,
     mut save: impl FnMut(&DynamicImage) -> Result<Option<String>>,
     policy: Policy,
@@ -155,8 +263,14 @@ fn read(
             page.raster_regions.push(region);
             return Ok(());
         }
-        let crop = image.crop_imm(x, y, right - x, bottom - y);
-        region.asset = save(&crop)?;
+        let clipped;
+        let crop = if x == 0 && y == 0 && right == image.width() && bottom == image.height() {
+            image
+        } else {
+            clipped = image.crop_imm(x, y, right - x, bottom - y);
+            &clipped
+        };
+        region.asset = save(crop)?;
         if let Some(reader) = reader {
             // Translate from actual clipped pixel edges, allowing independent
             // PDFium rounding on each axis.
@@ -168,24 +282,78 @@ fn read(
                     r.h / sy,
                 )
             };
-            let (ocr_image, rules) = remove_grid(&crop);
+            let (ocr_image, rules) = remove_grid(crop);
             region.ruled = !rules.is_empty();
             if !matches!(policy, Policy::Corroborate(_)) {
-                page.rules.extend(rules.into_iter().map(to_page));
+                let drawn = matches!(policy, Policy::Legacy { drawn: true });
+                let pictured = |rule: &Rect| {
+                    !drawn
+                        || page.images.iter().any(|image| {
+                            sizable(page, image) && image.grow(1.0).contains_center(rule)
+                        })
+                };
+                let found: Vec<Rect> = rules.into_iter().map(to_page).filter(pictured).collect();
+                page.rules.extend(found);
             }
-            let words = reader.read(&ocr_image)?;
+            let mut words = reader.read(&ocr_image)?;
             let mut seen = false;
+            let mut repeated: Vec<bool> = Vec::new();
             let native = page.words.len();
-            let base = page
-                .words
-                .iter()
-                .map(|w| w.line)
-                .max()
-                .map_or(0, |v| v.saturating_add(1));
+            let base = page.next_line();
             let word_box = |word: &OcrWord| {
                 let [wx, wy, w, h] = word.rect;
                 to_page(Rect::new(wx, wy, w, h))
             };
+            if matches!(policy, Policy::Legacy { drawn: true }) {
+                let within = |boxes: &[Rect], word: &OcrWord| {
+                    let rect = word_box(word);
+                    boxes
+                        .iter()
+                        .any(|other| other.contains_center(&rect) || rect.contains_center(other))
+                };
+                let pictures: Vec<Rect> = page
+                    .images
+                    .iter()
+                    .copied()
+                    .filter(|r| sizable(page, r))
+                    .collect();
+                let backing: Vec<Rect> = page
+                    .words
+                    .iter()
+                    .filter(|word| embedded(word))
+                    .map(|word| word.bbox)
+                    .chain(pictures.iter().copied())
+                    .collect();
+                let typed: Vec<Rect> = page
+                    .words
+                    .iter()
+                    .filter(|word| !word.hidden && word.excluded.is_none())
+                    .map(|word| word.bbox)
+                    .collect();
+                let printed = |word: &OcrWord| {
+                    let rect = word_box(word);
+                    typed.iter().any(|other| {
+                        let least = rect.area().min(other.area());
+                        rect.intersection_area(other) > 0.3 * least
+                    })
+                };
+                let lines: Vec<Vec<&OcrWord>> = words
+                    .chunk_by(|a, b| a.line == b.line)
+                    .map(|line| line.iter().filter(|w| !within(&backing, w)).collect())
+                    .collect();
+                let lettered = lines.iter().any(|line| {
+                    let new = line.iter().copied().filter(|word| !printed(word));
+                    shapes::certain(&new.collect::<Vec<_>>())
+                });
+                let read: BTreeSet<u32> = lines
+                    .iter()
+                    .filter(|line| lettered && shapes::worded(line))
+                    .filter_map(|line| Some(line.first()?.line))
+                    .collect();
+                words.retain(|word| within(&backing, word) || read.contains(&word.line));
+                let pictured = |word: &OcrWord| within(&pictures, word);
+                repeated = words.iter().map(|w| printed(w) && !pictured(w)).collect();
+            }
             let phrase_matches: Vec<_> = if matches!(policy, Policy::Corroborate(Some(_))) {
                 Vec::new()
             } else {
@@ -194,7 +362,7 @@ fn read(
                     .flat_map(|line| native_phrase_matches(line, &page.words, word_box, &policy))
                     .collect()
             };
-            if !matches!(policy, Policy::Legacy) {
+            if !matches!(policy, Policy::Legacy { .. }) {
                 let mut readings = Vec::new();
                 for (index, word) in words.iter().enumerate() {
                     let rect = word_box(word);
@@ -215,6 +383,7 @@ fn read(
                         line: base.saturating_add(word.line),
                         origin: Origin::Ocr,
                         confidence: word.score,
+                        reread: word.reread,
                         ..Default::default()
                     };
                     if let Policy::Corroborate(Some(probe)) = policy {
@@ -256,12 +425,16 @@ fn read(
                 return Ok(());
             }
             for (index, word) in words.iter().enumerate() {
-                let bbox = word_box(word);
+                let bbox = word.ink.filter(|_| word.turn == 0).map_or_else(
+                    || word_box(word),
+                    |[x, y, w, h]| to_page(Rect::new(x, y, w, h)),
+                );
                 let text: String = word.text.chars().filter(|c| !c.is_control()).collect();
                 if !bbox.finite() || bbox.area() <= 0. || text.trim().is_empty() {
                     continue;
                 }
                 seen = true;
+                let across = if word.turn % 2 == 1 { bbox.w } else { bbox.h };
                 let aligned = phrase_matches[index].filter(|&i| page.words[i].excluded.is_none());
                 let mut matched = aligned.filter(|&i| {
                     let w = &page.words[i];
@@ -292,9 +465,6 @@ fn read(
                         }
                     }
                 }
-                let anchor = aligned
-                    .filter(|i| conflicts.contains(i))
-                    .or_else(|| (conflicts.len() == 1).then(|| conflicts[0]));
                 if matched.is_none_or(|i| page.words[i].text == text) {
                     let slot = matched.unwrap_or(page.words.len()) as u32;
                     for i in conflicts {
@@ -306,10 +476,19 @@ fn read(
                     if existing.hidden {
                         existing.origin = Origin::OcrLayer;
                         existing.confidence = existing.confidence.min(word.score);
+                        existing.bbox = bbox;
+                        existing.baseline = 0.;
+                        existing.font = font;
+                        existing.size = across * 0.8;
+                        existing.rotated = word.turn != 0;
+                        existing.quarter_turns = word.turn;
+                        existing.line = base + word.line;
                     }
                     continue;
                 }
-                let line_word = anchor.map(|i| &page.words[i]);
+                if repeated.get(index) == Some(&true) {
+                    continue;
+                }
                 page.words.push(Word {
                     hyphen: words
                         .get(index + 1)
@@ -317,13 +496,15 @@ fn read(
                         && text.len() > 1
                         && text.ends_with('-'),
                     text,
-                    bbox: line_word.map_or(bbox, |w| Rect::new(bbox.x, w.bbox.y, bbox.w, w.bbox.h)),
-                    baseline: line_word.map_or(0., |w| w.baseline),
+                    bbox,
                     font,
-                    size: line_word.map_or(bbox.h * 0.8, |w| w.size),
-                    line: line_word.map_or(base + word.line, |w| w.line),
+                    size: across * 0.8,
+                    rotated: word.turn != 0,
+                    quarter_turns: word.turn,
+                    line: base + word.line,
                     origin: Origin::Ocr,
                     confidence: word.score,
+                    reread: word.reread,
                     ..Default::default()
                 });
             }
@@ -522,7 +703,7 @@ fn native_phrase_matches(
         .enumerate()
         .filter(|(_, w)| {
             // During Studio import an excluded slot cannot anchor its neighbor.
-            (matches!(policy, Policy::Legacy) || w.excluded.is_none())
+            (matches!(policy, Policy::Legacy { .. }) || w.excluded.is_none())
                 && matches!(w.origin, Origin::Native | Origin::OcrLayer)
                 && bounds.contains_center(&w.bbox)
         })
@@ -589,6 +770,11 @@ fn native_phrase_matches(
 fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     let mut pixels = image.to_luma8();
     let horizontal = runs(&pixels, false);
+    // Every accepted grid needs two horizontal strokes even before
+    // crossing checks. On ordinary pages this avoids a column-major pass.
+    if horizontal.len() < 2 {
+        return (DynamicImage::ImageLuma8(pixels), Vec::new());
+    }
     let vertical = runs(&pixels, true);
     let crosses = |h: &Rect, v: &Rect| h.grow(1.).intersection_area(v) > 0.;
     let horizontal: Vec<_> = horizontal
@@ -621,7 +807,42 @@ fn remove_grid(image: &DynamicImage) -> (DynamicImage, Vec<Rect>) {
     (DynamicImage::ImageLuma8(pixels), rules)
 }
 
-fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
+/// Each consecutive window of minimum length must end in dark ink to
+/// be part of an unbroken rule starting at its first pixel. A light probe
+/// excludes every start through that probe. For a dark probe recover the
+/// full containing run, keeping the exact boundaries and order.
+fn long_runs(
+    cols: u32,
+    minimum: u32,
+    dark: impl Fn(u32) -> bool,
+) -> impl Iterator<Item = (u32, u32)> {
+    debug_assert!(minimum > 0);
+    let mut first = 0;
+    std::iter::from_fn(move || {
+        while cols - first >= minimum {
+            let probe = first + minimum - 1;
+            if !dark(probe) {
+                first = probe + 1;
+                continue;
+            }
+            let mut start = probe;
+            while start > first && dark(start - 1) {
+                start -= 1;
+            }
+            let mut end = probe + 1;
+            while end < cols && dark(end) {
+                end += 1;
+            }
+            first = end.saturating_add(1).min(cols);
+            if end - start >= minimum {
+                return Some((start, end));
+            }
+        }
+        None
+    })
+}
+
+pub(super) fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let (cols, rows) = if vertical {
         (image.height(), image.width())
     } else {
@@ -631,44 +852,38 @@ fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
     let mut spans: Vec<Rect> = Vec::new();
     let mut prior: Vec<usize> = Vec::new();
     for row in 0..rows {
-        let mut start = 0;
         let mut current = Vec::new();
-        for col in 0..=cols {
-            let dark = col < cols
-                && if vertical {
-                    image.get_pixel(row, col)[0]
-                } else {
-                    image.get_pixel(col, row)[0]
-                } < 190;
-            if dark {
-                continue;
+        let dark = |col| {
+            let p = if vertical {
+                image.get_pixel(row, col)
+            } else {
+                image.get_pixel(col, row)
+            };
+            p[0] < 190
+        };
+        for (start, col) in long_runs(cols, minimum, dark) {
+            let index = prior
+                .iter()
+                .copied()
+                .find(|&i| {
+                    let span = spans[i];
+                    (span.x - start as f32).abs() <= 2. && (span.right() - col as f32).abs() <= 2.
+                })
+                .unwrap_or_else(|| {
+                    spans.push(Rect::new(
+                        start as f32,
+                        row as f32,
+                        (col - start) as f32,
+                        0.,
+                    ));
+                    spans.len() - 1
+                });
+            spans[index].h += 1.;
+            current.push(index);
+            // Bound crossing comparisons on photographs or patterned backgrounds.
+            if spans.len() > 512 {
+                return Vec::new();
             }
-            if col - start >= minimum {
-                let index = prior
-                    .iter()
-                    .copied()
-                    .find(|&i| {
-                        let span = spans[i];
-                        (span.x - start as f32).abs() <= 2.
-                            && (span.right() - col as f32).abs() <= 2.
-                    })
-                    .unwrap_or_else(|| {
-                        spans.push(Rect::new(
-                            start as f32,
-                            row as f32,
-                            (col - start) as f32,
-                            0.,
-                        ));
-                        spans.len() - 1
-                    });
-                spans[index].h += 1.;
-                current.push(index);
-                // Bound crossing comparisons on photographs or patterned backgrounds.
-                if spans.len() > 512 {
-                    return Vec::new();
-                }
-            }
-            start = col + 1;
         }
         prior = current;
     }
@@ -708,4 +923,75 @@ fn runs(image: &GrayImage, vertical: bool) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod selection {
+    use super::*;
+
+    #[test]
+    fn probing_preserves_all_eligible_runs() {
+        let check = |bits: &[bool], min: u32| {
+            let mut expect = Vec::new();
+            let n = bits.len() as u32;
+            let mut start = 0;
+            for i in 0..=n {
+                if i == n || !bits[i as usize] {
+                    if i - start >= min {
+                        expect.push((start, i));
+                    }
+                    start = i + 1;
+                }
+            }
+            let got = long_runs(n, min, |i| bits[i as usize]).collect::<Vec<_>>();
+            assert_eq!(got, expect);
+        };
+        for m in 0..4096 {
+            let bits: Vec<_> = (0..12).map(|n| m & (1 << n) != 0).collect();
+            for k in 1..=13 {
+                check(&bits, k);
+            }
+        }
+        for len in [0usize, 31, 32, 33, 100, 2401] {
+            for seed in 0..64 {
+                let bits: Vec<_> = (0..len).map(|x| ((x + seed) % 97) < 66).collect();
+                check(&bits, (len as u32 / 40).max(32));
+            }
+        }
+    }
+
+    #[test]
+    fn spare_answers_cannot_mask_an_unread_scan() {
+        let full = Rect::new(0., 0., 600., 800.);
+        let logo = Rect::new(530., 740., 60., 50.);
+        let mut page = PageInput {
+            width: 600.,
+            height: 800.,
+            images: vec![full],
+            ..Default::default()
+        };
+        let word = |i: usize| Word {
+            text: "sample".into(),
+            size: 11.,
+            bbox: Rect::new(
+                12. + (i % 8) as f32 * 70.,
+                16. + (i / 8) as f32 * 26.,
+                32.,
+                10.,
+            ),
+            ..Default::default()
+        };
+        assert!(select(&page, full));
+        page.words.extend((0..8).map(word));
+        assert!(select(&page, full));
+        page.words.extend((8..128).map(|_| word(0)));
+        assert!(select(&page, full));
+        assert!(!select(&page, logo));
+        page.words = (0..224).map(word).collect();
+        assert!(!select(&page, full));
+        for w in &mut page.words {
+            w.text = "\u{fffd}".into();
+        }
+        assert!(select(&page, full));
+    }
 }

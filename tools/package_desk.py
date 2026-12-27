@@ -88,7 +88,7 @@ def verify_engine(folder, spec):
         raise Refused(f"{folder} is not an installed engine folder with a manifest")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     installed = manifest.get("asset", {}).get("sha256")
-    if installed != spec["sha256"] and installed not in spec.get("replaces", []):
+    if installed != spec["sha256"] and installed not in spec.get("replaces", []) + spec.get("upgrades", []):
         raise Refused(f"The {folder.name} engine is not from this checkout's pinned archive")
     listed = set()
     for entry in manifest.get("files", []):

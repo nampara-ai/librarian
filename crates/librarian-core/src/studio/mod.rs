@@ -299,6 +299,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
         text,
         bbox,
         image_asset: None,
+        display: false,
         level: None,
         order: 0,
         font_size: 0.,
@@ -309,6 +310,7 @@ pub(crate) fn piece(id: String, page: u32, role: Role, bbox: Rect, text: String)
         cols: 0,
         continues: false,
         tight: false,
+        stacked: false,
         origin: Origin::Native,
         evidence: Evidence::Layout,
         confidence: 1.,
@@ -742,11 +744,73 @@ fn renumber(blocks: &mut [Block]) {
     }
 }
 
+// A reread can renumber the same paragraph. Compare its placement and
+// opening word, independently of its ID, order and later text.
+fn same_successor(expected: Option<&Block>, actual: Option<&Block>) -> bool {
+    match (expected, actual) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            let (x, y) = (&a.element, &b.element);
+            if std::ptr::eq(a, b) {
+                return true;
+            }
+            if a.layer != b.layer || x.role != y.role || x.page != y.page || x.bbox != y.bbox {
+                return false;
+            }
+            match x.role {
+                Role::Paragraph => {
+                    !x.words.is_empty()
+                        && x.words.first() == y.words.first()
+                        && !x.text.trim_start().is_empty()
+                        && x.text.split_whitespace().next() == y.text.split_whitespace().next()
+                }
+                // Header continuation depends on the grid, including which
+                // cells are column labels. Keep only an unchanged grid.
+                Role::Table => {
+                    x.cols == y.cols
+                        && x.rows == y.rows
+                        && !x.cells.is_empty()
+                        && x.cells == y.cells
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 impl SourceMap {
     /// Reprojection can change running matter detection even on distant
     /// pages. A partial read must leave every untouched block addressable.
-    /// Only full placements may introduce new visible text or geometry.
-    pub fn keep_layout(&mut self, previous: &mut Self, rebuild: &std::collections::BTreeSet<u32>) {
+    /// A detached paragraph can recover its printed line-end hyphen.
+    /// Return the pages where a cross-page continuation was removed.
+    pub fn keep_layout(
+        &mut self,
+        previous: &mut Self,
+        rebuild: &std::collections::BTreeSet<u32>,
+    ) -> std::collections::BTreeSet<u32> {
+        let mut detached = std::collections::BTreeSet::new();
+        // Replay binds links to the next visible block in the child. Compare
+        // that target with each original before splicing, even across blank pages.
+        let mut sources = [&mut previous.blocks, &mut self.blocks]
+            .map(|blocks| blocks.iter_mut().rev().filter(|b| b.visible()).peekable());
+        let mut next = [None; 2];
+        let mut kept = None;
+        for page in self.input.pages.iter().rev() {
+            let selected = usize::from(rebuild.contains(&page.number));
+            for (i, blocks) in sources.iter_mut().enumerate() {
+                while let Some(b) = blocks.next_if(|b| b.element.page == page.number) {
+                    if i == selected {
+                        if b.element.continues && !same_successor(next[i], kept) {
+                            b.detach_continuation(page);
+                            detached.insert(page.number);
+                        }
+                        kept = Some(&*b);
+                    }
+                    next[i] = Some(&*b);
+                }
+            }
+        }
         self.blocks.retain(|b| rebuild.contains(&b.element.page));
         self.blocks.extend(
             previous
@@ -769,5 +833,6 @@ impl SourceMap {
             }
         }
         self.findings = signals::assess(&self.input, &self.blocks, &self.coverage);
+        detached
     }
 }

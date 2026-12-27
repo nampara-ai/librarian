@@ -1,5 +1,3 @@
-//! Guided Parse flow: choose a PDF or folder, choose where results go, parse
-//! locally, and read what came out. No provider, no model calls.
 use crate::{parse_cmd, ui};
 use anyhow::Result;
 use librarian_core::layout::RenderOptions;
@@ -20,6 +18,7 @@ struct Draft {
     plain: bool,
     words: bool,
     ocr: bool,
+    structure: bool,
     field: usize,
 }
 
@@ -51,10 +50,22 @@ pub fn latest(root: &Path) -> Option<String> {
     ))
 }
 
+fn needed(draft: &Draft) -> Vec<&'static str> {
+    use librarian_native::{assets, ocr};
+    let mut folders = assets::PDF.to_vec();
+    if draft.ocr && ocr::tesseract_languages().is_err() {
+        folders = assets::ALL.to_vec();
+    }
+    if draft.structure {
+        folders.extend(assets::STRUCTURE);
+    }
+    folders
+}
+
 fn describe(outcome: &parse_cmd::Outcome) -> String {
     let total = outcome.files.len() + outcome.failures.len();
     let mut text = format!(
-        "Parsed {} of {total} file(s) · {} pages · {:.1} s · no model calls\n\n",
+        "Parsed {} of {total} file(s) · {} pages · {:.1} s · on this computer\n\n",
         outcome.files.len(),
         outcome.pages(),
         outcome.seconds
@@ -71,6 +82,29 @@ fn describe(outcome: &parse_cmd::Outcome) -> String {
     }
     if let Some(folder) = &outcome.destination {
         text.push_str(&format!("Results folder\n  {}\n", folder.display()));
+    }
+    let kept = outcome.files.iter().filter(|file| file.kept).count();
+    if kept > 0 {
+        text.push_str(&format!(
+            "\n{kept} file(s) had been parsed before and were left as they are.\n"
+        ));
+    }
+    if !outcome.others.is_empty() {
+        let count: usize = outcome.others.values().sum();
+        text.push_str(&format!(
+            "\n{count} file(s) of other kinds were not read.\n"
+        ));
+    }
+    let noted: Vec<_> = outcome
+        .files
+        .iter()
+        .filter_map(|file| Some((file, file.note.as_ref()?)))
+        .collect();
+    if !noted.is_empty() {
+        text.push_str("\nParsed with a limitation\n");
+        for (file, note) in noted {
+            text.push_str(&format!("  {} — {note}\n", file.source.display()));
+        }
     }
     if outcome.skipped > 0 {
         text.push_str(&format!(
@@ -171,7 +205,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             format!(
                 "1  Source        {}",
                 if draft.source.is_empty() {
-                    "Select a PDF or a folder of PDFs"
+                    "Select a document or a folder of documents"
                 } else {
                     &draft.source
                 }
@@ -184,7 +218,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     &draft.destination
                 }
             ),
-            format!("   {} Include PDFs in subfolders", check(draft.recursive)),
+            format!("   {} Include subfolders", check(draft.recursive)),
             format!(
                 "   {} Keep headers, footers and page numbers",
                 check(draft.furniture)
@@ -198,15 +232,19 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 check(draft.words)
             ),
             format!("   {} Read scanned pages with local OCR", check(draft.ocr)),
+            format!(
+                "   {} Find tables and headings with local models (slower)",
+                check(draft.structure)
+            ),
             "3  Parse now".into(),
             format!("   Earlier results ({})", past.len()),
         ];
         let Some(index) = ui::path_form(
             terminal,
             "Parse PDFs",
-            "Fast and local. Nothing leaves this computer and no AI model is called.\n\
-             Each PDF becomes Markdown plus a JSON file of typed blocks: headings,\n\
-             paragraphs, lists, tables, pictures, each with its page position.\n\
+            "Fast and local. Nothing leaves this computer and no provider is called.\n\
+             PDF, Word, PowerPoint, Excel, OpenDocument, web pages, books and mail\n\
+             become Markdown plus a JSON file of typed blocks: headings, lists, tables.\n\
              Existing files are never replaced. Esc returns Home with this form saved.",
             &fields,
             draft.field,
@@ -228,7 +266,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                 if destination {
                     "Destination folder"
                 } else {
-                    "Source PDF or folder"
+                    "Source document or folder"
                 },
                 "Enter a path. ~ expands to your home folder. Spaces are preserved.",
                 current,
@@ -270,7 +308,8 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
             4 => draft.plain = !draft.plain,
             5 => draft.words = !draft.words,
             6 => draft.ocr = !draft.ocr,
-            7 => {
+            7 => draft.structure = !draft.structure,
+            8 => {
                 if draft.source.is_empty() || draft.destination.is_empty() {
                     ui::notice(
                         terminal,
@@ -280,17 +319,12 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     draft.field = usize::from(!draft.source.is_empty());
                     continue;
                 }
-                // Parsing needs the PDF engine and nothing else. It is
-                // installed here the first time, if the program was not
-                // supplied with one.
-                if !crate::onboarding::ensure_engines(
-                    terminal,
-                    root,
-                    librarian_native::assets::PDF,
-                )? {
+                let source = crate::setup::expand_path(&draft.source);
+                if (source.is_dir() || librarian_native::parse::supported(&source))
+                    && !crate::onboarding::ensure_engines(terminal, root, &needed(&draft))?
+                {
                     continue;
                 }
-                let source = crate::setup::expand_path(&draft.source);
                 let destination = crate::setup::expand_path(&draft.destination);
                 let mut options = if draft.plain {
                     RenderOptions::plain()
@@ -305,11 +339,14 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                         .map(|c| c.processing.ocr_language)
                         .unwrap_or_else(|_| "en".into())
                 });
+                let structure = draft
+                    .structure
+                    .then_some(librarian_native::parse::Scope::Every);
                 let record = root.to_owned();
                 let outcome = ui::task(
                     terminal,
                     "Parsing",
-                    "Reading the PDFs locally. No model is called.",
+                    "Reading the documents on this computer. Nothing is sent anywhere.",
                     move |updates, cancel| {
                         let request = parse_cmd::Request {
                             root: &library,
@@ -320,8 +357,16 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                             options,
                             words,
                             ocr: language.as_deref(),
+                            selective: false,
+                            multilingual: false,
+                            server: None,
+                            careful: Default::default(),
+                            structure,
                             pdfium: None,
                             json: false,
+                            jobs: None,
+                            patience: parse_cmd::PATIENCE,
+                            replace: false,
                             stop: Some(cancel.as_ref()),
                         };
                         let outcome = parse_cmd::execute(
@@ -361,7 +406,7 @@ pub fn run(terminal: &mut ratatui::DefaultTerminal, root: &Path) -> Result<Optio
                     Next::Home | Next::Back => return Ok(message),
                 }
             }
-            8 => {
+            9 => {
                 if past.is_empty() {
                     ui::notice(
                         terminal,

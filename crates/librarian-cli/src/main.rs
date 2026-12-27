@@ -292,18 +292,21 @@ enum Command {
         #[command(subcommand)]
         action: EngineCommand,
     },
-    /// Parse a PDF, or a folder of PDFs, locally into typed layout blocks,
-    /// Markdown and JSON. No model calls.
+    /// Parse a document, or a folder of documents, locally into typed layout
+    /// blocks, Markdown and JSON. Reads PDF, Word, PowerPoint, Excel,
+    /// OpenDocument, RTF, HTML, EPUB, mail, CSV, text and image files. Nothing
+    /// is sent to a provider.
     Parse {
-        /// PDF file, or a folder of PDF files.
+        /// Document file, or a folder of documents.
         source: PathBuf,
-        /// Folder for <name>.md and <name>.layout.json; omit to print Markdown.
+        /// Folder for <name>.md and <name>.layout.json. Use one writer per
+        /// folder. Repeat the command to resume. Omit to print Markdown.
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Create the output folder if it does not exist.
         #[arg(long)]
         create_output: bool,
-        /// Include PDFs in subfolders when the source is a folder.
+        /// Include subfolders when the source is a folder. The output folder repeats them.
         #[arg(short, long)]
         recursive: bool,
         /// Keep running headers, footers and page numbers in the Markdown.
@@ -315,13 +318,38 @@ enum Command {
         /// Text only: no bold/italic/link markup or picture markers.
         #[arg(long)]
         plain: bool,
+        /// Keep visible hyperlink text in Markdown for speech and indexing.
+        /// Destinations stay in the layout JSON when writing files.
+        #[arg(long)]
+        link_labels: bool,
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
         /// Read pages that have no text with local OCR: the bundled engine when
         /// it is installed, otherwise Tesseract. Such pages are routed `review`.
+        /// The bundled reader can recheck the script on later lines of a mixed scan.
+        /// Verify amounts and language changes against the original.
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
+        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// with Paddle and installed Tesseract language packs (requires osd). `careful` checks doubtful lines with a local vision model.
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
+        ocr: Option<OcrEffort>,
+        /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
+        #[arg(long, value_name = "PATH")]
+        llama_server: Option<PathBuf>,
+        /// Find tables and page structure with the local models: `routed` reads the pages that hold a table or an image, `all` reads every page.
+        /// `careful` keeps the initial tables and adds an advisory local vision check. Verify flagged pages against the source. Combining both careful modes defaults to one worker
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
+        structure: Option<StructureScope>,
+        /// Parse this many files at the same time. The default follows the processor and the free memory
+        #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
+        jobs: Option<u16>,
+        /// Stop reading a file after this many seconds without progress
+        #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
+        timeout: u64,
+        /// Allow replacing conflicting outputs. Verified results can still be reused.
         #[arg(long)]
-        ocr: bool,
+        replace: bool,
         /// Use this PDFium library instead of the installed engine.
         #[arg(long, hide = true)]
         pdfium: Option<PathBuf>,
@@ -362,16 +390,47 @@ enum ConfigCommand {
     /// defaults.
     Reset,
 }
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum OcrEffort {
+    Selective,
+    Multilingual,
+    Standard,
+    Careful,
+}
+
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum StructureScope {
+    Routed,
+    All,
+    Careful,
+}
+
 #[derive(Subcommand)]
 enum EngineCommand {
     /// Download, verify and install the engines into the workspace.
-    Install,
+    Install {
+        /// Also install the page structure models that `parse --structure` uses
+        #[arg(long)]
+        structure: bool,
+        /// Also install the vision model that `parse --ocr=careful` and `parse --structure=careful` use (1.0 GB)
+        #[arg(long)]
+        careful: bool,
+    },
     /// Print the pinned engine assets for this platform.
     List,
 }
 
 fn main() -> ExitCode {
+    let code = dispatch();
+    librarian_native::inference::shutdown();
+    code
+}
+
+fn dispatch() -> ExitCode {
     if let Some(code) = librarian_native::studio::ink_worker_if_requested() {
+        return code;
+    }
+    if let Some(code) = parse_cmd::serve_if_requested() {
         return code;
     }
     #[cfg(unix)]
@@ -408,7 +467,7 @@ async fn cli_main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             if job_errors {
-                studio::job::emit(studio::job::code(&error));
+                studio::job::emit_error(&error);
                 return ExitCode::FAILURE;
             }
             if !studio::job::stderr_unavailable(&error) {
@@ -511,8 +570,14 @@ async fn run(cli: Cli) -> Result<u8> {
             furniture,
             page_markers,
             plain,
+            link_labels,
             words,
             ocr,
+            ref llama_server,
+            structure,
+            jobs,
+            timeout,
+            replace,
             ref pdfium,
         } => {
             // The Tesseract language is the configured one, when there is a configuration.
@@ -526,6 +591,7 @@ async fn run(cli: Cli) -> Result<u8> {
             };
             options.furniture |= furniture;
             options.page_markers = page_markers;
+            options.link_labels = link_labels;
             return parse_cmd::run(parse_cmd::Request {
                 root: &root,
                 source,
@@ -534,9 +600,25 @@ async fn run(cli: Cli) -> Result<u8> {
                 recursive,
                 options,
                 words,
-                ocr: ocr.then_some(language.as_str()),
+                ocr: ocr.map(|_| language.as_str()),
+                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
+                multilingual: ocr == Some(OcrEffort::Multilingual),
+                server: llama_server.as_deref(),
+                careful: parse_cmd::Careful {
+                    lines: ocr == Some(OcrEffort::Careful),
+                    tables: structure == Some(StructureScope::Careful),
+                },
+                structure: structure.map(|scope| match scope {
+                    StructureScope::Routed => librarian_native::parse::Scope::Routed,
+                    StructureScope::All | StructureScope::Careful => {
+                        librarian_native::parse::Scope::Every
+                    }
+                }),
                 pdfium: pdfium.as_deref(),
                 json: cli.json,
+                jobs: jobs.map(usize::from),
+                patience: timeout,
+                replace,
                 stop: None,
             });
         }
@@ -964,14 +1046,26 @@ async fn run(cli: Cli) -> Result<u8> {
             serde_json::to_string_pretty(&librarian_native::assets::defaults()?)?
         ),
         Command::Engines {
-            action: EngineCommand::Install,
+            action: EngineCommand::Install { structure, careful },
         } => {
             let pb = indicatif::ProgressBar::new_spinner();
             pb.set_style(indicatif::ProgressStyle::with_template(
                 "{spinner:.cyan} {msg} [{bar:30.cyan/blue}] {bytes}/{total_bytes}",
             )?);
-            librarian_native::assets::install(
+            let mut folders = [
+                librarian_native::assets::ALL,
+                librarian_native::assets::LANGUAGES,
+            ]
+            .concat();
+            if structure {
+                folders.extend(librarian_native::assets::STRUCTURE);
+            }
+            if careful {
+                folders.extend(librarian_native::assets::CAREFUL);
+            }
+            librarian_native::assets::install_selected(
                 &library.root.join("engines"),
+                &folders,
                 |name, done, total| {
                     pb.set_message(name.to_owned());
                     if let Some(n) = total {

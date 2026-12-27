@@ -209,6 +209,8 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 
 Use a trusted local build. Both Studio packagers run the staged CLI during packaging. Finish the Cargo build before packaging and keep the inputs unchanged. `--binary target/release/librarian-studio` can share a hard link with a file in `release/deps`. The packager copies the bytes to a new file before changing permissions or signing. This exception applies only to the CLI input. Do not use symbolic links in the input path.
 
+Both packagers omit structure models by default. Add `--structure-engines PATH` to bundle ONNX Runtime and the layout and table models from the unmodified `engines` directory prepared by `librarian engines install --structure`.
+
 Both packagers default to ad hoc signing (`--identity -`). This does not identify a publisher. To sign with a certificate, pass `--identity` with a signing identity available to `codesign` on the build Mac. The packagers verify signatures and check that the signed runtime components and, for the app build, the app use the same leaf certificate. Neither packager requests a signing timestamp or notarizes the result.
 
 Transfer the entire `.app` bundle or standalone runtime directory without changing its contents or executable permissions. Verify the source of the build independently. A successful check on the build Mac does not establish that Gatekeeper will allow the transferred copy to open. If macOS blocks it, obtain a build approved for the destination Mac rather than disabling security checks.

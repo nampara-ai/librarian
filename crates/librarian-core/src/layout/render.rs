@@ -1,8 +1,8 @@
 //! Deterministic projections of the layout model.
-use super::text::list_marker;
+use super::text::{list_marker, solid};
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderOptions {
     /// Include running headers, footers and page numbers.
     pub furniture: bool,
@@ -10,6 +10,9 @@ pub struct RenderOptions {
     pub page_markers: bool,
     /// Emit bold, italic, code and link markup inside text.
     pub styles: bool,
+    /// Use printed link labels only in Markdown. Source destinations stay in the layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link_labels: bool,
     /// Mark the position of pictures with an HTML comment.
     pub pictures: bool,
     /// Project grouped column headings and retained illustrations for portable reading.
@@ -21,6 +24,7 @@ impl Default for RenderOptions {
         Self {
             furniture: false,
             page_markers: false,
+            link_labels: false,
             styles: true,
             pictures: true,
             reading_edition: false,
@@ -34,6 +38,7 @@ impl RenderOptions {
         Self {
             furniture: false,
             page_markers: false,
+            link_labels: false,
             styles: false,
             pictures: false,
             reading_edition: false,
@@ -47,27 +52,147 @@ pub(crate) fn escape_html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Apply inline spans to `text[from..]`. A span that covers the whole text
-/// carries no information beyond the element's role and is dropped.
-fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
-    let text = element.text.as_str();
-    let spans = &element.spans;
-    if !options.styles || spans.is_empty() {
-        return text[from..].to_owned();
+fn script_text(text: &str) -> bool {
+    !text.contains(['<', '>', '`', '\n'])
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Prose,
+    Heading,
+    Cell,
+    Html,
+}
+
+impl Setting {
+    fn html(self) -> bool {
+        matches!(self, Self::Html)
     }
-    let whole = spans.len() == 1
-        && spans[0].start as usize <= from
-        && spans[0].end as usize >= text.len()
-        && spans[0].link.is_none();
-    if whole {
-        return text[from..].to_owned();
+
+    fn write(self, text: &str) -> String {
+        match self {
+            Self::Prose | Self::Heading => text.to_owned(),
+            Self::Cell => text.replace('|', "\\|").replace('\n', "<br>"),
+            Self::Html => escape_html(text).replace('\n', "<br>"),
+        }
     }
+}
+
+fn bare(piece: &str, uri: &str) -> bool {
+    let plain = |text: &str| {
+        let text = text.strip_prefix("mailto:").unwrap_or(text);
+        text.strip_suffix('/').unwrap_or(text).to_owned()
+    };
+    let address = plain(uri);
+    let short = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"))
+        .filter(|short| short.starts_with("www."));
+    let shown = plain(piece.trim_matches(['(', ')', '<', '>', '[', ']', ',', ';']));
+    let mail = uri.starts_with("mailto:") && shown.contains('@');
+    (shown == address && (shown.contains("://") || mail)) || short == Some(shown.as_str())
+}
+
+fn linked(piece: &str, uri: &str, setting: Setting) -> String {
+    if setting.html() {
+        format!("<a href=\"{}\">{piece}</a>", escape_html(uri))
+    } else if setting == Setting::Heading || bare(piece, uri) {
+        piece.to_owned()
+    } else {
+        format!("[{piece}]({uri})")
+    }
+}
+
+fn wrapped(span: &Span, core: &str, setting: Setting, tags: bool) -> String {
+    let html = setting.html() || tags;
+    let core_text = core;
+    let core = setting.write(core);
+    let enclose = |text: String, tag: &str, mark: &str| {
+        if html {
+            format!("<{tag}>{text}</{tag}>")
+        } else {
+            format!("{mark}{text}{mark}")
+        }
+    };
+    // A fixed-width face can still carry a deletion, a link or a script.
+    // Put the code delimiters inside the marks so they remain effective.
+    let raised = span.superscript && script_text(&core);
+    let lowered = span.subscript && script_text(&core);
+    let core = if span.code {
+        enclose(core, "code", "`")
+    } else {
+        core
+    };
+    let mut piece = if raised {
+        format!("<sup>{core}</sup>")
+    } else if lowered {
+        format!("<sub>{core}</sub>")
+    } else {
+        core
+    };
+    if span.strikeout {
+        piece = enclose(piece, "s", "~~");
+    }
+    if !raised && !lowered {
+        if span.italic {
+            piece = enclose(piece, "i", "*");
+        }
+        if span.bold && setting != Setting::Heading {
+            piece = enclose(piece, "b", "**");
+        }
+    }
+    if span.underline && span.link.is_none() {
+        piece = format!("<u>{piece}</u>");
+    }
+    if span.highlight {
+        piece = format!("<mark>{piece}</mark>");
+    }
+    match span.link.as_ref() {
+        Some(_) if !core_text.contains(char::is_alphanumeric) => piece,
+        Some(uri) => linked(&piece, uri, setting),
+        None => piece,
+    }
+}
+
+fn same_link(text: &str, spans: &[Span]) -> usize {
+    let Some(first) = spans.first().filter(|span| span.link.is_some()) else {
+        return 1;
+    };
+    1 + spans
+        .windows(2)
+        .take_while(|pair| {
+            pair[1].link == first.link
+                && text
+                    .get(pair[0].end as usize..pair[1].start as usize)
+                    .is_some_and(|gap| gap.trim().is_empty())
+        })
+        .count()
+}
+
+fn anchor<'a>(text: &'a str, uri: Option<&str>) -> &'a str {
+    let Some(uri) = uri else {
+        return text;
+    };
+    let end = text.trim_end_matches(['.', ',', ';', ':']);
+    if end.is_empty() || uri.ends_with(&text[end.len()..]) {
+        text
+    } else {
+        end
+    }
+}
+
+fn dressed(text: &str, spans: &[Span], from: usize, setting: Setting) -> String {
     let mut out = String::with_capacity(text.len() - from + spans.len() * 4);
     let mut cursor = from;
-    for span in spans {
+    let mut at = 0;
+    while at < spans.len() {
+        let span = &spans[at];
+        let joined = same_link(text, &spans[at..]);
+        let last = &spans[at + joined - 1];
+        at += joined;
         let (start, end) = (
             (span.start as usize).max(from),
-            (span.end as usize).min(text.len()),
+            (last.end as usize).min(text.len()),
         );
         if start >= end
             || start < cursor
@@ -76,53 +201,158 @@ fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
         {
             continue;
         }
-        out.push_str(&text[cursor..start]);
+        out.push_str(&setting.write(&text[cursor..start]));
         let inner = &text[start..end];
-        // Never promote a clipped range or source markup to HTML.
-        if span.superscript
-            && element.origin == Origin::Native
-            && !span.code
-            && span.link.is_none()
-            && start > from
-            && end == span.end as usize
-            && inner.bytes().all(|b| b.is_ascii_digit())
-        {
-            out.push_str("<sup>");
-            out.push_str(inner);
-            out.push_str("</sup>");
-            cursor = end;
-            continue;
-        }
-        // Markers must hug the text they wrap.
         let trimmed = inner.trim_start();
-        let core = trimmed.trim_end();
+        let core = anchor(trimmed.trim_end(), last.link.as_deref());
         let lead = inner.len() - trimmed.len();
         let trail = trimmed.len() - core.len();
-        if core.is_empty() {
-            out.push_str(inner);
-            cursor = end;
-            continue;
+        out.push_str(&setting.write(&inner[..lead]));
+        if !core.is_empty() {
+            let piece = match span.link.as_deref().filter(|_| joined > 1) {
+                Some(uri) => {
+                    let inner: Vec<Span> = spans[at - joined..at]
+                        .iter()
+                        .map(|span| Span {
+                            link: None,
+                            underline: false,
+                            ..span.clone()
+                        })
+                        .collect();
+                    let from = start + lead;
+                    let whole = &text[..from + core.len()];
+                    linked(&dressed(whole, &inner, from, setting), uri, setting)
+                }
+                None => {
+                    let piece = wrapped(span, core, setting, false);
+                    let clash = piece.starts_with(['*', '~', '`'])
+                        && piece.chars().next() == out.chars().last();
+                    if clash {
+                        wrapped(span, core, setting, true)
+                    } else {
+                        piece
+                    }
+                }
+            };
+            out.push_str(&piece);
         }
-        let mut piece = if span.code {
-            format!("`{core}`")
-        } else {
-            match (span.bold, span.italic) {
-                (true, true) => format!("***{core}***"),
-                (true, false) => format!("**{core}**"),
-                (false, true) => format!("*{core}*"),
-                (false, false) => core.to_owned(),
-            }
-        };
-        if let Some(uri) = &span.link {
-            piece = format!("[{piece}]({uri})");
-        }
-        out.push_str(&inner[..lead]);
-        out.push_str(&piece);
-        out.push_str(&inner[inner.len() - trail..]);
+        out.push_str(&setting.write(&inner[inner.len() - trail..]));
         cursor = end;
     }
-    out.push_str(&text[cursor..]);
+    out.push_str(&setting.write(&text[cursor..]));
     out
+}
+
+// For search and speech, a destination that was never printed should not
+// be read aloud or indexed as body text. Keep all source spans untouched.
+fn projected(
+    text: &str,
+    spans: &[Span],
+    from: usize,
+    setting: Setting,
+    options: RenderOptions,
+) -> String {
+    if options.link_labels && spans.iter().any(|s| s.link.is_some()) {
+        let mut labels = spans.to_vec();
+        for span in &mut labels {
+            if span.link.take().is_some() {
+                // Link underlines are suppressed in the ordinary projection too.
+                span.underline = false;
+            }
+        }
+        return dressed(text, &labels, from, setting);
+    }
+    dressed(text, spans, from, setting)
+}
+
+fn styled(element: &Element, from: usize, options: RenderOptions) -> String {
+    let text = element.text.as_str();
+    // Letter-spaced headings can arrive as one source word per
+    // capital. Keep those source words and their positions intact.
+    if element.role == Role::Heading
+        && from == 0
+        && element.spans.is_empty()
+        && text.split_whitespace().take(5).count() == 5
+        && text
+            .split_whitespace()
+            .all(|s| s.len() == 1 && s.starts_with(char::is_uppercase))
+    {
+        let joined: String = text.split_whitespace().collect();
+        if crate::lexicon::recognized(&joined.to_ascii_lowercase()) {
+            return joined;
+        }
+    }
+    if !options.styles {
+        return text[from..].to_owned();
+    }
+    if element.display
+        && element.origin == super::Origin::Ocr
+        && element.spans.is_empty()
+        && !element.continues
+        && matches!(element.role, Role::Paragraph | Role::ListItem)
+        && let Some(piece) = text.get(from..)
+        && !piece.trim().is_empty()
+        && !piece.contains('*')
+    {
+        return format!("**{}**", piece.trim());
+    }
+    // Some academic styles set a numbered subsection title in bold on
+    // the same line as its opening sentence. Preserve the title boundary.
+    if element.role == Role::Paragraph
+        && from == 0
+        && let Some(span) = element
+            .spans
+            .first()
+            .filter(|s| s.bold && s.start == 0 && !s.code && !s.strikeout && s.link.is_none())
+        && let Some((title, body)) = text.split_at_checked(span.end as usize)
+        && title.ends_with('.')
+        && super::text::section_number(title)
+        && title
+            .split_whitespace()
+            .next()
+            .is_some_and(|n| n.trim_end_matches('.').contains('.'))
+        && body.starts_with(' ')
+        && body.trim_start().starts_with(char::is_uppercase)
+    {
+        let head = projected(
+            title,
+            std::slice::from_ref(span),
+            0,
+            Setting::Prose,
+            options,
+        );
+        let rest = projected(
+            text,
+            &element.spans[1..],
+            title.len(),
+            Setting::Prose,
+            options,
+        );
+        return format!("{head}\n{}", rest.trim_start());
+    }
+    let setting = if matches!(element.role, Role::Title | Role::Heading) {
+        Setting::Heading
+    } else {
+        Setting::Prose
+    };
+    // Monospaced display faces also occur in prose section titles.
+    // Retain the font evidence in JSON and reserve inline backticks for
+    // actual fragments or identifiers inside such headings.
+    if setting == Setting::Heading
+        && let [span] = element.spans.as_slice()
+        && span.code
+        && span.start == 0
+        && span.end as usize == text.len()
+        && text.split_whitespace().count() >= 2
+        && text.chars().all(|c| c.is_alphabetic() || c.is_whitespace())
+    {
+        let prose = Span {
+            code: false,
+            ..span.clone()
+        };
+        return projected(text, &[prose], from, setting, options);
+    }
+    projected(text, &element.spans, from, setting, options)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -177,7 +407,7 @@ pub(crate) fn html_table(
 
 pub(crate) fn table(
     element: &Element,
-    reading_edition: bool,
+    options: RenderOptions,
     mut place: impl FnMut(u32, u32, usize),
 ) -> String {
     let (rows, cols) = (element.rows as usize, element.cols as usize);
@@ -194,7 +424,14 @@ pub(crate) fn table(
         .unwrap_or(0);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
-    let project_headers = reading_edition
+    let written = |cell: &Cell, html: bool| {
+        // Header status describes a cell's role. Only the recorded spans
+        // determine which printed words receive inline emphasis.
+        let setting = if html { Setting::Html } else { Setting::Cell };
+        let spans = if options.styles { &cell.spans[..] } else { &[] };
+        projected(&cell.text, spans, 0, setting, options)
+    };
+    let project_headers = options.reading_edition
         && header_rows > 0
         && header_rows < element.rows
         && element.cells.iter().all(|c| {
@@ -205,9 +442,7 @@ pub(crate) fn table(
             }
         });
     if !project_headers && (spanning || header_rows > 1) {
-        return html_table(element, place, |cell| {
-            escape_html(&cell.text).replace('\n', "<br>")
-        });
+        return html_table(element, place, |cell| written(cell, true));
     }
     let collapsed = if project_headers {
         header_rows as usize - 1
@@ -247,7 +482,7 @@ pub(crate) fn table(
             if !slot.is_empty() {
                 slot.push(' ');
             }
-            slot.push_str(&cell.text.replace('|', "\\|").replace('\n', "<br>"));
+            slot.push_str(&written(cell, false));
         }
     }
     let mut out = String::new();
@@ -267,6 +502,35 @@ pub(crate) fn table(
 /// Reader Markdown. Every body element appears exactly once, in reading order.
 pub fn markdown(document: &Document, options: RenderOptions) -> String {
     markdown_with_sources(document, options, |_, _| {})
+}
+
+#[test]
+fn list_labels_keep_their_printed_styles() {
+    let item = |text: &str| {
+        serde_json::from_value(serde_json::json!({
+            "id":text,"page":1,"role":"list_item","text":text,"bbox":{"x":0,"y":0,"w":50,"h":12},
+            "order":0,"font_size":12,"origin":"native","confidence":1.0,
+            "spans":[{"start":0,"end":text.len(),"bold":true}]
+        }))
+        .unwrap()
+    };
+    let doc = Document {
+        schema: String::new(),
+        format: String::new(),
+        pages: vec![],
+        elements: vec![item("II. Appeals"), item("• Notice")],
+        reading_figures: vec![],
+        routing: vec![],
+        stats: Stats::default(),
+    };
+    assert_eq!(
+        markdown(&doc, RenderOptions::default()),
+        "- **II. Appeals**\n\n- **Notice**\n"
+    );
+    assert_eq!(
+        markdown(&doc, RenderOptions::plain()),
+        "- II. Appeals\n\n- Notice\n"
+    );
 }
 
 /// Report which source elements contributed to each emitted Markdown byte span.
@@ -289,7 +553,9 @@ pub fn markdown_with_locations(
     let mut page = 0;
     let mut joining = false;
     let mut tight = false;
+    let mut before: Option<&Element> = None;
     let mut skip_until = 0usize;
+    let mut nest: Vec<u8> = Vec::new();
     let mut sequence = Vec::with_capacity(document.elements.len());
     let figures = if options.reading_edition {
         &document.reading_figures[..]
@@ -413,64 +679,67 @@ pub fn markdown_with_locations(
         let text = element.text.as_str();
         let body = |from: usize| styled(element, from, options);
         let mut slots = Vec::new();
+        if element.role == Role::ListItem {
+            let level = element.level.unwrap_or(1);
+            while nest.last().is_some_and(|open| *open >= level) {
+                nest.pop();
+            }
+            nest.push(level);
+        } else {
+            nest.clear();
+        }
+        let indent = "  ".repeat(nest.len().saturating_sub(1));
         let piece = match element.role {
-            Role::Title => format!("# {}", text.trim()),
+            Role::Title => format!("# {}", body(0).trim()),
             Role::Heading => format!(
                 "{} {}",
                 "#".repeat(element.level.unwrap_or(1).clamp(1, 6) as usize),
-                text.trim()
+                body(0).trim()
             ),
-            Role::ListItem => match list_marker(text) {
-                Some(marker) => {
-                    let head = text[..marker].trim();
-                    if head
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '(')
-                    {
-                        // Markdown renumbers "1." lists; keep the printed label.
-                        format!("- {head} {}", body(marker))
-                    } else {
-                        format!("- {}", body(marker))
-                    }
-                }
-                None => format!("- {}", body(0)),
-            },
+            Role::ListItem => {
+                // Keep labels and checkboxes in the styled run. A
+                // replacement Markdown bullet consumes only a printed bullet.
+                let from = if text.starts_with(|c: char| c.is_alphanumeric() || "(☐☑☒".contains(c))
+                {
+                    0
+                } else {
+                    list_marker(text).unwrap_or(0)
+                };
+                format!("{indent}- {}", body(from))
+            }
             Role::Code => format!("```\n{text}\n```"),
-            Role::Table => table(
-                element,
-                options.reading_edition,
-                |row, column, cell_index| {
-                    if tables.is_some() {
-                        let first = sequence[index];
-                        let (order, cell) = if cell_index < first.cells.len() {
-                            (first.order, cell_index as u32)
-                        } else {
-                            joined[cell_index - first.cells.len()]
-                        };
-                        slots.push(CellSlot {
+            Role::Table => table(element, options, |row, column, cell_index| {
+                if tables.is_some() {
+                    let first = sequence[index];
+                    let (order, cell) = if cell_index < first.cells.len() {
+                        (first.order, cell_index as u32)
+                    } else {
+                        joined[cell_index - first.cells.len()]
+                    };
+                    slots.push(CellSlot {
+                        row,
+                        column,
+                        element: order,
+                        cell,
+                    });
+                    if let Some(copies) = repeated_cells.get(&cell_index) {
+                        slots.extend(copies.iter().map(|&(element, cell)| CellSlot {
                             row,
                             column,
-                            element: order,
+                            element,
                             cell,
-                        });
-                        if let Some(copies) = repeated_cells.get(&cell_index) {
-                            slots.extend(copies.iter().map(|&(element, cell)| CellSlot {
-                                row,
-                                column,
-                                element,
-                                cell,
-                            }));
-                        }
+                        }));
                     }
-                },
-            ),
+                }
+            }),
             Role::Picture => {
                 let mut piece = String::new();
                 if options.reading_edition {
                     if let Some(asset) = &element.image_asset {
                         piece = format!("![Illustration on page {}](assets/{asset})", element.page);
                     }
+                } else if options.pictures && element.bbox == Rect::default() {
+                    piece = format!("<!-- picture: page {} -->", element.page);
                 } else if options.pictures {
                     piece = format!(
                         "<!-- picture: page {}, x {:.0} y {:.0} w {:.0} h {:.0} -->",
@@ -481,14 +750,11 @@ pub fn markdown_with_locations(
                         element.bbox.h
                     );
                 }
-                // Labels inside a figure are worth reading; thumbnail-sized
-                // type is not.
-                let readable = element.font_size >= 0.55 * document.stats.body_font_size;
-                if readable && !text.trim().is_empty() {
+                if !text.trim().is_empty() {
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }
-                    piece.push_str(&text.replace('\n', "  \n"));
+                    piece.push_str(&body(0).replace('\n', "  \n"));
                 }
                 if piece.is_empty() {
                     continue;
@@ -497,13 +763,23 @@ pub fn markdown_with_locations(
             }
             _ => body(0),
         };
+        let piece = match element.role {
+            Role::ListItem => piece.replace('\n', &format!("  \n{indent}  ")),
+            Role::Paragraph | Role::Caption => piece.replace('\n', "  \n"),
+            _ => piece,
+        };
         if joining {
-            if !tight {
+            if !tight && !solid(&out, &piece) {
                 out.push(' ');
             }
         } else {
+            let lines = element.stacked
+                && element.role == Role::Paragraph
+                && before.is_some_and(|above| {
+                    above.role == Role::Paragraph && above.page == element.page
+                });
             if !out.is_empty() {
-                out.push_str("\n\n");
+                out.push_str(if lines { "  \n" } else { "\n\n" });
             }
         }
         let start = out.len();
@@ -523,7 +799,65 @@ pub fn markdown_with_locations(
         }
         joining = element.continues && element.role != Role::Table;
         tight = element.tight;
+        before = Some(sequence[index]);
     }
     out.push('\n');
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_links_keep_emphasis_and_uri_in_the_source() {
+        let span = Span {
+            start: 0,
+            end: 4,
+            bold: true,
+            underline: true,
+            link: Some("https://example.org/invoice/42".into()),
+            ..Span::default()
+        };
+        let opts = RenderOptions {
+            link_labels: true,
+            ..Default::default()
+        };
+        let text = "Bill https://example.org";
+        for (setting, expected) in [
+            (Setting::Prose, "**Bill** https://example.org"),
+            (Setting::Cell, "**Bill** https://example.org"),
+            (Setting::Html, "<b>Bill</b> https://example.org"),
+        ] {
+            assert_eq!(
+                projected(text, std::slice::from_ref(&span), 0, setting, opts),
+                expected
+            );
+        }
+        assert_eq!(span.link.as_deref(), Some("https://example.org/invoice/42"));
+        assert!(
+            projected(text, &[span], 0, Setting::Prose, RenderOptions::default())
+                .contains("](https://example.org/invoice/42)")
+        );
+    }
+
+    #[test]
+    fn a_struck_code_price_keeps_its_deletion_and_link() {
+        let span = Span {
+            start: 0,
+            end: 4,
+            code: true,
+            strikeout: true,
+            link: Some("https://example.org/quote".into()),
+            ..Span::default()
+        };
+        assert_eq!(
+            dressed("$129", std::slice::from_ref(&span), 0, Setting::Prose),
+            "[~~`$129`~~](https://example.org/quote)"
+        );
+        assert_eq!(
+            dressed("$129", &[span], 0, Setting::Html),
+            r#"<a href="https://example.org/quote"><s><code>$129</code></s></a>"#
+        );
+    }
 }

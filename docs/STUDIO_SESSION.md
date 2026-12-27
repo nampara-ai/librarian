@@ -240,6 +240,8 @@ librarian studio inspection draft.librarian --revision R --plan-id P --mark-revi
 
 The project sidecar `inspections.json` contains `source_blake3`, `previous_blake3` and a sorted, unique `reviewed` array of pair IDs. The stamp is the BLAKE3 digest of the exact file bytes. An absent file starts with an empty set and the digest of zero bytes. Each write records the preceding stamp and rechecks it under the project lock before publication. The file must be a regular file with one link. Status is unavailable on platforms without the Unix link check. The limits are 8 MiB and 65,536 saved IDs. The worker limits the candidate list to 65,536 unresolved OCR rows.
 
+A reread copies a validated `inspections.json` under the parent read lock. Only eligible pairs with matching identities show the saved status. The copy has its own inspection history. A damaged, mismatched or linked file blocks publication. If the platform cannot check link counts, a reread requires this sidecar to be absent.
+
 Reload the private plan after edits, undo or redo. The versioned pair identity binds the source, page dimensions, both slot lists, word records and readings to the owning block's page, ID, slots, text, visibility, layer and removal state. Unrelated edits preserve matching progress. Changing the owner's text changes the identity even if the two source readings stay the same. Saved IDs remain in the sidecar and can match again if undo restores the pair.
 
 Inspection status and private alignment details stay out of exported editions, cleanup audits and model requests. Cleanup `review.json` still records `unresolved`, `settled` and `document_unaligned`. Keep that audit private.

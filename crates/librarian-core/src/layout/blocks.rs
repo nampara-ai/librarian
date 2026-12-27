@@ -1,10 +1,10 @@
 //! Paragraph formation and role assignment inside one column of text.
-use super::geom::{quantile, union_all};
+use super::geom::{median, quantile, union_all};
 use super::text::{
     Composed, Ctx, Join, Line, caption_like, compose, leader, lines_from, list_marker,
     section_number, sentence_end,
 };
-use super::{Rect, Role, Span};
+use super::{Origin, Rect, Role, Span};
 
 pub(crate) struct Draft {
     pub role: Role,
@@ -18,12 +18,33 @@ pub(crate) struct Draft {
     pub lines: usize,
     /// Distance from the previous block, in ordinary line steps.
     pub gap_above: f32,
+    pub stacked: bool,
     pub hyphens_removed: u32,
     pub hyphens_kept: u32,
 }
 
+impl Draft {
+    fn follow(&mut self, number: Draft) {
+        let shift = number.text.len() as u32 + 1;
+        for span in &mut self.spans {
+            span.start += shift;
+            span.end += shift;
+        }
+        self.spans.splice(0..0, number.spans);
+        self.text = format!("{} {}", number.text, self.text);
+        self.bbox = self.bbox.union(&number.bbox);
+        self.words.splice(0..0, number.words);
+        self.lines += number.lines;
+        self.gap_above = number.gap_above;
+        self.stacked = number.stacked;
+        self.hyphens_removed += number.hyphens_removed;
+        self.hyphens_kept += number.hyphens_kept;
+    }
+}
+
 struct Block {
     lines: Vec<Line>,
+    stacked: bool,
     indents: Vec<u8>,
     mono_prose: bool,
 }
@@ -211,6 +232,15 @@ impl Block {
 }
 
 /// A contents entry: text, a wide gap, then a page number at the line end.
+fn formula(text: &str) -> bool {
+    text.contains(['=', '→', '×', '÷', '≤', '≥', '≈', '±', '∑', '∫', '√'])
+        || text
+            .split_whitespace()
+            .filter(|word| word.starts_with(|c: char| c.is_ascii_digit()))
+            .count()
+            >= 3
+}
+
 fn folio_line(ctx: &Ctx, line: &Line) -> bool {
     let [.., before, last] = line.words.as_slice() else {
         return false;
@@ -223,16 +253,412 @@ fn folio_line(ctx: &Ctx, line: &Line) -> bool {
     number && last.bbox.x - before.bbox.right() >= 1.5 * line.size
 }
 
+fn deliberate_breaks(ctx: &Ctx, lines: &[Line], pitch: f32, body: f32, right: f32) -> Vec<bool> {
+    let mut broken = vec![false; lines.len()];
+    let mut start = 0;
+    let runs = lines.chunk_by(|a, b| {
+        let size = a.size.max(b.size).max(1.0);
+        let step = b.baseline - a.baseline;
+        !a.mono
+            && !b.mono
+            && a.bold == b.bold
+            && (a.size - b.size).abs() <= 0.12 * size
+            && size < 1.15 * body
+            && step >= 0.4 * size
+            && step <= 1.2 * pitch * size
+    });
+    for run in runs {
+        let edge = run.iter().map(|l| l.bbox.right()).fold(f32::MIN, f32::max);
+        let spare = |at: usize, limit: f32, slack: f32| {
+            let (before, line) = (&run[at - 1], &run[at]);
+            let first = line.words.first().map(|id| ctx.word(*id));
+            let opens = first
+                .and_then(|word| word.text.chars().next())
+                .is_some_and(|c| !c.is_lowercase());
+            let width = first.map_or(0.0, |word| word.bbox.w);
+            let centred = (before.bbox.cx() - line.bbox.cx()).abs() <= 0.5 * line.size
+                && (before.bbox.x - line.bbox.x).abs() > line.size;
+            let end = if centred {
+                before.bbox.cx() + 0.5 * before.bbox.w + 0.5 * width
+            } else {
+                before.bbox.right() + width
+            };
+            opens && end + (0.3 + slack) * line.size <= limit
+        };
+        let wraps = run.len() - 1;
+        let near = (1..run.len()).filter(|&at| spare(at, edge, 1.0)).count();
+        let wide: Vec<usize> = (1..run.len()).filter(|&at| spare(at, right, 3.0)).collect();
+        if near > 0 && wide.len() * 10 >= wraps * 6 {
+            for at in wide {
+                broken[start + at] = true;
+            }
+        }
+        start += run.len();
+    }
+    // A centered title stack, parallel field labels or a title over
+    // multiple document IDs carry a deliberate break on every line.
+    for (at, group) in lines.windows(3).enumerate() {
+        let size = group[0].size.max(1.0);
+        if group.iter().any(|l| {
+            !l.bold
+                || l.mono
+                || l.ocr_typography
+                || l.chars > 96
+                || (l.size - size).abs() > 0.1 * size
+        }) || group
+            .windows(2)
+            .any(|p| !(0.6..=1.8).contains(&((p[1].baseline - p[0].baseline) / size)))
+        {
+            continue;
+        }
+        let centered = group
+            .iter()
+            .all(|l| (l.bbox.cx() - group[0].bbox.cx()).abs() <= 0.6 * size)
+            && group
+                .iter()
+                .any(|l| (l.bbox.w - group[0].bbox.w).abs() > size);
+        let attached = group
+            .iter()
+            .all(|l| (l.bbox.x - group[0].bbox.x).abs() <= 0.6 * size);
+        if !centered && !attached {
+            continue;
+        }
+        let text = group.iter().map(|l| l.text(ctx)).collect::<Vec<_>>();
+        let display = centered
+            && size <= 1.15 * body
+            && (text.iter().all(|s| all_caps(s))
+                || text.iter().any(|s| s.contains(char::is_numeric)))
+            && text
+                .iter()
+                .all(|s| s.starts_with(char::is_uppercase) && !sentence_end(s));
+        let fields = attached
+            && text.iter().all(|s| {
+                s.split_once(':')
+                    .is_some_and(|(key, _)| key.split_whitespace().count() <= 5 && all_caps(key))
+            });
+        let ids = attached
+            && text[1..]
+                .iter()
+                .all(|s| identifier(s) && s.split_whitespace().count() == 1);
+        if display || fields || ids {
+            broken[at + 1..=at + 2].fill(true);
+        }
+    }
+    // A centered, underlined subtitle can sit as close as a
+    // wrapped continuation line, even below a plain title.
+    for (at, pair) in lines.windows(2).enumerate() {
+        let (a, b) = (&pair[0], &pair[1]);
+        let underlined = |line: &Line| line.words.iter().all(|&i| ctx.word(i).marks.underline);
+        if b.bbox.x > a.bbox.x + b.size
+            && b.bbox.right() < a.bbox.right() - b.size
+            && underlined(b)
+            && !underlined(a)
+            && all_caps(&b.text(ctx))
+            && a.text(ctx).split_whitespace().take(2).all(all_caps)
+        {
+            broken[at + 1] = true;
+        }
+    }
+    // Bilingual titles often put the translation immediately below
+    // the original, using the same size and weight for both scripts.
+    for (at, pair) in lines.windows(2).enumerate() {
+        if !pair.iter().all(|l| l.bold && !l.mono && l.size >= body) {
+            continue;
+        }
+        let first = pair[0].text(ctx);
+        let second = pair[1].text(ctx);
+        if first.chars().filter(|&c| super::text::wide(c)).count() >= 2
+            && second.starts_with(|c: char| c.is_ascii_uppercase())
+            && !second.contains(super::text::wide)
+        {
+            broken[at + 1] = true;
+        }
+    }
+    broken
+}
+
+fn field(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(label, _)| {
+        label.split_whitespace().count() <= 4
+            && label.chars().next().is_some_and(char::is_uppercase)
+            && label.chars().filter(|c| c.is_alphabetic()).count() >= 2
+    })
+}
+
+fn question(text: &str) -> bool {
+    let greek = |c: char| matches!(c, '\u{0370}'..='\u{03ff}' | '\u{1f00}'..='\u{1fff}');
+    let text = text.trim_end();
+    text.ends_with(['?', '？', '؟', '\u{37e}']) || (text.ends_with(';') && text.contains(greek))
+}
+
+fn counts(text: &str) -> bool {
+    let digits = text.len() <= 3 && text.chars().all(|c| c.is_ascii_digit());
+    let roman = text.len() <= 6 && text.chars().all(|c| "IVXLC".contains(c));
+    !text.is_empty() && (digits || roman)
+}
+
+fn division(text: &str) -> bool {
+    let Some((label, number)) = text.trim().split_once(char::is_whitespace) else {
+        return false;
+    };
+    let number = number.trim().trim_end_matches(['.', ':']);
+    let letter = number.len() == 1 && number.chars().all(|c| c.is_ascii_uppercase());
+    label.chars().count() >= 4
+        && label.chars().all(char::is_alphabetic)
+        && label.chars().next().is_some_and(char::is_uppercase)
+        && (counts(number) || letter)
+}
+
+fn numbers(label: &Draft, title: &Draft) -> bool {
+    let size = label.size.max(title.size);
+    let aligned = (label.bbox.x - title.bbox.x).abs() <= size
+        || (label.bbox.cx() - title.bbox.cx()).abs() <= size;
+    label.role == Role::Heading
+        && title.role == Role::Heading
+        && counts(label.text.trim().trim_end_matches('.'))
+        && title.text.chars().filter(|c| c.is_alphabetic()).count() >= 3
+        && !section_number(&title.text)
+        && aligned
+        && (0.0..=2.0 * size).contains(&(title.bbox.y - label.bbox.bottom()))
+}
+
+fn byline(text: &str, spans: &[Span]) -> bool {
+    let marks = text.chars().filter(|c| "*∗†‡§¶".contains(*c)).count();
+    let raised = spans.iter().filter(|span| span.superscript).count();
+    text.contains(',') && marks.max(raised) >= 2
+}
+
+fn identifier(text: &str) -> bool {
+    let shown = text.chars().filter(|c| !c.is_whitespace()).count();
+    let digits = text.chars().filter(char::is_ascii_digit).count();
+    let run = text
+        .split(|c: char| !c.is_ascii_digit())
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    run >= 5 && digits * 5 >= shown * 2
+}
+
 fn all_caps(text: &str) -> bool {
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     letters.len() >= 4 && letters.iter().all(|c| c.is_uppercase())
 }
 
+/// A raised symbol may send the right half of a scanned expression to a
+/// higher baseline. Require evidence from geometry, source order and both
+/// delimiters. Never guess the symbol or change any source reading.
+fn reversed_expression(ctx: &Ctx, upper: &Line, lower: &Line) -> bool {
+    let em = upper.size.max(lower.size);
+    let gap = upper.bbox.x - lower.bbox.right();
+    if !upper.ocr_typography
+        || !lower.ocr_typography
+        || upper.words.len() < 2
+        || lower.words.is_empty()
+        || !(0.0..=0.85 * em).contains(&gap)
+        || !(0.0..=0.45 * em).contains(&(lower.baseline - upper.baseline))
+        || lower.bbox.overlap_y(&upper.bbox) < 0.5 * upper.bbox.h.min(lower.bbox.h)
+        || upper.words.len() + lower.words.len() > 32
+    {
+        return false;
+    }
+    let first = ctx.word(lower.words[0]);
+    let right = ctx.word(*upper.words.last().unwrap());
+    let lifted = ctx.word(upper.words[0]);
+    let flank = ctx.word(*lower.words.last().unwrap());
+    let after = ctx.word(upper.words[1]);
+    if !matches!(
+        (first.text.chars().next(), right.text.chars().next_back()),
+        (Some('['), Some(']')) | (Some('('), Some(')')) | (Some('{'), Some('}'))
+    ) || lifted.text.chars().count() != 1
+        || lifted.bbox.y >= flank.bbox.y.min(after.bbox.y)
+        || lifted.bbox.bottom() >= flank.bbox.bottom().min(after.bbox.bottom())
+        || (flank.bbox.bottom() - after.bbox.bottom()).abs() > 0.25 * em
+    {
+        return false;
+    }
+    let mut operator = false;
+    let mut previous = None;
+    for &slot in lower.words.iter().chain(&upper.words) {
+        let w = ctx.word(slot);
+        if w.line != first.line
+            || w.origin != first.origin
+            || w.hidden != first.hidden
+            || w.rotated
+            || w.leftward
+            || w.quarter_turns != 0
+            || w.excluded.is_some()
+            || !w
+                .text
+                .chars()
+                .all(|c| c.is_ascii_graphic() || "×÷−±√·≠≤≥".contains(c))
+        {
+            return false;
+        }
+        if let Some(prev) = previous {
+            let distance = w.bbox.x - ctx.word(prev).bbox.right();
+            if slot != prev + 1 || !(-0.1 * em..=0.85 * em).contains(&distance) {
+                return false;
+            }
+        }
+        operator |= w
+            .text
+            .contains(['+', '*', '=', '^', '×', '÷', '−', '±', '√', '≠', '≤', '≥']);
+        previous = Some(slot);
+    }
+    operator
+}
+
+/// A dropped letter can widen its baseline cluster enough to interleave
+/// adjacent rows. Rebuild only its band, keeping the original on any doubt.
+fn drop_cap(ctx: &Ctx, lines: &[Line], at: usize) -> Option<(std::ops::Range<usize>, Vec<Line>)> {
+    let id = *lines[at].words.first()?;
+    let letter = ctx.word(id);
+    let [b'A'..=b'Z'] = letter.text.as_bytes() else {
+        return None;
+    };
+    let cap = letter.bbox;
+    // The bottom row can share the capital's cluster or follow it.
+    let end = (at + 1..lines.len())
+        .take(2)
+        .find(|&i| lines[i].bbox.cy() > cap.bottom())?;
+    let below = &lines[end];
+    let em = below.size;
+    if cap.h < 1.6 * em || (below.bbox.x - cap.x).abs() > 0.5 * em {
+        return None;
+    }
+    let start = lines[..at].partition_point(|l| l.baseline < cap.y);
+    let native = |id| {
+        let w = ctx.word(id);
+        w.origin == Origin::Native
+            && !w.hidden
+            && w.excluded.is_none()
+            && !w.rotated
+            && !w.leftward
+            && w.quarter_turns == 0
+            && w.bbox.area() > 0.0
+            && ctx.font(id).is_some_and(|f| !f.mono)
+            && w.text.chars().all(|c| c.is_ascii() || !c.is_alphabetic())
+    };
+    let page = ctx.page;
+    if lines[start..=end]
+        .iter()
+        .any(|l| l.drop_cap || !l.words.iter().all(|&i| native(i)))
+        || page
+            .images
+            .iter()
+            .chain(&page.drawings)
+            .any(|r| r.contains_center(&cap))
+    {
+        return None;
+    }
+    let mut ids: Vec<_> = lines[start..end]
+        .iter()
+        .flat_map(|l| &l.words)
+        .copied()
+        .collect();
+    ids.remove(ids.iter().position(|&slot| slot == id)?);
+    let mut rows = lines_from(ctx, &ids);
+    let first = rows.first()?;
+    let tail = &ctx.word(*first.words.first()?).text;
+    let margin = first.bbox.x;
+    let gap = margin - cap.right();
+    if rows.len() < 2
+        || below.bbox.right() <= margin
+        || margin - below.bbox.x < 0.8 * em
+        || (first.bbox.y - cap.y).abs() > 0.5 * em
+        || (rows.last()?.baseline - cap.bottom()).abs() > 0.5 * em
+        || !(-0.25 * em..=1.5 * em).contains(&gap)
+        || tail.len() < 2
+        || !tail.bytes().all(|b| b.is_ascii_lowercase())
+        || page
+            .rules
+            .iter()
+            .any(|r| r.overlap_y(&cap) > 0.0 && (cap.right()..=margin).contains(&r.cx()))
+    {
+        return None;
+    }
+    // The inset must repeat down the letter, then disappear on the very
+    // next ordinary line. A gutter or a side label supplies no such return.
+    let mut spaces = Vec::new();
+    let mut baseline = below.baseline;
+    for row in rows.iter().rev() {
+        if row.words.len() < 3
+            || row.bbox.w < 8.0 * em
+            || (row.size - em).abs() > 0.12 * em
+            || row.bold != below.bold
+            || (row.bbox.x - margin).abs() > 0.5 * em
+            || row.bbox.overlap_y(&cap) < 0.5 * row.bbox.h
+            || !(0.8 * em..=1.2 * ctx.stats.pitch * em).contains(&(baseline - row.baseline))
+        {
+            return None;
+        }
+        for pair in row.words.windows(2) {
+            let space = ctx.word(pair[1]).bbox.x - ctx.word(pair[0]).bbox.right();
+            if !(-0.25 * em..em).contains(&space) {
+                return None;
+            }
+            spaces.push(space);
+        }
+        baseline = row.baseline;
+    }
+    // Measure any extra space beyond the inset shared by the wrapped rows.
+    let space = median(&mut spaces);
+    if space <= 0.0 || rows[1..].iter().all(|r| margin - r.bbox.x >= space) {
+        return None;
+    }
+    // A typesetter can reserve a whole word space beside the letter.
+    // When the spelling is absent elsewhere, require three wrapped rows,
+    // adjacent fragments on one native line and a known spelling. A possible
+    // one-letter word still needs another occurrence in the document.
+    let ambiguous = matches!(letter.text.as_str(), "A" | "I" | "O");
+    if gap >= space || ambiguous {
+        let joined = format!("{}{tail}", letter.text.to_ascii_lowercase());
+        let adjacent = first.words[0] == id + 1 && ctx.word(first.words[0]).line == letter.line;
+        if !ctx.stats.vocab.contains(&joined)
+            && (ambiguous
+                || rows.len() < 3
+                || !adjacent
+                || gap > 0.5 * em
+                || !crate::lexicon::listed(&joined))
+        {
+            return None;
+        }
+    }
+    let first = &mut rows[0];
+    first.words.insert(0, id);
+    first.drop_cap = true;
+    first.chars += 1;
+    first.bbox = first.bbox.union(&cap);
+    Some((start..end, rows))
+}
+
 /// Split a column of words into paragraphs and classify each.
 pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
-    let lines = lines_from(ctx, words);
+    let mut lines = lines_from(ctx, words);
     if lines.is_empty() {
         return Vec::new();
+    }
+    let index = super::regions::index_entries(ctx, &lines);
+    if ctx.page.pdf_to_view.is_some() && !index {
+        // This repair belongs to the final text flow, after region, column
+        // and table decisions. Never use it for preliminary layout probes.
+        let mut i = 0;
+        while i + 1 < lines.len() {
+            if reversed_expression(ctx, &lines[i], &lines[i + 1]) {
+                let mut ids = lines.remove(i + 1).words;
+                ids.extend(&lines[i].words);
+                lines[i] = Line::build(ctx, ids);
+            }
+            i += 1;
+        }
+        let mut at = lines.len();
+        while at > 0 {
+            at -= 1;
+            if let Some((band, rows)) = drop_cap(ctx, &lines, at) {
+                at = band.start;
+                lines.splice(band, rows);
+            }
+        }
     }
     let body = ctx.stats.body;
     let left = lines.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);
@@ -264,7 +690,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         .filter(|l| l.bbox.right() >= right - 1.5)
         .count();
     let justified = lines.len() >= 4 && flush * 5 >= lines.len() * 3;
-    let index = super::regions::index_entries(ctx, &lines);
+    let mut broken = deliberate_breaks(ctx, &lines, pitch, body, right).into_iter();
 
     let mut blocks: Vec<Block> = Vec::new();
     let mut lines = lines.into_iter();
@@ -289,8 +715,10 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 .next()
                 .unwrap();
             if !index && let Some(indents) = code_indents(ctx, run) {
+                broken.by_ref().take(indents.len()).for_each(drop);
                 blocks.push(Block {
                     lines: lines.by_ref().take(indents.len()).collect(),
+                    stacked: false,
                     indents,
                     mono_prose: false,
                 });
@@ -301,8 +729,14 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         }
         ordinary -= 1;
         let line = lines.next().unwrap();
+        let hard = broken.next().unwrap_or(false);
+        let guided = blocks
+            .last()
+            .and_then(|block| super::guide::boundary(ctx.page, &block.last().bbox, &line.bbox));
         let starts_new = match blocks.last() {
             None => true,
+            Some(_) if hard || line.drop_cap => true,
+            Some(_) if guided.is_some() => guided == Some(true),
             Some(block) if !block.indents.is_empty() || block.mono_prose != mono_prose => true,
             Some(block) if mono_prose && list_marker(&block.last().text(ctx)).is_some() => true,
             Some(block) => {
@@ -332,38 +766,67 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                 // Display type (titles) wraps centred or ragged; only spacing
                 // and style separate its blocks.
                 let display = line.size >= 1.15 * body && previous.size >= 1.15 * body;
-                let (hanging, indented) = (hanging && !display, indented && !display);
+                // A drop capital insets several lines. Its last wrapped
+                // line returns to the body margin without a paragraph break.
+                let beside_cap = first.drop_cap && previous.bbox.cy() <= first.bbox.bottom();
                 let short_end = justified
                     && !display
                     && previous.bbox.right() < right - (3.0 * size).max(0.12 * (right - left))
                     && sentence_end(&before)
                     && text.chars().next().is_some_and(|c| !c.is_lowercase());
-                step > 1.2 * pitch * size
+                let face = |id: Option<&u32>| {
+                    id.and_then(|id| ctx.font(*id))
+                        .map_or((false, false), |font| (font.bold, font.italic))
+                };
+                let (tail, head) = (face(previous.words.last()), face(line.words.first()));
+                let lower = text.chars().next().is_some_and(char::is_lowercase);
+                let open = !sentence_end(&before);
+                let carried = tail.0 == head.0 && open && (lower || (tail.0 && !previous.bold));
+                let leaned = tail.1 == head.1 && open && tail.1 && !previous.italic;
+                // Widely led display text can wrap a final phrase on a
+                // short follow-up line. Require an open, aligned run.
+                let wrap = display
+                    && ctx.page.regions.is_none()
+                    && lower
+                    && open
+                    && !line.ocr_typography
+                    && !previous.ocr_typography
+                    && step <= 2.0 * size
+                    && (line.bbox.x - previous.bbox.x).abs() < 0.5 * size
+                    && line.bbox.w < 0.5 * previous.bbox.w
+                    && block.lines.len() == 1
+                    && !line.mono
+                    && line
+                        .words
+                        .first()
+                        .zip(previous.words.last())
+                        .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
+                (step > 1.2 * pitch * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
                     || step < 0.4 * size
                     || (!scan_wrap && !caption_title
                         && (previous.size - line.size).abs() > 0.12 * size)
-                    || previous.bold != line.bold
+                    || (previous.bold != line.bold && !carried)
                     // An italic lead that runs on into the sentence is emphasis,
                     // not a separate block.
                     || (previous.italic != line.italic
-                        && (sentence_end(&before)
-                            || !text.chars().next().is_some_and(char::is_lowercase)))
+                        && !leaned
+                        && (!open || !lower))
                     || previous.mono != line.mono
                     || list_marker(&text).is_some()
                     || text.starts_with(['†', '‡'])
                     || leader(&before)
                     || folio_line(ctx, previous)
-                    || hanging
-                    || indented
+                    || ((hanging || indented) && !display && !beside_cap)
                     || short_end
             }
         };
         if starts_new {
             blocks.push(Block {
                 lines: vec![line],
+                stacked: hard,
                 indents: Vec::new(),
                 mono_prose,
             });
@@ -372,12 +835,11 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         }
     }
 
-    let entries = blocks
+    let listed: Vec<bool> = blocks
         .iter()
-        .filter(|b| {
-            b.lines.len() == 1 && (folio_line(ctx, b.first()) || leader(&b.first().text(ctx)))
-        })
-        .count();
+        .map(|b| b.lines.len() == 1 && (folio_line(ctx, b.first()) || leader(&b.first().text(ctx))))
+        .collect();
+    let entries = listed.iter().filter(|entry| **entry).count();
     let contents = entries >= 4 && entries * 5 >= blocks.len() * 2;
     let page_height = ctx.page.height.max(1.0);
     let mut drafts: Vec<Draft> = Vec::with_capacity(blocks.len());
@@ -413,11 +875,19 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let marker = list_marker(&text).is_some();
         let upper = all_caps(&text);
         let in_margin = bbox.cy() < 0.07 * page_height || bbox.cy() > 0.93 * page_height;
-        let ends_like_sentence = text.trim_end().ends_with(['.', ',', ';']);
+        let asks = question(&text);
+        let ends_like_sentence = !asks && text.trim_end().ends_with(['.', ',', ';']);
         // Estimated OCR size alone cannot turn a complete sentence or the
         // lower-case continuation of a paragraph into a heading.
         let scan_heading = !refs.iter().all(|l| l.ocr_typography)
-            || (!ends_like_sentence && !text.starts_with(char::is_lowercase));
+            || (!ends_like_sentence && !text.starts_with(char::is_lowercase) && !formula(&text));
+        let opens_contents = contents
+            && refs.len() == 1
+            && listed.iter().position(|entry| *entry) == Some(block_index + 1)
+            && bbox.x <= blocks[block_index + 1].first().bbox.cx()
+            && (1..=6).contains(&text.split_whitespace().count())
+            && text.chars().filter(|c| c.is_alphabetic()).count() >= 4
+            && !ends_like_sentence;
         let entry = contents && (ratio < 1.5 || folio_line(ctx, block.last()));
         // A stand-alone exhibit identifier in the top margin of a text
         // sheet is often a filing label. Keep it in the body. Give mixed
@@ -439,7 +909,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             && ratio >= 0.95
             && chars <= 120
             && refs.len() <= 2
-            && (!ends_like_sentence || numbered)
+            && (!ends_like_sentence || numbered || upper)
             && (!marker || numbered);
         // "3.2 Method" on its own line with space above is a heading even in
         // the body face.
@@ -467,11 +937,15 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             } else {
                 Role::Paragraph
             }
+        } else if opens_contents {
+            Role::Heading
         } else if mono && chars >= 2 {
             Role::Code
         } else if compact
             && scan_heading
             && text.chars().any(char::is_alphanumeric)
+            && !byline(&text, &spans)
+            && !identifier(&text)
             && ((!in_margin && (larger || bold_title || numbered_title))
                 || (in_margin && ratio >= 1.3))
         {
@@ -514,6 +988,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             italic: refs.iter().all(|l| l.italic),
             lines: refs.len(),
             gap_above,
+            stacked: block.stacked,
             hyphens_removed,
             hyphens_kept,
         });
@@ -525,6 +1000,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let chars = current.text.chars().count();
         // Bold labels need no extra space; an italic line does, or it is just
         // an emphasised line of the paragraph.
+        let asks = current.bold && question(&current.text);
+        let titled = asks || (current.bold && all_caps(&current.text));
+        let most = if asks { 240 } else { 60 };
         let letters = current.text.chars().filter(|c| c.is_alphabetic()).count();
         let wordy = letters >= 8
             && letters * 10 >= chars * 7
@@ -540,12 +1018,13 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             && current.size >= 0.7 * body
             && next.size <= current.size + 0.25
             && matches!(next.role, Role::Paragraph | Role::ListItem)
-            && (2..=60).contains(&chars)
+            && (2..=most).contains(&chars)
             && !current.text.contains('\n')
-            && !current
-                .text
-                .trim_end()
-                .ends_with(['.', ',', ';', ':', '"', '”', ')'])
+            && (titled
+                || !current
+                    .text
+                    .trim_end()
+                    .ends_with(['.', ',', ';', ':', '"', '”', ')']))
             && !leader(&current.text)
             && current.text.chars().any(char::is_alphabetic)
         {
@@ -564,6 +1043,60 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
             drafts[index].role = Role::Heading;
         }
     }
+    let height = ctx.page.height.max(1.0);
+    for index in 0..drafts.len().saturating_sub(1) {
+        let (label, next) = (&drafts[index], &drafts[index + 1]);
+        let margin = label.bbox.cy() < 0.07 * height || label.bbox.cy() > 0.93 * height;
+        if label.role == Role::Paragraph
+            && next.role == Role::Heading
+            && label.lines == 1
+            && label.size >= if label.bold { 0.7 } else { 0.95 } * body
+            && !margin
+            && division(&label.text)
+            && next.bbox.y - label.bbox.bottom() <= 6.0 * label.size
+        {
+            drafts[index].role = Role::Heading;
+        }
+    }
+    let mut index = 0;
+    while index + 1 < drafts.len() {
+        if numbers(&drafts[index], &drafts[index + 1]) {
+            let number = drafts.remove(index);
+            drafts[index].follow(number);
+        }
+        index += 1;
+    }
+    let clause = |draft: &Draft| {
+        let short = draft.lines == 1 || (draft.lines == 2 && all_caps(&draft.text));
+        draft.bold && short && section_number(&draft.text)
+    };
+    let clauses: Vec<bool> = (0..drafts.len())
+        .map(|at| clause(&drafts[at]) && drafts.get(at + 1).is_none_or(|next| !clause(next)))
+        .collect();
+    let insets = ctx.page.insets();
+    for (draft, clause) in drafts.iter_mut().zip(clauses) {
+        let pictured = draft.role == Role::Heading
+            && insets
+                .iter()
+                .any(|inset| inset.contains_center(&draft.bbox))
+            && draft
+                .words
+                .iter()
+                .all(|&id| ctx.page.words[id as usize].origin == super::Origin::Ocr);
+        if pictured {
+            draft.role = Role::Paragraph;
+        }
+        draft.role = super::guide::role(ctx.page, &draft.bbox, draft.role, &draft.text, clause);
+    }
+    for at in 1..drafts.len() {
+        if drafts[at].stacked && field(&drafts[at - 1].text) && field(&drafts[at].text) {
+            for draft in &mut drafts[at - 1..=at] {
+                if draft.role == Role::Heading {
+                    draft.role = Role::Paragraph;
+                }
+            }
+        }
+    }
     drafts
 }
 
@@ -571,7 +1104,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
 pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
     let lines = lines_from(ctx, words);
     let refs: Vec<&Line> = lines.iter().collect();
-    compose(ctx, &refs, Join::Flow)
+    compose(ctx, &refs, Join::Cell)
 }
 
 pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {

@@ -110,6 +110,130 @@ pub(in crate::layout) fn records(
         cols: head.cols,
         cells,
         ruled: false,
+        modelled: false,
         confidence: head.confidence.min(0.9),
+    })
+}
+
+/// Several spreadsheet writers paint the individual cells of a borderless
+/// table. A rule under each column heading and repeated aligned rectangles
+/// below it give both axes, even for an all-text body.
+pub(in crate::layout) fn standalone(ctx: &Ctx, usable: &[bool]) -> Option<TableNode> {
+    let size = ctx.stats.body.max(1.);
+    let page = ctx.page;
+    if !(6..=4000).contains(&page.fills.len()) || !(2..=2000).contains(&page.rules.len()) {
+        return None;
+    }
+    let mut fills: Vec<_> = page
+        .fills
+        .iter()
+        .copied()
+        .filter(|r| r.finite() && r.w >= size && r.h >= size * 0.5)
+        .collect();
+    fills.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let top = fills.first()?.y;
+    let cols = fills.partition_point(|r| r.y < top + EDGE);
+    if !(2..=60).contains(&cols) || !fills.len().is_multiple_of(cols) {
+        return None;
+    }
+    let rows = fills.len() / cols;
+    if !(3..400).contains(&rows) {
+        return None;
+    }
+    let first = &fills[..cols];
+    if first
+        .windows(2)
+        .any(|p| !(-EDGE..=size).contains(&(p[1].x - p[0].right())))
+        || !first.iter().all(|cell| {
+            page.rules.iter().any(|line| {
+                line.h <= 1.5
+                    && (line.cy() - top).abs() <= EDGE
+                    && line.overlap_x(cell) >= 0.8 * cell.w
+            })
+        })
+    {
+        return None;
+    }
+    let mut bottom = top;
+    for band in fills.chunks_exact(cols) {
+        if band.iter().zip(first).any(|(cell, col)| {
+            (cell.x - col.x).abs() > EDGE
+                || (cell.right() - col.right()).abs() > EDGE
+                || (cell.y - bottom).abs() > EDGE
+                || (cell.bottom() - band[0].bottom()).abs() > EDGE
+        }) {
+            return None;
+        }
+        bottom = band[0].bottom();
+    }
+    // The column labels sit immediately above the rules. Expand upwards
+    // across a wrapped heading, stopping at a break in the text.
+    let left = first[0].x;
+    let right = first[cols - 1].right();
+    let mut above: Vec<_> = page
+        .words
+        .iter()
+        .enumerate()
+        .filter(|(i, w)| {
+            usable[*i]
+                && w.bbox.cx() >= left
+                && w.bbox.cx() <= right
+                && w.bbox.cy() < top
+                && w.bbox.cy() > top - 3. * size
+        })
+        .map(|(_, w)| w.bbox)
+        .collect();
+    above.sort_by(|a, b| b.y.total_cmp(&a.y));
+    let mut start = top;
+    for word in above {
+        if word.bottom() >= start - size * 0.6 {
+            start = start.min(word.y);
+        }
+    }
+    if start >= top {
+        return None;
+    }
+    let starts: Vec<_> = fills.chunks_exact(cols).map(|row| row[0].y).collect();
+    let mut cells: Vec<_> = first
+        .iter()
+        .map(|r| Rect::new(r.x, start, r.w, top - start))
+        .chain(fills.iter().copied())
+        .enumerate()
+        .map(|(i, rect)| TableCell {
+            row: (i / cols) as u32,
+            col: (i % cols) as u32,
+            rowspan: 1,
+            colspan: 1,
+            header: i < cols,
+            rect,
+            words: Vec::new(),
+        })
+        .collect();
+    let bbox = Rect::from_edges(left, start, right, bottom);
+    for (i, w) in page.words.iter().enumerate() {
+        if !usable[i] || !bbox.contains_center(&w.bbox) {
+            continue;
+        }
+        let row = starts.partition_point(|&y| y <= w.bbox.cy());
+        let cell = cells
+            .get_mut(row * cols..(row + 1) * cols)?
+            .iter_mut()
+            .find(|cell| cell.rect.contains_center(&w.bbox))?;
+        if w.rotated || w.bbox.x < cell.rect.x - EDGE || w.bbox.right() > cell.rect.right() + EDGE {
+            return None;
+        }
+        cell.words.push(i as u32);
+    }
+    if cells.iter().any(|cell| cell.words.is_empty()) {
+        return None;
+    }
+    Some(TableNode {
+        rows: (rows + 1) as u32,
+        cols: cols as u32,
+        cells,
+        bbox,
+        confidence: 0.9,
+        modelled: false,
+        ruled: false,
     })
 }

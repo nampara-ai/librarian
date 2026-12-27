@@ -55,6 +55,145 @@ fn body_text(document: &Document, page: u32) -> String {
 }
 
 #[test]
+fn title_stack_keeps_identifiers_separate_and_wrapped_prose_together() {
+    let mut words = vec![];
+    line(&mut words, &["County", "Records"], 72., 80., 12.);
+    line(&mut words, &["CR-52867-AB"], 72., 95., 12.);
+    line(&mut words, &["CA-83923-AB"], 72., 110., 12.);
+    line(&mut words, &["Impacts", "of", "building"], 72., 160., 12.);
+    line(&mut words, &["on", "the", "local"], 72., 175., 12.);
+    line(&mut words, &["environment"], 72., 190., 12.);
+    let input = page(1, words);
+    let fonts = [Font {
+        bold: true,
+        ..Default::default()
+    }];
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &fonts,
+        stats: &stats,
+    };
+    let ids = (0..input.words.len() as u32).collect::<Vec<_>>();
+    let blocks = blocks::flow_blocks(&ctx, &ids);
+    assert_eq!(
+        blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(),
+        [
+            "County Records",
+            "CR-52867-AB",
+            "CA-83923-AB",
+            "Impacts of building on the local environment"
+        ]
+    );
+}
+
+#[test]
+fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
+    let mut words = Vec::new();
+    line(&mut words, &["Net", "945.30", "1,125.40"], 72., 80., 10.);
+    words[0].font = 1;
+    words[1].hidden = true;
+    words[1].ink_font = Some(2);
+    words[1].marks.strikeout = true;
+    words[2].origin = Origin::Ocr;
+    words[2].font = 2;
+    let input = page(1, words);
+    let fonts = [
+        Font::default(),
+        Font {
+            bold: true,
+            ..Default::default()
+        },
+        Font {
+            name: "ocr-bold-italic".into(),
+            bold: true,
+            italic: true,
+            mono: false,
+        },
+    ];
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &fonts,
+        stats: &stats,
+    };
+    let ids = [0, 1, 2];
+    let cell = blocks::cell_text(&ctx, &ids);
+    assert_eq!(cell.text, "Net 945.30 1,125.40");
+    let [label, deleted] = cell.spans.as_slice() else {
+        panic!("unexpected cell spans")
+    };
+    assert!(label.bold && label.end == 3);
+    assert!(deleted.strikeout && !deleted.bold && !deleted.italic);
+    assert_eq!(
+        &cell.text[deleted.start as usize..deleted.end as usize],
+        "945.30"
+    );
+    let line = text::Line::build(&ctx, ids.to_vec());
+    let prose = text::compose(&ctx, &[&line], text::Join::Flow);
+    assert!(
+        prose
+            .spans
+            .iter()
+            .any(|s| s.strikeout && s.bold && s.italic)
+    );
+    assert!(prose.spans.last().unwrap().italic);
+}
+
+#[test]
+fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
+    let mut words = vec![];
+    line(&mut words, &["第", "12", "章"], 72., 80., 10.);
+    words[1].font = 1;
+    line(&mut words, &["第", "12", "章"], 72., 100., 10.);
+    words[4].bbox.x += 48.;
+    words[5].bbox.x += 48.;
+    let input = page(1, words);
+    let fonts = [
+        Font::default(),
+        Font {
+            bold: true,
+            ..Default::default()
+        },
+    ];
+    let stats = text::DocStats::measure(std::iter::once(&input));
+    let ctx = text::Ctx {
+        page: &input,
+        fonts: &fonts,
+        stats: &stats,
+    };
+    let first = text::Line::build(&ctx, vec![0, 1, 2]);
+    let second = text::Line::build(&ctx, vec![3, 4, 5]);
+    let out = text::compose(&ctx, &[&first, &second], text::Join::Lines);
+    assert_eq!(out.text, "第12章\n第 12 章");
+    assert!(out.spans[0].bold);
+    assert_eq!((out.spans[0].start, out.spans[0].end), (3, 5));
+}
+
+#[test]
+fn isolated_scan_labels_need_real_space_and_an_introduced_paragraph() {
+    let item = |text: &str, y: f32| {
+        serde_json::from_value::<Element>(serde_json::json!({
+            "id":text,"page":1,"role":"paragraph","text":text,"bbox":{"x":40,"y":y,"w":120,"h":8},
+            "order":0,"font_size":10,"origin":"ocr_layer","confidence":1.0
+        }))
+        .unwrap()
+    };
+    let mut group = [
+        item("Leave two signed copies at the front desk.", 15.0),
+        item("RETURN ADDRESS", 43.0),
+        item("Mail the sealed envelope to the county office.", 68.0),
+    ];
+    let mut prose = group.clone();
+    prose[1].bbox.y = 27.0;
+    outline::grade(&mut prose, 1, false);
+    assert_eq!(prose[1].role, Role::Paragraph);
+    outline::grade(&mut group, 1, false);
+    assert_eq!(group[1].role, Role::Heading);
+    assert!(group[1].spans.is_empty());
+}
+
+#[test]
 fn a_searchable_scan_uses_its_words_but_not_its_invisible_typeface() {
     let mut scan = Vec::new();
     line(
@@ -174,6 +313,32 @@ fn line_end_hyphens_follow_the_documents_own_vocabulary() {
     );
     assert!(text.contains("the international edition"), "{text}");
     assert_eq!(document.stats.hyphens_removed, 1);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+}
+
+#[test]
+fn line_end_hyphens_of_english_text_follow_the_word_lists() {
+    let rows: [&[&str]; 4] = [
+        &["The", "court", "gave", "an", "evidence-"],
+        &["based", "answer", "to", "the", "educa-"],
+        &["tional", "question", "about", "the", "Hobo-"],
+        &["ken", "and", "caféed", "records", "today."],
+    ];
+    let mut words = Vec::new();
+    for page in 0..6 {
+        for (row, texts) in rows.iter().enumerate() {
+            let (at, start) = (page * rows.len() + row, words.len());
+            line(&mut words, texts, 72.0, 100.0 + 12.0 * at as f32, 10.0);
+            for word in &mut words[start..] {
+                word.line = at as u32;
+            }
+        }
+    }
+    let document = document(vec![page(1, words)]);
+    let text = body_text(&document, 1);
+    assert!(text.contains("evidence-based answer"), "{text}");
+    assert!(text.contains("the educational question"), "{text}");
+    assert!(text.contains("Hoboken"), "{text}");
     assert!(document.stats.accounted(), "{:?}", document.stats);
 }
 
@@ -428,4 +593,402 @@ fn aligned_schedules_keep_their_own_units_and_measurements() {
                 .any(|c| c.row == 1 && c.col == 0 && c.rowspan == 1 && c.words.is_empty())
         );
     }
+}
+
+#[test]
+fn a_page_that_could_not_be_opened_is_reported_and_marked() {
+    let mut text = Vec::new();
+    line(
+        &mut text,
+        &["Rent", "is", "due", "monthly."],
+        72.0,
+        90.0,
+        11.0,
+    );
+    let lost = PageInput {
+        unopened: true,
+        ..page(1, Vec::new())
+    };
+    let document = document(vec![lost, page(2, text)]);
+    assert_eq!(document.routing[0].tier, Tier::Review);
+    assert!(document.routing[0].reasons[0].contains("could not be opened"));
+    assert_eq!(
+        markdown(&document, RenderOptions::default()),
+        "<!-- picture: page 1, x 0 y 0 w 612 h 792 -->\n\nRent is due monthly.\n"
+    );
+}
+
+#[test]
+fn a_captioned_form_keeps_the_empty_response_column() {
+    let read = |caption: &str| {
+        let mut words = vec![];
+        line(&mut words, &[caption, "4.", "Inventory"], 50., 58., 10.);
+        for (name, x) in [("Item", 54.), ("Inspection", 100.), ("notes", 153.)] {
+            let mut label = word(name, x, 90., 10.);
+            label.font = 1;
+            words.push(label);
+        }
+        for (r, name) in ["Pump", "Hose", "Filter", "Valve"].iter().enumerate() {
+            words.push(word(name, 54., 110. + r as f32 * 20., 10.));
+        }
+        let mut input = page(1, words);
+        input.rules = vec![
+            Rect::new(50., 75., 132., 0.),
+            Rect::new(50., 180., 132., 0.),
+        ];
+        reconstruct(&DocumentInput {
+            format: "test".into(),
+            pages: vec![input],
+            outline: vec![],
+            fonts: vec![
+                Font::default(),
+                Font {
+                    bold: true,
+                    ..Font::default()
+                },
+            ],
+        })
+    };
+    let form = read("Table");
+    assert!(form.stats.accounted());
+    let table = form
+        .elements
+        .iter()
+        .find(|e| e.role == Role::Table)
+        .unwrap();
+    assert_eq!((table.rows, table.cols), (5, 2));
+    assert_eq!(table.cells[1].text, "Inspection notes");
+    assert!(
+        table
+            .cells
+            .iter()
+            .skip(3)
+            .step_by(2)
+            .all(|c| c.text.is_empty())
+    );
+    let diagram = read("Figure");
+    assert!(diagram.stats.accounted());
+    assert!(diagram.elements.iter().all(|e| e.role != Role::Table));
+}
+
+#[test]
+fn group_heading_preserves_adjacent_spans_in_an_open_grid() {
+    // Vertical rules were drawn in two pieces, even beside the cells
+    // that span the header. The outside columns have no outer borders.
+    let mut input = page(1, vec![]);
+    for y in [100., 140., 160.] {
+        input.rules.push(Rect::new(100., y, 400., 0.));
+    }
+    for x in [200., 400.] {
+        input.rules.push(Rect::new(x, 100., 0., 20.));
+        input.rules.push(Rect::new(x, 120., 0., 40.));
+    }
+    input.rules.push(Rect::new(300., 120., 0., 40.));
+    input.rules.push(Rect::new(200., 120., 200., 0.));
+    let grids = lattice::grids(&input, &[]);
+    assert_eq!(grids.len(), 1);
+    let grid = &grids[0];
+    assert_eq!((grid.rows, grid.cols), (3, 4));
+    let header = |grid: &lattice::Grid| {
+        grid.cells
+            .iter()
+            .filter(|cell| cell.row == 0)
+            .map(|cell| (cell.col, cell.colspan, cell.rowspan))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(header(grid), [(0, 1, 2), (1, 2, 1), (3, 1, 2)]);
+    // A full-width horizontal separator splits the side columns too.
+    *input.rules.last_mut().unwrap() = Rect::new(100., 120., 400., 0.);
+    let grids = lattice::grids(&input, &[]);
+    assert_eq!(header(&grids[0]), [(0, 1, 1), (1, 2, 1), (3, 1, 1)]);
+}
+
+#[test]
+fn a_group_can_take_two_separate_bands_on_one_line() {
+    use super::finder::Sheet;
+    use super::text::{Ctx, DocStats};
+    let page = page(
+        1,
+        vec![
+            word("Grouped figures", 40., 72., 10.),
+            word("Qty", 40., 91., 10.),
+            word("Cost", 92., 91., 10.),
+        ],
+    );
+    let stats = DocStats::measure(std::iter::once(&page));
+    let ctx = Ctx {
+        page: &page,
+        fonts: &[],
+        stats: &stats,
+    };
+    let sheet = Sheet::cut(&ctx, &[true; 3]);
+    let fields = sheet.fields(
+        &page,
+        &[],
+        &[1.; 3],
+        |_| false,
+        |joint| {
+            if joint.above.y == joint.below.y {
+                // No lines are skipped when two bands share a baseline.
+                assert_eq!(joint.traits[4], 0.);
+            }
+            true
+        },
+    );
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].words, 3);
+}
+
+/// Lines with the same column structure can either be one group title
+/// or the first words of two labels. The ink resolves the ambiguity.
+#[test]
+fn wrapped_column_names_keep_their_words_and_the_existing_body() {
+    use super::tables::{TableCell, TableNode, columns};
+    use super::text::{Ctx, DocStats};
+    for split in [false, true] {
+        let mut words = vec![
+            word("West", 90., 72., 10.),
+            word("East", if split { 290. } else { 113. }, 72., 10.),
+        ];
+        let mut cells = vec![TableCell {
+            row: 0,
+            col: 0,
+            rowspan: 1,
+            colspan: 6,
+            header: true,
+            words: vec![0, 1],
+            rect: words[0].bbox.union(&words[1].bbox),
+        }];
+        for (row, texts) in [
+            ["Cost", "Tax", "Fee", "Rate", "Cost", "Total"],
+            ["30", "4", "1", "8", "22", "65"],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for (column, text) in texts.iter().enumerate() {
+                let w = word(text, 90. + 50. * column as f32, 82. + 12. * row as f32, 10.);
+                cells.push(TableCell {
+                    row: row as u32 + 1,
+                    col: column as u32,
+                    colspan: 1,
+                    rowspan: 1,
+                    header: row == 0,
+                    words: vec![words.len() as u32],
+                    rect: w.bbox,
+                });
+                words.push(w);
+            }
+        }
+        let page = page(1, words);
+        let stats = DocStats::measure(std::iter::once(&page));
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let mut table = TableNode {
+            rows: 3,
+            cols: 6,
+            cells,
+            bbox: Rect::new(85., 62., 290., 38.),
+            ruled: false,
+            modelled: false,
+            confidence: 1.,
+        };
+        columns::regroup(&ctx, &mut table);
+        let mut ids: Vec<_> = table.words().collect();
+        ids.sort_unstable();
+        assert_eq!(ids, (0..14).collect::<Vec<_>>());
+        assert_eq!(table.rows, if split { 2 } else { 3 });
+        if split {
+            assert_eq!(table.cells[0].words, [0, 2]);
+            assert_eq!(table.cells[4].words, [1, 6]);
+        } else {
+            assert_eq!(table.cells[0].colspan, 6);
+        }
+        assert_eq!(table.cells.iter().filter(|c| !c.header).count(), 6);
+    }
+}
+
+fn layout_context<R>(input: &PageInput, check: impl FnOnce(&text::Ctx, &[bool]) -> R) -> R {
+    let stats = text::DocStats::measure(std::iter::once(input));
+    let ctx = text::Ctx {
+        page: input,
+        fonts: &[],
+        stats: &stats,
+    };
+    check(&ctx, &vec![true; input.words.len()])
+}
+
+#[test]
+fn full_text_matrix_retains_its_drawn_boundaries() {
+    let mut input = page(1, vec![]);
+    for y in [60., 110., 160., 210., 260.] {
+        input.rules.push(Rect::new(40., y, 450., 0.));
+    }
+    for x in [40., 190., 340., 490.] {
+        input.rules.push(Rect::new(x, 60., 0., 200.));
+    }
+    for row in 0..4 {
+        for col in 0..3 {
+            let x = 48. + 150. * col as f32;
+            let y = 80. + 50. * row as f32;
+            line(&mut input.words, &["Check", "the", "manual"], x, y, 10.);
+            line(
+                &mut input.words,
+                &["before", "proceeding."],
+                x,
+                y + 13.,
+                10.,
+            );
+        }
+    }
+    let doc = document(vec![input]);
+    assert!(doc.stats.accounted());
+    assert!(
+        doc.elements
+            .iter()
+            .any(|e| e.role == Role::Table && e.rows == 4 && e.cols == 3)
+    );
+}
+
+#[test]
+fn an_underlined_amount_heading_anchors_a_small_schedule() {
+    let mut input = page(
+        1,
+        vec![
+            word("Charge", 202., 60., 10.),
+            word("Local", 40., 80., 10.),
+            word("$3.00", 210., 80., 10.),
+            word("Regional", 40., 100., 10.),
+            word("$5.00", 210., 100., 10.),
+        ],
+    );
+    input.rules.push(Rect::new(200., 62., 38., 0.));
+    let read = |p: &PageInput| layout_context(p, tables::framed::schedule);
+    let t = read(&input).unwrap();
+    assert_eq!((t.rows, t.cols, t.words().count()), (3, 2, 5));
+    assert!(t.cells[0].words.is_empty());
+    assert_eq!(t.cells[1].words, [0]);
+    input.words[4].bbox.x += 40.;
+    assert!(read(&input).is_none());
+}
+
+#[test]
+fn paint_preserves_wrapped_text_and_refuses_a_missing_cell() {
+    let mut input = page(1, vec![]);
+    for (i, name) in ["Site", "Town", "Team"].iter().enumerate() {
+        let x = 60. + 100. * i as f32;
+        input.words.push(word(name, x, 58., 10.));
+        input.rules.push(Rect::new(x, 60., 94., 0.));
+        for row in 0..3 {
+            let top = 60. + row as f32 * 24.;
+            input.fills.push(Rect::new(x, top, 94., 24.));
+            input.words.push(word("West", x + 2., top + 10., 10.));
+            if row == 0 && i == 2 {
+                input.words.push(word("Unit", x + 2., top + 21., 10.));
+            }
+        }
+    }
+    let read = |p: &PageInput| layout_context(p, tables::paint::standalone);
+    let t = read(&input).unwrap();
+    assert_eq!((t.rows, t.cols), (4, 3));
+    assert_eq!(t.words().count(), input.words.len());
+    assert_eq!(t.cells[5].words.len(), 2);
+    input.fills.pop();
+    assert!(read(&input).is_none());
+}
+
+#[test]
+fn parallel_ruled_panels_have_separate_headers_and_records() {
+    let mut input = page(1, vec![]);
+    for left in [40., 310.] {
+        for y in [60., 80., 100., 120., 140.] {
+            input.rules.push(Rect::new(left, y, 200., 0.));
+        }
+        for x in [0., 50., 100., 150., 200.] {
+            input.rules.push(Rect::new(left + x, 60., 0., 80.));
+        }
+        for (col, month) in ["Jan", "Feb", "Mar"].iter().enumerate() {
+            input
+                .words
+                .push(word(month, left + 55. + 50. * col as f32, 73., 10.));
+        }
+        for (row, name) in ["Lake", "Park", "East"].iter().enumerate() {
+            let y = 93. + 20. * row as f32;
+            input.words.push(word(name, left + 5., y, 10.));
+            for col in 0..3 {
+                input
+                    .words
+                    .push(word("12", left + 55. + 50. * col as f32, y, 10.));
+            }
+        }
+    }
+    layout_context(&input, |ctx, usable| {
+        let sheet = finder::Sheet::cut(ctx, usable);
+        let field = finder::Field {
+            bbox: Rect::new(40., 60., 470., 80.),
+            pieces: (0..sheet.pieces.len()).collect(),
+            words: input.words.len(),
+            likely: 0.95,
+        };
+        let mut grids = lattice::grids(&input, &[]);
+        let tables = tables::open::parallel(ctx, &sheet, &field, &grids, usable).unwrap();
+        assert_eq!(tables.len(), 2);
+        for t in &tables {
+            assert_eq!((t.rows, t.cols, t.words().count()), (4, 4, 15));
+            assert!(!t.cells[4].header);
+        }
+        grids[1].row_edges[1] += 5.;
+        assert!(tables::open::parallel(ctx, &sheet, &field, &grids, usable).is_none());
+    });
+}
+
+#[test]
+fn short_panels_keep_their_own_descriptions_in_reading_order() {
+    let mut words = vec![];
+    line(&mut words, &["Client", "status"], 45., 100., 13.);
+    line(&mut words, &["Payment", "status"], 330., 100., 13.);
+    line(&mut words, &["Current", "account"], 45., 130., 17.);
+    line(&mut words, &["Awaiting", "receipt"], 330., 130., 17.);
+    let doc = document(vec![page(1, words)]);
+    assert!(doc.stats.accounted());
+    assert_eq!(
+        body_text(&doc, 1),
+        "Client status Current account Payment status Awaiting receipt"
+    );
+}
+
+#[test]
+fn narrow_word_spaces_keep_short_lines_in_row_order() {
+    let mut words = vec![];
+    for (name, text, x) in [("Other", "Current", 125.), ("Rapid", "Pending", 45.)] {
+        line(&mut words, &[name, "status"], x, 100., 12.);
+        line(&mut words, &[text], x, 130., 17.);
+    }
+    let doc = document(vec![page(1, words)]);
+    assert!(doc.stats.accounted());
+    assert_eq!(
+        body_text(&doc, 1),
+        "Rapid status Other status Pending Current"
+    );
+}
+
+#[test]
+fn display_emphasis_preserves_source_weight_and_plain_output() {
+    let mut doc = document(vec![page(1, vec![word("Summary", 40., 100., 12.)])]);
+    let e = &mut doc.elements[0];
+    e.role = Role::Paragraph;
+    e.origin = Origin::Ocr;
+    e.bold = false;
+    e.display = true;
+    assert_eq!(
+        markdown(&doc, RenderOptions::default()).trim(),
+        "**Summary**"
+    );
+    assert_eq!(markdown(&doc, RenderOptions::plain()).trim(), "Summary");
+    assert!(!doc.elements[0].bold);
+    doc.elements[0].origin = Origin::Native;
+    assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
 }

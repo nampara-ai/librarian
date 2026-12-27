@@ -161,6 +161,26 @@ pub(super) fn same_words(table: &TableNode, cells: &[TableCell]) -> bool {
     source == output && !output.windows(2).any(|pair| pair[0] == pair[1])
 }
 
+// After a failed split, look for two distinct tracks that still meet
+// heading's horizontal criteria, even on different baselines.
+fn multiple_tracks(ctx: &Ctx, head: &TableCell, edges: &[f32], ends: &[f32], em: f32) -> bool {
+    if head.colspan < 2 || head.words.len() < 2 {
+        return false;
+    }
+    (head.col as usize..ends.len())
+        .take(head.colspan as usize)
+        .filter(|&j| {
+            head.words.iter().any(|&id| {
+                let w = ctx.word(id);
+                w.bbox.x >= edges[j]
+                    && w.bbox.right() <= edges[j + 1]
+                    && (w.bbox.right() - ends[j]).abs() <= 0.25 * em
+            })
+        })
+        .nth(1)
+        .is_some()
+}
+
 // Preserve the original heading groups. Restore only the dividers proved
 // by both a run of independent data and an aligned tier of leaf headings.
 pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
@@ -244,10 +264,10 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
     let mut divided = false;
     let mut labels = false;
     for head in table.cells.iter().filter(|c| c.row < rows) {
+        let leaf = head.row + 1 == rows && head.col as usize >= start;
         // A full-width rule below the first record is not evidence
         // that the figures in that record are column names.
-        if head.row + 1 == rows
-            && head.col as usize >= start
+        if leaf
             && head
                 .words
                 .iter()
@@ -255,12 +275,12 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
         {
             labels = true;
         }
-        if head.row + 1 == rows
-            && head.col as usize >= start
-            && let Some(split) = heading(ctx, head, &edges, &ends, em)
-        {
+        if leaf && let Some(split) = heading(ctx, head, &edges, &ends, em) {
             cells.extend(split);
             divided = true;
+        } else if leaf && multiple_tracks(ctx, head, &edges, &ends, em) {
+            // A split elsewhere cannot establish a shared label here.
+            return None;
         } else {
             cells.push(TableCell {
                 header: true,
@@ -312,6 +332,7 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
         cols: table.cols,
         cells,
         ruled: true,
+        modelled: table.modelled,
         confidence: table.confidence,
     })
 }

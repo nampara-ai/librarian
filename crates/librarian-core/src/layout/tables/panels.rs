@@ -330,6 +330,7 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
         cols: (n + 1) as u32,
         cells,
         ruled: true,
+        modelled: table.modelled,
         confidence: table.confidence,
     })
 }

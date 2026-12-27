@@ -6,21 +6,34 @@
 //! Coordinates are PDF points with a top-left origin. No I/O happens here.
 use serde::{Deserialize, Serialize};
 
+mod arbiter;
+mod aside;
+pub mod bidi;
 mod blocks;
+pub mod finder;
 mod geom;
+mod guide;
+mod judge;
 mod lattice;
+mod marks;
+mod numbering;
+mod outline;
 mod reconstruct;
 mod regions;
 pub(crate) mod render;
-mod tables;
+pub mod tables;
 #[cfg(test)]
 mod tests;
 mod text;
+pub mod traits;
 mod turns;
+mod typewriter;
 
 pub use geom::Rect;
+pub use guide::table_extent;
+pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
-pub use reconstruct::reconstruct;
+pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, markdown, markdown_with_locations,
     markdown_with_sources,
@@ -63,6 +76,8 @@ pub enum Exclusion {
     UnanchoredOcr,
     /// Visible pixels do not support the underlying text in a filled box.
     Covered,
+    Undecodable,
+    Filled,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
@@ -73,6 +88,10 @@ pub struct Word {
     pub bbox: Rect,
     /// Index into [`DocumentInput::fonts`].
     pub font: u32,
+    /// Face inferred from visible strokes behind a hidden transcript.
+    /// The source font index remains unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_font: Option<u32>,
     /// Effective font size in points.
     pub size: f32,
     /// Source line identifier from the miner; used only to break ties.
@@ -94,10 +113,18 @@ pub struct Word {
     /// Omitted when upright or when no cardinal direction is available.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub quarter_turns: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leftward: bool,
     /// First UTF-8 byte of a terminal raised digit run measured in the PDF.
     /// The source text and word index are preserved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superscript_start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<ScriptRun>,
+    #[serde(default, skip_serializing_if = "Marks::is_empty")]
+    pub marks: Marks,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread: bool,
     /// A local reader returned this exact word at the same source position.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub corroborated: bool,
@@ -105,6 +132,32 @@ pub struct Word {
     pub origin: Origin,
     #[serde(default = "full_confidence")]
     pub confidence: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ScriptRun {
+    pub start: u32,
+    pub end: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lowered: bool,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+pub struct Marks {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strikeout: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub highlight: bool,
+}
+
+impl Marks {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Word {
@@ -144,6 +197,73 @@ pub struct RasterRegion {
     pub ruled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    Caption,
+    Footnote,
+    Formula,
+    ListItem,
+    PageFooter,
+    PageHeader,
+    Picture,
+    SectionHeader,
+    Table,
+    Text,
+    Title,
+    DocumentIndex,
+    Code,
+    CheckboxSelected,
+    CheckboxUnselected,
+    Form,
+    KeyValueRegion,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ShapeCell {
+    pub row: u32,
+    pub col: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub rowspan: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub colspan: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub header: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<u32>,
+    pub bbox: Rect,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TableShape {
+    pub rows: u32,
+    pub cols: u32,
+    pub cells: Vec<ShapeCell>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ModelRegion {
+    pub kind: RegionKind,
+    pub bbox: Rect,
+    pub score: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableShape>,
+}
+
+impl ModelRegion {
+    pub fn tabular(&self) -> bool {
+        self.kind == RegionKind::Table
+    }
+
+    pub fn spelled(&self) -> bool {
+        self.table
+            .as_ref()
+            .is_some_and(|shape| shape.cells.iter().any(|cell| !cell.words.is_empty()))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -235,6 +355,8 @@ pub struct PageInput {
     pub images: Vec<Rect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raster_regions: Vec<RasterRegion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<Vec<ModelRegion>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub list_markers: Vec<ListMarker>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -247,6 +369,14 @@ pub struct PageInput {
     /// Bounds of vector artwork that is not a rule or a plain fill.
     #[serde(default)]
     pub drawings: Vec<Rect>,
+    #[serde(skip)]
+    pub outlined: Vec<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residue: Option<Vec<Rect>>,
+    #[serde(skip)]
+    pub frames: Vec<Rect>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unopened: bool,
     #[serde(default)]
     pub links: Vec<Link>,
     /// Characters in the native text layer, and how many were undecodable.
@@ -255,6 +385,27 @@ pub struct PageInput {
 }
 
 impl PageInput {
+    pub fn next_line(&self) -> u32 {
+        let last = self.words.iter().map(|word| word.line).max();
+        last.map_or(0, |line| line.saturating_add(1))
+    }
+
+    fn insets(&self) -> Vec<Rect> {
+        let typed = self
+            .words
+            .iter()
+            .filter(|w| w.origin == Origin::Native && w.excluded.is_none() && !w.hidden)
+            .count();
+        if typed < 8 {
+            return Vec::new();
+        }
+        self.raster_regions
+            .iter()
+            .map(|region| region.bbox)
+            .filter(|bbox| bbox.area() < 0.4 * self.width * self.height)
+            .collect()
+    }
+
     /// Decide on the original placement, not on the output of earlier crops.
     /// Count vertical support independently of PDF line ids (often one per run).
     pub fn needs_reading(&self, region: Rect) -> bool {
@@ -332,7 +483,7 @@ impl PageInput {
     }
 
     /// Older miners marked an embedded OCR layer only as invisible text.
-    fn has_hidden_ocr_layer(&self) -> bool {
+    pub fn has_hidden_ocr_layer(&self) -> bool {
         let embedded = self.words.iter().filter(|w| w.origin != Origin::Ocr);
         let total = embedded.clone().count();
         !self.images.is_empty()
@@ -340,7 +491,7 @@ impl PageInput {
             && embedded.filter(|w| w.hidden).count() * 5 >= total * 4
     }
 
-    fn readable(&self, w: &Word, layer: bool) -> bool {
+    pub fn readable(&self, w: &Word, layer: bool) -> bool {
         w.excluded.is_none()
             && (!w.hidden
                 || w.origin == Origin::OcrLayer
@@ -428,7 +579,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Cell {
     pub row: u32,
     pub col: u32,
@@ -442,6 +593,8 @@ pub struct Cell {
     pub bbox: Rect,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<Span>,
 }
 
 fn one() -> u32 {
@@ -465,6 +618,14 @@ pub struct Span {
     pub italic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subscript: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strikeout: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub highlight: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
 }
@@ -482,6 +643,7 @@ pub enum Evidence {
     Ruling,
     /// Declared by the author in the file's bookmarks.
     Declared,
+    Model,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -498,6 +660,10 @@ pub struct Element {
     pub bbox: Rect,
     /// Document-wide reading order.
     pub order: u32,
+    /// An OCR display line demoted by the heading classifier. The measured
+    /// font weight stays independent of emphasis in the Markdown projection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
     pub font_size: f32,
     #[serde(default)]
     pub bold: bool,
@@ -515,6 +681,8 @@ pub struct Element {
     /// When continuing, the next element completes a word: join without a space.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tight: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stacked: bool,
     pub origin: Origin,
     #[serde(default)]
     pub evidence: Evidence,

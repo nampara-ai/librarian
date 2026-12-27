@@ -54,11 +54,8 @@ fn stamp(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
-fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
-    let Some(bytes) = read(dir)? else {
-        return Ok((stamp(&[]), BTreeSet::new()));
-    };
-    let saved: Saved = serde_json::from_slice(&bytes).context("Invalid inspections.json")?;
+fn decode(bytes: &[u8], source: &str) -> Result<Saved> {
+    let saved: Saved = serde_json::from_slice(bytes).context("Invalid inspections.json")?;
     ensure!(
         saved.source_blake3 == source && digest(&saved.previous_blake3),
         "Invalid inspection source or predecessor"
@@ -69,6 +66,14 @@ fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
             && saved.reviewed.windows(2).all(|w| w[0] < w[1]),
         "Invalid or duplicate inspection identities"
     );
+    Ok(saved)
+}
+
+fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
+    let Some(bytes) = read(dir)? else {
+        return Ok((stamp(&[]), BTreeSet::new()));
+    };
+    let saved = decode(&bytes, source)?;
     Ok((stamp(&bytes), saved.reviewed.into_iter().collect()))
 }
 
@@ -256,6 +261,36 @@ fn eligible(map: &SourceMap, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>
 }
 
 impl Project {
+    /// Call beside copy_marks under the parent's publication lock. Keep dormant
+    /// identities for undo and redo. The child's fresh sheet determines which
+    /// pairs still qualify and match a saved identity.
+    pub(super) fn copy_inspections(&self, target: &Path) -> Result<()> {
+        // Reread needs no link count when the sidecar is absent. Keep read()
+        // strict for interactive use, including creation of the first file.
+        #[cfg(not(unix))]
+        {
+            storage::check_dir(&self.dir)?;
+            match self.dir.join(FILE).symlink_metadata() {
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(e.into()),
+                Ok(_) => {}
+            }
+        }
+        let snapshot = read(&self.dir)?;
+        if let Some(bytes) = snapshot.as_deref() {
+            decode(bytes, &self.version.source_blake3)
+                .map_err(|_| anyhow::anyhow!("Cannot copy invalid inspections.json"))?;
+            storage::check_dir(target)?;
+            storage::write(&target.join(FILE), bytes)?;
+        }
+        // Compare presence as well as bytes. An empty file is invalid.
+        ensure!(
+            read(&self.dir)? == snapshot,
+            ProjectError::InspectionsChanged
+        );
+        Ok(())
+    }
+
     fn inspection_pairs(&self, sheet: &ReviewSheet) -> Result<Vec<(usize, String)>> {
         ensure!(
             sheet.source_blake3 == self.version.source_blake3

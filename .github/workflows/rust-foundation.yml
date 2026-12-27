@@ -189,7 +189,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verified-ocr-models
-          path: .build-assets/*_onnx_infer.tar
+          path: .build-assets/models
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
@@ -216,7 +216,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: verified-ocr-models
-          path: .build-assets
+          path: .build-assets/models
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093

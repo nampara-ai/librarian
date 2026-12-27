@@ -27,6 +27,16 @@ impl Standalone {
         anyhow::bail!("Standalone cleaning requires Unix. Use a private server on this platform.")
     }
 
+    #[cfg(not(unix))]
+    pub async fn seeing(
+        _executable: &Path,
+        _model: &Path,
+        _projector: &Path,
+        _threads: u8,
+    ) -> Result<Self> {
+        anyhow::bail!("Careful reading of scans runs on macOS and Linux only")
+    }
+
     pub async fn shutdown(self) {
         #[cfg(unix)]
         {
@@ -70,10 +80,38 @@ mod unix {
         Ok(absolute)
     }
 
+    fn weights(path: &Path) -> Result<PathBuf> {
+        let path = regular_file(path, "GGUF model")?;
+        let mut magic = [0; 4];
+        File::open(&path)
+            .and_then(|mut file| file.read_exact(&mut magic))
+            .context("Cannot read the local GGUF header")?;
+        ensure!(&magic == b"GGUF", "The selected model is not a GGUF file");
+        Ok(path)
+    }
+
     impl Standalone {
         /// Launch the explicitly selected, trusted executable. Offline flags and
         /// a Unix socket configure llama-server; they are not an OS sandbox.
         pub async fn start(executable: &Path, model: &Path, threads: u8) -> Result<Self> {
+            Self::launch(executable, model, None, threads).await
+        }
+
+        pub async fn seeing(
+            executable: &Path,
+            model: &Path,
+            projector: &Path,
+            threads: u8,
+        ) -> Result<Self> {
+            Self::launch(executable, model, Some(projector), threads).await
+        }
+
+        async fn launch(
+            executable: &Path,
+            model: &Path,
+            projector: Option<&Path>,
+            threads: u8,
+        ) -> Result<Self> {
             ensure!(
                 !cfg!(feature = "rank-only"),
                 "Starting a model service is disabled in this build"
@@ -84,12 +122,8 @@ mod unix {
                 executable.metadata()?.permissions().mode() & 0o111 != 0,
                 "The selected llama-server file is not executable"
             );
-            let model = regular_file(model, "GGUF model")?;
-            let mut magic = [0; 4];
-            File::open(&model)
-                .and_then(|mut file| file.read_exact(&mut magic))
-                .context("Cannot read the local GGUF header")?;
-            ensure!(&magic == b"GGUF", "The selected model is not a GGUF file");
+            let model = weights(model)?;
+            let projector = projector.map(weights).transpose()?;
 
             let child = Command::new(std::env::current_exe()?)
                 .env_clear()
@@ -101,6 +135,7 @@ mod unix {
                 .arg(executable)
                 .arg(model)
                 .arg(threads.to_string())
+                .args(projector)
                 .spawn()
                 .context("Cannot launch the local llama-server supervisor")?;
             // Install the guard before any fallible pipe setup or suspension.

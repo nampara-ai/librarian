@@ -1,10 +1,10 @@
 //! Page segmentation by whitespace. A gutter is a vertical strip of white that
 //! persists over consecutive rows; each gutter is then explained as separating
 //! independent text columns, separating table columns, or as noise.
-use super::Rect;
-use super::geom::{cluster, free_of, intersect, median, merge_intervals, union_all};
+use super::geom::{cluster, free_of, intersect, median, merge_intervals, quantile, union_all};
 use super::tables::{TableNode, column_gaps, from_strips, prose_like, split_line};
 use super::text::{Ctx, Line, lines_from, list_marker, word_baseline, word_size};
+use super::{Rect, RegionKind};
 
 pub(crate) enum Node {
     /// Words of one column of running text.
@@ -15,7 +15,7 @@ pub(crate) enum Node {
 }
 
 impl Node {
-    fn bbox(&self, ctx: &Ctx) -> Rect {
+    pub(super) fn bbox(&self, ctx: &Ctx) -> Rect {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
@@ -49,6 +49,7 @@ struct Segmenter<'a, 'b> {
     atoms: Vec<Option<Node>>,
     /// y positions and extents of horizontal rules on the page.
     rules: &'a [Rect],
+    expected: Option<&'a [f32]>,
     out: Vec<Node>,
 }
 
@@ -56,10 +57,20 @@ enum Kind {
     Columns,
     IndexColumns,
     Table(TableNode),
+    Labels { side: usize, tops: Vec<Label> },
     Reject,
 }
 
-pub(crate) fn segment(ctx: &Ctx, words: &[u32], atoms: Vec<Node>, rules: &[Rect]) -> Vec<Node> {
+const CANDIDATES: usize = 48;
+const TABULAR: f32 = 0.25;
+
+pub(crate) fn segment(
+    ctx: &Ctx,
+    words: &[u32],
+    atoms: Vec<Node>,
+    rules: &[Rect],
+    expected: Option<&[f32]>,
+) -> Vec<Node> {
     let mut entries: Vec<Entry> = words
         .iter()
         .map(|id| Entry {
@@ -77,10 +88,11 @@ pub(crate) fn segment(ctx: &Ctx, words: &[u32], atoms: Vec<Node>, rules: &[Rect]
         ctx,
         atoms: atoms.into_iter().map(Some).collect(),
         rules,
+        expected,
         out: Vec::new(),
     };
     segmenter.split(entries, 0);
-    segmenter.out
+    super::arbiter::arrange(ctx, segmenter.out)
 }
 
 struct Candidate {
@@ -94,7 +106,7 @@ impl Segmenter<'_, '_> {
     /// Rows are text lines (words sharing a baseline) and atoms. Lines of
     /// neighbouring columns keep their own rows even when they overlap
     /// vertically, so one long line cannot hide a gutter beside the others.
-    fn rows(&self, entries: &[Entry]) -> Vec<Row> {
+    fn rows(&self, entries: &[Entry], display: Option<f32>) -> Vec<Row> {
         let mut words: Vec<(f32, f32, usize)> = Vec::new(); // baseline, size, entry
         let mut rows: Vec<Row> = Vec::new();
         let mut atoms: Vec<usize> = Vec::new();
@@ -134,6 +146,36 @@ impl Segmenter<'_, '_> {
                 .iter()
                 .map(|i| (entries[*i].bbox.x, entries[*i].bbox.right()))
                 .collect();
+            // A gutter below a spanning headline can run straight through
+            // its word spaces. Bridge them only when the whole row is one
+            // continuous display run, including its source line and face.
+            if let Some(size) = display
+                && row.members.len() >= 3
+                && let (Some(first), Some(last)) = (ink.first(), ink.last())
+                && last.1 - first.0 > 0.5 * self.ctx.page.width
+                && row.members.windows(2).all(|pair| {
+                    let (Item::Word(a), Item::Word(b)) =
+                        (entries[pair[0]].item, entries[pair[1]].item)
+                    else {
+                        return false;
+                    };
+                    let (a, b) = (self.ctx.word(a), self.ctx.word(b));
+                    let em = a.size.min(b.size);
+                    em >= 1.5 * size
+                        && b.bbox.x - a.bbox.right() <= 0.5 * em
+                        && a.font == b.font
+                        && a.line == b.line
+                        && !a.ocr_typography()
+                        && !b.ocr_typography()
+                        && a.text.chars().any(char::is_alphabetic)
+                        && b.text.chars().any(char::is_alphabetic)
+                })
+            {
+                // Preserve overlaps and the original word boxes.
+                for i in 1..ink.len() {
+                    ink[i - 1].1 = ink[i - 1].1.max(ink[i].0);
+                }
+            }
             // An atom blocks every line it stands beside.
             let middle = (row.top + row.bottom) / 2.0;
             for &atom in &atoms {
@@ -293,7 +335,7 @@ impl Segmenter<'_, '_> {
                 .cmp(&(a.last - a.first))
                 .then((b.gap.1 - b.gap.0).total_cmp(&(a.gap.1 - a.gap.0)))
         });
-        found.truncate(24);
+        found.truncate(CANDIDATES * 4);
         for candidate in &mut found {
             let run = &rows[candidate.first..=candidate.last];
             candidate.support = self
@@ -306,7 +348,9 @@ impl Segmenter<'_, '_> {
                 .cmp(&a.support)
                 .then((b.gap.1 - b.gap.0).total_cmp(&(a.gap.1 - a.gap.0)))
         });
-        found.truncate(10);
+        let mut tried = std::collections::HashSet::new();
+        found.retain(|c| tried.insert((c.first, c.last)));
+        found.truncate(CANDIDATES);
         found
     }
 
@@ -330,7 +374,13 @@ impl Segmenter<'_, '_> {
         } else {
             median(&mut sizes)
         };
-        let rows = self.rows(&entries);
+        // Median sorted the sizes. A gap shorter than half an em can
+        // only reach the candidate minimum (three quarters of the median)
+        // on a page with sufficiently large display type.
+        let display = (self.ctx.page.regions.is_none()
+            && sizes.last().is_some_and(|&largest| largest >= 1.5 * size))
+        .then_some(size);
+        let rows = self.rows(&entries, display);
         for candidate in self.candidates(&entries, &rows, size) {
             let run = &rows[candidate.first..=candidate.last];
             // Every gutter shared by the run, not only the one that ranked first.
@@ -386,6 +436,16 @@ impl Segmenter<'_, '_> {
                     k += 1;
                 }
             }
+            let mut k = 0;
+            while k + 1 < strips.len() {
+                if strips.len() > 2 && self.bulleted(&strips[k], &strips[k + 1]) {
+                    let bullets = strips.remove(k);
+                    strips[k].extend(bullets);
+                    gutters.remove(k);
+                } else {
+                    k += 1;
+                }
+            }
             let run_middle = (run[0].top + run[run.len() - 1].bottom) / 2.0;
             let narrowest = gutters.iter().map(|g| g.1 - g.0).fold(f32::MAX, f32::min);
             match self.classify(&strips, narrowest, size) {
@@ -424,6 +484,33 @@ impl Segmenter<'_, '_> {
                     self.split(after, depth + 1);
                     return;
                 }
+                Kind::Labels { side, tops } => {
+                    let (mut before, mut after) =
+                        outside(&entries, &rows, candidate.first, candidate.last);
+                    for stray in strays {
+                        if stray.bbox.cy() < run_middle {
+                            before.push(stray);
+                        } else {
+                            after.push(stray);
+                        }
+                    }
+                    let mut bands = vec![[Vec::new(), Vec::new()]; tops.len()];
+                    let aside = strips.split_off(2);
+                    for (k, strip) in strips.into_iter().enumerate() {
+                        for entry in strip {
+                            let band = tops.partition_point(|label| label.top <= entry.bbox.cy());
+                            let band = band.max(1) - 1;
+                            let part = usize::from(k != side && !tops[band].run_in);
+                            bands[band][part].push(entry);
+                        }
+                    }
+                    self.split(before, depth + 1);
+                    for part in bands.into_iter().flatten().chain(aside) {
+                        self.split(part, depth + 1);
+                    }
+                    self.split(after, depth + 1);
+                    return;
+                }
                 Kind::Table(mut table) => {
                     // Match against the whole local region before cutting the run.
                     // The header may be in the prefix or trimmed from the run itself.
@@ -451,7 +538,15 @@ impl Segmenter<'_, '_> {
                         }
                     }
                     self.split(before, depth + 1);
-                    self.out.push(Node::Table(table));
+                    let better = match self.expected {
+                        Some(_) => super::tables::open::rebuilt(self.ctx, &table),
+                        None => Vec::new(),
+                    };
+                    if better.is_empty() {
+                        self.out.push(Node::Table(table));
+                    } else {
+                        self.out.extend(better.into_iter().map(Node::Table));
+                    }
                     self.split(after, depth + 1);
                     return;
                 }
@@ -638,7 +733,7 @@ impl Segmenter<'_, '_> {
 
     /// One column: text and atoms in top-to-bottom order.
     fn leaf(&mut self, entries: Vec<Entry>) {
-        let rows = self.rows(&entries);
+        let rows = self.rows(&entries, None);
         let mut pending: Vec<u32> = Vec::new();
         for row in rows {
             let mut atoms: Vec<(f32, usize)> = Vec::new();
@@ -669,6 +764,34 @@ impl Segmenter<'_, '_> {
         }
     }
 
+    fn bulleted(&self, strip: &[Entry], beside: &[Entry]) -> bool {
+        let mut signs = strip.iter().map(|entry| match entry.item {
+            Item::Word(id) => Some(self.ctx.word(id).text.as_str()),
+            Item::Atom(_) => None,
+        });
+        let Some(Some(first)) = signs.next() else {
+            return false;
+        };
+        if strip.len() < 2 || first.chars().count() != 1 || !signs.all(|sign| sign == Some(first)) {
+            return false;
+        }
+        let bounds = union_all(beside.iter().map(|e| e.bbox));
+        let lead = |mark: &Entry| {
+            let on_line = |e: &&Entry| {
+                matches!(e.item, Item::Word(_)) && e.bbox.overlap_y(&mark.bbox) > 0.5 * mark.bbox.h
+            };
+            beside
+                .iter()
+                .filter(on_line)
+                .map(|e| e.bbox.x)
+                .fold(f32::MAX, f32::min)
+        };
+        strip.iter().all(|mark| {
+            lead(mark) - bounds.x <= 0.1 * bounds.w
+                && lead(mark) - mark.bbox.right() <= 4.0 * mark.bbox.h
+        }) && beside.len() >= 6 * strip.len()
+    }
+
     fn classify(&self, strips: &[Vec<Entry>], narrowest: f32, size: f32) -> Kind {
         let ctx = self.ctx;
         let mut lines: Vec<Vec<Line>> = Vec::with_capacity(strips.len());
@@ -689,25 +812,41 @@ impl Segmenter<'_, '_> {
         // A narrow gutter is trustworthy once many lines on both sides respect
         // it: chance alignments of word spaces do not persist that long.
         let fewest = lines.iter().map(Vec::len).min().unwrap_or(0);
-        let wide = narrowest >= 1.0 * size || (narrowest >= 0.75 * size && fewest >= 8);
-        let any_atom = atomic.iter().any(|a| *a);
-        if (0..strips.len()).all(|k| prose[k] || atomic[k]) {
-            return if wide { Kind::Columns } else { Kind::Reject };
-        }
-        if any_atom {
-            // A picture beside text: independent columns when clearly apart.
-            return if narrowest >= 1.5 * size {
-                Kind::Columns
-            } else {
-                Kind::Reject
-            };
-        }
+        let boxes: Vec<Rect> = strips
+            .iter()
+            .map(|strip| union_all(strip.iter().map(|e| e.bbox)))
+            .collect();
+        let divided = boxes
+            .windows(2)
+            .all(|pair| super::guide::divides(ctx.page, &pair[0], &pair[1]));
+        let wide = divided || narrowest >= 1.0 * size || (narrowest >= 0.75 * size && fewest >= 8);
         // A strip of bullets or item numbers beside its text is a list.
         if strips.len() == 2 && !lines[0].is_empty() {
             let markers = lines[0].iter().filter(|l| marker_only(ctx, l)).count();
             if markers * 5 >= lines[0].len() * 3 {
                 return Kind::Reject;
             }
+        }
+        let any_atom = atomic.iter().any(|a| *a);
+        let parted = divided || narrowest >= 1.5 * size || (wide && fewest >= 8);
+        if any_atom && parted && !prose[0] {
+            let written = union_all(lines[0].iter().map(|l| l.bbox));
+            let clear = strips[0].iter().all(|entry| {
+                matches!(entry.item, Item::Word(_)) || entry.bbox.overlap_y(&written) <= 0.0
+            });
+            if clear
+                && let Some(Kind::Labels { side: 0, tops }) = side_labels(ctx, &lines, &prose, size)
+                && tops.len() >= 4
+            {
+                return Kind::Labels { side: 0, tops };
+            }
+        }
+        if (0..strips.len()).all(|k| prose[k] || atomic[k]) {
+            return if wide { Kind::Columns } else { Kind::Reject };
+        }
+        if any_atom {
+            // A picture beside text: independent columns when clearly apart.
+            return if parted { Kind::Columns } else { Kind::Reject };
         }
         // A contents list (titles, then page numbers) reads as lines, not cells.
         if strips.len() <= 3
@@ -753,6 +892,22 @@ impl Segmenter<'_, '_> {
         if wide && !ruled && fewest >= 4 && lines.iter().all(|strip| index_entries(ctx, strip)) {
             return Kind::IndexColumns;
         }
+        let regions = ctx.page.regions.as_deref().unwrap_or_default();
+        let tabular = regions
+            .iter()
+            .any(|r| r.tabular() && r.bbox.intersection_area(&bbox) > 0.3 * bbox.area());
+        // Repeated inset panels can be as short as a label above a
+        // single line of display text. Keep each pair in its own flow.
+        if !ruled && ctx.page.regions.is_none() && narrowest >= 2.0 * size && panels(ctx, &lines) {
+            return Kind::Columns;
+        }
+        if wide
+            && !ruled
+            && !tabular
+            && let Some(labels) = side_labels(ctx, &lines, &prose, size)
+        {
+            return labels;
+        }
         let cell_strips_aligned = (0..strips.len()).filter(|k| !prose[*k]).all(|k| {
             let hits = lines[k].iter().filter(|l| shared(l.baseline, k)).count();
             hits * 5 >= lines[k].len() * 3
@@ -778,6 +933,9 @@ impl Segmenter<'_, '_> {
             aligned_rows >= 3 || (aligned_rows >= 2 && (strips.len() >= 3 || ruled))
         };
         if table_like {
+            if wide && !ruled && !tabular && independent(ctx, &lines, size) {
+                return Kind::Columns;
+            }
             let body = trim(&lines, size);
             if !ruled && flowing_pair(ctx, &body, size) {
                 return Kind::Columns;
@@ -797,7 +955,20 @@ impl Segmenter<'_, '_> {
                     .filter(|r| r.cy() > bbox.y && r.cy() < bbox.bottom())
                     .map(Rect::cy)
                     .collect();
-                if let Some(table) = from_strips(ctx, &trimmed, &rule_ys) {
+                let supported = ctx.page.regions.as_ref().is_none_or(|regions| {
+                    regions
+                        .iter()
+                        .any(|r| r.tabular() && r.bbox.intersection_area(&bbox) > 0.3 * bbox.area())
+                });
+                let listed: f32 = regions
+                    .iter()
+                    .filter(|r| r.kind == RegionKind::ListItem)
+                    .map(|r| r.bbox.intersection_area(&bbox))
+                    .sum();
+                if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
+                    && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
+                    && self.expects(&table)
+                {
                     return Kind::Table(table);
                 }
             }
@@ -810,6 +981,17 @@ impl Segmenter<'_, '_> {
         Kind::Reject
     }
 
+    fn expects(&self, table: &TableNode) -> bool {
+        self.expected.is_none_or(|expected| {
+            let (mut sum, mut count) = (0.0, 0.0f32);
+            for id in table.words() {
+                sum += expected[id as usize];
+                count += 1.0;
+            }
+            sum >= TABULAR * count
+        })
+    }
+
     /// Horizontal rules directly above and below a region suggest a table.
     fn framed(&self, bbox: &Rect, size: f32) -> bool {
         let near = |y: f32| {
@@ -819,6 +1001,204 @@ impl Segmenter<'_, '_> {
         };
         near(bbox.y) && near(bbox.bottom())
     }
+}
+
+struct Label {
+    top: f32,
+    run_in: bool,
+}
+
+fn side_labels(ctx: &Ctx, lines: &[Vec<Line>], prose: &[bool], size: f32) -> Option<Kind> {
+    let colon = |line: &Line| {
+        let last = line.words.last().map(|id| ctx.word(*id).text.as_str());
+        let valued = lines.get(1).into_iter().flatten().any(|value| {
+            let first = value.words.first().map(|id| ctx.word(*id).text.as_str());
+            (value.baseline - line.baseline).abs() <= 0.4 * size
+                && first.is_some_and(|text| text.starts_with([':', '：']))
+        });
+        valued || last.is_some_and(|text| text.ends_with([':', '：']))
+    };
+    let titled = lines[0].len() >= 2
+        && lines[0].iter().filter(|l| colon(l)).count() * 5 >= lines[0].len() * 3;
+    let side = match prose {
+        _ if titled => 0,
+        [false, true] => 0,
+        [true, false] => 1,
+        _ => return None,
+    };
+    let (labels, body) = (&lines[side], &lines[1 - side]);
+    let figures = body.iter().filter(|line| {
+        let chars = || line.words.iter().flat_map(|id| ctx.word(*id).text.chars());
+        chars().filter(char::is_ascii_digit).count()
+            >= 2 * chars().filter(|c| c.is_alphabetic()).count().max(1)
+    });
+    if body.is_empty() || (body.len() >= 3 && figures.count() * 5 >= body.len() * 3) {
+        return None;
+    }
+    let left = body.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);
+    let right = body.iter().map(|l| l.bbox.right()).fold(f32::MIN, f32::max);
+    let gap = |at: usize| body[at].bbox.y - body[at - 1].bbox.bottom();
+    let mut gaps: Vec<f32> = (1..body.len()).map(gap).collect();
+    let usual = median(&mut gaps).max(0.0);
+    let opens = |at: usize| {
+        at == 0
+            || gap(at) > usual + 0.3 * size
+            || body[at - 1].bbox.right() < right - 0.2 * (right - left)
+    };
+    let beside = |line: &Line| {
+        body.iter()
+            .position(|l| (l.baseline - line.baseline).abs() <= 0.4 * size)
+    };
+    let straddled = |label: &Line| {
+        let below = body.iter().position(|l| l.baseline > label.baseline)?;
+        let above = below.checked_sub(1)?;
+        let close = body[below].baseline - body[above].baseline <= 2.0 * size;
+        let first = (0..=above).rev().find(|at| opens(*at))?;
+        let last = (below..body.len()).find(|at| *at + 1 == body.len() || opens(*at + 1))?;
+        let middle = (body[first].bbox.y + body[last].bbox.bottom()) / 2.0;
+        (close && !opens(below) && (middle - label.bbox.cy()).abs() <= 0.5 * size).then_some(first)
+    };
+    let mut groups: Vec<Vec<&Line>> = Vec::new();
+    for line in labels {
+        match groups.last_mut() {
+            Some(group)
+                if line.bbox.y - group[group.len() - 1].bbox.bottom() <= usual + 0.5 * size
+                    && !(titled && colon(line))
+                    && !beside(line).is_some_and(opens) =>
+            {
+                group.push(line);
+            }
+            _ => groups.push(vec![line]),
+        }
+    }
+    let worded = groups.iter().filter(|group| {
+        let mut words = group.iter().flat_map(|line| &line.words);
+        words.any(|id| {
+            let letters = ctx.word(*id).text.chars().filter(|c| c.is_alphabetic());
+            letters.count() >= 3
+        })
+    });
+    let widest = labels.iter().map(|l| l.bbox.w).fold(0.0, f32::max);
+    if groups.len() < 2
+        || (!titled && worded.count() * 5 < groups.len() * 4)
+        || (!titled && body.len() < groups.len())
+        || (!titled && widest > 0.5 * (right - left))
+        || groups.iter().any(|group| group.len() > 6)
+    {
+        return None;
+    }
+    let anchors: Vec<Option<usize>> = groups.iter().map(|group| beside(group[0])).collect();
+    let (mut anchored, mut expected) = (0, 0);
+    for (group, at) in groups.iter().zip(&anchors) {
+        if !titled || colon(group[group.len() - 1]) {
+            expected += 1;
+            anchored += usize::from(
+                at.is_some_and(|at| titled || opens(at)) || straddled(group[0]).is_some(),
+            );
+        }
+    }
+    if anchored * 5 < expected * 4 {
+        return None;
+    }
+    let brief = titled || body.len() <= 3 * groups.len();
+    let tops = groups
+        .iter()
+        .zip(anchors)
+        .map(|(group, at)| Label {
+            top: at
+                .or_else(|| straddled(group[0]))
+                .map_or(f32::MAX, |at| body[at].bbox.y)
+                .min(group[0].bbox.y),
+            run_in: brief && group.len() == 1 && at.is_some(),
+        })
+        .collect();
+    Some(Kind::Labels { side, tops })
+}
+
+fn panels(ctx: &Ctx, lines: &[Vec<Line>]) -> bool {
+    let Some([label, body, ..]) = lines.first().map(Vec::as_slice) else {
+        return false;
+    };
+    let aligned = |line: &Line, other: &Line| {
+        (line.baseline - other.baseline).abs() < 0.25 * line.size
+            && (line.size - other.size).abs() < 0.1 * line.size
+    };
+    lines.len() >= 2
+        && body.size > 1.2 * label.size
+        && lines.iter().all(|strip| {
+            let [head, text, ..] = strip.as_slice() else {
+                return false;
+            };
+            strip.len() <= 3
+                && aligned(head, label)
+                && aligned(text, body)
+                && !head.ocr_typography
+                && !text.ocr_typography
+                && (text.bbox.x - head.bbox.x).abs() < head.size
+                && (0.0..=3.0 * head.size).contains(&(text.bbox.y - head.bbox.bottom()))
+                && [head, text].iter().all(|line| {
+                    line.words
+                        .first()
+                        .is_some_and(|id| ctx.word(*id).text.starts_with(char::is_alphabetic))
+                })
+        })
+}
+
+fn independent(ctx: &Ctx, lines: &[Vec<Line>], size: f32) -> bool {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Start {
+        Opens,
+        Continues,
+        Unknown,
+    }
+    let starts = |strip: &[Line]| -> Vec<Start> {
+        let mut rights: Vec<f32> = strip.iter().map(|l| l.bbox.right()).collect();
+        let edge = quantile(&mut rights, 0.9);
+        let wrapped = |at: usize| {
+            let (above, line) = (&strip[at - 1], &strip[at]);
+            let first = ctx.word(line.words[0]).bbox.w;
+            line.bbox.y - above.bbox.bottom() <= 0.8 * size
+                && above.bbox.right() + 0.25 * size + first > edge
+        };
+        (0..strip.len())
+            .map(|at| {
+                let first = strip[at].words.first();
+                let sign = first.and_then(|id| ctx.word(*id).text.chars().next());
+                match sign {
+                    Some(c) if at > 0 && c.is_lowercase() => Start::Continues,
+                    Some(c) if c.is_lowercase() => Start::Unknown,
+                    Some(_) if at == 0 || !wrapped(at) => Start::Opens,
+                    _ => Start::Unknown,
+                }
+            })
+            .collect()
+    };
+    let kinds: Vec<Vec<Start>> = lines.iter().map(|strip| starts(strip)).collect();
+    let flowing = kinds.iter().all(|kinds| {
+        let wrapped = kinds.iter().filter(|k| **k == Start::Continues).count();
+        wrapped >= 3 && wrapped * 6 >= kinds.len()
+    });
+    if !flowing {
+        return false;
+    }
+    let (mut together, mut apart) = (0, 0);
+    for (k, strip) in lines.iter().enumerate() {
+        for (line, kind) in strip.iter().zip(&kinds[k]) {
+            for (other, theirs) in lines[k + 1..].iter().zip(&kinds[k + 1..]) {
+                let level = other
+                    .iter()
+                    .position(|l| (l.baseline - line.baseline).abs() <= 0.3 * size);
+                match level.map(|at| (*kind, theirs[at])) {
+                    Some((Start::Opens, Start::Opens)) => together += 1,
+                    Some((Start::Opens, Start::Continues) | (Start::Continues, Start::Opens)) => {
+                        apart += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    apart >= 3 && 4 * apart >= together
 }
 
 pub(super) fn index_entries(ctx: &Ctx, strip: &[Line]) -> bool {
@@ -866,7 +1246,7 @@ fn flowing_pair(ctx: &Ctx, lines: &[Vec<Line>], size: f32) -> bool {
             }
             let long = s
                 .iter()
-                .filter(|l| l.chars >= 20 && l.words.len() >= 5 && l.bbox.w > 8.0 * size)
+                .filter(|l| l.chars >= 20 && l.tokens >= 5 && l.bbox.w > 8.0 * size)
                 .count();
             long * 2 >= s.len()
                 && s.iter()

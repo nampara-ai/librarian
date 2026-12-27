@@ -1,15 +1,19 @@
 //! Table construction: cells from a drawn grid, or rows and columns from
 //! aligned text when no grid was drawn.
-mod framed;
+pub(super) mod columns;
+pub(super) mod framed;
 pub(super) mod grouped;
+pub mod open;
 pub(super) mod paint;
 mod panels;
+pub(crate) mod refine;
 mod series;
+pub(super) mod shaped;
 mod tracks;
-use super::Rect;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
 use super::text::{Ctx, Line, lines_from};
+use super::{Element, Rect, Role};
 
 #[derive(Debug, Clone)]
 pub(crate) struct TableCell {
@@ -30,17 +34,66 @@ pub(crate) struct TableNode {
     pub cells: Vec<TableCell>,
     /// Cell boundaries come from lines drawn in the file.
     pub ruled: bool,
+    pub modelled: bool,
     pub confidence: f32,
 }
 
 impl TableNode {
+    pub(crate) fn numeric(&self, ctx: &Ctx) -> bool {
+        let text = |cell: &TableCell| -> String {
+            cell.words
+                .iter()
+                .map(|id| ctx.word(*id).text.as_str())
+                .collect()
+        };
+        mostly_figures(
+            self.rows,
+            self.cells.iter().map(|c| (c.row, c.col, text(c))),
+        )
+    }
+
+    pub(crate) fn filled(&self) -> bool {
+        let busy = (0..self.rows)
+            .filter(|row| {
+                self.cells
+                    .iter()
+                    .filter(|c| c.row == *row && !c.words.is_empty())
+                    .count()
+                    >= 2
+            })
+            .count();
+        self.rows >= 3 && self.cols >= 2 && busy * 2 >= self.rows as usize
+    }
+
     pub fn words(&self) -> impl Iterator<Item = u32> + '_ {
         self.cells.iter().flat_map(|c| c.words.iter().copied())
     }
 }
 
-/// Fill a drawn grid with the words that lie inside its cells.
-pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+fn mostly_figures(rows: u32, cells: impl Iterator<Item = (u32, u32, String)>) -> bool {
+    let (mut figures, mut all, mut labels) = (0usize, 0usize, 0usize);
+    for (_, col, text) in cells.filter(|(row, _, text)| *row > 0 && !text.trim().is_empty()) {
+        let digits = text.chars().filter(char::is_ascii_digit).count();
+        let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+        all += 1;
+        let figure = digits >= 2 * letters;
+        figures += usize::from(figure);
+        labels += usize::from(figure && col == 0);
+    }
+    rows >= 3 && figures * 2 >= all && figures > labels
+}
+
+impl Element {
+    pub fn tabulates_figures(&self) -> bool {
+        self.role == Role::Table
+            && mostly_figures(
+                self.rows,
+                self.cells.iter().map(|c| (c.row, c.col, c.text.clone())),
+            )
+    }
+}
+
+fn inside_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Vec<u32>> {
     let area = grid.bbox.grow(1.5);
     let inside: Vec<u32> = (0..ctx.page.words.len() as u32)
         .filter(|id| available[*id as usize] && area.contains_center(&ctx.word(*id).bbox))
@@ -48,9 +101,63 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     if inside.len() < 2 {
         return None;
     }
-    if grid.rows_only {
-        return from_row_bands(ctx, grid, &inside);
+    Some(inside)
+}
+
+/// Index each word once, even when many cells span the same rows.
+/// Keep the direct scan for small tables or unusable row geometry.
+fn ruled_homes(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<Vec<Option<usize>>> {
+    let edges = &grid.row_edges;
+    if grid.cells.len() < 32 || inside.len() < 8 || edges.len() < 2 || !edges.is_sorted() {
+        return None;
     }
+    let mut rows = vec![Vec::new(); edges.len() - 1];
+    // Interior cuts put the outer margins in the first and last rows.
+    let cuts = &edges[1..rows.len()];
+    for (pos, &id) in inside.iter().enumerate() {
+        let bbox = ctx.word(id).bbox;
+        let (x, y) = (bbox.cx(), bbox.cy());
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let row = cuts.partition_point(|&edge| edge <= y);
+        rows[row].push((x, pos));
+    }
+    for row in &mut rows {
+        row.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    }
+
+    let mut homes = vec![None; inside.len()];
+    for (index, cell) in grid.cells.iter().enumerate() {
+        let rect = cell.rect.grow(0.5);
+        let area = cell.rect.area();
+        // Use the exact expanded interval. Centers on a cut belong to
+        // the lower row, including a bottom edge that lands on that cut.
+        let first = cuts.partition_point(|&edge| edge <= rect.y);
+        let last = cuts.partition_point(|&edge| edge <= rect.bottom());
+        for row in rows.get(first..=last)? {
+            let left = row.partition_point(|&(x, _)| x < rect.x);
+            for &(x, pos) in &row[left..] {
+                if x > rect.right() {
+                    break;
+                }
+                // As in min_by, the first cell wins an equal-area tie.
+                if rect.contains_center(&ctx.word(inside[pos]).bbox)
+                    && homes[pos].is_none_or(|old: usize| {
+                        area.total_cmp(&grid.cells[old].rect.area()).is_lt()
+                    })
+                {
+                    homes[pos] = Some(index);
+                }
+            }
+        }
+    }
+    Some(homes)
+}
+
+fn ruled(ctx: &Ctx, grid: &Grid, available: &[bool], inside: Vec<u32>) -> Option<TableNode> {
+    let area = grid.bbox.grow(1.5);
+    let homes = ruled_homes(ctx, grid, &inside);
     let mut cells: Vec<TableCell> = grid
         .cells
         .iter()
@@ -64,14 +171,16 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
             rect: c.rect,
         })
         .collect();
-    for id in inside {
+    for (pos, id) in inside.into_iter().enumerate() {
         let bbox = ctx.word(id).bbox;
-        let home = cells
-            .iter_mut()
-            .filter(|c| c.rect.grow(0.5).contains_center(&bbox))
-            .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()));
-        if let Some(cell) = home {
-            cell.words.push(id);
+        let home = match &homes {
+            Some(homes) => homes[pos],
+            None => (0..cells.len())
+                .filter(|&i| cells[i].rect.grow(0.5).contains_center(&bbox))
+                .min_by(|&a, &b| cells[a].rect.area().total_cmp(&cells[b].rect.area())),
+        };
+        if let Some(index) = home {
+            cells[index].words.push(id);
         } else if let Some(cell) = cells.iter_mut().min_by(|a, b| {
             let distance = |c: &TableCell| (c.rect.cx() - bbox.cx()).hypot(c.rect.cy() - bbox.cy());
             distance(a).total_cmp(&distance(b))
@@ -158,7 +267,7 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     if cells.len() >= 12 && filled * 5 < cells.len() {
         return None;
     }
-    let mut table = TableNode {
+    Some(TableNode {
         bbox: match extra_left {
             Some(left) => {
                 Rect::from_edges(left, grid.bbox.y, grid.bbox.right(), grid.bbox.bottom())
@@ -169,9 +278,27 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         cols: grid.cols + u32::from(extra_left.is_some()),
         cells,
         ruled: true,
+        modelled: false,
         confidence: if grid.ambiguous { 0.55 } else { 0.95 },
-    };
+    })
+}
+
+/// Fill a drawn grid with the words that lie inside its cells.
+pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+    let inside = inside_grid(ctx, grid, available)?;
+    if grid.rows_only {
+        return from_row_bands(ctx, grid, &inside);
+    }
+    let mut table = ruled(ctx, grid, available, inside)?;
+    let columns = refine::columns_of(&table);
+    refine::unspan(ctx, &mut table, &columns);
     drop_empty_tracks(&mut table);
+    if table.cols == 1 {
+        let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();
+        if written_across(lines_from(ctx, &words).iter(), table.bbox.w) {
+            return None;
+        }
+    }
     if let Some(records) = tracks::read(ctx, &table) {
         return Some(records);
     }
@@ -181,6 +308,41 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     }
     mark_header(ctx, &mut table);
     Some(table)
+}
+
+/// Prefer independent evidence for records over a field inferred from whitespace.
+/// The record readers need the original spans, before generic cell splitting.
+/// Never promote an ordinary grid just because it contains some numbers.
+pub(super) fn measured(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<TableNode> {
+    if grid.ambiguous || grid.rows_only && grid.rows < 2 {
+        return None;
+    }
+    if !grid.rows_only && grid.cols < 3 {
+        return None;
+    }
+    let inside = inside_grid(ctx, grid, available)?;
+    if grid.rows_only {
+        let bands: Vec<_> = words_by_band(ctx, &grid.row_edges, &inside)
+            .iter()
+            .map(|words| lines_from(ctx, words))
+            .collect();
+        return series::read(ctx, grid, &bands);
+    }
+    let mut table = ruled(ctx, grid, available, inside)?;
+    drop_empty_tracks(&mut table);
+    if let Some(records) = tracks::read(ctx, &table) {
+        return Some(records);
+    }
+    expand_data_bands(ctx, &mut table);
+    if let Some(panels) = panels::read(ctx, &table) {
+        return Some(panels);
+    }
+    if let Some(mut body) = paint::records(ctx, &table, available)
+        && grouped::join(ctx, &mut table, &mut body, true)
+    {
+        return Some(table);
+    }
+    grouped::attach_aligned(ctx, &mut table, available).then_some(table)
 }
 
 /// Some statistical tables rule the header and the column borders, but leave
@@ -229,12 +391,62 @@ fn split_data_band(
         let chars = line.words.iter().flat_map(|&id| ctx.word(id).text.chars());
         chars.clone().any(|c| c.is_numeric()) && !chars.clone().any(char::is_alphabetic)
     };
-    let anchors = columns
+    let (labels, amounts) = columns.split_first()?;
+    let track = columns
         .iter()
         .filter(|col| {
             col.len() >= 3 && col.iter().filter(|line| numeric(line)).count() * 5 >= col.len() * 4
         })
-        .max_by_key(|col| col.len())?;
+        .max_by_key(|col| col.len());
+    // A section header above complete tracks with dotted leaders is
+    // intentionally empty on the numeric side. Preserve that interpretation.
+    let leads = |line: &Line| {
+        line.words
+            .iter()
+            .any(|&i| ctx.word(i).text.contains("...") || ctx.word(i).text.contains("…"))
+    };
+    let sectional = track.is_some_and(|anchors| {
+        labels.len() > anchors.len()
+            && labels.iter().filter(|line| leads(line)).count() == anchors.len()
+            && labels.iter().filter(|line| !leads(line)).all(|l| {
+                l.words.len() <= 6
+                    && l.words
+                        .iter()
+                        .all(|&i| !ctx.word(i).text.chars().any(char::is_numeric))
+            })
+            && columns
+                .iter()
+                .skip(1)
+                .filter(|col| col.len() == anchors.len() && col.iter().all(numeric))
+                .count()
+                >= 2
+            && labels
+                .iter()
+                .filter(|line| leads(line))
+                .zip(anchors)
+                .all(|(l, a)| (a.baseline - l.baseline).abs() <= 0.4 * l.size.max(a.size).max(1.))
+    });
+    // Debit and credit can alternate. Then even the longest numeric column
+    // misses records. Keep the drawn columns and try compact row labels as
+    // anchors. Every label must have an aligned amount, checked below.
+    let sparse = !sectional
+        && first_row > 0
+        && labels.len() >= 4
+        && cells.iter().all(|cell| cell.colspan == 1)
+        && labels.iter().all(|line| {
+            line.tokens <= 5
+                && line.chars <= 48
+                && line
+                    .words
+                    .iter()
+                    .any(|&id| ctx.word(id).text.chars().any(char::is_alphabetic))
+        })
+        && labels.windows(2).all(|w| w[0].bbox.bottom() <= w[1].bbox.y)
+        && amounts.iter().filter(|col| col.len() >= 2).count() >= 2
+        && amounts
+            .iter()
+            .all(|col| col.len() < labels.len() && col.iter().all(numeric));
+    let anchors = if sparse { labels } else { track? };
     // Each anchored value must be on its own visual line. A heading with
     // stacked units, or a long wrapped description next to one value, does
     // not establish rows. A competing track of repeated entries merits review.
@@ -242,7 +454,7 @@ fn split_data_band(
         .iter()
         .filter(|c| c.len() * 5 >= anchors.len() * 4)
         .count();
-    if major < 2 {
+    if !sparse && major < 2 {
         return None;
     }
     // With just one numeric track, a second column needs to resemble labels,
@@ -253,41 +465,16 @@ fn split_data_band(
             col.len() * 5 >= anchors.len() * 4
                 && col
                     .iter()
-                    .filter(|line| numeric(line) || (line.words.len() <= 5 && line.chars <= 48))
+                    .filter(|line| numeric(line) || (line.tokens <= 5 && line.chars <= 48))
                     .count()
                     * 5
                     >= col.len() * 4
         })
         .count();
-    if compact_tracks < 2 {
+    if !sparse && compact_tracks < 2 {
         *confidence = confidence.min(0.55);
         return None;
     }
-    let labels = columns.first()?;
-    let leads = |line: &Line| {
-        line.words
-            .iter()
-            .any(|&i| ctx.word(i).text.contains("...") || ctx.word(i).text.contains("…"))
-    };
-    let sectional = labels.len() > anchors.len()
-        && labels.iter().filter(|line| leads(line)).count() == anchors.len()
-        && labels.iter().filter(|line| !leads(line)).all(|l| {
-            l.words.len() <= 6
-                && l.words
-                    .iter()
-                    .all(|&i| !ctx.word(i).text.chars().any(char::is_numeric))
-        })
-        && columns
-            .iter()
-            .skip(1)
-            .filter(|col| col.len() == anchors.len() && col.iter().all(numeric))
-            .count()
-            >= 2
-        && labels
-            .iter()
-            .filter(|line| leads(line))
-            .zip(anchors)
-            .all(|(l, a)| (a.baseline - l.baseline).abs() <= 0.4 * l.size.max(a.size).max(1.));
     let anchors = if sectional { labels } else { anchors };
     // Bound the materialized cells on unusually sparse or pathological input.
     let words: usize = cells.iter().map(|c| c.words.len()).sum();
@@ -308,8 +495,9 @@ fn split_data_band(
                         .abs()
                         .total_cmp(&(anchors[b].baseline - line.baseline).abs())
                 })?;
-            if (anchors[home].baseline - line.baseline).abs()
-                > 0.4 * line.size.max(anchors[home].size).max(1.)
+            if (sparse && !rows[home].is_empty())
+                || (anchors[home].baseline - line.baseline).abs()
+                    > 0.4 * line.size.max(anchors[home].size).max(1.)
             {
                 aligned = false;
             }
@@ -320,7 +508,9 @@ fn split_data_band(
     // A numerical sequence alongside several wrapped paragraphs is ambiguous.
     // Leave its word group intact and expose the uncertainty to the reader.
     if !aligned
-        || !sectional
+        || sparse && (0..anchors.len()).any(|i| bands[1..].iter().all(|col| col[i].is_empty()))
+        || !sparse
+            && !sectional
             && bands
                 .iter()
                 .filter(|col| col.iter().filter(|r| !r.is_empty()).count() * 5 >= anchors.len() * 4)
@@ -382,6 +572,20 @@ fn drop_empty_tracks(table: &mut TableNode) {
                 *slot = true;
             }
         }
+    }
+    if table.modelled {
+        let mut held = vec![false; cols];
+        let filled = || table.cells.iter().filter(|c| !c.words.is_empty());
+        for cell in filled().filter(|c| c.colspan == 1) {
+            held[cell.col as usize] = true;
+        }
+        for cell in filled().filter(|c| c.colspan > 1) {
+            let span = cell.col as usize..((cell.col + cell.colspan) as usize).min(cols);
+            if !held[span.clone()].contains(&true) {
+                held[span.start] = true;
+            }
+        }
+        col_used = held;
     }
     let renumber = |used: &[bool]| -> Vec<u32> {
         let mut next = 0;
@@ -474,8 +678,9 @@ fn mark_header(ctx: &Ctx, table: &mut TableNode) {
             .take(2)
             .count()
             == 2;
+    let heading = refine::layered(ctx, table, 1 + u32::from(units || grouped_labels));
     for cell in &mut table.cells {
-        cell.header = cell.row == 0 || ((units || grouped_labels) && cell.row == 1);
+        cell.header = cell.row < heading;
     }
 }
 
@@ -496,12 +701,17 @@ pub(crate) fn column_gaps(lines: &[Line], min: f32) -> Vec<(f32, f32)> {
 
 /// A grid with horizontal lines only. When the lines separate individual rows
 /// the bands are the rows and columns come from the text.
-fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
-    let edges = &grid.row_edges;
-    let bands = edges.len().saturating_sub(1);
-    if bands < 2 {
-        return framed::framed(ctx, grid, inside);
+fn written_across<'a>(lines: impl Iterator<Item = &'a Line>, width: f32) -> bool {
+    let (mut all, mut full) = (0, 0);
+    for line in lines {
+        all += 1;
+        full += usize::from(line.bbox.w >= 0.7 * width);
     }
+    all >= 5 && full * 5 >= all * 2
+}
+
+fn words_by_band(ctx: &Ctx, edges: &[f32], inside: &[u32]) -> Vec<Vec<u32>> {
+    let bands = edges.len().saturating_sub(1);
     let band_of = |y: f32| -> Option<usize> {
         (0..bands).find(|b| y >= edges[*b] - 0.5 && y <= edges[*b + 1] + 0.5)
     };
@@ -511,6 +721,16 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
             band_words[band].push(id);
         }
     }
+    band_words
+}
+
+fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
+    let edges = &grid.row_edges;
+    let bands = edges.len().saturating_sub(1);
+    if bands < 2 {
+        return framed::framed(ctx, grid, inside);
+    }
+    let band_words = words_by_band(ctx, edges, inside);
     let used: Vec<usize> = (0..bands).filter(|b| !band_words[*b].is_empty()).collect();
     if used.len() < 2 {
         return None;
@@ -541,7 +761,10 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
         // Rules between paragraphs divide sections; a one-column table has
         // short entries, one or two lines to a row.
         let mut chars: Vec<f32> = all_lines.iter().map(|l| l.chars as f32).collect();
-        if band_lines.iter().any(|b| b.len() > 2) || median(&mut chars) > 50.0 {
+        if band_lines.iter().any(|b| b.len() > 2)
+            || median(&mut chars) > 50.0
+            || written_across(band_lines.iter().flatten(), grid.bbox.w)
+        {
             return None;
         }
     }
@@ -578,6 +801,7 @@ fn from_row_bands(ctx: &Ctx, grid: &Grid, inside: &[u32]) -> Option<TableNode> {
         cols: cols as u32,
         cells,
         ruled: true,
+        modelled: false,
         confidence: 0.85,
     })
 }
@@ -713,6 +937,7 @@ pub(crate) fn from_strips(ctx: &Ctx, strips: &[Vec<Line>], rules: &[f32]) -> Opt
         cols: cols as u32,
         cells,
         ruled: false,
+        modelled: false,
         confidence: (nonempty as f32 / total.max(1) as f32).clamp(0.3, 0.9),
     })
 }
@@ -722,12 +947,9 @@ pub(crate) fn prose_like(lines: &[Line], size: f32) -> bool {
     if lines.len() < 3 {
         return false;
     }
-    let left = lines.iter().map(|l| l.bbox.x).fold(f32::MAX, f32::min);
-    let right = lines
-        .iter()
-        .map(|l| l.bbox.right())
-        .fold(f32::MIN, f32::max);
-    let width = right - left;
+    let mut lefts: Vec<f32> = lines.iter().map(|l| l.bbox.x).collect();
+    let mut rights: Vec<f32> = lines.iter().map(|l| l.bbox.right()).collect();
+    let width = quantile(&mut rights, 0.9) - quantile(&mut lefts, 0.1);
     if width < 8.0 * size {
         return false;
     }
@@ -850,6 +1072,7 @@ fn sectioned(
             cols: 1,
             cells,
             ruled: true,
+            modelled: false,
             confidence: 0.8,
         });
     }
@@ -869,4 +1092,99 @@ fn sectioned(
     table.ruled = true;
     table.confidence = table.confidence.max(0.8);
     Some(table)
+}
+
+#[cfg(test)]
+mod sparse_band_tests {
+    use super::*;
+    use crate::layout::{PageInput, Word, text::DocStats};
+
+    fn ledger(amounts: &[(u32, f32)]) -> Option<Vec<TableCell>> {
+        band(["Elm", "Fir", "Pine", "Beech"], amounts)
+    }
+
+    fn band(labels: [&str; 4], amounts: &[(u32, f32)]) -> Option<Vec<TableCell>> {
+        let mut page = PageInput::default();
+        let mut cells: Vec<TableCell> = (0..3)
+            .map(|col| TableCell {
+                row: 1,
+                col,
+                rowspan: 1,
+                colspan: 1,
+                header: false,
+                words: Vec::new(),
+                rect: Rect::new(col as f32 * 100., 10., 100., 80.),
+            })
+            .collect();
+        let mut add = |col: u32, y: f32, text: &str| {
+            cells[col as usize].words.push(page.words.len() as u32);
+            page.words.push(Word {
+                text: text.into(),
+                bbox: Rect::new(12. + col as f32 * 100., y - 7., 40., 7.),
+                size: 10.,
+                baseline: y,
+                confidence: 1.,
+                ..Default::default()
+            });
+        };
+        for (i, text) in labels.iter().enumerate() {
+            add(0, 20. + i as f32 * 20., text);
+        }
+        for &(col, y) in amounts {
+            add(col, y, &format!("${y:.2}"));
+        }
+        let stats = DocStats::measure(std::iter::once(&page));
+        let ctx = Ctx {
+            page: &page,
+            fonts: &[],
+            stats: &stats,
+        };
+        let mut confidence = 0.95;
+        split_data_band(&ctx, &cells, 1, &mut confidence).map(|(_, cells)| cells)
+    }
+
+    #[test]
+    fn section_heading_can_leave_both_numeric_columns_blank() {
+        let cells = band(
+            ["Expenses", "Fuel...", "Rent...", "Power..."],
+            &[(1, 40.), (2, 40.), (1, 60.), (2, 60.), (1, 80.), (2, 80.)],
+        )
+        .unwrap();
+        assert_eq!(cells.len(), 12);
+        for c in cells {
+            if c.col == 0 {
+                assert_eq!(c.words, [c.row - 1]);
+            } else if c.row == 1 {
+                assert!(c.words.is_empty());
+            } else {
+                assert_eq!(c.words, [4 + (c.row - 2) * 2 + c.col - 1]);
+            }
+        }
+    }
+
+    #[test]
+    fn alternating_amounts_keep_their_drawn_columns_and_blank_cells() {
+        let cells = ledger(&[(1, 20.), (2, 40.), (1, 61.), (2, 80.)]).unwrap();
+        assert_eq!(cells.len(), 12);
+        for i in 0u32..4 {
+            let cell = |col| {
+                cells
+                    .iter()
+                    .find(|c| c.row == i + 1 && c.col == col)
+                    .unwrap()
+            };
+            assert_eq!(cell(0).words, [i]);
+            assert_eq!(cell(1 + i % 2).words, [4 + i]);
+            assert!(cell(2 - i % 2).words.is_empty());
+        }
+    }
+
+    #[test]
+    fn unpaired_or_displaced_amounts_cannot_justify_sparse_rows() {
+        // One label has no amount. The preceding row has both.
+        assert!(ledger(&[(1, 20.), (2, 20.), (1, 60.), (2, 80.)]).is_none());
+        assert!(ledger(&[(1, 20.), (2, 47.), (1, 60.), (2, 80.)]).is_none());
+        // Two distinct visual lines in the same slot are ambiguous.
+        assert!(ledger(&[(1, 17.), (1, 23.), (2, 40.), (1, 60.), (2, 80.)]).is_none());
+    }
 }

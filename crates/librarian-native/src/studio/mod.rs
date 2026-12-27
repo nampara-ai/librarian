@@ -2,9 +2,9 @@
 //! opens a credential store or fetches a missing engine.
 pub mod comparison;
 pub use comparison::{Report as ComparisonReport, compare_projects};
-mod diagnostics;
+pub(crate) mod diagnostics;
 pub mod host;
-pub(crate) use diagnostics::{bundled_asset, engines_path};
+pub(crate) use diagnostics::{bundled_asset, engines_path, structure_assets};
 pub use diagnostics::{
     bundled_ranker, readiness, restrict_discovery, restricted, standalone_binary,
 };
@@ -36,6 +36,14 @@ pub enum JobIssue {
     Replies,
     #[error("{0}")]
     Destination(String),
+    #[error(
+        "Rereading would change a continuation on protected page {0}. The original project is unchanged."
+    )]
+    ProtectedContinuation(u32),
+    #[error(
+        "Cannot rule out covered text on page {0}. Inspect source.pdf and reimport it into a new project before refining."
+    )]
+    RefinementCheck(u32),
 }
 
 /// The UI must distinguish an unsuccessful edit from a committed edit whose
@@ -95,7 +103,7 @@ pub enum CacheMode {
 }
 mod inference;
 mod proof;
-mod runtime;
+pub(crate) mod runtime;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod supervisor;
@@ -301,7 +309,11 @@ impl Import<'_> {
             &pdfium,
             &snapshot,
             storage::regular(&snapshot)?,
-            (self.ocr != Recognize::Off).then_some(&mut reader),
+            parse::Engines {
+                reader: (self.ocr != Recognize::Off).then_some(&mut reader),
+                modelled: None,
+                drawing: None,
+            },
             None,
             |page, pages| {
                 check()?;
