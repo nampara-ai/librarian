@@ -203,6 +203,9 @@ fn calendar(s: &str) -> bool {
         .split(|c: char| !c.is_alphabetic())
         .filter(|w| !w.is_empty())
     {
+        if last.eq_ignore_ascii_case("to") && w.eq_ignore_ascii_case("date") {
+            return false;
+        }
         if [
             "per", "each", "every", "prior", "current", "previous", "next", "full", "ending",
             "ended", "over", "same", "this",
@@ -238,6 +241,17 @@ fn calendar(s: &str) -> bool {
     .any(|t| last.eq_ignore_ascii_case(t))
 }
 
+// Shape check for a possible compact date. No claim of a valid date.
+fn calendar_number(s: &str) -> bool {
+    if !matches!(s.len(), 4 | 8) || !s.bytes().all(|v| v.is_ascii_digit()) {
+        return false;
+    }
+    matches!(s[..4].parse::<u16>(), Ok(1800..=2199))
+        && (s.len() == 4
+            || (matches!(s[4..6].parse::<u8>(), Ok(1..=12))
+                && matches!(s[6..].parse::<u8>(), Ok(1..=31))))
+}
+
 fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
     let mut protected: Vec<_> = columns
         .iter()
@@ -258,7 +272,7 @@ fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
         if text.bytes().any(|v| v.is_ascii_digit()) {
             number_columns[k] = true;
         }
-        if text.len() == 4 && matches!(text.parse::<u16>(), Ok(1800..=2199)) {
+        if calendar_number(text) {
             years[k] = years[k].saturating_add(1);
         } else if !matches!(text, "–" | "—" | "-") {
             years[k] = u32::MAX;
@@ -274,6 +288,14 @@ fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
 
 fn marker(s: &str) -> bool {
     let s = s.trim();
+    // A hyphen inside a word is not a free-standing sign.
+    if let Some((a, b)) = s.split_once('-')
+        && a.chars().next_back().is_some_and(char::is_alphabetic)
+        && b.starts_with(char::is_alphabetic)
+        && a.chars().chain(b.chars()).all(char::is_alphabetic)
+    {
+        return false;
+    }
     !s.is_empty()
         && !s.chars().any(char::is_numeric)
         && s.chars().any(|c| {

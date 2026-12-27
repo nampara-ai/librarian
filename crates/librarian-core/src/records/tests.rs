@@ -154,10 +154,39 @@ fn an_off_baseline_amount_stays_unresolved() {
         .remove(0);
     let b = t.band.unwrap();
     assert_eq!(b.links.len(), 3);
+    assert_eq!(b.links[0].amount_cell, [1, 1]);
+    assert!(b.links.iter().all(|l| l.relation == Relation::Same));
+    // Exchange source heading assignments without moving PDF words.
+    // The independent observation is unchanged and both columns disagree.
+    v["document"]["elements"][0]["cells"][1]["words"] = json!([2]);
+    v["document"]["elements"][0]["cells"][2]["words"] = json!([1]);
+    let check = |v: &Value| {
+        check_bands(&serde_json::to_vec(v).unwrap(), None)
+            .unwrap()
+            .tables
+            .remove(0)
+    };
+    let swapped = check(&v);
+    assert!(swapped.review.contains("band_conflict"));
+    assert!(
+        swapped
+            .band
+            .unwrap()
+            .links
+            .iter()
+            .all(|l| l.relation == Relation::Different)
+    );
+    v["document"]["elements"][0]["cells"][3]["text"] = json!("42");
+    assert_eq!(
+        check(&v).band.unwrap().links[0].relation,
+        Relation::Incomplete
+    );
     assert_eq!(b.unresolved, [8]);
     assert_eq!(b.unpaired_labels, [vec![7]]);
     assert_eq!(t.records[3].cells[1].text, "38");
     v["pages"][0]["rules"] = json!([]);
+    assert!(check(&v).review.contains("band_unavailable"));
+    assert!(!read(&v).review.contains("band_unavailable"));
     assert!(
         check_bands(&serde_json::to_vec(&v).unwrap(), None)
             .unwrap()
@@ -358,4 +387,43 @@ fn repeated_schedules_keep_context_without_conflating_sums() {
     let t = read(&v);
     assert!(t.records[5].section_rows.is_empty());
     assert!(t.records[12].section_rows.is_empty());
+}
+
+#[test]
+fn calendar_and_description_boundaries() {
+    let t = read(&fixture(&[
+        ["Division", "Date opened", "Month-to-date"],
+        ["East", "20251201", "1980"],
+        ["West", "20240315", "2009"],
+    ]));
+    for row in &t.records[1..] {
+        assert_eq!(row.figures.len(), 1);
+        assert_eq!(row.figures[0].col, 2);
+    }
+    let t = read(&fixture(&[
+        ["Item", "Action", "Amount"],
+        ["Lease", "Re-up", "2000"],
+        ["Parts", "− USDT", "300"],
+    ]));
+    assert_eq!(t.records[1].figures.len(), 1);
+    assert!(t.records[2].figures.is_empty());
+}
+
+#[test]
+fn stacked_heading_comparison_checks_the_word_sequence() {
+    let mut t = read(&fixture(&[
+        ["Item", "Dr.", "Cr."],
+        ["", "Balance", "Balance"],
+        ["Cash", "20", "10"],
+    ]));
+    t.records[0].cells[1].words = vec![1];
+    t.records[1].cells[1].words = vec![4, 5];
+    t.records[2].cells[0].words = vec![8];
+    t.records[2].cells[1].words = vec![9];
+    t.columns[1].header_cells = vec![[0, 1], [1, 1]];
+    let check = |heading: &[u32]| bands::relation(&t, &t.records[2].cells[1], &[8], heading);
+    assert_eq!(check(&[1, 4, 5]), Relation::Same);
+    assert_eq!(check(&[4, 5]), Relation::Same);
+    assert_eq!(check(&[1, 5, 4]), Relation::Different);
+    assert_eq!(check(&[5, 4]), Relation::Different);
 }

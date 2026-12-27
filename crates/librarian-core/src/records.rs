@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use amounts::{Check, Figure, Swap};
-pub use bands::{Band, Link};
+pub use bands::{Band, Link, Relation};
 pub use roles::Kind;
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;

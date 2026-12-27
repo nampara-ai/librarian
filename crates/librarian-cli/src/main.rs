@@ -63,7 +63,7 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
-        /// Check sparse ledgers, including partial dividers, against native PDF words and rules. Requires parse --words.
+        /// Compare sparse ledger cells and headings with native PDF words and rules. Flags conflicting or missing readings. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
         /// Print the JSON Schema of the records report.

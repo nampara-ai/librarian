@@ -3,7 +3,7 @@
 //! boundaries for columns. Match amounts to a common baseline or to
 //! the center of a wrapped label inside a fully ruled row.
 mod frame;
-use super::{Report, Table, amounts::amount, charge};
+use super::{Kind, Report, Table, amounts::amount, charge};
 use crate::layout::{Origin, Rect, Word};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,12 +19,25 @@ pub struct Band {
     pub unpaired_labels: Vec<Vec<u32>>,
 }
 
+/// Compare the spatial proposal to the ordinary row label and printed
+/// header. Agreement concerns word addresses. It does not validate a value.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Relation {
+    Same,
+    Different,
+    Incomplete,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct Link {
     /// Page-local word indices in line order and then horizontal order.
     pub label: Vec<u32>,
     pub header: Vec<u32>,
     pub amount: u32,
+    /// Original cell containing the amount word, as [row, column].
+    pub amount_cell: [u32; 2],
+    pub relation: Relation,
 }
 
 #[derive(Deserialize)]
@@ -78,34 +91,68 @@ pub(super) fn attach(report: &mut Report, bytes: &[u8]) -> Result<(), &'static s
             if !band.unresolved.is_empty() || !band.unpaired_labels.is_empty() {
                 table.review.insert("band_unpaired".into());
             }
-            if !corroborated(table, band) {
+            if band.links.iter().any(|l| l.relation != Relation::Same) {
                 table.review.insert("band_disagrees".into());
             }
+            if band.links.iter().any(|l| l.relation == Relation::Different) {
+                table.review.insert("band_conflict".into());
+            }
+        } else {
+            table.review.insert("band_unavailable".into());
         }
     }
     Ok(())
 }
 
-fn corroborated(table: &Table, band: &Band) -> bool {
-    let mut by_word = BTreeMap::new();
-    for row in &table.records {
-        for cell in &row.cells {
-            for &id in &cell.words {
-                by_word.insert(id, cell);
-            }
-        }
+// Resolve existing anchors by coordinates, never by printed label text.
+// Binary search is bounded by the row width. Compare the full word lists.
+pub(super) fn relation(
+    table: &Table,
+    amount: &crate::layout::Cell,
+    label: &[u32],
+    header: &[u32],
+) -> Relation {
+    let at = |r: u32, c: u32| {
+        let row = &table.records.get(r as usize)?.cells;
+        let cell = &row[row.binary_search_by_key(&c, |v| v.col).ok()?];
+        (!cell.words.is_empty()).then_some(cell.words.as_slice())
+    };
+    let row = &table.records[amount.row as usize];
+    if amount.words.len() != 1
+        || !matches!(row.role, Kind::Data | Kind::Total)
+        || row.label_col == Some(amount.col)
+    {
+        return Relation::Incomplete;
     }
-    band.links.iter().all(|link| {
-        let a = by_word[&link.amount];
-        let h = by_word[&link.header[0]];
-        let l = by_word[&link.label[0]];
-        a.words == [link.amount]
-            && l.words == link.label
-            && h.words == link.header
-            && a.row == l.row
-            && a.col != l.col
-            && table.columns[a.col as usize].header_cells.last() == Some(&[h.row, h.col])
-    })
+    let name = row.label_col.and_then(|c| at(amount.row, c));
+    let path = &table.columns[amount.col as usize].header_cells;
+    let leaf = path.last().and_then(|&[r, c]| at(r, c));
+    let (Some(name), Some(leaf)) = (name, leaf) else {
+        return Relation::Incomplete;
+    };
+    if name != label {
+        return Relation::Different;
+    }
+    if leaf == header {
+        return Relation::Same;
+    }
+    // A stacked heading may occupy several source cells but be read as
+    // one band. Consume all ordered word IDs without copying the path.
+    let mut rest = header;
+    for &[r, c] in path {
+        let Some(part) = at(r, c) else {
+            return Relation::Incomplete;
+        };
+        let Some(tail) = rest.strip_prefix(part) else {
+            return Relation::Different;
+        };
+        rest = tail;
+    }
+    if rest.is_empty() {
+        Relation::Same
+    } else {
+        Relation::Different
+    }
 }
 
 struct Reading {
@@ -119,19 +166,22 @@ fn observe(table: &Table, p: &Page) -> Option<Reading> {
     if table.origin != Origin::Native || table.rows < 2 {
         return None;
     }
-    let ids: BTreeSet<_> = table
-        .records
-        .iter()
-        .flat_map(|r| r.cells.iter())
-        .flat_map(|c| c.words.iter().copied())
-        .collect();
-    if !(8..=65_536).contains(&ids.len()) {
+    let mut owners = BTreeMap::new();
+    for c in table.records.iter().flat_map(|r| &r.cells) {
+        for &w in &c.words {
+            if owners.len() >= 65_536 {
+                return None;
+            }
+            owners.insert(w, c);
+        }
+    }
+    if owners.len() < 8 {
         return None;
     }
     let word = |i: u32| &p.words[i as usize];
-    let mut bounds = word(*ids.first()?).bbox;
-    let mut em = word(*ids.first()?).size;
-    for &i in &ids {
+    let mut bounds = word(*owners.keys().next()?).bbox;
+    let mut em = word(*owners.keys().next()?).size;
+    for &i in owners.keys() {
         let w = word(i);
         if w.origin != Origin::Native
             || w.hidden
@@ -167,13 +217,13 @@ fn observe(table: &Table, p: &Page) -> Option<Reading> {
     if p.words
         .iter()
         .enumerate()
-        .any(|(id, w)| rect.contains_center(&w.bbox) && !ids.contains(&(id as u32)))
+        .any(|(id, w)| rect.contains_center(&w.bbox) && !owners.contains_key(&(id as u32)))
     {
         return None;
     }
     let mut columns = vec![Vec::new(); edges.len() - 1];
     let mut crossing = None;
-    for id in ids {
+    for &id in owners.keys() {
         let w = word(id);
         let col = edges.partition_point(|&x| x <= w.bbox.x).checked_sub(1)?;
         if w.bbox.right() > *edges.get(col + 1)? {
@@ -306,7 +356,10 @@ fn observe(table: &Table, p: &Page) -> Option<Reading> {
             continue;
         }
         paired.insert(i);
+        let cell = *owners.get(&ids[0])?;
         links.push(Link {
+            amount_cell: [cell.row, cell.col],
+            relation: relation(table, cell, &labels[i], &headers[col]),
             label: labels[i].clone(),
             header: headers[col].clone(),
             amount: ids[0],

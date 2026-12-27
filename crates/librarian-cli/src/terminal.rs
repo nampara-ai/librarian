@@ -236,6 +236,7 @@ a  Parse PDFs now
    against the source.
    Add --check-bands for a PDF parsed with --words to review sparse
    ledgers, partial lines and wrapped labels against word positions.
+   Inspect disagreements and missing evidence in the band review flags.
    Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
 
