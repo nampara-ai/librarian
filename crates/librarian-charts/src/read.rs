@@ -5,6 +5,7 @@ use crate::{
     chart::{Axis, Category, Chart, Kind, Label, Series, Source, Value},
     legend, marks, names, num, pie,
     plot::{Context, Plot, decimals},
+    proof::{self, Proof},
     region,
     scale::Scale,
     scene::{Frame, Scene},
@@ -13,6 +14,19 @@ use crate::{
 };
 
 pub fn charts(scene: &Scene) -> Vec<Chart> {
+    solve(scene).into_iter().map(|(chart, _)| chart).collect()
+}
+
+/// The charts with the evidence for each, for work on this crate.
+#[cfg(feature = "explain")]
+pub fn proofs(scene: &Scene) -> Vec<(Chart, String)> {
+    solve(scene)
+        .into_iter()
+        .map(|(chart, place)| (chart, format!("{:?} sum {:.1}", place.proof, place.proof.sum())))
+        .collect()
+}
+
+fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
     let marks = marks::collect(scene);
     if marks.bars.len() + marks.traces.len() + marks.blobs.len() + marks.spots.len() < 2 {
         return Vec::new();
@@ -76,6 +90,10 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
                     && shared.h() > 0.0
                     && shared.area() > 0.3 * page(&plot).area().min(page(p).area())
             });
+            let view = if plot.flip { &turned } else { &upright };
+            if proof::weigh(view, &plot, &basics(view, &plot)).sum() < 0.5 * proof::ENOUGH {
+                continue;
+            }
             if clash || plot.bars.iter().filter(|&&b| taken_bars[b]).count() * 4 > plot.bars.len() {
                 continue;
             }
@@ -149,6 +167,7 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
         out.extend(write(view, plot, &dress[at]));
     }
     share(&mut out);
+    out.retain(|(_, place)| place.proof.sum() >= proof::ENOUGH);
     rings(&mut out);
     let frames: Vec<Frame> = out.iter().map(|(c, _)| c.frame).collect();
     for (at, (chart, _)) in out.iter_mut().enumerate() {
@@ -176,7 +195,7 @@ pub fn charts(scene: &Scene) -> Vec<Chart> {
             }
         }
     }
-    out.into_iter().map(|(chart, _)| chart).collect()
+    out
 }
 
 /// Where the categories of a chart stand on the page.
@@ -185,6 +204,7 @@ struct Place {
     region: Frame,
     slots: Vec<f32>,
     pitch: f32,
+    proof: Proof,
 }
 
 /// Charts in a row or column often name their categories once. A chart without
@@ -248,6 +268,7 @@ fn share(charts: &mut Vec<(Chart, Place)>) {
         let (mut extra, place) = charts.remove(at);
         let donor = if donor > at { donor - 1 } else { donor };
         let before = place.region.x1 < charts[donor].1.region.x0;
+        charts[donor].1.proof.join(&place.proof);
         let main = &mut charts[donor].0;
         head(main);
         head(&mut extra);
@@ -327,8 +348,16 @@ struct Dress {
     words: Vec<usize>,
 }
 
-/// Finds the names of the series and marks all phrases the chart uses.
-fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
+/// Words of the axes, the categories, the printed values and of the legend.
+fn basics(view: &View<'_>, plot: &Plot) -> Vec<usize> {
+    let mut own = labels(view, plot);
+    for entry in view.entries {
+        own.extend(&entry.words);
+    }
+    own
+}
+
+fn labels(view: &View<'_>, plot: &Plot) -> Vec<usize> {
     let mut own: Vec<usize> = Vec::new();
     for scale in [&plot.scale, &plot.second].into_iter().flatten() {
         for tick in &scale.ticks {
@@ -346,6 +375,12 @@ fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
     {
         own.extend(&view.numbers[hit.number].words);
     }
+    own
+}
+
+/// Finds the names of the series and marks all phrases the chart uses.
+fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
+    let mut own = labels(view, plot);
     for (i, p) in view.phrases.iter().enumerate() {
         taken[i] |= p.words.iter().any(|w| own.contains(w));
     }
@@ -581,6 +616,7 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
         region: view.turn(&plot.region),
         slots: rows.iter().map(|&i| plot.slots[i]).collect(),
         pitch: plot.pitch,
+        proof: proof::weigh(view, plot, &own),
     };
     let chart = Chart {
         frame,

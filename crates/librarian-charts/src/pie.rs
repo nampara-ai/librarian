@@ -680,6 +680,7 @@ fn read(view: &View<'_>, round: &Round, free: &[bool], open: &[bool]) -> Option<
         sampled: false,
         missed: 0,
         label: middle,
+        track: false,
     };
     Some(plot)
 }

@@ -66,6 +66,8 @@ pub struct Plot {
     pub missed: usize,
     /// Name of the only series, where the drawing carries it.
     pub label: Option<band::Name>,
+    /// The bars lie on grey tracks of one length.
+    pub track: bool,
 }
 
 impl Plot {
@@ -555,13 +557,15 @@ impl Context<'_> {
             }
         }
         let mut block = None;
+        let mut track = false;
         let mut base = None;
         if let Some((_, second, ground, set)) = best {
             let Some(scale) = (if second { other.as_mut() } else { Some(&mut main) }) else {
                 return Err("no axis");
             };
             pin(scale, set.base);
-            let (set, _) = self.untrack(&set);
+            let (set, end) = self.untrack(&set);
+            track = end.is_some();
             let mut found = blocks(
                 view,
                 &set.columns,
@@ -653,6 +657,7 @@ impl Context<'_> {
             sampled: false,
             missed: 0,
             label: None,
+            track,
         };
         if let Some(block) = block {
             plot.slots = block.slots;
@@ -783,6 +788,7 @@ impl Context<'_> {
                 && ends.iter().all(|e| (e - ends[0]).abs() < 0.8)
         });
         if let Some(at) = at {
+            plot.track = true;
             plot.strands.remove(at);
             if plot.strands.iter().filter(|s| bars(s)).count() == 1 {
                 for s in plot.strands.iter_mut().filter(|s| bars(s)) {
@@ -1262,7 +1268,7 @@ impl Context<'_> {
     /// Bars without an axis whose lengths agree with the numbers beside them.
     pub fn labelled(&self, set: &Set) -> Result<Plot, &'static str> {
         let view = self.view;
-        let (set, _) = &self.untrack(set);
+        let (set, end) = &self.untrack(set);
         if !varied(view, set) || set.columns.len() < 2 && set.columns[0].bars.len() < 3 {
             return Err("bars do not vary");
         }
@@ -1305,6 +1311,7 @@ impl Context<'_> {
             sampled: false,
             missed: 0,
             label: None,
+            track: end.is_some(),
         };
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);

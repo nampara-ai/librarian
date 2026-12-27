@@ -53,6 +53,17 @@ fn main() {
             println!("{}", librarian_charts::explain(&scene));
             continue;
         }
+        #[cfg(feature = "explain")]
+        if std::env::var_os("PROOF").is_some() {
+            for (chart, proof) in librarian_charts::proofs(&scene) {
+                println!(
+                    "{path}\t{:.0?}\t{proof}\t{:?}",
+                    chart.frame,
+                    chart.title.map(|t| t.text)
+                );
+            }
+            continue;
+        }
         let start = Instant::now();
         let found = charts(&scene);
         let ms = start.elapsed().as_secs_f64() * 1000.0;

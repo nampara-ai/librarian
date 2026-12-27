@@ -17,6 +17,7 @@ mod num;
 mod pie;
 mod plot;
 mod printed;
+mod proof;
 mod read;
 mod region;
 mod scale;
@@ -29,5 +30,5 @@ pub use chart::{Axis, Category, Cell, Chart, Kind, Label, Series, Source, Value}
 pub use num::Style;
 pub use read::charts;
 #[cfg(feature = "explain")]
-pub use read::explain;
+pub use read::{explain, proofs};
 pub use scene::{Dot, Frame, Ink, Run, Scene, Shape, Word};
