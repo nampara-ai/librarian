@@ -229,13 +229,13 @@ def check_identity(runtime, signer, app=None, *, onnx=False):
                 leaf = certificate
 
 
-def probe(binary, *args):
+def probe(binary, *args, timeout=15):
     with tempfile.TemporaryDirectory() as home:
         env = {"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home,
                "XDG_CONFIG_HOME": home, "XDG_DATA_HOME": home, "NO_COLOR": "1"}
         return subprocess.check_output(
             ['/usr/bin/sandbox-exec', '-p', inference_build.PROFILE, binary, *args],
-            env=env, cwd=home, stdin=subprocess.DEVNULL, timeout=15, text=True,
+            env=env, cwd=home, stdin=subprocess.DEVNULL, timeout=timeout, text=True,
         )
 
 
@@ -251,7 +251,8 @@ def check_mode(binary, rank_only, *, structure=False, paddle=False):
     expected = {'rank_only': rank_only, 'cli_rank_only': rank_only,
                 'studio_protocol': 1, 'studio_version': workspace_version(),
                 'scorer_protocol': 'librarian.rank.v1'}
-    report = json.loads(probe(binary, 'studio', 'doctor'))
+    # A cold doctor hashes the staged models on the destination volume.
+    report = json.loads(probe(binary, 'studio', 'doctor', timeout=120))
     if not isinstance(report, dict):
         raise ValueError('expected a studio doctor JSON object')
     for key, value in expected.items():
