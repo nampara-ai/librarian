@@ -1,4 +1,4 @@
-use super::{Parsed, Report};
+use super::{Careful, Parsed, Report};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
@@ -75,6 +75,7 @@ pub struct Settings {
     pub ocr: Option<String>,
     pub vision: Option<String>,
     pub structure: Option<parse::Scope>,
+    pub careful: Careful,
     pub spread: Spread,
 }
 
@@ -204,7 +205,9 @@ impl Bench {
             && self.reader.is_none()
         {
             let mut reader = parse::Reader::find(&self.root, "paddle", language);
-            if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision) {
+            if let (Some(reader), Some(endpoint)) = (&mut reader, &self.settings.vision)
+                && self.settings.careful.lines
+            {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
             if reader.is_none() {
@@ -218,9 +221,14 @@ impl Bench {
         if let Some(scope) = self.settings.structure
             && self.modelled.is_none()
         {
-            let modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
+            let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
                 "The page structure models could not be loaded. Run `librarian engines install --structure`",
             )?;
+            if let Some(endpoint) = &self.settings.vision
+                && self.settings.careful.tables
+            {
+                modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
+            }
             self.modelled = Some(modelled);
         }
         Ok(())

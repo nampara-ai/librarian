@@ -220,6 +220,8 @@ pub struct ShapeCell {
     pub header: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub empty: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<u32>,
     pub bbox: Rect,
 }
 
@@ -242,6 +244,12 @@ pub struct ModelRegion {
 impl ModelRegion {
     pub fn tabular(&self) -> bool {
         self.kind == RegionKind::Table
+    }
+
+    pub fn spelled(&self) -> bool {
+        self.table
+            .as_ref()
+            .is_some_and(|shape| shape.cells.iter().any(|cell| !cell.words.is_empty()))
     }
 }
 

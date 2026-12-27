@@ -567,7 +567,23 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             }
         }
     }
+    for region in page.regions.iter().flatten().filter(|r| r.spelled()) {
+        if let Some(table) = super::tables::shaped::from_shape(ctx, region, &available) {
+            for id in table.words() {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+            table_boxes.push(table.bbox);
+            atoms.push(Node::Table(table));
+        }
+    }
     for (index, grid) in grids.iter().enumerate() {
+        if table_boxes
+            .iter()
+            .any(|t| t.intersection_area(&grid.bbox) > 0.5 * grid.bbox.area())
+        {
+            continue;
+        }
         if learned {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))

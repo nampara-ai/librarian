@@ -215,7 +215,8 @@ fn execute(
             .options
             .ocr
             .then_some(&plan.config.processing.ocr_language),
-        careful: None,
+        server: None,
+        careful: Default::default(),
         structure: None,
         json: false,
         jobs: None,

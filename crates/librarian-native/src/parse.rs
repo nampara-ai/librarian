@@ -26,7 +26,11 @@ pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
 pub(crate) use scans::read_page_from_ink;
 
-use crate::{hands::Stock, inference, structure::Structure};
+use crate::{
+    hands::Stock,
+    inference,
+    structure::{Structure, transcripts},
+};
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
@@ -259,6 +263,7 @@ pub struct Modelled {
     engines: PathBuf,
     readers: Stock<Structure>,
     scope: Scope,
+    vision: Option<crate::ocr::Vision>,
 }
 
 impl Modelled {
@@ -269,7 +274,43 @@ impl Modelled {
             engines,
             readers,
             scope,
+            vision: None,
         })
+    }
+
+    pub fn consult(&mut self, vision: crate::ocr::Vision) {
+        self.vision = Some(vision);
+    }
+
+    fn transcribe(
+        &self,
+        pdf: &PdfDocument<'_>,
+        input: &mut DocumentInput,
+        tilts: &HashMap<usize, f32>,
+        progress: &mut impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<()> {
+        let Some(vision) = &self.vision else {
+            return Ok(());
+        };
+        let total = input.pages.len();
+        for (index, page) in input.pages.iter_mut().enumerate() {
+            let strips = transcripts::strips(page);
+            if strips.is_empty() {
+                continue;
+            }
+            progress(index, total)?;
+            let config = PdfRenderConfig::new().set_target_width(transcripts::width(page));
+            let source = pdf.pages().get(index as i32)?;
+            let drawn = source.render_with_config(&config);
+            let Ok(mut image) = drawn.and_then(|bitmap| bitmap.as_image()) else {
+                continue;
+            };
+            if let Some(&degrees) = tilts.get(&index) {
+                image = level::straightened(&image, degrees);
+            }
+            transcripts::read(vision, page, &image, strips)?;
+        }
+        Ok(())
     }
 
     fn wants(&self, page: &PageInput, document: &Document) -> bool {
@@ -662,6 +703,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     let mut structure_pages = Vec::new();
     if let Some(modelled) = modelled {
         structure_pages = modelled.read(&pdf, &mut input, &document, &tilts, &mut progress)?;
+        modelled.transcribe(&pdf, &mut input, &tilts, &mut progress)?;
         if !structure_pages.is_empty() {
             document = reconstruct(&input)?;
         }

@@ -10,7 +10,7 @@ mod strip;
 mod support;
 mod vision;
 pub use paddle::Paddle;
-pub use vision::{Service, Vision};
+pub use vision::{ROOM as VISION_ROOM, Service, Vision};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcrLine {

@@ -118,7 +118,7 @@ pub const STRUCTURE: &[&str] = &[
     "table-boxes",
 ];
 
-pub const CAREFUL: &[&str] = &["rec-vision"];
+pub const CAREFUL: &[&str] = &["vision"];
 
 pub async fn install(root: &Path, progress: impl Fn(&str, u64, Option<u64>)) -> Result<()> {
     install_selected(root, &[ALL, LANGUAGES].concat(), progress).await

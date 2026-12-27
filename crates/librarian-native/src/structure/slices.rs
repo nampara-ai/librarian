@@ -282,6 +282,7 @@ fn realigned(shape: TableShape, whole: &[Option<f32>]) -> TableShape {
             colspan: 1,
             header: false,
             empty: true,
+            words: Vec::new(),
             bbox: Rect::new(
                 whole[col as usize].unwrap_or(level.x),
                 level.y,
@@ -336,6 +337,7 @@ mod tests {
                     colspan: 1,
                     header: row == 0,
                     empty: false,
+                    words: Vec::new(),
                     bbox: Rect::new(x - 5.0, 20.0 * row as f32, 10.0, 10.0),
                 })
             })

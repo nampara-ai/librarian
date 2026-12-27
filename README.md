@@ -220,6 +220,7 @@ librarian parse folder -o results --recursive --replace
 librarian parse scan.pdf -o results --ocr
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
+librarian parse filing.pdf -o results --structure=careful
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run

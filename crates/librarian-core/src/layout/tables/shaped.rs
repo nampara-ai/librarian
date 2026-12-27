@@ -107,7 +107,7 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
     let shape = region.table.as_ref()?;
     let (rows, cols) = (shape.rows as usize, shape.cols as usize);
     let area = region.bbox.grow(REACH);
-    let inside: Vec<u32> = (0..ctx.page.words.len() as u32)
+    let mut inside: Vec<u32> = (0..ctx.page.words.len() as u32)
         .filter(|id| usable[*id as usize] && area.contains_center(&ctx.word(*id).bbox))
         .collect();
     if inside.len() < 2 || rows * cols < 2 || shape.cells.is_empty() {
@@ -127,6 +127,8 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
     settle_edges(&mut columns, &extents);
     let mut bands = ROWS.edges(&shape.cells, rows, area.y, area.bottom());
     snap_edges(&mut bands, &drawn_rows(ctx, &region.bbox));
+    let mut free: Vec<bool> = vec![false; usable.len()];
+    inside.iter().for_each(|&id| free[id as usize] = true);
     let mut owner = vec![None; rows * cols];
     let mut cells: Vec<TableCell> = Vec::with_capacity(shape.cells.len());
     for cell in &shape.cells {
@@ -140,13 +142,15 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
                 owner[r * cols + c].get_or_insert(cells.len());
             }
         }
+        let mut words = cell.words.clone();
+        words.retain(|&id| free.get_mut(id as usize).is_some_and(std::mem::take));
         cells.push(TableCell {
             row: cell.row,
             col: cell.col,
             rowspan: cell.rowspan,
             colspan: cell.colspan,
             header: cell.header,
-            words: Vec::new(),
+            words,
             rect: Rect::from_edges(columns[col], bands[row], columns[right], bands[bottom]),
         });
     }
@@ -155,7 +159,14 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
         bands: &bands,
         owner: &owner,
     };
-    for piece in parts {
+    let spelled = region.spelled();
+    let left = if spelled {
+        inside.retain(|&id| free[id as usize]);
+        pieces(ctx, &inside)
+    } else {
+        parts
+    };
+    for piece in left {
         let (home, share) = frame.home(&piece.anchor, &cells)?;
         if share >= WHOLE || piece.words.len() == 1 {
             cells[home].words.extend(piece.words);
@@ -180,10 +191,14 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
     };
     release_title(ctx, &mut table);
     unspan(ctx, &mut table, &columns);
-    split_rows(ctx, &mut table);
-    part_heading(ctx, &mut table);
+    if !spelled {
+        split_rows(ctx, &mut table);
+        part_heading(ctx, &mut table);
+    }
     split_columns(ctx, &mut table);
     drop_empty_tracks(&mut table);
-    settle_headers(ctx, &mut table);
+    if !spelled {
+        settle_headers(ctx, &mut table);
+    }
     Some(table)
 }

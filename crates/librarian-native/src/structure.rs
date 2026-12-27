@@ -12,7 +12,10 @@ use ort::{
 use std::path::Path;
 
 mod decoder;
+mod markup;
+mod placing;
 mod slices;
+pub(crate) mod transcripts;
 mod weights;
 use decoder::{Decoder, HEADS, LAYERS, MAX_TAGS, Progress, SPAN, WIDTH};
 
@@ -516,6 +519,7 @@ fn table_shape(tags: &[Tag], boxes: &[Rect]) -> Option<TableShape> {
                 colspan: colspan as u32,
                 header: *tag == Tag::ColumnHeader,
                 empty: *tag == Tag::Empty,
+                words: Vec::new(),
                 bbox: *bbox,
             });
         }

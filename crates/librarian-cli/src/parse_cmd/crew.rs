@@ -121,12 +121,19 @@ fn need(request: &Request<'_>, items: &[Item]) -> u64 {
     }
 }
 
+const READERS: usize = 4;
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(2, usize::from)
 }
 
 pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
     let fits = (room / need(request, items)).max(1) as usize;
+    let fits = if request.careful.tables {
+        fits.min(READERS)
+    } else {
+        fits
+    };
     request
         .jobs
         .unwrap_or(cores().min(fits))
@@ -167,6 +174,7 @@ impl<'a> Crew<'a> {
                 ocr: request.ocr.map(str::to_owned),
                 vision: None,
                 structure: request.structure,
+                careful: request.careful,
                 spread: spread(request, items, room, crowd),
             },
             workers: Vec::new(),

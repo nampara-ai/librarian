@@ -6,7 +6,11 @@ mod worker;
 
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{self, RenderOptions};
-use librarian_native::{ocr::Service, parse, parse_outputs::Outputs};
+use librarian_native::{
+    ocr::{Service, VISION_ROOM},
+    parse,
+    parse_outputs::Outputs,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -27,7 +31,8 @@ pub struct Request<'a> {
     pub words: bool,
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
-    pub careful: Option<Careful<'a>>,
+    pub server: Option<&'a Path>,
+    pub careful: Careful,
     pub structure: Option<parse::Scope>,
     pub json: bool,
     pub jobs: Option<usize>,
@@ -36,13 +41,13 @@ pub struct Request<'a> {
     pub stop: Option<&'a AtomicBool>,
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Careful<'a> {
-    pub server: Option<&'a Path>,
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Careful {
+    pub lines: bool,
+    pub tables: bool,
 }
 
 pub const PATIENCE: u64 = 300;
-const VISION_ROOM: u64 = 5 << 29;
 
 fn shown<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(&path.display())
@@ -335,8 +340,11 @@ fn work(
         serde_json::to_value(request.ocr)?,
         serde_json::to_value(request.structure)?,
     ];
-    if request.careful.is_some() {
+    if request.careful.lines {
         settings.push("careful".into());
+    }
+    if request.careful.tables {
+        settings.push("careful tables".into());
     }
     let settings = serde_json::Value::Array(settings);
     let settings = blake3::hash(settings.to_string().as_bytes()).to_hex()[..16].to_owned();
@@ -353,18 +361,16 @@ fn work(
         (None, None) => bail!("No place to write results"),
     };
     let mut room = memory::available().map_or(u64::MAX / 2, |room| room / 10 * 9);
-    let service = request
-        .careful
-        .filter(|_| items.iter().any(|item| parse::drawn(&item.source)))
-        .map(|careful| {
+    let service = (request.careful.lines || request.careful.tables)
+        && items.iter().any(|item| parse::drawn(&item.source));
+    let service = service
+        .then(|| {
             progress("Starting the careful reader");
+            room = room.saturating_sub(VISION_ROOM);
             let cores = std::thread::available_parallelism().map_or(2, usize::from);
-            Service::start(&request.root.join("engines"), careful.server, cores)
+            Service::start(&request.root.join("engines"), request.server, cores)
         })
         .transpose()?;
-    if service.is_some() {
-        room = room.saturating_sub(VISION_ROOM);
-    }
     let workers = crew::workers(request, &items, room);
     let mut outcome = crew::Crew::new(
         request,
