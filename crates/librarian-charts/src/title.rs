@@ -11,12 +11,14 @@ struct Line {
     ink: Option<[u8; 3]>,
     mid: f32,
     chars: usize,
+    /// Part of an axis or a legend.
+    taken: bool,
 }
 
-/// Free upright phrases put together to lines, from top to bottom.
+/// Upright phrases put together to lines, from top to bottom.
 fn lines(phrases: &[Phrase], taken: &[bool]) -> Vec<Line> {
     let mut order: Vec<usize> = (0..phrases.len())
-        .filter(|&i| !taken[i] && phrases[i].upright())
+        .filter(|&i| phrases[i].upright())
         .collect();
     order.sort_by(|&a, &b| {
         let (a, b) = (&phrases[a], &phrases[b]);
@@ -26,7 +28,8 @@ fn lines(phrases: &[Phrase], taken: &[bool]) -> Vec<Line> {
     for i in order {
         let p = &phrases[i];
         let home = out.iter_mut().rev().take(12).find(|l| {
-            (l.mid - p.mid).abs() < 0.25 * p.size
+            l.taken == taken[i]
+                && (l.mid - p.mid).abs() < 0.25 * p.size
                 && (l.size - p.size).abs() < 0.12 * p.size
                 && l.frame.gap(&p.frame).0 < 1.6 * p.size
         });
@@ -44,6 +47,7 @@ fn lines(phrases: &[Phrase], taken: &[bool]) -> Vec<Line> {
                 ink: p.ink,
                 mid: p.mid,
                 chars: p.text.chars().count(),
+                taken: taken[i],
             }),
         }
     }
@@ -84,6 +88,15 @@ pub fn above(phrases: &[Phrase], taken: &[bool], frame: &Frame, others: &[Frame]
     let mut top = frame.y0;
     let mut reach = 2.4f32;
     for line in lines.iter().rev() {
+        if line.taken {
+            // A legend may stand between the title and the chart.
+            let near = top - line.frame.y1 < 2.4 * line.size && line.frame.cy() < top;
+            let shared = line.frame.x1.min(frame.x1) - line.frame.x0.max(frame.x0);
+            if near && shared > 0.0 && blocks.is_empty() {
+                top = line.frame.y0;
+            }
+            continue;
+        }
         if line.frame.cy() > top || !fits(line) {
             continue;
         }

@@ -137,7 +137,30 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
         let view = if plot.flip { &turned } else { &upright };
         dress.push(clothe(view, plot, &mut taken));
     }
-    let frames: Vec<Frame> = dress.iter().map(|d| d.frame).collect();
+    // Names that several charts share do not tell where one of them ends.
+    let common = |at: usize| {
+        let words = |p: &Plot| -> Vec<usize> {
+            p.names.iter().flatten().flat_map(|n| n.words.clone()).collect()
+        };
+        let own = words(&plots[at]);
+        plots
+            .iter()
+            .enumerate()
+            .any(|(i, p)| i != at && words(p).iter().any(|w| own.contains(w)))
+    };
+    let frames: Vec<Frame> = plots
+        .iter()
+        .enumerate()
+        .map(|(at, plot)| {
+            let view = if plot.flip { &turned } else { &upright };
+            let mut frame = view.turn(&plot.region);
+            let names = !common(at);
+            for &w in &labels(view, plot, names) {
+                frame = frame.union(&scene.words[w].frame);
+            }
+            frame
+        })
+        .collect();
     for (at, plot) in plots.iter().enumerate() {
         let view = if plot.flip { &turned } else { &upright };
         let others: Vec<Frame> = frames
@@ -159,7 +182,7 @@ fn solve(scene: &Scene) -> Vec<(Chart, Place)> {
                 }
             }
         }
-        let titles = title::above(&phrases, &taken, &dress[at].frame, &others);
+        let titles = title::above(&phrases, &taken, &frames[at], &others);
         for &p in &titles.phrases {
             taken[p] = true;
         }
@@ -350,22 +373,24 @@ struct Dress {
 
 /// Words of the axes, the categories, the printed values and of the legend.
 fn basics(view: &View<'_>, plot: &Plot) -> Vec<usize> {
-    let mut own = labels(view, plot);
+    let mut own = labels(view, plot, true);
     for entry in view.entries {
         own.extend(&entry.words);
     }
     own
 }
 
-fn labels(view: &View<'_>, plot: &Plot) -> Vec<usize> {
+fn labels(view: &View<'_>, plot: &Plot, names: bool) -> Vec<usize> {
     let mut own: Vec<usize> = Vec::new();
     for scale in [&plot.scale, &plot.second].into_iter().flatten() {
         for tick in &scale.ticks {
             own.extend(&view.numbers[tick.phrase].words);
         }
     }
-    for name in plot.names.iter().chain(&plot.band.groups).flatten() {
-        own.extend(&name.words);
+    if names {
+        for name in plot.names.iter().chain(&plot.band.groups).flatten() {
+            own.extend(&name.words);
+        }
     }
     for hit in plot
         .strands
@@ -380,7 +405,7 @@ fn labels(view: &View<'_>, plot: &Plot) -> Vec<usize> {
 
 /// Finds the names of the series and marks all phrases the chart uses.
 fn clothe(view: &View<'_>, plot: &Plot, taken: &mut [bool]) -> Dress {
-    let mut own = labels(view, plot);
+    let mut own = labels(view, plot, true);
     for (i, p) in view.phrases.iter().enumerate() {
         taken[i] |= p.words.iter().any(|w| own.contains(w));
     }
@@ -477,6 +502,20 @@ fn label(scene: &Scene, name: &Name) -> Label {
     }
 }
 
+/// The words of a printed value. "25 (13.0%)" is one value in two units.
+fn printed(view: &View<'_>, number: usize) -> (String, Vec<usize>) {
+    let n = &view.numbers[number];
+    let phrase = &view.phrases[n.phrase];
+    if let ([a, b], [_]) = (&phrase.words[..], &n.words[..]) {
+        let (a, b) = (&view.scene.words[*a].text, &view.scene.words[*b].text);
+        let inner = b.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
+        if num::read(a).is_some() && inner.is_some_and(|t| num::read(t).is_some()) {
+            return (phrase.text.clone(), phrase.words.clone());
+        }
+    }
+    (n.text.clone(), n.words.clone())
+}
+
 /// Brackets around a number mark a negative one, unless the drawing shows that
 /// it is not.
 fn bare(text: &str, value: f64) -> String {
@@ -570,12 +609,12 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
                     .map(|&i| {
                         strand.points[i].as_ref().map(|p| match &p.hit {
                             Some(hit) => {
-                                let n = &view.numbers[hit.number];
+                                let (text, words) = printed(view, hit.number);
                                 Value {
-                                    text: bare(&n.text, hit.value),
+                                    text: bare(&text, hit.value),
                                     number: hit.value,
                                     source: Source::Printed,
-                                    words: n.words.iter().map(|&w| scene.words[w].id).collect(),
+                                    words: words.iter().map(|&w| scene.words[w].id).collect(),
                                 }
                             }
                             None => Value {
