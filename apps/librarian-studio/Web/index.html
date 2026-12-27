@@ -29,7 +29,11 @@
   <div class="brand"><span data-icon="logo"></span><b>Librarian</b><span>Studio</span></div>
   <div id="crumb" hidden>
     <button data-cmd="openMenu" data-icon="folder" class="quiet icon-only" title="Open a document"></button>
-    <div id="name"></div><span id="rev"></span>
+    <div id="identity">
+      <div id="name" dir="auto"></div>
+      <div id="sourceName" dir="auto"></div>
+    </div>
+    <span id="rev"></span>
   </div>
   <div id="rightbar">
     <button class="quiet" data-cmd="models" id="runtime" data-icon="cpu">Local models</button>

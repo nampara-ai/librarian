@@ -217,7 +217,7 @@
       dirty?'Unsaved changes · ⌘S to save':summary?
       (summary.damaged_images?.length?quantity(summary.damaged_images.length,'damaged image'):
       summary.sensitive_pages?.length?quantity(summary.sensitive_pages.length,'page')+' flagged for publication':
-      summary.version.sequence?'Changes saved locally':'Original project'):'Ready';
+      summary.version.sequence?'Changes saved locally':'No saved edits'):'Ready';
     if (!summary) { $('context').textContent='Original PDFs stay unchanged'; return; }
     const c=page?.page;
     const stats=c ? [human(c.kind), quantity(page.blocks.length,'block'), c.excluded?quantity(c.excluded,'excluded word'):null] : [];
@@ -256,8 +256,12 @@
     const open=!!summary, frozen=busy();
     $('start').hidden=open; $('desk').hidden=!open;
     $('crumb').hidden=$('publish').hidden=!open;
-    $('name').textContent=open?summary.source.name:'';
-    $('name').title=project?.name || '';
+    // A reread copy and its parent share a PDF name and may both be at r0.
+    const folder=open ? project.name : '';
+    const source=open ? summary.source.name : '';
+    $('name').textContent=folder;
+    $('sourceName').textContent=source;
+    $('identity').title=open?'Project · '+folder+'\nSource · '+source:'';
     for(const id of ['open','project','importTo','openMenu','reread','clean','export','models','more','result']) {
       qa('[data-cmd="'+id+'"]').forEach(el=>el.disabled=frozen || (blocked&&['clean','reread','export'].includes(id)));
     }
@@ -920,7 +924,7 @@
     ]));
     content.append(tag('p','','PDF imports create new projects in Application Support. Use Show project in Finder to inspect the raw extraction and schemas. Use Import PDF to… to select a destination.'));
     content.append(tag('p','','Reread shows a plan before you save a new project. Selective uses OCR where unread images may contain text. Scan replaces the text layer on specific pages. Structure uses installed models for layout and tables without OCR. System check lists installed tools.'));
-    content.append(tag('p','','Edit previews approximate placement. Source always shows the PDF. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
+    content.append(tag('p','','The top bar identifies the active project above its source. Check the project before saving. Placement fields show up to three decimals and keep the full value until edited. Source always shows the PDF. Edit previews approximate placement. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
     return dialog('Studio guide','Open a PDF, inspect its blocks and choose Reread or Clean with AI if needed.',[['Done',true,'primary']],content);
   }
   function fileMenu(where,full=false) {

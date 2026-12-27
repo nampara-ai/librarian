@@ -59,18 +59,25 @@ pub(crate) fn code(error: &anyhow::Error) -> &'static str {
     if let Some(project) = error.downcast_ref::<ProjectError>() {
         return match project {
             ProjectError::Busy => "busy",
-            ProjectError::Stale => "stale",
+            ProjectError::Stale | ProjectError::Moved => "stale",
             ProjectError::MarksChanged => "marks_changed",
             ProjectError::InspectionsChanged => "inspections_changed",
             ProjectError::UnsupportedReading(_) => "unsupported_reading",
             ProjectError::Published(_)
             | ProjectError::MarksPublished(_)
-            | ProjectError::InspectionsPublished(_) => "not_durable",
+            | ProjectError::InspectionsPublished(_)
+            | ProjectError::ImagePublished(_) => "not_durable",
         };
     }
     let io = error
         .downcast_ref::<std::io::Error>()
         .map(std::io::Error::kind);
+    #[cfg(unix)]
+    let io = io.or_else(|| {
+        error
+            .downcast_ref::<rustix::io::Errno>()
+            .map(|e| std::io::Error::from(*e).kind())
+    });
     match io {
         Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => return "storage_full",
         Some(ErrorKind::ReadOnlyFilesystem) => return "read_only",

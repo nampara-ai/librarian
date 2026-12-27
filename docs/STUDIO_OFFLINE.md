@@ -182,7 +182,7 @@ This section applies only to the standard kit. For local chat voting on the same
 For an approved OpenAI-compatible service, replace the model-file and executable options with `--endpoint` and `--model`. Use the actual socket and model ID.
 
 ```sh
-"$app/librarian" studio clean edition.read.librarian --output service \
+"$app/librarian" studio clean raw.librarian --output service \
   --endpoint unix:///private/var/run/studio.sock --model local-model \
   --service-revision release-1 --profile portable
 ```
@@ -190,6 +190,7 @@ For an approved OpenAI-compatible service, replace the model-file and executable
 - On a disconnected Mac use a protected absolute Unix socket path without spaces or escapes, or numeric loopback such as `http://127.0.0.1:8080`. Verify who controls the listener. HTTP provides no TLS protection.
 - A separate private network installation can use HTTPS to a literal RFC1918 or bracketed IPv6 unique-local address. Use a certificate valid for that IP. `--ca FILE` adds PEM certificates to standard trust roots. TCP accepts an optional `/v1` base. Studio posts to `/v1/chat/completions` without proxies or redirects.
 - `portable` is the service default. `structured` requires strict JSON Schema support. Likelihood is local only. `--use-local-token` reads `LIBRARIAN_LOCAL_TOKEN` from the environment. Keep secrets out of commands. Protect the process environment.
+- Using a bearer token turns off both reads and writes in the model decision cache. Two accounts can see different models at one address. Even with `--fresh`, Studio saves no decisions to this cache. Existing files stay in place. A local OCR pass keeps its own cache setting. The finished edition and its review still contain the results.
 - Services receive document excerpts and may log or forward them. Studio cannot verify retention or the declared model. Change `--service-revision` when weights change under one name. Address restrictions and offline launch options provide no system-wide network isolation.
 
 ## Recover an interrupted clean

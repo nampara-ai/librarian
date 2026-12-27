@@ -47,8 +47,10 @@ kbd{font:inherit;color:var(--muted);font-size:12px;letter-spacing:.075em}
 .brand span:first-child{display:grid;color:var(--blue);margin-right:5px}
 #crumb{gap:8px;padding-left:10px;position:relative;flex:1}
 #crumb:before{content:"";display:block;width:1px;height:19px;background:var(--line);margin-right:6px}
-#name,#runtime,#context,#statusText,#resultLink{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#name{font-size:13px;font-weight:550;min-width:54px}
+#name,#sourceName,#runtime,#context,#statusText,#resultLink{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#identity{display:grid;gap:2px;min-width:0;line-height:1.25}
+#name{font-size:13px;font-weight:570}
+#sourceName{font-size:11px;color:var(--muted)}
 #rev{font:10px var(--mono);color:var(--muted);background:#232c37;padding:3px 6px;border-radius:4px;flex:none}
 #rightbar{gap:3px;margin-left:auto;flex:none}
 #runtime{max-width:165px}

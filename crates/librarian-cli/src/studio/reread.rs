@@ -91,6 +91,8 @@ pub(super) fn supports_cache(mode: RereadMode) -> bool {
 pub struct Reread {
     /// Existing project. Focused, missing, all and scan can write an OCR cache here.
     project: PathBuf,
+    #[arg(long, hide = true)]
+    project_binding: Option<String>,
     /// Require the displayed project revision before planning or doing any work.
     #[arg(long)]
     revision: Option<String>,
@@ -150,7 +152,7 @@ impl Reread {
         };
         let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
         check_stop(shutdown.as_mut())?;
-        let project = Project::open(&self.project)?;
+        let project = crate::studio::open_bound(&self.project, self.project_binding.as_deref())?;
         anyhow::ensure!(
             self.revision
                 .as_deref()
@@ -197,6 +199,8 @@ fn check_stop(mut shutdown: Pin<&mut impl Future<Output = Result<()>>>) -> Resul
 #[derive(Args)]
 pub struct CheckHeld {
     project: PathBuf,
+    #[arg(long, hide = true)]
+    project_binding: Option<String>,
     /// An attached clean edition for the current project revision.
     #[arg(long)]
     edition: PathBuf,
@@ -222,7 +226,7 @@ impl CheckHeld {
     pub fn run(self, root: &Path) -> Result<()> {
         let mut shutdown = std::pin::pin!(crate::proof::shutdown_signal());
         check_stop(shutdown.as_mut())?;
-        let project = Project::open(&self.project)?;
+        let project = crate::studio::open_bound(&self.project, self.project_binding.as_deref())?;
         let expected = self.plan_id.as_deref().zip(self.mark_revision.as_deref());
         let reader =
             (!self.plan_only).then(|| self.reader.map_or(Engine::Auto, LocalReader::engine));

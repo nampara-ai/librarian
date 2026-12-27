@@ -19,6 +19,16 @@
   function human(s) {
     return String(s ?? '').replaceAll('_',' ').replace(/^./, c => c.toUpperCase());
   }
+  // Display units only. Do not feed a rounded label back into an edit.
+  function points(value, input) {
+    const units = Math.round(value * 1000);
+    const rounded = units / 1000;
+    if (input && (rounded > Number(input.max) ||
+        (value < Number(input.min) && rounded >= Number(input.min)))) {
+      return String((units - 1) / 1000);
+    }
+    return String(rounded);
+  }
   function quantity(n, word) {
     return Number(n).toLocaleString() + ' ' + word + (n===1?'':'s');
   }
@@ -163,5 +173,5 @@
     if (typeof data?.png !== 'string' || !data.png.startsWith('iVBORw0KGgo')) throw new Error('Preview is not a PNG.');
     return 'data:image/png;base64,'+data.png;
   }
-  window.studioUI = {$,tag,button,human,quantity,icon,active,call,notice,error,dialog,confirm,pairs,menu,dismiss,frames,imageURI};
+  window.studioUI = {$,tag,button,human,quantity,points,icon,active,call,notice,error,dialog,confirm,pairs,menu,dismiss,frames,imageURI};
 })();

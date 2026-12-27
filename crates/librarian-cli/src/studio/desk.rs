@@ -493,7 +493,7 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
     let Some(auth) = menu(
         t,
         "Service authentication",
-        "Credentials are used only for this run.",
+        "Using a token turns off saved decisions for this run.",
         &["No token", "Use LIBRARIAN_LOCAL_TOKEN from the environment"],
         0,
     )?
@@ -503,6 +503,7 @@ fn backend(t: &mut Term, project: &Path) -> Result<Option<(Backend, Profile)>> {
     let bearer = if auth == 1 {
         Some(
             std::env::var("LIBRARIAN_LOCAL_TOKEN")
+                .ok()
                 .context("Set LIBRARIAN_LOCAL_TOKEN before starting Studio")?,
         )
     } else {
@@ -613,33 +614,45 @@ fn clean(t: &mut Term, library: &Path, path: &Path, project: Project) -> Result<
             model, endpoint, ..
         } => format!("{} at {}", ui::clean(model), ui::clean(endpoint)),
     };
-    let hint = format!(
-        "A reusable local decision cache may be written in the original project.\n{target}\nPublish to {}.",
-        display(&out)
-    );
-    let cache = match menu(
-        t,
-        "Clean with AI",
-        &hint,
-        &[
-            "Run or resume",
-            "Recompute decisions and cache them",
-            "Run without cache",
-            "Back",
-        ],
-        0,
-    )? {
-        Some(0) => CacheMode::Reuse,
-        Some(1) => CacheMode::Fresh,
-        Some(2) => CacheMode::Off,
-        _ => return Ok(()),
+    let no_reuse = backend.decision_cache_mode(CacheMode::Reuse) == CacheMode::Off;
+    let cache = if no_reuse {
+        CacheMode::Off
+    } else {
+        let hint = format!(
+            "A reusable local decision cache may be written in the original project.\n{target}\nPublish to {}.",
+            display(&out)
+        );
+        match menu(
+            t,
+            "Clean with AI",
+            &hint,
+            &[
+                "Run or resume",
+                "Recompute decisions and cache them",
+                "Run without cache",
+                "Back",
+            ],
+            0,
+        )? {
+            Some(0) => CacheMode::Reuse,
+            Some(1) => CacheMode::Fresh,
+            Some(2) => CacheMode::Off,
+            _ => return Ok(()),
+        }
     };
     #[cfg(not(feature = "rank-only"))]
     if let Backend::Service { endpoint, .. } = &backend {
-        let hint = format!(
-            "This service receives excerpts from the document.\n{}",
-            ui::clean(endpoint)
-        );
+        let hint = if no_reuse {
+            format!(
+                "This service receives excerpts from the document.\n{target}\nDecisions are not cached with a token.\nPublish to {}.",
+                display(&out)
+            )
+        } else {
+            format!(
+                "This service receives excerpts from the document.\n{}",
+                ui::clean(endpoint)
+            )
+        };
         if menu(
             t,
             "Clean with AI · confirm service",
