@@ -368,7 +368,10 @@
         "runner_sha256": "839c9072da2f7f7182e8f0af9b98068aefc58232f2a8cca1208e4655898c01e3",
         "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
         "pdfium_sha256": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
-        "markdown_sha256": "c6011038b4abb14359e4f83606ecd53704e6e49ff26a8c6b6902f23de964d2d3"
+        "markdown_sha256": "c6011038b4abb14359e4f83606ecd53704e6e49ff26a8c6b6902f23de964d2d3",
+        "batches": 13,
+        "reused_batches": 0,
+        "retried_files": 0
       },
       "tasks": {
         "table": {
@@ -467,7 +470,10 @@
         "runner_sha256": "839c9072da2f7f7182e8f0af9b98068aefc58232f2a8cca1208e4655898c01e3",
         "runtime_sha256": "851f696f2f69cf2e49f0625a5ca8c6a58a88befe92a2b1375bd1a9825ef9eea3",
         "pdfium_sha256": "1c5326c2ebf250026715c696ca7a391955028cf34312170ed9cf4d904382e59b",
-        "markdown_sha256": "d5b5d04522de78d016b5cdea64461d747348b6c5c3e2dbfc9675383e621160d5"
+        "markdown_sha256": "d5b5d04522de78d016b5cdea64461d747348b6c5c3e2dbfc9675383e621160d5",
+        "batches": 13,
+        "reused_batches": 0,
+        "retried_files": 0
       },
       "tasks": {
         "text_content": {

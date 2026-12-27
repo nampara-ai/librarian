@@ -98,16 +98,26 @@ Under `data/`, keep [the three labels](trial_parsebench.py#L38-L54) `{table,text
 "$PB_PY" -B "$SCRIPTS/score_published.py" --repo "$REPO" --data data --cache agentic
 ```
 
+The recorded comparison used different parser builds. Set `CLI_TABLE` to the absolute executable path built at `273605169b04c8034c32787752efc32cbc5683bb` and `CLI_TEXT` to the one at `73bb51e67c85dd9de44d9ea7621f5005487ced66`. The [record](mac-2026-12-27.json) includes both executable digests under `parsebench_v1.<part>.run.binary_sha256`. Check the selected digest before calling a run binary-identical. A local rebuild can differ. To measure a new candidate, set both variables to that executable and retain its new fingerprints.
+
 Run once with `part=table` (503 PDFs) and again with `part=text` (507 distinct PDFs across both text groups). Use a new output per mode and part. Set `BATCH` to 1–507 PDFs per process or 0 for the whole part. The optional selective profile reads `checks/lab6/files.json`. Scoring needs `checks/race-pb.json` and `checks/pbeval/scoretext.py`.
 
 ```bash
 part=table
+case "$part" in
+  table) binary="${CLI_TABLE:?Set CLI_TABLE}" ;;
+  text) binary="${CLI_TEXT:?Set CLI_TEXT}" ;;
+  *) exit 2 ;;
+esac
+shasum -a 256 "$binary"
 BATCH=40
 trial=("$PB_PY" -B "$SCRIPTS/trial_parsebench.py" --repo "$REPO" --data data
        --part "$part" --mode standard --jobs 1 --out "pb-$part")
-"${trial[@]}" --step parse --binary "$CLI" "${engine[@]}" --batch-size "$BATCH" &&
+"${trial[@]}" --step parse --binary "$binary" "${engine[@]}" --batch-size "$BATCH" &&
   "${trial[@]}" --step score --agentic agentic
 ```
+
+Elapsed time sums accepted batches, including reused checkpoints. Interrupted or discarded work is outside that total. Inspect `reused_batches` and `retried_files` before interpreting times.
 
 If parsing stopped before `receipt.json`, add `--resume` to the same parse command. Keep `manifest.json`, `batches/`, platform, CPU count and affinity, scripts, binary, engines, inputs, flags, jobs and batch size unchanged. [Recovery](trial_parsebench.py#L282-L340) rechecks summaries, accounting and Markdown. With `receipt.json` rerun only scoring. Existing scores must match exactly. Local `--reference` excludes `--agentic`.
 
@@ -119,7 +129,7 @@ If parsing stopped before `receipt.json`, add `--resume` to the same parse comma
 
 The [document check](acquire_parsebench.py#L58-L74) verifies identical PDF bytes. [Pairing](public_pairs.py#L24-L71) requires one nonempty published prediction per ID, matching target eligibility and finite scores. Both sides use v1 rules with LLM normalization off. Each split and the full set must reproduce [archived counts exactly and means within `1e-10`](trial_parsebench.py#L618-L642) from `$REPO/review/teacher-trial/agentic.json`.
 
-Read `agentic.splits.dev` and `agentic.splits.hold` separately. `agentic.difference` combines both as candidate minus published, with a [page-weighted 95% interval resampling source documents](public_pairs.py#L73-L110). `delta_from_archive` uses earlier Librarian runs.
+Read `agentic.splits.dev` and `agentic.splits.hold` separately. `agentic.difference` combines both as candidate minus published, with a [PDF-weighted 95% interval resampling source groups inferred from filenames](public_pairs.py#L73-L110). `delta_from_archive` uses earlier Librarian runs.
 
 ## Coverage and interpretation
 

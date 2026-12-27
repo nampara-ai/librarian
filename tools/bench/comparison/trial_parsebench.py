@@ -581,7 +581,11 @@ def evaluate(args, groups, pages):
                                 subset.append(*values)
                             else:
                                 new, prev = values
-                            delta = (new or 0) - (prev or 0)
+                            if reference and (new is None) != (prev is None):
+                                raise ValueError(f"Asymmetric reference eligibility for {group} {split}")
+                            if new is None:
+                                continue
+                            delta = new - (prev if prev is not None else 0)
                             total += delta
                             n += int(new is not None) - int(prev is not None)
                             if reference:
