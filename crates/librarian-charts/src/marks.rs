@@ -197,6 +197,7 @@ pub fn collect(scene: &Scene) -> Marks {
             .map_or(page, |clip| clip.meet(&page));
         sort(&mut marks, scene, index, &run, &window);
     }
+    beads(&mut marks);
     dotted(&mut marks);
     markers(&mut marks);
     strokes(&mut marks);
@@ -538,6 +539,25 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
             });
         } else if full.w().max(full.h()) <= SPOT {
             marks.spots.push(spot(&dots, full, ink, hollow, index));
+        } else if let Some((middle, width)) = (!hollow).then(|| ribbon(&dots)).flatten() {
+            if straight(&middle) {
+                marks.segs.push(Seg {
+                    frame: seen,
+                    ink,
+                    width,
+                    dashed: false,
+                    shape: index,
+                });
+            } else {
+                marks.traces.push(Trace {
+                    dots: middle,
+                    frame: seen,
+                    ink,
+                    width,
+                    dash: Vec::new(),
+                    shape: index,
+                });
+            }
         } else if !hollow {
             marks.blobs.push(Blob {
                 dots,
@@ -606,6 +626,196 @@ fn sort(marks: &mut Marks, scene: &Scene, index: usize, run: &Run, window: &Fram
             shape: index,
         });
     }
+}
+
+/// The middle and the width of a line that was painted as the outline of its
+/// stroke. Both sides must run from left to right.
+fn ribbon(dots: &[Dot]) -> Option<(Vec<Dot>, f32)> {
+    let n = dots.len();
+    let hop = |a: Dot, b: Dot| (a.x - b.x).hypot(a.y - b.y);
+    let round: f32 = (0..n).map(|i| hop(dots[i], dots[(i + 1) % n])).sum();
+    let long = round / 2.0;
+    let width = area(dots) / long.max(0.01);
+    if n < 5 || width > 4.0 || long < 15.0 * width || long < 15.0 {
+        return None;
+    }
+    let first = (0..n).min_by(|&a, &b| dots[a].x.total_cmp(&dots[b].x))?;
+    let last = (0..n).max_by(|&a, &b| dots[a].x.total_cmp(&dots[b].x))?;
+    if dots[last].x - dots[first].x < 6.0 {
+        return None;
+    }
+    let walk = |from: usize, to: usize| -> Vec<Dot> {
+        let count = (to + n - from) % n;
+        (0..=count).map(|k| dots[(from + k) % n]).collect()
+    };
+    let one = walk(first, last);
+    let mut two = walk(last, first);
+    two.reverse();
+    let onward = |side: &[Dot]| side.windows(2).all(|w| w[1].x > w[0].x - 1.2 * width.max(0.5));
+    if one.len() < 2 || two.len() < 2 || !onward(&one) || !onward(&two) {
+        return None;
+    }
+    let lengths = [&one, &two].map(|s| s.windows(2).map(|w| hop(w[0], w[1])).sum::<f32>());
+    if lengths[0].min(lengths[1]) < 0.7 * lengths[0].max(lengths[1]) {
+        return None;
+    }
+    // A line is equally thick everywhere; a thin part of a stack is not.
+    let (from, to) = (dots[first].x, dots[last].x);
+    let mut thick: Vec<f32> = (1..20)
+        .filter_map(|k| {
+            let x = from + (to - from) * k as f32 / 20.0;
+            let d = 0.01 * (to - from);
+            let (a, b) = (height(&one, x)?, height(&two, x)?);
+            let slope = (height(&one, x + d)? - height(&one, x - d)?) / (2.0 * d);
+            Some((a - b).abs() / (1.0 + slope * slope).sqrt())
+        })
+        .collect();
+    thick.sort_by(f32::total_cmp);
+    let half = thick.get(thick.len() / 2).copied()?;
+    if thick.iter().filter(|t| (**t - half).abs() < 0.3 * half).count() * 4 < thick.len() * 3 {
+        return None;
+    }
+    // A long edge lies half the width beside the line, so that the edges of one
+    // side moved inwards meet in the vertices of the line.
+    let inward = |side: &[Dot], other: &[Dot]| -> Option<Vec<Dot>> {
+        let edges: Vec<(Dot, Dot)> = side
+            .windows(2)
+            .map(|w| (w[0], w[1]))
+            .filter(|(a, b)| hop(*a, *b) > 2.0 * width)
+            .collect();
+        let covered: f32 = edges.iter().map(|(a, b)| hop(*a, *b)).sum();
+        let whole: f32 = side.windows(2).map(|w| hop(w[0], w[1])).sum();
+        if covered < 0.85 * whole {
+            return None;
+        }
+        // Which way is inwards shows the other side.
+        let (a, b) = edges.iter().max_by(|a, b| hop(a.0, a.1).total_cmp(&hop(b.0, b.1)))?;
+        let (mx, my) = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        let across = height(other, mx)?;
+        let down = if across > my { 0.5 } else { -0.5 };
+        let moved: Vec<(Dot, Dot)> = edges
+            .iter()
+            .map(|(a, b)| {
+                let long = hop(*a, *b);
+                let (nx, ny) = (-(b.y - a.y) / long, (b.x - a.x) / long);
+                let k = down * width;
+                let shift = |d: &Dot| Dot {
+                    x: d.x + nx * k,
+                    y: d.y + ny * k,
+                    node: true,
+                };
+                (shift(a), shift(b))
+            })
+            .collect();
+        let mut out = vec![moved.first()?.0];
+        for pair in moved.windows(2) {
+            let ((a, b), (c, d)) = (pair[0], pair[1]);
+            let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
+            let cross = ux * vy - uy * vx;
+            let t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / cross;
+            let meet = Dot {
+                x: a.x + t * ux,
+                y: a.y + t * uy,
+                node: true,
+            };
+            if cross.abs() > 1e-3 && hop(meet, b) < 3.0 * width + 0.5 && hop(meet, c) < 3.0 * width + 0.5 {
+                out.push(meet);
+            } else if cross.abs() > 0.02 * hop(a, b) * hop(c, d) || hop(b, c) > 3.0 * width + 0.5 {
+                out.extend([b, c]);
+            }
+        }
+        out.push(moved.last()?.1);
+        Some(out)
+    };
+    if let Some(line) = inward(&one, &two).or_else(|| inward(&two, &one)) {
+        return Some((line, width));
+    }
+    // Curves and dense lines: halfway between the sides.
+    let mut at: Vec<(f32, bool)> = one.iter().chain(&two).map(|d| (d.x, d.node)).collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    at.dedup_by(|a, b| (a.0 - b.0).abs() < 0.3 * width.max(0.1));
+    let middle: Vec<Dot> = at
+        .into_iter()
+        .filter_map(|(x, node)| {
+            Some(Dot {
+                x,
+                y: (height(&one, x)? + height(&two, x)?) / 2.0,
+                node,
+            })
+        })
+        .collect();
+    (middle.len() > 2).then_some((middle, width))
+}
+
+fn height(side: &[Dot], x: f32) -> Option<f32> {
+    let pair = side
+        .windows(2)
+        .find(|w| w[0].x.min(w[1].x) <= x && w[0].x.max(w[1].x) >= x)?;
+    let (a, b) = (pair[0], pair[1]);
+    let run = b.x - a.x;
+    Some(if run.abs() < 1e-4 {
+        (a.y + b.y) / 2.0
+    } else {
+        a.y + (x - a.x) / run * (b.y - a.y)
+    })
+}
+
+/// A dashed line whose dashes were painted as outlines: many small closed
+/// pieces of one shape that follow each other from left to right.
+fn beads(marks: &mut Marks) {
+    let mut out: Vec<Trace> = Vec::new();
+    let mut gone = vec![false; marks.spots.len()];
+    let mut start = 0;
+    for i in 1..=marks.spots.len() {
+        let goes_on = i < marks.spots.len() && {
+            let (a, b) = (&marks.spots[i - 1], &marks.spots[i]);
+            let size = a.frame.w().max(a.frame.h()).max(b.frame.w().max(b.frame.h()));
+            let (dx, dy) = a.frame.gap(&b.frame);
+            a.shape == b.shape && b.frame.cx() > a.frame.cx() && dx.hypot(dy) < 1.6 * size && size <= 8.0
+        };
+        if goes_on {
+            continue;
+        }
+        let run = &marks.spots[start..i];
+        let from = start;
+        start = i;
+        if run.len() < 8 || run[run.len() - 1].frame.cx() - run[0].frame.cx() < 20.0 {
+            continue;
+        }
+        // A level row is left to the search for dotted lines.
+        let tops = run.iter().map(|s| s.frame.cy());
+        if tops.clone().fold(f32::MIN, f32::max) - tops.fold(f32::MAX, f32::min) < 0.4 {
+            continue;
+        }
+        let Some(frame) = run.iter().map(|s| s.frame).reduce(|a, b| a.union(&b)) else {
+            continue;
+        };
+        let thin = run.iter().map(|s| s.frame.w().min(s.frame.h())).fold(f32::MAX, f32::min);
+        let dots = run.iter().enumerate().map(|(k, s)| Dot {
+            x: match k {
+                0 => s.frame.x0,
+                k if k + 1 == run.len() => s.frame.x1,
+                _ => s.frame.cx(),
+            },
+            y: s.frame.cy(),
+            node: false,
+        });
+        out.push(Trace {
+            dots: dots.collect(),
+            frame,
+            ink: run[0].ink,
+            width: thin,
+            dash: vec![1.0],
+            shape: run[0].shape,
+        });
+        gone[from..i].fill(true);
+    }
+    marks.traces.extend(out);
+    let mut at = 0;
+    marks.spots.retain(|_| {
+        at += 1;
+        !gone[at - 1]
+    });
 }
 
 fn spot(dots: &[Dot], frame: Frame, ink: Ink, hollow: bool, shape: usize) -> Spot {

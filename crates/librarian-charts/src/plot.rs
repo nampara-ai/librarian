@@ -697,7 +697,13 @@ impl Context<'_> {
                 wide = open;
             }
             curves = curves::lines(view, &wide);
-            curves.extend(curves::areas(view, &wide));
+            let zero = main.at(0.0);
+            let floor = if zero > frame.y0 - 2.0 && zero < frame.y1 + 2.0 {
+                zero
+            } else {
+                frame.y1
+            };
+            curves.extend(curves::grounded(curves::areas(view, &wide), &[floor, frame.y1]));
             let dots = curves::dots(view, &wide, &mut curves);
             curves.extend(dots);
         } else {

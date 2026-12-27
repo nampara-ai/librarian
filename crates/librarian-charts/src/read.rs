@@ -657,7 +657,12 @@ fn write(view: &View<'_>, plot: &Plot, dress: &Dress) -> Option<(Chart, Place)> 
     own.extend(title.iter().flat_map(|t| &t.words));
     let axis = |side: &str, scale: &Scale, name: &Option<Name>| Axis {
         side: side.to_owned(),
-        title: name.as_ref().map(|n| label(scene, n)),
+        title: name.as_ref().map(|n| label(scene, n)).or_else(|| {
+            scale.unit.clone().map(|text| Label {
+                text,
+                words: Vec::new(),
+            })
+        }),
         style: scale.style.clone(),
         low: scale.min(),
         high: scale.max(),

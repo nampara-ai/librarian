@@ -341,6 +341,61 @@ pub fn areas(view: &View<'_>, frame: &Frame) -> Vec<Curve> {
     out
 }
 
+/// Areas that stand on the base or on another area. What hovers shades the
+/// space between two lines, or is an arrow.
+pub fn grounded(areas: Vec<Curve>, floors: &[f32]) -> Vec<Curve> {
+    const AT: [f32; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
+    let on = |a: &Curve, line: &[(f32, f32)], other: &dyn Fn(f32) -> Option<f32>| {
+        let near = |f: &f32| {
+            let x = a.x0() + f * (a.x1() - a.x0());
+            along(line, x).zip(other(x)).is_some_and(|(p, q)| (p - q).abs() < 1.5)
+        };
+        AT.iter().filter(|f| near(f)).count() >= 4
+    };
+    let mut kept: Vec<bool> = areas
+        .iter()
+        .map(|a| {
+            floors
+                .iter()
+                .any(|y| on(a, &a.foot, &|_| Some(*y)) || on(a, &a.dots, &|_| Some(*y)))
+        })
+        .collect();
+    loop {
+        let next = (0..areas.len()).find(|&i| {
+            !kept[i]
+                && (0..areas.len()).any(|j| {
+                    j != i && kept[j] && {
+                        let (a, b) = (&areas[i], &areas[j]);
+                        on(a, &a.foot, &|x| along(&b.dots, x)) || on(a, &a.dots, &|x| along(&b.foot, x))
+                    }
+                })
+        });
+        let Some(next) = next else { break };
+        kept[next] = true;
+    }
+    // A part of the stack may be missing, for example one with a pattern.
+    let touch: Vec<bool> = (0..areas.len())
+        .map(|i| {
+            (0..areas.len()).any(|j| {
+                let (a, b) = (&areas[i], &areas[j]);
+                j != i && (on(a, &a.foot, &|x| along(&b.dots, x)) || on(a, &a.dots, &|x| along(&b.foot, x)))
+            })
+        })
+        .collect();
+    if kept.iter().any(|k| *k) {
+        for (k, t) in kept.iter_mut().zip(touch) {
+            *k |= t;
+        }
+    }
+    let mut at = 0;
+    let mut areas = areas;
+    areas.retain(|_| {
+        at += 1;
+        kept[at - 1]
+    });
+    areas
+}
+
 /// Rows of markers that do not lie on a line of their own.
 pub fn dots(view: &View<'_>, frame: &Frame, lines: &mut [Curve]) -> Vec<Curve> {
     let window = frame.grow(4.0);

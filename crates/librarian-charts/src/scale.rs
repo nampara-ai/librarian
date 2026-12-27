@@ -49,6 +49,8 @@ pub struct Scale {
     pub exact: bool,
     /// Distance from the labels to the lines they stand for.
     pub shift: f32,
+    /// The unit in words that only the last label carries: "12 million".
+    pub unit: Option<String>,
 }
 
 impl Scale {
@@ -248,6 +250,7 @@ impl Scale {
             grid: None,
             exact: true,
             shift: 0.0,
+            unit: None,
         }
     }
 
@@ -489,6 +492,7 @@ fn build(lane: &[&Token], fit: &Fit) -> Option<Scale> {
         grid: None,
         exact: false,
         shift: 0.0,
+        unit: None,
     })
 }
 
@@ -547,7 +551,61 @@ pub fn find(tokens: &[Token], edges: &[fn(&Token) -> f32]) -> Vec<Scale> {
         }
         out.push(scale);
     }
+    for scale in &mut out {
+        lengthen(scale, tokens, &mut used);
+    }
     out
+}
+
+/// The last label of an axis often carries the unit, "60%" above "40" or
+/// "12 million" above "10", and is then not aligned with the others.
+fn lengthen(scale: &mut Scale, tokens: &[Token], used: &mut [bool]) {
+    if scale.log || scale.ticks.len() < 2 {
+        return;
+    }
+    for end in [0, scale.ticks.len() - 1] {
+        let next = if end == 0 { 1 } else { end - 1 };
+        let (a, b) = (&scale.ticks[next], &scale.ticks[end]);
+        let (at, value) = (2.0 * b.at - a.at, 2.0 * b.value - a.value);
+        let step = (b.value - a.value).abs();
+        let found = tokens.iter().enumerate().find_map(|(i, t)| {
+            let reading = t.nums.iter().find(|n| {
+                (n.value - value).abs() < 1e-6 * step && !(n.style.prefix.is_empty() && n.style.suffix.is_empty())
+            })?;
+            let fits = !used[i]
+                && (t.at - at).abs() < 0.25 * t.size
+                && (t.size - scale.size).abs() < 0.07 * t.size
+                && t.frame.x0 < scale.lane.x1 + 0.3 * t.size
+                && t.frame.x1 > scale.lane.x0 - 0.3 * t.size;
+            fits.then_some((i, reading))
+        });
+        let Some((i, reading)) = found else { continue };
+        let plain = scale.style.prefix.is_empty() && scale.style.suffix.is_empty();
+        let worded = reading.style.suffix.chars().filter(|c| c.is_alphabetic()).count() > 2;
+        if worded {
+            scale.unit = Some(reading.style.suffix.clone());
+        } else if plain {
+            scale.style.prefix = reading.style.prefix.clone();
+            scale.style.suffix = reading.style.suffix.clone();
+        }
+        used[i] = true;
+        let token = &tokens[i];
+        let tick = Tick {
+            at: token.at,
+            value,
+            phrase: token.phrase,
+            drawn: false,
+        };
+        // The lane stays as narrow as the aligned labels are.
+        scale.lane.y0 = scale.lane.y0.min(token.frame.y0);
+        scale.lane.y1 = scale.lane.y1.max(token.frame.y1);
+        if end == 0 {
+            scale.ticks.insert(0, tick);
+        } else {
+            scale.ticks.push(tick);
+        }
+        return;
+    }
 }
 
 /// Moves the scale from the labels to the grid lines or tick marks beside them.
