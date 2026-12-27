@@ -6,6 +6,30 @@
   const { points } = studioUI;
   const encoder = new TextEncoder();
   const name = value => String(value).replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+  const relations = new Map([
+    ['row', 'Row label'], ['section', 'Section'], ['column', 'Column heading'], ['amount', 'Amount part']
+  ]);
+  const origins = new Map([
+    ['native', 'Native text'], ['ocr_layer', 'Embedded OCR'], ['ocr', 'Local OCR'], ['model', 'Model reading']
+  ]);
+  const tableCautions = new Map([
+    ['unknown_headers', 'Column headings are unclear.'],
+    ['inferred_headers', 'Some headings were inferred.'],
+    ['inferred_group', 'Some column groups were inferred.'],
+    ['inferred_suffix', 'A closing parenthesis was linked to the amount beside it.'],
+    ['header_crosses_body', 'A heading extends into the data rows.'],
+    ['duplicate_header_path', 'Different columns have the same headings.'],
+    ['inferred_period_label', 'Some years were read as row labels.'],
+    ['inferred_period_section', 'A section was inferred from a series of years.'],
+    ['unresolved_row', 'Some rows or row labels are unclear.'],
+    ['ambiguous_amount', 'Some amounts are unclear.'],
+    ['total_disagrees', 'A total differs from the sum of its rows.'],
+    ['total_unchecked', 'A total could not be checked.'],
+    ['page_routed', 'The parser flagged this page for further review.'],
+    ['continued_units', 'Units were inferred from an earlier table.'],
+    ['band_disagrees', 'The PDF layout suggests different links for some amounts.'],
+    ['band_unpaired', 'The PDF layout leaves some labels or amounts unmatched.']
+  ]);
 
   function add(parent, tag, cls, text) {
     const el = document.createElement(tag);
@@ -49,18 +73,19 @@
       finally { publishing = previous; }
     }
 
-    function lock() {
+    function lock(showing = true) {
       root.inert = externalBusy || !!current?.pending;
       root.setAttribute('aria-busy', String(root.inert));
+      if (root.inert || !showing) current?.clearTrace?.();
       if (!root.inert && current?.returnToCell) {
         current.returnToCell = false;
         current.focus();
       }
     }
 
-    function busy(value) {
+    function busy(value, showing = true) {
       externalBusy = !!value;
-      lock();
+      lock(showing);
     }
 
     function discard() {
@@ -98,6 +123,7 @@
       }
 
       const {id, role, layer} = b;
+      const pageNumber = page.page.page;
       const picture = role === 'picture', table = role === 'table';
       const restricted = ['background', 'evidence'].includes(layer);
       const cells = table ? (b.cells || []).slice().sort((a, z) => a.row - z.row || a.col - z.col) : [];
@@ -183,7 +209,6 @@
         return validator.validity.valid ? validator.valueAsNumber : NaN;
       }
       const original = fields();
-      const pageNumber = page.page.page;
       view.capture = () => ({kind: 'block', page: pageNumber, id,
         cell: cell ? {row: cell.row, col: cell.col} : null, fields: fields()});
       view.restore = fill;
@@ -293,7 +318,7 @@
         const go = button(row, 'Go', () => {
           if (!r.reportValidity() || !c.reportValidity()) return;
           const y = r.valueAsNumber - 1, x = c.valueAsNumber - 1;
-          const matches = cells.filter(t => y >= t.row && y < t.row + (t.rowspan || 1) && x >= t.col && x < t.col + (t.colspan || 1));
+          const matches = covering(y, x);
           if (matches.length > 1) return api.error('More than one cell covers that address.');
           choose(matches[0]);
         });
@@ -315,6 +340,12 @@
           caption.textContent = `Cell text · Row ${span(cell.row, cell.rowspan)} · Column ${span(cell.col, cell.colspan)}${cell.header ? ' · Header' : ''}`;
           add(caption, 'span', 'ins-muted', ` · ${index + 1} of ${cells.length}`);
           label.classList.add('ins-selected-cell');
+          if (writable && layer === 'content' && api.traceCell && typeof id === 'string' && id.trim() &&
+              Number.isSafeInteger(pageNumber) && pageNumber > 0 && b.page === pageNumber &&
+              live[position - 1] === b && page.blocks.filter(item => item.id === id).length === 1 &&
+              anchor(cell.row, cell.col) === cell) {
+            cellTrace(nav, row, hint, anchor, choose);
+          }
           const symbols = page.table_symbols?.[id];
           if (Array.isArray(symbols) && symbols.some(s => s?.row === cell.row && s?.col === cell.col)) {
             note(body, 'Illustrated export uses the original symbol image. The existing text is OCR. Saving changed text replaces the symbol.');
@@ -325,11 +356,29 @@
         updateSteps(false);
         return updateSteps;
 
+        function covering(y, x) {
+          return cells.filter(t => y >= t.row && y < t.row + (t.rowspan || 1) && x >= t.col && x < t.col + (t.colspan || 1));
+        }
+
+        // Go accepts an address inside a merged cell. A trace must name its exact anchor.
+        function anchor(y, x) {
+          const matches = covering(y, x);
+          const t = matches[0];
+          const fits = (n, span, size) => Number.isSafeInteger(n) && n >= 0 && Number.isSafeInteger(size) &&
+            Number.isSafeInteger(span) && span > 0 && span <= size - n;
+          return matches.length === 1 && t.row === y && t.col === x && typeof t.text === 'string' &&
+            fits(y, t.rowspan ?? 1, b.rows) && fits(x, t.colspan ?? 1, b.cols) ? t : null;
+        }
+
         function updateSteps(dirty) {
           go.disabled = dirty;
           previous.disabled = dirty || index <= 0;
           next.disabled = dirty || index + 1 >= cells.length;
-          if (cell && dirty !== modified) hint.textContent = dirty ? 'Save or discard edits before changing cells.' : '';
+          if (cell && dirty !== modified) {
+            view.clearTrace?.();
+            hint.textContent = !dirty ? '' : view.clearTrace ? 'Save or discard edits before tracing or changing cells.' :
+              'Save or discard edits before changing cells.';
+          }
         }
 
         async function choose(target) {
@@ -353,6 +402,129 @@
           } catch {
             if (!signal.aborted) api.error('Could not select the requested cell.');
           }
+        }
+      }
+
+      function cellTrace(nav, row, hint, anchor, choose) {
+        const toggle = button(row, 'Trace cell', () => panel.hidden ? load() : clear(), 'quiet ins-trace-toggle');
+        cleanOnly.push(toggle);
+        const panel = add(nav, 'section', 'ins-stack ins-trace');
+        panel.id = 'ins-cell-trace';
+        panel.setAttribute('aria-label', `Saved cell trace on page ${pageNumber}`);
+        toggle.setAttribute('aria-controls', panel.id);
+        toggle.setAttribute('aria-description', address(cell));
+        const status = note(panel, '');
+        status.setAttribute('role', 'status');
+        const content = add(panel, 'div', 'ins-stack');
+        let request = 0;
+        view.clearTrace = clear;
+        signal.addEventListener('abort', clear, {once: true});
+        clear();
+
+        function address({row, col}) {
+          return `Row ${row + 1} · Column ${col + 1}`;
+        }
+
+        function clear() {
+          ++request;
+          panel.hidden = true;
+          content.replaceChildren();
+          status.textContent = '';
+          if (!modified) hint.textContent = '';
+          toggle.textContent = 'Trace cell';
+          toggle.setAttribute('aria-expanded', 'false');
+        }
+
+        // Leave the editor usable during a read. Even on the same selection,
+        // closing the trace or starting a draft retires this particular reply.
+        async function load() {
+          if (modified || !state.cell || !targetCurrent()) return;
+          const ticket = ++request;
+          const active = () => request === ticket && current === view && !modified && !root.inert &&
+            state.cell != null && targetCurrent();
+          hint.textContent = '';
+          toggle.textContent = 'Hide trace';
+          toggle.setAttribute('aria-expanded', 'true');
+          panel.hidden = false;
+          status.textContent = 'Tracing saved cell…';
+          panel.scrollIntoView({block: 'nearest'});
+          try {
+            const trace = await api.traceCell(page, b, cell);
+            if (active()) render(trace, active);
+          } catch (error) {
+            if (!active()) return;
+            clear();
+            if (error?.name === 'AbortError') return;
+            toggle.textContent = 'Retry trace';
+            hint.textContent = error?.code === 'stale' ? 'The table may have changed. Refresh from disk before tracing.' :
+              error?.code === 'refresh_required' ? 'Reopen the project before tracing.' :
+              error?.code === 'busy' ? 'The project is busy. Try again shortly.' :
+              'Could not trace this saved cell. Try again or refresh from disk.';
+          }
+        }
+
+        function render(trace, active) {
+          const {target, links, amount, review} = trace;
+          if (trace.page !== pageNumber || trace.block !== id || target.kind !== 'target' || resolve(target) !== cell ||
+              typeof trace.table_edited !== 'boolean' || !Array.isArray(links) || !Array.isArray(review) ||
+              !review.every(code => typeof code === 'string')) throw new Error();
+          // Publish only after every link resolves to the same saved text in this table.
+          const fragment = document.createDocumentFragment();
+          value(fragment, target);
+          const role = ['header', 'section', 'data', 'total', 'note', 'blank'].includes(trace.row_role) ?
+            name(trace.row_role) + ' row' : 'Row role unclear';
+          const headers = trace.header_source === 'layout' ? 'Headings from layout' :
+            trace.header_source === 'inferred' ? 'Inferred headings' : 'Headings unclear';
+          note(fragment, [role, headers, origins.get(trace.origin), trace.table_edited ? 'Table edited' : ''].filter(Boolean).join(' · '));
+          note(fragment, 'Check inferred links and saved edits against the printed page.');
+          if (amount !== null) showAmount(fragment, amount);
+          for (const link of links) {
+            if (!relations.has(link.kind)) throw new Error();
+            const destination = resolve(link);
+            const jump = button(fragment, '', () => { if (active()) choose(destination); }, 'ins-trace-link');
+            jump.setAttribute('aria-description', 'Select this cell in the table.');
+            const line = add(jump, 'span', 'ins-trace-line');
+            add(line, 'span', '', relations.get(link.kind));
+            add(line, 'span', 'ins-trace-address', address(link));
+            value(jump, link);
+          }
+          if (review.length) {
+            const cautions = new Set(review.map(code => tableCautions.get(code) || 'Check this table against the original.'));
+            const group = add(fragment, 'div', 'ins-warning');
+            add(group, 'strong', '', 'Table cautions');
+            for (const caution of cautions) add(group, 'p', '', caution);
+          }
+          content.replaceChildren(fragment);
+          const count = links.length === 1 ? '1 related cell' : `${links.length} related cells`;
+          status.textContent = `${address(target)} · ${links.length ? count : 'No related cells suggested.'}`;
+        }
+
+        function resolve(item) {
+          const match = anchor(item.row, item.col);
+          if (!match || match.text !== item.text || typeof item.edited !== 'boolean' ||
+              typeof item.inferred !== 'boolean') throw new Error();
+          return match;
+        }
+
+        function value(parent, item) {
+          const line = add(parent, 'span', 'ins-trace-line');
+          if (item.text) add(line, 'bdi', 'ins-trace-text', item.text).dir = 'auto';
+          else add(line, 'em', 'ins-muted', 'Empty cell');
+          const state = item.edited ? 'Saved edit' : 'Extraction';
+          add(line, 'span', 'ins-muted', state + (item.inferred ? ' · Inferred link' : ''));
+        }
+
+        function showAmount(parent, {decimal, symbol, col, parts, header}) {
+          if (typeof decimal !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(decimal) ||
+              (symbol !== null && typeof symbol !== 'string') ||
+              !Array.isArray(parts) || !parts.includes(cell.col) || !parts.includes(col) ||
+              !parts.every(x => anchor(cell.row, x)) || !Array.isArray(header) || header.length !== 2 ||
+              !anchor(...header)) throw new Error();
+          const field = add(parent, 'div', 'ins-trace-amount');
+          add(field, 'span', 'ins-muted', 'Suggested amount');
+          add(field, 'bdi', '', symbol ? `${symbol} ${decimal}` : decimal);
+          const columns = parts.length > 1 ? `Parts in columns ${parts.map(x => x + 1).join(', ')} · ` : '';
+          note(field, `${columns}Digits in column ${col + 1} · Heading in row ${header[0] + 1}, column ${header[1] + 1}`);
         }
       }
 
