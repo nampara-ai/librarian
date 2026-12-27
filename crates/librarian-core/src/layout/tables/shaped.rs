@@ -103,6 +103,34 @@ impl Frame<'_> {
     }
 }
 
+fn led(ctx: &Ctx, words: &[u32], place: &Rect, cells: &[TableCell]) -> Option<usize> {
+    let dots = |id: &u32| {
+        ctx.word(*id)
+            .text
+            .chars()
+            .all(|c| matches!(c, '.' | '·' | '_'))
+    };
+    if !words.iter().all(dots) {
+        return None;
+    }
+    let before = |id: &u32| {
+        let spot = &ctx.word(*id).bbox;
+        (spot.cx() < place.x && (spot.bottom() - place.bottom()).abs() < 0.5 * spot.h)
+            .then_some(spot.right())
+    };
+    (0..cells.len())
+        .filter_map(|cell| {
+            let nearest = cells[cell]
+                .words
+                .iter()
+                .filter_map(before)
+                .max_by(f32::total_cmp)?;
+            Some((nearest, cell))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, cell)| cell)
+}
+
 pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Option<TableNode> {
     let shape = region.table.as_ref()?;
     let (rows, cols) = (shape.rows as usize, shape.cols as usize);
@@ -167,6 +195,10 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
         parts
     };
     for piece in left {
+        if spelled && let Some(home) = led(ctx, &piece.words, &piece.anchor, &cells) {
+            cells[home].words.extend(piece.words);
+            continue;
+        }
         let (home, share) = frame.home(&piece.anchor, &cells)?;
         if share >= WHOLE || piece.words.len() == 1 {
             cells[home].words.extend(piece.words);

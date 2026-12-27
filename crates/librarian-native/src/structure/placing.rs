@@ -95,6 +95,12 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
         if (read as f32) < COVERED * all as f32 {
             tables.retain(|new| !rival(&old.bbox, &new.bbox));
             kept.push(old);
+        } else if let Some(shape) = &old.table {
+            for new in tables.iter_mut().filter(|n| rival(&old.bbox, &n.bbox)) {
+                if let Some(table) = &mut new.table {
+                    widen(page, &readable, shape, table);
+                }
+            }
         }
     }
     kept.extend(tables);
@@ -103,6 +109,99 @@ pub fn adopt(page: &mut PageInput, strip: Rect, reading: &str) {
 
 fn rival(old: &Rect, new: &Rect) -> bool {
     old.intersection_area(new) > 0.3 * old.area().min(new.area())
+}
+
+fn widen(page: &PageInput, readable: &[u32], old: &TableShape, new: &mut TableShape) {
+    let homes: BTreeMap<u32, usize> = (0..new.cells.len())
+        .flat_map(|cell| new.cells[cell].words.iter().map(move |&id| (id, cell)))
+        .collect();
+    let mut pairs: Vec<Vec<usize>> = vec![Vec::new(); old.cells.len()];
+    for &id in readable {
+        let spot = &page.words[id as usize].bbox;
+        let from = old.cells.iter().position(|c| c.bbox.contains_center(spot));
+        if let (Some(from), Some(&to)) = (from, homes.get(&id)) {
+            pairs[from].push(to);
+        }
+    }
+    let mut gone = vec![false; new.cells.len()];
+    for (wide, held) in old.cells.iter().zip(&pairs) {
+        let Some(&home) = held.first().filter(|_| wide.rowspan * wide.colspan > 1) else {
+            continue;
+        };
+        if held.iter().any(|&cell| cell != home) {
+            continue;
+        }
+        let reach = |track: fn(&ShapeCell) -> (u32, u32)| {
+            let (first, count) = track(wide);
+            let mut range = track(&new.cells[home]);
+            range.1 += range.0;
+            let single = || {
+                old.cells
+                    .iter()
+                    .zip(&pairs)
+                    .filter(|(c, _)| track(c).1 == 1)
+            };
+            let inside = |cell: &ShapeCell| (first..first + count).contains(&track(cell).0);
+            for (_, cells) in single().filter(|(c, _)| inside(c)) {
+                for place in cells.iter().map(|&to| track(&new.cells[to])) {
+                    range = (range.0.min(place.0), range.1.max(place.0 + place.1));
+                }
+            }
+            let crossed = single().filter(|(c, _)| !inside(c)).any(|(_, cells)| {
+                cells
+                    .iter()
+                    .map(|&to| track(&new.cells[to]))
+                    .any(|place| place.0 < range.1 && place.0 + place.1 > range.0)
+            });
+            (!crossed).then_some(range)
+        };
+        let (Some(rows), Some(cols)) =
+            (reach(|c| (c.row, c.rowspan)), reach(|c| (c.col, c.colspan)))
+        else {
+            continue;
+        };
+        let met: Vec<usize> = (0..new.cells.len())
+            .filter(|&at| {
+                let cell = &new.cells[at];
+                at != home
+                    && !gone[at]
+                    && cell.row < rows.1
+                    && cell.row + cell.rowspan > rows.0
+                    && cell.col < cols.1
+                    && cell.col + cell.colspan > cols.0
+            })
+            .collect();
+        let whole = |cell: &ShapeCell| {
+            cell.empty
+                && cell.row >= rows.0
+                && cell.row + cell.rowspan <= rows.1
+                && cell.col >= cols.0
+                && cell.col + cell.colspan <= cols.1
+        };
+        if met.iter().any(|&at| !whole(&new.cells[at])) {
+            continue;
+        }
+        met.iter().for_each(|&at| gone[at] = true);
+        let cell = &mut new.cells[home];
+        (cell.row, cell.rowspan) = (rows.0, rows.1 - rows.0);
+        (cell.col, cell.colspan) = (cols.0, cols.1 - cols.0);
+    }
+    let mut gone = gone.into_iter();
+    new.cells.retain(|_| !gone.next().unwrap_or(false));
+    let titled = |row: u32| {
+        let mut line = new.cells.iter().filter(|c| c.row == row).peekable();
+        line.peek().is_some() && line.all(|c| c.header)
+    };
+    let heads: Vec<(u32, u32)> = new
+        .cells
+        .iter()
+        .filter(|c| c.header && c.rowspan > 1 && !c.empty && titled(c.row))
+        .map(|c| (c.row, c.row + c.rowspan))
+        .collect();
+    for cell in &mut new.cells {
+        let end = cell.row + cell.rowspan;
+        cell.header |= heads.iter().any(|h| cell.row >= h.0 && end <= h.1);
+    }
 }
 
 struct Placed {
@@ -299,14 +398,25 @@ impl Matching<'_> {
             *whole = Some(whole.map_or(*self.spot(at), |w| w.union(self.spot(at))));
         }
         let mut columns = vec![Vec::new(); self.columns];
+        let mut labels = vec![Vec::new(); self.columns];
         let mut rows = vec![Vec::new(); self.rows];
         for (field, whole) in self.fields.iter().zip(&found) {
             let Some(whole) = whole else { continue };
             if field.colspan == 1 {
-                columns[field.col as usize].push((whole.x, whole.right()));
+                let kind = if field.header {
+                    &mut labels
+                } else {
+                    &mut columns
+                };
+                kind[field.col as usize].push((whole.x, whole.right()));
             }
             if field.rowspan == 1 {
                 rows[field.row as usize].push((whole.y, whole.bottom()));
+            }
+        }
+        for (body, label) in columns.iter_mut().zip(labels) {
+            if body.is_empty() {
+                *body = label;
             }
         }
         Bands {
@@ -437,6 +547,9 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
     let confirmed = matching.used.iter().filter(|u| **u).count();
     let confirmed = confirmed as f32 / matching.used.len() as f32;
     let covered = found as f32 / all.max(1) as f32;
+    let mut fields = fields.to_vec();
+    exchange(page, &mut fields, &held, columns);
+    matching.fields = &fields;
     let bands = matching.bands();
     let cells: Vec<ShapeCell> = fields
         .iter()
@@ -456,8 +569,8 @@ fn place(page: &PageInput, readable: &[u32], area: Rect, fields: &[Field]) -> Op
             words,
         })
         .collect();
-    let strayed = strayed(&cells, &bands.columns);
     let (rows, cells) = level(page, &hull, cells, &bands.columns);
+    let strayed = strayed(&cells, &bands.columns);
     Some(Placed {
         covered,
         confirmed,
@@ -504,6 +617,45 @@ fn boxed(page: &PageInput, area: &Rect, sides: Extent, extent: Extent) -> bool {
     }) && !page.rules.iter().any(|r| {
         r.h <= 2.0 && r.cy() > extent.0 + 2.0 && r.cy() < extent.1 - 2.0 && r.overlap_x(area) > 0.0
     })
+}
+
+fn exchange(page: &PageInput, fields: &mut [Field], held: &[Vec<u32>], columns: u32) {
+    let mut bodies: Vec<Option<Rect>> = vec![None; columns as usize];
+    let mut labels = bodies.clone();
+    for (field, words) in fields.iter().zip(held).filter(|(f, _)| f.colspan == 1) {
+        let kind = if field.header {
+            &mut labels
+        } else {
+            &mut bodies
+        };
+        let whole = &mut kind[field.col as usize];
+        for &id in words {
+            let spot = page.words[id as usize].bbox;
+            *whole = Some(whole.map_or(spot, |w| w.union(&spot)));
+        }
+    }
+    for left in 0..(columns as usize).saturating_sub(1) {
+        let (from, to) = match (bodies[left], bodies[left + 1]) {
+            (Some(_), None) => (left, left + 1),
+            (None, Some(_)) => (left + 1, left),
+            _ => continue,
+        };
+        let under = |label: usize| {
+            labels[label]
+                .zip(bodies[from])
+                .map_or(0.0, |(l, b)| l.overlap_x(&b))
+        };
+        if under(to) > under(from).max(0.0) {
+            bodies.swap(from, to);
+            for field in fields.iter_mut().filter(|f| f.colspan == 1 && !f.header) {
+                if field.col as usize == from {
+                    field.col = to as u32;
+                } else if field.col as usize == to {
+                    field.col = from as u32;
+                }
+            }
+        }
+    }
 }
 
 fn slot(field: &Field, bands: &Bands) -> Rect {
@@ -660,6 +812,22 @@ fn centre(cells: &mut [ShapeCell], members: &[usize], columns: &[Extent]) {
     }
 }
 
+fn narrow(cells: &mut [ShapeCell], columns: &[Extent]) {
+    let Some(&end) = columns.last().filter(|_| columns.len() > 2) else {
+        return;
+    };
+    for cell in cells {
+        if cell.empty || cell.colspan as usize != columns.len() {
+            continue;
+        }
+        let off = |first: usize| ((columns[first].0 + end.1) / 2.0 - cell.bbox.cx()).abs();
+        if cell.bbox.x > columns[0].1 && off(1) + 0.5 * cell.bbox.h < off(0) {
+            cell.col = 1;
+            cell.colspan -= 1;
+        }
+    }
+}
+
 fn level(
     page: &PageInput,
     area: &Rect,
@@ -667,6 +835,7 @@ fn level(
     columns: &[Extent],
 ) -> (u32, Vec<ShapeCell>) {
     let rows = cells.iter().map(|c| c.row + c.rowspan).max().unwrap_or(0);
+    narrow(&mut cells, columns);
     let mut lines = printed_lines(page, area, &cells, rows);
     for (at, cell) in cells.iter_mut().enumerate() {
         let extent = depth(cell);
@@ -827,4 +996,66 @@ fn level(
     }
     out.sort_by_key(|c| (c.row, c.col));
     (rows, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librarian_core::layout::Word;
+
+    #[test]
+    fn cells_take_printed_words_and_none_that_was_misread() {
+        let printed = [
+            ("Item", 50.0, 100.0),
+            ("Change", 210.0, 100.0),
+            ("Sales", 50.0, 120.0),
+            ("5", 190.0, 120.0),
+            ("2%", 260.0, 120.0),
+            ("Costs", 50.0, 140.0),
+            ("5", 190.0, 140.0),
+            ("3%", 260.0, 140.0),
+        ];
+        let mut page = PageInput {
+            width: 600.0,
+            height: 800.0,
+            words: printed
+                .iter()
+                .map(|&(text, x, y)| Word {
+                    text: text.into(),
+                    bbox: Rect::from_edges(x, y, x + 7.0 * text.len() as f32, y + 10.0),
+                    size: 10.0,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let reading = "![table](50,50,600,950) <table><tr><th>Item</th><th>Change</th></tr>\
+            <tr><td>Sales</td><td>5</td><td>2%</td></tr>\
+            <tr><td>Costs</td><td>5</td><td>8%</td></tr></table>";
+        adopt(
+            &mut page,
+            Rect::from_edges(0.0, 90.0, 600.0, 160.0),
+            reading,
+        );
+        let regions = page.regions.expect("the table is placed");
+        let table = regions[0].table.as_ref().expect("the region is a table");
+        let cells: Vec<(u32, u32, u32, &[u32])> = table
+            .cells
+            .iter()
+            .map(|c| (c.row, c.col, c.colspan, c.words.as_slice()))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                (0, 0, 1, &[0][..]),
+                (0, 1, 2, &[1]),
+                (1, 0, 1, &[2]),
+                (1, 1, 1, &[3]),
+                (1, 2, 1, &[4]),
+                (2, 0, 1, &[5]),
+                (2, 1, 1, &[6]),
+                (2, 2, 1, &[]),
+            ]
+        );
+    }
 }
