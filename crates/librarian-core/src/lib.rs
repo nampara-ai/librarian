@@ -9,6 +9,7 @@ pub mod editorial;
 pub mod layout;
 mod lexicon;
 mod markdown;
+pub mod records;
 pub mod studio;
 
 pub use document::*;
