@@ -130,10 +130,12 @@ def tally(report, layout, truth, md):
                 c["exact_numeric_cells"] += grid.get(k) == v
                 c["incorrect_nonempty"] += bool(grid.get(k)) and grid[k] != v
     else:
-        tokens = re.findall(r"\w+", re.sub(r"<!--.*?-->", " ", md, flags=re.S))
+        text = re.sub(r"<!--.*?-->|</?[^>]+>", " ", md, flags=re.S).strip()
+        tokens = re.findall(r"\w+", text)
         wanted = " ".join(expected).split()
-        c["exact_text"] += tokens == wanted
-        c["empty"] += not tokens
+        c["exact_tokens"] += tokens == wanted
+        c["unexpected_visible_mark"] += not wanted and bool(text)
+        c["empty"] += not text
         c["matched_words"] += sum((Counter(tokens) & Counter(wanted)).values())
         c["expected_words"] += len(wanted)
         c["extra_words"] += sum((Counter(tokens) - Counter(wanted)).values())

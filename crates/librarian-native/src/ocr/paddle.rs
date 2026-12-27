@@ -479,6 +479,49 @@ fn decode(values: &[f32], classes: usize, stride: f32) -> Reading {
     }
 }
 
+/// A mostly white scan with one compact patch of fine print can lose
+/// every line when the detector shrinks the entire sheet. Require several
+/// strokes on neighboring rows, and bound the second view before allocating.
+fn small_print(page: &RgbImage) -> Option<(u32, u32, u32, u32)> {
+    let (width, height) = page.dimensions();
+    let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+    let mut strokes = 0;
+    let mut nearby = false;
+    let mut ink = 0u64;
+    let area = u64::from(width) * u64::from(height);
+    for (y, row) in page.rows().enumerate() {
+        let mut dark = false;
+        let mut runs = 0;
+        for (x, pixel) in row.enumerate() {
+            let [r, g, b] = pixel.0;
+            if u16::from(r) + u16::from(g) + u16::from(b) < 3 * 208 {
+                ink += 1;
+                if ink > area / 32 {
+                    return None;
+                }
+                runs += usize::from(!dark);
+                dark = true;
+                left = left.min(x as u32);
+                top = top.min(y as u32);
+                right = right.max(x as u32 + 1);
+                bottom = bottom.max(y as u32 + 1);
+            } else {
+                dark = false;
+            }
+        }
+        strokes = if runs >= 6 { strokes + 1 } else { 0 };
+        nearby |= strokes >= 3;
+    }
+    if !nearby || u64::from(right - left) * u64::from(bottom - top) > area / 3 {
+        return None;
+    }
+    let x = left.saturating_sub(32);
+    let y = top.saturating_sub(32);
+    let w = right.saturating_add(32).min(width) - x;
+    let h = bottom.saturating_add(32).min(height) - y;
+    (w.max(h) <= LONG_VIEW as u32).then_some((x, y, w, h))
+}
+
 impl Paddle {
     pub fn load(engines: &Path) -> Result<Self> {
         Self::staffed(engines, crate::inference::threads())
@@ -566,14 +609,17 @@ impl Paddle {
         let mut lines = Vec::new();
         let mut words = Vec::new();
         let mut findings = Vec::new();
-        let mut barren = false;
+        // A failed script survey describes its batch. A bilingual document
+        // can change scripts farther down the sheet. Limit unsuccessful
+        // surveys to two per raster, even on thousands of noisy fragments.
+        let mut misses = 0u8;
         for group in quads.chunks(BATCH) {
             checkpoint()?;
             for Line {
                 strip,
                 reading,
                 letters,
-            } in self.read(&page, group, headings, &mut barren)?
+            } in self.read(&page, group, headings, &mut misses)?
             {
                 let text = written(&letters);
                 if text.trim().is_empty() || reading.score < LEAST_SCORE {
@@ -675,7 +721,7 @@ impl Paddle {
         page: &RgbImage,
         quads: &[Quad],
         headings: Headings,
-        barren: &mut bool,
+        misses: &mut u8,
     ) -> Result<Vec<Line>> {
         let mut views = Vec::new();
         for (line, quad) in quads.iter().enumerate() {
@@ -711,7 +757,7 @@ impl Paddle {
             None => vec![(Reading::default(), Vec::new()); strips.len()],
         };
         let mut tried = Vec::new();
-        while let Some(script) = self.foreign(&strips, &readings, &tried, barren)? {
+        while let Some(script) = self.foreign(&strips, &readings, &tried, misses)? {
             self.improve(&strips, &mut readings, DOUBTED.max(SURE), Some(script))?;
             tried.push(script);
         }
@@ -865,9 +911,9 @@ impl Paddle {
         strips: &[Strip],
         readings: &[(Reading, Vec<String>)],
         tried: &[usize],
-        barren: &mut bool,
+        misses: &mut u8,
     ) -> Result<Option<usize>> {
-        if *barren || tried.len() == self.scripts.len() {
+        if tried.len() == self.scripts.len() {
             return Ok(None);
         }
         let width = |i: &usize| strips[*i].image.width();
@@ -889,6 +935,11 @@ impl Paddle {
                 return Ok(Some(recent));
             }
         }
+        // A confirmed script remains worth checking even when no
+        // other script won the previous surveys.
+        if *misses >= 2 {
+            return Ok(None);
+        }
         let base = self.careful.trust(&probes)?;
         let left: Vec<usize> = (0..self.scripts.len())
             .filter(|index| !tried.contains(index))
@@ -906,7 +957,7 @@ impl Paddle {
             }
         }
         self.recent = best.1.or(self.recent);
-        *barren = best.1.is_none();
+        *misses += u8::from(best.1.is_none());
         Ok(best.1)
     }
 
@@ -922,6 +973,38 @@ impl Paddle {
                 w.min(h) * scale
             })
             .collect();
+        // For a compact mark the extra view can retain a line that
+        // falls below detection when the whole sheet is sampled at once.
+        let zoom = |w: u32, h: u32| (LONG_VIEW / w.max(h) as f32).min(2.0);
+        if heights.len() <= 3
+            && heights.iter().all(|h| *h < LEAST_LINE)
+            && let Some((x, y, w, h)) = small_print(page)
+            && zoom(w, h) > 1.2 * scale
+        {
+            let crop = imageops::crop_imm(page, x, y, w, h).to_image();
+            let mut found = self.search(&crop, zoom(w, h))?;
+            // Recognition, word placement and any later review all use the
+            // original pixels and the original page coordinate system.
+            for [px, py] in found.iter_mut().flatten() {
+                *px += x as f32;
+                *py += y as f32;
+            }
+            // Keep any existing detections. Only admit additional lines
+            // wholly above or below the ones already located.
+            let separated = |a: &Quad, b: &Quad| a.iter().all(|p| b.iter().all(|q| p[1] < q[1]));
+            let mut extra: Vec<_> = found
+                .into_iter()
+                .filter(|new| {
+                    quads
+                        .iter()
+                        .all(|old| separated(new, old) || separated(old, new))
+                })
+                .collect();
+            if !extra.is_empty() || quads.is_empty() {
+                extra.extend(quads);
+                return Ok(extra);
+            }
+        }
         if heights.is_empty() {
             return Ok(quads);
         }
@@ -931,7 +1014,8 @@ impl Paddle {
         if typical >= LEAST_LINE || closer <= 1.2 * scale {
             return Ok(quads);
         }
-        self.search(page, closer)
+        let refined = self.search(page, closer)?;
+        Ok(if refined.is_empty() { quads } else { refined })
     }
 
     fn search(&mut self, page: &RgbImage, scale: f32) -> Result<Vec<Quad>> {
