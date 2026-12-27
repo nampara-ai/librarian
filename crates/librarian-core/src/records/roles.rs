@@ -409,6 +409,131 @@ fn calendar_labels(rows: &[Row], depth: usize, width: u32) -> Vec<bool> {
     labels
 }
 
+// A section label may occupy several physical rows of the stub, e.g.
+// a bold series name followed by an italic parenthesized measurement.
+// Keep each row and any printed footnote. No text is copied into a cell.
+fn measurement_label(rows: &[Row]) -> bool {
+    let mut label = String::new();
+    let mut unit = String::new();
+    let mut ended = false;
+    for (idx, r) in rows.iter().enumerate() {
+        let mut cells = written(r);
+        let Some(c) = cells.next() else { return false };
+        if c.col != 0
+            || c.rowspan != 1
+            || c.colspan != 1
+            || c.header
+            || cells.next().is_some()
+            || c.text.len() > 256
+            || c.spans.len() > 32
+        {
+            return false;
+        }
+        let mut consumed = 0;
+        for s in &c.spans {
+            let (a, b) = (s.start as usize, s.end as usize);
+            if s.strikeout || a < consumed || !c.text[consumed..a].trim().is_empty() {
+                return false;
+            }
+            let piece = &c.text[a..b];
+            consumed = b;
+            if s.superscript {
+                if ended
+                    || !unit.ends_with(')')
+                    || piece.len() > 3
+                    || !piece.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return false;
+                }
+                ended = true;
+            } else if ended {
+                return false;
+            } else if s.bold && !s.italic && unit.is_empty() && idx == 0 {
+                label.push_str(piece.trim());
+            } else if s.italic && !s.bold && !label.is_empty() {
+                unit.push_str(piece.trim());
+            } else {
+                return false;
+            }
+        }
+        if consumed == 0 || !c.text[consumed..].trim().is_empty() {
+            return false;
+        }
+    }
+    label.chars().any(char::is_alphabetic)
+        && !label.contains(['(', ')', ':'])
+        && unit
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|s| !s.contains(['(', ')']) && s.chars().any(char::is_alphanumeric))
+}
+
+fn measurement_sections(rows: &mut [Row], depth: usize, periods: &[bool]) -> bool {
+    if !rows[..depth]
+        .iter()
+        .rev()
+        .filter_map(|r| r.cells.first())
+        .find(|c| c.col == 0 && !c.text.trim().is_empty())
+        .is_some_and(|c| c.text.trim().eq_ignore_ascii_case("year"))
+    {
+        return false;
+    }
+    let mut changed = false;
+    let mut i = depth;
+    while i < rows.len() {
+        if !periods[i] {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < rows.len() && periods[i] {
+            i += 1;
+        }
+        let mut title = start;
+        while title > depth
+            && start - title < 4
+            && matches!(rows[title - 1].role, Kind::Section | Kind::Unresolved)
+        {
+            title -= 1;
+        }
+        if title == start
+            || i - start < 2
+            || (title > depth && !periods[title - 1])
+            || !rows[start..i].iter().all(|r| {
+                r.role == Kind::Data && r.label_col == Some(0) && r.section_rows.is_empty()
+            })
+            || !measurement_label(&rows[title..start])
+        {
+            continue;
+        }
+        let mut years = rows[start..i].iter().map(calendar_year);
+        let Some(Some(first)) = years.next() else {
+            continue;
+        };
+        let Some(Some(second)) = years.next() else {
+            continue;
+        };
+        let step = i32::from(second) - i32::from(first);
+        let mut prev = i32::from(second);
+        if step.abs() != 1
+            || !years.all(|y| {
+                prev += step;
+                y.map(i32::from) == Some(prev)
+            })
+        {
+            continue;
+        }
+        for row in &mut rows[title..start] {
+            row.role = Kind::Section;
+        }
+        for row in &mut rows[start..i] {
+            row.section_rows.extend(title as u32..start as u32);
+        }
+        changed = true;
+    }
+    changed
+}
+
 pub(super) fn interpret(
     rows: &mut [Row],
     width: u32,
@@ -435,10 +560,7 @@ pub(super) fn interpret(
         match r.role {
             Kind::Section => section = Some(r.row),
             Kind::Note | Kind::Blank => section = None,
-            Kind::Unresolved => {
-                section = None;
-                review.insert("unresolved_row".into());
-            }
+            Kind::Unresolved => section = None,
             Kind::Data | Kind::Total => {
                 r.label_col = r.cells.first().filter(|c| is_label(c)).map(|c| c.col);
                 if periods[i] {
@@ -455,6 +577,12 @@ pub(super) fn interpret(
             }
             Kind::Header => {}
         }
+    }
+    if measurement_sections(rows, depth, &periods) {
+        review.insert("inferred_period_section".into());
+    }
+    if rows.iter().any(|r| r.role == Kind::Unresolved) {
+        review.insert("unresolved_row".into());
     }
     (depth as u32, source)
 }
