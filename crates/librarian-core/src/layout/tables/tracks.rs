@@ -95,7 +95,7 @@ fn measures(ctx: &Ctx, bands: &[Band], edges: &[f32], em: f32) -> Option<(usize,
 // Project a cut through a bottom-tier heading only if each label occupies
 // exactly one slot and its right edge agrees with the body. A phrase, date
 // range or parent heading can still span several columns.
-fn heading(
+pub(super) fn heading(
     ctx: &Ctx,
     cell: &TableCell,
     edges: &[f32],
@@ -151,6 +151,14 @@ fn continued(ctx: &Ctx, a: &Band, b: &Band, after: Option<&Band>, end: f32, em: 
         // A parent followed by siblings is independent, even if its
         // first child starts with a lowercase word.
         && after.is_none_or(|line|(line.line.bbox.x-right.bbox.x).abs()>0.25*em)
+}
+
+pub(super) fn same_words(table: &TableNode, cells: &[TableCell]) -> bool {
+    let mut source: Vec<_> = table.words().collect();
+    let mut output: Vec<_> = cells.iter().flat_map(|c| c.words.iter().copied()).collect();
+    source.sort_unstable();
+    output.sort_unstable();
+    source == output && !output.windows(2).any(|pair| pair[0] == pair[1])
 }
 
 // Preserve the original heading groups. Restore only the dividers proved
@@ -295,11 +303,7 @@ pub(super) fn read(ctx: &Ctx, table: &TableNode) -> Option<TableNode> {
         top = bottom;
         row += 1;
     }
-    let mut source: Vec<_> = table.words().collect();
-    let mut output: Vec<_> = cells.iter().flat_map(|c| c.words.iter().copied()).collect();
-    source.sort_unstable();
-    output.sort_unstable();
-    if source != output || output.windows(2).any(|pair| pair[0] == pair[1]) {
+    if !same_words(table, &cells) {
         return None;
     }
     Some(TableNode {

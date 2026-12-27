@@ -3,6 +3,7 @@
 mod framed;
 pub(super) mod grouped;
 pub(super) mod paint;
+mod panels;
 mod series;
 mod tracks;
 use super::Rect;
@@ -175,6 +176,9 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
         return Some(records);
     }
     expand_data_bands(ctx, &mut table);
+    if let Some(series) = panels::read(ctx, &table) {
+        return Some(series);
+    }
     mark_header(ctx, &mut table);
     Some(table)
 }

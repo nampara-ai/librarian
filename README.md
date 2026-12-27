@@ -27,6 +27,8 @@ Studio preserves a raised footnote number inside a table when the PDF measured t
 
 Studio can read a series of figures even when its column dividers stop before the first or last record. The printed headings and repeated numbers must agree on where the columns go.
 
+On a page with stacked tables, Studio can separate columns even where one group lacks internal dividers. Every panel must confirm the same positions. A short row keeps its empty cells.
+
 In a scanned book, Studio can use matching printed titles and page numbers to check heading levels. The reading edition shortens long dotted leaders. The transcript keeps the dots.
 
 For a suspect text layer on specific pages, choose **Reread locally → Scan pages** in the terminal. Run `librarian studio reread book.librarian --scan-pages 12,20 --plan-only` before choosing a new project with `--output`. Check the copy’s `reread.json` for `scan_no_text` and compare those pages with the PDF. See [selective scans](docs/PDF_STUDIO.md#replace-selected-pages-from-visible-print).

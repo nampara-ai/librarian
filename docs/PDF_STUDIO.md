@@ -177,6 +177,8 @@ Studio can show a measured reference such as an elevated 2 in both a pipe table 
 
 When a printed table omits part of a dividing line, Studio checks the figures against the column headings. An empty period stays empty. You can edit the resulting cells individually and compare them with the page.
 
+Check a sparse row against the headings immediately above its panel. Studio leaves gaps in place when the printed row omits the first period, the last period or an intermediate value.
+
 A regular set of horizontal bars, an axis and aligned labels can look like a two-column table. Where the geometry agrees, Studio keeps a picture of the plot and separate editable labels. It retains the original grid in the evidence layer. It does not calculate values from bar lengths. Check both the picture and labels before relying on a figure. Ambiguous layouts can remain separate blocks or a table.
 
 A vertical column chart can look like a table full of empty cells. Studio checks the printed scale, numeric labels and the column shapes together. When they agree, select the picture to see the whole panel. The text edition lists scale ticks first, then the printed values in groups from left to right. Within a stack, read from top to bottom. Category and legend text follows. Studio joins wrapped categories only when their position and the original word order agree. Check the picture for which series belongs to each colour. Studio keeps the original table and other source blocks as evidence. It does not infer missing numbers from heights.
