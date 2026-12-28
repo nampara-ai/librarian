@@ -1,0 +1,3 @@
+ccd2d820428a4857b5a3950094643044404ea0efddcc73fe35c01ee7dfc194ac  crates/librarian-native/src/parse/witness.rs
+718fed2ceab53920f3ba898a90f0597b54a83853abe77ec0e8ab5ae419cabd2e  crates/librarian-native/src/parse/witness/amounts.rs
+543712fd089d2ae3f51054126d4566db7e89c53a78e526ee7d3fa862958a69b3  crates/librarian-native/src/parse/witness/cells.rs

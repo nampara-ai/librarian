@@ -37,3 +37,7 @@ index 1c68689..74c456c 100644
 ## Second trial
 
 Open fields require corroboration before assigning a distant minus. A recurring dash in a neighboring column can be a placeholder. Two other rows can support a wide currency prefix. A faint period needs ink and repeated clear matches within the row. The angle check accepts an upright baseline within one degree of a full turn. The cell audit now uses digit specimens even in its default mode and can propose repeated reciprocal digit substitutions in one font. A digit implicated in a one-way disagreement can withhold the entire field. The audit requires additional rendering and still limits the number of inspected digits per page. Examine the proposed members on the source page. Ambiguities, dates, nonmonetary text and damaged digit mappings still require review.
+
+## Distant signs and digit groups
+
+A plus or minus directly adjacent in the token sequence can block the reading of an unsigned amount even outside the proximity search radius. Independent paired columns can resolve an otherwise distant minus. Spaced runs that could be thousands groups with no visible divider are withheld together. Neighboring valid amounts can also be withheld by this check.

@@ -518,6 +518,22 @@ fn owner(row: &Line, near: &[Line], i: usize, c: char, image: &Raster) -> Owner 
             return Owner::Unresolved;
         }
     }
+    // A search radius bounds proximity evidence, never the reach
+    // of a printed sign. Test the adjacent body by independent columns
+    // before applying the distance cap.
+    if i > 0
+        && row.pieces[i - 1].kind == Kind::Body
+        && row.rules[i - 1].is_none()
+        && row
+            .pieces
+            .get(i + 1)
+            .is_some_and(|b| b.kind == Kind::Body && gap(m, b) >= 12. * b.cap)
+        && row.rules[i].is_none()
+        && gap(m, &row.pieces[i - 1]) > 0.65 * row.pieces[i - 1].cap
+        && paired_columns(row, near, i)
+    {
+        return Owner::Assigned(i + 1, "columns");
+    }
     let eligible = |j: usize| {
         let body = &row.pieces[j];
         body.kind == Kind::Body && row.rules[j.min(i)].is_none() && gap(m, body) < 12. * body.cap
@@ -852,6 +868,26 @@ fn horizontal(
     }
 }
 
+// Whitespace may group digits within one amount. Without a divider,
+// do not turn the groups into independent readings. A visible wall
+// is checked by the caller. Withhold both groups together.
+fn possible_group(row: &Line, a: &Piece, b: &Piece) -> bool {
+    let (l, r) = if a.start < b.start { (a, b) } else { (b, a) };
+    if gap(l, r) > row.glyphs[l.end - 1].em.min(row.glyphs[r.start].em)
+        || row.glyphs[r.start].currency()
+    {
+        return false;
+    }
+    let digit = |v: &&Option<char>| v.is_some_and(|c| c.is_ascii_digit());
+    let prefix = row.values[l.start..l.end]
+        .iter()
+        .rev()
+        .take_while(digit)
+        .count();
+    let tail = row.values[r.start..r.end].iter().take_while(digit).count();
+    (1..=3).contains(&prefix) && tail == 3
+}
+
 fn assemble(
     row: &Line,
     near: &[Line],
@@ -875,7 +911,12 @@ fn assemble(
                 first = first.min(j);
                 last = last.max(j);
             }
-            Some(Owner::Unresolved) if gap(p, body) < 12. * body.cap => return None,
+            Some(Owner::Unresolved)
+                if gap(p, body) < 12. * body.cap || matches!(p.kind, Kind::Mark('-' | '+')) =>
+            {
+                return None;
+            }
+            None if p.kind == Kind::Body && possible_group(row, body, p) => return None,
             None if p.kind == Kind::Other => {
                 let g = if j < pos {
                     &row.glyphs[p.end - 1]
@@ -1585,5 +1626,42 @@ mod tests {
                 Owner::Unresolved
             ));
         }
+    }
+
+    #[test]
+    fn a_gap_can_be_a_group_separator() {
+        let pieces = vec![
+            piece(Kind::Body, 0, 10., 10.),
+            piece(Kind::Body, 2, 26., 32.),
+        ];
+        let glyphs = "48391.04"
+            .chars()
+            .enumerate()
+            .map(|(index, raw)| Glyph {
+                index,
+                raw,
+                digit: raw.is_ascii_digit().then_some(raw),
+                bbox: Rect::new(index as f32 * 6., 10., 5., 10.),
+                baseline: 20.,
+                em: 12.,
+            })
+            .collect();
+        let mut row = Line {
+            pieces,
+            glyphs,
+            values: "48391.04".chars().map(Some).collect(),
+            rules: vec![None],
+            baseline: 20.,
+            em: 12.,
+        };
+        row.pieces[0].end = 2;
+        row.pieces[1].end = row.values.len();
+        let grouped = |r: &Line| possible_group(r, &r.pieces[1], &r.pieces[0]);
+        assert!(grouped(&row));
+        row.values[4] = Some(',');
+        assert!(!grouped(&row));
+        row.values[4] = Some('1');
+        row.pieces[1].bbox.x = 70.;
+        assert!(!grouped(&row));
     }
 }
