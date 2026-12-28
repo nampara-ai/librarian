@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from public.prepare import FAULT
+from second.public.prepare import FAULT as NEW_FAULT
 
 HERE = Path(__file__).resolve().parent
 
@@ -21,9 +22,9 @@ def locked(path, digest):
     return data
 
 
-def truth(relative):
-    path = HERE / relative
-    plan = (HERE / 'PLAN.md').read_text()
+def truth(relative, root=HERE):
+    path = root / relative
+    plan = (root / 'PLAN.md').read_text()
     if sha256(path.read_bytes()).hexdigest() not in plan:
         raise ValueError(relative)
     return read(path)
@@ -109,6 +110,8 @@ def workload(data, pages):
     stats = Counter(pages=pages)
     for p in data['pages']:
         stats.update({k: p[k] for k in ['candidate_runs', 'readable_runs', 'flagged', 'glyphs']})
+        if 'withheld_boundaries' in p:
+            stats['withheld_boundaries'] += p['withheld_boundaries']
         stats['candidate_pages'] += int(p['candidate_runs'] > 0)
         stats['readable_pages'] += int(p['readable_runs'] > 0)
         if p['skipped']:
@@ -118,19 +121,21 @@ def workload(data, pages):
     return stats
 
 
-def evaluate(audits, layouts, arm, pdfs, docs, digests):
-    group = 'signblind' if arm == 'shifted' else arm
+def evaluate(audits, layouts, arm, pdfs, docs, digests, second=False):
+    key = (arm.replace('sign', 'new') if arm.startswith('sign') else 'newshifted') if second else arm
+    group = ('newblind' if second else 'signblind') if arm == 'shifted' else key
+    fault = NEW_FAULT if second else FAULT
     ids = {doc['id'] for doc in docs}
     if len(ids) != len(docs) or set(digests) != ids:
         raise ValueError('Digest inventory')
     inventory(pdfs, '.pdf', ids)
-    inventory(audits/arm, '.json', ids)
+    inventory(audits/key, '.json', ids)
     inventory(layouts/group, '.layout.json', ids)
     loads, cells = {}, []
     for doc in docs:
         stem = doc['id']
         locked(pdfs/(stem+'.pdf'), digests[stem])
-        data = read(audits/arm/(stem+'.json'))
+        data = read(audits/key/(stem+'.json'))
         loads[stem] = workload(data, 1)
         page, = read(layouts/group/(stem+'.layout.json'))['pages']
         words = sorted((w for w in page['words'] if not w.get('excluded') and not w.get('hidden')),
@@ -140,7 +145,7 @@ def evaluate(audits, layouts, arm, pdfs, docs, digests):
         for i, (t, hits) in enumerate(zip(doc['targets'], buckets, strict=True)):
             expected = norm(t['amount'])
             raw = norm(t['metadata']) if 'metadata' in t else (
-                expected.translate(FAULT) if arm == 'signaltered' else expected)
+                expected.translate(fault) if arm == 'signaltered' else expected)
             fast = norm(''.join(w['text'] for w in words if inside(w['bbox'], t['rect'])))
             cells.append(dict(id=stem, index=i, design=doc.get('design', stem),
                               mode=doc.get('mode', arm), expected=expected, raw=raw, fast=fast,
@@ -152,13 +157,17 @@ def evaluate(audits, layouts, arm, pdfs, docs, digests):
         for cell in cells:
             groups[cell[key]].append(cell)
         result[key] = {k: count(v) for k, v in groups.items()}
+    if second and arm in ('shifted', 'signblind'):
+        result['spacing_em'] = {str(gap): count([c for c in cells if c['index'] % 5 == j])
+                                for j, gap in enumerate([-.022, 0, .26, .76, 1.45])}
     return result, cells, loads
 
 
-def main(audits, layouts, public, synthetic, controls, output):
-    pubs, designs = truth('public/truth.json'), truth('synthetic/truth.json')
-    paired = truth('public/proof.json')['cases']
-    synthetic_proof = truth('synthetic/proof.json')['designs']
+def main(audits, layouts, public, synthetic, controls, output, second=False):
+    root = HERE / "second" if second else HERE
+    pubs, designs = truth('public/truth.json', root), truth('synthetic/truth.json', root)
+    paired = truth('public/proof.json', root)['cases']
+    synthetic_proof = truth('synthetic/proof.json', root)['designs']
     fake = {v['id']: v['sha256'] for d in synthetic_proof.values() for v in d['files'].values()}
     scores, work, details = {}, {}, {}
     for arm in ['signoriginal', 'signaltered', 'signblind', 'shifted']:
@@ -167,7 +176,7 @@ def main(audits, layouts, public, synthetic, controls, output):
             inputs = public/variant, pubs, {v['id']: v[variant+'_sha256'] for v in paired}
         else:
             inputs = synthetic, designs, fake
-        scores[arm], details[arm], work[arm] = evaluate(audits, layouts, arm, *inputs)
+        scores[arm], details[arm], work[arm] = evaluate(audits, layouts, arm, *inputs, second=second)
     sources = truth('untouched/manifest.json')['sources']
     for folder, suffix in [(controls, '.pdf'), (audits/'control', '.json')]:
         inventory(folder, suffix, [s['id'] for s in sources])
@@ -190,4 +199,5 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ('audits', 'layouts', 'public', 'synthetic', 'controls', 'output'):
         cli.add_argument(name, type=Path)
+    cli.add_argument('--second', action='store_true')
     main(**vars(cli.parse_args()))

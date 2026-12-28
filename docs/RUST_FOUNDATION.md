@@ -909,11 +909,11 @@ Clean compares source-linked alternatives. Marked and review-only questions bypa
 
 ### 6.1 Parsing
 
+The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
+
 **Local review of printed numbers.** Run `librarian audit-digits FILE [--amounts] [--private-use | --shifted] [--page N] [--pdfium PATH]` on a PDF with positioned text. The command prints JSON. It keeps the PDF and ordinary parse results unchanged. Page numbers start at 1. Omit `--page` to check the document. Use `--pdfium` to select an installed shared library. The default compares native digits with ink rendered in PDFium. `--private-use` also checks private character codes next to digit shapes. `--shifted` looks for a consistently displaced run of ASCII codes in a font. Select one of these modes at a time.
 
 With `--amounts`, each finding gives the raw characters in a compact run, a proposed spelling, page, box and changed glyphs. The check uses ink shape and baseline position for periods, commas, parentheses, plus and minus signs. It retains existing digit readings by default. Combine it with `--shifted` or `--private-use` to include supported digit suggestions. The result gives no numeric interpretation or currency conversion. Verify the printed sign, separators, adjacent cells and unit. Missing text, detached marks, unusual glyphs, rotated pages and ambiguous shapes can escape detection. Check the page counters and skip reasons. An empty result cannot certify an amount.
-
-The fast PDF parser uses neighboring lines to check uncertain table cells and headings. It can separate statements with repeated year labels and keep response columns empty on captioned forms. These checks use the words, measurements and decision trees already in the parser. They require no OCR engine or model installation. In styled Markdown, table headers and printed list labels retain emphasis. Raised ordinal suffixes keep their printed position. Check inferred groups, labels and amounts against the original when a table changes shape.
 
 | Command | Action |
 | --- | --- |

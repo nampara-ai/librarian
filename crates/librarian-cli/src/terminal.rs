@@ -230,7 +230,9 @@ a  Parse PDFs now
    in the form add local OCR for scanned pages and local models for
    tables and headings; what they need is installed when first used.
    Parsing the same folder again continues where it stopped.
-   CLI: audit-digits FILE [--amounts] [--shifted | --private-use]
+
+   Review printed numbers from a shell
+   librarian audit-digits FILE [--amounts] [--shifted | --private-use]
    [--page N] [--pdfium PATH] prints local review suggestions as JSON.
    --amounts includes signs and separators. Check the original page.
 
