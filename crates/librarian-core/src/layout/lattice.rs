@@ -21,6 +21,9 @@ pub(crate) struct Grid {
     /// The grid has no interior vertical lines: columns must come from text.
     pub rows_only: bool,
     pub ambiguous: bool,
+    /// Most borders between the cells can be seen on the page. The others are
+    /// inferred: from gaps between short rules, or from the seams of shading.
+    pub solid: bool,
     pub row_edges: Vec<f32>,
     /// Implied borders that may cross the blank stub beside a group heading.
     /// Only a verified record reader may rely on those extra edges.
@@ -37,6 +40,64 @@ struct Stroke {
 }
 
 const SNAP: f32 = 2.5;
+/// Two shaded boxes this close to each other leave no visible line.
+const TOUCH: f32 = 0.35;
+
+/// The lines that can be seen on a page, by position.
+struct Visible {
+    across: Vec<(f32, f32, f32)>,
+    down: Vec<(f32, f32, f32)>,
+}
+
+impl Visible {
+    fn new(lines: &[Rect]) -> Self {
+        let mut across: Vec<_> = lines
+            .iter()
+            .filter(|r| r.h <= 1.5 && r.w > r.h)
+            .map(|r| (r.cy(), r.x, r.right()))
+            .collect();
+        let mut down: Vec<_> = lines
+            .iter()
+            .filter(|r| r.w <= 1.5 && r.h > r.w)
+            .map(|r| (r.cx(), r.y, r.bottom()))
+            .collect();
+        across.sort_by(|a, b| a.0.total_cmp(&b.0));
+        down.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Visible { across, down }
+    }
+
+    /// The length of the span that lines at this position cover.
+    fn length(lines: &[(f32, f32, f32)], at: f32, from: f32, to: f32) -> f32 {
+        let first = lines.partition_point(|l| l.0 < at - SNAP - 0.5);
+        let mut spans: Vec<(f32, f32)> = lines[first..]
+            .iter()
+            .take_while(|l| l.0 <= at + SNAP + 0.5)
+            .map(|l| (l.1.max(from), l.2.min(to)))
+            .filter(|l| l.1 > l.0)
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut sum, mut reach) = (0.0, from);
+        for (from, to) in spans {
+            sum += (to - from.max(reach)).max(0.0);
+            reach = reach.max(to);
+        }
+        sum
+    }
+
+    /// Can most of the borders between these cells be seen, in both directions?
+    fn hold(&self, cells: &[GridCell]) -> bool {
+        let share = |lines: &[(f32, f32, f32)], sides: &dyn Fn(&GridCell) -> Option<(f32, f32, f32)>| {
+            let (mut all, mut seen) = (0.0, 0.0);
+            for (at, from, to) in cells.iter().filter_map(sides) {
+                all += to - from;
+                seen += Self::length(lines, at, from, to);
+            }
+            seen >= 0.6 * all
+        };
+        share(&self.down, &|c| (c.col > 0).then_some((c.rect.x, c.rect.y, c.rect.bottom())))
+            && share(&self.across, &|c| (c.row > 0).then_some((c.rect.y, c.rect.x, c.rect.right())))
+    }
+}
 
 /// Merged strokes plus the interior points where they were drawn in separate
 /// pieces. Borders drawn one cell at a time break exactly at cell corners.
@@ -413,7 +474,6 @@ fn open_ends(
 /// colour that touch are one surface, unless a line is drawn between them or
 /// together they are not a rectangle.
 fn surfaces(page: &PageInput) -> Vec<(Rect, u32)> {
-    const TOUCH: f32 = 0.35;
     let mut pieces: Vec<(Rect, u32)> = page
         .fills
         .iter()
@@ -564,7 +624,7 @@ fn bars(page: &PageInput) -> Vec<Rect> {
 /// above the other, or as stripes with blank rows between them, or a band that
 /// ends at a drawn line of its own width. Most tiles must hold text. Bands
 /// across the whole sheet, marked text and shaded prose are not cells.
-fn painted_edges(page: &PageInput) -> Vec<Rect> {
+fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
     const APART: f32 = 4.0;
     if page.tones.len() != page.fills.len() || page.fills.len() > 2000 {
         return Vec::new();
@@ -589,6 +649,7 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
     tiles.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
     let white = |tone: u32| (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa);
     let plain: Vec<bool> = tiles.iter().map(|(_, tone)| white(*tone)).collect();
+    let tones: Vec<u32> = tiles.iter().map(|(_, tone)| *tone).collect();
     let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
     let painted = tiles.len();
     // The height of the blank rows between stripes, for each tile above one.
@@ -672,11 +733,19 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
                     })
             };
             if pattern || framed() {
+                // Boxes of one colour that touch show no border between them.
+                let seam = |x: f32, y: f32| {
+                    let at = |r: &Rect| r.grow(TOUCH).contains_point(x, y);
+                    index < painted
+                        && (0..painted)
+                            .any(|i| i != index && tones[i] == tones[index] && at(&tiles[i]))
+                };
+                let (x, y) = (tile.cx(), tile.cy());
                 out.extend([
-                    Rect::new(tile.x, tile.y, tile.w, 0.0),
-                    Rect::new(tile.x, tile.bottom(), tile.w, 0.0),
-                    Rect::new(tile.x, tile.y, 0.0, tile.h),
-                    Rect::new(tile.right(), tile.y, 0.0, tile.h),
+                    (Rect::new(tile.x, tile.y, tile.w, 0.0), !seam(x, tile.y)),
+                    (Rect::new(tile.x, tile.bottom(), tile.w, 0.0), !seam(x, tile.bottom())),
+                    (Rect::new(tile.x, tile.y, 0.0, tile.h), !seam(tile.x, y)),
+                    (Rect::new(tile.right(), tile.y, 0.0, tile.h), !seam(tile.right(), y)),
                 ]);
             }
         }
@@ -687,7 +756,13 @@ fn painted_edges(page: &PageInput) -> Vec<Rect> {
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     let mut rules = page.rules.clone();
     rules.extend(bars(page));
-    rules.extend(painted_edges(page));
+    let painted = painted_edges(page);
+    let visible = {
+        let mut lines = rules.clone();
+        lines.extend(painted.iter().filter(|(_, seen)| *seen).map(|(r, _)| *r));
+        Visible::new(&lines)
+    };
+    rules.extend(painted.into_iter().map(|(r, _)| r));
     let (mut horizontal, h_breaks) = strokes(&rules, true);
     let (mut vertical, v_breaks) = strokes(&rules, false);
     if horizontal.len() + vertical.len() > 4000 {
@@ -988,6 +1063,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                     .iter()
                     .all(|c| c.col == 0 && c.colspan as usize == cols)
                 || cols == 1;
+            let solid = !rows_only && !ambiguous && visible.hold(&cells);
             Some(Grid {
                 bbox: Rect::from_edges(left, top, right, bottom),
                 rows: rows as u32,
@@ -995,6 +1071,7 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
                 cells,
                 rows_only,
                 ambiguous,
+                solid,
                 row_edges: ys,
                 with_implied_edges: None,
             })

@@ -35,6 +35,91 @@ pub(in crate::layout) fn widen(
     grown
 }
 
+/// Column names printed directly above the top line, one over every column.
+/// They are read from the page itself: the reading of the text may have left
+/// them out.
+pub(in crate::layout) fn crowned(
+    ctx: &Ctx,
+    table: &mut TableNode,
+    free: &dyn Fn(u32) -> bool,
+) -> bool {
+    if table.cols < 2 || table.rows < 2 || table.cells.iter().any(|c| c.header && c.row > 0) {
+        return false;
+    }
+    let mut sizes: Vec<f32> = table.words().map(|id| ctx.word(id).size).collect();
+    let size = median(&mut sizes);
+    let (left, right) = (table.bbox.x - size, table.bbox.right() + size);
+    let band = Rect::from_edges(left, table.bbox.y - 6.0 * size, right, table.bbox.y + 1.0);
+    let own: std::collections::HashSet<u32> = table.words().collect();
+    let mut words: Vec<u32> = (0..ctx.page.words.len() as u32)
+        .filter(|id| !own.contains(id))
+        .filter(|&id| band.contains_center(&ctx.word(id).bbox) && !ctx.word(id).rotated)
+        .collect();
+    words.sort_by(|&a, &b| ctx.word(b).bbox.bottom().total_cmp(&ctx.word(a).bbox.bottom()));
+    // Upwards from the line, until a gap or a line of other text.
+    let mut names: Vec<u32> = Vec::new();
+    let mut top = table.bbox.y;
+    for id in words {
+        let bbox = ctx.word(id).bbox;
+        let gap = top - bbox.bottom();
+        if gap > if names.is_empty() { 1.5 } else { 0.6 } * size {
+            break;
+        }
+        names.push(id);
+        top = top.min(bbox.y);
+    }
+    let columns = refine::columns_of(table);
+    let mut slots: Vec<Vec<u32>> = vec![Vec::new(); table.cols as usize];
+    for &id in &names {
+        let bbox = ctx.word(id).bbox;
+        let col = columns[1..columns.len() - 1].partition_point(|&edge| edge <= bbox.cx());
+        let inside = bbox.x >= columns[col] - 0.3 * size && bbox.right() <= columns[col + 1] + 0.3 * size;
+        if !free(id) || !(inside || col == 0 && bbox.right() <= columns[1] || col + 1 == slots.len() && bbox.x >= columns[col]) {
+            return false;
+        }
+        slots[col].push(id);
+    }
+    // The first column may have no name; every other column that holds
+    // something has one.
+    let used = |col: u32| {
+        let mut cells = table.cells.iter();
+        cells.any(|c| c.col == col && !c.words.is_empty())
+    };
+    let named = slots.iter().filter(|s| !s.is_empty()).count();
+    if named < 2 || (1..table.cols).any(|col| used(col) && slots[col as usize].is_empty()) {
+        return false;
+    }
+    let ink: Vec<Rect> = slots
+        .iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| union_all(s.iter().map(|&id| ctx.word(id).bbox)))
+        .collect();
+    if ink.windows(2).any(|pair| pair[1].x - pair[0].right() < 0.8 * size) {
+        return false;
+    }
+    let (from, to) = (table.bbox.x, table.bbox.right());
+    for cell in &mut table.cells {
+        cell.row += 1;
+    }
+    for (col, mut words) in slots.into_iter().enumerate() {
+        words.sort_unstable();
+        table.cells.push(TableCell {
+            row: 0,
+            col: col as u32,
+            rowspan: 1,
+            colspan: 1,
+            header: true,
+            words,
+            rect: Rect::from_edges(columns[col], top, columns[col + 1], table.bbox.y),
+        });
+    }
+    table.rows += 1;
+    table.bbox = Rect::from_edges(from, top, to, table.bbox.bottom());
+    table.cells.sort_by_key(|c| (c.row, c.col));
+    mark_header(ctx, table);
+    true
+}
+
 fn rows_of(table: &TableNode) -> Vec<f32> {
     let mut edges = vec![f32::MAX; table.rows as usize + 1];
     edges[0] = table.bbox.y;

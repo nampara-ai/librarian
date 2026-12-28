@@ -720,7 +720,6 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
-    if std::env::var("DBG").is_ok() { for g in &grids { eprintln!("grid {:?} {}x{} rows_only {} amb {} cells {} edges {:?}", g.bbox, g.rows, g.cols, g.rows_only, g.ambiguous, g.cells.len(), g.row_edges); } }
     let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
@@ -861,7 +860,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if grid.rows_only && covered as f32 >= held.len() as f32 * COVERED {
                 continue;
             }
-            let drawn = !grid.rows_only && !grid.ambiguous && grid.rows >= 2 && grid.cols >= 2;
+            let drawn = grid.solid && grid.rows >= 2 && grid.cols >= 2;
             if !drawn && gathered as f32 >= held.len() as f32 * WIDER {
                 continue;
             }
@@ -979,27 +978,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 super::tables::grouped::join(ctx, &mut table, &mut body, true);
             }
             if let Some(sheet) = &sheet
-                && !grid.rows_only
-                && !wider.is_empty()
+                && grid.solid
             {
+                let free = |id: u32| {
+                    let at = &page.words[id as usize].bbox;
+                    available[id as usize]
+                        && !grids.iter().enumerate().any(|(other, g)| {
+                            // One row of boxes is a row of this table, not a rival.
+                            other != index
+                                && (g.rows > 1 || g.cols == 1)
+                                && g.bbox.contains_center(at)
+                        })
+                };
                 let readings: Vec<_> = wider
                     .iter()
                     .flat_map(|&field| super::tables::open::from_field(ctx, sheet, &fields[field]))
                     .collect();
-                let free = |id: u32| {
-                    let at = &page.words[id as usize].bbox;
-                    available[id as usize]
-                        && !grids
-                            .iter()
-                            .enumerate()
-                            .any(|(other, g)| {
-                                // One row of boxes is a row of this table, not a rival.
-                                other != index
-                                    && (g.rows > 1 || g.cols == 1)
-                                    && g.bbox.contains_center(at)
-                            })
-                };
                 super::tables::widen::widen(ctx, &mut table, &readings, &free);
+                super::tables::widen::crowned(ctx, &mut table, &free);
             }
             for id in table.words() {
                 available[id as usize] = false;
