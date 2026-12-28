@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Paired texture-vs-luma ablation on unrelated published-data scanned charts.
+"""Paired texture-vs-luma ablation on synthetic reconstructions of public-style charts.
+
+NOTE ON PROVENANCE:
+These fixtures are synthetic charts rendered locally from simplified or adjusted
+numbers inspired by public datasets (not unmodified third-party charts or tables).
+In particular, `pub_fred_yields_solid_vs_dashed` separated a 2022 tie (3.0 vs 3.0)
+into 3.5 vs 2.8; this script preserves that original fixture for continuity AND
+adds `pub_fred_yields_tie_control` with the 3.0 / 3.0 tie restored as a paired
+control. For unmodified independently published tables with real crossings and
+near-ties, see `run_published_texture_ablation.py`.
 
 Directly measures whether inset hatching texture, gradient orientation, and
 dash-occupancy features improve series assignment over CIE Lab color + mean
-luminance/ink density alone (`--no-texture`) on independently published tables
-rendered in monochrome/print styles and degraded with realistic scan noise
-(skew, illumination gradient, blur, paper speckle).
+luminance/ink density alone (`--no-texture`) on identical degraded scan images.
 """
 
 from __future__ import annotations
@@ -152,18 +159,17 @@ def build_public_scanned_cases(out_dir: Path, pdfium_so: Path | None) -> list[di
         },
     })
 
-    # 3. Federal Reserve / FRED annual Treasury yields (%) — monochrome solid vs dashed line scan
+    # 3. Synthetic Treasury-style yields (%) — original separated curve (kept for continuity)
+    #    NOTE: Originally altered 7/10 values from [0.4, 0.3, 3.0, 4.6, 4.4] / [0.9, 1.4, 3.0, 4.0, 4.2]
+    #    to separate the 2022 3.0/3.0 tie. See Case 3b below for the restored 3.0/3.0 tie paired control.
     fig, ax = plt.subplots(figsize=(7.6, 5.0), dpi=200)
     cats = ["2020", "2021", "2022", "2023", "2024"]
     x = np.arange(len(cats))
-    y_2y = [0.4, 0.3, 3.0, 4.6, 4.4]
-    y_10y = [0.9, 1.4, 3.0, 4.0, 4.2]
-    # Keep distinct vertical separation across points so curves don't overlap identically
     y_2y = [0.4, 0.3, 3.5, 4.8, 4.4]
     y_10y = [1.0, 1.5, 2.8, 3.9, 3.7]
     ax.plot(x, y_2y, color="#111111", linewidth=2.6, linestyle="-", label="Two-Year")
     ax.plot(x, y_10y, color="#111111", linewidth=2.6, dashes=(5, 4), label="Ten-Year")
-    ax.set_title("U.S. Treasury Constant Maturity Yields (FRED, %)", fontsize=12, fontweight="bold")
+    ax.set_title("Synthetic Treasury Yields — Separated Control (%)", fontsize=12, fontweight="bold")
     ax.set_xticks(x)
     ax.set_xticklabels(cats, fontsize=10)
     ax.set_xlim(-0.35, 4.35)
@@ -181,6 +187,7 @@ def build_public_scanned_cases(out_dir: Path, pdfium_so: Path | None) -> list[di
         "image_png": str(p3),
         "dpi": 200,
         "expect_abstain": False,
+        "provenance": "synthetic_adjusted_separated",
         "truth": {
             "is_chart": True,
             "categories": cats,
@@ -189,6 +196,43 @@ def build_public_scanned_cases(out_dir: Path, pdfium_so: Path | None) -> list[di
             "series": [
                 {"name": "Two-Year", "values": y_2y},
                 {"name": "Ten-Year", "values": y_10y},
+            ],
+        },
+    })
+
+    # 3b. Restored 3.0 / 3.0 tie paired control (exact crossing & tie at 2022, identical rendering/scan)
+    fig, ax = plt.subplots(figsize=(7.6, 5.0), dpi=200)
+    y_2y_tie = [0.4, 0.3, 3.0, 4.6, 4.4]
+    y_10y_tie = [0.9, 1.4, 3.0, 4.0, 4.2]
+    ax.plot(x, y_2y_tie, color="#111111", linewidth=2.6, linestyle="-", label="Two-Year")
+    ax.plot(x, y_10y_tie, color="#111111", linewidth=2.6, dashes=(5, 4), label="Ten-Year")
+    ax.set_title("Synthetic Treasury Yields — 2022 Tie Control (%)", fontsize=12, fontweight="bold")
+    ax.set_xticks(x)
+    ax.set_xticklabels(cats, fontsize=10)
+    ax.set_xlim(-0.35, 4.35)
+    ax.set_ylim(0, 6)
+    ax.set_yticks([0, 1, 2, 3, 4, 5, 6])
+    ax.grid(axis="y", color="#cccccc", linewidth=0.7)
+    ax.legend(frameon=False, loc="upper left", handlelength=3.4)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    fig.tight_layout()
+    p3b = fdir / "pub_fred_yields_tie_control.png"
+    simulate_scan(fig_to_pil(fig, 200), seed=303, skew_deg=0.45, blur_radius=0.35, noise_sigma=5.0).save(p3b)
+    cases.append({
+        "id": "pub_fred_yields_tie_control",
+        "image_png": str(p3b),
+        "dpi": 200,
+        "expect_abstain": False,
+        "provenance": "synthetic_restored_3_0_tie_control",
+        "truth": {
+            "is_chart": True,
+            "categories": cats,
+            "axis_low": 0.0,
+            "axis_high": 6.0,
+            "series": [
+                {"name": "Two-Year", "values": y_2y_tie},
+                {"name": "Ten-Year", "values": y_10y_tie},
             ],
         },
     })
@@ -418,7 +462,7 @@ def main() -> None:
     }
     (out / "ablation_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
-    print("=== PUBLIC SCANNED CHART TEXTURE ABLATION (6 UNRELATED DATASETS) ===")
+    print("=== SYNTHETIC RECONSTRUCTION TEXTURE ABLATION (WITH RESTORED 3.0/3.0 TIE CONTROL) ===")
     for mode_label, bucket in [("WITH TEXTURE (default)", full), ("NO TEXTURE (--no-texture)", notex)]:
         print(f"\n--- {mode_label} ---")
         for reader in ("direct", "contour"):
