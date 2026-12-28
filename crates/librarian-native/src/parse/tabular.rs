@@ -116,10 +116,13 @@ fn raw(d: &GlyphReading) -> Option<char> {
 
 /// Bind candidates to source scalars while the original word boundaries
 /// are available. No correction participates in fraction or script parsing.
+/// `repeats` are the scalars, in ascending order, that were left out because
+/// they were painted again in the place of another. The others keep their index.
 pub(super) fn bind(
     words: &mut [Word],
     cells: &[super::spacing::Cell],
     readings: Vec<GlyphReading>,
+    repeats: &[usize],
 ) {
     if readings.is_empty() || cells.len() != words.len() {
         return;
@@ -150,12 +153,13 @@ pub(super) fn bind(
         {
             continue;
         }
-        for (offset, (byte, c)) in w.text.char_indices().enumerate() {
+        let places = (first..).filter(|at| repeats.binary_search(at).is_err());
+        for (at, (byte, c)) in places.zip(w.text.char_indices()) {
             let Some(d) = readings.peek() else { break };
             if d.index as usize >= end {
                 break;
             }
-            if first + offset != d.index as usize {
+            if at != d.index as usize {
                 continue;
             }
             let mut d = readings.next().unwrap();
@@ -212,16 +216,58 @@ pub(super) fn apply(words: &mut [Word], bad: &mut u32) {
 /// Does the word read so far hold one letter for each position of the text
 /// layer? An accent joined to its letter, or a sign left out, shifts the letters
 /// after it. A digit would then be written over its neighbor.
-pub(super) fn counted(text: &str, first: usize, index: usize) -> bool {
-    first + text.chars().count() == index && super::accents::composed(text).is_none()
+/// The positions in `repeats` are known to have none and are not counted.
+pub(super) fn counted(text: &str, first: usize, index: usize, repeats: &[usize]) -> bool {
+    let known = repeats.iter().filter(|at| (first..index).contains(at));
+    first + text.chars().count() + known.count() == index
+        && super::accents::composed(text).is_none()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_digit_behind_a_position_without_a_letter_is_not_placed() {
-        assert!(super::counted("$1", 40, 42));
-        assert!(!super::counted("\u{fffd}", 40, 42));
-        assert!(!super::counted("e\u{301}", 40, 42));
+        assert!(counted("$1", 40, 42, &[]));
+        assert!(!counted("\u{fffd}", 40, 42, &[]));
+        assert!(!counted("e\u{301}", 40, 42, &[]));
+    }
+
+    /// A digit bound to the wrong letter prints a wrong number.
+    #[test]
+    fn a_digit_keeps_its_letter_when_repeated_letters_were_left_out() {
+        let at = |x: f32| Rect {
+            x,
+            y: 10.0,
+            w: 4.0,
+            h: 6.0,
+        };
+        let reading = |index: u32, value: char| GlyphReading {
+            byte: 0,
+            index,
+            original: char::REPLACEMENT_CHARACTER as u32,
+            value,
+            bbox: at((index / 2) as f32 * 5.0),
+            font_blake3: String::new(),
+        };
+        // Every letter is painted twice in a row: 0 and 1, 2 and 3, 4 and 5.
+        let mut words = vec![Word {
+            text: "\u{fffd}\u{fffd}\u{fffd}".into(),
+            bbox: Rect { w: 14.0, ..at(0.0) },
+            ..Word::default()
+        }];
+        let cells = [super::super::spacing::Cell {
+            bounds: words[0].bbox,
+            first: 0,
+        }];
+        let repeats = [1, 3, 5];
+        assert!(counted("\u{fffd}", 0, 2, &repeats[..1]));
+        assert!(counted("\u{fffd}\u{fffd}", 0, 4, &repeats[..2]));
+        // The third has no reading of its own.
+        let readings = vec![reading(0, '4'), reading(2, '7')];
+        bind(&mut words, &cells, readings, &repeats);
+        apply(&mut words, &mut 3);
+        assert_eq!(words[0].text, "47\u{fffd}");
     }
 }
