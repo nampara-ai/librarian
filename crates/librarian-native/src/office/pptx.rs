@@ -418,14 +418,19 @@ impl Reader {
             let plain = node
                 .descendants()
                 .any(|n| n.is("decorative") && n.value("val") == Some("1"));
-            if !small && !plain {
+            if !plain {
                 let described = named(node)
                     .and_then(|n| n.value("descr"))
-                    .unwrap_or_default();
-                let blip = node.descendants().find(|n| n.is("blip"));
-                let part = drawing::target(&self.relations, blip.and_then(|n| n.value("embed")));
-                let described = described.split_whitespace().collect::<Vec<_>>().join(" ");
-                self.out.picture(&described, part);
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !small || !described.is_empty() {
+                    let blip = node.descendants().find(|n| n.is("blip"));
+                    let part =
+                        drawing::target(&self.relations, blip.and_then(|n| n.value("embed")));
+                    self.out.picture(&described, part);
+                }
             }
         }
         let Some(body) = node.part("txBody") else {

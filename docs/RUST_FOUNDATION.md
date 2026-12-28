@@ -1353,7 +1353,7 @@ The presets record each provider's published endpoint. The measurements of secti
 
 Any other extension is refused when the job runs, and the original is kept. Text must be UTF-8.
 
-HTML tables and tables read directly from DOCX XML can have up to 1,000,000 cell positions each. The limit counts the full width of every row, including merged cells and gaps in shorter rows. Overlapping HTML cells stop the import. Graphical imports keep HTML image captions and alternative text without opening linked image files.
+HTML tables and tables read directly from DOCX XML can have up to 1,000,000 cell positions each. The limit counts the full width of every row, including merged cells and gaps in shorter rows. Overlapping HTML cells stop the import. HTML table cells retain explicit non-empty `alt` or `aria-label` descriptions on non-decorative images while explicitly decorative images (`alt=""`, `role="presentation"`, `role="none"`, `aria-hidden="true"`) are omitted. Graphical imports keep HTML image captions and alternative text without opening linked image files.
 
 The handling of PDF and office formats follows the setting `processing.pipeline`, including for extraction-only jobs.
 

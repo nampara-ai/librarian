@@ -646,7 +646,7 @@ If more than three fifths of the paragraphs qualify, none is taken. The levels f
 
 **Damage.** When a part of a file cannot be read or is missing, for example one slide, one sheet, a header or a chart, the rest of the file is read and the part is named in a finding. A file whose main part cannot be read is refused.
 
-**Tiers.** A page has the tier `review` when there is a finding, `vision` when it holds a picture without a description, and `deterministic` otherwise.
+**Tiers.** A page has the tier `review` when there is a finding, `vision` when it holds a picture without a description, and `deterministic` otherwise. Small icons keep explicit non-empty descriptions (such as HTML `alt` or `aria-label` on status icons in tables), while decorative marks (`alt=""`, `role="presentation"`, `role="none"`, `aria-hidden="true"`) and small icons without a description or with a file name for one are omitted. Non-small inline HTML images without a description are emitted as undescribed pictures and routed to `vision`.
 
 **Limits.** One part of a file may hold at most 512 MiB after decompression. Cells beyond row 1,048,576 or column 16,384 are left out and reported. A CSV file may hold at most 20,000,000 cells. HTML nested more than 4,000 levels deep is read without its structure, and this is reported.
 

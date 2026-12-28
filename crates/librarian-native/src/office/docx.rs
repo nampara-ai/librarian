@@ -1075,17 +1075,6 @@ impl Reader {
         if !pictured || boxed {
             return;
         }
-        let small = node
-            .descendants()
-            .find(|n| n.is("extent"))
-            .and_then(|n| {
-                let side = |name: &str| n.value(name)?.parse::<u64>().ok();
-                Some(side("cx")? < ICON && side("cy")? < ICON)
-            })
-            .unwrap_or(false);
-        if small {
-            return;
-        }
         let described = node
             .descendants()
             .find(|n| n.is("docPr"))
@@ -1099,11 +1088,22 @@ impl Reader {
                     .find(|n| n.is("shape"))
                     .and_then(|n| n.value("alt"))
             })
-            .unwrap_or_default();
-        into.after.push(After::Picture(
-            described.split_whitespace().collect::<Vec<_>>().join(" "),
-            media,
-        ));
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let small = node
+            .descendants()
+            .find(|n| n.is("extent"))
+            .and_then(|n| {
+                let side = |name: &str| n.value(name)?.parse::<u64>().ok();
+                Some(side("cx")? < ICON && side("cy")? < ICON)
+            })
+            .unwrap_or(false);
+        if small && described.is_empty() {
+            return;
+        }
+        into.after.push(After::Picture(described, media));
     }
 
     fn cell(&mut self, node: Xml<'_>) -> Result<Rich> {
