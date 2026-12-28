@@ -1,0 +1,77 @@
+{
+  "answers": "c612a6cdec6cfd0530244509c93b09d40f37e0c6eec98cc9aec31c732590fd99",
+  "sources": {
+    "0222": {
+      "change": {
+        "page": 8,
+        "table": 3
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "c95240b8f6b01f9cf13166cd30f17eb1cbbbd04b579cbccbc103243b30e6c843",
+      "workbook": "032eadc460cd385f8ff44072620b2a63f2990dfb369479b50a5e3578926f72bd"
+    },
+    "0223": {
+      "change": {
+        "page": 8,
+        "table": 3
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "235d0f7f813c00ee66ac647b33bb483ae019c12489b9e89d6c435be5049d8b9b",
+      "workbook": "e57868b3d754dbf1bc2f7498e32308bff2c3a017a8d2a94a2225cb6f2812e28b"
+    },
+    "0224": {
+      "change": {
+        "page": 7,
+        "table": 2
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "caecd37bfe605c80825512d4b2535f4717799ec04ad563a4215a406c83f1e668",
+      "workbook": "9d9f7c8f19fdad0b64bb802548b8f1930041f3957607de974290fbb8436eecc3"
+    },
+    "0225": {
+      "change": {
+        "page": 7,
+        "table": 2
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "842cec3429d56bbb87a3b30fe1a4ab8b97a0c8de278dd55981f2fb6bf3dae40b",
+      "workbook": "0f7dbf8585c360927b79ebd5c35fe0a6b792ace4211c430872b8aed79b6ad5b6"
+    },
+    "1023": {
+      "change": {
+        "page": 7,
+        "table": 2
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "8fa9fb6d91c15e3af76ef49bc1210b992fc2a92a2dfd4a72c50ef9f20e7d7afe",
+      "workbook": "fd0f81c45b4131a5b206f834c1b18bd177ad436c0d6b387341865ef0592951f4"
+    },
+    "1024": {
+      "change": {
+        "page": 7,
+        "table": 2
+      },
+      "level": {
+        "page": 6,
+        "table": 1
+      },
+      "pdf": "abe11bf570065994a6853eae5997b4c11c189043435d854055b9826fb58a312d",
+      "workbook": "956060c841385c8ca238bd99894b44f06194f81710316085e6b380e18fa82287"
+    }
+  }
+}
