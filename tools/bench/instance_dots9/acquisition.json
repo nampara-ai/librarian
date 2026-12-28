@@ -1,0 +1,738 @@
+[
+  {
+    "index": 1,
+    "url": "https://s1.q4cdn.com/906437698/files/doc_financials/2025/ar/2025-Annual-Report-AHT.pdf",
+    "status": "screened",
+    "selected": "g000",
+    "sha256": "ee23f8111cbd5a6d2bfbeeb60b49610e7f34a340e44280b097b898f655fa3790",
+    "candidates": [
+      91
+    ]
+  },
+  {
+    "index": 2,
+    "url": "https://s2.q4cdn.com/357237921/files/doc_earnings/2025/q4/filing/2025-Annual-Report-on-Form-10-K.pdf",
+    "status": "screened",
+    "sha256": "86d9c9b91420abc09f9d2546889551ec23a10f138cd0124755ef7ba5166686ee",
+    "candidates": []
+  },
+  {
+    "index": 3,
+    "url": "https://s2.q4cdn.com/208827006/files/doc_financials/2025/ar/2025-SVC-Annual-Report.pdf",
+    "status": "screened",
+    "selected": "g003",
+    "sha256": "074134f3cd785bc96ea6918268d216f2dc6ef70acef2954a33cde08576a5fd99",
+    "candidates": [
+      103
+    ]
+  },
+  {
+    "index": 4,
+    "url": "https://s203.q4cdn.com/249399152/files/doc_financials/2024/ar/8076a430-16f5-4193-a4a3-2c5d03acdf5b.pdf",
+    "status": "size"
+  },
+  {
+    "index": 5,
+    "url": "https://s23.q4cdn.com/956522167/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "f3063810cc8061d7e0feb5a8f398a97c9a007ef2db35d6f8ca55e7f488d9c771",
+    "candidates": []
+  },
+  {
+    "index": 6,
+    "url": "https://s206.q4cdn.com/146017951/files/doc_financials/2025/ar/CVR-Energy-2025-Form-10-K-Wrap.pdf",
+    "status": "size"
+  },
+  {
+    "index": 7,
+    "url": "https://s204.q4cdn.com/780283343/files/doc_financials/2025/ar/2026-Talos-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "5babcd24545c6d9492145dbe9b91aaffed405ac2c5ef4d5c232f99dd037c850c",
+    "candidates": []
+  },
+  {
+    "index": 8,
+    "url": "https://s2.q4cdn.com/462548525/files/doc_financials/2025/ar/DVN-2025-10-K-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 9,
+    "url": "https://s203.q4cdn.com/711684571/files/doc_financials/2025/ar/2025-Annual-Report_ADA_F.pdf",
+    "status": "size"
+  },
+  {
+    "index": 10,
+    "url": "https://s21.q4cdn.com/534284578/files/doc_downloads/Downloads/WAL-2025-Annual-Report-final.pdf",
+    "status": "size"
+  },
+  {
+    "index": 11,
+    "url": "https://s25.q4cdn.com/135490573/files/doc_financials/2026/ar/2025_FCB_10K_ADA.pdf",
+    "status": "screened",
+    "sha256": "a0b125070e86b4e41e129621acf3e9c156a5b037015a5106d848125a572fff2c",
+    "candidates": []
+  },
+  {
+    "index": 12,
+    "url": "https://s26.q4cdn.com/781468262/files/doc_financials/2025/ar/2025_CB_Annual_Report-10K.pdf",
+    "status": "screened",
+    "sha256": "8ca768d624953500f0c83b139705269857971b4e1b2ed0d54892cb8a528de3a3",
+    "candidates": []
+  },
+  {
+    "index": 13,
+    "url": "https://s21.q4cdn.com/480360556/files/doc_downloads/2026/04/2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 14,
+    "url": "https://s26.q4cdn.com/127836107/files/doc_financials/2025/ar/FINAL-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "3029cd95248d968a8a78e89a527883a9706953be9c6ffd774dc40dc1d026fe29",
+    "candidates": []
+  },
+  {
+    "index": 15,
+    "url": "https://s204.q4cdn.com/203646286/files/doc_financials/2025/ar/VLY-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "ecdbc24de0a43df911b29c2ede4fab0a5650c0cd59ecdf90a5e573a4a8fb7d68",
+    "candidates": []
+  },
+  {
+    "index": 16,
+    "url": "https://s25.q4cdn.com/573256535/files/doc_financials/2025/ar/Bank-of-Marin-Bancorp-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "d661f48a8ff191585fca684652b1dda5ee2d10ed95f8d6b436468b57751d063d",
+    "candidates": []
+  },
+  {
+    "index": 17,
+    "url": "https://s206.q4cdn.com/934549934/files/doc_financials/2025/ar/Annual-Report-2025_Printer-Friendly_April-8_Final.pdf",
+    "status": "screened",
+    "sha256": "918445f93367f6b8deee5b9eeaa01b898c72491330e3703e5f8d760668985b7c",
+    "candidates": []
+  },
+  {
+    "index": 18,
+    "url": "https://s205.q4cdn.com/192956001/files/doc_financials/2025/ar/2025-Annual-Report-BCAL.pdf",
+    "status": "screened",
+    "sha256": "cfccf14e2153a53a45e02f1276c3d8b92b15b4cc3076b7735a935212971ad6d0",
+    "candidates": []
+  },
+  {
+    "index": 19,
+    "url": "https://s205.q4cdn.com/951534337/files/doc_financials/2025/ar/Old-National-Bancorp-10-K-2025.pdf",
+    "status": "screened",
+    "sha256": "f37aa919b73db713ad83021935eb0d38ea48082a498af4d2b381b53280c3c4ae",
+    "candidates": []
+  },
+  {
+    "index": 20,
+    "url": "https://s25.q4cdn.com/479285134/files/doc_financials/2025/ar/MA-12-31-2025-10-K-as-filed-with-standard-exhibits.pdf",
+    "status": "screened",
+    "sha256": "8e1ed76ac2486d9f922eb40dd9a975058341e19186c92bfde734b9ac83fbbd88",
+    "candidates": []
+  },
+  {
+    "index": 21,
+    "url": "https://s21.q4cdn.com/328636679/files/doc_financials/2025/ar/WAL-2025-Annual-Report-final.pdf",
+    "status": "size"
+  },
+  {
+    "index": 22,
+    "url": "https://s205.q4cdn.com/422154890/files/doc_financials/2025/ar/CSB_2025_AnnualReport_Bookmarked.pdf",
+    "status": "size"
+  },
+  {
+    "index": 23,
+    "url": "https://s2.q4cdn.com/859568992/files/doc_financials/2025/ar/CSX-12-31-2025-10K.pdf",
+    "status": "http"
+  },
+  {
+    "index": 24,
+    "url": "https://s203.q4cdn.com/782025361/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "dd4c3c9af7bd8c93734162b10716e676d42847d83fa9f78cddc8f5071f599f9b",
+    "candidates": []
+  },
+  {
+    "index": 25,
+    "url": "https://s202.q4cdn.com/757723766/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 26,
+    "url": "https://s24.q4cdn.com/112631158/files/doc_financials/2025/ar/2025-Annual-Report_FINAL-WEB_VERSION.pdf",
+    "status": "screened",
+    "sha256": "c9351eec5c938b1c2e811a3bfbdf51060dd48468e0dfbb2b9bc76d24b44aa8d8",
+    "candidates": []
+  },
+  {
+    "index": 27,
+    "url": "https://s24.q4cdn.com/382246808/files/doc_earnings/2025/q4/filing/Q4-2025-10-K.pdf",
+    "status": "screened",
+    "sha256": "9298393a8dd210c12c74ee98cf611e0ebd425f40b78edf3bc6091fbf485b8a7e",
+    "candidates": []
+  },
+  {
+    "index": 28,
+    "url": "https://s22.q4cdn.com/529358580/files/doc_financials/10-K/10_k2025.pdf",
+    "status": "screened",
+    "sha256": "61f1f0759a2376dc2acee1aec3edae0cb222bd02a95855ef1e343a67d0ad1cdf",
+    "candidates": []
+  },
+  {
+    "index": 29,
+    "url": "https://s29.q4cdn.com/945634774/files/doc_financials/2025/ar/2025_Alcoa_Corp_Annual_Report_Bookmarked.pdf",
+    "status": "http"
+  },
+  {
+    "index": 30,
+    "url": "https://s204.q4cdn.com/218790897/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 31,
+    "url": "https://s23.q4cdn.com/591718779/files/doc_financials/2025/Q4/2025-Annual-Report-and-10-K-with-Exhibits-Website-version.pdf",
+    "status": "http"
+  },
+  {
+    "index": 32,
+    "url": "https://s24.q4cdn.com/344613025/files/doc_financial/annual/2026/Myers_2025AnnualReport_Final_WEB.pdf",
+    "status": "screened",
+    "sha256": "868f7a3108eee71812d28e655c72a6d7483c1e2bd35e209c44a5c37c747884d9",
+    "candidates": []
+  },
+  {
+    "index": 33,
+    "url": "https://s23.q4cdn.com/981382065/files/doc_financials/2025/q4/DOW-INC-2025-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "fe2cd60c66e8c2c00f8c5c6b51d78f4590eb56cd229d76cc1884c2dca75a9f30",
+    "candidates": []
+  },
+  {
+    "index": 34,
+    "url": "https://s2.q4cdn.com/423278413/files/doc_financials/2025/q4/cvco_2025-3-29_10_k_2025_05_23_13_26.pdf",
+    "status": "screened",
+    "sha256": "38f8f82cb938c081c00fa3a30c5a4ddba35593ff19d3ee586c92935168608257",
+    "candidates": []
+  },
+  {
+    "index": 35,
+    "url": "https://s204.q4cdn.com/935421280/files/doc_financials/2025/ar/2025_SON_Annual-Report_031626.pdf",
+    "status": "size"
+  },
+  {
+    "index": 36,
+    "url": "https://s23.q4cdn.com/171268564/files/doc_financials/2025/ar/Healthcare-Realty-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "d315c4139772e993e9d44aae7701fb128d0ee534c055eae6a6f0f326941a663a",
+    "candidates": []
+  },
+  {
+    "index": 37,
+    "url": "https://s205.q4cdn.com/302521515/files/doc_financials/2025/ar/NHI-ARS-2025-4-1-26-002.pdf",
+    "status": "screened",
+    "sha256": "a6c1985a0b77a281a9ab8bb74aa47ad5934b4cd8b237ad1c647e3f73091c118b",
+    "candidates": []
+  },
+  {
+    "index": 38,
+    "url": "https://s203.q4cdn.com/581756553/files/doc_financials/2025/q4/2025-Q4-Form-10-K.pdf",
+    "status": "screened",
+    "sha256": "46b730e1cdbba50234e2c42b239ddf51335a089ac5eb3857a2883ab7d9a739ad",
+    "candidates": []
+  },
+  {
+    "index": 39,
+    "url": "https://s203.q4cdn.com/606204294/files/doc_financials/2025/ar/Form-10-K-2025.pdf",
+    "status": "screened",
+    "sha256": "7eca8d7c00a6536e83a5d80d4bfd218e2e31663662e13f320c76ee8ab28ff2ac",
+    "candidates": []
+  },
+  {
+    "index": 40,
+    "url": "https://s21.q4cdn.com/673114418/files/doc_events/2026/02/PGE-12-31-25-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "8dc47449540dfe87a4babda3a9a4c6730997ca93956d5a6605c086920c105fb1",
+    "candidates": []
+  },
+  {
+    "index": 41,
+    "url": "https://s2.q4cdn.com/510812146/files/doc_downloads/2026/2025-Combined-Form-10-K-FINAL-FILED.pdf",
+    "status": "screened",
+    "sha256": "b4702809a8977e997618703b350e663a6d90d038a5030e2e047894d0f166844f",
+    "candidates": []
+  },
+  {
+    "index": 42,
+    "url": "https://s201.q4cdn.com/583395453/files/doc_downloads/2026/Duke-Energy-2025-Annual-Report-vFINAL.pdf",
+    "status": "size"
+  },
+  {
+    "index": 43,
+    "url": "https://s201.q4cdn.com/385562537/files/doc_downloads/2026/Tyler-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "77e97f9ae635c1f89346eb28727b9ab38d808cf05fe37d2ec026b196110ccf1d",
+    "candidates": []
+  },
+  {
+    "index": 44,
+    "url": "https://s2.q4cdn.com/890585342/files/doc_financials/2025/ar/2025-annual-report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 45,
+    "url": "https://s29.q4cdn.com/187116270/files/doc_downloads/2026/The-Cheesecake-Factory-2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 46,
+    "url": "https://s201.q4cdn.com/421727654/files/doc_financials/2025/ar/BJRI-2025-AR.pdf",
+    "status": "screened",
+    "sha256": "7c5cfabe0d3108d6672e15c74141fa5bcfcc362b67f54fc670c52406bed1e1db",
+    "candidates": []
+  },
+  {
+    "index": 47,
+    "url": "https://s21.q4cdn.com/460693622/files/doc_financials/2025/ar/455072_P40860_US-FOODS_2025-AR_PROOF_rev1_MS.pdf",
+    "status": "http"
+  },
+  {
+    "index": 48,
+    "url": "https://s25.q4cdn.com/322814910/files/doc_financial/annual_reports/2025/Barrick_Annual_Report_2025.pdf",
+    "status": "screened",
+    "sha256": "e520304724c59ada96e5fd371ee5fc721374371e5de3d2b4f262f29b2aaf7cd4",
+    "candidates": []
+  },
+  {
+    "index": 49,
+    "url": "https://s202.q4cdn.com/586283047/files/doc_financials/2024/ar/Xcel-Energy-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "fdc05dff3e75835271e020978d85b3ef98e8a0068a678275bdba1d54325794ca",
+    "candidates": []
+  },
+  {
+    "index": 50,
+    "url": "https://s28.q4cdn.com/696626308/files/doc_financials/2025/q4/CTRA-2025-10K.pdf",
+    "status": "http"
+  },
+  {
+    "index": 51,
+    "url": "https://s22.q4cdn.com/834578860/files/doc_financials/2025/ar/Fiscal-2025-Form-10-K.pdf",
+    "status": "screened",
+    "sha256": "9368100dccfde0bebf6acc738004641c6742ca4ba021eb28640174b85970e8ed",
+    "candidates": []
+  },
+  {
+    "index": 52,
+    "url": "https://s25.q4cdn.com/570172628/files/doc_financials/2025/q4/MP-Materials-2025-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "c28ed1338d6ff136b8de06ad6ef768613dec44968cb88e4e00db9779b0f104a1",
+    "candidates": []
+  },
+  {
+    "index": 53,
+    "url": "https://s26.q4cdn.com/888045447/files/doc_financials/2025/ar/AnnualReport2025_Full_WEB-ready.pdf",
+    "status": "screened",
+    "sha256": "05e19723c5719de9f507549e98c670ee29f5f623d13ae81656812ed7c2135b5d",
+    "candidates": []
+  },
+  {
+    "index": 54,
+    "url": "https://s27.q4cdn.com/401813540/files/doc_financials/2025/q4/Riley-Exploration-Permian-LLC-10K-25-Final-As-Filed.pdf",
+    "status": "screened",
+    "sha256": "dfdf1c1be02dc5ff780985ba8a85dc553c707b502567d9b7df1652b1312aa4c5",
+    "candidates": []
+  },
+  {
+    "index": 55,
+    "url": "https://s23.q4cdn.com/587626645/files/doc_financials/2026/ar/VLO-ARS-Combo-Book.pdf",
+    "status": "screened",
+    "sha256": "104d25c2d98f74888f8659dbb39e673a3ec11918a2d7b96367172e91759b0a03",
+    "candidates": []
+  },
+  {
+    "index": 56,
+    "url": "https://s22.q4cdn.com/546540291/files/doc_earnings/2025/q4/filing/2025-Q4-10-k.pdf",
+    "status": "screened",
+    "sha256": "83a66ec44a7ac33522676d826e0196b9fa870cb00a5b8d6e75b002e6eb17374c",
+    "candidates": []
+  },
+  {
+    "index": 57,
+    "url": "https://s29.q4cdn.com/841442677/files/doc_downloads/2026/03/2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 58,
+    "url": "https://s205.q4cdn.com/945924874/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "a57f0d9cf881053e4d2599f3523c80e703f8bb6f641bafea46005ec299ecfcc3",
+    "candidates": []
+  },
+  {
+    "index": 59,
+    "url": "https://s21.q4cdn.com/564806605/files/doc_financials/2025/ar/3950aaf3-4fb4-4eb3-9f36-fa1294b5197e.pdf",
+    "status": "size"
+  },
+  {
+    "index": 60,
+    "url": "https://s23.q4cdn.com/116192123/files/doc_financials/2025/ar/DuPont-2025-10-K.pdf",
+    "status": "http"
+  },
+  {
+    "index": 61,
+    "url": "https://s203.q4cdn.com/219528228/files/doc_financials/2025/ar/Benchmark-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "59a3117ac8c32350215d81d94e78a9b28b3d5abd85b05cbd0ace19a3dd6a61ae",
+    "candidates": []
+  },
+  {
+    "index": 62,
+    "url": "https://s25.q4cdn.com/545999524/files/doc_downloads/2026/02/Clarivate-2025-10-K-As-Filed.pdf",
+    "status": "screened",
+    "sha256": "3282375d0a621ab9f1c0f15b78757d965c5d8d1d42e656c9ca502e19af2e2b5b",
+    "candidates": []
+  },
+  {
+    "index": 63,
+    "url": "https://s24.q4cdn.com/983662463/files/doc_financials/annual/LCII-12-31-2025-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "32546c18f034c6f4228af337be0afae5d119aa8c78e760a830e39fe274972618",
+    "candidates": []
+  },
+  {
+    "index": 64,
+    "url": "https://s29.q4cdn.com/320528805/files/doc_financials/2024/ar/2024-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 65,
+    "url": "https://s21.q4cdn.com/306803720/files/doc_financials/2025/ar/Procore-2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 66,
+    "url": "https://s2.q4cdn.com/963339311/files/doc_downloads/2025/03/Highlands-REIT-10-K-12-31-2024-Final-as-Filed.pdf",
+    "status": "screened",
+    "sha256": "c37cd64e60297c1ec2a30fbdd4a3851f87bfadcb704cab932c8f1f0c82389c4a",
+    "candidates": []
+  },
+  {
+    "index": 67,
+    "url": "https://s25.q4cdn.com/489093953/files/doc_financials/2025/q4/2025-Form-10-K.pdf",
+    "status": "screened",
+    "sha256": "711fa817c48c7ec44a5101d8e4f7da9036d314bd4cc92f8cffce1f76fe01cd21",
+    "candidates": []
+  },
+  {
+    "index": 68,
+    "url": "https://s25.q4cdn.com/753252112/files/doc_financials/2025/ar/HII-2025-Annual-Report-Final.pdf",
+    "status": "screened",
+    "sha256": "0bf3bf5654066f946b5d4eacb565158ef17929740550faa1880ac4cb3c356d06",
+    "candidates": []
+  },
+  {
+    "index": 69,
+    "url": "https://s206.q4cdn.com/146646187/files/doc_financials/2025/ar/0000950170-25-030989.pdf",
+    "status": "screened",
+    "sha256": "e8028f8d566221ca1b5291b5563a61227cce4e7e38ab91c85412a905aba8128d",
+    "candidates": []
+  },
+  {
+    "index": 70,
+    "url": "https://s27.q4cdn.com/757306400/files/doc_financials/2025/ar/2601-9800-2025-ANNUAL-REPORT_WEB.pdf",
+    "status": "screened",
+    "sha256": "be143f57f30b52b197f1fb57187311b5a1b30865307e1d1dfb7579f59462fc50",
+    "candidates": []
+  },
+  {
+    "index": 71,
+    "url": "https://s21.q4cdn.com/934922131/files/doc_financials/2025/ar/cab62ebf-828a-4e96-a930-dc48bf2c32c2.pdf",
+    "status": "screened",
+    "sha256": "295077588395a2748336961ac575b18a0cad853b7dfda8773d9b14c99a2815b8",
+    "candidates": []
+  },
+  {
+    "index": 72,
+    "url": "https://s27.q4cdn.com/812717746/files/doc_financials/2025/q4/10K-Fiscal-2025.pdf",
+    "status": "size"
+  },
+  {
+    "index": 73,
+    "url": "https://s203.q4cdn.com/492547254/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+    "status": "screened",
+    "sha256": "7e904b8570a13c713aa24dbe5d59965d5e5fffbecdee659582a7f85f86543032",
+    "candidates": []
+  },
+  {
+    "index": 74,
+    "url": "https://s1.q4cdn.com/329525430/files/doc_financials/2025/ar/FY25-NFG-Financial-Statistical-Report-Final-Web.pdf",
+    "status": "screened",
+    "sha256": "4d72703db603acfad2cc03d7c25b224310aead4c1b6f1e9ddada831c563b9564",
+    "candidates": []
+  },
+  {
+    "index": 75,
+    "url": "https://s202.q4cdn.com/986265382/files/doc_financials/2025/q4/2025-Form-10-K-2025-Form-10-K-Milestone-March-2-0420-pm.pdf",
+    "status": "screened",
+    "sha256": "8531cad01362e3a6b0a0978ed02bc85334e1b4d20b5ff980f811bd92b1b38121",
+    "candidates": []
+  },
+  {
+    "index": 76,
+    "url": "https://s29.q4cdn.com/382181944/files/doc_financials/2025/q4/HFS-12-31-2025-10K-02-27-2026-Final.pdf",
+    "status": "screened",
+    "sha256": "dabb646065b1a091849a52059f4b6effbf4891488be62de269ea73e2f400771c",
+    "candidates": []
+  },
+  {
+    "index": 77,
+    "url": "https://s24.q4cdn.com/126708163/files/doc_financials/2025/ar/KMI-2025-10K-Final-as-Filed-wo-Exhibits.pdf",
+    "status": "screened",
+    "sha256": "7c246aa1f5326903d06b22c76cc95b0f92c15bc54f830beb52b36477d4a72e69",
+    "candidates": []
+  },
+  {
+    "index": 78,
+    "url": "https://s22.q4cdn.com/464697698/files/doc_financials/2025/ar/PNW-10-K.pdf",
+    "status": "screened",
+    "sha256": "9d1080470ea0c7ef3401e638443ab2663fca02f7602eaa16b44aa78f0a002ee1",
+    "candidates": []
+  },
+  {
+    "index": 79,
+    "url": "https://s202.q4cdn.com/946701843/files/doc_financials/2025/ar/KNF-2025-Annual-Report-Website.pdf",
+    "status": "size"
+  },
+  {
+    "index": 80,
+    "url": "https://s22.q4cdn.com/994559668/files/doc_financials/2025/ar/WEC-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "2d22a57832e656f327b34aee3673ede8646fc7425e1ef77a893ec6453852246f",
+    "candidates": []
+  },
+  {
+    "index": 81,
+    "url": "https://s1.q4cdn.com/829981032/files/doc_earnings/2025/q4/filing/Ni-Q4-2025-10K.pdf",
+    "status": "screened",
+    "sha256": "9a53f2c12ccc76d5c277817bba165c3f6f99066250ead28a7c3ccdcc7f1660a8",
+    "candidates": []
+  },
+  {
+    "index": 82,
+    "url": "https://s201.q4cdn.com/234184450/files/doc_financials/2025/ar/0ab3e3b1-e21f-4729-bf7a-972b240c35b2.pdf",
+    "status": "http"
+  },
+  {
+    "index": 83,
+    "url": "https://s203.q4cdn.com/206970327/files/doc_financials/2023/q4/q4-23-10kcorrect.pdf",
+    "status": "screened",
+    "sha256": "3e436b5b22cac3872932c19d9ade50eed13999b1c1233ff9349f05394e1bd524",
+    "candidates": []
+  },
+  {
+    "index": 84,
+    "url": "https://s203.q4cdn.com/190017989/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "4d7525b55e8be0fbdae938cd615c2e661068afb39da1dc426ae24f8750f34c95",
+    "candidates": []
+  },
+  {
+    "index": 85,
+    "url": "https://s27.q4cdn.com/682800059/files/doc_financials/2025/ar/2025-Wheels-Up-Experience-Inc-Annual-Report-to-Stockholders.pdf",
+    "status": "screened",
+    "selected": "g001",
+    "sha256": "bde2400707db8d15f0dbf6868926af640f2339c98fdc9eeaf0d9404b5447d546",
+    "candidates": [
+      89
+    ]
+  },
+  {
+    "index": 86,
+    "url": "https://s26.q4cdn.com/410417801/files/doc_financials/2025/q4/TRV-12-31-2025-10K-Web-Version.pdf",
+    "status": "screened",
+    "selected": "g002",
+    "sha256": "e664f2ea281a37bf0c17ac08ea7f6f6b6375941d7303bb97343971f8cf6ad728",
+    "candidates": [
+      123
+    ]
+  },
+  {
+    "index": 87,
+    "url": "https://s202.q4cdn.com/493887674/files/doc_financials/2025/q4/MSGE-FY2025-Form-10K.pdf",
+    "status": "screened",
+    "sha256": "da8638fb4c349e3c2b372a76ba71ecfaa71c2ac55e066d492407f797806427e0",
+    "candidates": []
+  },
+  {
+    "index": 88,
+    "url": "https://s202.q4cdn.com/481442212/files/doc_earnings/2025/q4/filing/PKST-10K.pdf",
+    "status": "screened",
+    "sha256": "256e39a767c41f3ea8231891c7a7cd390bc35184d9d5523de8b4ab3835ec69af",
+    "candidates": []
+  },
+  {
+    "index": 89,
+    "url": "https://s27.q4cdn.com/951488432/files/doc_financials/annual/2025/TPHAnnualReport2025.pdf",
+    "status": "http"
+  },
+  {
+    "index": 90,
+    "url": "https://s206.q4cdn.com/922893987/files/doc_financials/2025/EXR-2025-Annual-Report-Final.pdf",
+    "status": "size"
+  },
+  {
+    "index": 91,
+    "url": "https://s203.q4cdn.com/494743694/files/doc_financials/2024/ar/2024-Annual-Report-Published-to-Website.pdf",
+    "status": "screened",
+    "sha256": "df0dae04b2b6fb456afa9b73f421883ffb848fd2ba0565fcea900563aa1c524c",
+    "candidates": []
+  },
+  {
+    "index": 92,
+    "url": "https://s202.q4cdn.com/584270836/files/doc_financials/2026/ar/DOC-2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 93,
+    "url": "https://s22.q4cdn.com/903350330/files/doc_financials/2024/ar/ILPT_2024_Annual-Report_FINAL.pdf",
+    "status": "screened",
+    "selected": "g004",
+    "sha256": "224b89192abe8e64b5b83b54e72ee0caeeefb94a57c5bfe5e50a0653925817cd",
+    "candidates": [
+      83,
+      84
+    ]
+  },
+  {
+    "index": 94,
+    "url": "https://s25.q4cdn.com/440516453/files/doc_financials/2024/ar/2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "6b564c3b1234cd5dabaedc03b76aa3c41199f31cf430e47ee767fe09b6b30a83",
+    "candidates": []
+  },
+  {
+    "index": 95,
+    "url": "https://s206.q4cdn.com/384350659/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+    "status": "screened",
+    "sha256": "47a6e76b220da236a31f4ac1e7227ff681579eba4dfeb9664bbb3b014b4d0e54",
+    "candidates": []
+  },
+  {
+    "index": 96,
+    "url": "https://s29.q4cdn.com/602656811/files/doc_financials/2025/ar/2025AnnualReport_2.pdf",
+    "status": "screened",
+    "sha256": "4f70c7f3c499c29dc61bd6b65fbe4b54274482e40240048d358d5825d60bc056",
+    "candidates": []
+  },
+  {
+    "index": 97,
+    "url": "https://s205.q4cdn.com/431073563/files/doc_financials/2025/ar/2025-ANNUAL-REPORT.pdf",
+    "status": "screened",
+    "sha256": "842c70bdc15aa5c0caa7fe317f247213dfc6537d232448a17dd1e2fa29fd6ae9",
+    "candidates": []
+  },
+  {
+    "index": 98,
+    "url": "https://s23.q4cdn.com/730523934/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 99,
+    "url": "https://s26.q4cdn.com/326883626/files/doc_downloads/2026/SBFG-2025AR-10K-Combined-Final.pdf",
+    "status": "size"
+  },
+  {
+    "index": 100,
+    "url": "https://s25.q4cdn.com/889789575/files/doc_financials/2025/ar/SFBC-12-31-2025-10K-FINAL.pdf",
+    "status": "screened",
+    "sha256": "f3a8f44da1eb53ac0db9360d9fa255a1c4b4c05de75b1a369029ac54b7cbc18d",
+    "candidates": []
+  },
+  {
+    "index": 101,
+    "url": "https://s206.q4cdn.com/305450926/files/doc_financials/2025/q4/Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "cb5ffe337ac948ce8ac47cb044e1b7fc298146fed7d90eb8969f81868f26f2c6",
+    "candidates": [
+      93,
+      144
+    ]
+  },
+  {
+    "index": 102,
+    "url": "https://s201.q4cdn.com/462663396/files/doc_financials/2025/ar/Primis-Bank-Annual-Report-2025-For-Computershare.pdf",
+    "status": "size"
+  },
+  {
+    "index": 103,
+    "url": "https://s26.q4cdn.com/577104185/files/doc_financials/2025/ar/Annual-Report-2025.pdf",
+    "status": "screened",
+    "sha256": "3e2b076c38363c5b1977ed35160f00a65f9c7fb03ee37424728f08cf39c6d9a4",
+    "candidates": []
+  },
+  {
+    "index": 104,
+    "url": "https://s25.q4cdn.com/986981004/files/doc_downloads/2026/MCHB-4Q25-Form-10-K.pdf",
+    "status": "screened",
+    "sha256": "f435c9ee6aff1ac8c25b23d7e88e39b43056912be280a4e6e2e25536c095e55b",
+    "candidates": []
+  },
+  {
+    "index": 105,
+    "url": "https://s206.q4cdn.com/778281998/files/doc_financials/2025/ar/2025-Annual-Report-3-26-26_to-print.pdf",
+    "status": "screened",
+    "sha256": "a5e4894d5a5b7d613ce2b5977fe40900cfd6835cd2e3553164ffdc5b9fba5346",
+    "candidates": []
+  },
+  {
+    "index": 106,
+    "url": "https://s203.q4cdn.com/756832046/files/doc_financials/2025/ar/psbt_2025_-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 107,
+    "url": "https://s2.q4cdn.com/179412928/files/doc_financials/2026/Ar/Merchants-Bancorp-2025-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "a28edba1b993129ca5797c1fb81ef19e6564c21967f3c4665acf397b29e328da",
+    "candidates": []
+  },
+  {
+    "index": 108,
+    "url": "https://s28.q4cdn.com/640198178/files/doc_financials/2025/ar/LVS-2025-Annual-Report.pdf",
+    "status": "size"
+  },
+  {
+    "index": 109,
+    "url": "https://s22.q4cdn.com/513010314/files/doc_financials/2024/ar/MGM-2024-Annual-Report.pdf",
+    "status": "screened",
+    "sha256": "58ce131387112a8978c31f601d57fc756a0515421ad3c3d47b10a565faccc1a5",
+    "candidates": []
+  },
+  {
+    "index": 110,
+    "url": "https://s204.q4cdn.com/731127281/files/doc_financials/2025/ar/Dorian-LPG-Ltd-Annual-Report-on-Form-10-K-1.pdf",
+    "status": "screened",
+    "sha256": "a2697edaa7551af062076f94f6bae2c194bba4650024357fd17bcf5cc27c688a",
+    "candidates": []
+  },
+  {
+    "index": 111,
+    "url": "https://s202.q4cdn.com/187110589/files/doc_financials/2025/ar/Annual-Report.pdf",
+    "status": "http"
+  },
+  {
+    "index": 112,
+    "url": "https://s202.q4cdn.com/573096405/files/doc_financials/2024/ar/92b2104e-2607-4c91-99f7-e05f4d2939ef-1.pdf",
+    "status": "http"
+  },
+  {
+    "index": 113,
+    "url": "https://s21.q4cdn.com/798411034/files/doc_financials/2025/ar/ARS-Final.pdf",
+    "status": "screened",
+    "sha256": "a253811a3689f76df993ee9555c2063a49a6885b8c9b45b851bffb5be845af88",
+    "candidates": []
+  }
+]

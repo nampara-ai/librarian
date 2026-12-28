@@ -1,0 +1,35 @@
+{
+  "base": "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47",
+  "candidate": "f4b7d0af043fa45675f0856591a6d622aa10f2a9ea2aef8a417fb18f7408ce47",
+  "counts": {
+    "continuation": {
+      "current": 0,
+      "current_negative": 0,
+      "current_repeated": 0,
+      "pages": 5,
+      "pages_gained": 0,
+      "pages_lost": 0,
+      "previous_repeated": 0,
+      "prior": 0,
+      "prior_negative": 0,
+      "repeated": 3,
+      "signed_negative": 100,
+      "targets": 239
+    },
+    "opening": {
+      "current": 456,
+      "current_negative": 220,
+      "current_repeated": 51,
+      "pages": 5,
+      "pages_gained": 0,
+      "pages_lost": 0,
+      "previous_repeated": 51,
+      "prior": 456,
+      "prior_negative": 220,
+      "repeated": 51,
+      "signed_negative": 250,
+      "targets": 493
+    }
+  },
+  "script": "ef8fd4b398970431c6d561b5cc269755e21c32e90e69ece1f95cea740be06c5d"
+}
