@@ -1107,6 +1107,17 @@ fn writing_angle(character: &PdfPageTextChar<'_>) -> f32 {
     })
 }
 
+/// Whether a digit stands next to a character, with or without blanks between.
+fn beside_number(chars: &PdfPageTextChars<'_>, at: usize) -> bool {
+    const REACH: usize = 3;
+    let read = |at: usize| chars.get(at).ok()?.unicode_char();
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let printed = |c: &char| !c.is_whitespace();
+    let before = (at.saturating_sub(REACH)..at).rev().filter_map(read);
+    let after = (at + 1..=at + REACH).filter_map(read);
+    digit({ before }.find(printed)) || digit({ after }.find(printed))
+}
+
 fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
     matches!(
         c.render_mode(),
@@ -2372,6 +2383,11 @@ fn mine_with(
                     accent = Some(*bounds);
                 }
                 None => {}
+            }
+            // Mac OS gave the code of the old currency sign to the euro sign. PDF
+            // files from there still name the old sign and draw the new one.
+            if c == '¤' && beside_number(&chars, character.index()) {
+                c = '€';
             }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
