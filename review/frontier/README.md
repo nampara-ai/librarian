@@ -103,6 +103,8 @@ So every table figure of the development half in this log and in the reference o
 
 A judge that picks the better of the readings at hand is worth building for tables. The ceiling with one small open model is level with the best published engine.
 
+Built and measured on 28 December for our own two readings: see "A judge between the readings of a table". It does not ship.
+
 ## The merged engine, native text only, 2026-12-27
 
 Development half, before (69833fa) and after the merge (3f0d4b6).
@@ -317,6 +319,49 @@ Section 7.18 of `docs/PARSING_FOUNDATION.md` has the figures. In short:
 * **PP-DocLayoutV4 is slower than Heron**, by about 30 % of the structure stage. The cheap levers are used up. Threads sleep now. The input is fixed at 800 by 800 pixels in both published files. Treating denormal numbers as zero changes nothing, 0.90 s of processor time either way. An output that the parser never reads costs about 2 %. No single operator stands out. A profile by the clock seemed to show slow ones, but on a busy machine that only shows where the process waited.
 * **The 8-bit file loses a little.** On 428 pages of DocLayNet with regions marked by people: 0.0045 less F1 per page, standard error 0.0028. On the development half: 0.0051 less on `layout`, standard error 0.0029, and 0.0029 less on `layout2`, standard error 0.0025. All three point the same way, so a small loss is likely. It is not a shift that a limit could correct: the scores differ by chance around zero, and text turns into headings as often as headings into text. The file was kept by a rule set before the count was complete: go back if the loss reaches twice its standard error.
 * **The number of workers stays.** Ten scans with OCR and all models, five rounds: two workers were 0.7 to 1.5 times as fast as one, four workers 0.9 to 1.8 times. Four gained only while the machine was calmer. Peak memory 1.4, 2.2 and 3.2 GB.
+
+## A judge between the readings of a table, 2026-12-28
+
+**Negative result: it does not ship.** A judge of 60 KB measures 87 things about each reading of a table (how the grid lies on the words, whether columns are of one kind, whether sums come out, how far the readings agree) and picks one. It was fitted on tagged web files, FinTabNet and made pages, on readings of several versions of the table network, and asked about a version it had not seen (q7-a). The first reading, that of the rules, stands unless another is better with a chance of 0.7. It beats the rules. It does not beat the two margins of the table reader, which let the network change a table only where the network finds its own reading much more likely than that of the rules.
+
+| Check | Rules | Network alone | Judge | Margins |
+| --- | --- | --- | --- | --- |
+| Web files looked at, 513 tables right | 64.9 % | 65.2 % | 66.4 % | 66.9 % |
+| Web files not looked at, 371 tables right | 63.2 % | | 65.6 % | 66.4 % |
+| Pages the rules read right before, 364 tables | 91.9 % | 72.4 % | 86.8 % | 87.4 % |
+| Annual reports, 228 tables wholly right | 62.7 % | | 71.9 % | 75.4 % |
+| False tables per 1,000 web pages without one | 78 | 255 | 87 | 64 |
+| False tables per 1,000 DocLayNet pages without one | 132 | 262 | 125 | 125 |
+| ParseBench 1 tables, development, 211 pages | 0.8347 | 0.8538 | 0.8622 | 0.8638 |
+
+* On files of unseen authors the gain over the rules is small and sits in few files: 18 tables gained in 9 files and 1 lost, of 884. The margins gain 21 and lose 1.
+* On the development half the judge gains 0.027 over the rules (95 % interval over pages 0.010 to 0.047). Against the margins it is 0.002 worse (0.011 worse to 0.007 better).
+* On top of the margins there is nothing left to gain. Judge and margins differ in 34 of 1,248 tables; the judge is right in 15 of them and the margins in 19. A perfect choice between the two programs would reach 0.874 on the development half.
+* **"No table here" has a price.** Without such pages in training the judge let nearly every false table of the network through. With them it turns down nearly every table that only the network sees, the real ones too: of the real ones in training files left out of the fit it took 12 %, for 3 % of the false ones on web pages; at half of the real ones it was 16 %.
+* **Its certainty is no flag for a reviewer yet.** Over places with and without a table it was right in 87 % of the cases where it was at least 0.8 sure, and in 94 % at 0.95. On pages with a table alone it was right in 59 % at 0.8. Measured before the threshold of 0.7 was built in.
+* Nothing measurable came from the answers of the network, its opinion on each word, counts of faults, and readings with an error put in.
+
+**Without web files, and with drawn tables left to the rules.** The figures above are for a network that also learned from web files (q7-a). The earlier q4 learned from FinTabNet and made pages only. With it and the same margins the development half reaches 0.862 (0.029 over the rules, 95 % interval 0.010 to 0.050), but the web files looked at fall to 63.0 % and the pages the rules read right before to 81.0 %. Then only tables that the rules read without drawn lines were given to the reader:
+
+| Tables read by q4, whole tables right | Rules | Margins everywhere | Margins, no drawn lines | Perfect choice there |
+| --- | --- | --- | --- | --- |
+| Web files looked at | 64.9 % | 63.0 % | 66.3 % | 66.4 % |
+| Web files not looked at | 63.2 % | 65.1 % | 65.0 % | 65.0 % |
+| Pages the rules read right before | 91.9 % | 81.0 % | 82.4 % | 91.9 % |
+
+On files of unseen authors a perfect choice adds at most 0.1 points to that, so no judge can be worth it there. There is room on two sets. On the pages the rules read right before, nearly all of it is leaving the rules alone. On held-out annual reports a perfect choice has 0.040 of worth over the rules (0.899), and the judge gets 0.021 of it (0.007 to 0.037). On web files it gets 0.003 (0.002 worse to 0.008 better), and on the pages the rules read right before it loses 0.018. The gain stays with the kind of document the readers were trained on. The judge used here had seen web files; one fitted on licensed data alone was not made.
+
+Limits of the comparison. The margins come from a state of `work/tables` that was not committed, of 12:07, whose rules also know contents lists better; on the development half those rules alone reach 0.8324. We have not checked on which pages the margins were set. The third check favours the rules, because its pages were chosen for being right. The pages with model regions (`--structure`) were not measured with this judge.
+
+The code and the scripts are on the branch `work/judge` (`tools/train/judge/README.md`). It becomes interesting again when a third reader joins that errs in other places than these two.
+
+## Stability under small disturbances, 2026-12-28
+
+Hypothesis: a wrong reading of a table hangs on one marginal decision and changes when the page is disturbed a little; a right one does not. 859 tagged tables of 430 web files, read by the rules and by a network that never saw web pages, once as they are and six times disturbed (words moved, lines left out, scaled, handed over in another order). `tools/train/judge/stability.py` on the branch `work/judge` repeats it.
+
+* The difference in stability tells the better of the two readings with an area under the curve of 0.664 (0.590 to 0.734 when files are drawn again), against 0.623 for the stability of the rules alone and 0.524 for that of the network alone.
+* Beside a judge that measures the page and had not seen these files it adds nothing: 0.898 without, 0.895 with stability, on 204 open places.
+* A wrong reading is mostly wrong in a stable way. The words are where they are, and the same mistake is made again.
 
 ## In progress
 
