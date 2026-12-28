@@ -442,7 +442,7 @@ Positions are corrected for a page whose visible area is an offset or rotated wi
 
 **Covered text.** A box painted over a word hides it on the page, but the word stays in the file. Such words are left out of the Markdown, and the page is reported for review with their number. With the words option they stay in the JSON as `covered`. Boxes are filled shapes of the page that are opaque and are painted after the word, and highlights, rectangles, polygons, ink and redaction marks among the annotations when their area shows one even colour. A word is set aside when at least 70 percent of each of its letters lies under the box and the rendered page shows one even colour in its place. It is also set aside when something else is printed on the box, but only if the words printed there have been read. A word that only touches a box stays. Invisible text, such as the text of an earlier OCR, is set aside only under a dark box. When such text belongs to a scan, the scan is drawn and compared with it, because an area can be blackened in the image itself while the old text stays in the file.
 
-A dark box that stands in a line of text, beside a word and about as high as the type, is written as `█████`, so that the sentence shows the gap. This does not depend on whether the file still holds text under the box. With local OCR the same mark is written for a black bar in a scan, if it is a full rectangle with light paper on all four sides. A label printed on the bar, such as an exemption number, is read as text, and no mark is added. A redaction annotation that has not been applied hides nothing. The text under it is read, and the page is reported for review with the number of such marks.
+A dark box that stands in a line of text, beside a word and about as high as the type, is written as `█████`, so that the sentence shows the gap. This does not depend on whether the file still holds text under the box. With local OCR the same mark is written for a black bar in a scan, if it is a full rectangle with light paper on all four sides, and for the stroke of a marker pen. A stroke is ink without a gap that is wider and higher than any part of a letter, at least one and a half times as wide as high and about as high as a line. It counts beside a word, and on a page with such a stroke also where a whole line is black. A label printed on the bar, such as an exemption number, is read as text, and no mark is added. A redaction annotation that has not been applied hides nothing. The text under it is read, and the page is reported for review with the number of such marks.
 
 **Text printed twice.** Some programs print a word two or three times with a small shift, to make it look bold. The copies are set aside as `repeated`. A copy must have the same letters and lie on the first word, or be a part of it that lies where these letters stand in it.
 
@@ -749,6 +749,30 @@ The first applicable text-layer reason is recorded. The parser adds image and ta
 ## 6. Accounting
 
 For a PDF, after reconstruction the parser verifies that every word of the file, and every word read by local OCR, belongs to exactly one element, and that the count of non-space characters in the elements, plus the hyphens removed at line ends, equals the count in the file. If either check fails, the pages concerned are laid out once more from their words alone, without lines, shading, tags, charts and model regions. They get the tier `review`, and `stats` lists them under `simplified_pages`. If the counts still differ, the parser writes nothing for that file and reports them. If the program itself fails on a page, that page is treated in the same way, and the rest of the file keeps its layout. A page that fails once more is written line by line, without columns and tables. The sweep of section 7.4 counts all these cases as failures. The parser's automated tests assert this check, and every measurement run of section 7 exercises it.
+
+### 6.1 Sums in tables
+
+A total that is the sum of the amounts above it proves these amounts, because a wrong digit in any of them would break the sum. In every table with six or more amounts the parser looks for such sums, in the columns and in the rows. It changes no amount.
+
+1. **Amounts.** An amount is a number alone in a cell of one row and one column below the header, with or without a currency sign, brackets for a negative number, or a note mark. A dash counts as zero. Percentages, and rows that hold only years, are left out. If commas may be decimal signs, both readings are tried. The comma is taken for the decimal sign if this proves more amounts and leaves no more broken sums.
+2. **Sums.** A total can be the sum of all amounts before it that no earlier total has taken, or of the last few of them. It can also be the first of the last few less the others. For three or four amounts any combination of signs is tried, except one in which two equal amounts cancel. Each line is read in both directions, so that a total can also stand first.
+3. **Evidence.** The evidence for a sum is the logarithm of the chance that numbers of this length add up by accident, after the number of combinations tried and of the lines is taken off. The evidence for the same sum in several columns or rows is added. A sum counts from 5 bits, and one that holds in a single line from 9 bits.
+4. **Broken sums.** If a sum holds in most of the columns or rows where its amounts stand and fails in one, that one is reported. Differences that rounding explains, blank cells, and amounts that come out with other signs are not reported. The report also requires one of two things: another digit in one of its amounts would make the sum come out, or the sum of a column and that of a row both fail and ask for the same value in the cell where they cross. The cause can be a digit that was read wrongly, a cell in the wrong place, or an error in print.
+5. **Another reading.** `likely` names one amount and the value that makes the sums come out. It is the cell where a failing column and a failing row cross and ask for the same value. Without such a cell it is an amount for which one digit changed, missing or added, two neighbouring digits exchanged, or the separator moved is enough. If several amounts qualify, none is named.
+
+On a page with a broken sum the route is at least `review`. `librarian parse` prints how many amounts of tables their sums prove, and the pages with a sum that does not come out.
+
+Measured on 2026-12-28 with `tools/bench/sums.py`, on tables with six or more amounts that the parser read from the text layer:
+
+| Tables | Amounts | Proved | Proved when every digit is drawn at random | Sums reported as broken |
+| --- | --- | --- | --- | --- |
+| 2,108 on pages of annual reports (FinTabNet) | 63,029 | 62.5 % | 0.09 % | 5, in 3 tables |
+| 238 on other pages of annual reports (FinTabNet) | 7,024 | 53.5 % | 0.14 % | 2, in 1 table |
+| 483 in 597 PDF files from the web | 16,795 | 25.2 % | 0.25 % | 2, in 1 table |
+
+All three sets were looked at while the rule was made. In the five tables with a broken sum the printed amounts do not add up. In one of them the total reads 51,993 where its row and its column both give 51,933; in another a term reads 3,059 where two sums ask for 3,509.
+
+In a second run one digit of one amount was changed, twice in each table. Of 2,452 amounts that a sum had proved in the first set, 3 still counted as proved after the change. The report named a broken sum for 1,325 of the 4,212 changed tables. It gave another reading for 417 of them, and that reading was the original amount in 416. An amount without a proof is not wrong; most tables of measurements, prices or shares hold no sum.
 
 ## 7. Measurements
 

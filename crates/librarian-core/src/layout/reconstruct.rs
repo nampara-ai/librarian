@@ -15,7 +15,6 @@ use super::text::{
     terminal,
 };
 use super::*;
-use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -2467,7 +2466,7 @@ fn bare(page: &mut PageInput) {
     page.words.iter_mut().for_each(|w| w.tag = None);
 }
 
-thread_local!(static GUARDED: Cell<bool> = const { Cell::new(false) });
+thread_local!(static GUARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 
 /// Whether this thread is laying out a page. A panic there costs the page its
 /// layout and not the file, so a panic hook must not end the program.

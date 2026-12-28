@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How much evidence a sum needs, in bits: how unlikely it is that numbers of
 /// this length add up by chance. A sum seen in one line only needs more.
-const ENOUGH: f32 = 3.0;
-const ALONE: f32 = 2.0;
+const ENOUGH: f32 = 5.0;
+const ALONE: f32 = 4.0;
 /// To speak of an error from one other line takes more evidence.
-const CERTAIN: f32 = 16.0;
+const CERTAIN: f32 = 10.0;
 /// At most this many amounts make a sum.
 const MOST: usize = 400;
 /// A table with fewer amounts is not looked at.
@@ -42,8 +42,9 @@ pub struct BrokenSum {
     pub terms: Vec<SumTerm>,
     /// The printed total less the sum of the terms.
     pub off: String,
-    /// The one amount that would make the sums come out if a single digit or
-    /// separator of it were read otherwise.
+    /// The one amount that would make the sums come out: a column and a row that
+    /// cross in it ask for the same value, or a single digit or separator of it
+    /// read otherwise is enough.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub likely: Option<OtherReading>,
 }
@@ -212,6 +213,8 @@ type Place = (u32, u32);
 type Line = BTreeMap<u32, i128>;
 /// The place of a total, and those of its terms with their signs.
 type Shape = (u32, Vec<(u32, i8)>);
+/// The evidence for a shape in each line where it holds.
+type Held = BTreeMap<u32, f32>;
 
 struct Broken {
     down: bool,
@@ -226,6 +229,8 @@ struct Broken {
 struct Found {
     proved: BTreeSet<Place>,
     broken: Vec<Broken>,
+    /// Values that a column and a row ask for in the cell where they cross.
+    crossing: BTreeSet<(Place, i128)>,
 }
 
 struct Grid {
@@ -375,7 +380,8 @@ fn ending(line: &Line, open: &[u32], total: i128) -> Option<(Vec<i8>, usize)> {
         if sum == total {
             return Some((vec![1; count], tries));
         }
-        if value - others == total {
+        let rest = &open[open.len() - count + 1..];
+        if value - others == total && rest.iter().all(|at| line[at] != value) {
             let mut signs = vec![-1; count];
             signs[0] = 1;
             return Some((signs, tries));
@@ -388,12 +394,13 @@ fn ending(line: &Line, open: &[u32], total: i128) -> Option<(Vec<i8>, usize)> {
                     if less { -1i8 } else { 1 }
                 });
                 let signs: Vec<i8> = signs.collect();
-                let terms = last.iter().zip(&signs);
-                if terms
-                    .map(|(at, sign)| line[at] * i128::from(*sign))
-                    .sum::<i128>()
-                    == total
-                {
+                let terms = last.iter().zip(&signs).map(|(at, sign)| (line[at], *sign));
+                let sum: i128 = terms.clone().map(|(v, sign)| v * i128::from(sign)).sum();
+                // Equal amounts added and taken away say nothing.
+                let idle = |(value, sign): (i128, i8)| {
+                    value != 0 && terms.clone().any(|other| other == (value, -sign))
+                };
+                if sum == total && !terms.clone().any(idle) {
                     return Some((signs, tries));
                 }
             }
@@ -402,22 +409,41 @@ fn ending(line: &Line, open: &[u32], total: i128) -> Option<(Vec<i8>, usize)> {
     None
 }
 
+/// Whether the terms make the total when some of them change their signs, as in
+/// a line that writes its costs another way, or whether two of them cancel.
+fn resigned(terms: &[(u32, i128, i128)], total: i128) -> bool {
+    let idle = |(_, value, sign): &(u32, i128, i128)| {
+        *value != 0 && terms.iter().any(|(_, v, s)| (*v, *s) == (*value, -sign))
+    };
+    let flipped = |mask: u32| {
+        let signed = terms.iter().enumerate().map(|(i, (_, value, sign))| {
+            if mask >> i & 1 == 1 {
+                -value * sign
+            } else {
+                value * sign
+            }
+        });
+        signed.sum::<i128>()
+    };
+    terms.iter().any(idle)
+        || terms.len() <= 10 && (1..1 << terms.len()).any(|mask| flipped(mask) == total)
+}
+
 fn check(grid: &Grid) -> Found {
     let mut out = Found::default();
     let mut suspects: Vec<Broken> = Vec::new();
-    let mut sums: HashMap<(bool, u32), usize> = HashMap::new();
     for down in [true, false] {
         let lines = grid.lines(down);
-        let mut shapes: BTreeMap<Shape, BTreeMap<u32, f32>> = BTreeMap::new();
+        let mut shapes: BTreeMap<Shape, Held> = BTreeMap::new();
         for (at, line) in &lines {
             for (shape, bits) in [false, true].iter().flat_map(|back| relations(line, *back)) {
                 shapes.entry(shape).or_default().insert(*at, bits);
             }
         }
-        let evidence = |held: &BTreeMap<u32, f32>| held.values().sum::<f32>();
+        let evidence = |held: &Held| held.values().sum::<f32>();
         shapes
             .retain(|_, held| evidence(held) >= ENOUGH + if held.len() == 1 { ALONE } else { 0.0 });
-        let mut totals: BTreeMap<u32, Vec<(&Shape, &BTreeMap<u32, f32>)>> = BTreeMap::new();
+        let mut totals: BTreeMap<u32, Vec<(&Shape, &Held)>> = BTreeMap::new();
         for (shape, held) in &shapes {
             totals.entry(shape.0).or_default().push((shape, held));
         }
@@ -449,10 +475,17 @@ fn check(grid: &Grid) -> Found {
                     std::iter::once(place(total)).chain(terms)
                 };
                 // The total or a term may follow another convention for signs.
-                let turned = |value: i128| off.abs() == 2 * value.abs();
-                if off == 0 || turned(value) || known.iter().any(|(_, value, _)| turned(*value)) {
+                if known
+                    .iter()
+                    .any(|(_, value, _)| off != 0 && off.abs() == 2 * value.abs())
+                {
+                    continue;
+                }
+                if off == 0 || off == 2 * value {
                     out.proved.extend(cells());
-                    *sums.entry((down, at)).or_default() += 1;
+                    continue;
+                }
+                if resigned(&known, value) {
                     continue;
                 }
                 // Each rounded number is off by half a unit at most.
@@ -490,9 +523,14 @@ fn check(grid: &Grid) -> Found {
         }
     }
     // Prices beside numbers of pieces have no such sum. An error needs a reading
-    // that would put it right, or a line with sums of its own.
+    // that would put it right.
+    out.crossing = crossing(grid, &suspects);
     out.broken = suspects;
+    let crossing = &out.crossing;
     out.broken.retain(|broken| {
+        if broken.asks(grid).any(|ask| crossing.contains(&ask)) {
+            return true;
+        }
         let total = broken.cell(broken.shape.0);
         let size = grid.values[&total] / grid.unit(std::iter::once(total));
         let size = size.unsigned_abs().to_string().len();
@@ -500,9 +538,12 @@ fn check(grid: &Grid) -> Found {
         let ways = 72 * size * (broken.shape.1.len() + 1);
         let telling = 10f64.powi(size as i32) > ways as f64;
         telling && !readings(grid, broken).is_empty()
-            || sums
-                .get(&(broken.down, broken.line))
-                .is_some_and(|sums| *sums > 1)
+    });
+    // Read from its other end, a sum of a few amounts is found once more.
+    let mut told: BTreeSet<BTreeSet<Place>> = BTreeSet::new();
+    out.broken.retain(|broken| {
+        let terms = broken.shape.1.iter().map(|(at, _)| broken.cell(*at));
+        told.insert(terms.chain([broken.cell(broken.shape.0)]).collect())
     });
     out
 }
@@ -515,21 +556,40 @@ impl Broken {
             (self.line, at)
         }
     }
+
+    /// The value that each amount of the sum would need for it to come out.
+    fn asks(&self, grid: &Grid) -> impl Iterator<Item = (Place, i128)> {
+        let terms = self
+            .shape
+            .1
+            .iter()
+            .map(|(at, sign)| (*at, i128::from(*sign)));
+        std::iter::once((self.shape.0, -1))
+            .chain(terms)
+            .filter_map(|(at, sign)| {
+                let cell = self.cell(at);
+                let value = grid.values.get(&cell)?;
+                Some((cell, value + sign * self.off))
+            })
+    }
+}
+
+/// A wrong amount breaks the sum of its column and that of its row, and both
+/// ask for the same value in its place.
+fn crossing(grid: &Grid, suspects: &[Broken]) -> BTreeSet<(Place, i128)> {
+    let asked = |down: bool| -> BTreeSet<(Place, i128)> {
+        let suspects = suspects.iter().filter(|broken| broken.down == down);
+        suspects.flat_map(|broken| broken.asks(grid)).collect()
+    };
+    asked(true).intersection(&asked(false)).copied().collect()
 }
 
 /// The amounts of a broken sum that make it come out if one digit is another,
 /// is missing or too many, if two change places, or if the separator is another.
 fn readings(grid: &Grid, broken: &Broken) -> Vec<(Place, i128)> {
-    let terms = broken
-        .shape
-        .1
-        .iter()
-        .map(|(at, sign)| (*at, i128::from(*sign)));
     let mut out = Vec::new();
-    for (at, sign) in std::iter::once((broken.shape.0, -1)).chain(terms) {
-        let cell = broken.cell(at);
+    for (cell, want) in broken.asks(grid) {
         let (value, printed) = (grid.values[&cell], grid.printed[&cell]);
-        let want = value + sign * broken.off;
         if printed.nil || want == 0 || (want < 0) != (value < 0) {
             continue;
         }
@@ -578,7 +638,12 @@ pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
     let second = ambiguous.then(|| read(Style::Comma)).flatten();
     // The reading of points and commas that more numbers obey is the right one.
     let (found, grid) = match (first, second) {
-        (Some(first), Some(second)) if second.0.proved.len() > first.0.proved.len() => second,
+        (Some(first), Some(second))
+            if second.0.proved.len() > first.0.proved.len()
+                && second.0.broken.len() <= first.0.broken.len() =>
+        {
+            second
+        }
         (first, second) => first.or(second)?,
     };
     let mut votes: BTreeMap<(Place, i128), usize> = BTreeMap::new();
@@ -588,6 +653,9 @@ pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
         .flat_map(|broken| readings(&grid, broken))
     {
         *votes.entry(reading).or_default() += 1;
+    }
+    if !found.crossing.is_empty() {
+        votes = found.crossing.iter().map(|ask| (*ask, 1)).collect();
     }
     let top = votes.values().copied().max().unwrap_or(0);
     let mut best = votes.iter().filter(|(_, count)| **count == top);
@@ -609,7 +677,11 @@ pub fn sums(id: &str, cells: &[Cell]) -> Option<TableSums> {
             .collect(),
         off: grid.decimal(broken.off, grid.places),
         likely: likely
-            .filter(|reading| readings(&grid, broken).contains(reading))
+            .filter(|reading| {
+                broken.asks(&grid).any(|ask| ask == *reading)
+                    && (found.crossing.contains(reading)
+                        || readings(&grid, broken).contains(reading))
+            })
             .map(|(cell, value)| OtherReading {
                 cell: square(cell),
                 value: grid.decimal(value, grid.printed[&cell].places),
@@ -708,6 +780,24 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_total_is_found_where_its_column_and_its_row_cross() {
+        let found = table(&[
+            &["Fund", "Opening", "Additions", "Closing"],
+            &["Unrestricted", "355,159.89", "100.00", "355,259.89"],
+            &["Building", "33,500.00", "2,410.00", "35,910.00"],
+            &["Budget", "5,000.00", "", "5,000.00"],
+            &["Education", "3,100.00", "75.50", "3,175.50"],
+            &["Total", "395,809.89", "2,585.50", "399,345.39"],
+        ]);
+        let broken = sums("t", &found).unwrap().broken;
+        assert_eq!(broken.len(), 2);
+        for sum in &broken {
+            let likely = sum.likely.as_ref().unwrap();
+            assert_eq!((likely.cell, likely.value.as_str()), ([5, 1], "396759.89"));
+        }
+    }
+
+    #[test]
     fn numbers_that_do_not_add_up_prove_nothing() {
         let lengths = table(&[
             &["Size", "Length", "Width", "Load"],
@@ -717,6 +807,20 @@ mod tests {
             &["M12", "37.6", "19.1", "5,420"],
         ]);
         let found = sums("t", &lengths).unwrap();
+        assert_eq!((found.proved.len(), found.broken.len()), (0, 0));
+
+        // In each column 10854 - 10826 + 10826 = 10854 comes out by itself.
+        let row = |by: &'static str, a, b, c| [by, a, b, c];
+        let tide = [
+            row("Day", "H", "O", "L"),
+            row("3", "10854", "10995", "8295"),
+            row("4", "10826", "10967", "8239"),
+            row("5", "10826", "10967", "8239"),
+            row("6", "10854", "10995", "8295"),
+            row("7", "10939", "11023", "8352"),
+        ];
+        let tide: Vec<&[&str]> = tide.iter().map(|row| &row[..]).collect();
+        let found = sums("t", &table(&tide)).unwrap();
         assert_eq!((found.proved.len(), found.broken.len()), (0, 0));
     }
 
