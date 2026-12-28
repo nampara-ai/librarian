@@ -22,6 +22,7 @@ pub fn faces() -> impl Iterator<Item = Font> {
         bold: *bold,
         italic: *italic,
         mono: false,
+        restored: None,
     })
 }
 
