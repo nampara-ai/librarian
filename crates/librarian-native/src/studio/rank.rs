@@ -1,7 +1,7 @@
 //! One trusted offline scorer per batch. Eligibility belongs to the caller.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::time::timeout;
+
+#[cfg(not(windows))]
+use super::storage::regular as open_input;
 
 const MAX_INPUT: usize = 4096;
 const COMPARE_LIMIT: Duration = Duration::from_secs(180);
@@ -55,13 +58,53 @@ enum Reply {
     },
 }
 
-fn regular_file(path: &Path) -> Result<PathBuf> {
-    ensure!(
-        path.symlink_metadata()?.is_file(),
-        "Local scorer and model must be regular files, not links"
-    );
-    let absolute = path.canonicalize()?;
-    ensure!(absolute.is_file(), "Invalid local scorer or model file");
+#[cfg(windows)]
+fn open_input(path: &Path) -> Result<File> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const FILE_SHARE_READ: u32 = 1;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
+    let check = |meta: std::fs::Metadata| -> Result<()> {
+        ensure!(
+            meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "Local scorer and model must be regular files, not links"
+        );
+        Ok(())
+    };
+    check(path.symlink_metadata()?)?;
+    // Open the leaf itself and deny writes and deletion while the helper runs.
+    let file = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    check(file.metadata()?)?;
+    Ok(file)
+}
+
+fn launch_path(path: &Path, held: &File) -> Result<PathBuf> {
+    #[cfg(unix)]
+    let expected = super::render::file_stamp(held).context("Cannot identify scorer or model")?;
+    // Resolve relative paths before changing the helper's working directory.
+    // Resolving the leaf would hide a replacement symlink from open_input.
+    let name = path.file_name().context("Missing local file name")?;
+    let absolute = super::storage::parent(path).canonicalize()?.join(name);
+    let current = open_input(&absolute)?;
+    #[cfg(unix)]
+    let matches = super::render::file_stamp(&current) == Some(expected);
+    #[cfg(windows)]
+    let matches =
+        same_file::Handle::from_file(held.try_clone()?)? == same_file::Handle::from_file(current)?;
+    #[cfg(not(any(unix, windows)))]
+    let matches = {
+        let held = held.metadata()?;
+        let current = current.metadata()?;
+        held.len() == current.len()
+            && held.modified()? == current.modified()?
+            && held.created().ok() == current.created().ok()
+    };
+    ensure!(matches, "Local scorer or model changed before launch");
     Ok(absolute)
 }
 
@@ -105,6 +148,8 @@ pub(super) fn helper_directory() -> Result<tempfile::TempDir> {
 struct Scorer {
     child: Child,
     directory: tempfile::TempDir,
+    #[cfg(windows)]
+    _inputs: [File; 2],
 }
 
 impl Drop for Scorer {
@@ -139,23 +184,24 @@ pub(super) struct Ranker {
 }
 
 impl Ranker {
-    pub(super) fn start(executable: &Path, model: &Path, threads: u8) -> Result<Self> {
+    /// Return the model and executable in fingerprint order, both at offset zero.
+    pub(super) fn open_inputs(executable: &Path, model: &Path, threads: u8) -> Result<[File; 2]> {
         ensure!(threads > 0, "Standalone cleaning needs at least one thread");
-        let executable = if cfg!(feature = "rank-only") {
+        if cfg!(feature = "rank-only") {
             let bundled = super::diagnostics::bundled_ranker()?;
             ensure!(
                 executable.as_os_str() == bundled.as_os_str(),
                 "This build requires the bundled librarian-rank executable"
             );
-            bundled
-        } else {
-            regular_file(executable).context("Cannot resolve local scorer")?
-        };
+        }
+        let binary = open_input(executable)
+            .context("Cannot resolve local scorer")
+            .context(super::JobIssue::Runtime)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             ensure!(
-                executable.metadata()?.permissions().mode() & 0o111 != 0,
+                binary.metadata()?.permissions().mode() & 0o111 != 0,
                 "The selected scorer file is not executable"
             );
         }
@@ -167,15 +213,24 @@ impl Ranker {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
             "The local scorer must be an executable binary"
         );
-        let model = regular_file(model).context("Cannot resolve local GGUF model")?;
+        let mut weights = open_input(model)
+            .context("Cannot resolve local GGUF model")
+            .context(super::JobIssue::Model)?;
         let mut magic = [0; 4];
-        File::open(&model)
-            .and_then(|mut file| file.read_exact(&mut magic))
+        weights
+            .read_exact(&mut magic)
             .context("Cannot read the local GGUF header")?;
         ensure!(&magic == b"GGUF", "The selected model is not a GGUF file");
+        weights.rewind()?;
+        Ok([weights, binary])
+    }
 
+    pub(super) fn start(executable: &Path, model: &Path, threads: u8) -> Result<Self> {
+        let files = Self::open_inputs(executable, model, threads)?;
         let directory = helper_directory()?;
         let home = directory.path();
+        let executable = launch_path(executable, &files[1])?;
+        let model = launch_path(model, &files[0])?;
         let mut command = Command::new(&executable);
         command
             .env_clear()
@@ -187,6 +242,12 @@ impl Ranker {
             .env("TEMP", home)
             .env("TMP", home)
             .env("USERPROFILE", home);
+        // The interactive CLI owns the interrupt. Keep the scorer alive long
+        // enough to finish a response and close its own pipes under our control.
+        #[cfg(unix)]
+        command.process_group(0);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let child = command
             .arg("--model")
             .arg(model)
@@ -199,7 +260,12 @@ impl Ranker {
             .spawn()
             .context("Cannot launch local scorer")?;
         Ok(Self {
-            scorer: Some(Scorer { child, directory }),
+            scorer: Some(Scorer {
+                child,
+                directory,
+                #[cfg(windows)]
+                _inputs: files,
+            }),
         })
     }
 

@@ -232,7 +232,22 @@ impl Clean {
             librarian_native::studio::ProjectError::Stale
         );
         let mut send = progress_writer(None);
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut connected = false;
+        let completed = AtomicBool::new(false);
+        let stopping = AtomicBool::new(false);
         let mut report = |event: JobProgress| -> Result<()> {
+            if stopping.load(Ordering::Relaxed) {
+                return Err(JobIssue::Cancelled(
+                    "Stopped. Run again without --fresh to reuse saved decisions.",
+                )
+                .into());
+            }
+            if event.choices.phase == "connect" {
+                connected = true;
+            } else if connected && event.choices.phase == "compare" {
+                completed.store(true, Ordering::Relaxed);
+            }
             if self.progress {
                 send(&event)?;
             } else if std::io::stderr().is_terminal() {
@@ -392,13 +407,27 @@ impl Clean {
             },
             report,
         );
+        tokio::pin!(job);
         let result = tokio::select! {
             biased;
-            signal=shutdown.as_mut()=>signal.and_then(|()| match decision_cache {
-                CacheMode::Off=>Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into()),
-                _=>Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse completed decisions.").into()),
-            }),
-            result=job=>result,
+            signal = shutdown.as_mut() => {
+                signal?;
+                if decision_cache == CacheMode::Off {
+                    Err(JobIssue::Cancelled("Stopped. Decisions were not cached.").into())
+                } else if profile == Profile::Likelihood && completed.load(Ordering::Relaxed)
+                    && !librarian_native::studio::host::disconnected() {
+                    // Only a local ranker with finished work gets a grace period.
+                    // Propagate any validation failure instead of promising reuse.
+                    stopping.store(true, Ordering::Relaxed);
+                    match tokio::time::timeout(std::time::Duration::from_secs(5), job.as_mut()).await {
+                        Ok(result) => result,
+                        Err(_) => Err(JobIssue::Cancelled("Stopped. Could not confirm the last checkpoint. Use --fresh to recompute decisions.").into()),
+                    }
+                } else {
+                    Err(JobIssue::Cancelled("Stopped. Run again without --fresh to reuse saved decisions.").into())
+                }
+            },
+            result = job.as_mut() => result,
         };
         if !self.progress && std::io::stderr().is_terminal() {
             eprintln!();
