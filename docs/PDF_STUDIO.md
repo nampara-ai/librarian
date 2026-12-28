@@ -344,6 +344,10 @@ In a saved AI edition, press `h` to show just the readings held for human review
 
 
 On macOS run the interactive command directly in your terminal. If your shell script redirects input, use the terminal device printed by `tty` before the redirect. macOS can reject keyboard events on the `/dev/tty` alias.
+`studio check-held PROJECT --edition EDITION --manual-only` checks unmarked manual questions within that edition. Its `librarian.manual_optical.v1` report uses the original question numbers and the same controls as the default report for held readings. Multiword changes, ambiguous boxes and protected pages cannot confirm a reading. The check treats a scan as ambiguous when it covers more than a quarter of another word’s width and at least half the shorter box’s height. A difference with `matches_alternative` supports only the indicated occurrence. The check leaves every question unchanged. Numbers still require a human decision.
+
+In `studio review`, press `r` to browse repeated changes in the current filter. Select a pair, then a location. Each location keeps its question number, context and review state. Use the arrow keys to move between matches, `p` to save the source page and `m` to return to the filter. Opening the list does not select an edit.
+
 To check a repeated OCR error, press `m` on a question. The list narrows to that exact current and alternative text within the active filter. Case, punctuation and direction matter. The original question anchors the group even after you mark it. Press `m` again to clear the group, including when the list is empty. Review each occurrence separately. `s` is unavailable in this view. Applying or undoing selections still works across filters.
 
 For scripts, preserve one-based positions in the original `questions` array across sorting and filtering. For example, defer question 1 if present. Refresh the plan after any interactive changes.

@@ -101,6 +101,12 @@ Focused OCR also checks damaged page references in a scanned back-of-book index.
 
 Pass `--json --job-errors` before a single PDF `rip` or `studio doctor`, `image`, `reread`, `check-held`, `clean`, `verify` or `export` to request a short failure code. The flag leaves normal results unchanged. See [PDF Studio](docs/PDF_STUDIO.md) for the response format.
 
+`studio check-held PROJECT --edition EDITION --manual-only` checks unmarked manual questions within that edition. Its `librarian.manual_optical.v1` report uses the original question numbers and the same controls as the default report for held readings. Multiword changes, ambiguous boxes and protected pages cannot confirm a reading. The check treats a scan as ambiguous when it covers more than a quarter of another word’s width and at least half the shorter box’s height. A difference with `matches_alternative` supports only the indicated occurrence. The check leaves every question unchanged. Numbers still require a human decision.
+
+In `studio review`, press `r` to browse repeated changes in the current filter. Select a pair, then a location. Each location keeps its question number, context and review state. Use the arrow keys to move between matches, `p` to save the source page and `m` to return to the filter. Opening the list does not select an edit.
+
+The reader list in `--help` reflects the executable. Restricted Studio uses Apple Vision on macOS and bundled PaddleOCR elsewhere for `auto`. The full CLI can also use Tesseract. For `model_runtime`, check the required local helper and its execute permissions before changing the GGUF. An absent optional ranker still allows normal fallback.
+
 PDFium can return a single printed character as two successive UTF-16 units. The native PDF reader joins a valid surrogate pair only if both positions come from the source and share the same positive ink bounds, a known font name and the same rendering mode. This can restore mathematical letters and other characters above U+FFFF. It does not determine formula order. Older parse receipts require a fresh read.
 
 Import requires PDFium. By default `rip` reads the PDF text layer without running OCR. For scans, add `--ocr missing` to read raster regions that lack usable words. `studio doctor` lists OCR and structure assets without running the readers. The restricted Mac package uses its Apple Vision helper for automatic recognition.

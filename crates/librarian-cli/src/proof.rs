@@ -131,6 +131,7 @@ pub struct Clean {
 #[cfg(not(feature = "rank-only"))]
 pub(crate) fn standalone_binary() -> Result<PathBuf> {
     librarian_native::studio::standalone_binary()
+        .context(JobIssue::Runtime)
         .context("Install llama-server offline or select a trusted executable with --llama-server")
 }
 
@@ -152,6 +153,10 @@ pub(crate) fn bundled_ranker() -> Result<Option<PathBuf>> {
 fn check_ranker(path: &Path) -> Result<()> {
     let metadata = path
         .symlink_metadata()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => anyhow::Error::new(error).context(JobIssue::Runtime),
+            _ => error.into(),
+        })
         .context("Cannot inspect librarian-rank")?;
     ensure!(metadata.is_file(), "Select a trusted librarian-rank file");
     #[cfg(unix)]
@@ -182,7 +187,7 @@ pub(crate) fn likelihood(
             .context(JobIssue::Model)
             .context("Cannot read the GGUF header")?;
         ensure!(&magic == b"GGUF", JobIssue::Model);
-        librarian_native::studio::bundled_ranker()?
+        librarian_native::studio::bundled_ranker().context(JobIssue::Runtime)?
     };
     Ok((
         Backend::Ranker {
@@ -252,21 +257,22 @@ impl Clean {
         #[cfg(not(feature = "rank-only"))]
         let (backend, profile) = if let Some(model) = self.model_file {
             let threads = self.threads.unwrap_or(3);
-            let ranker =
-                match (self.ranker, self.profile, &self.llama_server) {
-                    (_, Some(Protocol::Likelihood), Some(_)) => {
-                        anyhow::bail!("--profile likelihood cannot use --llama-server")
-                    }
-                    (Some(path), None | Some(Protocol::Likelihood), None) => Some(path),
-                    (Some(_), _, _) => {
-                        anyhow::bail!("--ranker requires likelihood without --llama-server")
-                    }
-                    (None, Some(Protocol::Likelihood), None) => Some(bundled_ranker()?.context(
+            let ranker = match (self.ranker, self.profile, &self.llama_server) {
+                (_, Some(Protocol::Likelihood), Some(_)) => {
+                    anyhow::bail!("--profile likelihood cannot use --llama-server")
+                }
+                (Some(path), None | Some(Protocol::Likelihood), None) => Some(path),
+                (Some(_), _, _) => {
+                    anyhow::bail!("--ranker requires likelihood without --llama-server")
+                }
+                (None, Some(Protocol::Likelihood), None) => {
+                    Some(bundled_ranker()?.context(JobIssue::Runtime).context(
                         "Install librarian-rank beside Librarian or specify --ranker PATH",
-                    )?),
-                    (None, None, None) => bundled_ranker()?,
-                    _ => None,
-                };
+                    )?)
+                }
+                (None, None, None) => bundled_ranker()?,
+                _ => None,
+            };
             if let Some(executable) = ranker {
                 likelihood(executable, model, threads)?
             } else {

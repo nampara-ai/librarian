@@ -14,7 +14,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use librarian_core::studio::{Edition, Patch};
 use librarian_native::studio::{
     Engine, ExportOptions, JobIssue, JobProgress, PATCH_LIMIT, Progress, Project, PublicationStep,
-    Recognize, Revision,
+    Recognize, Revision, restricted,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -49,11 +49,17 @@ impl Ocr {
 
 #[derive(Clone, Copy, ValueEnum, Debug)]
 pub(crate) enum LocalReader {
-    /// Try Vision on macOS, then bundled PaddleOCR and local Tesseract.
+    #[value(help = match (restricted(), cfg!(target_os = "macos")) {
+        (true, true) => "Use Apple Vision only. Requires librarian-vision beside Studio.",
+        (true, false) => "Use bundled PaddleOCR only.",
+        (false, true) => "Try Apple Vision, then bundled PaddleOCR, then local Tesseract.",
+        (false, false) => "Try bundled PaddleOCR, then local Tesseract.",
+    })]
     Auto,
     /// Require the bundled engine with word timings.
     Paddle,
     /// Require the local Tesseract executable and English data.
+    #[value(hide = restricted())]
     Tesseract,
     /// Use the accurate Apple Vision worker.
     #[cfg(target_os = "macos")]
@@ -586,7 +592,7 @@ pub enum Action {
     Desk { project: Option<PathBuf> },
     /// Inspect selected ink locally and publish a new project with its own history.
     Reread(reread::Reread),
-    /// Compare open model holds with fresh page pixels. Emits evidence only.
+    /// Compare open holds or manual questions with fresh page pixels. Emits evidence only.
     CheckHeld(reread::CheckHeld),
     /// Compare alternate readings locally and publish a separate reading edition.
     Clean(Box<crate::proof::Clean>),
