@@ -516,9 +516,7 @@ pub fn teach(
     examples: &[Example],
     chooser: &dyn Chooser,
 ) -> Result<Vec<Taught>, String> {
-    let mut pages = Vec::new();
-    let mut slots = Vec::new();
-    for e in examples {
+    let read = |e: &Example, shape: &Field| -> Result<(Report, learn::Page), String> {
         let input = input(&e.layout)?;
         let forms: Forms = serde_json::from_slice(&e.layout).map_err(|e| e.to_string())?;
         let own = DocumentInput {
@@ -528,21 +526,23 @@ pub fn teach(
             outline: vec![],
         };
         let answers = &forms.document.fields;
-        let page = look(&own, &input.document, answers).1;
+        let task = Task {
+            shape,
+            chooser,
+            certain: CERTAIN,
+            record: false,
+            taught: &[],
+        };
+        let report = fill(&own, &input.document, answers, "", &task)?;
+        Ok((report, look(&own, &input.document, answers).1))
+    };
+    let mut pages = Vec::new();
+    let mut slots = Vec::new();
+    let mut before = learn::Balance::default();
+    for e in examples {
         // A value that is given right without any help says where it stands.
-        let report = fill(
-            &own,
-            &input.document,
-            answers,
-            "",
-            &Task {
-                shape,
-                chooser,
-                certain: CERTAIN,
-                record: false,
-                taught: &[],
-            },
-        )?;
+        let (report, page) = read(e, shape)?;
+        before.add(&report.data, &e.data);
         slots.push(learn::slots(shape, &e.data, &page, &report));
         pages.push(page);
     }
@@ -552,6 +552,13 @@ pub fn teach(
         .map(|(i, e)| (i, vec![&e.data]))
         .collect();
     learn::teach(shape, &data, &pages);
+    learn::settle(shape);
+    // What was learned has to prove itself on the documents it was learned from.
+    let mut after = learn::Balance::default();
+    for e in examples {
+        after.add(&read(e, shape)?.0.data, &e.data);
+    }
+    learn::prove(shape, "", &before, &after);
     let taught = pages.into_iter().zip(slots);
     Ok(taught.map(|(page, slots)| Taught { page, slots }).collect())
 }
@@ -605,7 +612,6 @@ pub fn fill(
     match &shape.kind {
         Kind::Object(fields) => {
             reader.object(fields, "", &mut data, Region::ALL);
-            reader.recall(fields, taught, &mut data);
         }
         Kind::List(_) => {
             data = Value::Array(vec![]);
@@ -615,6 +621,9 @@ pub fn fill(
     }
     fullness(&mut reader.found);
     believe(&mut reader.found, &mut data, certain);
+    if let Kind::Object(fields) = &shape.kind {
+        reader.recall(fields, taught, &mut data);
+    }
     review(&mut reader.found);
     emptied(shape, &mut data);
     if !record {
@@ -931,7 +940,9 @@ impl Reader<'_> {
         ]
     }
 
-    /// Values from the places where corrected copies of the form hold theirs.
+    /// Values from the places where corrected copies of the form hold theirs. They
+    /// fill a field that has none and confirm or question one that has. Nothing is
+    /// replaced: where caption and place disagree, neither is given.
     fn recall(&mut self, fields: &[Field], taught: &[Taught], data: &mut Value) {
         let mut by: BTreeMap<String, Vec<twin::Seen>> = BTreeMap::new();
         for seen in taught.iter().flat_map(|t| twin::seen(t, &self.sheets)) {
@@ -986,20 +997,22 @@ impl Reader<'_> {
                 continue;
             };
             // Print that does not read as the field asks proves nothing, and so
-            // does a box for a mark that was not read.
-            let empty = seen.words.is_empty();
-            if meaning.is_none() && (!empty || sort == value::Sort::Mark) {
+            // does an empty place.
+            let Some(meaning) = meaning.filter(|_| !words.is_empty()) else {
                 continue;
-            }
+            };
             let sheet = &self.sheets[seen.sheet];
             let own: Vec<u32> = words.iter().map(|&w| sheet.words[w].index).collect();
-            self.found.retain(|f| f.path != *at);
-            if let Some(slot) = data.pointer_mut(at) {
-                *slot = meaning.clone().unwrap_or(Value::Null);
-            }
-            let status = if empty { Status::Blank } else { Status::Found };
-            self.found.push(Found {
-                printed: Some(printed).filter(|p| !p.is_empty()),
+            let doubt = self.doubt(seen.sheet, &own);
+            // Of several copies most have to point to the same print.
+            let alone = all.len() > 1 && votes * 2 <= all.len();
+            let sure = match doubt {
+                d if alone || d >= 0.3 => 0.35,
+                d if d >= 0.1 => 0.65,
+                _ => 0.8,
+            };
+            let at_place = Found {
+                printed: Some(printed.clone()),
                 page: Some(sheet.number),
                 bbox: find::area(sheet, &words),
                 origin: own
@@ -1007,12 +1020,52 @@ impl Reader<'_> {
                     .map(|&w| self.pages[seen.sheet].words[w as usize].origin),
                 words: own,
                 place: Some(Place::Learned),
-                ..Found::empty(
-                    at.clone(),
-                    status,
-                    (seen.sure + 0.02 * votes as f32).min(0.96),
-                )
-            });
+                ..Found::empty(at.clone(), Status::Found, sure)
+            };
+            let known = self.found.iter_mut().find(|f| f.path == *at);
+            match known.filter(|f| f.status == Status::Found) {
+                // Caption and place agree.
+                Some(f) if f.printed.as_ref() == Some(&printed) => {
+                    f.confidence = f.confidence.max(0.93);
+                }
+                // They do not, and either is as often wrong as right.
+                Some(f) if !alone => {
+                    let caption = (f.printed.take().unwrap_or_default(), 0.4);
+                    f.offers.retain(|o| o.0 != caption.0 && o.0 != printed);
+                    f.offers.insert(0, (printed, 0.4));
+                    f.offers.insert(0, caption);
+                    f.confidence = 0.4;
+                    f.review.push("place_disagrees".into());
+                    if self.certain > 0.4 {
+                        f.status = Status::Unsure;
+                        if let Some(slot) = data.pointer_mut(at) {
+                            *slot = Value::Null;
+                        }
+                    }
+                    f.printed = f.offers.first().map(|o| o.0.clone());
+                }
+                Some(_) => {}
+                None if sure >= self.certain => {
+                    self.found.retain(|f| f.path != *at);
+                    self.found.push(at_place);
+                    if let Some(slot) = data.pointer_mut(at) {
+                        *slot = meaning;
+                    }
+                }
+                None => {
+                    // Too weak to give, and worth showing to a reviewer.
+                    match self.found.iter_mut().find(|f| f.path == *at) {
+                        Some(f) if !f.offers.iter().any(|o| o.0 == printed) => {
+                            f.offers.insert(0, (printed, sure));
+                        }
+                        Some(_) => {}
+                        None => self.found.push(Found {
+                            status: Status::Unsure,
+                            ..at_place
+                        }),
+                    }
+                }
+            }
         }
     }
 

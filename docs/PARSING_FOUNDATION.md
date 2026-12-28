@@ -387,6 +387,7 @@ Each entry of `fields` has these members. A member without a value is left out.
 | --- | --- |
 | `low_confidence` | The confidence is below 0.8, or below 0.7 for a table cell. Section 7.17 states how many of these values were right |
 | `total_disagrees` | The rows of the column do not add up to its printed total. The confidence of the cells of this block is lowered. No value is changed or withheld for this reason |
+| `place_disagrees` | With `--learn`: the caption points to one value, and the place that corrected copies of the form use for this field holds another. Neither is given. `offers` holds both |
 
 `tables` lists the tables of the document for which the table records of section 3.4 have a review code. Each entry has the `element`, the `page`, the codes in `review` and the `checks` with their residuals, in the terms of that section. A code there refers to the table and not to a value. `needs_ocr` lists the pages that the parser marks for OCR because their text is missing or cannot be relied on, and that OCR has not read. A value printed on such a page is not found, or found wrong.
 
@@ -1077,12 +1078,11 @@ Table cells without a mark were right in 98.7 percent of the cases by default an
 
 | Corrected documents | Exact | Wrong | F1 |
 | --- | --- | --- | --- |
-| 0 | 42.1 % | 12.5 % | 0.509 |
-| 1 | 49.0 % | 15.6 % | 0.558 |
-| 2 | 49.7 % | 18.4 % | 0.556 |
-| 4 | 51.0 % | 19.0 % | 0.565 |
+| 0 | 42.3 % | 11.8 % | 0.513 |
+| 1 | 46.7 % | 10.5 % | 0.556 |
+| 4 | 48.3 % | 11.3 % | 0.569 |
 
-Learning gives more right values and also more wrong ones. The gain comes from printed forms, where the place of a value on the page is learned. Captions alone brought no gain. With `--fast` the values are 20.1 and 21.1 percent exact with 0 and 4 documents. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
+After learning, the corrected documents are read again, and a field keeps its learned captions only where they gave more right values there. The place of a value on a printed form fills only fields that would stay empty. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
 
 **Without a schema** 39.5 percent of the true values stand in the result on the development half, and 30.8 percent with `--fast`.
 
