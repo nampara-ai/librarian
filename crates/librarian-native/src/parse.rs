@@ -10,6 +10,7 @@ mod facsimile;
 mod forms;
 mod frames;
 mod illustrations;
+mod indic;
 mod ink;
 mod leftward;
 mod level;
@@ -2344,8 +2345,11 @@ fn mine_with(
                 });
             }
         };
-        let mut signs = chars.iter().filter_map(|c| c.unicode_char());
-        let accents = match !studio && signs.any(accents::mark) {
+        let some = |wanted: fn(char) -> bool| {
+            let mut signs = chars.iter().filter_map(|c| c.unicode_char());
+            !studio && signs.any(wanted)
+        };
+        let accents = match some(accents::mark) {
             true => accents::joined(chars.iter().map(|c| {
                 let bounds = c.tight_bounds().ok().map(&to_rect);
                 let read = match cipher.at(c.index()) {
@@ -2354,6 +2358,17 @@ fn mine_with(
                 };
                 let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
                 (c.index(), read.unwrap_or('\0'), bounds)
+            })),
+            false => HashMap::new(),
+        };
+        let spoken = match some(indic::leads) {
+            true => indic::spoken(chars.iter().map(|c| indic::Glyph {
+                index: c.index(),
+                text: match cipher.at(c.index()) {
+                    Some(better) => better.text.into(),
+                    None => c.unicode_char().into_iter().collect(),
+                },
+                bounds: c.tight_bounds().ok().map(&to_rect),
             })),
             false => HashMap::new(),
         };
@@ -2385,6 +2400,15 @@ fn mine_with(
                 mend = better.into();
             } else if !studio && c.is_whitespace() && cipher.hides(character.index()) {
                 c = char::REPLACEMENT_CHARACTER;
+            }
+            if let Some(text) = spoken.get(&character.index()) {
+                let mut text = text.chars();
+                let Some(first) = text.next() else {
+                    // It is read behind the letter that is drawn after it.
+                    text_chars += 1;
+                    continue;
+                };
+                (c, tail) = (first, text.as_str());
             }
             // A generated blank behind such an accent only shows that it was
             // drawn out of turn.
