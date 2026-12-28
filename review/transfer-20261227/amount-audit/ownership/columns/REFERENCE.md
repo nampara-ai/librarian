@@ -49,3 +49,5 @@ In cell review, an unresolved distant dash can stand at the end of a separate nu
 ## Physical columns
 
 Cell review also checks regularly spaced interruptions in a vertical divider. Independent numeric endpoints can identify a standalone dash. The neighboring amount can then remain available. Parallel signed and unsigned rows can establish a recurring prefix in two adjacent fields. The ownership value is `parallel`. The value `reversed` requires a separate printed prefix placed to the left but encoded after the number, corroborated by a second baseline and plain rows. These are review proposals. Column alignment can recur in unrelated fields. Verify the original ink and adjacent balances before use.
+
+A `padded` proposal requires a separate text object containing the printed mark and explicit spaces, along with other signed and plain rows. An ordinary gap does not qualify. A description overlapping the sign in text order can cause the reader to withhold the amount. Check the printed cell before using the proposed sign. See [the grid trials](grid/README.md) for the exact limitations.

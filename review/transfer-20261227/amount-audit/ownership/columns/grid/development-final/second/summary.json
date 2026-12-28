@@ -1,0 +1,587 @@
+{
+  "altered": {
+    "amounts": {
+      "after": {
+        "empty": 29,
+        "exact": 74
+      },
+      "after_changes": 70,
+      "after_errors": 0,
+      "before": {
+        "empty": 63,
+        "exact": 40
+      },
+      "before_changes": 38,
+      "before_errors": 0,
+      "gained": 34,
+      "lost": 0,
+      "n": 103,
+      "new_errors": 0,
+      "newly_read": 34
+    },
+    "damaged": {
+      "after": {
+        "empty": 28,
+        "exact": 70
+      },
+      "after_changes": 70,
+      "after_errors": 0,
+      "before": {
+        "empty": 60,
+        "exact": 38
+      },
+      "before_changes": 38,
+      "before_errors": 0,
+      "gained": 32,
+      "lost": 0,
+      "n": 98,
+      "new_errors": 0,
+      "newly_read": 32
+    },
+    "designs": {
+      "n114": {
+        "after": {
+          "empty": 8,
+          "exact": 14
+        },
+        "after_changes": 14,
+        "after_errors": 0,
+        "before": {
+          "empty": 15,
+          "exact": 7
+        },
+        "before_changes": 7,
+        "before_errors": 0,
+        "gained": 7,
+        "lost": 0,
+        "n": 22,
+        "new_errors": 0,
+        "newly_read": 7
+      },
+      "n312": {
+        "after": {
+          "empty": 2,
+          "exact": 21
+        },
+        "after_changes": 21,
+        "after_errors": 0,
+        "before": {
+          "empty": 3,
+          "exact": 20
+        },
+        "before_changes": 20,
+        "before_errors": 0,
+        "gained": 1,
+        "lost": 0,
+        "n": 23,
+        "new_errors": 0,
+        "newly_read": 1
+      },
+      "n315": {
+        "after": {
+          "empty": 17,
+          "exact": 12
+        },
+        "after_changes": 12,
+        "after_errors": 0,
+        "before": {
+          "empty": 29
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 12,
+        "lost": 0,
+        "n": 29,
+        "new_errors": 0,
+        "newly_read": 12
+      },
+      "n416": {
+        "after": {
+          "empty": 2,
+          "exact": 27
+        },
+        "after_changes": 23,
+        "after_errors": 0,
+        "before": {
+          "empty": 16,
+          "exact": 13
+        },
+        "before_changes": 11,
+        "before_errors": 0,
+        "gained": 14,
+        "lost": 0,
+        "n": 29,
+        "new_errors": 0,
+        "newly_read": 14
+      }
+    },
+    "intact": {
+      "after": {
+        "empty": 1,
+        "exact": 4
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "before": {
+        "empty": 3,
+        "exact": 2
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "gained": 2,
+      "lost": 0,
+      "n": 5,
+      "new_errors": 0,
+      "newly_read": 2
+    },
+    "modes": {
+      "altered": {
+        "after": {
+          "empty": 29,
+          "exact": 74
+        },
+        "after_changes": 70,
+        "after_errors": 0,
+        "before": {
+          "empty": 63,
+          "exact": 40
+        },
+        "before_changes": 38,
+        "before_errors": 0,
+        "gained": 34,
+        "lost": 0,
+        "n": 103,
+        "new_errors": 0,
+        "newly_read": 34
+      }
+    },
+    "outside": {
+      "after": 118,
+      "after_changes": 83,
+      "before": 103,
+      "before_changes": 68
+    },
+    "roles": {
+      "amount": {
+        "after": {
+          "empty": 29,
+          "exact": 74
+        },
+        "after_changes": 70,
+        "after_errors": 0,
+        "before": {
+          "empty": 63,
+          "exact": 40
+        },
+        "before_changes": 38,
+        "before_errors": 0,
+        "gained": 34,
+        "lost": 0,
+        "n": 103,
+        "new_errors": 0,
+        "newly_read": 34
+      },
+      "dash": {
+        "after": {
+          "empty": 16
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 16
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 16,
+        "new_errors": 0,
+        "newly_read": 0
+      }
+    },
+    "signed": {
+      "after": {
+        "empty": 18,
+        "exact": 34
+      },
+      "after_changes": 34,
+      "after_errors": 0,
+      "before": {
+        "empty": 36,
+        "exact": 16
+      },
+      "before_changes": 16,
+      "before_errors": 0,
+      "gained": 18,
+      "lost": 0,
+      "n": 52,
+      "new_errors": 0,
+      "newly_read": 18
+    },
+    "styles": {
+      "compact": {
+        "after": {
+          "empty": 3,
+          "exact": 1
+        },
+        "after_changes": 1,
+        "after_errors": 0,
+        "before": {
+          "empty": 3,
+          "exact": 1
+        },
+        "before_changes": 1,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 4,
+        "new_errors": 0,
+        "newly_read": 0
+      },
+      "plain": {
+        "after": {
+          "empty": 11,
+          "exact": 40
+        },
+        "after_changes": 36,
+        "after_errors": 0,
+        "before": {
+          "empty": 27,
+          "exact": 24
+        },
+        "before_changes": 22,
+        "before_errors": 0,
+        "gained": 16,
+        "lost": 0,
+        "n": 51,
+        "new_errors": 0,
+        "newly_read": 16
+      },
+      "wide": {
+        "after": {
+          "empty": 15,
+          "exact": 33
+        },
+        "after_changes": 33,
+        "after_errors": 0,
+        "before": {
+          "empty": 33,
+          "exact": 15
+        },
+        "before_changes": 15,
+        "before_errors": 0,
+        "gained": 18,
+        "lost": 0,
+        "n": 48,
+        "new_errors": 0,
+        "newly_read": 18
+      }
+    },
+    "work": {
+      "after": {
+        "candidates": 403,
+        "changes": 153,
+        "pages": 4,
+        "readable": 192,
+        "readable_pages": 4,
+        "skipped": 0
+      },
+      "before": {
+        "candidates": 403,
+        "changes": 106,
+        "pages": 4,
+        "readable": 143,
+        "readable_pages": 4,
+        "skipped": 0
+      }
+    }
+  },
+  "control": {
+    "amounts": {
+      "after": {
+        "empty": 24,
+        "exact": 29,
+        "unit": 13
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "before": {
+        "empty": 38,
+        "exact": 15,
+        "unit": 13
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "gained": 14,
+      "lost": 0,
+      "n": 66,
+      "new_errors": 0,
+      "newly_read": 14
+    },
+    "damaged": {
+      "after": {},
+      "after_changes": 0,
+      "after_errors": 0,
+      "before": {},
+      "before_changes": 0,
+      "before_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 0,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "designs": {
+      "e045": {
+        "after": {
+          "empty": 7,
+          "exact": 6,
+          "unit": 5
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 7,
+          "exact": 6,
+          "unit": 5
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 18,
+        "new_errors": 0,
+        "newly_read": 0
+      },
+      "e055": {
+        "after": {
+          "exact": 21,
+          "unit": 4
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 14,
+          "exact": 7,
+          "unit": 4
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 14,
+        "lost": 0,
+        "n": 25,
+        "new_errors": 0,
+        "newly_read": 14
+      },
+      "e056": {
+        "after": {
+          "empty": 17
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 17
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 17,
+        "new_errors": 0,
+        "newly_read": 0
+      },
+      "e143": {
+        "after": {
+          "exact": 2,
+          "unit": 4
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "exact": 2,
+          "unit": 4
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 6,
+        "new_errors": 0,
+        "newly_read": 0
+      }
+    },
+    "intact": {
+      "after": {
+        "empty": 24,
+        "exact": 29,
+        "unit": 13
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "before": {
+        "empty": 38,
+        "exact": 15,
+        "unit": 13
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "gained": 14,
+      "lost": 0,
+      "n": 66,
+      "new_errors": 0,
+      "newly_read": 14
+    },
+    "modes": {
+      "control": {
+        "after": {
+          "empty": 24,
+          "exact": 29,
+          "unit": 13
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 38,
+          "exact": 15,
+          "unit": 13
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 14,
+        "lost": 0,
+        "n": 66,
+        "new_errors": 0,
+        "newly_read": 14
+      }
+    },
+    "outside": {
+      "after": 181,
+      "after_changes": 0,
+      "before": 159,
+      "before_changes": 0
+    },
+    "roles": {
+      "amount": {
+        "after": {
+          "empty": 24,
+          "exact": 29,
+          "unit": 13
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 38,
+          "exact": 15,
+          "unit": 13
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 14,
+        "lost": 0,
+        "n": 66,
+        "new_errors": 0,
+        "newly_read": 14
+      },
+      "dash": {
+        "after": {
+          "empty": 22
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 22
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 22,
+        "new_errors": 0,
+        "newly_read": 0
+      }
+    },
+    "signed": {
+      "after": {
+        "empty": 6,
+        "exact": 1,
+        "unit": 6
+      },
+      "after_changes": 0,
+      "after_errors": 0,
+      "before": {
+        "empty": 6,
+        "exact": 1,
+        "unit": 6
+      },
+      "before_changes": 0,
+      "before_errors": 0,
+      "gained": 0,
+      "lost": 0,
+      "n": 13,
+      "new_errors": 0,
+      "newly_read": 0
+    },
+    "styles": {
+      "compact": {
+        "after": {
+          "empty": 6,
+          "exact": 1,
+          "unit": 6
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 6,
+          "exact": 1,
+          "unit": 6
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 0,
+        "lost": 0,
+        "n": 13,
+        "new_errors": 0,
+        "newly_read": 0
+      },
+      "plain": {
+        "after": {
+          "empty": 18,
+          "exact": 28,
+          "unit": 7
+        },
+        "after_changes": 0,
+        "after_errors": 0,
+        "before": {
+          "empty": 32,
+          "exact": 14,
+          "unit": 7
+        },
+        "before_changes": 0,
+        "before_errors": 0,
+        "gained": 14,
+        "lost": 0,
+        "n": 53,
+        "new_errors": 0,
+        "newly_read": 14
+      }
+    },
+    "work": {
+      "after": {
+        "candidates": 442,
+        "changes": 0,
+        "pages": 4,
+        "readable": 223,
+        "readable_pages": 4,
+        "skipped": 0
+      },
+      "before": {
+        "candidates": 442,
+        "changes": 0,
+        "pages": 4,
+        "readable": 187,
+        "readable_pages": 4,
+        "skipped": 0
+      }
+    }
+  }
+}

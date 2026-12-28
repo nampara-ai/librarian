@@ -1,0 +1,49 @@
+{
+  "reports": {
+    "r009": {
+      "comparable_signs_after": 38,
+      "comparable_signs_before": 38,
+      "new_wrong_signs": 0,
+      "paired_signs": 38,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "r024": {
+      "comparable_signs_after": 64,
+      "comparable_signs_before": 64,
+      "new_wrong_signs": 0,
+      "paired_signs": 64,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    },
+    "r043": {
+      "comparable_signs_after": 28,
+      "comparable_signs_before": 23,
+      "new_wrong_signs": 0,
+      "paired_signs": 23,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 0,
+      "wrong_signs_before": 0
+    }
+  },
+  "revision": "d1b19bbac88ba786914702db67f2fd2caa0d8e85",
+  "total": {
+    "comparable_signs_after": 130,
+    "comparable_signs_before": 125,
+    "new_wrong_signs": 0,
+    "paired_signs": 125,
+    "removed_wrong_signs": 0,
+    "sign_regressions": 0,
+    "sign_repairs": 0,
+    "wrong_signs_after": 0,
+    "wrong_signs_before": 0
+  }
+}

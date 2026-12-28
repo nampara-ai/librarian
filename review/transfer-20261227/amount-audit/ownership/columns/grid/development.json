@@ -1,0 +1,140 @@
+{
+  "development": {
+    "controls": {
+      "gained": 0,
+      "lost": 0,
+      "n": 148,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          143
+        ],
+        [
+          "separate",
+          "separate",
+          5
+        ]
+      ]
+    },
+    "numeric": {
+      "gained": 59,
+      "lost": 0,
+      "n": 536,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          173
+        ],
+        [
+          "empty",
+          "exact",
+          59
+        ],
+        [
+          "exact",
+          "exact",
+          273
+        ],
+        [
+          "unit",
+          "unit",
+          31
+        ]
+      ]
+    },
+    "sources": 25,
+    "wide_altered": {
+      "gained": 16,
+      "lost": 0,
+      "n": 87,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          38
+        ],
+        [
+          "empty",
+          "exact",
+          16
+        ],
+        [
+          "exact",
+          "exact",
+          33
+        ]
+      ]
+    }
+  },
+  "development-final": {
+    "controls": {
+      "gained": 0,
+      "lost": 0,
+      "n": 148,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          143
+        ],
+        [
+          "separate",
+          "separate",
+          5
+        ]
+      ]
+    },
+    "numeric": {
+      "gained": 81,
+      "lost": 0,
+      "n": 536,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          151
+        ],
+        [
+          "empty",
+          "exact",
+          81
+        ],
+        [
+          "exact",
+          "exact",
+          273
+        ],
+        [
+          "unit",
+          "unit",
+          31
+        ]
+      ]
+    },
+    "sources": 25,
+    "wide_altered": {
+      "gained": 25,
+      "lost": 0,
+      "n": 87,
+      "transitions": [
+        [
+          "empty",
+          "empty",
+          29
+        ],
+        [
+          "empty",
+          "exact",
+          25
+        ],
+        [
+          "exact",
+          "exact",
+          33
+        ]
+      ]
+    }
+  }
+}
