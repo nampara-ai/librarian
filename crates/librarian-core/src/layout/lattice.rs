@@ -406,9 +406,90 @@ fn open_ends(
     ]
 }
 
+/// Some producers stroke the thin rules but assemble heavier dividers
+/// from rectangles, fitting a small tile at each junction. Treat only
+/// long narrow fills meeting such tiles as rules. Do not use the small
+/// tiles themselves as edges, or change the source objects.
+fn tiled_rules(page: &PageInput) -> std::borrow::Cow<'_, [Rect]> {
+    use std::borrow::Cow;
+    use std::collections::HashSet;
+    let only_lines = Cow::Borrowed(page.rules.as_slice());
+    let border = |v: f32| v > 1.5 && v <= SNAP;
+    if page.rules.len() < 8
+        || !(12..=32_000).contains(&page.fills.len())
+        || !page.fills.iter().any(|r| border(r.w) && r.h >= 6.)
+    {
+        return only_lines;
+    }
+    // Match the face of a junction to the end of a bar. Half-point
+    // bins absorb the rounding of independently transformed corners.
+    let position = |x: f32, y: f32| ((x * 2.).round() as i32, (y * 2.).round() as i32);
+    let mut across = HashSet::new();
+    let mut down = HashSet::new();
+    let mut corners = HashSet::new();
+    for r in page
+        .fills
+        .iter()
+        .filter(|r| r.finite() && r.w > 0. && r.h > 0. && r.w <= SNAP && r.h <= SNAP)
+    {
+        if border(r.h) {
+            across.insert(position(r.x, r.cy()));
+            across.insert(position(r.right(), r.cy()));
+        }
+        // A thick divider often terminates at a much thinner rule
+        // just above a section title. The small corner there shares
+        // its left edge. Still require a full tile at the other end.
+        corners.insert(position(r.x, r.y));
+        corners.insert(position(r.x, r.bottom()));
+        if border(r.w) {
+            down.insert(position(r.cx(), r.y));
+            down.insert(position(r.cx(), r.bottom()));
+        }
+    }
+    if across.len() < 4 || down.len() < 4 {
+        return only_lines;
+    }
+    let mut extra = Vec::new();
+    let mut nrow = 0;
+    for r in page.fills.iter().filter(|r| r.finite()) {
+        if border(r.h)
+            && r.w >= 6.
+            && (r.x.abs() < 0.5 || across.contains(&position(r.x, r.cy())))
+            && ((page.width - r.right()).abs() < 0.5
+                || across.contains(&position(r.right(), r.cy())))
+        {
+            extra.push(Rect::new(r.x, r.cy(), r.w, 0.));
+            nrow += 1;
+        } else if border(r.w)
+            && r.h >= 6.
+            && corners.contains(&position(r.x, r.y))
+            && corners.contains(&position(r.x, r.bottom()))
+            && (down.contains(&position(r.cx(), r.y))
+                || down.contains(&position(r.cx(), r.bottom())))
+        {
+            extra.push(Rect::new(r.cx(), r.y, 0., r.h));
+        }
+    }
+    if nrow < 2 || extra.len() - nrow < 2 || extra.len() > 2000 {
+        return only_lines;
+    }
+    let mut all = page.rules.clone();
+    all.extend(extra);
+    Cow::Owned(all)
+}
+
 pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
-    let (mut horizontal, h_breaks) = strokes(&page.rules, true);
-    let (mut vertical, v_breaks) = strokes(&page.rules, false);
+    let rules = tiled_rules(page);
+    let mut h = strokes(&rules, true);
+    let mut v = strokes(&rules, false);
+    // An optional reconstruction must never push an otherwise usable
+    // grid over the stroke budget.
+    if h.0.len() + v.0.len() > 4000 && matches!(rules, std::borrow::Cow::Owned(_)) {
+        h = strokes(&page.rules, true);
+        v = strokes(&page.rules, false);
+    }
+    let (mut horizontal, h_breaks) = h;
+    let (mut vertical, v_breaks) = v;
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
