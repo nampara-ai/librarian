@@ -312,6 +312,118 @@ fn same_series(ctx: &Ctx, a: &TableNode, b: &TableNode) -> bool {
     labels(a) == labels(b)
 }
 
+// A numbered summary can sit beside two columns of explanations. The
+// numbers continue the last schedule's sequence, while a rule above
+// the explanations ends to the left of the summary. Never absorb text
+// from that side or turn a parenthesized amount alone into a reference.
+fn summary(ctx: &Ctx, body: &TableNode, lines: &[Line]) -> Option<TableNode> {
+    let mut previous: Option<u32> = None;
+    let refs = body.cells.iter().take_while(|c| c.row == 0).skip(1);
+    for cell in refs {
+        let [id] = cell.words.as_slice() else {
+            return None;
+        };
+        let n = ordinal(&ctx.word(*id).text)?;
+        if previous.is_some_and(|n0| n0.checked_add(1) != Some(n)) {
+            return None;
+        }
+        previous = Some(n);
+    }
+    let mut number = previous?;
+    let size = ctx.stats.body.max(1.0);
+    let after = lines.partition_point(|l| l.baseline <= body.bbox.bottom());
+    let top = lines.get(after)?;
+    if top.baseline - body.bbox.bottom() > 4.0 * size {
+        return None;
+    }
+    let mut marks = ctx.page.rules.iter().filter(|r| {
+        r.h <= 1.5
+            && r.w > 0.5 * body.bbox.w
+            && (r.cy() - top.baseline).abs() <= size
+            && r.right() < top.bbox.x - size
+            && r.x <= body.bbox.x + size
+    });
+    let cut = marks.next()?.right();
+    if marks.next().is_some() {
+        return None;
+    }
+    let mut fields = Vec::new();
+    let mut prior = top.baseline;
+    let right = |id: u32| ctx.word(id).bbox.right();
+    let mut anchors = None;
+    for line in &lines[after..] {
+        if line.baseline - prior > 3.5 * size {
+            break;
+        }
+        let start = line
+            .words
+            .partition_point(|&id| ctx.word(id).bbox.cx() < cut);
+        if start == line.words.len() {
+            continue;
+        }
+        let [label @ .., amount, index] = &line.words[start..] else {
+            return None;
+        };
+        if label.is_empty()
+            || !ctx.word(*label.last()?).text.ends_with(':')
+            || !label
+                .iter()
+                .any(|&id| ctx.word(id).text.contains(char::is_alphabetic))
+            || !series::field(&ctx.word(*amount).text)
+            || !ctx.word(*amount).text.contains(char::is_numeric)
+            || line.words[start..].iter().any(|&id| {
+                let w = ctx.word(id);
+                w.bbox.x < cut
+                    || w.origin != Origin::Native
+                    || w.hidden
+                    || w.reread
+                    || w.rotated
+                    || w.leftward
+                    || w.excluded.is_some()
+            })
+        {
+            return None;
+        }
+        number = number.checked_add(1)?;
+        if ordinal(&ctx.word(*index).text) != Some(number) {
+            return None;
+        }
+        let x = [right(*label.last()?), right(*amount), right(*index)];
+        if (x[1] - body.bbox.right()).abs() > 0.5 * size
+            || anchors
+                .get_or_insert(x)
+                .iter()
+                .zip(x)
+                .any(|(a, b)| (*a - b).abs() > 0.5 * size)
+        {
+            return None;
+        }
+        fields.push(Band {
+            fields: vec![label.to_vec(), vec![*amount], vec![*index]],
+            group: None,
+        });
+        prior = line.baseline;
+    }
+    if !(3..=64).contains(&fields.len()) {
+        return None;
+    }
+    build(ctx, fields, 0)
+}
+
+fn clear(ctx: &Ctx, t: &TableNode) -> bool {
+    let p = ctx.page;
+    !p.images.iter().any(|b| b.intersection_area(&t.bbox) > 0.)
+        && !p.regions.iter().flatten().any(|r| {
+            r.bbox.intersection_area(&t.bbox) > 0.
+                && (r.spelled() || r.kind == super::super::RegionKind::Picture)
+        })
+        && p.words
+            .iter()
+            .filter(|w| t.bbox.contains_center(&w.bbox))
+            .count()
+            == t.words().count()
+}
+
 pub(in crate::layout) fn schedules(ctx: &Ctx, available: &[bool]) -> Vec<TableNode> {
     let p = ctx.page;
     let Some(regions) = &p.regions else {
@@ -357,17 +469,7 @@ pub(in crate::layout) fn schedules(ctx: &Ctx, available: &[bool]) -> Vec<TableNo
         let Some(t) = read(ctx, &lines, pair[0], pair[1]) else {
             continue;
         };
-        if p.images.iter().any(|b| b.intersection_area(&t.bbox) > 0.)
-            || regions.iter().any(|r| {
-                r.bbox.intersection_area(&t.bbox) > 0.
-                    && (r.spelled() || r.kind == super::super::RegionKind::Picture)
-            })
-            || p.words
-                .iter()
-                .filter(|w| t.bbox.contains_center(&w.bbox))
-                .count()
-                != t.words().count()
-        {
+        if !clear(ctx, &t) {
             continue;
         }
         found.push(t);
@@ -383,6 +485,11 @@ pub(in crate::layout) fn schedules(ctx: &Ctx, available: &[bool]) -> Vec<TableNo
                     .any(|t| r.bbox.intersection_area(&t.bbox) > 0.75 * t.bbox.area())
         })
     {
+        if let Some(extra) =
+            summary(ctx, b, &lines).filter(|t| clear(ctx, t) && t.bbox.y > b.bbox.bottom())
+        {
+            found.push(extra);
+        }
         return found;
     }
     Vec::new()
