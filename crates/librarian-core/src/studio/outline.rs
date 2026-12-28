@@ -359,7 +359,7 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
     }
     let mut profiles = BTreeMap::new();
     let mut margins = BTreeMap::<String, BTreeSet<u32>>::new();
-    let mut contents = BTreeSet::new();
+    let mut contents = BTreeMap::new();
     let mut directories = BTreeSet::new();
     for page in &input.pages {
         let Some(rows) = pages.get(&page.number) else {
@@ -384,9 +384,9 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
         if entries.len() >= 3 && entries.len() * 3 >= rows.len() {
             directories.insert(page.number);
             for title in entries {
-                contents.insert(key(title));
+                contents.entry(key(title)).or_insert(page.number);
                 if let Some(rest) = division(title).filter(|s| !s.is_empty()) {
-                    contents.insert(key(rest));
+                    contents.entry(key(rest)).or_insert(page.number);
                 }
             }
         }
@@ -520,7 +520,23 @@ pub fn infer(input: &DocumentInput, doc: &Document) -> BTreeMap<u32, u8> {
             let ratio = Scale::measure(words()).relative(body, e, scan);
             let before = prev.map_or(e.bbox.y, |p| e.bbox.y - p.bbox.bottom()) / unit;
             let after = next.map_or(page.height, |n| n.bbox.y) / unit - e.bbox.bottom() / unit;
-            let listed = contents.contains(&key(s));
+            // A later index can name an operator or code result. It is
+            // insufficient by itself to promote a lowercase token in native
+            // body type. Multiword titles and display cues still count.
+            let listed = contents.get(&key(s)).is_some_and(|&from| {
+                let token = !s.contains(char::is_whitespace)
+                    && s.chars()
+                        .find(|c| c.is_alphabetic())
+                        .is_some_and(char::is_lowercase);
+                from < page.number
+                    || !token
+                    || scan
+                    || e.role == Role::Heading
+                    || e.bold
+                    || ratio >= 1.12
+                    || marker.is_some()
+                    || label.is_some()
+            });
             let margin = edge(e, page.height);
             let repeated = margin
                 && margins
