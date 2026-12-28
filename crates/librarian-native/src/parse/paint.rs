@@ -74,10 +74,58 @@ fn bounds(object: &PdfPageObject<'_>, display: Display) -> Result<Rect> {
     Ok(display.rect([(x, y), (x, v), (u, y), (u, v)]))
 }
 
+// Return extrema directly. Reconstructing an outer edge as x + width
+// can round inward for paths that extend far beyond the page.
+#[derive(Clone, Copy)]
+struct Extent {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+impl Extent {
+    fn of(display: Display, corners: [(f32, f32); 4]) -> Option<Self> {
+        let mut result = Self {
+            left: f32::MAX,
+            top: f32::MAX,
+            right: f32::MIN,
+            bottom: f32::MIN,
+        };
+        for (x, y) in corners {
+            let (x, y) = display.point(x, y);
+            if !x.is_finite() || !y.is_finite() {
+                return None;
+            }
+            result.left = result.left.min(x);
+            result.top = result.top.min(y);
+            result.right = result.right.max(x);
+            result.bottom = result.bottom.max(y);
+        }
+        (result.right > result.left && result.bottom > result.top).then_some(result)
+    }
+
+    fn clear_of(&self, ink: Rect) -> bool {
+        let [x, y, right, bottom] = window(ink);
+        right < self.left * 2.
+            || bottom < self.top * 2.
+            || x > self.right * 2.
+            || y > self.bottom * 2.
+    }
+}
+
+fn window(r: Rect) -> [f32; 4] {
+    [
+        (r.x * 2.).floor() - 4.,
+        (r.y * 2.).floor() - 4.,
+        (r.right() * 2.).ceil() + 4.,
+        (r.bottom() * 2.).ceil() + 4.,
+    ]
+}
+
 // A path can cover a whole page before clipping (for example, the
 // background of a code sample). Prove separation only for a complete,
 // closed, four-sided clip. Leave other paths to the pixel check.
-fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Rect> {
+fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Extent> {
     let paths = object.get_clip_path()?;
     if paths.len() != 1 {
         return None;
@@ -104,8 +152,7 @@ fn clip_bounds(object: &PdfPageObject<'_>, display: Display) -> Option<Rect> {
     if a != end {
         return None;
     }
-    let clip = display.rect([a, b, c, d]);
-    (clip.finite() && clip.w > 0. && clip.h > 0.).then_some(clip)
+    Extent::of(display, [a, b, c, d])
 }
 
 // Many table generators paint a set of narrow, widely separated rules
@@ -118,7 +165,7 @@ fn contours(
     display: Display,
     outer: Rect,
     remaining: &mut u32,
-) -> Option<Vec<Rect>> {
+) -> Option<Vec<Extent>> {
     let segments = path.segments();
     let n = segments.len();
     if !(10..=640).contains(&n) || !n.is_multiple_of(5) || path.is_stroked().ok()? {
@@ -150,32 +197,24 @@ fn contours(
         if a != end {
             return None;
         }
-        let part = display.rect([a, b, c, d]);
-        if !part.finite() || part.w <= 0. || part.h <= 0. {
-            return None;
-        }
-        boxes.push(part);
+        boxes.push(Extent::of(display, [a, b, c, d])?);
     }
     // Require an independent agreement with PDFium in page coordinates.
-    let span = boxes.iter().copied().reduce(|a, b| a.union(&b))?;
+    let span = boxes.iter().copied().reduce(|a, b| Extent {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    })?;
     [
-        span.x - outer.x,
-        span.y - outer.y,
-        span.right() - outer.right(),
-        span.bottom() - outer.bottom(),
+        span.left - outer.x,
+        span.top - outer.y,
+        span.right - outer.right(),
+        span.bottom - outer.bottom(),
     ]
     .into_iter()
     .all(|d| d.abs() <= 0.25)
     .then_some(boxes)
-}
-
-fn clear_of_clip(clip: Rect, ink: Rect) -> bool {
-    // Keep the full four-pixel inspection margin at twice page scale.
-    const EDGE: f32 = 2.;
-    ink.right() < clip.x - EDGE
-        || ink.bottom() < clip.y - EDGE
-        || ink.x > clip.right() + EDGE
-        || ink.y > clip.bottom() + EDGE
 }
 
 const MAX_OBJECTS: usize = 100_000;
@@ -193,11 +232,9 @@ fn confirmed(
     check: &mut dyn FnMut() -> Result<()>,
 ) -> Result<bool> {
     let limit = || JobIssue::CoverBudget(number);
-    let r = run.rect;
-    let x = (r.x * 2.).floor() - 4.;
-    let y = (r.y * 2.).floor() - 4.;
-    let w = ((r.right() * 2.).ceil() + 4. - x) as i32;
-    let h = ((r.bottom() * 2.).ceil() + 4. - y) as i32;
+    let [x, y, right, bottom] = window(run.rect);
+    let w = (right - x) as i32;
+    let h = (bottom - y) as i32;
     ensure!((1..=8192).contains(&w) && (1..=8192).contains(&h), limit());
     let pixels = (w as usize) * (h as usize);
     let config = PdfRenderConfig::new()
@@ -303,7 +340,7 @@ pub(super) fn inspect(
             {
                 if clip
                     .get_or_insert_with(|| clip_bounds(&obj, display))
-                    .is_some_and(|c| clear_of_clip(c, r))
+                    .is_some_and(|c| c.clear_of(r))
                 {
                     continue;
                 }
@@ -312,7 +349,7 @@ pub(super) fn inspect(
                     && boxes.len() <= separations
                 {
                     separations -= boxes.len();
-                    if boxes.iter().all(|&b| clear_of_clip(b, r)) {
+                    if boxes.iter().all(|b| b.clear_of(r)) {
                         continue;
                     }
                 }
