@@ -671,9 +671,13 @@ pub(super) fn detect_headings(elements: &mut [Element], pages: usize) {
     display_lines(elements);
 }
 
-// Pages that carry their own order, such as Office files, are ranked by style alone.
 pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     detect_headings(elements, pages);
+    rank(elements, pages, titled);
+}
+
+/// The levels of the headings from their style.
+pub(super) fn rank(elements: &mut [Element], pages: usize, titled: bool) {
     let headings: Vec<usize> = (0..elements.len())
         .filter(|&i| elements[i].role == Role::Heading)
         .collect();

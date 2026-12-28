@@ -1525,9 +1525,15 @@ pub(super) fn merge_split_headings(
     }
 }
 
+/// Do bookmarks of the author carry the outline of this document?
+pub(super) fn bookmarked(elements: &[Element]) -> bool {
+    let declared = |e: &&Element| e.role == Role::Heading && e.evidence == Evidence::Declared;
+    elements.iter().filter(declared).count() >= 3
+}
+
 /// The heading tree of a parsed document. Bookmarks of the author carry the
 /// tree and the levels of the headings between them. Without bookmarks the
-/// tree follows the levels that the outline pass gave: on documents whose
+/// tree follows the levels that `outline::rank` gave: on documents whose
 /// bookmarks were removed, a tree weighed from type and counters found the
 /// right parent no more often than those levels did.
 pub(super) fn settle(
@@ -1535,8 +1541,7 @@ pub(super) fn settle(
     elements: &mut [Element],
     title_index: Option<usize>,
 ) -> Hierarchy {
-    let declared = |e: &&Element| e.role == Role::Heading && e.evidence == Evidence::Declared;
-    if elements.iter().filter(declared).count() >= 3 {
+    if bookmarked(elements) {
         return resolve(input, elements, title_index);
     }
     let mut hierarchy = from_elements(elements);

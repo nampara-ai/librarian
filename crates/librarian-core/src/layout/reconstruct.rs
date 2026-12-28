@@ -2518,6 +2518,9 @@ pub fn observe(
     }
     super::outline::detect_headings(&mut elements, page_count);
     super::hierarchy::merge_split_headings(&mut elements, &mut flows, &mut title_index);
+    if !super::hierarchy::bookmarked(&elements) {
+        super::outline::rank(&mut elements, page_count, title_index.is_some());
+    }
 
     // A paragraph cut by a column or page break continues in the next one.
     let body_indices: Vec<usize> = (0..elements.len())

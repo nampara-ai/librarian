@@ -172,6 +172,62 @@ fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
 }
 
 #[test]
+fn headings_get_levels_from_their_type_or_from_the_bookmarks() {
+    let mut pages = Vec::new();
+    let parts = [
+        ("Methods", 18.),
+        ("Samples", 14.),
+        ("Results", 18.),
+        ("Limits", 14.),
+    ];
+    for (n, pair) in parts.chunks(2).enumerate() {
+        let mut words = Vec::new();
+        for (i, &(name, size)) in pair.iter().enumerate() {
+            let top = 90. + 200. * i as f32;
+            words.push(word(name, 60., top, size));
+            for k in 0..5 {
+                let texts: Vec<&str> =
+                    "the samples were kept cold until the end of the day and then read"
+                        .split(' ')
+                        .collect();
+                line(&mut words, &texts, 60., top + 40. + 13. * k as f32, 10.);
+            }
+        }
+        pages.push(page(n as u32 + 1, words));
+    }
+    let mut input = DocumentInput {
+        format: "test".into(),
+        fonts: vec![Font::default()],
+        pages,
+        outline: Vec::new(),
+    };
+    let levels = |document: &Document| -> Vec<(String, Option<u8>)> {
+        let heads = document.elements.iter().filter(|e| e.role == Role::Heading);
+        heads.map(|e| (e.text.clone(), e.level)).collect()
+    };
+    let names = |levels: [u8; 4]| -> Vec<(String, Option<u8>)> {
+        let named = parts.iter().zip(levels);
+        named
+            .map(|((name, _), level)| ((*name).to_owned(), Some(level)))
+            .collect()
+    };
+    assert_eq!(levels(&reconstruct(&input)), names([1, 2, 1, 2]));
+
+    for (i, level) in [1, 2, 3, 1].into_iter().enumerate() {
+        input.outline.push(OutlineItem {
+            title: parts[i].0.into(),
+            page: 1 + i as u32 / 2,
+            level,
+            ..Default::default()
+        });
+    }
+    let document = reconstruct(&input);
+    assert_eq!(levels(&document), names([1, 2, 3, 1]));
+    let nodes = document.hierarchy.unwrap().nodes;
+    assert_eq!(nodes[2].parent_order, Some(nodes[1].order));
+}
+
+#[test]
 fn isolated_scan_labels_need_real_space_and_an_introduced_paragraph() {
     let item = |text: &str, y: f32| {
         serde_json::from_value::<Element>(serde_json::json!({
