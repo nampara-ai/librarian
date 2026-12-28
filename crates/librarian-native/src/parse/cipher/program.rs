@@ -1,7 +1,7 @@
 //! What the font program embedded in a PDF file says about its own glyphs.
-use super::sketch::Sketch;
+use super::{super::outlines::Outlines, sketch::Sketch};
 use std::{collections::HashMap, ops::Range, sync::LazyLock};
-use ttf_parser::{GlyphId, OutlineBuilder, cff};
+use ttf_parser::{GlyphId, OutlineBuilder};
 use unicode_normalization::UnicodeNormalization;
 
 /// Left, bottom, right and top of a glyph in parts of its type size.
@@ -247,38 +247,23 @@ pub fn mend(data: &mut [u8]) {
 
 impl Program {
     pub fn read(data: &[u8]) -> Option<Self> {
+        let font = Outlines::of(data)?;
+        let em = font.em();
+        let codes = match &font {
+            Outlines::Table(face) => table(data, face),
+            _ => HashMap::new(),
+        };
         let mut glyphs = Vec::new();
-        if let Ok(face) = ttf_parser::Face::parse(data, 0) {
-            let em = f32::from(face.units_per_em());
-            let codes = table(data, &face);
-            for id in 0..face.number_of_glyphs().min(MOST_GLYPHS) {
-                let mut extent = Extent::new();
-                let whole = face.outline_glyph(GlyphId(id), &mut extent).is_some();
-                if let Some(cage) = extent.cage(em) {
-                    let texts = readings(face.glyph_name(GlyphId(id)), codes.get(&id));
-                    glyphs.push(Glyph {
-                        place: id,
-                        cage,
-                        whole,
-                        texts,
-                    });
-                }
-            }
-        } else {
-            let table = cff::Table::parse(data)?;
-            let em = 1.0 / table.matrix().sx.abs().max(1e-6);
-            for id in 0..table.number_of_glyphs().min(MOST_GLYPHS) {
-                let mut extent = Extent::new();
-                let whole = table.outline(GlyphId(id), &mut extent).is_ok();
-                if let Some(cage) = extent.cage(em) {
-                    let texts = readings(table.glyph_name(GlyphId(id)), None);
-                    glyphs.push(Glyph {
-                        place: id,
-                        cage,
-                        whole,
-                        texts,
-                    });
-                }
+        for place in 0..font.len().min(MOST_GLYPHS) {
+            let mut extent = Extent::new();
+            let whole = font.draw(place, &mut extent);
+            if let Some(cage) = extent.cage(em) {
+                glyphs.push(Glyph {
+                    place,
+                    cage,
+                    whole,
+                    texts: readings(font.name(place), codes.get(&place)),
+                });
             }
         }
         (!glyphs.is_empty()).then_some(Self { glyphs })
@@ -315,25 +300,14 @@ impl Program {
 
 /// The outlines of glyphs.
 pub fn sketches(data: &[u8], places: &[u16]) -> Vec<Option<Sketch>> {
-    if let Ok(face) = ttf_parser::Face::parse(data, 0) {
-        let em = f32::from(face.units_per_em());
-        let draw = |place: &u16| {
-            let id = GlyphId(*place);
-            let mut sketch = Sketch::new(em);
-            face.outline_glyph(id, &mut sketch).map(|_| sketch)
-        };
-        places.iter().map(draw).collect()
-    } else if let Some(table) = cff::Table::parse(data) {
-        let em = 1.0 / table.matrix().sx.abs().max(1e-6);
-        let draw = |place: &u16| {
-            let id = GlyphId(*place);
-            let mut sketch = Sketch::new(em);
-            table.outline(id, &mut sketch).ok().map(|_| sketch)
-        };
-        places.iter().map(draw).collect()
-    } else {
-        Vec::new()
-    }
+    let Some(font) = Outlines::of(data) else {
+        return Vec::new();
+    };
+    let draw = |place: &u16| {
+        let mut sketch = Sketch::new(font.em());
+        font.draw(*place, &mut sketch).then_some(sketch)
+    };
+    places.iter().map(draw).collect()
 }
 
 pub fn single(text: &str) -> Option<char> {

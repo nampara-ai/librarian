@@ -1,7 +1,7 @@
 //! Fonts whose text layer does not say what is drawn. Every glyph is known by
 //! its exact extent, which finds it again in the font program of the file. A
 //! font that contradicts the text layer is read by its own names and tables.
-mod program;
+pub(super) mod program;
 mod sketch;
 mod witness;
 
