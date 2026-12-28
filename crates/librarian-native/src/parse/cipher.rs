@@ -244,6 +244,12 @@ fn inked(cage: Cage) -> bool {
     cage[2] - cage[0] > 0.004 && cage[3] - cage[1] > 0.004
 }
 
+/// Whether the text layer has a code of the keyboard for a letter of a script that
+/// has none of these. Greek and Cyrillic letters can look like Latin ones.
+fn coded(claim: char, text: &str) -> bool {
+    claim.is_ascii() && !text.is_empty() && text.chars().all(|c| c >= '\u{590}' && !lost(c))
+}
+
 fn astray(claim: char) -> bool {
     lost(claim) || (claim.is_control() && claim != HYPHEN)
 }
@@ -286,7 +292,7 @@ impl Typeface {
             .is_some_and(|p| p.named(claim).is_some());
         // Blanks also stand for the dots that lead to a page number.
         let hidden = claim == ' ' && text.contains(char::is_alphanumeric);
-        let refuted = owned || astray(claim) || claim == HYPHEN || hidden;
+        let refuted = owned || astray(claim) || claim == HYPHEN || hidden || coded(claim, text);
         if named.any(|other| !same(other)) {
             return Finding::Torn(refuted);
         }
@@ -374,7 +380,13 @@ impl Typeface {
         let sound = count(|f| *f == Finding::Sound);
         let refuted = count(|f| matches!(f, Finding::Refuted(_) | Finding::Torn(true)));
         let wrong = refuted + count(|f| matches!(f, Finding::Doubted(_)));
-        if refuted > 0 && sound >= PROVEN.max(2 * wrong) {
+        // Codes for letters are no evidence against the names.
+        let coded = self.sightings.iter().filter(|seen| match &seen.finding {
+            Finding::Refuted(text) => coded(seen.claim, text),
+            _ => false,
+        });
+        let against = wrong - coded.count();
+        if refuted > 0 && sound >= PROVEN.max(2 * against) {
             self.trusted = Some(Trust::Exceptions);
         } else if wrong > 0 && wrong >= 2 * sound && self.improved() {
             self.trusted = Some(Trust::Whole);
