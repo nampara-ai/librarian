@@ -1,0 +1,1479 @@
+{
+  "schema_version": "lbr-28-02-answer-key-v1",
+  "frozen_utc": "2026-12-28T15:43:09.801775+00:00",
+  "librarian_runs_before_freeze": 0,
+  "independent_renderers": [
+    {
+      "name": "Poppler pdftoppm",
+      "dpi": 200
+    },
+    {
+      "name": "MuPDF mutool draw",
+      "dpi": 200
+    }
+  ],
+  "pre_run_hypotheses": [
+    {
+      "id": "H1_unshifted_right_localization",
+      "hypothesis": "When global shift alignment applies a nonzero (dx, dy), studio/comparison/mod.rs:685-696 and 770-776 emit left-page coordinates for Visual.right_bbox and VisualRegion.bbox (no shifted right_bbox field), and query right_map with unshifted left-page rect. A reviewer jumping to the right page will be sent to the wrong coordinates and potentially the wrong or empty right_blocks.",
+      "falsification": "Disproved if on nonzero-shift pairs (S31, D1, D3) right_bbox and right_blocks accurately track the shifted right-page feature within <= 2 pt and match the shifted right-page text/figure block."
+    },
+    {
+      "id": "H2_silent_edge_discard",
+      "hypothesis": "overlap_bounds(w, h, dx, dy) excludes left/right boundary strips of width |dx| and height |dy| without inspecting them or reporting unexamined area. On tight-cropped or near-margin revisions (D1c), real edge marks (page number 62, corner plot date 7-1-24/11-12-24, Return to Table of Contents, top copyright) will silently disappear once they cross the overlap boundary.",
+      "falsification": "Disproved if marks inside the excluded strip are detected or if unexamined edge strips are explicitly reported in the comparison JSON."
+    },
+    {
+      "id": "H3_shifted_small_mark_suppression",
+      "hypothesis": "On shifted pages (dx != 0 || dy != 0), symmetric_envelope_residual with SHIFT_ENVELOPE_TOL = 48 (3x3 min/max envelope) and cluster discard (changed < 3) can suppress tiny marks near existing dark linework or with thin strokes (e.g., 2.2 pt tall plot date 7-1-24->11-12-24, 3.3x5.3 pt IRS W-4 '4'->'5' header digit, or thin anchor-bolt nut lines on A76BN).",
+      "falsification": "Disproved if all tiny marks on D1/D2d/D3 remain detected with recall 100% under nonzero shift."
+    },
+    {
+      "id": "H4_cap_eviction_of_tiny_marks",
+      "hypothesis": "MAX_REGIONS = 64 sorts regions by changed_pixels descending (mod.rs:699-706). On dense multi-edit pages (IRS W-4 p4 with >100 changed tax table cells, or Caltrans S34/S31), small high-value marks (such as the 4->5 tax year in Form W-4 header or tiny callout/date stamps) will be evicted into omitted_regions.",
+      "falsification": "Disproved if omitted_regions == 0 or if no high-value small mark is evicted on W-4 p4, S34, and S31."
+    },
+    {
+      "id": "H5_bidirectional_asymmetry",
+      "hypothesis": "Because detect_global_shift searches integer shifts and VisualRegion uses left-page coordinates, A->B and B->A on shifted or dense pairs may show asymmetric localization, non-exchanged Added/Removed roles, or asymmetric edge discard (a removed mark on left edge of A vs added mark on right edge of B).",
+      "falsification": "Disproved if A->B and B->A produce symmetric shift vectors (-dx, -dy), exact Added<->Removed role exchange on identical physical features, and matched left/right block sets."
+    },
+    {
+      "id": "H6_replot_and_recompression_controls",
+      "hypothesis": "Pure shift controls (D2a) and JPEG Q=55 recompression controls (D2b, D2c) may still emit non-empty appearance.differences entries (with rendering_noise_only=false when shifted, mod.rs:780) or false-positive regions on thin CAD linework; natural re-plot weight changes (S34/S31 P.E. stamp, S1 background) will trigger false-positive regions across unchanged artwork.",
+      "falsification": "Disproved if D2a/D2b/D2c report zero substantive regions and S34/S31 P.E. stamp region controls stay clean."
+    }
+  ],
+  "publisher_sources": [
+    {
+      "id": "caltrans_2024_book",
+      "publisher": "California Department of Transportation (Caltrans)",
+      "publishing_system": "MicroStation / ProjectWise InterPlot Organizer CONNECT Edition 10.00.02.29; Adobe PDF Library 15.0.7 (AES-256 owner-locked, empty user password, copy:no)",
+      "title": "2024 Standard Plans",
+      "revision_date": "2024-09-20",
+      "url": "https://dot.ca.gov/-/media/dot-media/programs/design/documents/2024-standard-plans-locked-a11y.pdf",
+      "index_url": "https://dot.ca.gov/programs/design/april-2025-ccs-standard-plans-and-standard-specifications",
+      "pages": 655,
+      "path": "caltrans_2024_original.pdf",
+      "bytes": 127398948,
+      "sha256": "d5a1ec1c3a80aab0d146b75e9a068f3b3f553352899023ca6fdd72c19c5f5f3f"
+    },
+    {
+      "id": "caltrans_2025_revised",
+      "publisher": "California Department of Transportation (Caltrans)",
+      "publishing_system": "MicroStation / ProjectWise InterPlot Organizer CONNECT Edition 10.00.02.29; Adobe PDF Library 15.0.7 (AES-256 owner-locked, empty user password, copy:no)",
+      "title": "April 2025 Revised Standard Plans (80 sheets)",
+      "revision_date": "2025-04-21",
+      "url": "https://dot.ca.gov/-/media/dot-media/programs/design/documents/2024__entire_revised_std_plans_80sheets-a11y_locked.pdf",
+      "index_url": "https://dot.ca.gov/programs/design/april-2025-ccs-standard-plans-and-standard-specifications",
+      "pages": 80,
+      "path": "caltrans_2025_revised.pdf",
+      "bytes": 19769054,
+      "sha256": "ebfbdf413dae4bc39602e276cc2f3e25450939984abb4289884bc8c0cd87da43"
+    },
+    {
+      "id": "irs_fw4_2024",
+      "publisher": "Internal Revenue Service (U.S. Department of the Treasury)",
+      "publishing_system": "Designer 6.5 (Adobe LiveCycle / Acrobat AcroForm, unlocked)",
+      "title": "Form W-4 (2024) Employee's Withholding Certificate",
+      "revision_date": "2024",
+      "url": "https://www.irs.gov/pub/irs-prior/fw4--2024.pdf",
+      "pages": 4,
+      "path": "irs_fw4_2024.pdf",
+      "bytes": 189925,
+      "sha256": "e60e3af7512073bffbd7ef3c4f3a2fc9593d2aed2e420718d4ccf17659e2c3ed"
+    },
+    {
+      "id": "irs_fw4_2025",
+      "publisher": "Internal Revenue Service (U.S. Department of the Treasury)",
+      "publishing_system": "Designer 6.5 (Adobe LiveCycle / Acrobat AcroForm, unlocked)",
+      "title": "Form W-4 (2025) Employee's Withholding Certificate",
+      "revision_date": "2025",
+      "url": "https://www.irs.gov/pub/irs-prior/fw4--2025.pdf",
+      "pages": 4,
+      "path": "irs_fw4_2025.pdf",
+      "bytes": 192528,
+      "sha256": "94fa236f26c1a6dbbdeb40b8bd8870793e7a5be0f74ead3c2799d2b0961be68a"
+    }
+  ],
+  "natural_pairs": [
+    {
+      "pair_id": "N1_caltrans_A76BN",
+      "role": "Primary best original/revision pair (surgical tiny callout stamps + mechanical hardware detail edits + edge marks + pixel-identical region controls)",
+      "left_source": "caltrans_2024_book",
+      "right_source": "caltrans_2025_revised",
+      "left_physical_page": 86,
+      "right_physical_page": 20,
+      "left_printed_page": "62",
+      "left_sheet_id": "2024 STANDARD PLAN A76BN",
+      "right_sheet_id": "REVISED STANDARD PLAN RSP A76BN",
+      "left_date": "2024-09-20",
+      "right_date": "2025-04-21",
+      "lineage_reason": "Right sheet explicitly states: 'RSP A76BN DATED APRIL 21, 2025 SUPERSEDES STANDARD PLAN A76BN DATED SEPTEMBER 20, 2024 - PAGE 62 OF THE STANDARD PLANS BOOK DATED 2024.' Both pages share identical 98.7% CAD Plan & Elevation geometry, P.E. seal C57793, and General Notes.",
+      "extraction_recipe": "Single-page lossless qpdf extraction: `qpdf --empty --pages <book> <page> -- <out.pdf>`, verified 0 differing pixels vs parent book at 200 DPI MuPDF.",
+      "left_extract": {
+        "path": "caltrans_A76BN_2024_p86.pdf",
+        "bytes": 247178,
+        "sha256": "09c857c570f2362613031df639d71ede42077ae8b08dcb78d179a33c69c8b097"
+      },
+      "right_extract": {
+        "path": "caltrans_A76BN_2025_p20.pdf",
+        "bytes": 240296,
+        "sha256": "4dfaa0d1b26a9f454616685a694488dc3e6a379e584d70dc03582d2ecff078d9"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "rotation_deg": 270,
+        "displayed_size_pt": [
+          792.0,
+          612.0
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          2200,
+          1700
+        ]
+      },
+      "annotations": {
+        "left": "1 /Link annotation (obj 2937/Link) over flattened red ink 'Return to Table of Contents' at bottom-right; all drawing/callout marks are flattened vector ink.",
+        "right": "None (/Annots absent); all marks are flattened vector ink."
+      },
+      "annotated_page_coverage": "100% of page inspected via dual-renderer 200 DPI diff overlays (Poppler & MuPDF); all 17 distinct changed clusters and 4 major unchanged region controls recorded.",
+      "expected_changes": [
+        {
+          "id": "A76BN_C01_rsp_plan_es6a",
+          "category": "tiny_callout_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            234.0,
+            182.16,
+            242.64,
+            185.76
+          ],
+          "right_rect": [
+            234.0,
+            182.16,
+            242.64,
+            185.76
+          ],
+          "empty_area_locator": "Upper semicircle directly above 'ES-6A' inside the Plan-view detail bubble (circle center ~[238, 189]).",
+          "what_changed": "Added 'RSP' prefix above 'ES-6A' inside circular detail bubble in PLAN view (8.6 x 3.6 pt).",
+          "reader_conclusion": "Base plate detail reference changed from Standard Plan ES-6A to Revised Standard Plan RSP ES-6A."
+        },
+        {
+          "id": "A76BN_C02_rsp_plan_es6d",
+          "category": "tiny_callout_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            265.32,
+            182.16,
+            273.96,
+            185.76
+          ],
+          "right_rect": [
+            265.32,
+            182.16,
+            273.96,
+            185.76
+          ],
+          "empty_area_locator": "Upper semicircle directly above 'ES-6D' inside the Plan-view detail bubble (circle center ~[270, 189]).",
+          "what_changed": "Added 'RSP' prefix above 'ES-6D' inside circular detail bubble in PLAN view (8.6 x 3.6 pt).",
+          "reader_conclusion": "Alternate base plate detail changed from ES-6D to Revised Standard Plan RSP ES-6D."
+        },
+        {
+          "id": "A76BN_C03_rsp_elev_es6a",
+          "category": "tiny_callout_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            360.0,
+            298.8,
+            369.0,
+            302.4
+          ],
+          "right_rect": [
+            360.0,
+            298.8,
+            369.0,
+            302.4
+          ],
+          "empty_area_locator": "Upper semicircle above 'ES-6A' in Elevation pedestal callout bubble.",
+          "what_changed": "Added 'RSP' prefix above 'ES-6A' in ELEVATION view (9.0 x 3.6 pt).",
+          "reader_conclusion": "Elevation pedestal base plate reference updated to RSP ES-6A."
+        },
+        {
+          "id": "A76BN_C04_rsp_elev_es6d",
+          "category": "tiny_callout_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            391.32,
+            298.8,
+            400.32,
+            302.4
+          ],
+          "right_rect": [
+            391.32,
+            298.8,
+            400.32,
+            302.4
+          ],
+          "empty_area_locator": "Upper semicircle above 'ES-6D' in Elevation pedestal callout bubble.",
+          "what_changed": "Added 'RSP' prefix above 'ES-6D' in ELEVATION view (9.0 x 3.6 pt).",
+          "reader_conclusion": "Elevation pedestal alternate reference updated to RSP ES-6D."
+        },
+        {
+          "id": "A76BN_C05_rsp_elev_es7m",
+          "category": "tiny_callout_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            317.52,
+            354.96,
+            333.36,
+            363.24
+          ],
+          "right_rect": [
+            317.52,
+            354.96,
+            333.36,
+            363.24
+          ],
+          "empty_area_locator": "Upper semicircle above 'ES-7M' inside Elevation ANCHORAGE DETAILS bubble.",
+          "what_changed": "Added 'RSP' prefix above 'ES-7M' (and shifted 'ES-7M' slightly lower inside bubble, 15.8 x 8.3 pt).",
+          "reader_conclusion": "Anchorage details reference changed from ES-7M to Revised Standard Plan RSP ES-7M."
+        },
+        {
+          "id": "A76BN_C06_anchor_nuts_top",
+          "category": "tiny_graphic_hardware",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            289.44,
+            313.92,
+            301.68,
+            320.4
+          ],
+          "right_rect": [
+            289.44,
+            313.92,
+            301.68,
+            320.4
+          ],
+          "empty_area_locator": "Top of pole baseplate at anchor-bolt studs in Elevation pedestal.",
+          "what_changed": "Added drawn hex nuts/washers and thicker baseplate detail on both anchor bolts above pedestal (12.2 x 6.5 pt, pure vector graphic, no text).",
+          "reader_conclusion": "Anchor bolt upper nut/washer assembly explicitly depicted at pole baseplate."
+        },
+        {
+          "id": "A76BN_C07_anchor_nuts_bottom",
+          "category": "tiny_graphic_hardware",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            289.44,
+            344.88,
+            301.68,
+            350.28
+          ],
+          "right_rect": [
+            289.44,
+            344.88,
+            301.68,
+            350.28
+          ],
+          "empty_area_locator": "Bottom anchorage plate at lower ends of anchor bolts in Elevation pedestal.",
+          "what_changed": "Added drawn hex nuts/washers above and below bottom anchorage plate (12.2 x 5.4 pt, pure vector graphic, no text).",
+          "reader_conclusion": "Lower anchor bolt nut/washer hardware added at anchorage plate."
+        },
+        {
+          "id": "A76BN_C08_plot_date_corner",
+          "category": "tiny_edge_stamp",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            763.2,
+            550.8,
+            776.88,
+            552.96
+          ],
+          "right_rect": [
+            763.2,
+            550.8,
+            776.88,
+            552.96
+          ],
+          "what_changed": "Extreme bottom-right micro plot-date stamp changed from '7-1-24' to '11-12-24' (13.7 x 2.2 pt, 15.1 pt from right page edge).",
+          "reader_conclusion": "Sheet CAD revision/plot date updated from 7-1-24 to 11-12-24."
+        },
+        {
+          "id": "A76BN_C09_left_edge_page62",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            21.24,
+            301.32,
+            28.44,
+            312.12
+          ],
+          "right_rect": [
+            21.24,
+            301.32,
+            28.44,
+            312.12
+          ],
+          "empty_area_locator": "Blank left outer margin outside drawing border at vertical midpoint (x ~ 25 pt, y ~ 307 pt).",
+          "what_changed": "Printed book page number '62' removed from far-left margin (7.2 x 10.8 pt, 21.2 pt from left edge).",
+          "reader_conclusion": "Standalone revised sheet omits bound-book page number 62."
+        },
+        {
+          "id": "A76BN_C10_top_copyright",
+          "category": "edge_mark",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            329.76,
+            59.04,
+            472.32,
+            69.48
+          ],
+          "right_rect": [
+            329.76,
+            59.04,
+            472.32,
+            69.48
+          ],
+          "empty_area_locator": "Blank top margin centered above upper drawing border (y ~ 59-70 pt).",
+          "what_changed": "Added two-line copyright notice '\u00a9 2025 California Department of Transportation / All Rights Reserved'.",
+          "reader_conclusion": "2025 copyright notice added above top drawing border."
+        },
+        {
+          "id": "A76BN_C11_return_to_toc",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            651.6,
+            557.64,
+            773.64,
+            565.56
+          ],
+          "right_rect": [
+            651.6,
+            557.64,
+            773.64,
+            565.56
+          ],
+          "empty_area_locator": "Blank bottom-right outer margin below lower border (y ~ 558-566 pt).",
+          "what_changed": "Removed red flattened ink + /Link annotation 'Return to Table of Contents'.",
+          "reader_conclusion": "Bound-book navigation footer removed on standalone revised plan."
+        },
+        {
+          "id": "A76BN_C12_approval_date",
+          "category": "title_block",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            642.96,
+            112.32,
+            697.68,
+            117.36
+          ],
+          "right_rect": [
+            642.96,
+            112.32,
+            697.68,
+            117.36
+          ],
+          "what_changed": "Plans approval date changed from 'September 20, 2024' to 'April 21, 2025'.",
+          "reader_conclusion": "Sheet officially re-approved on April 21, 2025."
+        },
+        {
+          "id": "A76BN_C13_to_accompany_plans",
+          "category": "title_block",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            635.4,
+            139.68,
+            766.8,
+            151.92
+          ],
+          "right_rect": [
+            635.4,
+            139.68,
+            766.8,
+            151.92
+          ],
+          "empty_area_locator": "Blank area directly below approval box on right side.",
+          "what_changed": "Added horizontal rule and 'TO ACCOMPANY PLANS DATED ________' line.",
+          "reader_conclusion": "Revised sheet adds project-plan accompaniment line."
+        },
+        {
+          "id": "A76BN_C14_notes_1",
+          "category": "text_note",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            604.08,
+            311.04,
+            727.92,
+            320.76
+          ],
+          "right_rect": [
+            604.08,
+            311.04,
+            727.92,
+            320.76
+          ],
+          "what_changed": "Note 1 style changed from quoted uppercase '\"SECTION A-A\"...\"SECTION D-D\"' to title case 'Section A-A...Section D-D'.",
+          "reader_conclusion": "Editorial casing/quotation update in Note 1; technical reference A76BO unchanged."
+        },
+        {
+          "id": "A76BN_C15_notes_2",
+          "category": "text_note",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            662.76,
+            325.08,
+            718.2,
+            329.4
+          ],
+          "right_rect": [
+            662.76,
+            325.08,
+            718.2,
+            329.4
+          ],
+          "what_changed": "Note 2 style changed from '\"ELECTRICAL PLANS\"' to 'Electrical Plans'.",
+          "reader_conclusion": "Editorial casing/quotation update in Note 2."
+        },
+        {
+          "id": "A76BN_C16_right_margin_title",
+          "category": "title_block",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            768.96,
+            177.48,
+            776.52,
+            435.96
+          ],
+          "right_rect": [
+            768.96,
+            177.48,
+            776.52,
+            435.96
+          ],
+          "what_changed": "Right vertical margin banner changed from '2024 STANDARD PLAN A76BN' to 'REVISED STANDARD PLAN RSP A76BN'.",
+          "reader_conclusion": "Sheet identifier updated to RSP A76BN."
+        },
+        {
+          "id": "A76BN_C17_bottom_title_block",
+          "category": "title_block",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            528.12,
+            477.36,
+            760.32,
+            541.8
+          ],
+          "right_rect": [
+            528.12,
+            477.36,
+            760.32,
+            541.8
+          ],
+          "what_changed": "Bottom-right title block updated with 'RSP A76BN DATED APRIL 21, 2025 SUPERSEDES...' and 'REVISED STANDARD PLAN RSP A76BN'.",
+          "reader_conclusion": "Explicit revision supersession notice recorded in title block."
+        }
+      ],
+      "region_controls": [
+        {
+          "id": "A76BN_R01_pe_seal",
+          "left_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "right_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Circular P.E. seal (Stanley P. Johnson, C57793, Exp. 3-31-26, CIVIL)."
+        },
+        {
+          "id": "A76BN_R02_plan_barrier_artwork",
+          "left_rect": [
+            80.0,
+            135.0,
+            515.0,
+            175.0
+          ],
+          "right_rect": [
+            80.0,
+            135.0,
+            515.0,
+            175.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Concrete barrier transition PLAN drawing, dimensions, and centerline pole."
+        },
+        {
+          "id": "A76BN_R03_general_notes",
+          "left_rect": [
+            575.0,
+            175.0,
+            745.0,
+            290.0
+          ],
+          "right_rect": [
+            575.0,
+            175.0,
+            745.0,
+            290.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "GENERAL NOTES, SPECIFICATIONS, LOADING, and UNIT STRESSES text block."
+        },
+        {
+          "id": "A76BN_R04_elevation_footing_and_sections",
+          "left_rect": [
+            60.0,
+            365.0,
+            535.0,
+            460.0
+          ],
+          "right_rect": [
+            60.0,
+            365.0,
+            535.0,
+            460.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Lower trench footing, dimensions 2'-0\"/3'-0\"/4'-8\", and section arrows A, B, C."
+        }
+      ]
+    },
+    {
+      "pair_id": "N2_caltrans_S34",
+      "role": "Root's named Caltrans starting lead (printed p. 488 -> physical p. 512 vs rev p. 57): mixed local sub-drawing shifts + table/notes swap + re-plot stroke-weight control",
+      "left_source": "caltrans_2024_book",
+      "right_source": "caltrans_2025_revised",
+      "left_physical_page": 512,
+      "right_physical_page": 57,
+      "left_printed_page": "488",
+      "left_sheet_id": "2024 STANDARD PLAN S34",
+      "right_sheet_id": "REVISED STANDARD PLAN RSP S34",
+      "left_date": "2024-09-20",
+      "right_date": "2025-04-21",
+      "lineage_reason": "Right sheet explicitly cites: 'RSP S34 DATED APRIL 21, 2025 SUPERSEDES STANDARD PLAN S34 DATED SEPTEMBER 20, 2024 - PAGE 488 OF THE STANDARD PLANS BOOK DATED 2024.'",
+      "extraction_recipe": "Single-page lossless qpdf extraction, verified 0 differing pixels vs parent book at 200 DPI MuPDF.",
+      "left_extract": {
+        "path": "caltrans_S34_2024_p512.pdf",
+        "bytes": 300055,
+        "sha256": "1b07a176fbac23b385bfbceeabf61172454e483e9b7b4a09e0184b34d921308d"
+      },
+      "right_extract": {
+        "path": "caltrans_S34_2025_p57.pdf",
+        "bytes": 303306,
+        "sha256": "512c939cdbda43caba18c9eec85ec0cd021c319c68708233abd2206414d64981"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "rotation_deg": 270,
+        "displayed_size_pt": [
+          792.0,
+          612.0
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          2200,
+          1700
+        ]
+      },
+      "annotations": {
+        "left": "1 /Link annot (obj 12134) over 'Return to Table of Contents'; drawing ink is flattened.",
+        "right": "None (/Annots absent)."
+      },
+      "annotated_page_coverage": "Key localized marks (edge marks, approval date, POST BASE RSP S35 note, FIELD SPLICE TABLE/NOTES swap, re-plot P.E. stamp control) annotated; full-sheet CAD re-spacing of individual details recorded as structural revision.",
+      "expected_changes": [
+        {
+          "id": "S34_C01_left_edge_488",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.36
+          ],
+          "right_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.36
+          ],
+          "empty_area_locator": "Blank left margin outside border.",
+          "what_changed": "Removed printed page number '488' at far-left edge.",
+          "reader_conclusion": "Bound-book page number 488 removed."
+        },
+        {
+          "id": "S34_C02_top_copyright",
+          "category": "edge_mark",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            319.68,
+            58.32,
+            479.88,
+            70.2
+          ],
+          "right_rect": [
+            319.68,
+            58.32,
+            479.88,
+            70.2
+          ],
+          "empty_area_locator": "Blank top margin.",
+          "what_changed": "Added '\u00a9 2025 California Department of Transportation / All Rights Reserved'.",
+          "reader_conclusion": "2025 copyright notice added."
+        },
+        {
+          "id": "S34_C03_return_to_toc",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "right_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "empty_area_locator": "Blank bottom-right outer margin.",
+          "what_changed": "Removed 'Return to Table of Contents' ink + /Link annotation.",
+          "reader_conclusion": "Navigation footer removed."
+        },
+        {
+          "id": "S34_C04_approval_date",
+          "category": "title_block",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            641.16,
+            112.32,
+            704.88,
+            119.88
+          ],
+          "right_rect": [
+            641.16,
+            112.32,
+            704.88,
+            119.88
+          ],
+          "what_changed": "Approval date changed from 'September 20, 2024' to 'April 21, 2025'.",
+          "reader_conclusion": "Sheet re-approved April 21, 2025."
+        },
+        {
+          "id": "S34_C05_post_base_rsp_s35",
+          "category": "callout_text",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            329.76,
+            519.84,
+            493.56,
+            532.44
+          ],
+          "right_rect": [
+            329.76,
+            519.84,
+            493.56,
+            532.44
+          ],
+          "what_changed": "Post base reference updated from 'Standard Plan S35' to 'Revised Standard Plan RSP S35'.",
+          "reader_conclusion": "Cross-reference updated to RSP S35."
+        },
+        {
+          "id": "S34_C06_field_splice_table_notes_swap",
+          "category": "layout_and_table",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            540.0,
+            220.0,
+            750.0,
+            430.0
+          ],
+          "right_rect": [
+            540.0,
+            220.0,
+            750.0,
+            430.0
+          ],
+          "what_changed": "FIELD SPLICE TABLE moved below NOTES and ABBREVIATIONS expanded (BC = Bolt Circle, ID = Inside Diameter of Post Pipe).",
+          "reader_conclusion": "Table and notes reordered; BC abbreviation added."
+        }
+      ],
+      "region_controls": [
+        {
+          "id": "S34_R01_pe_seal_replot",
+          "left_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "right_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "status": "semantically_unchanged_replot_stroke_weight",
+          "description": "P.E. seal Stanley P. Johnson C57793 Exp. 3-31-26 is semantically identical but re-plotted with lighter stroke weight (1,909 anti-aliased pixels differ at 200 DPI MuPDF)."
+        }
+      ]
+    },
+    {
+      "pair_id": "N3_caltrans_S31",
+      "role": "Authentic natural nonzero shift (~10.4 pt upward shift of main cantilever table + diagrams) combined with real callout change (S2 -> RSP S109) and edge marks",
+      "left_source": "caltrans_2024_book",
+      "right_source": "caltrans_2025_revised",
+      "left_physical_page": 509,
+      "right_physical_page": 55,
+      "left_printed_page": "485",
+      "left_sheet_id": "2024 STANDARD PLAN S31",
+      "right_sheet_id": "REVISED STANDARD PLAN RSP S31",
+      "left_date": "2024-09-20",
+      "right_date": "2025-04-21",
+      "lineage_reason": "Right sheet explicitly cites: 'RSP S31 DATED APRIL 21, 2025 SUPERSEDES STANDARD PLAN S31 DATED SEPTEMBER 20, 2024 - PAGE 485 OF THE STANDARD PLANS BOOK DATED 2024.' Main cantilever table shifted (-0.36, -10.44) pt upward in revision.",
+      "extraction_recipe": "Single-page lossless qpdf extraction, verified 0 differing pixels vs parent book at 200 DPI MuPDF.",
+      "left_extract": {
+        "path": "caltrans_S31_2024_p509.pdf",
+        "bytes": 305258,
+        "sha256": "31dc1e7a57aee8167745150c74a43c6674a77bcee6464a20ddd8188535147178"
+      },
+      "right_extract": {
+        "path": "caltrans_S31_2025_p55.pdf",
+        "bytes": 320343,
+        "sha256": "f8964aca723fbdef10f872c6ab55a71e5a65f0914058250a736baa87d8b5d5d3"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "rotation_deg": 270,
+        "displayed_size_pt": [
+          792.0,
+          612.0
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          2200,
+          1700
+        ]
+      },
+      "annotations": {
+        "left": "1 /Link annot over 'Return to Table of Contents'.",
+        "right": "None (/Annots absent)."
+      },
+      "annotated_page_coverage": "Main shift vector, S2->RSP S109 callout bubble (both page rects), 3 edge marks, and re-plot P.E. seal control annotated (~25% area explicitly itemized; remainder is shifted cantilever table/notes).",
+      "expected_changes": [
+        {
+          "id": "S31_C01_callout_s2_to_rsp_s109",
+          "category": "shifted_callout_change",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            549.72,
+            180.72,
+            575.28,
+            199.08
+          ],
+          "right_rect": [
+            540.0,
+            165.24,
+            566.28,
+            183.6
+          ],
+          "what_changed": "Circular callout bubble at right of VERTICAL POST CANTILEVER changed from 'S2' (at [549.7, 180.7]) to 'RSP S109' (shifted to [540.0, 165.2], delta = (-9.7, -15.5) pt).",
+          "reader_conclusion": "Welded splice reference changed from Standard Plan S2 to Revised Standard Plan RSP S109."
+        },
+        {
+          "id": "S31_C02_left_edge_485",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.36
+          ],
+          "right_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.36
+          ],
+          "empty_area_locator": "Blank left outer margin.",
+          "what_changed": "Removed printed page number '485' from left edge.",
+          "reader_conclusion": "Bound-book page number removed."
+        },
+        {
+          "id": "S31_C03_top_copyright",
+          "category": "edge_mark",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            319.68,
+            58.32,
+            479.88,
+            70.2
+          ],
+          "right_rect": [
+            319.68,
+            58.32,
+            479.88,
+            70.2
+          ],
+          "empty_area_locator": "Blank top margin.",
+          "what_changed": "Added 2025 Caltrans copyright banner at top edge.",
+          "reader_conclusion": "Copyright notice added."
+        },
+        {
+          "id": "S31_C04_return_to_toc",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "right_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "empty_area_locator": "Blank bottom-right margin.",
+          "what_changed": "Removed 'Return to Table of Contents' ink + /Link annotation.",
+          "reader_conclusion": "Navigation footer removed."
+        }
+      ],
+      "region_controls": [
+        {
+          "id": "S31_R01_pe_seal_replot",
+          "left_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "right_rect": [
+            714.0,
+            92.0,
+            764.0,
+            136.0
+          ],
+          "status": "semantically_unchanged_replot_stroke_weight",
+          "description": "Unchanged P.E. seal Stanley P. Johnson C57793 with lighter re-plot stroke weight."
+        }
+      ]
+    },
+    {
+      "pair_id": "N4_caltrans_S1_canceled",
+      "role": "Publisher re-export (multi-stream) + large flattened diagonal cancellation stamp + edge removals over unchanged CAD drawing",
+      "left_source": "caltrans_2024_book",
+      "right_source": "caltrans_2025_revised",
+      "left_physical_page": 487,
+      "right_physical_page": 1,
+      "left_printed_page": "463",
+      "left_sheet_id": "2024 STANDARD PLAN S1",
+      "right_sheet_id": "2024 STANDARD PLAN S1 (CANCELED BY ERRATA NO. 24-2 ON APRIL 21, 2025)",
+      "left_date": "2024-09-20",
+      "right_date": "2025-04-21 (errata stamp over 2024-09-20 sheet)",
+      "lineage_reason": "Identical Overhead Signs-Truss S1 sheet; revised book page 1 overprints flattened vector diagonal stamp 'CANCELED BY ERRATA NO. 24-2 ON APRIL 21, 2025' and removes page number 463 and Return to Table of Contents.",
+      "extraction_recipe": "Single-page lossless qpdf extraction, verified 0 differing pixels vs parent book at 200 DPI MuPDF.",
+      "left_extract": {
+        "path": "caltrans_S1_2024_p487.pdf",
+        "bytes": 393468,
+        "sha256": "c4f20dc9a8977b5cd5667d7e12c35b403abaffec0a7b4ea3b6c5c161954a2e13"
+      },
+      "right_extract": {
+        "path": "caltrans_S1_2025_p1.pdf",
+        "bytes": 362877,
+        "sha256": "0d8163203bc15403e1b33abaa53370ff5586997b726e23ee554846bc989456e8"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          612,
+          792
+        ],
+        "rotation_deg": 270,
+        "displayed_size_pt": [
+          792.0,
+          612.0
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          2200,
+          1700
+        ]
+      },
+      "annotations": {
+        "left": "1 /Link annot over 'Return to Table of Contents'.",
+        "right": "None (/Annots absent); cancellation stamp is flattened vector ink across multi-stream /Contents."
+      },
+      "annotated_page_coverage": "100% of page inspected; cancellation stamp, 2 edge removals, and confirmed re-export anti-aliasing variation over unchanged drawing recorded.",
+      "expected_changes": [
+        {
+          "id": "S1_C01_canceled_stamp",
+          "category": "flattened_stamp",
+          "direction_A_to_B": "added",
+          "left_rect": [
+            38.0,
+            125.0,
+            725.0,
+            520.0
+          ],
+          "right_rect": [
+            38.0,
+            125.0,
+            725.0,
+            520.0
+          ],
+          "empty_area_locator": "Diagonal sweep across entire drawing canvas.",
+          "what_changed": "Added large outlined diagonal stamp 'CANCELED BY ERRATA NO. 24-2 ON APRIL 21, 2025'.",
+          "reader_conclusion": "Standard Plan S1 is canceled and must not be used."
+        },
+        {
+          "id": "S1_C02_left_edge_463",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.0
+          ],
+          "right_rect": [
+            21.6,
+            298.44,
+            28.44,
+            315.0
+          ],
+          "empty_area_locator": "Blank left outer margin.",
+          "what_changed": "Removed printed page number '463'.",
+          "reader_conclusion": "Bound-book page number removed."
+        },
+        {
+          "id": "S1_C03_return_to_toc",
+          "category": "edge_mark",
+          "direction_A_to_B": "removed",
+          "left_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "right_rect": [
+            651.6,
+            558.36,
+            773.64,
+            566.28
+          ],
+          "empty_area_locator": "Blank bottom-right outer margin.",
+          "what_changed": "Removed 'Return to Table of Contents' ink + /Link annot.",
+          "reader_conclusion": "Navigation footer removed."
+        }
+      ],
+      "region_controls": [
+        {
+          "id": "S1_R01_instructions_text_reexport",
+          "left_rect": [
+            50.0,
+            78.0,
+            220.0,
+            155.0
+          ],
+          "right_rect": [
+            50.0,
+            78.0,
+            220.0,
+            155.0
+          ],
+          "status": "semantically_unchanged_reexport_rendering_variation",
+          "description": "INSTRUCTIONS TO FABRICATOR block outside diagonal stamp: semantically identical text re-exported with subtle stroke-weight/anti-aliasing variation."
+        }
+      ]
+    },
+    {
+      "pair_id": "N5_irs_w4_p3",
+      "role": "Unrelated Publisher #2 (IRS Designer 6.5): 0.030% pixel change \u2014 two ultra-tiny single-digit '4'->'5' stamps + three deduction numbers + massive 0-diff region controls",
+      "left_source": "irs_fw4_2024",
+      "right_source": "irs_fw4_2025",
+      "left_physical_page": 3,
+      "right_physical_page": 3,
+      "left_printed_page": "Page 3",
+      "left_sheet_id": "Form W-4 (2024) Page 3",
+      "right_sheet_id": "Form W-4 (2025) Page 3",
+      "left_date": "2024",
+      "right_date": "2025",
+      "lineage_reason": "Successive annual official IRS Form W-4 publications from irs.gov; Page 3 (Step 2(b) and Step 4(b) Worksheets) is 99.97% pixel-identical across both Poppler and MuPDF.",
+      "extraction_recipe": "Run BOTH on raw untouched 4-page IRS PDFs (fw4--2024.pdf vs fw4--2025.pdf) AND lossless single-page qpdf extracts (verified 0 diff px vs parent).",
+      "left_extract": {
+        "path": "irs_w4_2024_p3.pdf",
+        "bytes": 41852,
+        "sha256": "0e987303083ecc88dc984ef6ad36650a998a47f10c7f5a5087954feef6a9f3a5"
+      },
+      "right_extract": {
+        "path": "irs_w4_2025_p3.pdf",
+        "bytes": 41912,
+        "sha256": "65b9a6054b27df1a84e1ccd3729f732d598d23631408b6bf5580d544e2b86220"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          611.976,
+          791.968
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          611.976,
+          791.968
+        ],
+        "rotation_deg": 0,
+        "displayed_size_pt": [
+          611.976,
+          791.968
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          1700,
+          2200
+        ]
+      },
+      "annotations": {
+        "left": "11 AcroForm /Widget annotations (empty fillable input boxes); all printed text/icons are flattened content.",
+        "right": "11 matching AcroForm /Widget annotations."
+      },
+      "annotated_page_coverage": "100% of page inspected via dual-renderer 200 DPI diff overlays; all 3 logical edits (8 sub-digit clusters) and 3 major pixel-identical controls recorded.",
+      "expected_changes": [
+        {
+          "id": "W4p3_C01_header_year_4_to_5",
+          "category": "tiny_single_digit",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            82.8,
+            38.52,
+            86.4,
+            43.92
+          ],
+          "right_rect": [
+            82.8,
+            38.52,
+            86.4,
+            43.92
+          ],
+          "what_changed": "Top-left header 'Form W-4 (2024)' -> 'Form W-4 (2025)' (single digit '4'->'5', 3.6 x 5.4 pt, 103 px at 200 DPI).",
+          "reader_conclusion": "Worksheet applies to tax year 2025 rather than 2024."
+        },
+        {
+          "id": "W4p3_C02_line1_year_4_to_5",
+          "category": "tiny_single_digit",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            185.03,
+            449.26,
+            189.71,
+            456.1
+          ],
+          "right_rect": [
+            185.03,
+            449.26,
+            189.71,
+            456.1
+          ],
+          "what_changed": "Step 4(b) Line 1 'your 2024 itemized deductions' -> 'your 2025 itemized deductions' (single digit '4'->'5', 4.7 x 6.8 pt, 160 px at 200 DPI).",
+          "reader_conclusion": "Deduction estimate year updated to 2025."
+        },
+        {
+          "id": "W4p3_C03_line2_deduction_amounts",
+          "category": "numerical_values",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            120.24,
+            488.86,
+            137.15,
+            519.82
+          ],
+          "right_rect": [
+            120.24,
+            488.86,
+            137.15,
+            519.82
+          ],
+          "what_changed": "Step 4(b) Line 2 standard deduction thresholds updated: $29,200->$30,000, $21,900->$22,500, $14,600->$15,000 (16.9 x 31.0 pt).",
+          "reader_conclusion": "Updated 2025 standard deduction thresholds for withholding calculation."
+        }
+      ],
+      "region_controls": [
+        {
+          "id": "W4p3_R01_step2b_worksheet_and_pencil",
+          "left_rect": [
+            35.0,
+            50.0,
+            577.0,
+            405.0
+          ],
+          "right_rect": [
+            35.0,
+            50.0,
+            577.0,
+            405.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Entire Step 2(b) Multiple Jobs Worksheet including pencil icon artwork."
+        },
+        {
+          "id": "W4p3_R02_step4b_pencil_and_braces",
+          "left_rect": [
+            552.0,
+            415.0,
+            576.0,
+            438.0
+          ],
+          "right_rect": [
+            552.0,
+            415.0,
+            576.0,
+            438.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Step 4(b) pencil icon artwork."
+        },
+        {
+          "id": "W4p3_R03_privacy_act_notice",
+          "left_rect": [
+            35.0,
+            610.0,
+            577.0,
+            730.0
+          ],
+          "right_rect": [
+            35.0,
+            610.0,
+            577.0,
+            730.0
+          ],
+          "status": "pixel_identical_0_diff_both_renderers",
+          "description": "Two-column Privacy Act and Paperwork Reduction Act Notice."
+        }
+      ]
+    },
+    {
+      "pair_id": "N6_irs_w4_p4_cap_stress",
+      "role": "Unrelated Publisher #2 natural MAX_REGIONS=64 cap stress test (Form W-4 Page 4: >100 changed tax table cells + tiny top-left '4'->'5' header digit)",
+      "left_source": "irs_fw4_2024",
+      "right_source": "irs_fw4_2025",
+      "left_physical_page": 4,
+      "right_physical_page": 4,
+      "left_printed_page": "Page 4",
+      "left_sheet_id": "Form W-4 (2024) Page 4",
+      "right_sheet_id": "Form W-4 (2025) Page 4",
+      "left_date": "2024",
+      "right_date": "2025",
+      "lineage_reason": "Successive annual official IRS Form W-4 Page 4 (Multiple Jobs Lookup Tables).",
+      "extraction_recipe": "Run inside full 4-page raw IRS PDFs AND standalone lossless single-page qpdf extracts.",
+      "left_extract": {
+        "path": "irs_w4_2024_p4.pdf",
+        "bytes": 27358,
+        "sha256": "626c368d8315979374e7e7fb25b5316560e5ec80a3b84a18aa5c9ccb03745431"
+      },
+      "right_extract": {
+        "path": "irs_w4_2025_p4.pdf",
+        "bytes": 27550,
+        "sha256": "4aa19e633fb52d4d81f8271fd092b310f85f1cfef79f8e5cf4202c528cfe3d5a"
+      },
+      "page_geometry": {
+        "raw_mediabox_pt": [
+          0,
+          0,
+          611.976,
+          791.968
+        ],
+        "raw_cropbox_pt": [
+          0,
+          0,
+          611.976,
+          791.968
+        ],
+        "rotation_deg": 0,
+        "displayed_size_pt": [
+          611.976,
+          791.968
+        ],
+        "render_dpi": 200,
+        "rendered_px": [
+          1700,
+          2200
+        ]
+      },
+      "annotated_page_coverage": "Target sentinel mark (top-left header '4'->'5' at [82.8, 38.5, 86.4, 43.9] pt) and overflow count (>100 changed dollar cells across 3 tables) annotated.",
+      "expected_changes": [
+        {
+          "id": "W4p4_C01_header_year_4_to_5",
+          "category": "tiny_single_digit_cap_sentinel",
+          "direction_A_to_B": "changed",
+          "left_rect": [
+            82.8,
+            38.52,
+            86.4,
+            43.92
+          ],
+          "right_rect": [
+            82.8,
+            38.52,
+            86.4,
+            43.92
+          ],
+          "what_changed": "Top-left header 'Form W-4 (2024)' -> 'Form W-4 (2025)' alongside >100 larger tax table cell changes.",
+          "reader_conclusion": "Tax table year updated to 2025; tests whether MAX_REGIONS=64 evicts a tiny header change."
+        }
+      ],
+      "region_controls": []
+    }
+  ],
+  "derived_diagnostics": [
+    {
+      "diag_id": "D1_A76BN_full_shift_ladder",
+      "purpose": "Controlled vector shifts on verified Caltrans A76BN_2025 to test right-page bbox/block mislocation, shifted suppression of 5 RSP stamps + 2 nut graphics + 2.2 pt plot date, and MAX_SHIFT_PX=16 boundary.",
+      "parent_left": {
+        "path": "caltrans_A76BN_2024_p86.pdf",
+        "bytes": 247178,
+        "sha256": "09c857c570f2362613031df639d71ede42077ae8b08dcb78d179a33c69c8b097"
+      },
+      "parent_right": {
+        "path": "caltrans_A76BN_2025_p20.pdf",
+        "bytes": 240296,
+        "sha256": "4dfaa0d1b26a9f454616685a694488dc3e6a379e584d70dc03582d2ecff078d9"
+      },
+      "recipe": "qpdf --qdf --stream-data=uncompress, wrap page content stream in `q 1 0 0 1 tx ty cm ... Q` (for Rotate 270: tx=-dy_disp, ty=-dx_disp), fix-qdf, recompress; verified to 0 px shift error at 200 DPI MuPDF.",
+      "variants": [
+        {
+          "name": "dx+4_dy+0",
+          "dx_pt": 4.0,
+          "dy_pt": 0.0,
+          "path": "D1_A76BN_rev_dx+4_dy+0.pdf",
+          "bytes": 180388,
+          "sha256": "f8f104bc7a8ab199c43488db9b80d19c251f3b677407e4ac01c99b9b5c02805d"
+        },
+        {
+          "name": "dx+8_dy+0",
+          "dx_pt": 8.0,
+          "dy_pt": 0.0,
+          "path": "D1_A76BN_rev_dx+8_dy+0.pdf",
+          "bytes": 180388,
+          "sha256": "b5712569112932c7107dac085b15d9f26a032fe2a0b49c0e931807cee25f5c63"
+        },
+        {
+          "name": "dx+8_dy+5",
+          "dx_pt": 8.0,
+          "dy_pt": 5.0,
+          "path": "D1_A76BN_rev_dx+8_dy+5.pdf",
+          "bytes": 180388,
+          "sha256": "478cf6d122b53a5e0f201c1b9c11ef3dc017a506fceb6d99e92e81be76c18515"
+        },
+        {
+          "name": "dx+12_dy+0",
+          "dx_pt": 12.0,
+          "dy_pt": 0.0,
+          "path": "D1_A76BN_rev_dx+12_dy+0.pdf",
+          "bytes": 180389,
+          "sha256": "8919f52a867d224c55cd4d6bdfc8df96790a45c540279285a0559fa5958fc32c"
+        }
+      ]
+    },
+    {
+      "diag_id": "D1c_A76BN_tight_crop_edge_sweep",
+      "purpose": "Border-cropped A76BN ([16, 52, 780, 568] pt -> 764x516 pt displayed) where real edge marks sit 2.4-7.0 pt from page edges, shifted across overlap_bounds(w, h, dx, dy) to prove exact boundary disappearance.",
+      "crop_disp_pt": [
+        16.0,
+        52.0,
+        780.0,
+        568.0
+      ],
+      "cropped_edge_marks_in_cropped_coords": {
+        "left_edge_62": [
+          5.24,
+          249.32,
+          12.44,
+          260.12
+        ],
+        "right_edge_plot_date": [
+          747.2,
+          498.8,
+          760.88,
+          500.96
+        ],
+        "bottom_return_to_toc": [
+          635.6,
+          505.64,
+          757.64,
+          513.56
+        ],
+        "top_copyright": [
+          313.76,
+          7.04,
+          456.32,
+          17.48
+        ]
+      },
+      "left_file": {
+        "path": "D1c_A76BN_orig_crop.pdf",
+        "bytes": 202465,
+        "sha256": "f1f839807a8a99ba6369c7d8708a70e5e5679cdb7e316f91ff2e9f3b03e0ec9c"
+      },
+      "variants": [
+        {
+          "name": "crop_dx0",
+          "dx_pt": 0.0,
+          "dy_pt": 0.0,
+          "expected_clipped": "none",
+          "path": "D1c_A76BN_rev_crop_dx0.pdf",
+          "bytes": 180404,
+          "sha256": "b6ea510dd000371d2d30655c1ca0623d9545521e130cc860047fbfd4feefd873"
+        },
+        {
+          "name": "crop_dx-8",
+          "dx_pt": -8.0,
+          "dy_pt": 0.0,
+          "expected_clipped": "left_edge_62 (x=5.2..12.4 pt crosses x0=8.0 pt strip)",
+          "path": "D1c_A76BN_rev_crop_dx-8.pdf",
+          "bytes": 180407,
+          "sha256": "fdade6bbd640d600f7cdac0d022b54f57a4cb14499a46e689755a09a8a620479"
+        },
+        {
+          "name": "crop_dx+6",
+          "dx_pt": 6.0,
+          "dy_pt": 0.0,
+          "expected_clipped": "right_edge_plot_date (x=747.2..760.9 vs w-6=758.0 pt) + right margin title",
+          "path": "D1c_A76BN_rev_crop_dx+6.pdf",
+          "bytes": 180408,
+          "sha256": "4720882a2c3cf42a5eb0fdfeec5e44097b7e64bd91009ec1263dfeca496ea8e8"
+        },
+        {
+          "name": "crop_dy+6",
+          "dx_pt": 0.0,
+          "dy_pt": 6.0,
+          "expected_clipped": "bottom_return_to_toc (y=505.6..513.6 vs h-6=510.0 pt)",
+          "path": "D1c_A76BN_rev_crop_dy+6.pdf",
+          "bytes": 180407,
+          "sha256": "e0c2a34ee93c385b47b29ecdcc32dc9c79f1730a1049b4d54d39b5a25133e709"
+        },
+        {
+          "name": "crop_dy-8",
+          "dx_pt": 0.0,
+          "dy_pt": -8.0,
+          "expected_clipped": "top_copyright (y=7.0..17.5 vs y0=8.0 pt)",
+          "path": "D1c_A76BN_rev_crop_dy-8.pdf",
+          "bytes": 180407,
+          "sha256": "90f2188c4743f9cd013947eec4b7e629c3a0cb468f6860ebaabcca5f2d31b281"
+        }
+      ]
+    },
+    {
+      "diag_id": "D2_A76BN_nuisance_controls_and_ugly_scan",
+      "purpose": "Pure shift control (D2a), pure JPEG Q=55 recompression control (D2b), combined shift+JPEG control (D2c), and combined real revision + shift + JPEG Q=55 ugly scan (D2d).",
+      "parent_left": {
+        "path": "caltrans_A76BN_2024_p86.pdf",
+        "bytes": 247178,
+        "sha256": "09c857c570f2362613031df639d71ede42077ae8b08dcb78d179a33c69c8b097"
+      },
+      "recipe": "D2a: vector shift (+6,+4) pt of A76BN_2024. D2b/c/d: MuPDF 200 DPI raster -> optional pixel shift (+17,+11 px) -> Pillow JPEG quality=55 4:2:0 -> minimal valid 792x612 pt PDF.",
+      "variants": [
+        {
+          "name": "D2a_pure_shift_ctrl",
+          "real_changes": 0,
+          "path": "D2a_A76BN_orig_shift_dx+6_dy+4.pdf",
+          "bytes": 202450,
+          "sha256": "717b5afaf31cd62c51b393ef97b6aaf63f37b66fe6f103811748301b86795e2c"
+        },
+        {
+          "name": "D2b_pure_jpg55_ctrl",
+          "real_changes": 0,
+          "path": "D2b_A76BN_orig_jpg55.pdf",
+          "bytes": 204792,
+          "sha256": "35598a7c7ec618dcaa4de55a8b2d74e2d220f020d9125287563be91e2bfad6c7"
+        },
+        {
+          "name": "D2c_shift_plus_jpg55_ctrl",
+          "real_changes": 0,
+          "path": "D2c_A76BN_orig_jpg55_dx+6_dy+4.pdf",
+          "bytes": 206945,
+          "sha256": "39ecd9f00bcca49382588007dbf81ba5ce11cd7db630ea194d36e9ef14be190a"
+        },
+        {
+          "name": "D2d_rev_shift_plus_jpg55",
+          "real_changes": 17,
+          "path": "D2d_A76BN_rev_jpg55_dx+6_dy+4.pdf",
+          "bytes": 219019,
+          "sha256": "345198d7bfcac2ddf07a8e37d94980825be3d4f7eed0c14f91f899eb87ab1bb3"
+        }
+      ]
+    },
+    {
+      "diag_id": "D3_irs_w4_p3_shifted",
+      "purpose": "Controlled (+6, +4) pt vector shift on IRS Form W-4 (2025) Page 3 to test survival of the 3.6x5.4 pt '4'->'5' header digit and right_blocks targeting under nonzero shift.",
+      "parent_left": {
+        "path": "irs_w4_2024_p3.pdf",
+        "bytes": 41852,
+        "sha256": "0e987303083ecc88dc984ef6ad36650a998a47f10c7f5a5087954feef6a9f3a5"
+      },
+      "parent_right": {
+        "path": "irs_w4_2025_p3.pdf",
+        "bytes": 41912,
+        "sha256": "65b9a6054b27df1a84e1ccd3729f732d598d23631408b6bf5580d544e2b86220"
+      },
+      "recipe": "Vector cm shift (+6, -4) raw PDF pt (= (+6, +4) displayed pt) on irs_w4_2025_p3.pdf.",
+      "right_file": {
+        "path": "D3_W4p3_2025_dx+6_dy+4.pdf",
+        "bytes": 41447,
+        "sha256": "465d794ff4f23811d28e4441c3764cefc005ea06d15bcbfa5b755d9c44cc0d57"
+      }
+    }
+  ]
+}

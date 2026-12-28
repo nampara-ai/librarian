@@ -80,8 +80,8 @@ Recorded in `answer_key.json` (`ceef46076332ae581600de8aff004ea84b361d2688933b36
 | :--- | :--- | :--- | :--- | ---: | ---: | :--- |
 | `caltrans_2024_book` | Caltrans — MicroStation / ProjectWise InterPlot Organizer CONNECT Ed. `10.00.02.29`; Adobe PDF Library `15.0.7` (AES-256 owner-locked) | `https://dot.ca.gov/-/media/dot-media/programs/design/documents/2024-standard-plans-locked-a11y.pdf` | 2024-09-20 | 655 | 127,398,948 | `d5a1ec1c3a80aab0d146b75e9a068f3b3f553352899023ca6fdd72c19c5f5f3f` |
 | `caltrans_2025_revised` | Caltrans — MicroStation / ProjectWise InterPlot Organizer CONNECT Ed. `10.00.02.29`; Adobe PDF Library `15.0.7` (AES-256 owner-locked) | `https://dot.ca.gov/-/media/dot-media/programs/design/documents/2024__entire_revised_std_plans_80sheets-a11y_locked.pdf` | 2025-04-21 | 80 | 19,769,054 | `ebfbdf413dae4bc39602e276cc2f3e25450939984abb4289884bc8c0cd87da43` |
-| `irs_fw4_2024` | IRS (U.S. Treasury) — Designer 6.5 / Adobe AcroForm (unlocked) | `https://www.irs.gov/pub/irs-prior/fw4--2024.pdf` | 2024 | 4 | 150,913 | `e60e3af7512073bffbd7ef3c4f3a2fc9593d2aed2e420718d4ccf17659e2c3ed` |
-| `irs_fw4_2025` | IRS (U.S. Treasury) — Designer 6.5 / Adobe AcroForm (unlocked) | `https://www.irs.gov/pub/irs-prior/fw4--2025.pdf` | 2025 | 4 | 152,188 | `94fa236f26c1a6dbbdeb40b8bd8870793e7a5be0f74ead3c2799d2b0961be68a` |
+| `irs_fw4_2024` | IRS (U.S. Treasury) — Designer 6.5 / Adobe AcroForm (unlocked) | `https://www.irs.gov/pub/irs-prior/fw4--2024.pdf` | 2024 | 4 | 189,925 | `e60e3af7512073bffbd7ef3c4f3a2fc9593d2aed2e420718d4ccf17659e2c3ed` |
+| `irs_fw4_2025` | IRS (U.S. Treasury) — Designer 6.5 / Adobe AcroForm (unlocked) | `https://www.irs.gov/pub/irs-prior/fw4--2025.pdf` | 2025 | 4 | 192,528 | `94fa236f26c1a6dbbdeb40b8bd8870793e7a5be0f74ead3c2799d2b0961be68a` |
 
 Caltrans publisher index: `https://dot.ca.gov/programs/design/april-2025-ccs-standard-plans-and-standard-specifications`
 
