@@ -1,0 +1,112 @@
+{
+  "candidate": {
+    "binary_sha256": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+    "counts": {
+      "all": {
+        "arithmetic_checks": 1,
+        "attempted": 200,
+        "cells": 1656,
+        "figure_parts": 391,
+        "figures": 391,
+        "header_links": 264,
+        "inferred_links": 0,
+        "label_links": 164,
+        "records": 370,
+        "section_links": 24,
+        "tables": 54,
+        "tables_flagged": 26,
+        "verified": 200,
+        "with_tables": 41,
+        "word_links": 4379
+      },
+      "development": {
+        "arithmetic_checks": 1,
+        "attempted": 100,
+        "cells": 680,
+        "figure_parts": 151,
+        "figures": 151,
+        "header_links": 132,
+        "inferred_links": 0,
+        "label_links": 60,
+        "records": 151,
+        "tables": 25,
+        "tables_flagged": 10,
+        "verified": 100,
+        "with_tables": 18,
+        "word_links": 1438
+      },
+      "holdout": {
+        "arithmetic_checks": 0,
+        "attempted": 100,
+        "cells": 976,
+        "figure_parts": 240,
+        "figures": 240,
+        "header_links": 132,
+        "inferred_links": 0,
+        "label_links": 104,
+        "records": 219,
+        "section_links": 24,
+        "tables": 29,
+        "tables_flagged": 16,
+        "verified": 100,
+        "with_tables": 23,
+        "word_links": 2941
+      }
+    }
+  },
+  "rootplus": {
+    "binary_sha256": "03f842923f24488c88fe11797d07c7c7a59f3f115d56d78c71dae7e70847e99f",
+    "counts": {
+      "all": {
+        "arithmetic_checks": 1,
+        "attempted": 200,
+        "cells": 1656,
+        "figure_parts": 391,
+        "figures": 391,
+        "header_links": 264,
+        "inferred_links": 0,
+        "label_links": 164,
+        "records": 370,
+        "section_links": 24,
+        "tables": 54,
+        "tables_flagged": 26,
+        "verified": 200,
+        "with_tables": 41,
+        "word_links": 4379
+      },
+      "development": {
+        "arithmetic_checks": 1,
+        "attempted": 100,
+        "cells": 680,
+        "figure_parts": 151,
+        "figures": 151,
+        "header_links": 132,
+        "inferred_links": 0,
+        "label_links": 60,
+        "records": 151,
+        "tables": 25,
+        "tables_flagged": 10,
+        "verified": 100,
+        "with_tables": 18,
+        "word_links": 1438
+      },
+      "holdout": {
+        "arithmetic_checks": 0,
+        "attempted": 100,
+        "cells": 976,
+        "figure_parts": 240,
+        "figures": 240,
+        "header_links": 132,
+        "inferred_links": 0,
+        "label_links": 104,
+        "records": 219,
+        "section_links": 24,
+        "tables": 29,
+        "tables_flagged": 16,
+        "verified": 100,
+        "with_tables": 23,
+        "word_links": 2941
+      }
+    }
+  }
+}
