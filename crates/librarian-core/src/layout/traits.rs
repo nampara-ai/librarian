@@ -119,6 +119,7 @@ fn rank(role: Role) -> f32 {
         Role::Footnote => 6.0,
         Role::Picture => 7.0,
         Role::Code => 8.0,
+        Role::Formula => 9.0,
         _ => 0.0,
     }
 }

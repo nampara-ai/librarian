@@ -54,6 +54,7 @@ fn our_role(role: Role) -> &'static str {
         Role::Paragraph | Role::Footnote => "Text",
         Role::ListItem => "ListItem",
         Role::Table => "Table",
+        Role::Formula => "Formula",
         Role::Code => "Code",
         Role::Caption => "Caption",
         Role::Header | Role::Footer | Role::PageNumber => "Footer",

@@ -16,6 +16,7 @@ mod guide;
 mod judge;
 mod lattice;
 mod marks;
+pub mod math;
 mod numbering;
 mod outline;
 mod reconstruct;
@@ -32,6 +33,7 @@ mod typewriter;
 pub use geom::Rect;
 pub use guide::table_extent;
 pub use marks::mark_words;
+pub use math::{EquationLabel, Expr, Formula, FormulaDoubt};
 pub(crate) use reconstruct::MarginRow;
 pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
 pub use render::{
@@ -551,6 +553,7 @@ pub enum Role {
     Paragraph,
     ListItem,
     Table,
+    Formula,
     Code,
     Caption,
     Footnote,
@@ -578,6 +581,7 @@ impl Role {
             Role::Paragraph => "paragraph",
             Role::ListItem => "list_item",
             Role::Table => "table",
+            Role::Formula => "formula",
             Role::Code => "code",
             Role::Caption => "caption",
             Role::Footnote => "footnote",
@@ -682,6 +686,8 @@ pub struct Element {
     pub spans: Vec<Span>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Formula>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rows: u32,
     #[serde(default, skip_serializing_if = "is_zero")]

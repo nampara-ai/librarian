@@ -36,6 +36,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         bold: false,
         spans: Vec::new(),
         cells: Vec::new(),
+        formula: None,
         rows: 0,
         cols: 0,
         continues: false,
@@ -1124,6 +1125,19 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         atoms.push(Node::Figure(region, inside));
     }
 
+    // 2.5 Displayed mathematical formulas (fractions, radicals, display operators)
+    // with separate marginal equation labels, kept atomic before column splitting.
+    let mut uncertain_formulas: Vec<Rect> = Vec::new();
+    for formula in super::math::extract_display_formulas(
+        ctx,
+        &mut available,
+        &mut taken,
+        &table_boxes,
+        &figures,
+    ) {
+        atoms.push(Node::Formula(Box::new(formula)));
+    }
+
     // 3. Whitespace segmentation of everything else.
     let free: Vec<u32> = (0..total as u32)
         .filter(|id| available[*id as usize])
@@ -1182,6 +1196,24 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     elements.push(from_table(ctx, number, part, tally));
                     flows.push(flow as u32);
                 }
+            }
+            Node::Formula(node) => {
+                let mut e = element(number, Role::Formula, node.bbox);
+                e.text = node.literal_text;
+                e.font_size = node.font_size;
+                e.words = node.words;
+                if !node.formula.rules.is_empty() {
+                    e.evidence = Evidence::Ruling;
+                }
+                if !node.formula.doubts.is_empty() {
+                    e.confidence = 0.5;
+                    for doubt in &node.formula.doubts {
+                        uncertain_formulas.push(doubt.bbox);
+                    }
+                }
+                e.formula = Some(node.formula);
+                elements.push(e);
+                flows.push(flow as u32);
             }
             Node::Figure(rect, words) => {
                 let mut e = element(number, Role::Picture, rect);
@@ -1395,6 +1427,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         raise(&mut tier, Tier::Review);
         reasons.push("table rows or cell structure need confirmation".to_owned());
         regions.extend(uncertain_tables.iter().copied());
+    }
+    if !uncertain_formulas.is_empty() {
+        raise(&mut tier, Tier::Review);
+        reasons.push(
+            "mathematical expression structure or symbol identity needs confirmation".to_owned(),
+        );
+        regions.extend(uncertain_formulas.iter().copied());
     }
     if let Some(notice) = page.widget_notice() {
         raise(&mut tier, Tier::Review);
@@ -2343,6 +2382,9 @@ pub fn observe(
             element.bbox = view(element.bbox);
             for cell in &mut element.cells {
                 cell.bbox = view(cell.bbox);
+            }
+            if let Some(formula) = &mut element.formula {
+                formula.map_rects(view);
             }
         }
         for (i, route) in routing.iter_mut().enumerate() {
