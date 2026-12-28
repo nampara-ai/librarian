@@ -19,6 +19,7 @@ mod index;
 mod initials;
 pub mod lists;
 mod margins;
+pub mod navigation;
 mod numbered;
 mod openers;
 mod outline;

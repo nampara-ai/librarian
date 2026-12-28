@@ -185,6 +185,14 @@ A response contains `version` and `trace`. Confirm the source digest, revision, 
 
 Removed tables, hidden layers, missing anchors and excessive requests fail without a partial reply. The response is limited to 128 links and 128 KiB of combined cell text.
 
+### Section navigation
+
+Send `{"op":"sections","offset":0,"limit":50}` inside a revision request for a page of visible headings in current reading order. The default offset is zero. Limits run from 1 to 200 and default to 50. Send `{"op":"sections","at":"BLOCK_ID"}` without pagination for the path enclosing a visible block. This includes the target if it is a heading. A visible block before the first heading can have an empty path. Unknown, removed and hidden blocks fail.
+
+The result includes `version`, `at` (null for a list), `total`, `offset` and `items`. A path starts with the outermost heading and includes up to six levels. Each item has `block_id`, `parent_id` (null at the root), `title`, `level`, `layer`, `edited`, `evidence`, `page`, `last_page` and `last_block_id`. Endpoints are inclusive. Several headings can share a PDF page. The path resets at transitions between contents, body and index. Divider blocks belong to the index.
+
+Use `{"op":"section_schema"}` for the JSON Schema of an item. The existing `schema` action still returns exactly the block and patch schemas. Discard cached sections on a revision change, including after undo or redo. Use `refresh` to pick up external saves. Treat titles as private document data.
+
 ### Search and pagination
 
 `search` takes `query` and optional `page,include_hidden,include_removed,offset,limit`. The query must fit 1024 UTF-8 bytes before trimming and contain non-whitespace. Literal matching lowercases Unicode scalars, maps final sigma to sigma and collapses whitespace runs. Matches stay within a field. The default scope is visible blocks excluding role `hidden`. `include_hidden:true` includes all other live blocks. `include_removed:true` independently includes removed blocks.

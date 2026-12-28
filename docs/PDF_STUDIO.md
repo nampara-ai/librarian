@@ -154,7 +154,7 @@ Omit the project to open a project folder, import one PDF or import a folder. Mo
 
 | Project action | Controls and result |
 | --- | --- |
-| Inspect and edit blocks | Left/Right changes page. `g` goes to a page. Up/Down or Tab/Shift+Tab moves by block. Page Up/Down jumps through the list. Home/End goes to either end. `/` and `?` search forward and backward. `n` and `N` repeat. `p` saves a page PNG. |
+| Inspect and edit blocks | Left/Right changes page. `s` opens the section list. `g` goes to a page. Up/Down or Tab/Shift+Tab moves by block. Page Up/Down jumps through the list. Home/End goes to either end. `/` and `?` search forward and backward. `n` and `N` repeat. `p` saves a page PNG. |
 | Block actions | Enter or Space opens the selected block. Read it, correct text or a cell, change structure, move, resize, reorder or remove it. Picture actions include alternative text, source crop and PNG replacement. Save a block preview to compare with the source. |
 | Text editing | Enter inserts a line break. Ctrl+E or F2 submits the edit. Esc asks before dropping changed or recovered text. Ctrl+D or F3 saves a separate UTF-8 copy outside the project. Saving a recovery copy closes recovery. Pasting checks for NULs and the 1 MiB UTF-8 limit. Ctrl+S with changed text offers to save a draft copy and exit. Only a successful project edit enters history. Use `u` and `r` in the block list to undo and redo. |
 | Check a saved edition | Select the edition folder. Check its inventory and project revision and replay its proposed changes. Compare the displayed receipt digest with a separate record. |
@@ -386,6 +386,12 @@ Review shows the number of choices with scan differences. Check each flagged rea
 | `numeric` | At least one of the three readings contains a numeric character. A punctuation change alone can qualify. |
 
 Only single-slot questions whose current text equals the original input qualify. The selected embedded word and live scan word must locate each other uniquely and differ in text. Studio skips pages marked sensitive in either project and scan slots with conflicting alternatives. Any conflicting alternatives for the original slot must all equal the proposed reading. A missing key gives no assurance of agreement. Use `studio audit "$p" --against "$scan" --include-alignment` for the wider input comparison.
+
+## Jump to a heading
+
+**Navigate sections.** `studio sections PROJECT [--offset N] [--limit N]` lists visible headings in this revision in reading order. Skip zero or more entries. The default page size is 50 and the maximum is 200. `studio sections PROJECT --at BLOCK_ID` returns the enclosing path for one visible block, outermost first. A block before the first heading can have an empty path. Hidden, removed and unknown IDs fail. Each item includes the heading and last visible block IDs, inclusive PDF pages, heading level, parent ID and layer. Contents and index entries have their own hierarchy. Levels follow Markdown, from 1 through 6. The list reflects heading edits, undo and redo. It leaves the source map unchanged.
+
+In **Inspect and edit blocks**, press `s` to open the list. Use the arrow keys or Tab and Shift+Tab, then Enter or Space to go to that block. Esc returns to the current selection. The session accepts the `sections` action with optional `offset` and `limit`, or `at`, inside the revision request. Use `studio section-schema` or the session action `section_schema` for the entry schema.
 
 ## Save a source-linked transaction
 

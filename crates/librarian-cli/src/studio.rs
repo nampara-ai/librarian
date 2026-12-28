@@ -496,6 +496,21 @@ pub enum Action {
         #[arg(long)]
         edition: Option<PathBuf>,
     },
+    /// Print the JSON schema for one entry returned by sections.
+    SectionSchema,
+    /// Browse this revision's headings or trace a visible block to its ancestors.
+    Sections {
+        project: PathBuf,
+        /// Return the enclosing headings, starting with the outermost.
+        #[arg(long, value_name = "BLOCK_ID", conflicts_with_all = ["offset", "limit"])]
+        at: Option<String>,
+        /// Skip this many headings before returning results.
+        #[arg(long)]
+        offset: Option<usize>,
+        /// Headings to return. The default is 50 and the maximum is 200.
+        #[arg(long)]
+        limit: Option<usize>,
+    },
     /// Find current text and original UTF-8 byte offsets, including table cells.
     Search {
         project: PathBuf,
@@ -789,6 +804,45 @@ pub(crate) fn open_bound(
     Ok(project)
 }
 
+fn section_schema() -> schemars::Schema {
+    schemars::schema_for!(librarian_core::studio::navigation::Section)
+}
+
+/// Return either a page of headings or the complete path to one visible block.
+fn section_report(
+    p: &Project,
+    at: Option<&str>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<serde_json::Value> {
+    use librarian_core::studio::navigation::{navigable, sections};
+    ensure!(
+        at.is_none() || (offset.is_none() && limit.is_none()),
+        "Choose a block or paginate the section list"
+    );
+    let offset = offset.unwrap_or(0);
+    let limit = limit.unwrap_or(50);
+    ensure!(
+        (1..=200).contains(&limit),
+        "Choose a section limit from 1 through 200"
+    );
+    let mut entries = sections(&p.map);
+    if let Some(id) = at {
+        let index = p
+            .map
+            .blocks
+            .iter()
+            .position(|b| navigable(b) && b.element.id == id)
+            .context("Choose a visible block in this revision")?;
+        entries.retain(|s| s.contains(index));
+    }
+    let start = offset.min(entries.len());
+    let end = (start + limit).min(entries.len());
+    Ok(
+        json!({"version":p.version,"at":at,"total":entries.len(),"offset":offset,"items":&entries[start..end]}),
+    )
+}
+
 fn summary(p: &Project) -> serde_json::Value {
     let reading_hold = p.check_readings().err().and_then(|error| {
         use librarian_native::studio::ProjectError;
@@ -884,6 +938,20 @@ impl Action {
             Self::Transcript(args) => return args.run(root).await,
             Self::Session { project, edition } => {
                 session::run(root, &project, edition.as_deref())?;
+                return Ok(0);
+            }
+            Self::SectionSchema => {
+                emit(&section_schema())?;
+                return Ok(0);
+            }
+            Self::Sections {
+                project,
+                at,
+                offset,
+                limit,
+            } => {
+                let p = Project::open(&project)?;
+                emit(&section_report(&p, at.as_deref(), offset, limit)?)?;
                 return Ok(0);
             }
             Self::Search {
