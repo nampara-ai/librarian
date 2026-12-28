@@ -1,0 +1,7 @@
+# Post-lock review of the open-column panel
+
+The 24 newly exact labels in the damaged panel are 12 pairs on r063. Each pair consists of a positive comparative balance and the following negative change. Three detached signs near the bottom of the same page remained withheld. Across the two wide tables all 29 signs agree with arithmetic direction. One r063 printed difference misses the calculated magnitude by a unit, as documented in the source review.
+
+The extra signed strings I checked outside the label set included three genuine parenthesized amounts on r557. Five apparent negatives come from header or footer hyphens already present in the baseline. Two attach to years in SEPTIEMBRE-2025 and SEPTIEMBRE-2024 on r063. Three come from 46555-T, GD-FR-005 and 02-Ago-2024 on r557. These are non-amounts and should be counted separately. The review found no evidence of a new false sign outside the labeled pairs.
+
+On r559, all 14 detached negatives are within Meta65, a PDF Form XObject with 332 text-show operators. Temporarily replacing the form stream with q Q and reloading the page removes the entire table. The number of non-space PyMuPDF texttrace glyphs drops from 1,821 to 102, exactly the 102 glyphs seen by each reader. A similar probe removing the Meta forms on r354 reduces 607 to 161, again matching the readers. These are correlations between the missing glyphs and text location. They do not identify the filter which excluded those glyphs. Form-backed pages such as r557 can also produce valid readings.

@@ -183,8 +183,8 @@ if __name__=='__main__':
     totals={}
     args=sys.argv[4:]
     root=HERE
-    if args and args[0]=='--second':
-        root=HERE/'second'
+    if args and args[0] in ['--second','--distance']:
+        root=HERE/args[0][2:]
         fault=run_path(str(root/'public/prepare.py'))['FAULT']
         args=args[1:]
     for arg in args:

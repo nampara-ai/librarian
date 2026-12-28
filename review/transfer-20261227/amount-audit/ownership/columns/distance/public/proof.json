@@ -1,0 +1,44 @@
+{
+  "truth_sha256": "6d92e1e96684bdddb7b0042562af5e33607422b8b0dae56fe26444f74426a43a",
+  "pymupdf": "1.26.6",
+  "poppler": "pdftoppm version 26.05.0",
+  "cases": [
+    {
+      "id": "i410",
+      "original_sha256": "3be7566d0699376fa515c00a6ac5aaabc8ca20fea27a80c3633c7b8a7fcac74f",
+      "altered_sha256": "2ba35cdc8d14013a28c85088c96e02e0b12abd9fb0572c296c86fc088af82f22",
+      "changed_ToUnicode_xrefs": [
+        16,
+        22,
+        34,
+        40
+      ],
+      "added_ToUnicode_to_WinAnsi_fonts": [],
+      "verified_complete_pairs": 36,
+      "source_rgb144_sha256": "b758aeaecaa14e836191fefab53c4af1c6927695ca5bb84780f07d0d218eb401",
+      "max_isolation_delta": 0,
+      "content_sha256": "35b3d7647e39449046c6be5c6000b908530bbee8ce9fad477b37e41cd7ae6e39",
+      "mupdf_noicc_pair_rgb144_sha256": "b758aeaecaa14e836191fefab53c4af1c6927695ca5bb84780f07d0d218eb401",
+      "mupdf_managed_pair_rgb144_sha256": "b758aeaecaa14e836191fefab53c4af1c6927695ca5bb84780f07d0d218eb401",
+      "poppler_pair_ppm144_sha256": "72eb7a6193ce81afd339879d8117f9e09e251c5aab9ddf31e758671a893e6092"
+    },
+    {
+      "id": "i501",
+      "original_sha256": "f10f1574cb2bfc5412abb0630d8c12a6d9183dafd4358c2bdab0c02ec7b6b8c8",
+      "altered_sha256": "93c36e916581c0c5f533a7f6ccecee47243b57c16111cb4a75ec7ff574405bba",
+      "changed_ToUnicode_xrefs": [],
+      "added_ToUnicode_to_WinAnsi_fonts": [
+        4,
+        8,
+        14
+      ],
+      "verified_complete_pairs": 26,
+      "source_rgb144_sha256": "e58a5496bed0aae0f7aef03f48e9fc334d277965836e07b66a318567c2fd89fd",
+      "max_isolation_delta": 3,
+      "content_sha256": "fa7b79d3d311cb03ae8fb8e1efc2d720eb5803ebadd85b4a22971c51b033bdde",
+      "mupdf_noicc_pair_rgb144_sha256": "f1b0eaa5113fd9360487884be45abd27abffcb5606eb8dc3e5ca6e1921f921bd",
+      "mupdf_managed_pair_rgb144_sha256": "f1b0eaa5113fd9360487884be45abd27abffcb5606eb8dc3e5ca6e1921f921bd",
+      "poppler_pair_ppm144_sha256": "e4b417a554e0160f26d5a53015bcf038f77f17f5b724fb9a39015949261f15db"
+    }
+  ]
+}
