@@ -58,13 +58,21 @@ impl Halo {
                     .find(|at| again(at, SAME))
             })?;
         let (old, word) = &self.painted[at];
-        // Two letters of one glyph, such as the ligature "ff", follow each other
-        // and are alike in everything.
-        let (a, b) = (&old.bbox, &new.bbox);
-        let alike = [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
-            .iter()
-            .all(|d| d.abs() < 0.001);
-        let ligature = old.index + 1 == new.index && alike && ink(old.index) == ink(new.index);
+        // The letters of one glyph, such as the ligature "ff" or a conjunct of
+        // Bengali with two equal signs in it, follow each other and are alike
+        // in everything.
+        let alike = |a: &Rect, b: &Rect| {
+            [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
+                .iter()
+                .all(|d| d.abs() < 0.001)
+        };
+        let since = &self.painted[at..];
+        let ligature = old.index + since.len() == new.index
+            && since.iter().zip(old.index..).all(|((letter, _), index)| {
+                letter.index == index
+                    && alike(&letter.bbox, &new.bbox)
+                    && ink(index) == ink(new.index)
+            });
         if ligature {
             return None;
         }
@@ -175,6 +183,18 @@ mod tests {
         assert_eq!(read(&mut halo, 0), "Appen");
         // The same text painted again is still a repetition.
         assert_eq!(read(&mut halo, 5), "");
+    }
+
+    #[test]
+    fn both_signs_of_a_conjunct_stay() {
+        // One glyph stands for five characters, two of them equal.
+        let glyph = |x: f32, ink: u8| ['ন', '্', 'ত', '্', 'র'].map(|c| (c, x, 0.0, ink));
+        let line = |ink: u8| [('ম', 0.0, 0.0, ink)].into_iter().chain(glyph(5.0, ink));
+        let once: Vec<_> = line(0).collect();
+        assert_eq!(read(&once), "মন্ত্র");
+        // Over its halo the word is still read once.
+        let twice: Vec<_> = line(255).chain(line(0)).collect();
+        assert_eq!(read(&twice), "মন্ত্র");
     }
 
     #[test]
