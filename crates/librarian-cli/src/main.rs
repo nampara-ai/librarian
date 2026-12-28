@@ -393,7 +393,7 @@ enum Command {
         /// Combining both careful modes defaults to one worker
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "routed")]
         structure: Option<StructureScope>,
-        /// Parse this many files at the same time. The default follows the processor and the free memory
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Stop reading a file after this many seconds without progress
@@ -439,7 +439,7 @@ enum Command {
         /// cells with less than half of it.
         #[arg(long, default_value_t = librarian_core::pointing::CERTAIN)]
         certain: f32,
-        /// Parse this many files at the same time. The default follows the processor and the free memory.
+        /// Parse this many files at the same time. The default follows the processor and the free memory. A number above 2 also lets that many pages of one PDF be read at once
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
         /// Stop reading a file after this many seconds without progress.

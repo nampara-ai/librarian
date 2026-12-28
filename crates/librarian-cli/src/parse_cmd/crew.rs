@@ -178,6 +178,10 @@ fn need(request: &Request<'_>, items: &[Item]) -> u64 {
 
 const READERS: usize = 4;
 
+/// Pages of one file that are read at the same time, however much memory is
+/// free. Each further one takes about a gigabyte.
+const PAGES: usize = 2;
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(2, usize::from)
 }
@@ -202,9 +206,10 @@ pub fn workers(request: &Request<'_>, items: &[Item], room: u64) -> usize {
 fn spread(request: &Request<'_>, items: &[Item], room: u64, crowd: usize) -> Spread {
     let threads = (cores() / crowd).max(1);
     let spare = (room / crowd as u64).saturating_sub(need(request, items));
+    let most = request.jobs.map_or(PAGES, |jobs| jobs.max(PAGES));
     Spread {
         threads,
-        hands: threads.min(1 + (spare / GIB) as usize),
+        hands: threads.min(1 + (spare / GIB) as usize).min(most),
     }
 }
 
