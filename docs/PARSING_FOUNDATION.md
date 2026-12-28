@@ -6,6 +6,8 @@ Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose 
 
 ## PDF Studio projects
 
+A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. The crop keeps both neighboring words visible. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.
+
 On Mac, **Reread** offers separate Selective and Structure passes. **Review plan…** shows the eligible and protected pages. **Show page in original** navigates without saving. **Open page in copy** checks the saved result before opening a listed page. The first open must match the expected source digest, child revision and page count. Subsequent navigation in that open project keeps saved edits.
 
 ### Nonprinting text and image evidence
@@ -37,6 +39,8 @@ The Mac client requests a revision-bound plan before a selected OCR job. It show
 The clean audit retains `coverage` and an optional `cached` flag for each completed comparison. A reader checks the labels against the saved totals before exposing them in `origins`. Manual choices and incomplete replies have no cache label. These fields do not affect selection, scoring or the plan ID.
 
 `studio check-held PROJECT --edition EDITION` compares unmarked, single-word holds to the printed pixels of eligible pages with the same reciprocal geometry and conflict checks as `studio plan --against`. It reads each eligible page once without using model responses or OCR caches for the comparison. It skips sensitive pages and keeps counts for noncomparable questions through explicit per-question states. Only a human can decide. Use `--plan-only` for scope and pin `--plan-id` and `--mark-revision` together to detect stale work.
+
+In `studio check-held` reports, a `no_distinct_match` result can carry a `reason`. The value `matches_current` means the OCR word matched the current text at a reciprocal, conflict-free location. The location uses the zero-based `original` and `optical` word slots. The value `ambiguous` includes conflicting or overlapping readings. The value `unlocated` means no usable position or counterpart. A nearby split fragment can prevent a match. This check uses the measured ink of upright words when available. A missing sighting stays unlocated even if the source already records a conflict. An older result without this field is unresolved. Repeating the same OCR reader does not independently verify the word. The command never accepts a change.
 
 When using the bundled likelihood scorer, each reading has its own 256-token window including context. If either side cannot fit, the pair goes to review. The original text remains intact.
 
