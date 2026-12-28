@@ -1,0 +1,211 @@
+{
+  "base": {
+    "paired": {
+      "absent_tables": 0,
+      "control_pages": 0,
+      "control_pages_with_tables": 0,
+      "correct_partition": 0,
+      "emitted_figures": 408,
+      "emitted_tables": 8,
+      "exact": 204,
+      "exact_at_address": 204,
+      "exact_cells": 294,
+      "exact_span_cells": 0,
+      "expected_tables": 16,
+      "flag_address": 204,
+      "flag_wrong_header": 204,
+      "fully_exact_pages": 0,
+      "incomplete": 0,
+      "merged_tables": 8,
+      "negative_exact": 42,
+      "negative_targets": 84,
+      "omitted": 0,
+      "pages": 8,
+      "printed_cells": 600,
+      "span_cells": 12,
+      "split_tables": 0,
+      "targets": 408,
+      "unmatched_tables": 0,
+      "untraced_figures": 0,
+      "wrong_owner": 204,
+      "wrong_value": 0
+    },
+    "single": {
+      "absent_tables": 0,
+      "control_pages": 0,
+      "control_pages_with_tables": 0,
+      "correct_partition": 8,
+      "emitted_figures": 408,
+      "emitted_tables": 8,
+      "exact": 408,
+      "exact_at_address": 408,
+      "exact_cells": 546,
+      "expected_tables": 8,
+      "fully_exact_pages": 8,
+      "incomplete": 0,
+      "merged_tables": 0,
+      "negative_exact": 84,
+      "negative_targets": 84,
+      "omitted": 0,
+      "pages": 8,
+      "printed_cells": 546,
+      "split_tables": 0,
+      "targets": 408,
+      "unmatched_tables": 0,
+      "untraced_figures": 0,
+      "wrong_owner": 0,
+      "wrong_value": 0
+    }
+  },
+  "candidate": {
+    "paired": {
+      "absent_tables": 0,
+      "control_pages": 0,
+      "control_pages_with_tables": 0,
+      "correct_partition": 4,
+      "emitted_figures": 408,
+      "emitted_tables": 12,
+      "exact": 276,
+      "exact_at_address": 276,
+      "exact_cells": 438,
+      "exact_span_cells": 4,
+      "expected_tables": 16,
+      "flag_address": 108,
+      "flag_missing_header": 24,
+      "flag_wrong_header": 108,
+      "fully_exact_pages": 2,
+      "incomplete": 24,
+      "merged_tables": 4,
+      "negative_exact": 58,
+      "negative_targets": 84,
+      "omitted": 0,
+      "pages": 8,
+      "printed_cells": 600,
+      "span_cells": 12,
+      "split_tables": 0,
+      "targets": 408,
+      "unmatched_tables": 0,
+      "untraced_figures": 0,
+      "wrong_owner": 108,
+      "wrong_value": 0
+    },
+    "single": {
+      "absent_tables": 0,
+      "control_pages": 0,
+      "control_pages_with_tables": 0,
+      "correct_partition": 8,
+      "emitted_figures": 408,
+      "emitted_tables": 8,
+      "exact": 408,
+      "exact_at_address": 408,
+      "exact_cells": 546,
+      "expected_tables": 8,
+      "fully_exact_pages": 8,
+      "incomplete": 0,
+      "merged_tables": 0,
+      "negative_exact": 84,
+      "negative_targets": 84,
+      "omitted": 0,
+      "pages": 8,
+      "printed_cells": 546,
+      "split_tables": 0,
+      "targets": 408,
+      "unmatched_tables": 0,
+      "untraced_figures": 0,
+      "wrong_owner": 0,
+      "wrong_value": 0
+    }
+  },
+  "changes": {
+    "clean_gain": true,
+    "exact_changes": {
+      "pair_3_1_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "pair_3_1_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "pair_4_1_Helvetica": {
+        "gained_exact": 12,
+        "lost_exact": 0
+      },
+      "pair_4_1_Times-Roman": {
+        "gained_exact": 12,
+        "lost_exact": 0
+      },
+      "pair_4_2_Helvetica": {
+        "gained_exact": 24,
+        "lost_exact": 0
+      },
+      "pair_4_2_Times-Roman": {
+        "gained_exact": 24,
+        "lost_exact": 0
+      },
+      "pair_6_2_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "pair_6_2_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_3_1_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_3_1_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_4_1_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_4_1_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_4_2_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_4_2_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_6_2_Helvetica": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      },
+      "single_6_2_Times-Roman": {
+        "gained_exact": 0,
+        "lost_exact": 0
+      }
+    },
+    "gained_exact": 72,
+    "lost_exact": 0,
+    "new_error_statuses": 0,
+    "pages_worse": {
+      "absent_tables": 0,
+      "control_pages_with_tables": 0,
+      "merged_tables": 0,
+      "split_tables": 0,
+      "unmatched_tables": 0,
+      "untraced_figures": 0
+    },
+    "transitions": {
+      "exact_to_exact": 612,
+      "wrong_owner_to_exact": 72,
+      "wrong_owner_to_incomplete": 24,
+      "wrong_owner_to_wrong_owner": 108
+    }
+  },
+  "files": {
+    "base": "a537b062f6614c5aed673ecb6a82d4ceb07fb2c9acbf0f679e69ac696c1e0731",
+    "candidate": "fd16519123f42529179a4864a1a66c81fec025d57df4034100669adcea1f306e",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+  },
+  "study": "a328f501dfa4c6cf98b0b138d69c7d304098694e151bca407befa8063e4e2dfd"
+}
