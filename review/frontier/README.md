@@ -404,9 +404,24 @@ A total proves the amounts above it. This needs no model and no answer key, and 
 
 The rule for painted boxes and for the text behind them comes from the branch `claude/determined-tesla-dpbywq` (8512334, ddea220, 47a9372). Added here: bars drawn with the strokes of a pen, and regions that the layout model takes for pictures although they hold only such bars. An indictment from the web, a scan with names blackened by hand, showed both faults: the bars were left out of the Markdown, so that a sentence read as if nothing were missing.
 
-* Of 597 files from the web, read without OCR, the program sets aside 279 covered words on 14 pages of 13 files. All 14 pages were compared with their rendering: none of the words can be seen there. Most are an earlier text under a new one. On one data sheet a dealer had painted over the name and address of the maker.
+* Of 598 files from the web, read without OCR, the program sets aside 292 covered words and marks on 18 pages of 15 files. Each was looked up on a drawing of its page at four times the size. In 146 places nothing stands, in 137 another word that is read. The other nine are the words of one title whose lower edge shows under the box. Most covered words are an earlier text under a new one. On one data sheet a dealer had painted over the name and address of the maker.
 * Of 74 scanned files, read with local OCR, four got a mark. Three have passages blackened by a pen or a box. In the fourth, a newsletter, three dark edges of a photograph were taken for bars. A first remedy, light paper around the bar, kept these three and lost a real one, because text stood close below it. Now the ink of a bar has to end with it. That removes the three and keeps the 24 marks on the other scans.
 * Not solved: a pen that leaves parts of the letters visible. On one of the three scans two such places are still read as letters.
+
+Joining this with the rule for labels painted twice (`parse/halo.rs`) showed six faults, all repaired:
+
+* PDFium leaves out a letter that equals one of the last seven and stands in the same place. "2020" printed on a box over "2019" was read as "20" with the rule for boxes and as "201920" without it. The new text is now moved by a tenth of its size while the letters are read. Eight made files with years, amounts and a drawn bar come out right.
+* Where letters are printed on others and no box lies between them, both can be seen and neither can be read. The ninth made file is such a page ("2020" over "2019" gives "201920"). Such pages are reported for review: 254 pages in 9 of the 598 files, 236 of them in one damaged file.
+* A box can be cut off by a clipping path, and then hides nothing. On two pages of a United Nations report visible letters were set aside ("information" became "i formation"). The place must now have the colour of the box.
+* A drawing under an annotation was read as a chart after its labels had been set aside: four slices of 25 percent without names. It is left out.
+* A letter that the new text prints again was taken for the second letter of a ligature ("offfset").
+* A minus sign has so few pixels that they prove nothing, and "-4.4%" in one chart became "4.4%". Fewer than 12 pixels no longer set a word aside, unless another word stands in its place.
+
+Not solved: a dash under a box can stay behind when the words beside it are set aside (seen on two pages of the benchmarks).
+
+Two rules find a text that is printed twice. `covers::repeated` compares whole words and also finds copies that are shifted; `halo` compares letters and also finds the copy in which the first letter is missing. On the 598 files 2,985 doubled words remain with `halo` alone, 2,039 with `repeated` alone and 2,038 with both. Both are kept.
+
+A redaction annotation that was never applied still stops the parse. The branch had read such files and reported the count; the refusal stands, because the text under the mark is meant to be secret.
 
 ## Pictures of a single line, 2026-12-28
 
