@@ -1,0 +1,107 @@
+[
+  {
+    "release": "20211207",
+    "series": "g19",
+    "first": 1,
+    "pdf": "c8227059d4000c8602b73c6faca8f0e7be869e2295f500a92e8f6331059cea5b",
+    "html": "05e3679557536c900473b05b93ccf2ac432c938cc179c2acde24d85ba199365d"
+  },
+  {
+    "release": "20221207",
+    "series": "g19",
+    "first": 1,
+    "pdf": "4a6afbd7e29d794bba7f335ef7655546869a6fa070c77e977b18cd445d19395d",
+    "html": "c93c4fa69371e820dd40cf3496368be97050427fa4551c5b18cfaa55e99d8b06"
+  },
+  {
+    "release": "20231207",
+    "series": "g19",
+    "first": 1,
+    "pdf": "39e6ba8f82badc7f2755af11d822218f168d98ae3cfed421f84a078666c3e436",
+    "html": "efbde475ee38c2ed17145949a6552f70dd1d8376cfdbe779b41665a02f1025b5"
+  },
+  {
+    "release": "20241206",
+    "series": "g19",
+    "first": 1,
+    "pdf": "d84bd1199b5fb4dfcc20e81ed9bf3a71aa8393557078ed3df2fd628f44190b6a",
+    "html": "87bf4775d8e824b25605198dfc6ec2ff1517c54c15251739f161bb7d3df863e8"
+  },
+  {
+    "release": "20251205",
+    "series": "g19",
+    "first": 1,
+    "pdf": "9b133b9ffbbb6f88089682b31ae298f6f19305b33967c8b39798d16d548a352b",
+    "html": "99b62c1bc6895249ffb9e16434b64877b227640120233535cced72dee01432e9"
+  },
+  {
+    "release": "20211202",
+    "series": "h41",
+    "first": 1,
+    "pdf": "c43f2139a4d8188cf9ca912e351a2fec3f8e04c6c5697b1e732fe50b4b1970bf",
+    "html": "8600cb29eddeb4002aa6b06dff993932f8d09e5aa838a80633cc91d28bc85f1b"
+  },
+  {
+    "release": "20221201",
+    "series": "h41",
+    "first": 1,
+    "pdf": "bcf27e8b34f9c0cae2291af4822338bcb834bec8956370cee9d10873a3b878f4",
+    "html": "5e149edca2864b70574afb8bee8365bd4377482452a192b9ed2f539031a07f5f"
+  },
+  {
+    "release": "20231207",
+    "series": "h41",
+    "first": 1,
+    "pdf": "0c6f756f8dcc72dc2042e8efeae791e8a81fab465a7952447bd7a389faf89cbf",
+    "html": "fea6592dd9a3a2d8f670ebfda195eb4890056a71762b18ec835cebbac5b790c8"
+  },
+  {
+    "release": "20241205",
+    "series": "h41",
+    "first": 1,
+    "pdf": "544a9b1b1a5aa5d2754016232bf21acb4df4c29ba4feb920fed33738ed0e8e71",
+    "html": "0b4c0a712811f7519d1d2a9285121916109df89353879b30db176b754adcab0a"
+  },
+  {
+    "release": "20251204",
+    "series": "h41",
+    "first": 1,
+    "pdf": "6d1feb5eb95188048f4c543ff9791da358a0924e7308912f90b67ecee3cead62",
+    "html": "3f5dceac7db455c5692879d5ca42372424566114ee2dc0e7ebd4b10e71b2c6c6"
+  },
+  {
+    "release": "20211203",
+    "series": "h8",
+    "first": 2,
+    "pdf": "8b85f080dffbdf72104bf23c8b958abf6bd0f0f9a84ec6ad3ca0559f9f1e2508",
+    "html": "37e7ec0c5f22111e36f2252599903f7962cff9dfa11273a641295485dfe353cd"
+  },
+  {
+    "release": "20221202",
+    "series": "h8",
+    "first": 1,
+    "pdf": "9672930405a1ca6860ac2022fcf9374eea4b419dca868133e0e6619175a2c329",
+    "html": "2129e4d096d482aafaeabc371e8f347115e1c96a8bbd86862b53c4567652dea0"
+  },
+  {
+    "release": "20231201",
+    "series": "h8",
+    "first": 2,
+    "pdf": "9c1d1840b2eb085d8f02a8ae0b6008d2911d295ab5386990c3c1488d2b617fea",
+    "html": "80309484989e83ecc961e8817317c264899105019eefccc237b405b42365bcc8"
+  },
+  {
+    "release": "20241206",
+    "series": "h8",
+    "first": 1,
+    "pdf": "93a00133050ccedb1a58f811fae26303f0ae62c690523c4dd7b216daa00ae111",
+    "html": "965943806bfb8cf6112576f31829030cac22c529252e261f4e6f73b0d68b6b55"
+  },
+  {
+    "release": "20251205",
+    "series": "h8",
+    "first": 1,
+    "pdf": "6312b3c212344922a65266b97d892ae64d05c41292ff8c495c783d57b4996ec2",
+    "html": "ba39e59d24354a53613c56ba64a91d35149730ec3e2098d78746c35dccc9906c"
+  }
+]
