@@ -159,6 +159,19 @@ fn looks(page: &PageInput, gray: &GrayImage) -> Vec<Vec<Look>> {
     lines
 }
 
+/// A word that the judge of bold and italic type can measure, its judgment of
+/// both, and what it sees of the word.
+pub type Seen = (usize, bool, bool, [f32; layout::FACE]);
+
+pub fn seen(page: &PageInput, image: &DynamicImage) -> Vec<Seen> {
+    let lines = looks(page, &image.to_luma8());
+    let faces = weigh::faces(&lines).into_iter();
+    let traits = weigh::traits(&lines).into_iter().flatten();
+    let both = faces.zip(traits);
+    both.map(|((word, bold, italic), traits)| (word, bold, italic, traits))
+        .collect()
+}
+
 pub fn style(page: &mut PageInput, image: &DynamicImage, first: u32) {
     dress(page, image, first, false);
 }

@@ -520,6 +520,21 @@ pub fn parse(pdfium: &Pdfium, path: &Path) -> Result<Parsed> {
     parse_retaining(pdfium, path, Engines::default(), None, |_, _| Ok(()))
 }
 
+/// The words of a scan with what the judge of bold and italic type sees of
+/// them. The trees are fitted to these values (`tools/train/faces`).
+pub fn face_traits(
+    pdfium: &Pdfium,
+    path: &Path,
+    pages: &[PageInput],
+) -> Result<Vec<Vec<ink::Seen>>> {
+    let pdf = pdfium.load_pdf_from_file(path, None)?;
+    let see = |(at, page): (usize, &PageInput)| {
+        let image = render_page(&pdf.pages().get(at as i32)?, page.width)?;
+        Ok(ink::seen(page, &image))
+    };
+    pages.iter().enumerate().map(see).collect()
+}
+
 pub type Keep<'a> = &'a mut dyn FnMut(u32, &str, &[u8]) -> Result<String>;
 pub type Attach<'a> = &'a mut dyn FnMut(&str, &[u8]) -> Result<String>;
 type SaveCrop<'a> = &'a mut dyn FnMut(&image::DynamicImage) -> Result<String>;

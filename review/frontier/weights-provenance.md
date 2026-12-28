@@ -2,6 +2,15 @@
 
 Asked for by Root on 28 December 2026. This note holds text only. It adds no weights and no documents. It extends the artifact register in [wip-inventory.md](wip-inventory.md).
 
+**Later on 28 December: `slants.bin` and `strokes.bin` have been replaced.** The two files in the source tree are now fitted only to pages made with openly licensed typefaces and with text of this repository. The scripts, the versions of the typefaces, the seeds and the list of pages are in [tools/train/faces](../../tools/train/faces/README.md). They can be shipped: nothing of another person's document went into them.
+
+| File | Bytes, SHA-256, Git blob |
+| --- | --- |
+| `slants.bin` | 75,294<br>`60d2bea694b8621ad28b3eb2d815a7fc391b72b78929b93256c4e3bae06278ab`<br>`9404ded64301c667c2459e24035a2a149f973eab` |
+| `strokes.bin` | 87,111<br>`4575b77e7acfacacfd13cdd6367ce833a2aae31738fcb2bbe5df3dfc39b1ab04`<br>`229e0dac601faf8fae05ba442072c3e4b41fa755` |
+
+The rest of this note describes the files that stood there before, for those who still carry them.
+
 ## Answer
 
 | | `net.bin` | `slants.bin` | `strokes.bin` |
