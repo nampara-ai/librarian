@@ -69,6 +69,17 @@ pub enum Expr {
         body: Box<Expr>,
         bbox: Rect,
     },
+    Brace {
+        under: bool,
+        body: Box<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<Box<Expr>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        piece_words: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rules: Vec<Rect>,
+        bbox: Rect,
+    },
 }
 
 impl Expr {
@@ -80,7 +91,8 @@ impl Expr {
             | Expr::Sqrt { bbox, .. }
             | Expr::Script { bbox, .. }
             | Expr::BigOp { bbox, .. }
-            | Expr::Fenced { bbox, .. } => *bbox,
+            | Expr::Fenced { bbox, .. }
+            | Expr::Brace { bbox, .. } => *bbox,
         }
     }
 
@@ -144,6 +156,18 @@ impl Expr {
                 body.collect_words(out);
                 if let Some(w) = close_word {
                     out.push(*w);
+                }
+            }
+            Expr::Brace {
+                body,
+                note,
+                piece_words,
+                ..
+            } => {
+                out.extend(piece_words.iter().copied());
+                body.collect_words(out);
+                if let Some(n) = note {
+                    n.collect_words(out);
                 }
             }
         }
@@ -213,6 +237,22 @@ impl Expr {
             }
             Expr::Fenced { body, bbox, .. } => {
                 body.map_rects(f);
+                *bbox = f(*bbox);
+            }
+            Expr::Brace {
+                body,
+                note,
+                rules,
+                bbox,
+                ..
+            } => {
+                body.map_rects(f);
+                if let Some(n) = note {
+                    n.map_rects(f);
+                }
+                for r in rules {
+                    *r = f(*r);
+                }
                 *bbox = f(*bbox);
             }
         }
@@ -285,13 +325,18 @@ pub(crate) struct FormulaNode {
     pub formula: Formula,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 enum RuleKind {
     Fraction,
     Radical(u32),
+    Brace {
+        under: bool,
+        piece_words: [u32; 4],
+        ext_rules: Vec<Rect>,
+    },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MathRule {
     rect: Rect,
     kind: RuleKind,
@@ -308,6 +353,16 @@ fn clean_symbol(text: &str) -> String {
 fn is_radical_glyph(text: &str) -> bool {
     let clean = clean_symbol(text);
     clean == "√"
+}
+
+/// Returns `Some(true)` for upward-curving horizontal brace tips (`⏞`) and
+/// `Some(false)` for downward-curving tips (`⏟`).
+fn horiz_brace_tip(text: &str) -> Option<bool> {
+    match clean_symbol(text).as_str() {
+        "⏞" => Some(true),
+        "⏟" => Some(false),
+        _ => None,
+    }
 }
 
 fn is_big_op(text: &str) -> Option<&'static str> {
@@ -400,13 +455,15 @@ fn overlaps_any(r: &Rect, boxes: &[Rect]) -> bool {
     boxes.iter().any(|b| b.intersection_area(&padded) > 0.0)
 }
 
-/// Classify candidate horizontal rules on a page into fraction bars and radical vincula.
+/// Classify candidate horizontal rules and brace assemblies on a page into
+/// horizontal braces, radical vincula, and fraction bars, recording doubts
+/// whenever brace geometry or bare-rule prose annotations are ambiguous.
 fn find_math_rules(
     ctx: &Ctx,
     available: &[bool],
     table_boxes: &[Rect],
     figures: &[Rect],
-) -> Vec<MathRule> {
+) -> (Vec<MathRule>, Vec<FormulaDoubt>) {
     let page = ctx.page;
     let body = ctx.stats.body.max(6.0);
     // Some PDF producers (dvips, ps2pdf, MathType) emit fraction bars and
@@ -439,24 +496,157 @@ fn find_math_rules(
         .collect();
 
     let mut out = Vec::new();
-    for rule in &rules {
-        // 1. Check for a radical sign touching the left end of this rule near its top.
-        let radical = avail_words
+    let mut rule_doubts = Vec::new();
+    let mut brace_consumed = vec![false; rules.len()];
+    let mut radical_rule = vec![false; rules.len()];
+
+    // Pass 1: Detect horizontal brace assemblies (\underbrace / \overbrace) from
+    // horizontal brace corner pieces (`⏞`, `⏟`) and consume any extension rules
+    // lying between them so they can never be misread as fraction bars.
+    let mut brace_pieces: Vec<(u32, &Word, bool)> = avail_words
+        .iter()
+        .filter_map(|&(id, w)| {
+            if overlaps_any(&w.bbox, table_boxes) || overlaps_any(&w.bbox, figures) {
+                return None;
+            }
+            horiz_brace_tip(&w.text).map(|up| (id, w, up))
+        })
+        .collect();
+    brace_pieces.sort_by(|a, b| {
+        a.1.bbox
+            .cy()
+            .total_cmp(&b.1.bbox.cy())
+            .then(a.1.bbox.x.total_cmp(&b.1.bbox.x))
+    });
+    let mut piece_bands: Vec<Vec<(u32, &Word, bool)>> = Vec::new();
+    for piece in brace_pieces {
+        match piece_bands.last_mut() {
+            Some(band) if (piece.1.bbox.cy() - band[0].1.bbox.cy()).abs() <= 0.42 * body => {
+                band.push(piece);
+            }
+            _ => piece_bands.push(vec![piece]),
+        }
+    }
+    let mut stray_pieces: Vec<(u32, &Word)> = Vec::new();
+    for mut band in piece_bands {
+        band.sort_by(|a, b| a.1.bbox.x.total_cmp(&b.1.bbox.x));
+        let mut i = 0;
+        while i < band.len() {
+            if i + 3 < band.len() {
+                let p = [&band[i], &band[i + 1], &band[i + 2], &band[i + 3]];
+                let under = p[0].2 && !p[1].2 && !p[2].2 && p[3].2;
+                let over = !p[0].2 && p[1].2 && p[2].2 && !p[3].2;
+                if under || over {
+                    let mut brect = p[0]
+                        .1
+                        .bbox
+                        .union(&p[1].1.bbox)
+                        .union(&p[2].1.bbox)
+                        .union(&p[3].1.bbox);
+                    let mut ext_rules = Vec::new();
+                    for (ri, r) in rules.iter().enumerate() {
+                        if !brace_consumed[ri]
+                            && (r.cy() - brect.cy()).abs() <= 0.65 * body
+                            && r.x >= brect.x - 0.35 * body
+                            && r.right() <= brect.right() + 0.35 * body
+                        {
+                            brace_consumed[ri] = true;
+                            ext_rules.push(*r);
+                            brect = brect.union(r);
+                        }
+                    }
+                    let slack = 0.45 * body;
+                    let mut top = brect.y;
+                    let mut bottom = brect.bottom();
+                    let above_reach = if under { 1.45 * body } else { 1.15 * body };
+                    let below_reach = if under { 1.15 * body } else { 1.45 * body };
+                    for &(wid, w) in &avail_words {
+                        if p.iter().any(|q| q.0 == wid) {
+                            continue;
+                        }
+                        if w.bbox.cx() < brect.x - slack || w.bbox.cx() > brect.right() + slack {
+                            continue;
+                        }
+                        if w.bbox.cy() < brect.cy() && brect.y - w.bbox.bottom() <= above_reach {
+                            top = top.min(w.bbox.y);
+                        } else if w.bbox.cy() > brect.cy()
+                            && w.bbox.y - brect.bottom() <= below_reach
+                        {
+                            bottom = bottom.max(w.bbox.bottom());
+                        }
+                    }
+                    out.push(MathRule {
+                        rect: brect,
+                        kind: RuleKind::Brace {
+                            under,
+                            piece_words: [p[0].0, p[1].0, p[2].0, p[3].0],
+                            ext_rules,
+                        },
+                        band_top: top,
+                        band_bottom: bottom,
+                    });
+                    i += 4;
+                    continue;
+                }
+            }
+            stray_pieces.push((band[i].0, band[i].1));
+            i += 1;
+        }
+    }
+    // Any horizontal rule abutting an incomplete/stray horizontal brace piece
+    // must NOT be promoted into a fraction; flag the region as doubtful.
+    for (ri, rule) in rules.iter().enumerate() {
+        if brace_consumed[ri] {
+            continue;
+        }
+        let abuts_stray = stray_pieces.iter().find(|(_, w)| {
+            (w.bbox.cy() - rule.cy()).abs() <= 0.7 * body
+                && ((w.bbox.right() - rule.x).abs() <= 0.55 * body
+                    || (w.bbox.x - rule.right()).abs() <= 0.55 * body
+                    || (w.bbox.cx() >= rule.x - 0.3 * body
+                        && w.bbox.cx() <= rule.right() + 0.3 * body))
+        });
+        if let Some((_, piece_word)) = abuts_stray {
+            brace_consumed[ri] = true;
+            rule_doubts.push(FormulaDoubt {
+                bbox: rule.union(&piece_word.bbox),
+                reason: "incomplete horizontal brace or ambiguous rule".to_owned(),
+            });
+        }
+    }
+
+    // Pass 2: Classify radical vincula FIRST so a radical overbar inside a
+    // denominator (e.g. `\frac{1}{\sqrt{w}}`) never blocks the enclosing fraction bar.
+    // Match at most one vinculum per `√` glyph, requiring the bar to begin past the
+    // left half of the radical sign so an enclosing fraction bar above `√` is never
+    // mistaken for its vinculum.
+    for &(sign_id, sign_word) in &avail_words {
+        if !is_radical_glyph(&sign_word.text)
+            || overlaps_any(&sign_word.bbox, table_boxes)
+            || overlaps_any(&sign_word.bbox, figures)
+        {
+            continue;
+        }
+        let best_rule = rules
             .iter()
-            .filter(|(_, w)| {
-                is_radical_glyph(&w.text)
-                    && w.bbox.right() >= rule.x - 0.55 * body
-                    && w.bbox.x <= rule.x + 0.35 * body
-                    && (rule.cy() - w.bbox.y).abs() <= 0.45 * body
-                    && w.bbox.bottom() >= rule.cy() + 0.35 * body
+            .enumerate()
+            .filter(|&(ri, rule)| {
+                !brace_consumed[ri]
+                    && !radical_rule[ri]
+                    && rule.x >= sign_word.bbox.x + 0.45 * sign_word.bbox.w
+                    && rule.x <= sign_word.bbox.right() + 0.55 * body
+                    && (rule.cy() - sign_word.bbox.y).abs() <= 0.45 * body
+                    && sign_word.bbox.bottom() >= rule.cy() + 0.35 * body
             })
-            .min_by(|a, b| {
-                (a.1.bbox.right() - rule.x)
-                    .abs()
-                    .total_cmp(&(b.1.bbox.right() - rule.x).abs())
+            .min_by(|(_, a), (_, b)| {
+                let score_a =
+                    (a.x - sign_word.bbox.right()).abs() + 2.0 * (a.cy() - sign_word.bbox.y).abs();
+                let score_b =
+                    (b.x - sign_word.bbox.right()).abs() + 2.0 * (b.cy() - sign_word.bbox.y).abs();
+                score_a.total_cmp(&score_b)
             });
 
-        if let Some(&(sign_id, sign_word)) = radical {
+        if let Some((ri, rule)) = best_rule {
             let slack = (0.4 * body).min(0.45 * rule.w + 1.5);
             let radicand: Vec<&Word> = avail_words
                 .iter()
@@ -475,17 +665,22 @@ fn find_math_rules(
                     .iter()
                     .map(|w| w.bbox.bottom())
                     .fold(sign_word.bbox.bottom(), f32::max);
+                radical_rule[ri] = true;
                 out.push(MathRule {
                     rect: *rule,
                     kind: RuleKind::Radical(sign_id),
                     band_top: top,
                     band_bottom: bottom,
                 });
-                continue;
             }
         }
+    }
 
-        // 2. Otherwise check whether this rule is a mathematical fraction bar.
+    // Pass 3: Classify remaining horizontal rules as mathematical fraction bars.
+    for (ri, rule) in rules.iter().enumerate() {
+        if brace_consumed[ri] || radical_rule[ri] {
+            continue;
+        }
         // Reject horizontal edges of chart bars or shaded panels.
         let touches_fill_bar = page.fills.iter().any(|f| {
             f.h >= 3.5
@@ -511,14 +706,19 @@ fn find_math_rules(
         let mut above: Vec<&Word> = Vec::new();
         let mut below: Vec<&Word> = Vec::new();
         for &(_, w) in &avail_words {
+            if horiz_brace_tip(&w.text).is_some() {
+                continue;
+            }
             if w.bbox.overlap_x(rule) <= 0.45 * w.bbox.w.max(0.1) {
                 continue;
             }
             let em = word_size(w).max(body * 0.6);
             if w.bbox.cy() < rule.cy() && rule.cy() - w.bbox.bottom() <= 1.25 * em {
-                // Stop if another horizontal rule lies strictly between w and rule.
-                let blocked = rules.iter().any(|other| {
-                    other.cy() > w.bbox.cy()
+                // Stop if another non-radical, non-brace horizontal rule lies strictly between w and rule.
+                let blocked = rules.iter().enumerate().any(|(oi, other)| {
+                    !radical_rule[oi]
+                        && !brace_consumed[oi]
+                        && other.cy() > w.bbox.cy()
                         && other.cy() < rule.cy() - 0.5
                         && other.overlap_x(&w.bbox) > 0.3 * w.bbox.w
                 });
@@ -526,10 +726,23 @@ fn find_math_rules(
                     above.push(w);
                 }
             } else if w.bbox.cy() > rule.cy() && w.bbox.y - rule.cy() <= 1.25 * em {
-                let blocked = rules.iter().any(|other| {
-                    other.cy() > rule.cy() + 0.5
-                        && other.cy() < w.bbox.cy()
-                        && other.overlap_x(&w.bbox) > 0.3 * w.bbox.w
+                let blocked = rules.iter().enumerate().any(|(oi, other)| {
+                    if radical_rule[oi]
+                        || brace_consumed[oi]
+                        || other.cy() <= rule.cy() + 0.5
+                        || other.cy() >= w.bbox.cy()
+                        || other.overlap_x(&w.bbox) <= 0.3 * w.bbox.w
+                    {
+                        return false;
+                    }
+                    // A thin overbar directly above a symbol (e.g. `\bar{X}` in `\frac{SD}{\bar{X}}`)
+                    // has no words between `rule` and `other`; only a nested fraction bar with a
+                    // numerator strictly between `rule` and `other` blocks `w`.
+                    avail_words.iter().any(|(_, mid)| {
+                        mid.bbox.cy() > rule.cy()
+                            && mid.bbox.cy() < other.cy()
+                            && mid.bbox.overlap_x(other) > 0.3 * mid.bbox.w.max(0.1)
+                    })
                 });
                 if !blocked {
                     below.push(w);
@@ -567,16 +780,30 @@ fn find_math_rules(
             continue;
         }
         // Reject tabular/chart rows of bare space-separated numbers (e.g. `21  16` over `9`
-        // or `2  2  1` over `5  2  1`) and sparse wide-gap labels spanning a wide divider.
+        // or `2  2  1` over `5  2  1`) while preserving single decimal numbers split across
+        // fonts (e.g. `5`, `.`, `6` in `\frac{5.6}{k}`).
         near_above.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
         near_below.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
         let chart_numbers = |ws: &[&Word]| {
-            ws.len() >= 2
-                && ws.iter().all(|w| {
+            if ws.len() < 2
+                || !ws.iter().all(|w| {
                     w.text
                         .chars()
                         .all(|c| c.is_ascii_digit() || matches!(c, '.' | '%'))
                 })
+            {
+                return false;
+            }
+            let mut clusters = 1usize;
+            for pair in ws.windows(2) {
+                let gap = pair[1].bbox.x - pair[0].bbox.right();
+                let decimal_join =
+                    (pair[0].text == "." || pair[1].text == ".") && gap < 0.35 * body;
+                if !decimal_join && gap >= 0.35 * body {
+                    clusters += 1;
+                }
+            }
+            clusters >= 2
         };
         let wide_gap = |ws: &[&Word], mult: f32| {
             ws.windows(2)
@@ -607,19 +834,24 @@ fn find_math_rules(
             continue;
         }
         // Coverage: at least one side must span a meaningful share of the rule
-        // (prevents wide section dividers from matching tiny stray words).
-        let max_w = (nr - nl).max(dr - dl);
+        // (measure the full above/below extent so a tall numerator with a narrow
+        // lower limit like `\sum_{i=1}^n X_i` over `n` still counts its full width).
+        let (al, ar) = span(&above);
+        let (bl, br) = span(&below);
+        let max_w = (ar - al).max(br - bl);
         if max_w < 0.38 * rule.w && rule.w - max_w > 1.4 * body {
             continue;
         }
         // Reject underlines above ordinary prose lines: if the denominator's
-        // baseline continues outside the rule with >= 2 multi-letter prose words,
-        // the rule is underlining the line above, not dividing a fraction.
+        // baseline continues nearby outside the rule with >= 2 multi-letter prose
+        // words (within the same column, not across a two-column gutter), the rule
+        // is underlining the line above, not dividing a fraction.
         let prose_outside_below = avail_words
             .iter()
             .filter(|(_, w)| {
                 (word_baseline(w) - den_base).abs() <= 0.3 * body
                     && (w.bbox.right() < rule.x - slack || w.bbox.x > rule.right() + slack)
+                    && (w.bbox.cx() - rule.cx()).abs() <= 0.38 * page.width
                     && is_prose_word(&w.text)
             })
             .count();
@@ -630,6 +862,35 @@ fn find_math_rules(
         let prose_below = near_below.iter().filter(|w| is_prose_word(&w.text)).count();
         if prose_above >= 3 && prose_below >= 3 {
             continue;
+        }
+
+        // Degraded bare-rule annotation check: if the numerator is purely
+        // mathematical and the denominator is set in smaller script-size type
+        // containing a non-math prose label (e.g. `k copies` or `n terms` under
+        // a degraded/unbraced rule), flag explicit doubt instead of asserting a
+        // confident division.
+        let max_above_sz = near_above
+            .iter()
+            .map(|w| word_size(w))
+            .fold(0.0f32, f32::max);
+        let max_below_sz = near_below
+            .iter()
+            .map(|w| word_size(w))
+            .fold(0.0f32, f32::max);
+        if prose_above == 0
+            && prose_below >= 1
+            && max_below_sz > 0.0
+            && max_below_sz <= 0.85 * max_above_sz
+        {
+            let top = above.iter().map(|w| w.bbox.y).fold(rule.cy(), f32::min);
+            let bottom = below
+                .iter()
+                .map(|w| w.bbox.bottom())
+                .fold(rule.cy(), f32::max);
+            rule_doubts.push(FormulaDoubt {
+                bbox: Rect::from_edges(rule.x, top, rule.right(), bottom),
+                reason: "horizontal rule divides expression and smaller prose label".to_owned(),
+            });
         }
 
         let top = above.iter().map(|w| w.bbox.y).fold(rule.cy(), f32::min);
@@ -644,7 +905,94 @@ fn find_math_rules(
             band_bottom: bottom,
         });
     }
-    out
+    (out, rule_doubts)
+}
+
+/// Detect whether a page has a two-column vertical gutter so displayed formulas
+/// in one column never swallow prose or headings from the adjacent column.
+fn detect_page_columns(page: &super::PageInput, available: &[bool], body: f32) -> Vec<(f32, f32)> {
+    let min_y = 0.08 * page.height;
+    let max_y = 0.92 * page.height;
+    let body_words: Vec<&Word> = page
+        .words
+        .iter()
+        .enumerate()
+        .filter(|&(i, w)| {
+            available[i] && !w.rotated && w.bbox.cy() >= min_y && w.bbox.cy() <= max_y
+        })
+        .map(|(_, w)| w)
+        .collect();
+    if body_words.len() < 24 || page.width < 20.0 * body {
+        return vec![(0.0, page.width)];
+    }
+    let scan_lo = (0.35 * page.width).floor() as i32;
+    let scan_hi = (0.65 * page.width).ceil() as i32;
+    let step = 2i32;
+    let mut best: Option<(f32, f32)> = None;
+    let mut cur_start: Option<f32> = None;
+    let mut x = scan_lo;
+    while x <= scan_hi {
+        let xf = x as f32;
+        let crosses = body_words
+            .iter()
+            .filter(|w| w.bbox.x < xf && w.bbox.right() > xf)
+            .count();
+        if crosses <= 1 {
+            if cur_start.is_none() {
+                cur_start = Some(xf);
+            }
+        } else if let Some(s) = cur_start.take() {
+            let e = (x - step) as f32;
+            if best.is_none_or(|(bs, be)| (e - s) > (be - bs)) {
+                best = Some((s, e));
+            }
+        }
+        x += step;
+    }
+    if let Some(s) = cur_start {
+        let e = scan_hi as f32;
+        if best.is_none_or(|(bs, be)| (e - s) > (be - bs)) {
+            best = Some((s, e));
+        }
+    }
+    if let Some((gx0, gx1)) = best
+        && gx1 - gx0 >= 1.0 * body
+    {
+        let left_cnt = body_words
+            .iter()
+            .filter(|w| w.bbox.right() <= gx0 + 2.0)
+            .count();
+        let right_cnt = body_words.iter().filter(|w| w.bbox.x >= gx1 - 2.0).count();
+        if left_cnt >= 12 && right_cnt >= 12 {
+            let mid = 0.5 * (gx0 + gx1);
+            return vec![(0.0, mid), (mid, page.width)];
+        }
+    }
+    vec![(0.0, page.width)]
+}
+
+fn has_math_relation(text: &str) -> bool {
+    text.contains(":=")
+        || text.chars().any(|c| {
+            matches!(
+                c,
+                '=' | '≤'
+                    | '≥'
+                    | '⩽'
+                    | '⩾'
+                    | '≈'
+                    | '≡'
+                    | '≠'
+                    | '→'
+                    | '↦'
+                    | '∈'
+                    | '⊂'
+                    | '⊆'
+                    | '∝'
+                    | '<'
+                    | '>'
+            )
+        })
 }
 
 /// Detect displayed mathematical formulas on a page and claim their words
@@ -658,14 +1006,41 @@ pub(crate) fn extract_display_formulas(
 ) -> Vec<FormulaNode> {
     let page = ctx.page;
     let body = ctx.stats.body.max(6.0);
-    let math_rules = find_math_rules(ctx, available, table_boxes, figures);
+    let (math_rules, rule_doubts) = find_math_rules(ctx, available, table_boxes, figures);
+    let columns = detect_page_columns(page, available, body);
+    let col_for_rect = |r: &Rect| -> usize {
+        if columns.len() == 2 {
+            if r.right() <= columns[0].1 + 0.5 * body {
+                return 0;
+            }
+            if r.x >= columns[1].0 - 0.5 * body {
+                return 1;
+            }
+        }
+        columns.len()
+    };
+    let col_bounds = |col_idx: usize| -> (f32, f32) {
+        if col_idx < columns.len() {
+            columns[col_idx]
+        } else {
+            (0.0, page.width)
+        }
+    };
 
-    // Also identify standalone tall display big-operators (e.g. \sum, \int)
-    // that may appear in display equations with no fraction bar.
-    let mut anchor_bands: Vec<(f32, f32, Rect)> = Vec::new();
+    // Anchor display equations on horizontal rules, rule doubts, tall display
+    // big-operators, and numbered linear equations carrying a marginal tag.
+    let mut anchor_bands: Vec<(usize, f32, f32, Rect)> = Vec::new();
     for mr in &math_rules {
         let bbox = Rect::from_edges(mr.rect.x, mr.band_top, mr.rect.right(), mr.band_bottom);
-        anchor_bands.push((mr.band_top, mr.band_bottom, bbox));
+        anchor_bands.push((col_for_rect(&bbox), mr.band_top, mr.band_bottom, bbox));
+    }
+    for rd in &rule_doubts {
+        anchor_bands.push((
+            col_for_rect(&rd.bbox),
+            rd.bbox.y - 0.5 * body,
+            rd.bbox.bottom() + 0.5 * body,
+            rd.bbox,
+        ));
     }
     for (id, w) in page.words.iter().enumerate() {
         if !available[id] || w.rotated {
@@ -677,38 +1052,129 @@ pub(crate) fn extract_display_formulas(
             && !overlaps_any(&w.bbox, figures)
         {
             anchor_bands.push((
+                col_for_rect(&w.bbox),
                 w.bbox.y - 0.65 * body,
                 w.bbox.bottom() + 0.65 * body,
                 w.bbox,
             ));
         }
     }
+
+    // Also anchor standalone numbered linear display equations (e.g. `y = Ax + b  (1)`
+    // or `x_i = (a_+ + a_-)/2  (A-6)`) inside each column when they carry a verified
+    // margin-separated equation label and an algebraic relation.
+    for (col_idx, &(col_x0, col_x1)) in columns.iter().enumerate() {
+        let mut col_words: Vec<u32> = (0..page.words.len() as u32)
+            .filter(|&id| {
+                if !available[id as usize] {
+                    return false;
+                }
+                let w = &page.words[id as usize];
+                !w.rotated
+                    && w.bbox.cx() >= col_x0
+                    && w.bbox.cx() <= col_x1
+                    && !overlaps_any(&w.bbox, table_boxes)
+                    && !overlaps_any(&w.bbox, figures)
+            })
+            .collect();
+        col_words.sort_by(|a, b| {
+            page.words[*a as usize]
+                .bbox
+                .cy()
+                .total_cmp(&page.words[*b as usize].bbox.cy())
+                .then(
+                    page.words[*a as usize]
+                        .bbox
+                        .x
+                        .total_cmp(&page.words[*b as usize].bbox.x),
+                )
+        });
+        let mut lines: Vec<(f32, Vec<u32>)> = Vec::new();
+        for id in col_words {
+            let cy = page.words[id as usize].bbox.cy();
+            match lines.last_mut() {
+                Some((lcy, ws)) if (cy - *lcy).abs() <= 0.48 * body => ws.push(id),
+                _ => lines.push((cy, vec![id])),
+            }
+        }
+        for (_, mut line_words) in lines {
+            if !(2..=28).contains(&line_words.len()) {
+                continue;
+            }
+            line_words.sort_by(|a, b| {
+                page.words[*a as usize]
+                    .bbox
+                    .x
+                    .total_cmp(&page.words[*b as usize].bbox.x)
+            });
+            let (label, expr_words) = extract_marginal_label(page, &line_words, body);
+            if label.is_none() || expr_words.len() < 2 {
+                continue;
+            }
+            let first_txt = page.words[expr_words[0] as usize].text.as_str();
+            if matches!(
+                first_txt,
+                "Table" | "Figure" | "Fig." | "Section" | "Sec." | "Note" | "NOTE" | "Step"
+            ) {
+                continue;
+            }
+            let prose_cnt = expr_words
+                .iter()
+                .filter(|&&id| is_prose_word(&page.words[id as usize].text))
+                .count();
+            let has_rel = expr_words
+                .iter()
+                .any(|&id| has_math_relation(&page.words[id as usize].text));
+            let has_curr = expr_words
+                .iter()
+                .any(|&id| is_currency(&page.words[id as usize].text));
+            if prose_cnt > 2 || !has_rel || has_curr {
+                continue;
+            }
+            let lbox = union_all(line_words.iter().map(|&id| page.words[id as usize].bbox));
+            // Skip if already covered by a 2D anchor band in this column.
+            let covered = anchor_bands.iter().any(|&(ac, at, ab, _)| {
+                (ac == col_idx || ac == columns.len())
+                    && lbox.cy() >= at - 0.2 * body
+                    && lbox.cy() <= ab + 0.2 * body
+            });
+            if !covered {
+                anchor_bands.push((col_idx, lbox.y, lbox.bottom(), lbox));
+            }
+        }
+    }
+
     if anchor_bands.is_empty() {
         return Vec::new();
     }
 
-    // Merge overlapping vertical anchor bands into distinct display-equation rows.
-    anchor_bands.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut bands: Vec<(f32, f32)> = Vec::new();
-    for (top, bottom, _) in anchor_bands {
+    // Merge overlapping vertical anchor bands within the same column into
+    // distinct display-equation rows.
+    anchor_bands.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut bands: Vec<(usize, f32, f32)> = Vec::new();
+    for (col_idx, top, bottom, _) in anchor_bands {
         match bands.last_mut() {
-            Some((cur_top, cur_bottom)) if top <= *cur_bottom + 0.35 * body => {
+            Some((cur_col, cur_top, cur_bottom))
+                if *cur_col == col_idx && top <= *cur_bottom + 0.05 * body =>
+            {
                 *cur_top = cur_top.min(top);
                 *cur_bottom = cur_bottom.max(bottom);
             }
-            _ => bands.push((top, bottom)),
+            _ => bands.push((col_idx, top, bottom)),
         }
     }
 
     let mut nodes = Vec::new();
-    for (mut top, mut bottom) in bands {
+    for (col_idx, mut top, mut bottom) in bands {
+        let (col_x0, col_x1) = col_bounds(col_idx);
+        let col_w = col_x1 - col_x0;
         // Expand band vertically to cover tall delimiters or nested subexpressions
-        // whose center lies inside [top, bottom].
+        // inside this column whose center lies inside [top, bottom].
         let mut changed = true;
         while changed {
             changed = false;
             for (id, w) in page.words.iter().enumerate() {
-                if !available[id] || w.rotated {
+                if !available[id] || w.rotated || w.bbox.cx() < col_x0 || w.bbox.cx() > col_x1 {
                     continue;
                 }
                 if w.bbox.cy() >= top - 0.15 * body && w.bbox.cy() <= bottom + 0.15 * body {
@@ -724,7 +1190,7 @@ pub(crate) fn extract_display_formulas(
             }
         }
 
-        // Gather all available words in this vertical band.
+        // Gather all available words in this column and vertical band.
         let mut band_words: Vec<u32> = (0..page.words.len() as u32)
             .filter(|&id| {
                 if !available[id as usize] {
@@ -732,6 +1198,8 @@ pub(crate) fn extract_display_formulas(
                 }
                 let w = &page.words[id as usize];
                 !w.rotated
+                    && w.bbox.cx() >= col_x0
+                    && w.bbox.cx() <= col_x1
                     && w.bbox.cy() >= top - 0.15 * body
                     && w.bbox.cy() <= bottom + 0.15 * body
             })
@@ -746,11 +1214,16 @@ pub(crate) fn extract_display_formulas(
                 .total_cmp(&page.words[*b as usize].bbox.x)
         });
 
-        // Gather math rules belonging to this band.
+        // Gather math rules belonging to this column and band.
         let band_rules: Vec<MathRule> = math_rules
             .iter()
-            .copied()
-            .filter(|mr| mr.rect.cy() >= top - 0.3 * body && mr.rect.cy() <= bottom + 0.3 * body)
+            .filter(|mr| {
+                mr.rect.cx() >= col_x0
+                    && mr.rect.cx() <= col_x1
+                    && mr.rect.cy() >= top - 0.3 * body
+                    && mr.rect.cy() <= bottom + 0.3 * body
+            })
+            .cloned()
             .collect();
 
         // Separate marginal equation label (right-margin or left-margin) if present.
@@ -779,7 +1252,7 @@ pub(crate) fn extract_display_formulas(
             // Without an explicit marginal equation tag, require low prose count
             // and avoid full-width prose sentences.
             prose_count <= 2
-                || (prose_count <= 3 && expr_bbox.w < 0.75 * page.width && !band_rules.is_empty())
+                || (prose_count <= 3 && expr_bbox.w < 0.75 * col_w && !band_rules.is_empty())
         };
         if !is_display {
             continue;
@@ -794,7 +1267,16 @@ pub(crate) fn extract_display_formulas(
             continue;
         }
 
-        let (tree, doubts) = build_expr(page, &expr_words, &band_rules, body);
+        let (tree, mut doubts) = build_expr(page, &expr_words, &band_rules, body);
+        for rd in &rule_doubts {
+            if rd.bbox.cx() >= col_x0
+                && rd.bbox.cx() <= col_x1
+                && rd.bbox.cy() >= top - 0.5 * body
+                && rd.bbox.cy() <= bottom + 0.5 * body
+            {
+                doubts.push(rd.clone());
+            }
+        }
         let latex = expr_to_latex(&tree);
 
         // Build literal source transcription from the owned words in canonical
@@ -820,7 +1302,13 @@ pub(crate) fn extract_display_formulas(
             taken[id as usize] = true;
         }
 
-        let rule_rects: Vec<Rect> = band_rules.iter().map(|mr| mr.rect).collect();
+        let mut rule_rects: Vec<Rect> = Vec::new();
+        for mr in &band_rules {
+            match &mr.kind {
+                RuleKind::Brace { ext_rules, .. } => rule_rects.extend(ext_rules.iter().copied()),
+                _ => rule_rects.push(mr.rect),
+            }
+        }
         nodes.push(FormulaNode {
             bbox,
             words: literal_ids,
@@ -1119,9 +1607,15 @@ fn build_expr(
         items.push(make_item(id, w));
     }
 
-    // Sort rules ascending by width so inner nested fractions/radicals reduce first.
+    // Sort rules so inner fractions and radicals reduce first (ascending width),
+    // and enclosing horizontal braces (\underbrace/\overbrace) reduce afterward
+    // so `\underbrace{\frac{x+1}{y}}_{\text{ratio}}` wraps the reduced fraction.
     let mut rules: Vec<MathRule> = band_rules.to_vec();
-    rules.sort_by(|a, b| a.rect.w.total_cmp(&b.rect.w));
+    rules.sort_by(|a, b| {
+        let a_brace = matches!(a.kind, RuleKind::Brace { .. });
+        let b_brace = matches!(b.kind, RuleKind::Brace { .. });
+        a_brace.cmp(&b_brace).then(a.rect.w.total_cmp(&b.rect.w))
+    });
     let mut used_rules = vec![false; rules.len()];
 
     // Pass 1: Reduce horizontal rules bottom-up (smallest width first).
@@ -1129,8 +1623,9 @@ fn build_expr(
         if used_rules[r_idx] {
             continue;
         }
-        match mr.kind {
+        match &mr.kind {
             RuleKind::Radical(sign_id) => {
+                let sign_id = *sign_id;
                 let Some(sign_pos) = items.iter().position(|it| it.word_id == Some(sign_id)) else {
                     continue;
                 };
@@ -1149,8 +1644,11 @@ fn build_expr(
                     .iter()
                     .enumerate()
                     .filter(|&(i, it)| {
+                        let protruding_close = matches!(it.delimiter, Some(')' | ']' | '}'))
+                            && it.bbox.cx() > mr.rect.right() + 0.05 * body;
                         i != sign_pos
                             && Some(i) != index_pos
+                            && !protruding_close
                             && it.bbox.cy() > mr.rect.cy()
                             && it.bbox.cy() <= sign_bbox.bottom() + 0.5 * body
                             && it.bbox.cx() >= mr.rect.x - slack
@@ -1256,10 +1754,16 @@ fn build_expr(
                 let mut above_idx = Vec::new();
                 let mut below_idx = Vec::new();
                 for (i, it) in items.iter().enumerate() {
-                    // Skip tall delimiters spanning across the fraction bar (they enclose it!).
+                    // Skip tall delimiters spanning across the fraction bar (they enclose it!)
+                    // and horizontal brace corner pieces belonging to an enclosing brace.
                     if it.delimiter.is_some()
                         && it.bbox.y < rule.cy() - 0.2 * body
                         && it.bbox.bottom() > rule.cy() + 0.2 * body
+                    {
+                        continue;
+                    }
+                    if let Expr::Atom { ref text, .. } = it.expr
+                        && horiz_brace_tip(text).is_some()
                     {
                         continue;
                     }
@@ -1326,6 +1830,157 @@ fn build_expr(
                     bbox: combined,
                     // TeX math axis sits ~0.25 em above the baseline.
                     baseline: rule.cy() + 0.25 * body,
+                    size: body,
+                    delimiter: None,
+                    big_op: None,
+                    word_id: None,
+                });
+                items = kept;
+                used_rules[r_idx] = true;
+            }
+            RuleKind::Brace {
+                under,
+                piece_words,
+                ext_rules,
+            } => {
+                let under = *under;
+                let piece_set: HashSet<u32> = piece_words.iter().copied().collect();
+                let brect = mr.rect;
+                let slack = 0.45 * body;
+                let mut piece_idx = Vec::new();
+                let mut body_idx = Vec::new();
+                let mut note_idx = Vec::new();
+                for (i, it) in items.iter().enumerate() {
+                    if it.word_id.is_some_and(|wid| piece_set.contains(&wid)) {
+                        piece_idx.push(i);
+                        continue;
+                    }
+                    // Skip tall delimiters spanning past the brace horizontally/vertically.
+                    if it.delimiter.is_some()
+                        && (it.bbox.cx() < brect.x - 0.1 * body
+                            || it.bbox.cx() > brect.right() + 0.1 * body)
+                    {
+                        continue;
+                    }
+                    let ov = it.bbox.overlap_x(&brect);
+                    if ov <= 0.45 * it.bbox.w.max(0.1)
+                        || it.bbox.cx() < brect.x - slack
+                        || it.bbox.cx() > brect.right() + slack
+                    {
+                        continue;
+                    }
+                    if under {
+                        if it.bbox.cy() < brect.cy() && brect.y - it.bbox.bottom() <= 1.55 * body {
+                            body_idx.push(i);
+                        } else if it.bbox.cy() > brect.cy()
+                            && it.bbox.y - brect.bottom() <= 1.2 * body
+                        {
+                            note_idx.push(i);
+                        }
+                    } else if it.bbox.cy() > brect.cy() && it.bbox.y - brect.bottom() <= 1.55 * body
+                    {
+                        body_idx.push(i);
+                    } else if it.bbox.cy() < brect.cy() && brect.y - it.bbox.bottom() <= 1.2 * body
+                    {
+                        note_idx.push(i);
+                    }
+                }
+                // A centered brace annotation like `k copies` under `a + b` can be slightly
+                // wider than the brace itself; pull in adjacent script-sized words sitting
+                // on the exact same note baseline without grabbing main-line operators.
+                if !note_idx.is_empty() {
+                    let mut note_left = note_idx
+                        .iter()
+                        .map(|&i| items[i].bbox.x)
+                        .fold(brect.x, f32::min);
+                    let mut note_right = note_idx
+                        .iter()
+                        .map(|&i| items[i].bbox.right())
+                        .fold(brect.right(), f32::max);
+                    let note_cy = note_idx.iter().map(|&i| items[i].bbox.cy()).sum::<f32>()
+                        / note_idx.len() as f32;
+                    let mut expanded = true;
+                    while expanded {
+                        expanded = false;
+                        for (i, it) in items.iter().enumerate() {
+                            if piece_idx.contains(&i)
+                                || body_idx.contains(&i)
+                                || note_idx.contains(&i)
+                                || it.delimiter.is_some()
+                                || it.size > 0.85 * body
+                            {
+                                continue;
+                            }
+                            let same_side = if under {
+                                it.bbox.cy() > brect.cy()
+                                    && it.bbox.y - brect.bottom() <= 1.2 * body
+                            } else {
+                                it.bbox.cy() < brect.cy()
+                                    && brect.y - it.bbox.bottom() <= 1.2 * body
+                            };
+                            if !same_side || (it.bbox.cy() - note_cy).abs() > 0.35 * body {
+                                continue;
+                            }
+                            let near_edge = (note_left - it.bbox.right() <= 0.65 * body
+                                && it.bbox.x < note_left)
+                                || (it.bbox.x - note_right <= 0.65 * body
+                                    && it.bbox.right() > note_right);
+                            if near_edge {
+                                note_idx.push(i);
+                                note_left = note_left.min(it.bbox.x);
+                                note_right = note_right.max(it.bbox.right());
+                                expanded = true;
+                            }
+                        }
+                    }
+                }
+                if body_idx.is_empty() {
+                    doubts.push(FormulaDoubt {
+                        bbox: brect,
+                        reason: "horizontal brace missing braced expression".to_owned(),
+                    });
+                    continue;
+                }
+                let remove_set: HashSet<usize> = piece_idx
+                    .iter()
+                    .chain(&body_idx)
+                    .chain(&note_idx)
+                    .copied()
+                    .collect();
+                let body_items: Vec<Item> = body_idx.iter().map(|&i| items[i].clone()).collect();
+                let body_base = body_items
+                    .iter()
+                    .map(|it| it.baseline)
+                    .fold(brect.cy(), f32::max);
+                let body_expr = reduce_flat_items(body_items, body);
+                let note_expr = if note_idx.is_empty() {
+                    None
+                } else {
+                    let note_items: Vec<Item> =
+                        note_idx.iter().map(|&i| items[i].clone()).collect();
+                    Some(Box::new(reduce_flat_items(note_items, body * 0.75)))
+                };
+                let mut combined = brect.union(&body_expr.bbox());
+                if let Some(ref n) = note_expr {
+                    combined = combined.union(&n.bbox());
+                }
+                let mut kept = Vec::with_capacity(items.len() - remove_set.len() + 1);
+                for (i, it) in items.into_iter().enumerate() {
+                    if !remove_set.contains(&i) {
+                        kept.push(it);
+                    }
+                }
+                kept.push(Item {
+                    expr: Expr::Brace {
+                        under,
+                        body: Box::new(body_expr),
+                        note: note_expr,
+                        piece_words: piece_words.to_vec(),
+                        rules: ext_rules.clone(),
+                        bbox: combined,
+                    },
+                    bbox: combined,
+                    baseline: body_base,
                     size: body,
                     delimiter: None,
                     big_op: None,
@@ -1639,16 +2294,29 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
                 } else {
                     prev.baseline - cur.baseline > 0.0
                 };
-                // Gather any horizontally contiguous tokens on the SAME script baseline
-                // (e.g. `-`, `λ`, `t` in `e^{-\lambda t}`).
+                // Gather horizontally contiguous tokens belonging to the same script
+                // group (including nested scripts such as `2^{n}` in `x^{2^{n}}` or
+                // `a_i` in `x^{a_i}`) while staying on the same side of `prev`'s
+                // baseline, then recursively reduce them at the script's type size.
                 let mut script_items = vec![cur.clone()];
                 let mut next = idx + 1;
                 while next < items.len() {
                     let cand = &items[next];
                     let last_s = script_items.last().unwrap();
                     let s_gap = cand.bbox.x - last_s.bbox.right();
+                    let same_side = if tall_prev {
+                        if raised {
+                            cand.bbox.cy() < prev.bbox.cy()
+                        } else {
+                            cand.bbox.cy() > prev.bbox.cy()
+                        }
+                    } else if raised {
+                        prev.baseline - cand.baseline >= 0.16 * prev.size.max(1.0)
+                    } else {
+                        cand.baseline - prev.baseline >= 0.08 * prev.size.max(1.0)
+                    };
                     if cand.size <= 0.86 * prev.size.max(body * 0.8)
-                        && (cand.baseline - last_s.baseline).abs() <= 0.25 * body
+                        && same_side
                         && (-0.2 * body..=0.45 * body).contains(&s_gap)
                     {
                         script_items.push(cand.clone());
@@ -1660,11 +2328,7 @@ fn reduce_flat_items(mut items: Vec<Item>, body: f32) -> Expr {
                 let script_expr = if script_items.len() == 1 {
                     script_items.pop().unwrap().expr
                 } else {
-                    let s_bbox = union_all(script_items.iter().map(|s| s.bbox));
-                    Expr::Seq {
-                        items: script_items.into_iter().map(|s| s.expr).collect(),
-                        bbox: s_bbox,
-                    }
+                    reduce_flat_items(script_items, cur.size.max(body * 0.5))
                 };
                 let new_bbox = prev.bbox.union(&script_expr.bbox());
                 let prev_expr = std::mem::replace(
@@ -1898,7 +2562,11 @@ pub fn expr_to_latex(expr: &Expr) -> String {
             None => format!("\\sqrt{{{}}}", expr_to_latex(body)),
         },
         Expr::Script { base, sup, sub, .. } => {
-            let mut out = expr_to_latex(base);
+            let mut out = if matches!(base.as_ref(), Expr::Script { .. }) {
+                format!("{{{}}}", expr_to_latex(base))
+            } else {
+                expr_to_latex(base)
+            };
             if let Some(s) = sub {
                 out.push_str(&format!("_{{{}}}", expr_to_latex(s)));
             }
@@ -1929,6 +2597,26 @@ pub fn expr_to_latex(expr: &Expr) -> String {
                 fence_cmd(close)
             )
         }
+        Expr::Brace {
+            under, body, note, ..
+        } => {
+            let cmd = if *under {
+                "\\underbrace"
+            } else {
+                "\\overbrace"
+            };
+            match note {
+                Some(n) => {
+                    let op = if *under { "_" } else { "^" };
+                    format!(
+                        "{cmd}{{{}}}{op}{{{}}}",
+                        expr_to_latex(body),
+                        expr_to_latex(n)
+                    )
+                }
+                None => format!("{cmd}{{{}}}", expr_to_latex(body)),
+            }
+        }
         Expr::Seq { items, .. } => {
             let mut out = String::new();
             for item in items {
@@ -1939,7 +2627,11 @@ pub fn expr_to_latex(expr: &Expr) -> String {
                 if !out.is_empty() {
                     let no_space_before =
                         matches!(piece.as_str(), "," | "." | ";" | ":" | ")" | "]" | "}");
-                    let no_space_after = out.ends_with(['(', '[', '{']);
+                    let decimal_join = out.ends_with('.')
+                        && out.len() >= 2
+                        && out.as_bytes()[out.len() - 2].is_ascii_digit()
+                        && piece.starts_with(|c: char| c.is_ascii_digit());
+                    let no_space_after = out.ends_with(['(', '[', '{']) || decimal_join;
                     if !no_space_before && !no_space_after {
                         out.push(' ');
                     }
@@ -2264,5 +2956,193 @@ mod tests {
             .expect("indexed radical formula");
         let formula = f.formula.as_ref().unwrap();
         assert_eq!(formula.latex, "\\sqrt[3]{\\frac{x + 1}{y}}");
+    }
+
+    #[test]
+    fn nested_exponent_recovers_power_tower() {
+        let mut two = word("2", 295.0, 92.0, 4.0, 5.2, 97.2);
+        two.size = 7.0;
+        let mut n = word("n", 299.5, 89.0, 3.6, 4.0, 93.0);
+        n.size = 5.2;
+        let page = PageInput {
+            number: 1,
+            width: 612.0,
+            height: 792.0,
+            words: vec![
+                word("Tower", 72.0, 60.0, 26.0, 8.0, 68.0),
+                word("test:", 102.0, 60.0, 20.0, 8.0, 68.0),
+                word("x", 289.0, 96.0, 5.4, 5.0, 101.0),
+                two,
+                n,
+                word("y", 294.0, 113.0, 5.0, 6.8, 118.0),
+                word("Done.", 72.0, 145.0, 24.0, 8.0, 153.0),
+            ],
+            rules: vec![Rect::new(288.0, 107.0, 16.5, 0.4)],
+            ..PageInput::default()
+        };
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![Font::default()],
+            pages: vec![page],
+            outline: vec![],
+        });
+        assert!(doc.stats.accounted());
+        let f = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Formula)
+            .expect("nested exponent formula");
+        assert_eq!(f.formula.as_ref().unwrap().latex, "\\frac{x^{2^{n}}}{y}");
+    }
+
+    #[test]
+    fn underbrace_around_fraction_and_beside_term_never_invents_division() {
+        let mut ratio = word("ratio", 275.0, 130.0, 18.0, 6.0, 136.0);
+        ratio.size = 7.0;
+        let mut k = word("k", 322.0, 121.0, 4.0, 5.5, 126.5);
+        k.size = 7.0;
+        let mut copies = word("copies", 328.0, 121.0, 22.0, 5.5, 126.5);
+        copies.size = 7.0;
+        let page = PageInput {
+            number: 1,
+            width: 612.0,
+            height: 792.0,
+            words: vec![
+                word("Brace", 72.0, 60.0, 24.0, 8.0, 68.0),
+                word("test:", 100.0, 60.0, 20.0, 8.0, 68.0),
+                word("x", 272.0, 97.0, 5.0, 5.0, 102.0),
+                word("+", 279.0, 96.0, 6.0, 6.0, 102.0),
+                word("1", 287.0, 96.0, 4.5, 6.0, 102.0),
+                word("y", 280.0, 113.0, 5.0, 6.5, 119.5),
+                word("⏞", 271.0, 122.0, 4.5, 3.0, 125.0),
+                word("⏟", 278.5, 124.2, 4.5, 3.0, 127.2),
+                word("⏟", 283.0, 124.2, 4.5, 3.0, 127.2),
+                word("⏞", 290.5, 122.0, 4.5, 3.0, 125.0),
+                ratio,
+                word("+", 305.0, 104.0, 6.5, 6.5, 110.5),
+                word("a", 326.0, 105.0, 5.0, 5.0, 110.0),
+                word("+", 333.0, 104.0, 6.0, 6.0, 110.0),
+                word("b", 341.0, 104.0, 4.5, 6.0, 110.0),
+                word("⏞", 325.0, 113.5, 4.5, 3.0, 116.5),
+                word("⏟", 331.5, 115.6, 4.5, 3.0, 118.6),
+                word("⏟", 336.0, 115.6, 4.5, 3.0, 118.6),
+                word("⏞", 342.5, 113.5, 4.5, 3.0, 116.5),
+                k,
+                copies,
+                word("Done.", 72.0, 165.0, 24.0, 8.0, 173.0),
+            ],
+            rules: vec![
+                Rect::new(272.0, 108.5, 21.0, 0.4),
+                Rect::new(275.5, 124.7, 3.5, 0.4),
+                Rect::new(287.0, 124.7, 3.5, 0.4),
+                Rect::new(329.5, 116.1, 2.5, 0.4),
+                Rect::new(340.0, 116.1, 2.5, 0.4),
+            ],
+            ..PageInput::default()
+        };
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![Font::default()],
+            pages: vec![page],
+            outline: vec![],
+        });
+        assert!(doc.stats.accounted());
+        let f = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Formula)
+            .expect("brace formula");
+        let formula = f.formula.as_ref().unwrap();
+        assert_eq!(
+            formula.latex,
+            "\\underbrace{\\frac{x + 1}{y}}_{ratio} + \\underbrace{a + b}_{k copies}"
+        );
+        assert!(formula.doubts.is_empty());
+    }
+
+    #[test]
+    fn narrow_fraction_over_radical_and_decimal_fraction_are_preserved() {
+        let page = PageInput {
+            number: 1,
+            width: 612.0,
+            height: 792.0,
+            words: vec![
+                word("Flow", 72.0, 60.0, 22.0, 8.0, 68.0),
+                word("law:", 98.0, 60.0, 18.0, 8.0, 68.0),
+                word("1", 246.0, 96.0, 4.5, 6.5, 102.5),
+                word("√", 240.5, 108.3, 8.5, 9.0, 117.3),
+                word("w", 249.5, 110.5, 7.0, 5.5, 116.0),
+                word("=", 264.0, 104.0, 6.5, 4.0, 108.0),
+                word("5", 278.0, 96.0, 4.8, 6.5, 102.5),
+                word(".", 283.1, 101.2, 2.0, 1.3, 102.5),
+                word("6", 285.4, 96.0, 4.8, 6.5, 102.5),
+                word("k", 281.5, 110.5, 5.0, 6.5, 117.0),
+                word("Done.", 72.0, 150.0, 24.0, 8.0, 158.0),
+            ],
+            rules: vec![
+                Rect::new(239.3, 106.3, 18.1, 0.4),
+                Rect::new(248.4, 108.5, 9.0, 0.4),
+                Rect::new(277.5, 106.3, 13.5, 0.4),
+            ],
+            ..PageInput::default()
+        };
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![Font::default()],
+            pages: vec![page],
+            outline: vec![],
+        });
+        assert!(doc.stats.accounted());
+        let f = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Formula)
+            .expect("radical denominator formula");
+        let formula = f.formula.as_ref().unwrap();
+        assert_eq!(formula.latex, "\\frac{1}{\\sqrt{w}} = \\frac{5.6}{k}");
+        assert!(formula.doubts.is_empty());
+    }
+
+    #[test]
+    fn degraded_bare_rule_prose_label_routes_to_review() {
+        let mut k = word("k", 298.0, 116.0, 4.0, 5.5, 121.5);
+        k.size = 7.0;
+        let mut copies = word("copies", 304.0, 116.0, 22.0, 5.5, 121.5);
+        copies.size = 7.0;
+        let page = PageInput {
+            number: 1,
+            width: 612.0,
+            height: 792.0,
+            words: vec![
+                word("Degraded", 72.0, 60.0, 40.0, 8.0, 68.0),
+                word("rule:", 116.0, 60.0, 20.0, 8.0, 68.0),
+                word("F", 295.0, 99.0, 6.5, 7.0, 106.0),
+                word("+", 304.0, 99.0, 6.0, 6.0, 105.0),
+                word("b", 313.0, 99.0, 5.0, 7.0, 106.0),
+                k,
+                copies,
+                word("Done.", 72.0, 150.0, 24.0, 8.0, 158.0),
+            ],
+            rules: vec![Rect::new(293.0, 111.5, 36.0, 0.5)],
+            ..PageInput::default()
+        };
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            fonts: vec![Font::default()],
+            pages: vec![page],
+            outline: vec![],
+        });
+        assert!(doc.stats.accounted());
+        let f = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Formula)
+            .expect("degraded bare-rule formula");
+        let formula = f.formula.as_ref().unwrap();
+        assert!(
+            !formula.doubts.is_empty(),
+            "must flag bare-rule prose label"
+        );
+        assert_eq!(doc.routing[0].tier, crate::layout::Tier::Review);
     }
 }
