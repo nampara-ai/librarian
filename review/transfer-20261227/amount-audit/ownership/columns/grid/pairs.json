@@ -1,0 +1,156 @@
+{
+  "generated": {
+    "exceptions": [
+      [
+        "orchid",
+        1,
+        "before",
+        [
+          "sign"
+        ]
+      ],
+      [
+        "orchid",
+        1,
+        "after",
+        [
+          "sign"
+        ]
+      ],
+      [
+        "orchid",
+        9,
+        "before",
+        [
+          "sign"
+        ]
+      ],
+      [
+        "orchid",
+        9,
+        "after",
+        [
+          "sign"
+        ]
+      ],
+      [
+        "orchid",
+        19,
+        "before",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        19,
+        "after",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        26,
+        "before",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        26,
+        "after",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        31,
+        "before",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        31,
+        "after",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        33,
+        "before",
+        [
+          "fragment"
+        ]
+      ],
+      [
+        "orchid",
+        33,
+        "after",
+        [
+          "fragment"
+        ]
+      ]
+    ],
+    "totals": {
+      "amount": {
+        "after_always_empty": 62,
+        "after_always_exact": 40,
+        "after_any_unsafe": 6,
+        "before_always_empty": 62,
+        "before_always_exact": 40,
+        "before_any_unsafe": 6,
+        "n": 108
+      },
+      "control": {
+        "after_always_empty": 36,
+        "before_always_empty": 36,
+        "n": 36
+      }
+    },
+    "unstable": []
+  },
+  "public": {
+    "intact_mapping_differences": [],
+    "n": 403,
+    "sign_comparator": {
+      "comparable_signs_after": 232,
+      "comparable_signs_before": 232,
+      "new_wrong_signs": 0,
+      "paired_signs": 232,
+      "removed_wrong_signs": 0,
+      "sign_regressions": 0,
+      "sign_repairs": 0,
+      "wrong_signs_after": 2,
+      "wrong_signs_before": 2
+    },
+    "transitions": [
+      [
+        "empty",
+        "empty",
+        155
+      ],
+      [
+        "exact",
+        "exact",
+        230
+      ],
+      [
+        "sign",
+        "sign",
+        2
+      ],
+      [
+        "unit",
+        "unit",
+        16
+      ]
+    ]
+  }
+}
