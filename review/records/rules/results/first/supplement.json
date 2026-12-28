@@ -1,0 +1,153 @@
+{
+  "inventory": {
+    "all": {
+      "hundredths": {
+        "missing_header": 225,
+        "other_unclaimed": 50
+      },
+      "integer": {
+        "missing_header": 322,
+        "missing_leading_label": 326,
+        "other_unclaimed": 502,
+        "represented": 214
+      },
+      "status": {
+        "missing_header": 592,
+        "missing_leading_label": 4595,
+        "other_unclaimed": 552,
+        "represented": 214,
+        "unclaimed_tenths": 1753
+      },
+      "tenths": {
+        "missing_header": 45,
+        "missing_leading_label": 4269,
+        "unclaimed_tenths": 1753
+      },
+      "totals": {
+        "documents": 35,
+        "figures": 214,
+        "numeric_cells": 7706,
+        "tables": 40,
+        "tables_with_numbers_and_no_figures": 30
+      }
+    },
+    "g19": {
+      "hundredths": {
+        "missing_header": 225,
+        "other_unclaimed": 50
+      },
+      "integer": {
+        "missing_header": 90,
+        "other_unclaimed": 20
+      },
+      "status": {
+        "missing_header": 360,
+        "other_unclaimed": 70,
+        "unclaimed_tenths": 1753
+      },
+      "tenths": {
+        "missing_header": 45,
+        "unclaimed_tenths": 1753
+      },
+      "totals": {
+        "documents": 10,
+        "figures": 0,
+        "numeric_cells": 2183,
+        "tables": 15,
+        "tables_with_numbers_and_no_figures": 15
+      }
+    },
+    "h41": {
+      "integer": {
+        "missing_header": 232,
+        "other_unclaimed": 482,
+        "represented": 214
+      },
+      "status": {
+        "missing_header": 232,
+        "other_unclaimed": 482,
+        "represented": 214
+      },
+      "totals": {
+        "documents": 10,
+        "figures": 214,
+        "numeric_cells": 928,
+        "tables": 10
+      }
+    },
+    "h8": {
+      "integer": {
+        "missing_leading_label": 326
+      },
+      "status": {
+        "missing_leading_label": 4595
+      },
+      "tenths": {
+        "missing_leading_label": 4269
+      },
+      "totals": {
+        "documents": 15,
+        "figures": 0,
+        "numeric_cells": 4595,
+        "tables": 15,
+        "tables_with_numbers_and_no_figures": 15
+      }
+    }
+  },
+  "posthoc": {
+    "all": {
+      "additional_claims": 104,
+      "additional_without_exact_hit": 0,
+      "gained": 104,
+      "hits": 305,
+      "lost": 0,
+      "multiple": 0,
+      "opposite_sign": 0,
+      "original_claims": 214,
+      "original_hits": 201,
+      "targets": 6137,
+      "unassigned": 5832,
+      "wrong": 0
+    },
+    "g19": {
+      "additional_claims": 104,
+      "additional_without_exact_hit": 0,
+      "gained": 104,
+      "hits": 104,
+      "lost": 0,
+      "multiple": 0,
+      "opposite_sign": 0,
+      "original_claims": 0,
+      "original_hits": 0,
+      "targets": 940,
+      "unassigned": 836,
+      "wrong": 0
+    },
+    "h41": {
+      "additional_without_exact_hit": 0,
+      "gained": 0,
+      "hits": 201,
+      "lost": 0,
+      "multiple": 0,
+      "opposite_sign": 0,
+      "original_claims": 214,
+      "original_hits": 201,
+      "targets": 928,
+      "unassigned": 727,
+      "wrong": 0
+    },
+    "h8": {
+      "additional_without_exact_hit": 0,
+      "gained": 0,
+      "hits": 0,
+      "lost": 0,
+      "multiple": 0,
+      "opposite_sign": 0,
+      "original_claims": 0,
+      "original_hits": 0,
+      "targets": 4269,
+      "unassigned": 4269,
+      "wrong": 0
+    }
+  }
+}

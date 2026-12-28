@@ -1,0 +1,25 @@
+{
+  "comparisons": [
+    {
+      "byte_overlaps": 0,
+      "empty_pages": 0,
+      "files": 200,
+      "page_pixel_overlaps": 0,
+      "page_text_overlaps": 0,
+      "pages": 200
+    },
+    {
+      "byte_overlaps": 0,
+      "empty_pages": 94,
+      "files": 1010,
+      "page_pixel_overlaps": 0,
+      "page_text_overlaps": 0,
+      "pages": 1012
+    }
+  ],
+  "full_archives": {
+    "empty_pages": 0,
+    "files": 15,
+    "pages": 182
+  }
+}

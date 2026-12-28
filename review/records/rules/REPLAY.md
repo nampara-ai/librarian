@@ -6,9 +6,11 @@ Use private scratch directories outside the checkout. Keep source files, rendere
 
 * PREVIOUS is the [prior integration](https://github.com/nampara-ai/librarian/commit/894abf5e617a8dfbba9c434337e6d529f214159d) published with results at 42f45c2.
 * BEFORE is the [combined baseline](https://github.com/nampara-ai/librarian/commit/b102c50b6173fb50aba2f8d4935c11b5453d38bd), including Root through 9c409af.
-* AFTER is the [parser change](https://github.com/nampara-ai/librarian/commit/0adb5c4dcd8d75c60863c7239e081daab669fdd4).
+* FIRST is the [initial parser change](https://github.com/nampara-ai/librarian/commit/0adb5c4dcd8d75c60863c7239e081daab669fdd4).
 
-Build separate clean checkouts with Rust 1.96.0. Set PREVIOUS, BEFORE and AFTER to the absolute paths to the resulting executables. Use the same local PDFium library for all runs. Set PDFIUM and SO to that library, BENCH to the absolute tools/bench directory in the final checkout. Start with an empty library and the Fast configuration, with no OCR or model assets. The two primary arms are also named rootplus and candidate in the receipts.
+* AFTER is the [guarded parser](https://github.com/nampara-ai/librarian/commit/d1bbdc9e8d392a05b7deed305ebca50c1103db3b).
+
+Build separate clean checkouts with Rust 1.96.0. Set PREVIOUS, BEFORE, FIRST and AFTER to the absolute paths to the resulting executables. Use the same local PDFium library for all runs. Set PDFIUM and SO to that library, BENCH to the absolute tools/bench directory in the final checkout. Start with an empty library and the Fast configuration, with no OCR or model assets. The two primary arms are also named rootplus and candidate in the receipts.
 
 ```bash
 umask 077
@@ -22,7 +24,7 @@ python -m ruff check tools
 
 ## Independent tests
 
-Follow the [Federal Reserve instructions](../../../tools/bench/record_reserve/frb_records.md) and [crossed designs protocol](../../../tools/bench/record_challenge/PROTOCOL.md) in separate scratch directories. Use all three builds. Keep the script and truth pins intact. The financial reports compare published tables in two formats. The synthetic test varies drawing commands while holding printed text and coordinates fixed. Publisher series and original designs are the independent comparison units. Report measurements from each protocol separately.
+Follow the [Federal Reserve instructions](../../../tools/bench/record_reserve/frb_records.md) and [crossed designs protocol](../../../tools/bench/record_challenge/PROTOCOL.md) in separate scratch directories. For the initial run use PREVIOUS, BEFORE and FIRST. For the guarded replay use BEFORE and AFTER. The candidate key refers to FIRST under results/first and to AFTER under results. The baseline is always BEFORE. Keep the script and truth pins intact. The financial reports compare published tables in two formats. The synthetic test varies drawing commands while holding printed text and coordinates fixed. Publisher series and original designs are the independent comparison units. Report measurements from each protocol separately.
 
 ## Development controls and regression suites
 
