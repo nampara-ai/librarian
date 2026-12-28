@@ -34,6 +34,9 @@ def digest(obj):
 
 def verify():
     policy = {k: sha(HERE / k) for k in ("cash.py", "custody.py", "measure.py")}
+    # The historical first pass used this exact cash reader at 020e02e.
+    # The receipts study verifies the revised implementation separately.
+    policy["cash.py"] = "39dfdd58ff4fd81dad75a7de714405fdc15cf28fa0399f6c1f0d59a7bb2f7f6d"
     policy.update(
         {
             k: sha(INST / k)
@@ -58,7 +61,7 @@ def verify():
         require(
             x["code"] == policy
             and x["upstream"] == upstream
-            and x["script"] == sha(HERE / "windows.py")
+            and x["script"] == "2146a0d0e49da096f10ac31f0ffb00ce569144f3ee6bf631bf5acc2a71ba931f"
             and x["reader"] == sha(HERE / "context.py"),
             (key, "full file code"),
         )

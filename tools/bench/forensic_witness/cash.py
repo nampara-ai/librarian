@@ -8,6 +8,7 @@ from copy import deepcopy
 from decimal import Decimal, localcontext
 from itertools import pairwise, permutations
 
+import binding
 import custody
 
 ledger = custody.ledger
@@ -463,21 +464,6 @@ def stitch(doc, rep, stats):
         r"cash\s+flows?", p.text([w for line in left.lines[: start + 2] for w in line]), re.I
     ):
         return rep
-    # An independent scale declaration or a new statement title needs its own evidence.
-    if any(
-        re.fullmatch(
-            r"\(?\s*(?:amounts? |dollars? )?(?:in )?(?:thousands?|millions?|billions?)\s*\)?",
-            p.text(line),
-            re.I,
-        )
-        or re.search(
-            r"statements? of (?:income|operations|equity|earnings)|balance sheets?",
-            p.text(line),
-            re.I,
-        )
-        for line in right.lines
-    ):
-        return rep
     units = {u for row in src["rows"] for u in row["formats"] if u in annual.CASH}
     units.update(
         w.t
@@ -487,17 +473,6 @@ def stitch(doc, rep, stats):
     )
     if len(units) > 1:
         return rep
-    for line in right.lines:
-        # A single fiscal year in a running footer does not form a new column band.
-        if (
-            sum(
-                annual.YEAR.fullmatch(w.t) is not None
-                for w in line
-                if w.r >= edges[0] - (edges[1] - edges[0]) / 2
-            )
-            >= 2
-        ):
-            return rep
     lrows, rrows = records(left, edges, start), records(right, edges, -1)
     pages = {q["number"]: q for q in (first, second)}
     proof = witness(stamp(lrows, src["page"]), stamp(rrows, second["number"]), years, pages)
@@ -545,6 +520,10 @@ def stitch(doc, rep, stats):
     )
     if proof2 != proof:
         return rep
+    link, reasons = binding.binding(left, right, first_new["rows"], rrows, years, proof, edges)
+    if reasons:
+        stats.update(reasons)
+        return rep
     end = dict(
         page=second["number"],
         header_page=src["page"],
@@ -553,9 +532,8 @@ def stitch(doc, rep, stats):
         review=["experimental", "carried_header", "cash_reconciliation"],
         rows=rrows,
         positions=src["positions"][:],
-        context_word_ids=[],
-        title="",
-        unit="",
+        caption_link=link,
+        **binding.context(right, link),
         held_word_ids=[],
         cash_proof=proof,
     )
@@ -682,7 +660,23 @@ def index(doc, report, h):
             )
             if proof != t["cash_proof"]:
                 raise ValueError("Broken cash reconciliation")
+            left, right = custody.Paper(pages[previous["page"]]), custody.Paper(pages[t["page"]])
+            edges = annual.lanes(previous, {w.i: w for line in left.lines for w in line})
+            if not edges:
+                raise ValueError("Lost original column geometry")
+            link, reasons = binding.binding(
+                left, right, previous["rows"], t["rows"], years, proof, edges
+            )
+            if (
+                reasons
+                or t.get("caption_link") != link
+                or any(t[k] != v for k, v in binding.context(right, link).items())
+            ):
+                raise ValueError("Changed or conflicting continuation context")
             meta = output["tables"][t["id"]]
+            meta["caption_link"] = link
+            meta["opening_unit"] = previous["unit"]
+            meta["opening_title"] = previous["title"]
             meta["cash_proof"] = proof
             meta["period_source"] = previous["id"]
         if "leader_footing" in t:

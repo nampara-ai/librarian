@@ -1,0 +1,56 @@
+{
+  "checks": {
+    "carry": 10,
+    "closing": 15,
+    "continuing": 3,
+    "discontinued": 3,
+    "distinct_components": 6,
+    "distribution_bridge": 3,
+    "financing": 15,
+    "fx_required": 6,
+    "investing": 15,
+    "operating": 12,
+    "ordinary_movement": 9,
+    "restricted_cash": 6,
+    "shared_totals": 30
+  },
+  "counts": {
+    "j0": {
+      "amounts": 136,
+      "dash": 17,
+      "negative": 72,
+      "rows": 51
+    },
+    "j1": {
+      "amounts": 128,
+      "dash": 16,
+      "negative": 69,
+      "rows": 48
+    },
+    "k0": {
+      "amounts": 100,
+      "dash": 2,
+      "negative": 49,
+      "rows": 34
+    },
+    "k1": {
+      "amounts": 97,
+      "dash": 2,
+      "negative": 46,
+      "rows": 33
+    },
+    "m0@1": {
+      "amounts": 97,
+      "dash": 8,
+      "negative": 43,
+      "rows": 35
+    },
+    "m0@2": {
+      "amounts": 57,
+      "dash": 3,
+      "negative": 20,
+      "rows": 20
+    }
+  },
+  "paired_labels": 5
+}

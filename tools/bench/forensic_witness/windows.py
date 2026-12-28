@@ -16,8 +16,9 @@ ledger = cash.ledger
 reader = ledger.reader
 
 
-def windows(doc, report, h):
+def proposals(doc, report):
     """Keep the original document address space and exclude cross-window dependencies."""
+    h = report["layout_blake3"]
     bypage = defaultdict(list)
     held = defaultdict(list)
     for t in report["tables"]:
@@ -52,8 +53,12 @@ def windows(doc, report, h):
             decision = cash.propose(view, baseline, stats)
             if decision is baseline:
                 continue
-            index = cash.index(view, decision, h)
-            yield span, index, stats
+            yield span, view, decision, stats
+
+
+def windows(doc, report, h):
+    for span, view, decision, stats in proposals(doc, report):
+        yield span, cash.index(view, decision, h), stats
 
 
 def reconcile(outcomes, stats):

@@ -1,0 +1,180 @@
+{
+  "acquisition": "instance_dots9/acquisition.json",
+  "label_boxes": "b6d0ff6cfe235d07023c9d5e5b603b9471996a1680bd1e66f84ebc4031aea622",
+  "queries": [
+    {
+      "absent": "k1",
+      "label": "Dividends paid to common shareholders",
+      "present": "k0",
+      "row": 24
+    },
+    {
+      "absent": "k1",
+      "label": "Distributions paid to redeemable noncontrolling interests",
+      "present": "k0",
+      "row": 25
+    },
+    {
+      "absent": "k0",
+      "label": "Distributions paid to partners",
+      "present": "k1",
+      "row": 24
+    },
+    {
+      "absent": "j1",
+      "label": "Dividends paid to stockholders",
+      "present": "j0",
+      "row": 42
+    },
+    {
+      "absent": "j0",
+      "label": "Dividends paid to Dow Inc.",
+      "present": "j1",
+      "row": 39
+    }
+  ],
+  "selection": [
+    33,
+    39,
+    15
+  ],
+  "sources": {
+    "j0": {
+      "cuts": [
+        411,
+        461,
+        511
+      ],
+      "entity": "Dow Inc. and Subsidiaries",
+      "joins": {
+        "29": 3
+      },
+      "page": 75,
+      "sha256": "fe2cd60c66e8c2c00f8c5c6b51d78f4590eb56cd229d76cc1884c2dca75a9f30",
+      "unit": "millions",
+      "url": "https://s23.q4cdn.com/981382065/files/doc_financials/2025/q4/DOW-INC-2025-10K-FINAL.pdf",
+      "y": [
+        70,
+        745
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "j1": {
+      "cuts": [
+        411,
+        461,
+        511
+      ],
+      "entity": "The Dow Chemical Company and Subsidiaries",
+      "joins": {
+        "27": 3
+      },
+      "page": 80,
+      "sha256": "fe2cd60c66e8c2c00f8c5c6b51d78f4590eb56cd229d76cc1884c2dca75a9f30",
+      "unit": "millions",
+      "url": "https://s23.q4cdn.com/981382065/files/doc_financials/2025/q4/DOW-INC-2025-10K-FINAL.pdf",
+      "y": [
+        97,
+        735
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k0": {
+      "cuts": [
+        380,
+        444,
+        504
+      ],
+      "entity": "Urban Edge Properties",
+      "joins": {
+        "17": 2
+      },
+      "page": 54,
+      "sha256": "7eca8d7c00a6536e83a5d80d4bfd218e2e31663662e13f320c76ee8ab28ff2ac",
+      "unit": "thousands",
+      "url": "https://s203.q4cdn.com/606204294/files/doc_financials/2025/ar/Form-10-K-2025.pdf",
+      "y": [
+        115,
+        640
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k1": {
+      "cuts": [
+        380,
+        444,
+        504
+      ],
+      "entity": "Urban Edge Properties LP",
+      "joins": {
+        "17": 2
+      },
+      "page": 59,
+      "sha256": "7eca8d7c00a6536e83a5d80d4bfd218e2e31663662e13f320c76ee8ab28ff2ac",
+      "unit": "thousands",
+      "url": "https://s203.q4cdn.com/606204294/files/doc_financials/2025/ar/Form-10-K-2025.pdf",
+      "y": [
+        116,
+        640
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "m0": {
+      "entity": "Valley National Bancorp",
+      "page": 96,
+      "panels": [
+        {
+          "cuts": [
+            350,
+            426,
+            496
+          ],
+          "joins": {
+            "11": 2
+          },
+          "y": [
+            119,
+            740
+          ]
+        },
+        {
+          "cuts": [
+            350,
+            426,
+            496
+          ],
+          "joins": {},
+          "y": [
+            114,
+            437
+          ]
+        }
+      ],
+      "sha256": "ecdbc24de0a43df911b29c2ede4fab0a5650c0cd59ecdf90a5e573a4a8fb7d68",
+      "unit": "thousands",
+      "url": "https://s204.q4cdn.com/203646286/files/doc_financials/2025/ar/VLY-2025-Annual-Report.pdf",
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  },
+  "truth": "c342f84bbd4ee94c0e95d5322f5c415bdc7ae64797624cfbca58f1b3f6435ba1"
+}
