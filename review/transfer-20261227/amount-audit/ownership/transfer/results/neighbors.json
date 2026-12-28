@@ -1,0 +1,254 @@
+[
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "grain",
+    "neighbor": 3,
+    "result": "exact",
+    "target": 2
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "grain",
+    "neighbor": 8,
+    "result": "empty",
+    "target": 9
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "grain",
+    "neighbor": 11,
+    "result": "exact",
+    "target": 10
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "grain",
+    "neighbor": 16,
+    "result": "exact",
+    "target": 17
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "grain",
+    "neighbor": 19,
+    "result": "exact",
+    "target": 18
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "loom",
+    "neighbor": 2,
+    "result": "exact",
+    "target": 3
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "loom",
+    "neighbor": 4,
+    "result": "exact",
+    "target": 5
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "loom",
+    "neighbor": 9,
+    "result": "empty",
+    "target": 8
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "loom",
+    "neighbor": 12,
+    "result": "exact",
+    "target": 13
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "loom",
+    "neighbor": 15,
+    "result": "exact",
+    "target": 14
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "relief",
+    "neighbor": 1,
+    "result": "exact",
+    "target": 0
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "relief",
+    "neighbor": 4,
+    "result": "exact",
+    "target": 5
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "relief",
+    "neighbor": 12,
+    "result": "exact",
+    "target": 13
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "relief",
+    "neighbor": 17,
+    "result": "exact",
+    "target": 16
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "relief",
+    "neighbor": 19,
+    "result": "exact",
+    "target": 18
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "station",
+    "neighbor": 3,
+    "result": "exact",
+    "target": 2
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "station",
+    "neighbor": 6,
+    "result": "exact",
+    "target": 7
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "station",
+    "neighbor": 9,
+    "result": "exact",
+    "target": 8
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "station",
+    "neighbor": 10,
+    "result": "exact",
+    "target": 11
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": true,
+    "design": "station",
+    "neighbor": 14,
+    "result": "exact",
+    "target": 15
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "station",
+    "neighbor": 19,
+    "result": "exact",
+    "target": 18
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 1,
+    "result": "empty",
+    "target": 0
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 2,
+    "result": "empty",
+    "target": 3
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 4,
+    "result": "empty",
+    "target": 5
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 7,
+    "result": "empty",
+    "target": 6
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 11,
+    "result": "empty",
+    "target": 10
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 14,
+    "result": "empty",
+    "target": 15
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "camera",
+    "neighbor": 19,
+    "result": "empty",
+    "target": 18
+  }
+]

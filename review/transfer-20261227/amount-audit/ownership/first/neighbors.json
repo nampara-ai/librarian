@@ -1,0 +1,272 @@
+[
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 3,
+    "result": "exact",
+    "target": 2
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 5,
+    "result": "exact",
+    "target": 4
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "clinic",
+    "neighbor": 6,
+    "result": "empty",
+    "target": 7
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 8,
+    "result": "exact",
+    "target": 9
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 10,
+    "result": "exact",
+    "target": 11
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 13,
+    "result": "exact",
+    "target": 12
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "clinic",
+    "neighbor": 16,
+    "result": "exact",
+    "target": 17
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "museum",
+    "neighbor": 0,
+    "result": "empty",
+    "target": 1
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "museum",
+    "neighbor": 2,
+    "result": "empty",
+    "target": 3
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "museum",
+    "neighbor": 5,
+    "result": "empty",
+    "target": 4
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "museum",
+    "neighbor": 11,
+    "result": "empty",
+    "target": 10
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": false,
+    "design": "museum",
+    "neighbor": 13,
+    "result": "exact",
+    "target": 12
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": false,
+    "design": "museum",
+    "neighbor": 16,
+    "result": "exact",
+    "target": 17
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "museum",
+    "neighbor": 18,
+    "result": "empty",
+    "target": 19
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "port",
+    "neighbor": 1,
+    "result": "empty",
+    "target": 0
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "port",
+    "neighbor": 2,
+    "result": "empty",
+    "target": 3
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "port",
+    "neighbor": 8,
+    "result": "empty",
+    "target": 9
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "port",
+    "neighbor": 10,
+    "result": "empty",
+    "target": 11
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "port",
+    "neighbor": 13,
+    "result": "empty",
+    "target": 12
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": false,
+    "design": "port",
+    "neighbor": 14,
+    "result": "exact",
+    "target": 15
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": false,
+    "design": "port",
+    "neighbor": 17,
+    "result": "exact",
+    "target": 16
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "paper",
+    "neighbor": 1,
+    "result": "empty",
+    "target": 0
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "paper",
+    "neighbor": 8,
+    "result": "empty",
+    "target": 9
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "paper",
+    "neighbor": 10,
+    "result": "empty",
+    "target": 11
+  },
+  {
+    "alignment": "unknown",
+    "border": "open",
+    "box": null,
+    "design": "paper",
+    "neighbor": 17,
+    "result": "empty",
+    "target": 16
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "orchard",
+    "neighbor": 0,
+    "result": "empty",
+    "target": 1
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "orchard",
+    "neighbor": 4,
+    "result": "empty",
+    "target": 5
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "orchard",
+    "neighbor": 10,
+    "result": "empty",
+    "target": 11
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "orchard",
+    "neighbor": 13,
+    "result": "empty",
+    "target": 12
+  },
+  {
+    "alignment": "unknown",
+    "border": "ruled",
+    "box": null,
+    "design": "orchard",
+    "neighbor": 19,
+    "result": "empty",
+    "target": 18
+  }
+]
