@@ -591,7 +591,7 @@ fn pixel_page(pdf: &PdfDocument<'_>, index: usize) -> Result<PageInput> {
         width,
         height,
         images: vec![sheet],
-        overlays: Some(pdf_overlays(&page, display, width)),
+        overlays: Some(pdf_overlays(&page, display, width, OverlayScope::All)),
         ..Default::default()
     })
 }
@@ -1580,12 +1580,19 @@ fn markup(page: &PdfPage<'_>, display: Display) -> Vec<(Rect, Marks)> {
     found
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum OverlayScope {
+    All,
+    Redactions,
+}
+
 // The appearance is what an operator can compare to the rest of the page.
 // Never read raw annotation contents, control values or signature payloads.
 fn pdf_overlays(
     page: &PdfPage<'_>,
     display: Display,
     width: f32,
+    scope: OverlayScope,
 ) -> librarian_core::layout::Overlays {
     use PdfFormFieldType as F;
     use PdfPageAnnotationType as A;
@@ -1602,7 +1609,21 @@ fn pdf_overlays(
             survey.complete = false;
             continue;
         };
-        let kind = match a.annotation_type() {
+        let subtype = a.annotation_type();
+        if let OverlayScope::Redactions = scope {
+            // Check every subtype, including hidden slots. Only redaction
+            // geometry belongs to this audit. A popup can be outside the
+            // crop box without obscuring the disposition of a redaction.
+            match subtype {
+                A::Redacted => {}
+                A::Unknown => {
+                    survey.complete = false;
+                    continue;
+                }
+                _ => continue,
+            }
+        }
+        let kind = match subtype {
             A::Link => continue, // Surveyed by the link reader.
             A::Text | A::Popup => Kind::Note,
             A::FileAttachment => Kind::Attachment,
@@ -2031,6 +2052,7 @@ fn page_geometry(page: &PdfPage<'_>) -> (f32, f32, Display) {
 pub(crate) fn original_overlays(
     page: &PdfPage<'_>,
     p: &PageInput,
+    scope: OverlayScope,
 ) -> (librarian_core::layout::Overlays, bool) {
     let (width, height, display) = page_geometry(page);
     // Fallback dimensions can be useful to open the page. They do not
@@ -2038,7 +2060,7 @@ pub(crate) fn original_overlays(
     let same = display.verified_bounds
         && (width, height) == (p.width, p.height)
         && p.pdf_to_view == Some(display.matrix());
-    (pdf_overlays(page, display, width), same)
+    (pdf_overlays(page, display, width, scope), same)
 }
 
 fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
@@ -2470,7 +2492,7 @@ fn mine_pdf(
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
         let mut covered_text = Vec::new();
-        let mut overlays = studio.then(|| pdf_overlays(&page, display, width));
+        let mut overlays = studio.then(|| pdf_overlays(&page, display, width, OverlayScope::All));
         if let Some(survey) = &mut overlays {
             let mut remaining = 2_000_000;
             for run in paint::inspect(&page, display, check)? {

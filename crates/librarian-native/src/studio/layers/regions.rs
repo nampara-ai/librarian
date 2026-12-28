@@ -185,7 +185,7 @@ impl Project {
             let request = self.ink_request(n, DETAIL)?;
             let (annotations, same) = {
                 let page = doc.pages().get((n - 1).try_into()?)?;
-                crate::parse::original_overlays(&page, p)
+                crate::parse::original_overlays(&page, p, crate::parse::OverlayScope::Redactions)
             };
             ensure!(same, "Cannot match source geometry on page {n}");
             let image = request
@@ -286,7 +286,7 @@ impl Project {
             } else {
                 "no_candidates"
             },
-            scope: "Selected pages only. Dark horizontal bands, uniform shaded panels and redaction annotations. Bounds in top-left page points, original word slots zero-based. Both false alarms and missed marks are possible. Never use this report to certify redaction.",
+            scope: "Selected pages only. Dark horizontal bands, uniform shaded panels and redaction annotations. Annotation completeness covers subtype checks and redaction geometry only. Bounds in top-left page points, original word slots zero-based. Both false alarms and missed marks are possible. Never use this report to certify redaction.",
             version: self.version.clone(),
             pixels_only: self.pixels_only(),
             pages: output,
