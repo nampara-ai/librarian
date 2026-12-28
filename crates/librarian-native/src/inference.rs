@@ -67,12 +67,35 @@ pub fn measure_room(room: fn() -> Option<u64>) {
     let _ = ROOM.set(room);
 }
 
+fn room() -> Option<u64> {
+    ROOM.get().and_then(|room| room())
+}
+
 /// Whether one more page reader fits. Other programs may have taken the memory
 /// that was free when the work was planned.
 pub fn roomy() -> bool {
-    ROOM.get()
-        .and_then(|room| room())
-        .is_none_or(|free| free > READER + READER / 4)
+    fits(None, room(), 0)
+}
+
+/// Whether one more page reader fits beside the `hired` new ones. A reader
+/// loads a model when a page first needs it, so the free memory of the moment
+/// does not show what the readers hired before will still take.
+fn fits(before: Option<u64>, now: Option<u64>, hired: usize) -> bool {
+    let enough = |free: u64, readers: usize| free > READER * readers as u64 + READER / 4;
+    now.is_none_or(|free| enough(free, 1)) && before.is_none_or(|free| enough(free, hired + 1))
+}
+
+/// The memory that was free before the page readers of a document were hired.
+pub struct Room(Option<u64>);
+
+impl Room {
+    pub fn measure() -> Self {
+        Self(room())
+    }
+
+    pub fn fits(&self, hired: usize) -> bool {
+        fits(self.0, room(), hired)
+    }
 }
 
 /// Options for one run of a model. It gives its working memory back at the
@@ -122,4 +145,23 @@ pub fn shutdown() {
         .unwrap_or_else(|held| held.into_inner())
         .take();
     drop(environment);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn readers_that_have_not_loaded_their_models_are_counted() {
+        let most = |before: u64, now: u64| {
+            let more = |hired: &usize| fits(Some(before), Some(now), *hired);
+            (0..4).take_while(more).count()
+        };
+        // Nothing seems to be taken yet, but only two readers fit.
+        assert_eq!(most(3 * READER, 3 * READER), 2);
+        assert_eq!(most(6 * READER, 6 * READER), 4);
+        // Another program has taken the memory since.
+        assert_eq!(most(6 * READER, READER), 0);
+        assert!(fits(None, None, 3));
+    }
 }
