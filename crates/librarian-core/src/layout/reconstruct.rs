@@ -741,6 +741,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     usable[id as usize] && expected[id as usize] >= HEADED
                 });
             }
+            if !grid.boxed && !grid.rows_only {
+                super::tables::ends::resume(ctx, &mut table, |id| usable[id as usize]);
+            }
             split_columns(ctx, &mut table);
             if finer(page, &table) {
                 split_rows(ctx, &mut table);
@@ -815,7 +818,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     let unclaimed = second.map(|(sheet, mut fields)| {
         fields.retain(|field| {
             let mut regions = page.regions.iter().flatten();
-            field.likely >= 0.7
+            field.likely >= 0.6
                 && !regions.any(|r| {
                     r.kind == RegionKind::DocumentIndex
                         && r.bbox.intersection_area(&field.bbox) > 0.0
@@ -836,7 +839,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             {
                 continue;
             }
-            for table in super::tables::open::from_field(ctx, sheet, field) {
+            for mut table in super::tables::open::from_field(ctx, sheet, field) {
+                super::tables::ends::resume(ctx, &mut table, |id| available[id as usize]);
                 if !table.words().all(|id| available[id as usize]) {
                     continue;
                 }

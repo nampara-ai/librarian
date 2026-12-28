@@ -36,6 +36,7 @@ struct Stroke {
 
 const SNAP: f32 = 2.5;
 const STUB: f32 = 6.0;
+const BRIDGE: f32 = 4.0;
 const THICK: f32 = 4.0;
 
 /// Merged strokes plus the interior points where they were drawn in separate
@@ -439,6 +440,8 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     if horizontal.len() + vertical.len() > 4000 {
         return Vec::new();
     }
+    bridge(&mut vertical, &horizontal);
+    bridge(&mut horizontal, &vertical);
     // Vertical borders that break at the same heights imply row edges between
     // them, and likewise for horizontal borders and column edges.
     if h_breaks.len() + v_breaks.len() <= 2000 {
@@ -748,6 +751,33 @@ pub(crate) fn grids(page: &PageInput, captions: &[(Rect, bool)]) -> Vec<Grid> {
     });
     out.sort_by(|a, b| a.bbox.y.total_cmp(&b.bbox.y));
     out
+}
+
+fn bridge(own: &mut Vec<Stroke>, across: &[Stroke]) {
+    let mut joined: Vec<Stroke> = Vec::with_capacity(own.len());
+    for stroke in own.drain(..) {
+        let lone = |last: &Stroke| {
+            let mut between = across.iter().filter(|line| {
+                line.at >= last.to - SNAP
+                    && line.at <= stroke.from + SNAP
+                    && line.from <= stroke.at + SNAP
+                    && line.to >= stroke.at - SNAP
+            });
+            between.next().is_some() && between.next().is_none()
+        };
+        match joined.last_mut() {
+            Some(last)
+                if last.at == stroke.at
+                    && stroke.from > last.to
+                    && stroke.from - last.to <= BRIDGE
+                    && lone(last) =>
+            {
+                last.to = stroke.to;
+            }
+            _ => joined.push(stroke),
+        }
+    }
+    *own = joined;
 }
 
 fn bar(fill: &Rect) -> Option<Rect> {

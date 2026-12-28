@@ -17,6 +17,7 @@ pub type Seam = [f32; SEAM];
 pub type Crown = [f32; CROWN];
 
 const FAR: f32 = 40.0;
+const SURE: f32 = 0.7;
 
 struct Row {
     pieces: Vec<(f32, f32, Piece)>,
@@ -1341,7 +1342,7 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
             part.figure && above.is_some_and(|above| above.figure)
         });
         if at >= head && stacked.count() >= 2
-            || stripes::parted(&zones, &pair[0].bbox, &pair[1].bbox)
+            || *seam < SURE && stripes::parted(&zones, &pair[0].bbox, &pair[1].bbox)
         {
             *seam = 0.0;
         }
