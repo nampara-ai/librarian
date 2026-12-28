@@ -310,6 +310,7 @@ mod tests {
                     .collect(),
                 legend: Vec::new(),
                 series_assignment_status: status.to_owned(),
+                axis_assignment_status: "single_axis".to_owned(),
                 separability: SwatchSeparability {
                     distinguishable: status != "ambiguous",
                     min_swatch_distance: 0.8,
@@ -376,8 +377,143 @@ mod tests {
             "ambiguous",
             None,
         );
-        let rep_abs = reconcile(&wrap(clean), &wrap(abstained));
+        let rep_abs = reconcile(&wrap(clean.clone()), &wrap(abstained));
         assert_eq!(rep_abs.adjudication_status, "abstain");
         assert_eq!(rep_abs.recommended_reader, None);
+
+        // Case 3: printed value "50" identical on both readers, but raw measured values disagree (45 vs 55, delta=10 > 4.75)
+        let mut printed_a = clean.clone();
+        let mut printed_b = clean.clone();
+        printed_b.reader = "contour_scene".to_owned();
+        printed_a.series[0].values[0].number = Some(50.0);
+        printed_a.series[0].values[0].measured_number = Some(45.0);
+        printed_a.series[0].values[0].source = Some(ValueSource::PrintedAndMeasured);
+        printed_b.series[0].values[0].number = Some(50.0);
+        printed_b.series[0].values[0].measured_number = Some(55.0);
+        printed_b.series[0].values[0].source = Some(ValueSource::PrintedAndMeasured);
+        let rep_meas = reconcile(&wrap(printed_a), &wrap(printed_b));
+        assert!(
+            !rep_meas.both_agreed,
+            "measured 45 vs 55 behind printed 50 must not agree"
+        );
+        assert_eq!(rep_meas.max_value_delta_units, 0.0);
+        assert_eq!(rep_meas.max_measured_delta_units, 10.0);
+        assert_eq!(rep_meas.marks[0].status, "measured_disagreement");
+
+        // Case 4: bidirectional symmetry when one reader drops Q4 or adds an extra series
+        let mut dropped_q4 = clean.clone();
+        dropped_q4.reader = "contour_scene".to_owned();
+        dropped_q4.categories.pop();
+        dropped_q4.series[0].values.pop();
+        let rep_fwd = reconcile(&wrap(clean.clone()), &wrap(dropped_q4.clone()));
+        let rep_rev = reconcile(&wrap(dropped_q4), &wrap(clean.clone()));
+        assert!(!rep_fwd.both_agreed && !rep_fwd.category_agreement);
+        assert!(!rep_rev.both_agreed && !rep_rev.category_agreement);
+        assert_eq!(rep_fwd.both_agreed, rep_rev.both_agreed);
+
+        let mut extra_ser = clean.clone();
+        extra_ser.reader = "contour_scene".to_owned();
+        let mut second = extra_ser.series[0].clone();
+        second.slot_index = 1;
+        second.name = Some("South".to_owned());
+        extra_ser.series.push(second);
+        let rep_s_fwd = reconcile(&wrap(clean.clone()), &wrap(extra_ser.clone()));
+        let rep_s_rev = reconcile(&wrap(extra_ser), &wrap(clean.clone()));
+        assert!(!rep_s_fwd.both_agreed && !rep_s_fwd.series_agreement);
+        assert!(!rep_s_rev.both_agreed && !rep_s_rev.series_agreement);
+        assert_eq!(rep_s_fwd.both_agreed, rep_s_rev.both_agreed);
+
+        // Case 5: axis disagreement and conservative axis-abstention veto
+        let mut wrong_ax = clean.clone();
+        wrong_ax.reader = "contour_scene".to_owned();
+        wrong_ax.series[0].axis = "y2".to_owned();
+        let rep_ax = reconcile(&wrap(clean.clone()), &wrap(wrong_ax));
+        assert!(!rep_ax.both_agreed && !rep_ax.axis_agreement);
+        assert_eq!(rep_ax.marks[0].status, "axis_disagreement");
+
+        let mut ambig_ax = clean.clone();
+        ambig_ax.reader = "contour_scene".to_owned();
+        ambig_ax.axis_assignment_status = "ambiguous".to_owned();
+        let rep_ax_abs = reconcile(&wrap(clean), &wrap(ambig_ax));
+        assert_eq!(rep_ax_abs.adjudication_status, "abstain");
+        assert_eq!(rep_ax_abs.recommended_reader, None);
+    }
+
+    #[test]
+    fn bands_erasure_removes_11_to_13px_swatches_but_preserves_minus_signs_and_colored_glyphs() {
+        let mut img = RgbImage::from_pixel(320, 140, Rgb([255, 255, 255]));
+        // 1. ReportLab-style 64x11 framed blue swatch -> MUST be erased
+        for y in 20..31 {
+            for x in 20..84 {
+                let border = y == 20 || y == 30 || x == 20 || x == 83;
+                img.put_pixel(
+                    x,
+                    y,
+                    if border {
+                        Rgb([0, 0, 0])
+                    } else {
+                        Rgb([31, 97, 141])
+                    },
+                );
+            }
+        }
+        // 2. Monochrome 48x12 solid black swatch -> MUST be erased
+        for y in 50..62 {
+            for x in 20..68 {
+                img.put_pixel(x, y, Rgb([20, 20, 20]));
+            }
+        }
+        // 3. 300-DPI-scale minus sign (18x3) in dark red -> MUST be preserved
+        for y in 90..93 {
+            for x in 30..48 {
+                img.put_pixel(x, y, Rgb([180, 30, 30]));
+            }
+        }
+        // 4. Colored uppercase 'H' glyph (14x20, blue) -> MUST be preserved
+        for y in 82..102 {
+            for x in 120..123 {
+                img.put_pixel(x, y, Rgb([31, 97, 141]));
+            }
+            for x in 131..134 {
+                img.put_pixel(x, y, Rgb([31, 97, 141]));
+            }
+        }
+        for y in 90..93 {
+            for x in 120..134 {
+                img.put_pixel(x, y, Rgb([31, 97, 141]));
+            }
+        }
+
+        let cleaned = bands::erase_bars_and_swatches(&img, 0, 0, 320, 140, 255.0);
+        let dark_in = |x0: u32, y0: u32, x1: u32, y1: u32| -> usize {
+            let mut n = 0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = cleaned.get_pixel(x, y).0;
+                    if p[0] < 240 || p[1] < 240 || p[2] < 240 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        assert_eq!(
+            dark_in(20, 20, 84, 31),
+            0,
+            "64x11 framed swatch must be erased"
+        );
+        assert_eq!(
+            dark_in(20, 50, 68, 62),
+            0,
+            "48x12 monochrome swatch must be erased"
+        );
+        assert!(
+            dark_in(30, 90, 48, 93) >= 40,
+            "18x3 minus sign must survive erasure"
+        );
+        assert!(
+            dark_in(120, 82, 134, 102) >= 100,
+            "colored text glyph 'H' must survive erasure"
+        );
     }
 }

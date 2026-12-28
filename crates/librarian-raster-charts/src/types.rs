@@ -243,6 +243,10 @@ pub struct LegendSwatch {
     pub ink: InkSignature,
 }
 
+fn default_axis_assignment_status() -> String {
+    "single_axis".to_owned()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RecoveredChart {
     pub reader: String,
@@ -259,6 +263,9 @@ pub struct RecoveredChart {
     pub legend: Vec<LegendSwatch>,
     /// `"resolved"`, `"single_series"`, or `"ambiguous"`.
     pub series_assignment_status: String,
+    /// `"single_axis"`, `"resolved"`, or `"ambiguous"` (when dual-axis ownership is undecidable).
+    #[serde(default = "default_axis_assignment_status")]
+    pub axis_assignment_status: String,
     pub separability: SwatchSeparability,
     pub series: Vec<RecoveredSeries>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -282,6 +289,11 @@ impl RecoveredChart {
                     .unwrap_or("legend inks indistinguishable"),
             );
             out.push_str("\n\n");
+        }
+        if self.axis_assignment_status == "ambiguous" {
+            out.push_str(
+                "> **Dual-axis ownership abstained:** visual and text cues do not uniquely bind series to left vs right axes.\n\n",
+            );
         }
         out.push_str("| Category |");
         for (i, s) in self.series.iter().enumerate() {

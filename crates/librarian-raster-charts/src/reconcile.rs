@@ -25,11 +25,21 @@ pub struct MarkDisagreement {
     pub category: String,
     pub series_direct: Option<String>,
     pub series_contour: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_direct: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis_contour: Option<String>,
     pub direct_value: Option<f64>,
     pub contour_value: Option<f64>,
     pub delta_units: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_measured: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour_measured: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_delta_units: Option<f64>,
     pub bbox_iou: Option<f32>,
-    /// `"agreed"`, `"minor_delta"`, `"series_disagreement"`, `"value_disagreement"`, `"state_disagreement"`, or `"one_sided"`.
+    /// `"agreed"`, `"minor_delta"`, `"series_disagreement"`, `"axis_disagreement"`, `"value_disagreement"`, `"measured_disagreement"`, `"state_disagreement"`, or `"one_sided"`.
     pub status: String,
 }
 
@@ -62,7 +72,10 @@ pub struct ReconciliationReport {
     pub both_agreed: bool,
     pub max_graduation_delta_px: f64,
     pub max_value_delta_units: f64,
+    pub max_measured_delta_units: f64,
     pub series_agreement: bool,
+    pub axis_agreement: bool,
+    pub category_agreement: bool,
     /// `"agreed"`, `"adjudicated"`, `"abstain"`, `"review_required"`, or `"rejected"`.
     pub adjudication_status: String,
     /// Recommended reader (`"direct_pixel"` or `"contour_scene"`) when settled
@@ -213,7 +226,10 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
             both_agreed: true,
             max_graduation_delta_px: 0.0,
             max_value_delta_units: 0.0,
+            max_measured_delta_units: 0.0,
             series_agreement: true,
+            axis_agreement: true,
+            category_agreement: true,
             adjudication_status: "rejected".to_owned(),
             recommended_reader: None,
             adjudication_reason: "Both readers rejected input as non-chart".to_owned(),
@@ -234,7 +250,10 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
             both_agreed: false,
             max_graduation_delta_px: 0.0,
             max_value_delta_units: 0.0,
+            max_measured_delta_units: 0.0,
             series_agreement: false,
+            axis_agreement: false,
+            category_agreement: false,
             adjudication_status: "review_required".to_owned(),
             recommended_reader: None,
             adjudication_reason:
@@ -257,7 +276,10 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
             both_agreed: false,
             max_graduation_delta_px: 0.0,
             max_value_delta_units: 0.0,
+            max_measured_delta_units: 0.0,
             series_agreement: false,
+            axis_agreement: false,
+            category_agreement: false,
             adjudication_status: "review_required".to_owned(),
             recommended_reader: None,
             adjudication_reason:
@@ -278,6 +300,19 @@ pub fn reconcile(direct: &ChartExtraction, contour: &ChartExtraction) -> Reconci
     }
 }
 
+fn norm_key(s: &str) -> String {
+    s.trim().to_ascii_lowercase()
+}
+
+fn axis_span_for(chart: &RecoveredChart, side: &str) -> Option<f64> {
+    chart
+        .axes
+        .iter()
+        .find(|ax| ax.side == side)
+        .or_else(|| chart.axes.first())
+        .map(|ax| (ax.high_value - ax.low_value).abs().max(1.0))
+}
+
 fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationReport {
     let mut graduations = Vec::new();
     let mut max_grad_px = 0.0f64;
@@ -290,17 +325,14 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
                     .iter()
                     .find(|t| (t.value - ta.value).abs() <= 1e-6 * ta.value.abs().max(1.0))
             });
-            let (cpx, dpx, du) = match tb {
-                Some(t) => {
+            let (cpx, dpx, du) = match (tb, ax_b) {
+                (Some(t), Some(ab)) => {
                     let d = ta.pixel_pos - t.pixel_pos;
                     max_grad_px = max_grad_px.max(d.abs());
-                    (
-                        Some(t.pixel_pos),
-                        Some(d),
-                        Some(d.abs() * ax_a.units_per_px_mid),
-                    )
+                    let upp = 0.5 * (ax_a.units_per_px_mid + ab.units_per_px_mid);
+                    (Some(t.pixel_pos), Some(d), Some(d.abs() * upp))
                 }
-                None => (None, None, None),
+                _ => (None, None, None),
             };
             graduations.push(GraduationDisagreement {
                 axis: ax_a.side.clone(),
@@ -313,94 +345,324 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
             });
         }
     }
+    // Include any ticks present only in `b` so graduation reporting is symmetric.
+    for ax_b in &b.axes {
+        let ax_a = a.axes.iter().find(|x| x.side == ax_b.side);
+        for tb in &ax_b.ticks {
+            let matched = ax_a.is_some_and(|aa| {
+                aa.ticks
+                    .iter()
+                    .any(|t| (t.value - tb.value).abs() <= 1e-6 * tb.value.abs().max(1.0))
+            });
+            if !matched {
+                graduations.push(GraduationDisagreement {
+                    axis: ax_b.side.clone(),
+                    label: tb.label.clone(),
+                    value: tb.value,
+                    direct_px: None,
+                    contour_px: Some(tb.pixel_pos),
+                    delta_px: None,
+                    delta_units: None,
+                });
+            }
+        }
+    }
+
+    // 1. Bidirectional 1-to-1 category alignment (symmetric under reader swap).
+    let mut cat_b_used = vec![false; b.categories.len()];
+    let mut cat_a_match: Vec<Option<usize>> = vec![None; a.categories.len()];
+    for (i, ca) in a.categories.iter().enumerate() {
+        let ka = norm_key(&ca.text);
+        if !ka.is_empty()
+            && let Some((j, _)) = b
+                .categories
+                .iter()
+                .enumerate()
+                .find(|(j, cb)| !cat_b_used[*j] && norm_key(&cb.text) == ka)
+        {
+            cat_a_match[i] = Some(j);
+            cat_b_used[j] = true;
+        }
+    }
+    // Pair remaining unmatched same-index slots only when both are unmatched (still flags category disagreement).
+    let mut cat_pairs: Vec<(Option<usize>, Option<usize>, String)> = Vec::new();
+    let mut category_agreement = a.categories.len() == b.categories.len();
+    for (i, ca) in a.categories.iter().enumerate() {
+        if let Some(j) = cat_a_match[i] {
+            cat_pairs.push((Some(i), Some(j), ca.text.clone()));
+        } else if i < b.categories.len() && !cat_b_used[i] {
+            cat_b_used[i] = true;
+            category_agreement = false;
+            cat_pairs.push((
+                Some(i),
+                Some(i),
+                format!("{} / {}", ca.text, b.categories[i].text),
+            ));
+        } else {
+            category_agreement = false;
+            cat_pairs.push((Some(i), None, ca.text.clone()));
+        }
+    }
+    for (j, cb) in b.categories.iter().enumerate() {
+        if !cat_b_used[j] {
+            category_agreement = false;
+            cat_pairs.push((None, Some(j), cb.text.clone()));
+        }
+    }
+
+    // 2. Bidirectional 1-to-1 series alignment (symmetric under reader swap).
+    let mut ser_b_used = vec![false; b.series.len()];
+    let mut ser_a_match: Vec<Option<usize>> = vec![None; a.series.len()];
+    for (i, sa) in a.series.iter().enumerate() {
+        if sa.name.is_some()
+            && let Some((j, _)) = b
+                .series
+                .iter()
+                .enumerate()
+                .find(|(j, sb)| !ser_b_used[*j] && sb.name == sa.name)
+        {
+            ser_a_match[i] = Some(j);
+            ser_b_used[j] = true;
+        }
+    }
+    for (i, sa) in a.series.iter().enumerate() {
+        if ser_a_match[i].is_none()
+            && let Some((j, _)) = b
+                .series
+                .iter()
+                .enumerate()
+                .find(|(j, sb)| !ser_b_used[*j] && sb.slot_index == sa.slot_index)
+        {
+            ser_a_match[i] = Some(j);
+            ser_b_used[j] = true;
+        }
+    }
+    let mut ser_pairs: Vec<(Option<usize>, Option<usize>)> = Vec::new();
+    for (i, m) in ser_a_match.iter().enumerate() {
+        ser_pairs.push((Some(i), *m));
+    }
+    for (j, used) in ser_b_used.iter().enumerate() {
+        if !*used {
+            ser_pairs.push((None, Some(j)));
+        }
+    }
 
     let mut marks = Vec::new();
     let mut max_val_delta = 0.0f64;
-    let mut series_agreement = a.series_assignment_status == b.series_assignment_status;
-    let mut all_ok = series_agreement;
+    let mut max_meas_delta = 0.0f64;
+    let mut series_agreement = a.series_assignment_status == b.series_assignment_status
+        && a.series.len() == b.series.len();
+    let mut axis_agreement = a.axis_assignment_status == b.axis_assignment_status;
+    let mut all_ok = series_agreement && axis_agreement && category_agreement;
 
-    let ax_span = a
-        .axes
-        .first()
-        .map(|ax| (ax.high_value - ax.low_value).abs().max(1.0))
-        .unwrap_or(100.0);
+    for (sa_idx, sb_idx) in ser_pairs {
+        let sa = sa_idx.map(|i| &a.series[i]);
+        let sb = sb_idx.map(|j| &b.series[j]);
 
-    for (s_idx, sa) in a.series.iter().enumerate() {
-        // Match series in `b` by name first, then by slot_index
-        let sb = b
-            .series
-            .iter()
-            .find(|s| sa.name.is_some() && s.name == sa.name)
-            .or_else(|| b.series.iter().find(|s| s.slot_index == sa.slot_index))
-            .or_else(|| b.series.get(s_idx));
-
-        if let Some(sb_ref) = sb
-            && sa.name != sb_ref.name
-        {
-            series_agreement = false;
-            all_ok = false;
+        match (sa, sb) {
+            (Some(sa_ref), Some(sb_ref)) => {
+                if sa_ref.name != sb_ref.name {
+                    series_agreement = false;
+                    all_ok = false;
+                }
+                if sa_ref.axis != sb_ref.axis {
+                    axis_agreement = false;
+                    all_ok = false;
+                }
+            }
+            _ => {
+                series_agreement = false;
+                all_ok = false;
+            }
         }
 
-        for (c_idx, cat) in a.categories.iter().enumerate() {
-            let oa = sa.values.get(c_idx);
-            let ob = sb.and_then(|s| s.values.get(c_idx));
-            let (status, dv, cv, delta, iou) = match (oa, ob) {
+        let span_a = sa.and_then(|s| axis_span_for(a, &s.axis));
+        let span_b = sb.and_then(|s| axis_span_for(b, &s.axis));
+        let ax_span = match (span_a, span_b) {
+            (Some(x), Some(y)) => 0.5 * (x + y),
+            (Some(x), None) | (None, Some(x)) => x,
+            (None, None) => 100.0,
+        };
+        let minor_tol = 0.01 * ax_span + 0.5;
+        let major_tol = 0.025 * ax_span + 1.0;
+
+        for (ca_idx, cb_idx, cat_label) in &cat_pairs {
+            let oa = sa.and_then(|s| ca_idx.and_then(|i| s.values.get(i)));
+            let ob = sb.and_then(|s| cb_idx.and_then(|j| s.values.get(j)));
+            let axis_a = sa.map(|s| s.axis.clone());
+            let axis_b = sb.map(|s| s.axis.clone());
+            let name_a = sa.and_then(|s| s.name.clone());
+            let name_b = sb.and_then(|s| s.name.clone());
+
+            let (status, dv, cv, delta, dm, cm, mdelta, iou) = match (oa, ob) {
                 (Some(va), Some(vb)) => {
                     let iou = match (va.mark_bbox_px, vb.mark_bbox_px) {
                         (Some(ra), Some(rb)) => Some(ra.iou(rb)),
                         _ => None,
                     };
+                    let val_d = va.number.zip(vb.number).map(|(x, y)| (x - y).abs());
+                    let meas_d = va
+                        .measured_number
+                        .zip(vb.measured_number)
+                        .map(|(x, y)| (x - y).abs());
+                    if let Some(d) = val_d {
+                        max_val_delta = max_val_delta.max(d);
+                    }
+                    if let Some(d) = meas_d {
+                        max_meas_delta = max_meas_delta.max(d);
+                    }
+
                     if va.state != vb.state {
                         all_ok = false;
                         (
                             "state_disagreement".to_owned(),
                             va.number,
                             vb.number,
-                            None,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
                             iou,
                         )
                     } else if va.state == ObservationState::Missing {
-                        ("agreed".to_owned(), None, None, Some(0.0), iou)
-                    } else if sa.name != sb.and_then(|s| s.name.clone()) {
+                        (
+                            "agreed".to_owned(),
+                            None,
+                            None,
+                            Some(0.0),
+                            None,
+                            None,
+                            Some(0.0),
+                            iou,
+                        )
+                    } else if name_a != name_b {
                         all_ok = false;
-                        let d = va.number.zip(vb.number).map(|(x, y)| (x - y).abs());
                         (
                             "series_disagreement".to_owned(),
                             va.number,
                             vb.number,
-                            d,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
                             iou,
                         )
-                    } else if let (Some(x), Some(y)) = (va.number, vb.number) {
-                        let d = (x - y).abs();
-                        max_val_delta = max_val_delta.max(d);
-                        let st = if d <= 0.01 * ax_span + 0.5 {
-                            "agreed"
-                        } else if d <= 0.025 * ax_span + 1.0 {
-                            "minor_delta"
-                        } else {
-                            all_ok = false;
-                            "value_disagreement"
-                        };
-                        (st.to_owned(), Some(x), Some(y), Some(d), iou)
+                    } else if axis_a != axis_b {
+                        all_ok = false;
+                        (
+                            "axis_disagreement".to_owned(),
+                            va.number,
+                            vb.number,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
+                            iou,
+                        )
+                    } else if va.number.is_some() != vb.number.is_some()
+                        || val_d.is_some_and(|d| d > major_tol)
+                    {
+                        all_ok = false;
+                        (
+                            "value_disagreement".to_owned(),
+                            va.number,
+                            vb.number,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
+                            iou,
+                        )
+                    } else if va.measured_number.is_some() != vb.measured_number.is_some()
+                        || meas_d.is_some_and(|d| d > major_tol)
+                    {
+                        all_ok = false;
+                        (
+                            "measured_disagreement".to_owned(),
+                            va.number,
+                            vb.number,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
+                            iou,
+                        )
+                    } else if val_d.is_some_and(|d| d > minor_tol)
+                        || meas_d.is_some_and(|d| d > minor_tol)
+                    {
+                        (
+                            "minor_delta".to_owned(),
+                            va.number,
+                            vb.number,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
+                            iou,
+                        )
                     } else {
-                        ("agreed".to_owned(), va.number, vb.number, None, iou)
+                        (
+                            "agreed".to_owned(),
+                            va.number,
+                            vb.number,
+                            val_d,
+                            va.measured_number,
+                            vb.measured_number,
+                            meas_d,
+                            iou,
+                        )
                     }
                 }
                 (Some(va), None) => {
                     all_ok = false;
-                    ("one_sided".to_owned(), va.number, None, None, None)
+                    (
+                        "one_sided".to_owned(),
+                        va.number,
+                        None,
+                        None,
+                        va.measured_number,
+                        None,
+                        None,
+                        None,
+                    )
                 }
-                _ => ("agreed".to_owned(), None, None, None, None),
+                (None, Some(vb)) => {
+                    all_ok = false;
+                    (
+                        "one_sided".to_owned(),
+                        None,
+                        vb.number,
+                        None,
+                        None,
+                        vb.measured_number,
+                        None,
+                        None,
+                    )
+                }
+                (None, None) => (
+                    "agreed".to_owned(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
             };
 
             marks.push(MarkDisagreement {
-                category: cat.text.clone(),
-                series_direct: sa.name.clone(),
-                series_contour: sb.and_then(|s| s.name.clone()),
+                category: cat_label.clone(),
+                series_direct: name_a,
+                series_contour: name_b,
+                axis_direct: axis_a,
+                axis_contour: axis_b,
                 direct_value: dv,
                 contour_value: cv,
                 delta_units: delta,
+                direct_measured: dm,
+                contour_measured: cm,
+                measured_delta_units: mdelta,
                 bbox_iou: iou,
                 status,
             });
@@ -414,13 +676,18 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
         .series_assignment_status
         == "ambiguous"
         || b.series_assignment_status == "ambiguous"
+        || a.axis_assignment_status == "ambiguous"
+        || b.axis_assignment_status == "ambiguous"
     {
         (
             "abstain".to_owned(),
             None,
             format!(
-                "Conservative abstention preserved (direct={}, contour={}); neither reader's guess overrides an indistinguishable ink signal",
-                a.series_assignment_status, b.series_assignment_status
+                "Conservative abstention preserved (series: direct={}, contour={}; axis: direct={}, contour={}); neither reader's guess overrides an ambiguous assignment",
+                a.series_assignment_status,
+                b.series_assignment_status,
+                a.axis_assignment_status,
+                b.axis_assignment_status,
             ),
         )
     } else if all_ok {
@@ -433,8 +700,8 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
             "agreed".to_owned(),
             Some(pref.to_owned()),
             format!(
-                "Both readers agreed (max mark delta {:.2} units); intrinsic quality direct={:.3} vs contour={:.3}",
-                max_val_delta, dq.overall, cq.overall
+                "Both readers agreed (max reported delta {:.2}, max measured delta {:.2} units); intrinsic quality direct={:.3} vs contour={:.3}",
+                max_val_delta, max_meas_delta, dq.overall, cq.overall
             ),
         )
     } else if (dq.overall - cq.overall).abs() >= 0.06 {
@@ -470,12 +737,17 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
     };
 
     let summary = format!(
-        "Graduations max delta: {:.2} px | Marks max delta: {:.2} units | Series agreement: {} | Status: direct={} contour={} | Adjudication: {}",
+        "Graduations max delta: {:.2} px | Marks max delta: {:.2} units (measured {:.2}) | Agreement: series={} axis={} cats={} | Status: direct={}/{} contour={}/{} | Adjudication: {}",
         max_grad_px,
         max_val_delta,
+        max_meas_delta,
         series_agreement,
+        axis_agreement,
+        category_agreement,
         a.series_assignment_status,
+        a.axis_assignment_status,
         b.series_assignment_status,
+        b.axis_assignment_status,
         adjudication_status,
     );
 
@@ -485,7 +757,10 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
         both_agreed: all_ok,
         max_graduation_delta_px: (max_grad_px * 1000.0).round() / 1000.0,
         max_value_delta_units: (max_val_delta * 1000.0).round() / 1000.0,
+        max_measured_delta_units: (max_meas_delta * 1000.0).round() / 1000.0,
         series_agreement,
+        axis_agreement,
+        category_agreement,
         adjudication_status,
         recommended_reader,
         adjudication_reason,
@@ -502,8 +777,9 @@ fn reconcile_charts(a: &RecoveredChart, b: &RecoveredChart) -> ReconciliationRep
 /// - Plot frame & calibrated baseline
 /// - Every tick graduation line & mark
 /// - Every detected bar bounding box color-coded by series (or amber when abstaining)
-/// - A bottom evidence strip zooming 4x into every legend swatch and representative bar
-///   interiors so a reviewer can immediately inspect disputed inks/hatching!
+/// - A bottom evidence strip identifying the winning reader & status and zooming 4x into
+///   every legend swatch and representative bar interiors so a reviewer can immediately
+///   inspect disputed inks/hatching!
 pub fn render_evidence_sheet(
     src: &DynamicImage,
     chart: &RecoveredChart,
@@ -511,7 +787,8 @@ pub fn render_evidence_sheet(
 ) -> Result<()> {
     let base = src.to_rgb8();
     let (w, h) = (base.width(), base.height());
-    let strip_h = 190u32;
+    let banner_h = 28u32;
+    let strip_h = 190u32 + banner_h;
     let mut canvas = RgbImage::from_pixel(w, h + strip_h, Rgb([248, 248, 248]));
 
     // Copy original sheet on top
@@ -585,9 +862,11 @@ pub fn render_evidence_sheet(
     ];
     let amber = Rgb([230, 145, 10]);
     let conflict_col = Rgb([240, 20, 220]);
+    let abstained = chart.series_assignment_status == "ambiguous"
+        || chart.axis_assignment_status == "ambiguous";
 
     for (s_idx, s) in chart.series.iter().enumerate() {
-        let col = if chart.series_assignment_status == "ambiguous" {
+        let col = if abstained {
             amber
         } else {
             palette[s_idx % palette.len()]
@@ -610,19 +889,40 @@ pub fn render_evidence_sheet(
     }
 
     // Also outline legend swatches in amber if abstained
-    if chart.series_assignment_status == "ambiguous" {
+    if abstained {
         for sw in &chart.legend {
             draw_rect(&mut canvas, sw.swatch_bbox_px, amber, 3);
         }
     }
 
+    // Reader & status identity banner at top of bottom strip (never obscures the chart).
+    let banner_bg = if abstained {
+        Rgb([165, 95, 10])
+    } else if chart.reader == "contour_scene" {
+        Rgb([22, 110, 82])
+    } else {
+        Rgb([26, 78, 150])
+    };
+    for y in h..(h + banner_h).min(canvas.height()) {
+        for x in 0..w {
+            canvas.put_pixel(x, y, banner_bg);
+        }
+    }
+    let label = format!(
+        "READER: {} | SERIES: {} | AXIS: {}",
+        chart.reader.to_ascii_uppercase(),
+        chart.series_assignment_status.to_ascii_uppercase(),
+        chart.axis_assignment_status.to_ascii_uppercase(),
+    );
+    draw_ascii_text(&mut canvas, 12, h + 7, &label, Rgb([255, 255, 255]), 2);
+
     // Bottom evidence strip: 4x zoomed crops of each legend swatch and first representative bar of each series
     draw_hline(&mut canvas, h as i32, 0, w as i32 - 1, Rgb([90, 90, 90]), 2);
     let mut cursor_x = 20u32;
-    let strip_y = h + 20;
+    let strip_y = h + banner_h + 16;
 
     for (i, sw) in chart.legend.iter().enumerate() {
-        let col = if chart.series_assignment_status == "ambiguous" {
+        let col = if abstained {
             amber
         } else {
             palette[i % palette.len()]
@@ -659,7 +959,7 @@ pub fn render_evidence_sheet(
             .find(|v| v.mark_bbox_px.is_some() && v.state == ObservationState::Present)
             && let Some(r) = obs.mark_bbox_px
         {
-            let col = if chart.series_assignment_status == "ambiguous" {
+            let col = if abstained {
                 amber
             } else {
                 palette[s_idx % palette.len()]
@@ -683,6 +983,137 @@ pub fn render_evidence_sheet(
 
     canvas.save(out_path)?;
     Ok(())
+}
+
+fn draw_ascii_text(img: &mut RgbImage, x0: u32, y0: u32, text: &str, color: Rgb<u8>, scale: u32) {
+    let mut cx = x0;
+    for ch in text.chars() {
+        let rows = glyph_5x7(ch);
+        for (ry, bits) in rows.iter().enumerate() {
+            for rx in 0..5u32 {
+                if (bits >> (4 - rx)) & 1 == 1 {
+                    for sy in 0..scale {
+                        for sx in 0..scale {
+                            let px = cx + rx * scale + sx;
+                            let py = y0 + ry as u32 * scale + sy;
+                            if px < img.width() && py < img.height() {
+                                img.put_pixel(px, py, color);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        cx = cx.saturating_add(6 * scale);
+        if cx + 6 * scale >= img.width() {
+            break;
+        }
+    }
+}
+
+fn glyph_5x7(ch: char) -> [u8; 7] {
+    match ch {
+        'A' => [
+            0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'B' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110,
+        ],
+        'C' => [
+            0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110,
+        ],
+        'D' => [
+            0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110,
+        ],
+        'E' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111,
+        ],
+        'F' => [
+            0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'G' => [
+            0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110,
+        ],
+        'H' => [
+            0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001,
+        ],
+        'I' => [
+            0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        'J' => [
+            0b00111, 0b00010, 0b00010, 0b00010, 0b10010, 0b10010, 0b01100,
+        ],
+        'K' => [
+            0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001,
+        ],
+        'L' => [
+            0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111,
+        ],
+        'M' => [
+            0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001,
+        ],
+        'N' => [
+            0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001,
+        ],
+        'O' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'P' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000,
+        ],
+        'Q' => [
+            0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101,
+        ],
+        'R' => [
+            0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001,
+        ],
+        'S' => [
+            0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        'T' => [
+            0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'U' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110,
+        ],
+        'V' => [
+            0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100,
+        ],
+        'W' => [
+            0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001,
+        ],
+        'X' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001,
+        ],
+        'Y' => [
+            0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        'Z' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111,
+        ],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        ':' => [
+            0b00000, 0b00100, 0b00100, 0b00000, 0b00100, 0b00100, 0b00000,
+        ],
+        '|' => [
+            0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100,
+        ],
+        '_' => [
+            0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111,
+        ],
+        '-' => [
+            0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000,
+        ],
+        _ => [0; 7],
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -24,6 +24,8 @@ use std::collections::VecDeque;
 pub enum OcrBandKind {
     LeftAxisTicks,
     RightAxisTicks,
+    LeftAxisTitle,
+    RightAxisTitle,
     BottomAxisLabels,
     TopAxisLabels,
     TitleBand,
@@ -37,6 +39,11 @@ pub struct OcrBand {
     /// Origin `(x0, y0)` of the unpadded crop in the source image's pixel coordinates.
     pub origin_x: f32,
     pub origin_y: f32,
+    /// Source crop width and height before any 90-degree rotation or upscaling.
+    pub src_w: f32,
+    pub src_h: f32,
+    /// True if `image` was rotated 90 degrees clockwise to turn vertical axis titles horizontal.
+    pub rotated_cw_90: bool,
     /// Upscale factor applied to `image` (`2` by default).
     pub scale: u32,
     /// Uniform white border added around the upscaled crop in `image` pixels.
@@ -52,12 +59,25 @@ impl OcrBand {
     pub fn map_box_back(&self, x: f32, y: f32, w: f32, h: f32) -> PxRect {
         let inv = 1.0 / (self.scale.max(1) as f32);
         let pad = self.pad as f32;
-        PxRect::new(
-            self.origin_x + (x - pad) * inv,
-            self.origin_y + (y - pad) * inv,
-            w * inv,
-            h * inv,
-        )
+        let ux = (x - pad) * inv;
+        let uy = (y - pad) * inv;
+        let uw = w * inv;
+        let uh = h * inv;
+        if self.rotated_cw_90 {
+            // Inverse of rotate90 (CW): original (ox, oy) -> rotated (src_h - 1 - oy, ox)
+            // Therefore rotated (ux..ux+uw, uy..uy+uh) maps back to:
+            // ox in [uy .. uy+uh], oy in [src_h - (ux+uw) .. src_h - ux]
+            let ox0 = self.origin_x + uy.clamp(0.0, self.src_w);
+            let oy0 = self.origin_y + (self.src_h - (ux + uw)).clamp(0.0, self.src_h);
+            PxRect::new(
+                ox0,
+                oy0,
+                uh.max(1.0).min(self.src_w),
+                uw.max(1.0).min(self.src_h),
+            )
+        } else {
+            PxRect::new(self.origin_x + ux, self.origin_y + uy, uw, uh)
+        }
     }
 }
 
@@ -199,10 +219,32 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                 kind: OcrBandKind::LeftAxisTicks,
                 origin_x: left_x0 as f32,
                 origin_y: ly0 as f32,
+                src_w: (left_x1 - left_x0) as f32,
+                src_h: (ly1 - ly0) as f32,
+                rotated_cw_90: false,
                 scale,
                 pad,
                 image: crop,
                 psm: 11,
+            });
+        }
+        // On dual-axis charts, OCR the rotated left Y-axis title strip so series-to-axis
+        // ownership can match axis titles/units independently of bar slot order!
+        if right_spine.is_some() && left_x0 >= 12 {
+            let raw_title = extract_raw_crop(&rgb, 0, ly0, left_x0, ly1);
+            let rot = image::imageops::rotate90(&raw_title);
+            let scaled = upscale_and_pad(&rot, scale, pad);
+            bands.push(OcrBand {
+                kind: OcrBandKind::LeftAxisTitle,
+                origin_x: 0.0,
+                origin_y: ly0 as f32,
+                src_w: left_x0 as f32,
+                src_h: (ly1 - ly0) as f32,
+                rotated_cw_90: true,
+                scale,
+                pad,
+                image: scaled,
+                psm: 6,
             });
         }
     }
@@ -220,10 +262,30 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                     kind: OcrBandKind::RightAxisTicks,
                     origin_x: rx0 as f32,
                     origin_y: ry0 as f32,
+                    src_w: (rx1 - rx0) as f32,
+                    src_h: (ry1 - ry0) as f32,
+                    rotated_cw_90: false,
                     scale,
                     pad,
                     image: crop,
                     psm: 11,
+                });
+            }
+            if w > rx1 + 12 {
+                let raw_title = extract_raw_crop(&rgb, rx1, ry0, w, ry1);
+                let rot = image::imageops::rotate90(&raw_title);
+                let scaled = upscale_and_pad(&rot, scale, pad);
+                bands.push(OcrBand {
+                    kind: OcrBandKind::RightAxisTitle,
+                    origin_x: rx1 as f32,
+                    origin_y: ry0 as f32,
+                    src_w: (w - rx1) as f32,
+                    src_h: (ry1 - ry0) as f32,
+                    rotated_cw_90: true,
+                    scale,
+                    pad,
+                    image: scaled,
+                    psm: 6,
                 });
             }
         }
@@ -264,6 +326,9 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                         kind: OcrBandKind::RightMarginClean,
                         origin_x: rx0 as f32 + tx0 as f32,
                         origin_y: ry0 as f32 + ty0 as f32,
+                        src_w: (tx1 - tx0) as f32,
+                        src_h: (ty1 - ty0) as f32,
+                        rotated_cw_90: false,
                         scale,
                         pad,
                         image: scaled,
@@ -286,6 +351,9 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                 kind: OcrBandKind::BottomAxisLabels,
                 origin_x: bx0 as f32,
                 origin_y: by0 as f32,
+                src_w: (bx1 - bx0) as f32,
+                src_h: (h - by0) as f32,
+                rotated_cw_90: false,
                 scale,
                 pad,
                 image: crop,
@@ -304,6 +372,9 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
                 kind: OcrBandKind::TopAxisLabels,
                 origin_x: tx0 as f32,
                 origin_y: ty0 as f32,
+                src_w: (tx1 - tx0) as f32,
+                src_h: (ty1 - ty0) as f32,
+                rotated_cw_90: false,
                 scale,
                 pad,
                 image: crop,
@@ -325,6 +396,9 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
             kind: OcrBandKind::TitleBand,
             origin_x: 0.0,
             origin_y: 0.0,
+            src_w: w as f32,
+            src_h: title_y1 as f32,
+            rotated_cw_90: false,
             scale,
             pad,
             image: crop,
@@ -346,6 +420,9 @@ pub fn plan_ocr_bands(img: &DynamicImage) -> Option<Vec<OcrBand>> {
             kind: OcrBandKind::PlotInteriorClean,
             origin_x: ix0 as f32,
             origin_y: iy0 as f32,
+            src_w: (ix1 - ix0) as f32,
+            src_h: (iy1 - iy0) as f32,
+            rotated_cw_90: false,
             scale,
             pad,
             image: scaled,
@@ -532,7 +609,7 @@ fn skip_rotated_right_title(
 
 /// Paint out bars, hatched bar regions, legend swatches, legend borders, and faint
 /// gridlines inside the plot interior, leaving ONLY glyph-sized text components!
-fn erase_bars_and_swatches(
+pub(crate) fn erase_bars_and_swatches(
     img: &RgbImage,
     x0: usize,
     y0: usize,
@@ -561,7 +638,7 @@ fn erase_bars_and_swatches(
     // Connected-component filter on `mask`: erase any component that is clearly a bar,
     // a hatched bar, a legend frame border, or a solid/colored/hatched legend swatch!
     // Text glyphs at 150-300 DPI are compact: width <= 42 px, height <= 46 px,
-    // and NOT solid filled blocks with area/(w*h) > 0.72 and w >= 18!
+    // and NOT solid filled blocks with area/(w*h) > 0.86.
     let mut seen = vec![0u8; rw * rh];
     for sy in 0..rh {
         for sx in 0..rw {
@@ -599,8 +676,8 @@ fn erase_bars_and_swatches(
             let bw = max_x - min_x + 1;
             let bh = max_y - min_y + 1;
             let fill = pixels.len() as f32 / (bw * bh) as f32;
-            // Detect closed rectangular borders (framed swatches with loose hatching)
-            let is_framed_rect = if bw >= 36 && bh >= 14 {
+            // Detect closed rectangular borders (framed swatches with loose hatching, including 10-13px heights)
+            let is_framed_rect = if bw >= 32 && bh >= 10 {
                 let mut top_hits = 0usize;
                 let mut bot_hits = 0usize;
                 for x in min_x..=max_x {
@@ -621,16 +698,23 @@ fn erase_bars_and_swatches(
             // A bar, hatched bar, legend frame, or legend swatch is either:
             // - taller than any chart text glyph (bh > 46), OR
             // - a wide rule/frame border (bw > 240 && bh <= 8), OR
-            // - a framed rectangular swatch (solid top+bottom border, bw >= 36 && bh >= 14), OR
+            // - a thin horizontal line/dash swatch (bw >= 28 && bh <= 5 && fill > 0.40;
+            //   spares 150-300 DPI minus signs and hyphens which are <= 24 px wide), OR
+            // - a medium-height horizontal swatch (bw >= 18 && (6..=10).contains(&bh) && fill > 0.45), OR
+            // - a dense 11-13 px solid rectangular swatch (bw >= 3 * bh && fill > 0.80; closes the 10..14 px gap
+            //   while sparing colored text glyphs, short rules, and minus signs), OR
+            // - a framed rectangular swatch (solid top+bottom border, bw >= 32 && bh >= 10), OR
             // - a wide dense swatch (bw >= 40 && bh >= 14 && fill > 0.56), OR
-            // - a smaller solid filled block swatch (bw >= 18 && bh >= 14 && fill > 0.86).
+            // - a smaller solid filled block swatch (bw >= 18 && bh >= 11 && fill > 0.86).
             // Never erase 22-39 px touching capital-letter pairs (e.g. 'Fo', 'Ma')!
             let is_non_text = bh > 46
                 || (bw > 240 && bh <= 8)
-                || (bw >= 18 && bh <= 10 && fill > 0.40)
+                || (bw >= 28 && bh <= 5 && fill > 0.40)
+                || (bw >= 18 && (6..=10).contains(&bh) && fill > 0.45)
+                || ((11..=13).contains(&bh) && bw >= 3 * bh && fill > 0.80)
                 || is_framed_rect
                 || (bw >= 40 && bh >= 14 && fill > 0.56)
-                || (bw >= 18 && bh >= 14 && fill > 0.86);
+                || (bw >= 18 && bh >= 11 && fill > 0.86);
             if is_non_text {
                 for (px, py) in pixels {
                     out.put_pixel(px as u32, py as u32, Rgb([255, 255, 255]));
@@ -639,6 +723,18 @@ fn erase_bars_and_swatches(
         }
     }
     out
+}
+
+fn extract_raw_crop(img: &RgbImage, x0: usize, y0: usize, x1: usize, y1: usize) -> RgbImage {
+    let rw = (x1 - x0).max(1) as u32;
+    let rh = (y1 - y0).max(1) as u32;
+    let mut crop = RgbImage::new(rw, rh);
+    for dy in 0..rh {
+        for dx in 0..rw {
+            crop.put_pixel(dx, dy, *img.get_pixel(x0 as u32 + dx, y0 as u32 + dy));
+        }
+    }
+    crop
 }
 
 fn extract_scaled_band(
@@ -650,14 +746,7 @@ fn extract_scaled_band(
     scale: u32,
     pad: u32,
 ) -> RgbImage {
-    let rw = (x1 - x0) as u32;
-    let rh = (y1 - y0) as u32;
-    let mut crop = RgbImage::new(rw, rh);
-    for dy in 0..rh {
-        for dx in 0..rw {
-            crop.put_pixel(dx, dy, *img.get_pixel(x0 as u32 + dx, y0 as u32 + dy));
-        }
-    }
+    let crop = extract_raw_crop(img, x0, y0, x1, y1);
     upscale_and_pad(&crop, scale, pad)
 }
 

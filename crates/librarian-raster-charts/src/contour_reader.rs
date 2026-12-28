@@ -539,22 +539,30 @@ fn split_contour_span_vertical(
     let mut best: Option<(usize, f32)> = None;
 
     for dx in margin..=(bw - margin) {
-        let ls = dx.saturating_sub(14).max(2);
-        let le = dx.saturating_sub(3).max(ls + 1);
-        let rs = (dx + 3).min(bw - 2);
-        let re = (dx + 14).min(bw - 1).max(rs + 1);
+        let ls = dx.saturating_sub(12).max(2);
+        let le = dx.saturating_sub(2).max(ls + 1);
+        let rs = (dx + 2).min(bw - 2);
+        let re = (dx + 12).min(bw - 1).max(rs + 1);
         let hl = median_i32(&ch[ls..le]);
         let hr = median_i32(&ch[rs..re]);
         let min_h = hl.min(hr);
         if min_h < 10 {
             continue;
         }
+        let local_h_diff = (ch[dx.saturating_sub(2)] - ch[(dx + 2).min(bw - 1)]).abs();
         let cx_img = x0 + (sc0 + dx) as i32;
         let overlap_bot = y0 + max_y as i32;
         let overlap_top = (overlap_bot - min_h + 3).max(y0 + min_y as i32);
         let mut wall_hits = 0usize;
         let mut wall_tot = 0usize;
-        for py in overlap_top..=overlap_bot.saturating_sub(3) {
+        let mut l_rgb = [0.0f64; 3];
+        let mut r_rgb = [0.0f64; 3];
+        let mut c_rgb = [0.0f64; 3];
+        let mut strip_n = 0usize;
+        let span_y = (overlap_bot.saturating_sub(3) - overlap_top).max(1);
+        let stride = (span_y / 40).max(1);
+        let mut py = overlap_top;
+        while py <= overlap_bot.saturating_sub(3) {
             wall_tot += 1;
             let dark = (-1..=1).any(|ox| {
                 let xx = (cx_img + ox).clamp(x0 + sc0 as i32, x0 + sc1 as i32) as u32;
@@ -564,18 +572,78 @@ fn split_contour_span_vertical(
             if dark {
                 wall_hits += 1;
             }
+            let pc = img.get_pixel(cx_img as u32, py as u32).0;
+            for ch_i in 0..3 {
+                c_rgb[ch_i] += pc[ch_i] as f64;
+            }
+            for ox in 2..=4 {
+                let pl = img
+                    .get_pixel(
+                        (cx_img - ox).clamp(x0 + sc0 as i32, x0 + sc1 as i32) as u32,
+                        py as u32,
+                    )
+                    .0;
+                let pr = img
+                    .get_pixel(
+                        (cx_img + ox).clamp(x0 + sc0 as i32, x0 + sc1 as i32) as u32,
+                        py as u32,
+                    )
+                    .0;
+                for ch_i in 0..3 {
+                    l_rgb[ch_i] += pl[ch_i] as f64;
+                    r_rgb[ch_i] += pr[ch_i] as f64;
+                }
+                strip_n += 1;
+            }
+            py += stride;
         }
         let wall_frac = wall_hits as f32 / wall_tot.max(1) as f32;
+        let inv_s = 1.0 / strip_n.max(1) as f64;
+        let l_lab = crate::ink::rgb_to_lab([
+            (l_rgb[0] * inv_s) as f32,
+            (l_rgb[1] * inv_s) as f32,
+            (l_rgb[2] * inv_s) as f32,
+        ]);
+        let r_lab = crate::ink::rgb_to_lab([
+            (r_rgb[0] * inv_s) as f32,
+            (r_rgb[1] * inv_s) as f32,
+            (r_rgb[2] * inv_s) as f32,
+        ]);
+        let local_lab_jump = ((l_lab[0] - r_lab[0]).powi(2)
+            + (l_lab[1] - r_lab[1]).powi(2)
+            + (l_lab[2] - r_lab[2]).powi(2))
+        .sqrt();
+        let inv_c = 1.0 / wall_tot.max(1) as f64;
+        let c_luma = rgb_to_luma(
+            (c_rgb[0] * inv_c) as u8,
+            (c_rgb[1] * inv_c) as u8,
+            (c_rgb[2] * inv_c) as u8,
+        );
+        let side_min_luma = rgb_to_luma(
+            (l_rgb[0] * inv_s) as u8,
+            (l_rgb[1] * inv_s) as u8,
+            (l_rgb[2] * inv_s) as u8,
+        )
+        .min(rgb_to_luma(
+            (r_rgb[0] * inv_s) as u8,
+            (r_rgb[1] * inv_s) as u8,
+            (r_rgb[2] * inv_s) as u8,
+        ));
+        let true_border_wall = wall_frac >= 0.78 && c_luma + 18.0 < side_min_luma;
         let h_diff = (hl - hr).abs();
 
         let l_span =
             (ch[ls..le].iter().max().unwrap_or(&0) - ch[ls..le].iter().min().unwrap_or(&0)).abs();
         let r_span =
             (ch[rs..re].iter().max().unwrap_or(&0) - ch[rs..re].iter().min().unwrap_or(&0)).abs();
-        let step_ok = h_diff >= 8 && l_span <= 10 && r_span <= 10 && wall_frac >= 0.45;
+        let step_ok = h_diff >= 8
+            && local_h_diff >= 6
+            && l_span <= 10
+            && r_span <= 10
+            && (wall_frac >= 0.45 || local_lab_jump >= 16.0);
 
         let mut ink_sep = 0.0f32;
-        let wall_ok = if wall_frac >= 0.78 && min_h >= 22 {
+        let wall_ok = if (true_border_wall || local_lab_jump >= 18.0) && min_h >= 22 {
             let l_rect = PxRect::from_edges(
                 (x0 + sc0 as i32) as f32,
                 (overlap_bot - hl) as f32,
@@ -597,7 +665,10 @@ fn split_contour_span_vertical(
         };
 
         if step_ok || wall_ok {
-            let score = (h_diff as f32 * 0.05) + wall_frac * 2.0 + ink_sep * 2.5;
+            let score = (local_h_diff as f32 * 0.08)
+                + (local_lab_jump * 0.12)
+                + if true_border_wall { 2.0 } else { 0.0 }
+                + ink_sep * 2.5;
             if best.is_none_or(|(_, bs)| score > bs) {
                 best = Some((sc0 + dx, score));
             }
@@ -614,7 +685,7 @@ fn split_contour_span_vertical(
             min_y,
             max_y,
             sc0,
-            sx,
+            sx.saturating_sub(1).max(sc0),
             paper_luma,
             depth + 1,
             out,
@@ -627,7 +698,7 @@ fn split_contour_span_vertical(
             y0,
             min_y,
             max_y,
-            sx,
+            (sx + 1).min(sc1),
             sc1,
             paper_luma,
             depth + 1,
@@ -971,6 +1042,7 @@ pub fn read_contour(
             &rgb,
             words,
             plot,
+            baseline_px,
             axes,
             cats,
             legend,

@@ -582,10 +582,40 @@ fn probe_legend_swatch(
 
     let strip_h = (sy1 - sy0) as usize;
     let n_cols = (search_x1 - search_x0) as usize;
+    // Detect outer legend-box horizontal frame borders by checking rows strictly above or below
+    // the label text (`y < pb.y - 1` or `y > pb.bottom() + 1`) that run continuously across the
+    // label text span itself (`pb.x..pb.right()`). A swatch's own borders or horizontal hatching
+    // never cross over the label text, so this strips only the outer frame border without ever
+    // touching any swatch interior!
+    let lx0 = (pb.x.round() as i32).clamp(0, iw - 1);
+    let lx1 = (pb.right().round() as i32).clamp(lx0 + 1, iw);
+    let label_span = (lx1 - lx0) as usize;
+    let mut is_outer_hborder = vec![false; strip_h];
+    if label_span >= 12 {
+        for y in sy0..sy1 {
+            if (y as f32) >= pb.y - 1.0 && (y as f32) <= pb.bottom() + 1.0 {
+                continue;
+            }
+            let mut dark_over_text = 0usize;
+            for x in lx0..lx1 {
+                let p = img.get_pixel(x as u32, y as u32).0;
+                if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh {
+                    dark_over_text += 1;
+                }
+            }
+            if dark_over_text as f32 >= label_span as f32 * 0.72 {
+                is_outer_hborder[(y - sy0) as usize] = true;
+            }
+        }
+    }
+
     let mut col_dark = vec![0usize; n_cols];
     for x in search_x0..search_x1 {
         let mut dark_in_col = 0;
         for y in sy0..sy1 {
+            if is_outer_hborder[(y - sy0) as usize] {
+                continue;
+            }
             let p = img.get_pixel(x as u32, y as u32).0;
             if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh || is_chromatic(p) {
                 dark_in_col += 1;
@@ -593,13 +623,14 @@ fn probe_legend_swatch(
         }
         col_dark[(x - search_x0) as usize] = dark_in_col;
     }
+    let active_strip_h = is_outer_hborder.iter().filter(|&&b| !b).count().max(1);
     // Strip thin (1-4 px) vertical legend-box borders that span the full search strip height.
     let mut is_vborder = vec![false; n_cols];
     let mut ci = 0usize;
     while ci < n_cols {
-        if col_dark[ci] + 2 >= strip_h {
+        if col_dark[ci] + 2 >= active_strip_h {
             let s = ci;
-            while ci < n_cols && col_dark[ci] + 2 >= strip_h {
+            while ci < n_cols && col_dark[ci] + 2 >= active_strip_h {
                 ci += 1;
             }
             if ci - s <= 4 {
@@ -876,9 +907,27 @@ pub(crate) fn discover_legend(
         if pb.right() < plot.x - 4.0 {
             continue;
         }
-        // Exclude wide chart titles well above plot
-        if pb.bottom() < plot.y - 6.0 && pb.w > plot.w * 0.35 {
-            continue;
+        // Exclude chart titles well above plot (either wide single title OR mid-title phrase flanked
+        // by another title word on the same row, such as 'Yields — 2022 Tie Control (%)').
+        if pb.bottom() < plot.y - 6.0 {
+            let row_total_w: f32 = phrases
+                .iter()
+                .filter(|other| {
+                    other.bbox.bottom() < plot.y - 6.0
+                        && (other.bbox.cy() - pb.cy()).abs() <= pb.h.max(16.0)
+                })
+                .map(|other| other.bbox.w)
+                .sum();
+            let has_left_title_phrase = phrases.iter().any(|other| {
+                other.bbox != pb
+                    && other.bbox.bottom() < plot.y - 6.0
+                    && (other.bbox.cy() - pb.cy()).abs() <= pb.h * 0.7
+                    && other.bbox.right() < pb.x
+                    && (pb.x - other.bbox.right()) <= 95.0
+            });
+            if pb.w > plot.w * 0.35 || row_total_w > plot.w * 0.48 || has_left_title_phrase {
+                continue;
+            }
         }
 
         if let Some(sw) = probe_legend_swatch(
@@ -1370,51 +1419,117 @@ fn split_touching_bar_span_vertical(
     };
 
     // 2. Scan interior candidate split columns (>= 20 px from both ends)
-    let mut best_split: Option<(i32, f32)> = None;
+    let mut best_split: Option<(i32, f32, bool)> = None;
     let margin = 20i32;
     for dx in margin..=(bw - margin) {
-        let l_start = (dx - 14).max(2) as usize;
-        let l_end = ((dx - 3).max(2) as usize).max(l_start + 1);
-        let r_start = (dx + 3).min(bw - 2) as usize;
-        let r_end = ((dx + 14).min(bw - 1) as usize).max(r_start + 1);
+        let l_start = (dx - 12).max(2) as usize;
+        let l_end = ((dx - 2).max(2) as usize).max(l_start + 1);
+        let r_start = (dx + 2).min(bw - 2) as usize;
+        let r_end = ((dx + 12).min(bw - 1) as usize).max(r_start + 1);
         let hl = median_slice(&col_h[l_start..l_end]);
         let hr = median_slice(&col_h[r_start..r_end]);
         let min_h = hl.min(hr);
         if min_h < 10 {
             continue;
         }
-        // Measure vertical dark wall density along cx ± 1 over the shared overlap height [3..min_h-2]
+        // Require the height step (if any) to actually occur locally right across `dx`
+        // rather than 7-10 px away!
+        let local_hl = col_h[(dx - 2).max(0) as usize];
+        let local_hr = col_h[(dx + 2).min(bw - 1) as usize];
+        let local_h_diff = (local_hl - local_hr).abs();
+
+        // Measure BOTH:
+        // (a) vertical dark wall density along cx ± 1 over the shared overlap height [3..min_h-2]
+        // (b) local color/luma step right across cx (3-px strip left [cx-4..=cx-2] vs right [cx+2..=cx+4])
         let cx = bx0 + dx;
         let mut wall_hits = 0usize;
         let mut wall_tot = 0usize;
+        let mut l_rgb = [0.0f64; 3];
+        let mut r_rgb = [0.0f64; 3];
+        let mut c_luma_cols = [0.0f64; 3];
+        let mut strip_n = 0usize;
         let check_h = (min_h - 3).max(4);
-        for step in 3..=check_h {
+        let step_stride = (check_h / 40).max(1);
+        let mut step = 3;
+        while step <= check_h {
             let py = (base_i + dir * step).clamp(y_top, y_bot);
             wall_tot += 1;
-            let dark = (-1..=1).any(|ox| {
+            let mut dark = false;
+            for (oi, ox) in [-1i32, 0, 1].into_iter().enumerate() {
                 let xx = (cx + ox).clamp(bx0, bx1);
                 let p = img.get_pixel(xx as u32, py as u32).0;
-                rgb_to_luma(p[0], p[1], p[2]) < dark_wall_thresh
-            });
+                let lu = rgb_to_luma(p[0], p[1], p[2]);
+                c_luma_cols[oi] += lu as f64;
+                if lu < dark_wall_thresh {
+                    dark = true;
+                }
+            }
             if dark {
                 wall_hits += 1;
             }
+            for ox in 2..=4 {
+                let pl = img.get_pixel((cx - ox).clamp(bx0, bx1) as u32, py as u32).0;
+                let pr = img.get_pixel((cx + ox).clamp(bx0, bx1) as u32, py as u32).0;
+                for ch in 0..3 {
+                    l_rgb[ch] += pl[ch] as f64;
+                    r_rgb[ch] += pr[ch] as f64;
+                }
+                strip_n += 1;
+            }
+            step += step_stride;
         }
         let wall_frac = wall_hits as f32 / wall_tot.max(1) as f32;
+        let inv_strip = 1.0 / strip_n.max(1) as f64;
+        let l_lab = crate::ink::rgb_to_lab([
+            (l_rgb[0] * inv_strip) as f32,
+            (l_rgb[1] * inv_strip) as f32,
+            (l_rgb[2] * inv_strip) as f32,
+        ]);
+        let r_lab = crate::ink::rgb_to_lab([
+            (r_rgb[0] * inv_strip) as f32,
+            (r_rgb[1] * inv_strip) as f32,
+            (r_rgb[2] * inv_strip) as f32,
+        ]);
+        let local_lab_jump = ((l_lab[0] - r_lab[0]).powi(2)
+            + (l_lab[1] - r_lab[1]).powi(2)
+            + (l_lab[2] - r_lab[2]).powi(2))
+        .sqrt();
+        let inv_c = 1.0 / wall_tot.max(1) as f64;
+        let c_luma = c_luma_cols
+            .iter()
+            .map(|&v| (v * inv_c) as f32)
+            .fold(f32::INFINITY, f32::min);
+        let side_min_luma = rgb_to_luma(
+            (l_rgb[0] * inv_strip) as u8,
+            (l_rgb[1] * inv_strip) as u8,
+            (l_rgb[2] * inv_strip) as u8,
+        )
+        .min(rgb_to_luma(
+            (r_rgb[0] * inv_strip) as u8,
+            (r_rgb[1] * inv_strip) as u8,
+            (r_rgb[2] * inv_strip) as u8,
+        ));
+        // A true drawn vertical border wall is noticeably darker than the bar fills flanking it.
+        let true_border_wall = wall_frac >= 0.78 && c_luma + 18.0 < side_min_luma;
+
         let h_diff = (hl - hr).abs();
 
-        // Case A: crisp height step (>= 8 px) with local stability on both sides
+        // Case A: crisp local height step (>= 8 px) right across `dx`, with stable plateaus on both sides
         let left_iqr = (col_h[l_start..l_end].iter().max().unwrap_or(&0)
             - col_h[l_start..l_end].iter().min().unwrap_or(&0))
         .abs();
         let right_iqr = (col_h[r_start..r_end].iter().max().unwrap_or(&0)
             - col_h[r_start..r_end].iter().min().unwrap_or(&0))
         .abs();
-        let height_step_ok = h_diff >= 8 && left_iqr <= 10 && right_iqr <= 10 && wall_frac >= 0.45;
+        let height_step_ok = h_diff >= 8
+            && local_h_diff >= 6
+            && left_iqr <= 10
+            && right_iqr <= 10
+            && (wall_frac >= 0.45 || local_lab_jump >= 16.0);
 
-        // Case B: solid vertical internal border wall dividing two distinct ink/pattern halves
+        // Case B: true dark internal border wall OR sharp local color transition dividing two distinct fills
         let mut ink_sep = 0.0f32;
-        let wall_sep_ok = if wall_frac >= 0.78 && min_h >= 22 {
+        let wall_sep_ok = if (true_border_wall || local_lab_jump >= 18.0) && min_h >= 22 {
             let (ly0, ly1) = if dir < 0 {
                 ((base_i - hl) as f32, base_i as f32)
             } else {
@@ -1435,19 +1550,61 @@ fn split_touching_bar_span_vertical(
             false
         };
 
+        let side_max_luma = rgb_to_luma(
+            (l_rgb[0] * inv_strip) as u8,
+            (l_rgb[1] * inv_strip) as u8,
+            (l_rgb[2] * inv_strip) as u8,
+        )
+        .max(rgb_to_luma(
+            (r_rgb[0] * inv_strip) as u8,
+            (r_rgb[1] * inv_strip) as u8,
+            (r_rgb[2] * inv_strip) as u8,
+        ));
+        let keep_wall_here = true_border_wall
+            || (wall_frac >= 0.72
+                && c_luma < paper_luma * 0.45
+                && side_max_luma > paper_luma * 0.65);
+
         if height_step_ok || wall_sep_ok {
-            let score = (h_diff as f32 * 0.05) + wall_frac * 2.0 + ink_sep * 2.5;
-            if best_split.is_none_or(|(_, bs)| score > bs) {
-                best_split = Some((cx, score));
+            let score = (local_h_diff as f32 * 0.08)
+                + (local_lab_jump * 0.12)
+                + if true_border_wall { 2.0 } else { 0.0 }
+                + ink_sep * 2.5;
+            if best_split.is_none_or(|(_, bs, _)| score > bs) {
+                best_split = Some((cx, score, keep_wall_here));
             }
         }
     }
 
-    if let Some((sx, _)) = best_split {
+    if let Some((sx, _, keep_wall)) = best_split {
+        let (left_end, right_start) = if keep_wall {
+            // Snap to the exact darkest border-wall column in [sx-2..=sx+2] so both framed/hatched
+            // bars retain their shared vertical border wall when marching past gridlines!
+            let mut wall_x = sx;
+            let mut best_luma = f32::INFINITY;
+            for cand_x in (sx - 2).max(bx0)..=(sx + 2).min(bx1) {
+                let mut sum = 0.0f32;
+                let mut n = 0usize;
+                for step in (4..=40).step_by(3) {
+                    let py = (base_i + dir * step).clamp(y_top, y_bot);
+                    let p = img.get_pixel(cand_x as u32, py as u32).0;
+                    sum += rgb_to_luma(p[0], p[1], p[2]);
+                    n += 1;
+                }
+                let mean = sum / n.max(1) as f32;
+                if mean < best_luma {
+                    best_luma = mean;
+                    wall_x = cand_x;
+                }
+            }
+            ((wall_x + 1).min(bx1), (wall_x - 1).max(bx0))
+        } else {
+            ((sx - 1).max(bx0), (sx + 1).min(bx1))
+        };
         split_touching_bar_span_vertical(
             img,
             bx0,
-            sx,
+            left_end,
             base_i,
             dir,
             y_top,
@@ -1460,7 +1617,7 @@ fn split_touching_bar_span_vertical(
         );
         split_touching_bar_span_vertical(
             img,
-            sx,
+            right_start,
             bx1,
             base_i,
             dir,
@@ -2190,9 +2347,10 @@ pub(crate) fn assemble_bar_chart(
         warnings.push(reason.clone());
     }
 
-    let mut recovered_series = Vec::with_capacity(k);
-    for s in 0..k {
-        let swatch_idx = assignment[s];
+    // Pre-compute series names & name_status before global dual-axis ownership resolution
+    let mut series_meta: Vec<(Option<String>, SeriesNameStatus, Option<usize>)> =
+        Vec::with_capacity(k);
+    for &swatch_idx in assignment.iter().take(k) {
         let (name, name_status) = match swatch_idx {
             Some(idx) => (
                 Some(legend[idx].name.clone()),
@@ -2212,120 +2370,191 @@ pub(crate) fn assemble_bar_chart(
                 },
             ),
         };
+        series_meta.push((name, name_status, swatch_idx));
+    }
 
-        // Pick axis for this series: on a dual-axis chart, match series name unit hint (e.g. "%") or slot index
-        let use_y2 = if let Some(ax2) = secondary_axis {
-            let name_l = name.as_deref().unwrap_or("").to_lowercase();
-            let y2_pct = ax2.ticks.iter().any(|t| t.label.contains('%'))
-                || ax2.unit_hint.as_deref().is_some_and(|u| u.contains('%'));
-            name_l.contains('%')
-                || name_l.contains("margin")
-                || name_l.contains("rate")
-                || (y2_pct && s == k - 1)
-                || (s == 1 && k == 2)
+    // Resolve dual-axis series ownership globally from physical/textual evidence
+    // (axis titles/ticks word & unit overlap, axis color affinity, and printed data-label fit)
+    // with ZERO positional slot bias. If the picture leaves ownership undecidable, preserve
+    // explicit doubt (`axis_assignment_status = "ambiguous"`) rather than guessing.
+    let (axis_assignment_status, series_axes): (String, Vec<Option<&AxisCalibration>>) =
+        if let Some(ax2) = secondary_axis {
+            let names: Vec<Option<&str>> =
+                series_meta.iter().map(|(n, _, _)| n.as_deref()).collect();
+            let resolved = resolve_dual_axis_ownership(
+                img,
+                words,
+                plot,
+                primary_axis,
+                ax2,
+                &names,
+                &cluster_sigs,
+                &grid,
+                &data_label_words,
+                kind,
+                &transform,
+                paper_luma,
+            );
+            match resolved {
+                Some(choices) => {
+                    let mapped = choices
+                        .into_iter()
+                        .map(|use_y2| Some(if use_y2 { ax2 } else { primary_axis }))
+                        .collect();
+                    ("resolved".to_owned(), mapped)
+                }
+                None => {
+                    warnings.push(
+                        "Dual-axis series-to-axis ownership is undecidable from visual and text cues; holding back axis-calibrated values for human review".to_owned(),
+                    );
+                    ("ambiguous".to_owned(), vec![None; k])
+                }
+            }
         } else {
-            false
+            ("single_axis".to_owned(), vec![Some(primary_axis); k])
         };
-        let axis = if use_y2 {
-            secondary_axis.unwrap()
-        } else {
-            primary_axis
-        };
-        let axis_span = (axis.high_value - axis.low_value).abs().max(1e-6);
+
+    let mut recovered_series = Vec::with_capacity(k);
+    for s in 0..k {
+        let (name, name_status, swatch_idx) = series_meta[s].clone();
+        let opt_axis = series_axes[s];
+        let axis_side = opt_axis
+            .map(|a| a.side.clone())
+            .unwrap_or_else(|| "ambiguous".to_owned());
 
         let mut values = Vec::with_capacity(cats.len());
         for c_idx in 0..cats.len() {
             if let Some(bar) = &grid[s][c_idx] {
-                let raw_val = if is_stacked && bar.stack_level > 0 {
-                    let top_v = axis.value_at(bar.value_end_px);
-                    let bot_v = axis.value_at(bar.base_end_px);
-                    (top_v - bot_v).abs()
-                } else {
-                    axis.value_at(bar.value_end_px)
-                };
-                let unc = axis.uncertainty(bar.value_end_px, bar.edge_sigma_px, 0.5);
-
-                // Check for a printed data label right above/beside or inside this bar!
-                let printed = find_printed_label_for_bar(bar, &data_label_words, kind, &transform);
-
-                let (state, source, number, formatted, conflict) = if let Some(pr) = &printed {
-                    let delta = (pr.number - raw_val).abs();
-                    let conflict_thresh = (3.0 * unc).max(0.04 * axis_span);
-                    if delta > conflict_thresh {
-                        let c = ValueConflict {
-                            printed_text: pr.raw_text.clone(),
-                            printed_number: pr.number,
-                            measured_number: (raw_val * 100.0).round() / 100.0,
-                            measured_uncertainty: (unc * 100.0).round() / 100.0,
-                            delta: (delta * 100.0).round() / 100.0,
-                            reason: format!(
-                                "Printed label '{}' disagrees with bar height {:.1}±{:.1} by {:.1} units",
-                                pr.raw_text, raw_val, unc, delta
-                            ),
-                        };
-                        warnings.push(format!(
-                            "Category {} ({}): {}",
-                            cats[c_idx].text,
-                            name.as_deref().unwrap_or("unnamed"),
-                            c.reason
-                        ));
-                        (
-                            ObservationState::Conflict,
-                            Some(ValueSource::PrintedAndMeasured),
-                            Some(pr.number),
-                            Some(pr.raw_text.clone()),
-                            Some(c),
-                        )
+                if let Some(axis) = opt_axis {
+                    let axis_span = (axis.high_value - axis.low_value).abs().max(1e-6);
+                    let raw_val = if is_stacked && bar.stack_level > 0 {
+                        let top_v = axis.value_at(bar.value_end_px);
+                        let bot_v = axis.value_at(bar.base_end_px);
+                        (top_v - bot_v).abs()
                     } else {
+                        axis.value_at(bar.value_end_px)
+                    };
+                    let unc = axis.uncertainty(bar.value_end_px, bar.edge_sigma_px, 0.5);
+
+                    // Check for a printed data label right above/beside or inside this bar!
+                    let printed =
+                        find_printed_label_for_bar(bar, &data_label_words, kind, &transform);
+
+                    let (state, source, number, formatted, conflict) = if let Some(pr) = &printed {
+                        let delta = (pr.number - raw_val).abs();
+                        let conflict_thresh = (3.0 * unc).max(0.04 * axis_span);
+                        if delta > conflict_thresh {
+                            let c = ValueConflict {
+                                printed_text: pr.raw_text.clone(),
+                                printed_number: pr.number,
+                                measured_number: (raw_val * 100.0).round() / 100.0,
+                                measured_uncertainty: (unc * 100.0).round() / 100.0,
+                                delta: (delta * 100.0).round() / 100.0,
+                                reason: format!(
+                                    "Printed label '{}' disagrees with bar height {:.1}±{:.1} by {:.1} units",
+                                    pr.raw_text, raw_val, unc, delta
+                                ),
+                            };
+                            warnings.push(format!(
+                                "Category {} ({}): {}",
+                                cats[c_idx].text,
+                                name.as_deref().unwrap_or("unnamed"),
+                                c.reason
+                            ));
+                            (
+                                ObservationState::Conflict,
+                                Some(ValueSource::PrintedAndMeasured),
+                                Some(pr.number),
+                                Some(pr.raw_text.clone()),
+                                Some(c),
+                            )
+                        } else {
+                            (
+                                ObservationState::Present,
+                                Some(ValueSource::PrintedAndMeasured),
+                                Some(pr.number),
+                                Some(pr.raw_text.clone()),
+                                None,
+                            )
+                        }
+                    } else {
+                        let fmt = AxisCalibration::format_honest(raw_val, unc);
                         (
                             ObservationState::Present,
-                            Some(ValueSource::PrintedAndMeasured),
-                            Some(pr.number),
-                            Some(pr.raw_text.clone()),
+                            Some(ValueSource::Measured),
+                            Some((raw_val * 1000.0).round() / 1000.0),
+                            Some(fmt),
                             None,
                         )
-                    }
-                } else {
-                    let fmt = AxisCalibration::format_honest(raw_val, unc);
-                    (
-                        ObservationState::Present,
-                        Some(ValueSource::Measured),
-                        Some((raw_val * 1000.0).round() / 1000.0),
-                        Some(fmt),
-                        None,
-                    )
-                };
+                    };
 
-                values.push(RecoveredObservation {
-                    category_index: c_idx,
-                    state,
-                    source,
-                    number,
-                    formatted,
-                    measured_number: Some((raw_val * 1000.0).round() / 1000.0),
-                    uncertainty: Some((unc * 1000.0).round() / 1000.0),
-                    printed,
-                    conflict,
-                    mark_bbox_px: Some(bar.bbox),
-                    mark_bbox_page_pts: Some(transform.px_rect_to_page_pts(bar.bbox)),
-                    ink: Some(bar.ink.clone()),
-                });
+                    values.push(RecoveredObservation {
+                        category_index: c_idx,
+                        state,
+                        source,
+                        number,
+                        formatted,
+                        measured_number: Some((raw_val * 1000.0).round() / 1000.0),
+                        uncertainty: Some((unc * 1000.0).round() / 1000.0),
+                        printed,
+                        conflict,
+                        mark_bbox_px: Some(bar.bbox),
+                        mark_bbox_page_pts: Some(transform.px_rect_to_page_pts(bar.bbox)),
+                        ink: Some(bar.ink.clone()),
+                    });
+                } else {
+                    // Undecidable dual-axis ownership: preserve mark geometry & ink for review,
+                    // but do NOT fabricate axis-calibrated numbers on a guessed scale!
+                    let printed =
+                        find_printed_label_for_bar(bar, &data_label_words, kind, &transform);
+                    values.push(RecoveredObservation {
+                        category_index: c_idx,
+                        state: ObservationState::Present,
+                        source: None,
+                        number: None,
+                        formatted: None,
+                        measured_number: None,
+                        uncertainty: None,
+                        printed,
+                        conflict: None,
+                        mark_bbox_px: Some(bar.bbox),
+                        mark_bbox_page_pts: Some(transform.px_rect_to_page_pts(bar.bbox)),
+                        ink: Some(bar.ink.clone()),
+                    });
+                }
             } else {
-                // No bar rose above baseline at (s, c_idx): distinguish Genuine Zero vs Missing!
-                let expected_x = cats[c_idx].center_px + slot_offsets[s];
-                let slot_half_w = (cat_pitch * 0.22).max(16.0);
+                // No bar rose above baseline at (s, c_idx): distinguish Genuine Zero vs Missing,
+                // keeping printed-only zero strictly separate from measured baseline-cap zero!
+                let expected_pos = cats[c_idx].center_px + slot_offsets[s];
+                let slot_half = (cat_pitch * 0.22).max(16.0);
+                let is_horiz = matches!(kind, ChartKind::HorizontalBar);
                 let zero_label = data_label_words.iter().find(|w| {
                     parse_numeric_token(&w.text).is_some_and(|v| v.abs() < 1e-6)
-                        && (w.bbox.cx() - expected_x).abs() <= slot_half_w
-                        && (baseline_px as f32 - w.bbox.bottom()).abs() <= 45.0
+                        && if is_horiz {
+                            (w.bbox.cy() - expected_pos).abs() <= slot_half
+                                && (w.bbox.x - baseline_px as f32).abs() <= 45.0
+                        } else {
+                            (w.bbox.cx() - expected_pos).abs() <= slot_half
+                                && (baseline_px as f32 - w.bbox.bottom()).abs() <= 45.0
+                        }
                 });
-                let has_baseline_cap = check_zero_baseline_cap(
-                    img,
-                    expected_x,
-                    baseline_px as f32,
-                    slot_half_w * 0.65,
-                    paper_luma,
-                );
+                let has_baseline_cap = if is_horiz {
+                    check_zero_baseline_cap_horizontal(
+                        img,
+                        baseline_px as f32,
+                        expected_pos,
+                        slot_half * 0.65,
+                        paper_luma,
+                    )
+                } else {
+                    check_zero_baseline_cap(
+                        img,
+                        expected_pos,
+                        baseline_px as f32,
+                        slot_half * 0.65,
+                        paper_luma,
+                    )
+                };
                 if zero_label.is_some() || has_baseline_cap {
                     let pr = zero_label.map(|w| PrintedReading {
                         raw_text: w.text.clone(),
@@ -2334,28 +2563,55 @@ pub(crate) fn assemble_bar_chart(
                         bbox_px: w.bbox,
                         bbox_page_pts: transform.px_rect_to_page_pts(w.bbox),
                     });
-                    let cap_box = PxRect::from_edges(
-                        expected_x - slot_half_w * 0.5,
-                        baseline_px as f32 - 4.0,
-                        expected_x + slot_half_w * 0.5,
-                        baseline_px as f32 + 2.0,
-                    );
+                    let cap_box = if has_baseline_cap {
+                        Some(if is_horiz {
+                            PxRect::from_edges(
+                                baseline_px as f32 - 2.0,
+                                expected_pos - slot_half * 0.5,
+                                baseline_px as f32 + 4.0,
+                                expected_pos + slot_half * 0.5,
+                            )
+                        } else {
+                            PxRect::from_edges(
+                                expected_pos - slot_half * 0.5,
+                                baseline_px as f32 - 4.0,
+                                expected_pos + slot_half * 0.5,
+                                baseline_px as f32 + 2.0,
+                            )
+                        })
+                    } else {
+                        None
+                    };
+                    let (source, measured_number, unc) = match (pr.is_some(), has_baseline_cap) {
+                        (true, true) => (
+                            Some(ValueSource::PrintedAndMeasured),
+                            Some(0.0),
+                            opt_axis.map(|a| a.uncertainty(baseline_px, 0.5, 0.5)),
+                        ),
+                        (true, false) => (Some(ValueSource::Printed), None, None),
+                        (false, true) => (
+                            Some(ValueSource::Measured),
+                            Some(0.0),
+                            opt_axis.map(|a| a.uncertainty(baseline_px, 0.5, 0.5)),
+                        ),
+                        (false, false) => unreachable!(),
+                    };
                     values.push(RecoveredObservation {
                         category_index: c_idx,
                         state: ObservationState::Zero,
-                        source: Some(if pr.is_some() {
-                            ValueSource::PrintedAndMeasured
-                        } else {
-                            ValueSource::Measured
-                        }),
+                        source,
                         number: Some(0.0),
-                        formatted: Some("0".to_owned()),
-                        measured_number: Some(0.0),
-                        uncertainty: Some(axis.uncertainty(baseline_px, 0.5, 0.5)),
+                        formatted: Some(
+                            pr.as_ref()
+                                .map(|p| p.raw_text.clone())
+                                .unwrap_or_else(|| "0".to_owned()),
+                        ),
+                        measured_number,
+                        uncertainty: unc,
                         printed: pr,
                         conflict: None,
-                        mark_bbox_px: Some(cap_box),
-                        mark_bbox_page_pts: Some(transform.px_rect_to_page_pts(cap_box)),
+                        mark_bbox_px: cap_box,
+                        mark_bbox_page_pts: cap_box.map(|b| transform.px_rect_to_page_pts(b)),
                         ink: None,
                     });
                 } else {
@@ -2381,7 +2637,7 @@ pub(crate) fn assemble_bar_chart(
             slot_index: s,
             name,
             name_status,
-            axis: axis.side.clone(),
+            axis: axis_side,
             legend_swatch_index: swatch_idx,
             cluster_ink: cluster_sigs[s].clone(),
             values,
@@ -2406,10 +2662,271 @@ pub(crate) fn assemble_bar_chart(
         categories: cats,
         legend,
         series_assignment_status,
+        axis_assignment_status,
         separability,
         series: recovered_series,
         warnings,
     })
+}
+
+/// Normalize text into lowercase words and unit markers (`$`, `%`, `€`, `£`).
+fn extract_semantic_tokens(texts: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for &t in texts {
+        let low = t.to_lowercase();
+        for sym in ['$', '%', '€', '£'] {
+            if low.contains(sym) {
+                out.push(sym.to_string());
+            }
+        }
+        let mut cur = String::new();
+        for ch in low.chars() {
+            if ch.is_ascii_alphanumeric() {
+                cur.push(ch);
+            } else if !cur.is_empty() {
+                if cur.len() >= 2 && !cur.chars().all(|c| c.is_ascii_digit()) {
+                    out.push(cur.clone());
+                }
+                cur.clear();
+            }
+        }
+        if cur.len() >= 2 && !cur.chars().all(|c| c.is_ascii_digit()) {
+            out.push(cur);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Sample dominant chromatic CIE Lab color of an axis margin region (spine + ticks + title),
+/// returning `None` when the axis is achromatic (black/gray).
+fn sample_axis_chromatic_lab(img: &RgbImage, rect: PxRect, paper_luma: f32) -> Option<[f32; 3]> {
+    let (iw, ih) = (img.width() as i32, img.height() as i32);
+    let x0 = (rect.x.floor() as i32).clamp(0, iw - 1);
+    let y0 = (rect.y.floor() as i32).clamp(0, ih - 1);
+    let x1 = (rect.right().ceil() as i32).clamp(x0 + 1, iw);
+    let y1 = (rect.bottom().ceil() as i32).clamp(y0 + 1, ih);
+    let mut sum = [0.0f64; 3];
+    let mut n = 0usize;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = img.get_pixel(x as u32, y as u32).0;
+            if is_chromatic(p) && rgb_to_luma(p[0], p[1], p[2]) < paper_luma * 0.90 {
+                sum[0] += p[0] as f64;
+                sum[1] += p[1] as f64;
+                sum[2] += p[2] as f64;
+                n += 1;
+            }
+        }
+    }
+    if n < 25 {
+        return None;
+    }
+    let rgb = [
+        (sum[0] / n as f64) as f32,
+        (sum[1] / n as f64) as f32,
+        (sum[2] / n as f64) as f32,
+    ];
+    let lab = crate::ink::rgb_to_lab(rgb);
+    let chroma = (lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
+    if chroma >= 14.0 { Some(lab) } else { None }
+}
+
+/// Resolve which series belongs to `primary_axis` (`false` = `y`) vs `secondary_axis` (`true` = `y2`)
+/// using purely physical/textual evidence (zero bar-slot positional assumptions):
+/// 1. Axis title + tick label word/unit overlap (bidirectional across left `y` and right `y2`).
+/// 2. Chromatic axis spine/tick/title color affinity with series ink.
+/// 3. Printed bar data-label calibration residual fit.
+///
+/// Returns `None` when the picture leaves dual-axis ownership undecidable.
+#[allow(clippy::too_many_arguments)]
+fn resolve_dual_axis_ownership(
+    img: &RgbImage,
+    words: &[InputWord],
+    plot: PxRect,
+    primary_axis: &AxisCalibration,
+    secondary_axis: &AxisCalibration,
+    series_names: &[Option<&str>],
+    cluster_sigs: &[InkSignature],
+    grid: &[Vec<Option<DetectedBar>>],
+    data_label_words: &[&InputWord],
+    kind: ChartKind,
+    transform: &CropTransform,
+    paper_luma: f32,
+) -> Option<Vec<bool>> {
+    let k = series_names.len();
+    if k == 0 {
+        return Some(Vec::new());
+    }
+
+    // 1. Collect left-axis and right-axis tokens (tick labels + unit hints + margin/rotated titles)
+    let mut left_texts: Vec<&str> = primary_axis
+        .ticks
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect();
+    if let Some(u) = primary_axis.unit_hint.as_deref() {
+        left_texts.push(u);
+    }
+    let mut right_texts: Vec<&str> = secondary_axis
+        .ticks
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect();
+    if let Some(u) = secondary_axis.unit_hint.as_deref() {
+        right_texts.push(u);
+    }
+    for w in words {
+        if w.bbox.cy() >= plot.y - 36.0 && w.bbox.cy() <= plot.bottom() + 36.0 {
+            if w.bbox.right() <= plot.x + 4.0 {
+                left_texts.push(w.text.as_str());
+            } else if w.bbox.x >= plot.right() - 4.0 {
+                right_texts.push(w.text.as_str());
+            }
+        }
+    }
+    let left_tokens = extract_semantic_tokens(&left_texts);
+    let right_tokens = extract_semantic_tokens(&right_texts);
+
+    // 2. Sample chromatic axis color (spine + margin ticks/titles) on left vs right
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let left_lab = sample_axis_chromatic_lab(
+        img,
+        PxRect::from_edges(
+            0.0,
+            (plot.y - 10.0).max(0.0),
+            (plot.x + 6.0).min(iw),
+            (plot.bottom() + 10.0).min(ih),
+        ),
+        paper_luma,
+    );
+    let right_lab = sample_axis_chromatic_lab(
+        img,
+        PxRect::from_edges(
+            (plot.right() - 6.0).max(0.0),
+            (plot.y - 10.0).max(0.0),
+            iw,
+            (plot.bottom() + 10.0).min(ih),
+        ),
+        paper_luma,
+    );
+
+    let lab_dist = |a: [f32; 3], b: [f32; 3]| -> f32 {
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    };
+
+    let unit_token_match = |s_toks: &[String], ax_toks: &[String]| -> f64 {
+        let mut sc = 0.0f64;
+        for st in s_toks {
+            if ax_toks.contains(st) {
+                sc += if st.len() == 1 { 2.0 } else { 2.5 };
+            }
+        }
+        // Also recognize standard synonyms when explicit unit symbol sits on the axis
+        let s_has_pct = s_toks
+            .iter()
+            .any(|t| t == "%" || t == "percent" || t == "pct" || t == "margin" || t == "rate");
+        let ax_has_pct = ax_toks
+            .iter()
+            .any(|t| t == "%" || t == "percent" || t == "pct" || t == "margin" || t == "rate");
+        if s_has_pct && ax_has_pct {
+            sc += 1.5;
+        }
+        let s_has_curr = s_toks
+            .iter()
+            .any(|t| t == "$" || t == "€" || t == "£" || t == "usd");
+        let ax_has_curr = ax_toks
+            .iter()
+            .any(|t| t == "$" || t == "€" || t == "£" || t == "usd");
+        if s_has_curr && ax_has_curr {
+            sc += 1.5;
+        }
+        sc
+    };
+
+    // Score (s -> left y) and (s -> right y2) strictly from independent evidence
+    let span_y = (primary_axis.high_value - primary_axis.low_value)
+        .abs()
+        .max(1e-6);
+    let span_y2 = (secondary_axis.high_value - secondary_axis.low_value)
+        .abs()
+        .max(1e-6);
+
+    let mut score_y = vec![0.0f64; k];
+    let mut score_y2 = vec![0.0f64; k];
+
+    for s in 0..k {
+        if let Some(nm) = series_names[s] {
+            let s_toks = extract_semantic_tokens(&[nm]);
+            score_y[s] += unit_token_match(&s_toks, &left_tokens);
+            score_y2[s] += unit_token_match(&s_toks, &right_tokens);
+        }
+
+        // Color affinity with left/right colored axes (if series is chromatic)
+        if cluster_sigs[s].chroma >= 14.0 {
+            let d_l = left_lab.map(|ll| lab_dist(cluster_sigs[s].mean_lab, ll));
+            let d_r = right_lab.map(|rl| lab_dist(cluster_sigs[s].mean_lab, rl));
+            if let Some(dl) = d_l
+                && dl < 32.0
+                && d_r.is_none_or(|dr| dl + 12.0 < dr)
+            {
+                score_y[s] += 2.5;
+            }
+            if let Some(dr) = d_r
+                && dr < 32.0
+                && d_l.is_none_or(|dl| dr + 12.0 < dl)
+            {
+                score_y2[s] += 2.5;
+            }
+        }
+
+        // Printed data-label calibration residual fit
+        let mut res_y = Vec::new();
+        let mut res_y2 = Vec::new();
+        for bar in grid[s].iter().flatten() {
+            if let Some(pr) = find_printed_label_for_bar(bar, data_label_words, kind, transform) {
+                res_y.push((pr.number - primary_axis.value_at(bar.value_end_px)).abs() / span_y);
+                res_y2
+                    .push((pr.number - secondary_axis.value_at(bar.value_end_px)).abs() / span_y2);
+            }
+        }
+        if !res_y.is_empty() {
+            res_y.sort_by(f64::total_cmp);
+            res_y2.sort_by(f64::total_cmp);
+            let my = res_y[res_y.len() / 2];
+            let my2 = res_y2[res_y2.len() / 2];
+            if my < 0.03 && my2 > 0.08 {
+                score_y[s] += 4.0;
+            } else if my2 < 0.03 && my > 0.08 {
+                score_y2[s] += 4.0;
+            }
+        }
+    }
+
+    if k == 2 {
+        // Global 1-to-1 assignment comparing (0->y, 1->y2) vs (0->y2, 1->y)
+        let normal = score_y[0] + score_y2[1];
+        let swapped = score_y2[0] + score_y[1];
+        if (normal - swapped).abs() >= 1.0 {
+            if normal > swapped {
+                Some(vec![false, true])
+            } else {
+                Some(vec![true, false])
+            }
+        } else {
+            None
+        }
+    } else {
+        let mut out = Vec::with_capacity(k);
+        for s in 0..k {
+            if (score_y[s] - score_y2[s]).abs() < 1.0 {
+                return None;
+            }
+            out.push(score_y2[s] > score_y[s]);
+        }
+        Some(out)
+    }
 }
 
 fn find_printed_label_for_bar(
@@ -2426,19 +2943,29 @@ fn find_printed_label_for_bar(
         let dist = match kind {
             ChartKind::HorizontalBar => {
                 let dy = (w.bbox.cy() - bar.bbox.cy()).abs();
-                let dx = w.bbox.x - bar.bbox.right();
-                if dy <= bar.bbox.h * 0.55 && (-bar.bbox.w * 0.5..=40.0).contains(&dx) {
-                    Some(dx.abs() + dy)
+                let is_neg = bar.value_end_px < bar.base_end_px;
+                let dx_end = if is_neg {
+                    bar.bbox.x - w.bbox.right()
+                } else {
+                    w.bbox.x - bar.bbox.right()
+                };
+                if dy <= bar.bbox.h * 0.55 && (-bar.bbox.w * 0.5..=40.0).contains(&dx_end) {
+                    Some(dx_end.abs() + dy)
                 } else {
                     None
                 }
             }
             _ => {
                 let dx = (w.bbox.cx() - bar.bbox.cx()).abs();
-                let dy_above = bar.bbox.y - w.bbox.bottom();
+                let is_down = bar.value_end_px > bar.base_end_px;
+                let dy_end = if is_down {
+                    w.bbox.y - bar.bbox.bottom()
+                } else {
+                    bar.bbox.y - w.bbox.bottom()
+                };
                 let inside = bar.bbox.contains_point(w.bbox.cx(), w.bbox.cy());
-                if dx <= bar.bbox.w * 0.55 && ((-8.0..=34.0).contains(&dy_above) || inside) {
-                    Some(dx + dy_above.abs())
+                if dx <= bar.bbox.w * 0.55 && ((-8.0..=38.0).contains(&dy_end) || inside) {
+                    Some(dx + dy_end.abs())
                 } else {
                     None
                 }
@@ -2462,7 +2989,7 @@ fn find_printed_label_for_bar(
     })
 }
 
-/// Detect a thickened zero-height cap resting right on top of the baseline at an empty slot.
+/// Detect a thickened zero-height cap resting right on top of the horizontal baseline (vertical bars).
 fn check_zero_baseline_cap(
     img: &RgbImage,
     center_x: f32,
@@ -2506,6 +3033,50 @@ fn check_zero_baseline_cap(
     total_cols > 0
         && (cap_cols as f32 / total_cols as f32) >= 0.72
         && (above_dark as f32 / total_cols as f32) <= 0.15
+}
+
+/// Detect a thickened zero-length cap resting right beside the vertical baseline (horizontal bars).
+fn check_zero_baseline_cap_horizontal(
+    img: &RgbImage,
+    baseline_x: f32,
+    center_y: f32,
+    half_h: f32,
+    paper_luma: f32,
+) -> bool {
+    let (iw, ih) = (img.width() as i32, img.height() as i32);
+    let y0 = (center_y - half_h).round().max(0.0) as i32;
+    let y1 = (center_y + half_h).round().min((ih - 1) as f32) as i32;
+    let bx = baseline_x.round() as i32;
+    if y1 <= y0 + 6 || bx < 2 || bx + 12 >= iw {
+        return false;
+    }
+    let ink_thresh = paper_luma * 0.65;
+    let mut cap_rows = 0usize;
+    let mut total_rows = 0usize;
+    for y in y0..=y1 {
+        let mut dark = 0;
+        for x in (bx + 2)..=(bx + 4) {
+            let p = img.get_pixel(x as u32, y as u32).0;
+            if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh {
+                dark += 1;
+            }
+        }
+        if dark >= 2 {
+            cap_rows += 1;
+        }
+        total_rows += 1;
+    }
+    let mut right_dark = 0usize;
+    let x_hi = (bx + 12).min(iw - 1);
+    for y in y0..=y1 {
+        let p = img.get_pixel(x_hi as u32, y as u32).0;
+        if rgb_to_luma(p[0], p[1], p[2]) < ink_thresh {
+            right_dark += 1;
+        }
+    }
+    total_rows > 0
+        && (cap_rows as f32 / total_rows as f32) >= 0.72
+        && (right_dark as f32 / total_rows as f32) <= 0.15
 }
 
 fn synthesize_categories_from_bars(
@@ -2844,6 +3415,7 @@ pub fn read_direct(
             &rgb,
             words,
             plot,
+            baseline_px,
             axes,
             cats,
             legend,
