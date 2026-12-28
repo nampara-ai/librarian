@@ -1049,6 +1049,109 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         figures.retain(|f| f.intersection_area(&bbox) <= 0.5 * f.area());
         figures.push(bbox);
     }
+    // Attach touching callouts (arrows, leaders, annotation marks) that are
+    // smaller than a standalone vector figure so margin-crossing arrows are
+    // not clipped at the image edge, without swallowing tables or prose.
+    if !figures.is_empty() {
+        let mut callouts: Vec<Rect> = Vec::new();
+        for rect in shapes.iter().copied() {
+            if rect.finite()
+                && rect.area() < 0.25 * page_area
+                && rect.w < 0.85 * page.width
+                && rect.h < 0.85 * page.height
+                && !table_boxes
+                    .iter()
+                    .any(|t| t.intersection_area(&rect) > 0.3 * rect.area().max(1.0))
+            {
+                callouts.push(rect);
+            }
+        }
+        for rect in page.rules.iter().chain(page.fills.iter()).copied() {
+            if rect.finite()
+                && rect.area() < 0.15 * page_area
+                && rect.w < 0.75 * page.width
+                && rect.h < 0.75 * page.height
+                && !table_boxes
+                    .iter()
+                    .any(|t| t.grow(1.0).intersection_area(&rect.grow(1.0)) > 0.0)
+            {
+                callouts.push(rect);
+            }
+        }
+        if let Some(overlays) = &page.overlays {
+            for item in &overlays.items {
+                if item.hidden || !matches!(item.kind, OverlayKind::Markup | OverlayKind::Other) {
+                    continue;
+                }
+                if let Some(rect) = item.bbox
+                    && rect.finite()
+                    && rect.area() < 0.25 * page_area
+                    && rect.w < 0.85 * page.width
+                    && rect.h < 0.85 * page.height
+                    && !table_boxes
+                        .iter()
+                        .any(|t| t.intersection_area(&rect) > 0.3 * rect.area().max(1.0))
+                {
+                    callouts.push(rect);
+                }
+            }
+        }
+        if !callouts.is_empty() {
+            for figure in &mut figures {
+                let base = *figure;
+                let mut attached = vec![false; callouts.len()];
+                for _ in 0..4 {
+                    let mut grew = false;
+                    for (idx, mark) in callouts.iter().enumerate() {
+                        if attached[idx] {
+                            continue;
+                        }
+                        if figure.grow(2.0).intersection_area(&mark.grow(2.0)) <= 0.0 {
+                            continue;
+                        }
+                        let raw = figure.union(mark);
+                        let expanded = Rect::from_edges(
+                            raw.x.max(0.0),
+                            raw.y.max(0.0),
+                            raw.right().min(page.width),
+                            raw.bottom().min(page.height),
+                        );
+                        if !expanded.finite()
+                            || expanded.area() >= 0.7 * page_area
+                            || expanded.w > base.w + 0.35 * page.width
+                            || expanded.h > base.h + 0.35 * page.height
+                        {
+                            continue;
+                        }
+                        if table_boxes.iter().any(|t| {
+                            t.intersection_area(&expanded) > t.intersection_area(figure) + 1.0
+                        }) {
+                            continue;
+                        }
+                        let new_prose = (0..total)
+                            .filter(|i| {
+                                let w = &page.words[*i];
+                                available[*i]
+                                    && w.size >= 0.7 * ctx.stats.body
+                                    && w.text.chars().any(char::is_alphabetic)
+                                    && expanded.contains_center(&w.bbox)
+                                    && !figure.contains_center(&w.bbox)
+                            })
+                            .count();
+                        if new_prose >= 4 {
+                            continue;
+                        }
+                        *figure = expanded;
+                        attached[idx] = true;
+                        grew = true;
+                    }
+                    if !grew {
+                        break;
+                    }
+                }
+            }
+        }
+    }
     let mut meaningful: Vec<Rect> = Vec::new();
     for region in figures.iter().copied() {
         let mut inside: Vec<u32> = (0..total as u32)
@@ -2522,5 +2625,57 @@ mod scan_role_tests {
         page[1].bbox.x = 36.;
         page[1].bbox.y = 25.;
         assert!(!scan_opener(&page, 0, 10., 610.));
+    }
+
+    #[test]
+    fn touching_margin_arrow_expands_figure_without_swallowing_prose() {
+        let mut page = PageInput {
+            number: 1,
+            width: 612.,
+            height: 792.,
+            images: vec![Rect::new(106., 140., 400., 262.5)],
+            // Arrow whose own area (188 * 23.75 = 4465 pt^2) is below 1% of US Letter (4847 pt^2)
+            // yet crosses the right edge of the picture into the margin.
+            drawings: vec![
+                Rect::new(366., 329., 188., 23.75),
+                // Full-page border must never expand the figure across the page.
+                Rect::new(12., 12., 588., 768.),
+            ],
+            ..PageInput::default()
+        };
+        for (i, text) in ["Figure", "detail.", "Examine", "the", "point", "indicated."]
+            .into_iter()
+            .enumerate()
+        {
+            page.words.push(Word {
+                text: text.into(),
+                bbox: Rect::new(106. + i as f32 * 52., 426., 46., 11.),
+                size: 11.,
+                ..Word::default()
+            });
+        }
+        let doc = reconstruct(&DocumentInput {
+            format: "pdf".into(),
+            pages: vec![page],
+            outline: Vec::new(),
+            fonts: Vec::new(),
+        });
+        assert_eq!(doc.stats.words, 6);
+        assert_eq!(doc.stats.chars_in, doc.stats.chars_out);
+        let pic = doc
+            .elements
+            .iter()
+            .find(|e| e.role == Role::Picture)
+            .expect("picture element");
+        assert!(
+            pic.bbox.right() >= 553.0 && pic.bbox.x <= 106.5,
+            "expected margin-crossing arrow attached, got {:?}",
+            pic.bbox
+        );
+        assert!(
+            pic.bbox.bottom() < 420.0,
+            "figure must not swallow caption below it: {:?}",
+            pic.bbox
+        );
     }
 }

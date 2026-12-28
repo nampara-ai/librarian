@@ -171,27 +171,20 @@ pub(super) fn extract(
                 );
             }
         } else {
-            for object in page.objects().iter() {
-                if let Some(image) = object.as_image_object() {
-                    if image.width().unwrap_or(0) < 64 || image.height().unwrap_or(0) < 64 {
-                        continue;
-                    }
-                    match image.get_processed_image(&pdf) {
-                        Ok(image) => {
-                            let asset = save_image(library, &image)?;
-                            visuals.push(Visual {
-                                asset,
-                                purpose: "figure".into(),
-                                replace_page: false,
-                                after_block: blocks.len(),
-                            });
-                        }
-                        Err(_) => findings.push(
-                            "An embedded image could not be extracted; original PDF retained"
-                                .into(),
-                        ),
+            match composed_figures(&page, width, page.height().value) {
+                Ok(crops) => {
+                    for crop in crops {
+                        let asset = save_image(library, &crop)?;
+                        visuals.push(Visual {
+                            asset,
+                            purpose: "figure".into(),
+                            replace_page: false,
+                            after_block: blocks.len(),
+                        });
                     }
                 }
+                Err(_) => findings
+                    .push("An embedded image could not be extracted; original PDF retained".into()),
             }
         }
         if raw.trim().is_empty() && visuals.is_empty() {
@@ -221,4 +214,149 @@ pub(super) fn extract(
         )?;
     }
     Ok(())
+}
+
+/// Extract figures from the composed PDF page rather than raw XObject bitmaps,
+/// preserving vector arrows, callouts, clipping paths, overprints and visible
+/// annotations so distinct impressions of a shared bitmap never collide.
+fn composed_figures(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+) -> Result<Vec<image::DynamicImage>> {
+    use librarian_core::layout::Rect;
+    let rotation = match page.rotation() {
+        Ok(PdfPageRenderRotation::Degrees90) => 1u8,
+        Ok(PdfPageRenderRotation::Degrees180) => 2,
+        Ok(PdfPageRenderRotation::Degrees270) => 3,
+        _ => 0,
+    };
+    let user = page
+        .boundaries()
+        .bounding()
+        .map(|b| b.bounds)
+        .unwrap_or_else(|_| page.page_size());
+    let (u_left, u_bottom, u_right, u_top) = (
+        user.left().value,
+        user.bottom().value,
+        user.right().value,
+        user.top().value,
+    );
+    let to_display = |quad: PdfRect| -> Option<Rect> {
+        let corners = [
+            (quad.left().value, quad.bottom().value),
+            (quad.right().value, quad.bottom().value),
+            (quad.right().value, quad.top().value),
+            (quad.left().value, quad.top().value),
+        ];
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_y = f32::MAX;
+        let mut max_y = f32::MIN;
+        for (x, y) in corners {
+            let (dx, dy) = match rotation {
+                1 => (y - u_bottom, u_right - x),
+                2 => (u_right - x, u_top - y),
+                3 => (u_top - y, x - u_left),
+                _ => (x - u_left, y - u_bottom),
+            };
+            let vx = dx;
+            let vy = height - dy;
+            min_x = min_x.min(vx);
+            max_x = max_x.max(vx);
+            min_y = min_y.min(vy);
+            max_y = max_y.max(vy);
+        }
+        let r = Rect::from_edges(
+            min_x.max(0.0),
+            min_y.max(0.0),
+            max_x.min(width),
+            max_y.min(height),
+        );
+        (r.finite() && r.w > 0.0 && r.h > 0.0).then_some(r)
+    };
+
+    let page_area = (width * height).max(1.0);
+    let mut figures: Vec<Rect> = Vec::new();
+    let mut callouts: Vec<Rect> = Vec::new();
+
+    for object in page.objects().iter() {
+        if let Some(image) = object.as_image_object() {
+            if image.width().unwrap_or(0) < 64 || image.height().unwrap_or(0) < 64 {
+                continue;
+            }
+            if let Ok(bounds) = object.bounds()
+                && let Some(rect) = to_display(bounds.to_rect())
+            {
+                figures.push(rect);
+            }
+        } else if object.as_path_object().is_some()
+            && let Ok(bounds) = object.bounds()
+            && let Some(rect) = to_display(bounds.to_rect())
+            && rect.area() < 0.5 * page_area
+            && rect.w < 0.9 * width
+            && rect.h < 0.9 * height
+        {
+            callouts.push(rect);
+        }
+    }
+    if figures.is_empty() {
+        return Ok(Vec::new());
+    }
+    for annot in page.annotations().iter() {
+        if annot.is_hidden() || annot.annotation_type() == PdfPageAnnotationType::Link {
+            continue;
+        }
+        if let Ok(bounds) = annot.bounds()
+            && let Some(rect) = to_display(bounds)
+            && rect.area() < 0.5 * page_area
+            && rect.w < 0.9 * width
+            && rect.h < 0.9 * height
+        {
+            callouts.push(rect);
+        }
+    }
+
+    // Merge overlapping image placements and attach touching vector/annotation callouts.
+    let mut merged: Vec<Rect> = Vec::new();
+    for mut rect in figures {
+        while let Some(pos) = merged
+            .iter()
+            .position(|existing| existing.grow(2.0).intersection_area(&rect.grow(2.0)) > 0.0)
+        {
+            rect = rect.union(&merged.swap_remove(pos));
+        }
+        merged.push(rect);
+    }
+    for figure in &mut merged {
+        let mut attached = vec![false; callouts.len()];
+        for _ in 0..4 {
+            let mut grew = false;
+            for (idx, mark) in callouts.iter().enumerate() {
+                if attached[idx] {
+                    continue;
+                }
+                if figure.grow(4.0).intersection_area(&mark.grow(2.0)) > 0.0 {
+                    let next = figure.union(mark);
+                    if next.area() < 0.75 * page_area {
+                        *figure = next;
+                        attached[idx] = true;
+                        grew = true;
+                    }
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+    }
+
+    let rendered = crate::parse::render_page(page, width)?;
+    let mut crops = Vec::with_capacity(merged.len());
+    for rect in merged {
+        if let Some(crop) = crate::parse::crop_region(&rendered, width, height, rect) {
+            crops.push(crop);
+        }
+    }
+    Ok(crops)
 }

@@ -1261,7 +1261,7 @@ The handling of PDF and office formats follows the setting `processing.pipeline`
 
 | Format | `fast` | `editorial` | `archival` |
 | --- | --- | --- | --- |
-| `pdf` | Read by the deterministic parser. Scanned pages are read by local OCR when an engine is set and installed. See section 9.3 | Every page is rendered to an image and read. See section 9.4 | The text of each page is taken from PDFium. A page without usable text, or with a complex layout, is rendered to an image |
+| `pdf` | Read by the deterministic parser. Scanned pages are read by local OCR when an engine is set and installed. See section 9.3 | Every page is rendered to an image and read. See section 9.4 | The text of each page is taken from PDFium. A page without usable text, or with a complex layout, is rendered to an image; figures on ordinary pages are cropped from the composed page rendering rather than raw embedded bitmaps |
 | `docx` | Read directly from its XML | Converted to PDF by LibreOffice, then handled as PDF | Read directly from its XML |
 | The other office formats | Refused | Converted to PDF by LibreOffice, then handled as PDF | Refused |
 
