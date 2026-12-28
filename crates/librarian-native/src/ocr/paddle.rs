@@ -275,9 +275,7 @@ fn blank(at: usize) -> (Run, String) {
 }
 
 fn session(environment: &Environment, path: &Path, threads: usize) -> Result<Session> {
-    Session::builder(environment)?
-        .with_intra_threads(threads)
-        .map_err(|e| anyhow::anyhow!(e.to_string()))?
+    crate::inference::session(environment, threads)?
         .with_memory_pattern(false)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .commit_from_file(path)
