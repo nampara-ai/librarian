@@ -1114,6 +1114,85 @@ fn scan_reunites_columns_around_a_wrapped_label_and_respects_separators() {
 }
 
 #[test]
+fn independent_scan_columns_keep_holes_and_decline_disputed_owners() {
+    // No value column contains all eight records. One OCR reading has
+    // letters and another sits above the baseline of its neighbors.
+    let mut input = page(1, vec![]);
+    let ocr = |s: &str, x, y| Word {
+        origin: Origin::Ocr,
+        ..word(s, x, y, 10.)
+    };
+    for (x, column) in [
+        (
+            45.,
+            [
+                "Area", "East", "North", "Port", "Park", "West", "Hill", "South", "Bay",
+            ],
+        ),
+        (215., ["Filed", "", "23", "37", "45", "", "68", "72", "86"]),
+        (310., ["Open", "16", "", "38", "47", "51", "", "75", "82"]),
+        (400., ["Closed", "12", "24", "", "B7", "54", "62", "", "81"]),
+        (495., ["Sent", "14", "25", "32", "", "53", "69", "79", ""]),
+    ] {
+        for (i, s) in column.into_iter().enumerate() {
+            if !s.is_empty() {
+                let y = 68. + 32. * i as f32;
+                input
+                    .words
+                    .push(ocr(s, x, if s == "38" { y - 9. } else { y }));
+            }
+        }
+    }
+    input.words.reverse();
+    let doc = document(vec![input.clone()]);
+    assert!(doc.stats.accounted());
+    let table = doc.elements.iter().find(|e| e.role == Role::Table).unwrap();
+    assert_eq!((table.rows, table.cols), (9, 5));
+    let cell = |r, c| {
+        table
+            .cells
+            .iter()
+            .find(|e| e.row == r && e.col == c)
+            .unwrap()
+    };
+    for i in 0..8 {
+        assert!(cell(i + 1, 1 + i % 4).words.is_empty());
+    }
+    assert_eq!(cell(3, 2).text, "38");
+    assert_eq!(cell(4, 3).text, "B7");
+    assert_eq!(cell(5, 3).text, "54");
+    assert_eq!(table.words.len(), input.words.len());
+
+    let accepts = |page: &PageInput| {
+        layout_context(page, |ctx, free| tables::scan::records(ctx, free).is_some())
+    };
+    assert!(accepts(&input));
+    let mut sparse = input.clone();
+    sparse
+        .words
+        .extend([ocr("Cape", 45., 356.), ocr(".75", 310., 356.)]);
+    assert!(!accepts(&sparse));
+    let mut divided = input.clone();
+    divided.words.push(ocr("Ridge", 45., 112.));
+    divided.rules.push(Rect::new(30., 104., 100., 1.));
+    assert!(!accepts(&divided));
+    // Move the first figure of column two to the midpoint between
+    // two closer rows. Both partitions would have enough support.
+    for w in &mut input.words {
+        let dy = if w.text == "16" {
+            12.
+        } else if w.baseline >= 132. {
+            -8.
+        } else {
+            0.
+        };
+        w.baseline += dy;
+        w.bbox.y += dy;
+    }
+    assert!(!accepts(&input));
+}
+
+#[test]
 fn full_text_matrix_retains_its_drawn_boundaries() {
     let mut input = page(1, vec![]);
     for y in [60., 110., 160., 210., 260.] {

@@ -5,7 +5,9 @@ rows (a rectangular text matrix) and cells (zero-based row and col, optional
 rowspan and colspan, default 1). Only spanning cells need to be listed.
 Place text at the upper left of each span and empty strings in covered slots.
 Provide header_rows to score body text with its row label and heading path.
-Links use the supplied header depth. A wrong table count yields no predictions.
+Paired row changes require the same unique value in the same column in the
+answer and both readings. Links use the supplied header depth.
+A wrong table count yields no predictions.
 Use rows=[] and cells=[] for a negative page. Run with Python 3.12 and blake3.
 """
 
@@ -179,11 +181,20 @@ def compare(items, pdfs, before, after):
         # only for values unique within the same column on both sides.
         reference = unique_rows(text, depth)
         totals["unique_values"] += len(reference)
-        for side, cells in (("before", old_cells), ("after", new_cells)):
-            positions = unique_rows(cells, depth)
+        prior_rows = unique_rows(old_cells, depth)
+        new_rows = unique_rows(new_cells, depth)
+        for side, positions in (("before", prior_rows), ("after", new_rows)):
             shared = reference.keys() & positions.keys()
             totals[f"located_{side}"] += len(shared)
             totals[f"wrong_row_{side}"] += sum(positions[k] != reference[k] for k in shared)
+
+        # Hold coverage fixed. Omitting a misplaced entry cannot earn a repair.
+        paired = reference.keys() & prior_rows.keys() & new_rows.keys()
+        totals["paired_values"] += len(paired)
+        totals["row_repairs"] += sum(prior_rows[k] != reference[k] == new_rows[k] for k in paired)
+        totals["row_regressions"] += sum(
+            prior_rows[k] == reference[k] != new_rows[k] for k in paired
+        )
 
         # A page can gain correct links and introduce other incorrect ones.
         # Keep the absolute counts too. An abstention removes both kinds.
@@ -204,6 +215,8 @@ def compare(items, pdfs, before, after):
         if not expected:
             totals["false_tables_before"] += int(not left["count"])
             totals["false_tables_after"] += int(not right["count"])
+            totals["new_false_tables"] += int(left["count"] and not right["count"])
+            totals["removed_false_tables"] += int(not left["count"] and right["count"])
         for metric in left:
             totals[f"{metric}_before"] += int(left[metric])
             totals[f"{metric}_after"] += int(right[metric])

@@ -1,4 +1,5 @@
 //! Reconstruct numeric records from positioned OCR words.
+mod votes;
 use super::{Ctx, Line, TableNode, median, series, split_line, tiers};
 use crate::layout::Origin;
 use crate::layout::text::{word_baseline, word_size};
@@ -141,6 +142,10 @@ pub(in crate::layout) fn records(ctx: &Ctx, available: &[bool]) -> Option<TableN
         return None;
     }
     let lines = lines(ctx, ids);
+    by_line(ctx, &lines).or_else(|| votes::read(ctx, &lines))
+}
+
+fn by_line(ctx: &Ctx, lines: &[Line]) -> Option<TableNode> {
     let anchors: Vec<_> = lines
         .iter()
         .enumerate()

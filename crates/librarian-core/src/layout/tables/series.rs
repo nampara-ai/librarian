@@ -31,7 +31,14 @@ fn width(ctx: &Ctx, line: &Line) -> usize {
         .count()
 }
 
-fn cell(ctx: &Ctx, row: u32, col: usize, span: usize, header: bool, words: Vec<u32>) -> TableCell {
+pub(super) fn cell(
+    ctx: &Ctx,
+    row: u32,
+    col: usize,
+    span: usize,
+    header: bool,
+    words: Vec<u32>,
+) -> TableCell {
     TableCell {
         row,
         col: col as u32,
