@@ -200,3 +200,5 @@ This was run here from a fresh clone. The patch applies, the tree agrees, and th
 ## Correction
 
 The first version of this file (`3df2bed`) did not say that `net.bin` is already public, and it called all trained judge files local. Both points are corrected above.
+
+Added later on 28 December: the forms commits `74a6693` and `ef1ab29`, called *local* above, are now in [forms/](forms/README.md) as patches, and [weights-provenance.md](weights-provenance.md) lists the training inputs of `net.bin` and what is known about `slants.bin` and `strokes.bin`.
