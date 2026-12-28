@@ -381,6 +381,9 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         })
         .collect();
     let headers = &records[..header_rows as usize];
+    if e.evidence != layout::Evidence::Declared && roles::unclear_span(headers) {
+        review.insert("uncertain_header_span".into());
+    }
     for (index, row) in headers.iter().enumerate() {
         let mut groups = roles::repeated_groups(&headers[index..], e.cols)
             .unwrap_or_default()

@@ -168,6 +168,32 @@ fn an_off_baseline_amount_stays_unresolved() {
 }
 
 #[test]
+fn a_name_that_may_reach_further_is_sent_to_review() {
+    // The left edge and width of the first name, and the columns it was given.
+    let unclear = |x: u32, w: u32, colspan: u32| {
+        let mut v = fixture(&[["", "2024", ""], ["Item", "Cost", "Value"], ["A", "7", "9"]]);
+        let cells = &mut v["document"]["elements"][0]["cells"];
+        cells[1]["bbox"] = json!({"x":x, "y":10, "w":w, "h":8});
+        cells[1]["colspan"] = json!(colspan);
+        for at in 3..6 {
+            cells[at]["header"] = json!(true);
+        }
+        if colspan == 2 {
+            cells.as_array_mut().unwrap().remove(2);
+        }
+        for (at, x) in [(4, 100), (5, 200)] {
+            cells[at - (colspan as usize - 1)]["bbox"] = json!({"x":x, "y":20, "w":30, "h":8});
+        }
+        let table = read(&v);
+        assert_eq!(table.columns[1].path, ["2024", "Cost"]);
+        table.review.contains("uncertain_header_span")
+    };
+    assert!(!unclear(105, 20, 1));
+    assert!(unclear(150, 20, 1));
+    assert!(!unclear(150, 20, 2));
+}
+
+#[test]
 fn stack_requires_independent_periods_and_numeric_body() {
     let mut v = fixture(&[
         ["", "", "Closing"],

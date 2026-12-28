@@ -333,6 +333,7 @@ The output can contain sensitive text, amounts and positions. Restrict access as
 | `inferred_headers`, `unknown_headers` | The heading rows were inferred, or none could be determined |
 | `inferred_group` | A heading was assigned to a column outside its printed span |
 | `header_crosses_body` | A heading cell reaches into the rows below the heading |
+| `uncertain_header_span` | A heading line leaves columns without a name, and one of its names stands over several columns or not over the name of its own column. The name may belong to more or other columns than it was given |
 | `unresolved_row` | At least one row has no role |
 | `total_unchecked` | The rows above a total could not be summed |
 | `total_disagrees` | At least one residual is not zero |

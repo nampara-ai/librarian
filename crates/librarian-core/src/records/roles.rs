@@ -21,6 +21,27 @@ fn written(row: &Row) -> impl Iterator<Item = &Cell> {
     row.cells.iter().filter(|c| !c.text.trim().is_empty())
 }
 
+/// Does a heading line leave columns without a name while one of its names
+/// stands over several columns, or not over the name of its own column?
+pub(super) fn unclear_span(headers: &[Row]) -> bool {
+    let upper = headers.len().saturating_sub(1);
+    headers[..upper].iter().enumerate().any(|(at, row)| {
+        let blank = |c: &Cell| c.col > 0 && c.text.trim().is_empty();
+        let mut names = written(row)
+            .filter(|c| c.col > 0 && c.bbox.w > 0. && !c.text.trim_start().starts_with('('));
+        let off = |c: &Cell| {
+            let below = headers[at + 1..].iter().flat_map(written);
+            let own = below.filter(|b| b.col == c.col && b.colspan == 1).last();
+            own.is_some_and(|b| {
+                let room = 0.25 * b.bbox.h;
+                let x = c.bbox.cx();
+                x < b.bbox.x - room || x > b.bbox.right() + room
+            })
+        };
+        row.cells.iter().any(blank) && names.any(|c| c.colspan > 1 || off(c))
+    })
+}
+
 fn number(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_digit()) && !s.chars().any(char::is_alphabetic)
 }
