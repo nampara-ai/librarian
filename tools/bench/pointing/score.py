@@ -107,7 +107,7 @@ if __name__ == "__main__":
     ap.add_argument("--per-type", action="store_true"); ap.add_argument("--curve", action="store_true", help="PRED_DIR must come from a run that withholds nothing")
     a = ap.parse_args()
     if a.half != "dev" and (a.per_doc or a.per_type): sys.exit("the held-out half is read as an aggregate only")
-    halves = json.load(open(HERE / "split.json")); kinds = collections.defaultdict(collections.Counter); why = collections.Counter()
+    halves = json.load(open(HERE / "split.json")); kinds = collections.defaultdict(collections.Counter); why = collections.Counter(); reasons = collections.defaultdict(collections.Counter)
     f1s = collections.defaultdict(list); floor = collections.defaultdict(list); ms = []; uns = 0; claims = collections.defaultdict(list)
     for row in sp.load():
         if halves.get(row["id"], [None, None])[1] != a.half: continue
@@ -115,7 +115,7 @@ if __name__ == "__main__":
         if not f.exists(): continue
         p = json.load(open(f)); s = json.loads(row["data_schema"]); t = halves[row["id"]][0]
         f1, c, detail = score(row, p["data"]); kinds[t] += c; f1s[t].append(f1); floor[t].append(score(row, blank(s, s))[0])
-        ms.append(p.get("ms", 0)); uns += p.get("missing_source", 0); why += causes(detail, p["fields"])
+        ms.append(p.get("ms", 0)); uns += p.get("missing_source", 0); own = causes(detail, p["fields"]); why += own; reasons[t] += own
         if a.curve:
             by = {x["path"]: x["confidence"] for x in p["fields"]}
             claims[t] += [(k, by.get(pointer(pp), 0.) if pp else 0.) for k, _, pp, _, _ in detail]
@@ -138,6 +138,11 @@ if __name__ == "__main__":
         for t, c in sorted(kinds.items(), key=lambda x: -mean(f1s[x[0]])):
             r = lambda k: f"{share(c[k], full(c)) or 0:5.1f}"
             print(f"    {t[:12]:12} n={len(f1s[t]):2} fields {full(c):6} exact {r('exact')} wrong {r('wrong')} abstained {r('abstained')} invented {c['invented']:4}  F1 {mean(f1s[t]):.3f} (all null {mean(floor[t]):.3f})")
+        print("  share of the true values not given or given wrong, by cause (never: the value was no candidate; passed: it was one and another or none was chosen)")
+        names = sorted({k for c in reasons.values() for k in c}); print("    " + " " * 13 + "".join(f"{' '.join(k)[:24]:>26}" for k in names))
+        for t, c in sorted(reasons.items(), key=lambda x: -mean(f1s[x[0]])):
+            print(f"    {t[:12]:12} " + "".join(f"{share(c[k], full(kinds[t])) or 0:25.1f}%" for k in names))
+        print(f"    {'mean':12} " + "".join(f"{mean([share(c[k], full(kinds[t])) or 0 for t, c in reasons.items()]):25.1f}%" for k in names))
     if a.curve:
         print("  withheld below   exact  wrong  abstained   right of given   (means over types)")
         for cut in (0, .1, .2, .3, .4, .5, .6, .7, .8, .9, .95, .98):

@@ -188,10 +188,62 @@ const SAME: &[&[&str]] = &[
 ];
 
 /// Joining words. They carry almost no evidence.
+/// Captions of the same thing that share no word with the key. The words of a key
+/// stand in the order of the alphabet, as `tokens` gives them.
+const ALSO: &[(&[&str], &[&str])] = &[
+    (
+        &["customer", "customer name"],
+        &["bill to", "billed to", "sold to", "invoice to"],
+    ),
+    (&["supplier", "name supplier"], &["sold by", "issued by"]),
+    (
+        &[
+            "total",
+            "amount total",
+            "invoice total",
+            "due total",
+            "amount due",
+            "balance due",
+            "amount due total",
+        ],
+        &["total due", "amount due", "balance due", "amount payable"],
+    ),
+    (&["date due", "date due payment"], &["pay by", "payable by"]),
+    (
+        &["date", "date invoice", "date issue"],
+        &["issued", "issued on"],
+    ),
+    (
+        &["description", "description item"],
+        &["item", "product", "service", "details", "article"],
+    ),
+    (
+        &["item", "product", "item name", "name product"],
+        &["description", "product", "article"],
+    ),
+    (&["quantity"], &["units", "pieces", "pcs"]),
+    (
+        &["price unit"],
+        &["rate", "price", "price each", "unit cost"],
+    ),
+    (
+        &["line total", "amount line", "price total", "amount"],
+        &["amount", "total", "extended", "extended price"],
+    ),
+];
+
+pub fn also(name: &str) -> &'static [&'static str] {
+    let mut words = tokens(name);
+    words.sort();
+    let name = words.join(" ");
+    let of = |a: &&(&[&str], &[&str])| a.0.contains(&name.as_str());
+    ALSO.iter().find(of).map_or(&[], |a| a.1)
+}
+
 const LIGHT: &[&str] = &[
-    "the", "of", "a", "an", "in", "on", "for", "and", "or", "by", "with", "at", "is", "as", "be",
-    "are", "was", "if", "any", "this", "that", "your", "our", "der", "die", "das", "und", "de",
-    "la", "le", "el", "du", "des", "del", "di", "et", "y", "e", "s",
+    "per", "the", "of", "a", "an", "in", "on", "for", "and", "or", "by", "with", "at", "is", "as",
+    "be", "are", "was", "if", "any", "this", "that", "your", "our", "der", "die", "das", "und",
+    "de", "la", "le", "el", "du", "des", "del", "di", "et", "y", "e", "s",
 ];
 
 pub fn light(token: &str) -> bool {
@@ -314,4 +366,13 @@ pub fn alike(a: &str, b: &str) -> f32 {
     } else {
         0.
     }
+}
+
+/// Whether two words are one, a single letter read wrong included.
+pub fn nearly(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    a.len() == b.len() && a.len() >= 4 && a.iter().zip(&b).filter(|(x, y)| x != y).count() == 1
 }

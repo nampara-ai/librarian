@@ -52,6 +52,12 @@ pub fn expected(field: &Field) -> Sort {
         "reason",
         "comment",
         "note",
+        "terms",
+        "term",
+        "basis",
+        "category",
+        "source",
+        "details",
     ]
     .contains(&last)
     {
@@ -139,7 +145,9 @@ pub fn amount(printed: &str, comma: bool) -> Option<f64> {
         "nok", "dkk", "pln", "kr", "rm", "sgd", "hkd", "cny", "rmb", "brl", "mxn", "nad", "zmw",
         "c", "ca", "au",
     ];
-    if !MONEY.contains(&letters.as_str()) || (open && !closed) {
+    // C$ 107 is an amount, C107 is a code.
+    let coded = matches!(letters.as_str(), "c" | "ca" | "au" | "us") && !body.contains('$');
+    if !MONEY.contains(&letters.as_str()) || coded || (open && !closed) {
         return None;
     }
     let value = plain_number(digits.trim_end_matches(['.', ',']), comma)?;
@@ -260,6 +268,24 @@ fn month(word: &str) -> Option<u32> {
         .map(|i| i as u32 + 1)
 }
 
+/// A date without separators, 060107. Any other six figures look the same, so it
+/// counts only where a date is asked for.
+fn compact(printed: &str) -> Option<(u32, u32, u32, bool)> {
+    let s = printed.trim();
+    if !matches!(s.len(), 6 | 8) || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let part = |r: std::ops::Range<usize>| s[r].parse::<u32>().ok();
+    let (m, d, y) = (part(0..2)?, part(2..4)?, part(4..s.len())?);
+    let y = match y {
+        0..70 => 2000 + y,
+        70..100 => 1900 + y,
+        _ => y,
+    };
+    ((1..=12).contains(&m) && (1..=31).contains(&d) && (1900..2100).contains(&y))
+        .then_some((y, m, d, true))
+}
+
 /// Year, month and day of a printed date. The third part is true when the order
 /// of day and month could not be told from the figures.
 pub fn date(printed: &str, day_first: bool) -> Option<(u32, u32, u32, bool)> {
@@ -324,10 +350,12 @@ pub fn date(printed: &str, day_first: bool) -> Option<(u32, u32, u32, bool)> {
 pub fn ticked(printed: &str) -> Option<bool> {
     let w = printed.trim();
     match w {
-        "☒" | "☑" | "✓" | "✔" | "✗" | "✘" | "■" | "⊠" | "[x]" | "[X]" => {
+        // OCR reads a crossed or an empty box as a character of the same shape.
+        "☒" | "☑" | "✓" | "✔" | "✗" | "✘" | "■" | "⊠" | "[x]" | "[X]" | "区" | "図" =>
+        {
             return Some(true);
         }
-        "☐" | "□" | "[ ]" | "[]" | "❏" | "○" => return Some(false),
+        "☐" | "□" | "[ ]" | "[]" | "❏" | "○" | "口" | "囗" => return Some(false),
         _ => {}
     }
     match w
@@ -368,7 +396,9 @@ pub fn find(sort: Sort, words: &[&str], comma: bool) -> Option<(Range<usize>, f3
                     "$" | "€" | "£" | "(" | "-" | "USD" | "EUR" | "GBP" | "US$" | "R" | "($" | "−"
                 );
                 if sign && i + 1 < n {
-                    let mut j = i + 2;
+                    // Or two of them: - $ 500.00.
+                    let money = matches!(bare(words[i + 1]), "$" | "€" | "£") && i + 2 < n;
+                    let mut j = i + 2 + usize::from(money);
                     if j < n && matches!(bare(words[j]), ")" | "CR" | "-") {
                         j += 1;
                     }
@@ -395,6 +425,9 @@ pub fn find(sort: Sort, words: &[&str], comma: bool) -> Option<(Range<usize>, f3
                         return Some((i..i + len, 1. - 0.05 * i.min(6) as f32));
                     }
                 }
+            }
+            if let Some(i) = (0..n).find(|&i| compact(words[i]).is_some()) {
+                return Some((i..i + 1, 0.7));
             }
             // A month and a year, a quarter or a bare year is a weak date.
             (0..n)
@@ -458,6 +491,73 @@ pub fn find(sort: Sort, words: &[&str], comma: bool) -> Option<(Range<usize>, f3
     }
 }
 
+/// Whether a printed word is one of the two answers, and which.
+pub fn answer(printed: &str) -> Option<bool> {
+    match bare(printed).trim_matches('.').to_lowercase().as_str() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether a field of plain text asks for a measure, which holds a digit:
+/// depth_set, hole_size.
+pub fn measured(field: &Field) -> bool {
+    const MEASURES: &[&str] = &[
+        "depth",
+        "size",
+        "weight",
+        "length",
+        "width",
+        "height",
+        "distance",
+        "pressure",
+        "volume",
+        "percent",
+        "percentage",
+        "temperature",
+        "quantity",
+        "count",
+        "miles",
+        "acres",
+        "area",
+        "gravity",
+        "mileage",
+        "odometer",
+        "year",
+        "age",
+        "diameter",
+        "thickness",
+        "zip",
+        "phone",
+        "max",
+        "min",
+        "maximum",
+        "minimum",
+        "ft",
+        "feet",
+        "psi",
+        "bbl",
+        "lbs",
+        "pct",
+        "days",
+        "hours",
+    ];
+    let words = text::tokens(&field.name);
+    matches!(field.kind, Kind::Text)
+        && (words.last().is_some_and(|w| MEASURES.contains(&w.as_str()))
+            || matches!(&words[..], [w, end] if end == "set" && MEASURES.contains(&w.as_str())))
+}
+
+/// Whether some print can be a measure: it holds a digit or says that there is none.
+pub fn measure(printed: &str) -> bool {
+    let words = [
+        "n/a", "na", "none", "tbd", "unknown", "nil", "various", "surface",
+    ];
+    printed.chars().any(|c| c.is_ascii_digit())
+        || words.contains(&printed.trim().to_lowercase().as_str())
+}
+
 /// The option of a closed list that the printed words name.
 pub fn option(options: &[String], printed: &str) -> Option<(usize, f32)> {
     let said = text::tokens(printed);
@@ -474,11 +574,12 @@ pub fn option(options: &[String], printed: &str) -> Option<(usize, f32)> {
         let score = if want == said || want.concat() == squeezed {
             1.
         } else {
-            let hit: f32 = want
-                .iter()
-                .map(|w| said.iter().map(|s| text::alike(w, s)).fold(0., f32::max))
-                .sum();
-            let cover = hit / want.len() as f32;
+            let like = |w: &String| said.iter().map(|s| text::alike(w, s)).fold(0., f32::max);
+            let hit: f32 = want.iter().map(like).sum();
+            // Rate/mile says per mile without the word per.
+            let weight = |w: &String| if text::light(w) { 0.1 } else { 1. };
+            let whole: f32 = want.iter().map(weight).sum();
+            let cover = want.iter().map(|w| weight(w) * like(w)).sum::<f32>() / whole;
             let clean = hit / said.len().max(want.len()) as f32;
             0.6 * cover + 0.4 * clean - 0.1
         };
@@ -517,7 +618,7 @@ pub fn meaning(field: &Field, printed: &str, habits: &Habits) -> Option<Value> {
         }
         Kind::Boolean => ticked(printed).map(Value::Bool),
         Kind::Date => {
-            let (y, m, d, _) = date(printed, habits.day_first)?;
+            let (y, m, d, _) = date(printed, habits.day_first).or_else(|| compact(printed))?;
             Some(json!(format!("{y:04}-{m:02}-{d:02}")))
         }
         Kind::Choice(options) => option(options, printed).map(|(i, _)| json!(options[i])),

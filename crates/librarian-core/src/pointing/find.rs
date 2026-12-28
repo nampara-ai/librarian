@@ -2,13 +2,17 @@
 //! which printed words the caption points to.
 use super::{
     near::{self, Meaning},
+    number,
     shape::{Field, Kind},
     sheet::{Sheet, Vocabulary, bottom, right, union},
     text,
     value::{self, Sort},
 };
 use crate::layout::Rect;
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 /// Where a value stands relative to its caption.
 #[derive(
@@ -30,7 +34,14 @@ pub enum Place {
     Heading,
     /// The place that a form provides for the answer.
     Box,
+    /// A part of a postal address, known by its form.
+    Address,
+    /// The place where a corrected copy of the form holds the value.
+    Learned,
 }
+
+/// Words of the longest caption that a description may quote.
+const PHRASE: usize = 40;
 
 pub const FEATURES: usize = 26;
 pub type Features = [f32; FEATURES];
@@ -81,6 +92,11 @@ pub struct Wanted<'a> {
     meaning: Option<Meaning>,
     /// The value may stand on several lines.
     block: bool,
+    /// The value must hold a digit.
+    pub measured: bool,
+    /// Whose value it is, as a schema token, where others have one too: the
+    /// operator of operator_zip beside tenant_zip.
+    whose: Option<usize>,
 }
 
 pub struct Lens<'a> {
@@ -99,13 +115,15 @@ pub struct Site {
     clean: f32,
     quoted: bool,
     starts: bool,
-    colon: bool,
+    pub colon: bool,
     ends: bool,
     /// The same run of words goes on after the caption without a separator.
     runs_on: bool,
     section: bool,
     avoid: f32,
     near: f32,
+    /// The form prints the number that the key names, and the words of the key.
+    pub sealed: bool,
 }
 
 #[derive(Clone)]
@@ -205,12 +223,26 @@ impl Lens<'_> {
                         p.trust = 0.8;
                     }
                 }
-                phrases.retain(|p| p.tokens.iter().any(|t| t.1 > 0.2) && p.tokens.len() <= 12);
+                for other in text::also(&field.name) {
+                    let mut own = phrase(other, true, &mut names);
+                    (own.quoted, own.trust) = (false, 0.85);
+                    phrases.push(own);
+                }
+                for l in &field.learned {
+                    let mut own = phrase(&l.caption, true, &mut names);
+                    own.trust = l.trust;
+                    // Nothing in a caption that was seen to name the field is vague.
+                    for t in own.tokens.iter_mut().filter(|t| t.1 > 0.12) {
+                        t.1 = 1.;
+                    }
+                    phrases.push(own);
+                }
+                phrases.retain(|p| p.tokens.iter().any(|t| t.1 > 0.2) && p.tokens.len() <= PHRASE);
                 let avoid = field
                     .avoid
                     .iter()
                     .map(|c| phrase(c, true, &mut names))
-                    .filter(|p| !p.tokens.is_empty() && p.tokens.len() <= 12)
+                    .filter(|p| !p.tokens.is_empty() && p.tokens.len() <= PHRASE)
                     .collect();
                 let sections = field
                     .sections
@@ -225,6 +257,8 @@ impl Lens<'_> {
                     avoid,
                     samples: field.examples.iter().map(|e| outline(e)).collect(),
                     meaning: near::meaning(&field.name),
+                    measured: value::measured(field),
+                    whose: None,
                     block: field.leaf()
                         && matches!(field.kind, Kind::Text)
                         && text::tokens(&field.name)
@@ -233,6 +267,31 @@ impl Lens<'_> {
                 }
             })
             .collect();
+        let mut wanted: Vec<Wanted<'a>> = wanted;
+        // Keys that end alike and begin with different parties.
+        let halves: Vec<Option<(String, String)>> = fields
+            .iter()
+            .map(|(f, path)| {
+                let mut name = text::tokens(&f.name);
+                let around = path
+                    .iter()
+                    .rev()
+                    .flat_map(|p| text::tokens(p).into_iter().next());
+                let party = match around.filter(|t| t != "address").next() {
+                    Some(p) => p,
+                    None if name.len() >= 2 => name.remove(0),
+                    None => return None,
+                };
+                Some((party, name.join(" ")))
+            })
+            .collect();
+        for (i, half) in halves.iter().enumerate() {
+            let Some((party, rest)) = half else { continue };
+            let other = |h: &(String, String)| h.1 == *rest && h.0 != *party;
+            if party.len() > 2 && halves.iter().flatten().any(other) {
+                wanted[i].whose = Some(id(party.clone(), &mut names));
+            }
+        }
         let mut starting: BTreeMap<char, Vec<u32>> = BTreeMap::new();
         for (i, name) in vocabulary.names.iter().enumerate() {
             if let Some(c) = name.chars().next() {
@@ -296,6 +355,69 @@ impl Lens<'_> {
         (covered / all, explained / whole)
     }
 
+    /// Whether a caption says everything the key asks for but the party: ZIP.
+    fn rest(&self, field: usize, party: usize, sheet: &Sheet, words: &[usize]) -> bool {
+        let printed = || words.iter().flat_map(|&w| &sheet.words[w].tokens);
+        let said = |t: usize| printed().any(|&p| self.like(t, p) >= 0.8);
+        self.wanted[field].phrases.first().is_some_and(|key| {
+            let own = || key.tokens.iter().filter(|t| t.0 != party && t.1 > 0.25);
+            own().next().is_some() && own().all(|t| said(t.0))
+        })
+    }
+
+    /// For every run of a page, the party whose part of the page it stands in: that
+    /// of the nearest title above it and not to its right.
+    fn parties(&self, sheet: &Sheet, vocabulary: &Vocabulary) -> Vec<Option<usize>> {
+        let mut all: Vec<usize> = self.wanted.iter().filter_map(|w| w.whose).collect();
+        all.sort_unstable();
+        all.dedup();
+        if all.len() < 2 {
+            return vec![None; sheet.segments.len()];
+        }
+        // What the keys ask for is a caption and no title: Operator Name.
+        let asked = |p: u32| {
+            self.wanted.iter().any(|w| {
+                w.phrases.first().is_some_and(|f| {
+                    f.tokens
+                        .iter()
+                        .any(|&(t, n)| n > 0.2 && Some(t) != w.whose && self.like(t, p) >= 0.9)
+                })
+            })
+        };
+        let mut titles: Vec<(usize, f32, usize)> = Vec::new();
+        for s in &sheet.segments {
+            let tokens: Vec<u32> = sheet.words[s.words.clone()]
+                .iter()
+                .flat_map(|w| w.tokens.iter().copied())
+                .filter(|&t| !text::light(&vocabulary.names[t as usize]))
+                .collect();
+            if tokens.is_empty() || tokens.len() > 3 {
+                continue;
+            }
+            let party = all
+                .iter()
+                .find(|&&p| tokens.iter().any(|&t| self.like(p, t) >= 0.9));
+            if let Some(&party) = party
+                && !tokens
+                    .iter()
+                    .any(|&t| self.like(party, t) < 0.9 && asked(t))
+            {
+                titles.push((s.line, s.bbox.x, party));
+            }
+        }
+        sheet
+            .segments
+            .iter()
+            .map(|s| {
+                titles
+                    .iter()
+                    .filter(|t| t.0 < s.line && s.line - t.0 <= 30 && t.1 <= s.bbox.x + 2. * s.size)
+                    .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+                    .map(|t| t.2)
+            })
+            .collect()
+    }
+
     /// Likeness of a whole printed name, such as the header of a column.
     pub fn header(
         &self,
@@ -309,9 +431,95 @@ impl Lens<'_> {
             let (cover, clean) = self.compare(p, printed, context, vocabulary);
             blend(cover, clean) * p.trust
         };
-        let best = wanted.phrases.iter().map(of).fold(0., f32::max);
+        let mut best = wanted.phrases.iter().map(of).fold(0., f32::max);
+        // 28. Field Name.
+        let said = printed.first().and_then(|&t| {
+            let name = &vocabulary.names[t as usize];
+            let digit = name.bytes().next().is_some_and(|b| b.is_ascii_digit());
+            digit.then_some(name)
+        });
+        if let (Some(own), Some(said)) = (&wanted.field.number.item, said) {
+            if own == said {
+                best = 1. - (1. - best) * 0.9;
+            } else {
+                best *= 0.97;
+            }
+        }
         let rival = wanted.avoid.iter().map(of).fold(0., f32::max);
         if rival > best { best * 0.6 } else { best }
+    }
+
+    /// Runs that carry the number of a field and none of its words.
+    fn numbered(
+        &self,
+        sheets: &[Sheet],
+        labels: &[BTreeMap<usize, String>],
+        parts: &[Vec<Option<String>>],
+        vocabulary: &Vocabulary,
+    ) -> Vec<(usize, Site)> {
+        let mut out = Vec::new();
+        for (f, wanted) in self.wanted.iter().enumerate() {
+            let number = &wanted.field.number;
+            let keyed = number.firm && wanted.field.leaf();
+            let Some(item) = number.item.as_ref().filter(|_| keyed) else {
+                continue;
+            };
+            let fits = |at: usize, s: usize| match (&number.part, &parts[at][s]) {
+                (Some(own), Some(said)) => own == said,
+                _ => true,
+            };
+            let all: Vec<(usize, usize)> = labels
+                .iter()
+                .enumerate()
+                .flat_map(|(at, l)| l.iter().map(move |(s, n)| (at, *s, n)))
+                .filter(|&(at, s, n)| n == item && fits(at, s))
+                .map(|(at, s, _)| (at, s))
+                .collect();
+            let sure = match all.len() {
+                0 => continue,
+                1 => 0.65,
+                _ => 0.5,
+            };
+            let own: Vec<String> = wanted
+                .field
+                .captions
+                .first()
+                .map(|c| text::tokens(c))
+                .unwrap_or_default();
+            for (at, s) in all.into_iter().take(4) {
+                let sheet = &sheets[at];
+                let words: Vec<usize> = sheet.caption(s).collect();
+                let last = &sheet.words[*words.last().expect("a segment holds words")];
+                let said: Vec<&str> = words
+                    .iter()
+                    .flat_map(|&w| &sheet.words[w].tokens)
+                    .map(|&t| vocabulary.names[t as usize].as_str())
+                    .collect();
+                let mut asked = own.iter().filter(|t| !text::light(t)).peekable();
+                let named = asked.peek().is_some() && asked.all(|t| said.contains(&t.as_str()));
+                let sure = if named { 0.95 } else { sure };
+                out.push((
+                    f,
+                    Site {
+                        sheet: at,
+                        likeness: sure,
+                        cover: sure,
+                        clean: sure,
+                        quoted: false,
+                        starts: true,
+                        colon: last.colon,
+                        ends: true,
+                        runs_on: false,
+                        section: false,
+                        avoid: 0.,
+                        near: 0.,
+                        sealed: named,
+                        words,
+                    },
+                ));
+            }
+        }
+        out
     }
 
     /// How much of a run of words the captions of one field explain, when the run
@@ -378,6 +586,7 @@ impl Lens<'_> {
                         .map(|(a, b)| blend(a, b))
                         .fold(0., f32::max),
                     near: self.near(field, sheet, &pair.caption),
+                    sealed: false,
                 });
             }
         }
@@ -402,6 +611,9 @@ impl Lens<'_> {
                 );
             }
             let mut best: Option<Site> = None;
+            // The same caption without the words after its last known one: they may
+            // be the value. Permit Type Original.
+            let mut short: Option<Site> = None;
             for (stacked, unit) in units.iter().enumerate() {
                 for phrase in &wanted.phrases {
                     let hit = |w: usize| {
@@ -411,15 +623,20 @@ impl Lens<'_> {
                         })
                     };
                     let hits: Vec<usize> = (0..unit.len()).filter(|&i| hit(unit[i])).collect();
-                    for (n, &from) in hits.iter().enumerate() {
+                    // A sentence for a caption is looked for as a whole.
+                    let long = phrase.tokens.len() > 12;
+                    let starts_at = if long { 2 } else { usize::MAX };
+                    for (n, &from) in hits.iter().enumerate().take(starts_at) {
                         // A caption may go on after its last known word: up to a colon,
                         // or to the end of the run.
                         let last_hit = *hits.last().unwrap_or(&from);
                         let end = (from..unit.len())
                             .find(|&i| sheet.words[unit[i]].colon)
                             .unwrap_or(unit.len() - 1);
-                        let whole = (end >= last_hit && end - from <= 12).then_some(end);
-                        for &to in hits[n..].iter().chain(whole.iter()) {
+                        let reach = phrase.tokens.len().max(12);
+                        let whole = (end >= last_hit && end - from <= reach).then_some(end);
+                        let ends_at = if long { hits.len() - 1 } else { n };
+                        for &to in hits[ends_at.max(n)..].iter().chain(whole.iter()) {
                             if to - from > phrase.tokens.len() + 4 && Some(to) != whole {
                                 continue;
                             }
@@ -490,12 +707,20 @@ impl Lens<'_> {
                                 section: false,
                                 avoid: 0.,
                                 near: 0.,
+                                sealed: false,
                             };
                             let flag = |b: bool| f32::from(u8::from(b));
                             let rank = |s: &Site| {
                                 s.likeness + 0.04 * flag(s.colon) + 0.03 * flag(s.starts)
                                     - 0.15 * flag(s.runs_on)
                             };
+                            if unit[to] <= unit[last_hit]
+                                && short
+                                    .as_ref()
+                                    .is_none_or(|b| site.likeness > b.likeness + 1e-4)
+                            {
+                                short = Some(site.clone());
+                            }
                             if best.as_ref().is_none_or(|b| rank(&site) > rank(b) + 1e-4) {
                                 best = Some(site);
                             }
@@ -503,7 +728,12 @@ impl Lens<'_> {
                     }
                 }
             }
-            if let Some(mut site) = best {
+            let short = short.filter(|s| {
+                best.as_ref().is_some_and(|b| {
+                    s.runs_on && s.words.last() < b.words.last() && s.likeness > b.likeness
+                })
+            });
+            for mut site in best.into_iter().chain(short) {
                 let printed: Vec<u32> = site
                     .words
                     .iter()
@@ -556,6 +786,7 @@ impl Lens<'_> {
                     section: false,
                     avoid: 0.,
                     near,
+                    sealed: false,
                     words,
                 });
             }
@@ -670,6 +901,12 @@ pub fn candidates(
         }
     }
     for (sheet, taken) in sheets.iter().zip(&mut taken) {
+        for segment in &sheet.segments {
+            let words = segment.words.clone();
+            if number::title(&sheet.words[words.clone()]) {
+                taken[words].fill(true);
+            }
+        }
         let items = items(sheet);
         // A form numbers many of its captions. Fewer than that may be quantities.
         if items.len() >= 5 {
@@ -678,9 +915,56 @@ pub fn candidates(
             }
         }
     }
+    let parties: Vec<Vec<Option<usize>>> =
+        sheets.iter().map(|s| lens.parties(s, vocabulary)).collect();
+    let labels: Vec<BTreeMap<usize, String>> = sheets
+        .iter()
+        .map(|s| number::labels(s, &items(s)))
+        .collect();
+    let parts = number::parts(sheets);
+    let printed_parts: BTreeSet<&String> = parts.iter().flatten().flatten().collect();
+    sites.extend(lens.numbered(sheets, &labels, &parts, vocabulary));
     let mut out = Vec::new();
-    for (f, site) in sites {
+    for (f, mut site) in sites {
         let sheet = &sheets[site.sheet];
+        // Box 5 is no caption of the field that the schema calls Box 6.
+        let segment = sheet.words[site.words[0]].segment;
+        let wanted = &lens.wanted[f].field.number;
+        // Another edition of the form may count otherwise, so the words decide.
+        let (same, other) = if wanted.firm {
+            (0.8, 0.92)
+        } else {
+            (0.9, 0.97)
+        };
+        if let (Some(own), Some(said)) = (&wanted.item, labels[site.sheet].get(&segment)) {
+            if own == said {
+                site.likeness = 1. - (1. - site.likeness) * same;
+            } else {
+                site.likeness *= other;
+            }
+        }
+        if let (Some(own), Some(said)) = (&wanted.part, &parts[site.sheet][segment])
+            && own != said
+            && printed_parts.contains(own)
+        {
+            site.likeness *= 0.95;
+        }
+        // ZIP under Operator is the operator's, and not the tenant's.
+        if let Some(own) = lens.wanted[f].whose
+            && let Some(party) = parties[site.sheet][sheet.words[site.words[0]].segment]
+            && !site.words.iter().any(|&w| {
+                let tokens = &sheet.words[w].tokens;
+                tokens.iter().any(|&t| lens.like(own, t) >= 0.9)
+            })
+        {
+            if party == own {
+                if lens.rest(f, own, sheet, &site.words) {
+                    site.likeness = site.likeness.max(0.95 * site.clean);
+                }
+            } else {
+                site.likeness *= 0.6;
+            }
+        }
         let taken = &taken[site.sheet];
         for (place, region, distance) in regions(sheet, &site, taken, lens.wanted[f].block) {
             let wanted = &lens.wanted[f];
@@ -875,6 +1159,15 @@ fn lines_below(sheet: &Sheet, site: &Site, first: Vec<usize>, taken: &[bool]) ->
             }
             continue;
         };
+        // A line that begins under the caption has a caption of its own.
+        let edge = sheet.words[site.words[0]].bbox.x;
+        let asks = |s: usize| {
+            let b = &sheet.segments[s].bbox;
+            (b.x - edge).abs() < own.size && right(b) < left
+        };
+        if edge < left - own.size && next.clone().any(asks) {
+            break;
+        }
         let words = under.words.clone();
         if under.bbox.y - above > own.size * 0.9
             || words.clone().any(|w| taken[w] || sheet.words[w].colon)
@@ -897,6 +1190,17 @@ fn lines_below(sheet: &Sheet, site: &Site, first: Vec<usize>, taken: &[bool]) ->
 }
 
 /// The runs of words a caption may point to.
+/// Whether a printed word is a unit of measure.
+fn units(word: &str) -> bool {
+    const UNITS: &[&str] = &[
+        "ft", "feet", "foot", "mile", "miles", "acre", "acres", "psi", "psig", "bbl", "bbls",
+        "bpd", "mcf", "mcfd", "bwpd", "bopd", "%", "percent", "days", "hours", "hrs", "months",
+        "years", "lbs", "gal", "sacks", "sx", "kg", "km", "inches", "sq",
+    ];
+    let word = word.trim_matches(['(', ')', '.', ',', ':']).to_lowercase();
+    UNITS.contains(&word.as_str())
+}
+
 fn regions(
     sheet: &Sheet,
     site: &Site,
@@ -923,7 +1227,16 @@ fn regions(
                 && value::ticked(&word.text).is_none()
                 && !word.text.contains(['$', '€', '£', '('])
             {
-                continue;
+                // A minus that opens the print of an amount: - $ 500.00.
+                let opens = sheet.segments[word.segment].words.start == w && w + 1 < to;
+                let signed = opens
+                    && matches!(word.text.as_str(), "-" | "−" | "–")
+                    && sheet.words[w + 1]
+                        .text
+                        .starts_with(|c: char| c.is_ascii_digit() || matches!(c, '$' | '€' | '£'));
+                if !signed {
+                    continue;
+                }
             }
             run.push(w);
         }
@@ -986,6 +1299,18 @@ fn regions(
             }
         }
     }
+    // A number stands in front of its unit: 1440 ft. from the North line.
+    if first > 0 && units(&sheet.words[first].text) {
+        let (number, unit) = (&sheet.words[first - 1], &sheet.words[first]);
+        let line = |w: &super::sheet::Word| sheet.segments[w.segment].line;
+        if line(number) == line(unit)
+            && unit.bbox.x - right(&number.bbox) < 2.5 * unit.size
+            && number.text.contains(|c: char| c.is_ascii_digit())
+            && !taken[first - 1]
+        {
+            out.push((Place::Before, vec![first - 1], 0.));
+        }
+    }
     // A tick box or a cross stands in front of its label.
     // The word Yes in front of No is the label of the other box.
     if first > 0
@@ -1005,6 +1330,46 @@ fn regions(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// The other answer of a printed pair, on the same line and close by.
+fn opposite(sheet: &Sheet, w: usize, said: bool) -> Option<usize> {
+    let line = sheet.segments[sheet.words[w].segment].line;
+    let words = |s: usize| sheet.segments[s].words.clone();
+    let near = 8. * sheet.words[w].size.max(4.);
+    sheet.lines[line].clone().flat_map(words).find(|&o| {
+        let gap = (sheet.words[o].bbox.x - right(&sheet.words[w].bbox))
+            .max(sheet.words[w].bbox.x - right(&sheet.words[o].bbox));
+        o != w && gap < near && value::answer(&sheet.words[o].text) == Some(!said)
+    })
+}
+
+/// Whether a mark stands right before an answer.
+/// The answer printed after a box, when the word is a bare box: the Yes of ☐ Yes.
+fn named(sheet: &Sheet, w: usize) -> usize {
+    let bare = !sheet.words[w].text.contains(char::is_alphabetic)
+        || sheet.words[w].text.chars().count() == 1;
+    let next = sheet.words.get(w + 1).filter(|n| {
+        n.segment == sheet.words[w].segment || {
+            let gap = n.bbox.x - right(&sheet.words[w].bbox);
+            sheet.segments[n.segment].line == sheet.segments[sheet.words[w].segment].line
+                && (0. ..2. * n.size.max(4.)).contains(&gap)
+        }
+    });
+    match next {
+        Some(n) if bare && value::answer(&n.text).is_some() => w + 1,
+        _ => w,
+    }
+}
+
+fn marked(sheet: &Sheet, w: usize) -> bool {
+    w > 0 && {
+        let (mark, word) = (&sheet.words[w - 1], &sheet.words[w]);
+        sheet.segments[mark.segment].line == sheet.segments[word.segment].line
+            && word.bbox.x - right(&mark.bbox) < 3. * word.size.max(4.)
+            && value::answer(&mark.text).is_none()
+            && value::ticked(&mark.text) == Some(true)
+    }
+}
+
 fn candidate(
     field: usize,
     wanted: &Wanted<'_>,
@@ -1016,7 +1381,12 @@ fn candidate(
     taken: &[bool],
     comma: bool,
 ) -> Option<Candidate> {
-    if place == Place::Before && wanted.sort != Sort::Mark {
+    let number = wanted.measured || wanted.sort == Sort::Amount;
+    if place == Place::Before && wanted.sort != Sort::Mark && !number {
+        return None;
+    }
+    // A mark is no number, and a number is no mark.
+    if place == Place::Before && number == value::ticked(&sheet.words[region[0]].text).is_some() {
         return None;
     }
     let words: Vec<&str> = region
@@ -1039,12 +1409,29 @@ fn candidate(
     } else {
         value::find(wanted.sort, &words, comma)?
     };
-    let value: Vec<usize> = region[chosen].to_vec();
+    let mut value: Vec<usize> = region[chosen].to_vec();
+    // Yes and No printed side by side are the names of two boxes. The one with a
+    // mark is the answer; without a mark there is none.
+    if wanted.sort == Sort::Mark
+        && let [w] = value[..]
+        && let w = named(sheet, w)
+        && let Some(said) = value::answer(&sheet.words[w].text)
+        && let Some(other) = opposite(sheet, w, said)
+    {
+        value = vec![match (marked(sheet, w), marked(sheet, other)) {
+            (true, false) => w,
+            (false, true) => other,
+            _ => return None,
+        }];
+    }
     let printed: String = value
         .iter()
         .map(|&w| sheet.words[w].text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    if wanted.measured && !value.is_empty() && !value::measure(&printed) {
+        return None;
+    }
     let sample = if value.is_empty() || wanted.samples.is_empty() {
         0.
     } else {

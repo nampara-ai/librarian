@@ -1,0 +1,82 @@
+{
+ "type": "object",
+ "properties": {
+  "vendor_name": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "description": "Name of the business that issued the invoice."
+  },
+  "invoice_number": {
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "invoice_date": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "format": "date"
+  },
+  "due_date": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "format": "date"
+  },
+  "currency": {
+   "type": [
+    "string",
+    "null"
+   ],
+   "description": "ISO code of the currency."
+  },
+  "subtotal": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "description": "Total before tax."
+  },
+  "tax": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "description": "Total tax or VAT."
+  },
+  "total_amount": {
+   "type": [
+    "number",
+    "null"
+   ],
+   "description": "Total including tax."
+  },
+  "document_type": {
+   "enum": [
+    "invoice",
+    "credit_note",
+    "other"
+   ]
+  },
+  "line_items": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "description": {
+      "type": "string"
+     },
+     "amount": {
+      "type": "number",
+      "description": "Total of the line."
+     }
+    }
+   }
+  }
+ }
+}

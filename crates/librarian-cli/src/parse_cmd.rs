@@ -585,7 +585,7 @@ fn work(
     Ok((outcome, text))
 }
 
-fn interruptible() -> &'static AtomicBool {
+pub fn interruptible() -> &'static AtomicBool {
     static STOP: AtomicBool = AtomicBool::new(false);
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(async {

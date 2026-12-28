@@ -8,7 +8,7 @@ use super::{
     value::{self, Habits, Sort},
 };
 use crate::{
-    layout::{Cell, Rect},
+    layout::{Cell, Element, Rect},
     records::{self, Kind as Row, Table},
 };
 
@@ -26,6 +26,8 @@ pub struct Grid {
     digits: Vec<Option<f32>>,
     /// The table is the header of the next one and holds no record.
     headed: bool,
+    /// Only the alignment of its lines makes it a table.
+    pub aligned: bool,
 }
 
 #[derive(Clone)]
@@ -41,18 +43,110 @@ pub struct Mapping {
     pub follows: bool,
 }
 
+/// Two tables that were read as one, apart: a row of words between figures, in
+/// columns of figures, is the header of another table.
+pub fn apart(e: &Element) -> Vec<Element> {
+    let (rows, cols) = (e.rows as usize, e.cols as usize);
+    if rows < 4 || cols < 2 || rows * cols > 200_000 || e.cells.iter().any(|c| c.rowspan > 1) {
+        return vec![];
+    }
+    let mut grid = vec![""; rows * cols];
+    for c in &e.cells {
+        if let Some(slot) = grid.get_mut(c.row as usize * cols + c.col as usize) {
+            *slot = c.text.trim();
+        }
+    }
+    let figure = |s: &str| {
+        let digits = s.chars().filter(char::is_ascii_digit).count();
+        digits > 0 && digits * 2 >= s.chars().filter(|c| c.is_alphanumeric()).count()
+    };
+    const SAID: &[&str] = &[
+        "included", "waived", "free", "none", "varies", "yes", "no", "tbd", "pending", "na", "nil",
+        "closed", "total", "totals", "subtotal",
+    ];
+    let title = |s: &str| {
+        let plain: String = s.chars().filter(|c| c.is_alphabetic()).collect();
+        plain.len() >= 2
+            && !s.contains(|c: char| c.is_ascii_digit())
+            && s.split_whitespace().count() <= 5
+            && !SAID.contains(&plain.to_lowercase().as_str())
+    };
+    let mut cuts = vec![0];
+    for r in 2..rows - 1 {
+        let row = &grid[r * cols..(r + 1) * cols];
+        let filled: Vec<usize> = (0..cols).filter(|&c| !row[c].is_empty()).collect();
+        let mut said: Vec<&str> = filled.iter().map(|&c| row[c]).collect();
+        said.sort_unstable();
+        said.dedup();
+        if filled.len() < 2 || said.len() < filled.len() || !filled.iter().all(|&c| title(row[c])) {
+            continue;
+        }
+        let next = |c: usize, mut rows: std::ops::Range<usize>, back: bool| {
+            let cell = |r: usize| Some(grid[r * cols + c]).filter(|s| !s.is_empty());
+            if back {
+                rows.rev().find_map(cell)
+            } else {
+                rows.find_map(cell)
+            }
+        };
+        let last = *cuts.last().unwrap_or(&0);
+        let above = |c: usize| next(c, last + 1..r, true).is_some_and(figure);
+        let below = |c: usize| next(c, r + 1..(r + 4).min(rows), false).is_some_and(figure);
+        let between = filled.iter().filter(|&&c| above(c) && below(c)).count();
+        if between * 3 >= filled.len() && between >= 1 && r > last + 1 {
+            cuts.push(r);
+        }
+    }
+    if cuts.len() < 2 {
+        return vec![];
+    }
+    cuts.push(rows);
+    cuts.windows(2)
+        .map(|w| {
+            let own = |c: &&Cell| (w[0]..w[1]).contains(&(c.row as usize));
+            let cells: Vec<Cell> = e
+                .cells
+                .iter()
+                .filter(own)
+                .map(|c| Cell {
+                    row: c.row - w[0] as u32,
+                    header: c.header || (w[0] > 0 && c.row as usize == w[0]),
+                    ..c.clone()
+                })
+                .collect();
+            let boxes = cells.iter().filter(|c| !c.text.trim().is_empty());
+            let (top, end) = boxes.fold((f32::MAX, f32::MIN), |a, c| {
+                (a.0.min(c.bbox.y), a.1.max(c.bbox.y + c.bbox.h))
+            });
+            Element {
+                id: format!("{}-{}", e.id, w[0]),
+                rows: (w[1] - w[0]) as u32,
+                bbox: Rect {
+                    y: top,
+                    h: (end - top).max(0.),
+                    ..e.bbox
+                },
+                cells,
+                ..e.clone()
+            }
+        })
+        .collect()
+}
+
 /// A first row that holds the same kind of print as the rows under it is no
 /// header, whatever its place or its type face says.
-fn undress(table: &mut Table) {
-    if table.header_rows != 1 || table.rows < 2 {
+pub fn undress(table: &mut Table) {
+    let Some(last) = table.header_rows.checked_sub(1) else {
+        return;
+    };
+    if table.header_rows >= table.rows {
         return;
     }
-    let row = |r: &&records::Row| r.row == 0;
-    let Some(first) = table.records.iter().find(row) else {
+    let Some(row) = table.records.iter().find(|r| r.row == last) else {
         return;
     };
     let (mut alike, mut other) = (0, 0);
-    for c in first
+    for c in row
         .cells
         .iter()
         .filter(|c| c.col > 0 && !c.text.trim().is_empty())
@@ -60,20 +154,66 @@ fn undress(table: &mut Table) {
         let same = c.colspan == 1
             && !period(&c.text)
             && digits(std::iter::once(c.text.as_str()))
-                .zip(digits(column(table, c.col, 1)))
+                .zip(digits(column(table, c.col, last + 1)))
                 .is_some_and(|(a, b)| a >= 0.3 && b >= 0.3 && (a - b).abs() <= 0.45);
         if same { alike += 1 } else { other += 1 }
     }
-    if alike == 0 || alike < other {
+    // Under another header row the names in a row may outnumber its figures.
+    if alike == 0 || alike < if last > 0 { 2 } else { other } {
         return;
     }
-    table.header_rows = 0;
+    table.header_rows = last;
     for c in &mut table.columns {
-        c.path.clear();
+        let own = c.header_cells.iter().filter(|h| h[0] == last).count();
+        c.path.truncate(c.path.len().saturating_sub(own));
+        c.header_cells.retain(|h| h[0] != last);
     }
-    for r in table.records.iter_mut().filter(|r| r.row == 0) {
+    for r in table.records.iter_mut().filter(|r| r.row == last) {
         r.role = Row::Data;
     }
+}
+
+/// A table that crosses names with periods or kinds, for a schema that asks for
+/// one record per cell.
+pub struct Crossed {
+    /// The field for what heads a column.
+    pub head: usize,
+    /// The field for the cell.
+    pub value: usize,
+    pub columns: Vec<u32>,
+}
+
+/// Item, year and value from a table with a column for every year.
+pub fn crossed(lens: &Lens<'_>, grid: &Grid) -> Option<Crossed> {
+    const HEADS: &[&str] = &[
+        "basis", "period", "year", "quarter", "month", "column", "measure", "metric", "tier",
+        "scenario", "term",
+    ];
+    const VALUES: &[&str] = &["value", "amount", "rate", "price", "figure", "fee", "cost"];
+    let named = |f: usize, names: &[&str]| {
+        let own = super::text::tokens(&lens.wanted[f].field.name);
+        own.last().is_some_and(|t| names.contains(&t.as_str()))
+    };
+    let only = |test: &dyn Fn(usize) -> bool| {
+        let mut all = (0..lens.wanted.len()).filter(|&f| lens.wanted[f].field.leaf() && test(f));
+        all.next().filter(|_| all.next().is_none())
+    };
+    let head = only(&|f| named(f, HEADS))?;
+    let value = only(&|f| f != head && (lens.wanted[f].sort == Sort::Amount || named(f, VALUES)))?;
+    let table = &grid.table;
+    let mut names = std::collections::BTreeSet::new();
+    let columns: Vec<u32> = (0..table.cols)
+        .filter(|&c| {
+            let title = table.columns[c as usize].path.last();
+            digits(column(table, c, table.header_rows)).is_some_and(|d| d >= 0.3)
+                && title.is_some_and(|t| !t.trim().is_empty() && names.insert(t.clone()))
+        })
+        .collect();
+    (columns.len() >= 2 && table.header_rows > 0).then_some(Crossed {
+        head,
+        value,
+        columns,
+    })
 }
 
 /// A year or a short label of a period heads a column of figures: 2021, Q3.
@@ -87,32 +227,50 @@ fn period(text: &str) -> bool {
     words.clone().any(year) || words.all(|w| w.len() <= 3)
 }
 
+/// Where the records of a table start.
+pub struct Starts {
+    /// The rows that start a record, when something counts the records.
+    pub rows: Option<std::collections::BTreeSet<u32>>,
+    /// The column whose cells in those rows are nothing but a counted label.
+    pub label: Option<u32>,
+    /// The columns that give amounts, dates and codes.
+    pub typed: Vec<u32>,
+}
+
 /// The rows that start a record, when a column counts the records and rows
 /// without a number stand between them; and the columns that give amounts, dates
 /// and codes.
-pub fn starts(
-    lens: &Lens<'_>,
-    grid: &Grid,
-    map: &Mapping,
-) -> (Option<std::collections::BTreeSet<u32>>, Vec<u32>) {
+pub fn starts(lens: &Lens<'_>, grid: &Grid, map: &Mapping) -> Starts {
     let table = &grid.table;
+    // The number at the start of a cell, or at the end of a short label: Comp 2.
     let number = |row: &records::Row, col: u32| {
         let text = row.cells.iter().find(|c| c.col == col)?.text.trim();
-        let word = text.split_whitespace().next()?.trim_end_matches(['.', ')']);
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let named = (2..=3).contains(&words.len())
+            && words[..words.len() - 1]
+                .iter()
+                .all(|w| w.chars().all(|c| c.is_alphabetic() || c == '#'));
+        let word = if named { words.last() } else { words.first() }?;
+        let word = word
+            .trim_start_matches('#')
+            .trim_end_matches(['.', ')', ':']);
         let plain = word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit());
         // 1990, 1991 are years, 0004 is the fourth record.
-        plain
-            .then(|| word.parse::<u32>().ok())
-            .flatten()
-            .filter(|n| *n < 1000)
+        let number = plain.then(|| word.parse::<u32>().ok()).flatten()?;
+        (number < 1000).then_some((number, named))
     };
     let all = body(table, map.from).count();
     let mut columns: Vec<u32> = map.columns.iter().flatten().map(|c| c.0).collect();
     columns.push(0);
     columns.sort_unstable();
-    let starts = columns.into_iter().find_map(|col| {
+    // Labels and plain numbers count apart: 58 Miles is not the record after Comp 1.
+    let kinds = columns.iter().flat_map(|&c| [(c, true), (c, false)]);
+    let counted = kinds.into_iter().find_map(|(col, named)| {
         let said: Vec<(u32, u32)> = body(table, map.from)
-            .filter_map(|r| Some((r.row, number(r, col)?)))
+            .filter_map(|r| {
+                let (n, label) = number(r, col)?;
+                (label == named).then_some((r.row, n))
+            })
             .collect();
         // One more than the number before it, or the first of a new count.
         let steps = said.windows(2).filter(|w| w[1].1 == w[0].1 + 1).count();
@@ -124,7 +282,7 @@ pub fn starts(
             && steps >= 2
             && (steps + anew) * 5 >= (said.len() - 1) * 4
             && said.len() < all)
-            .then(|| said.iter().map(|s| s.0).collect())
+            .then(|| (said.iter().map(|s| s.0).collect(), named.then_some(col)))
     });
     let typed = map
         .columns
@@ -132,9 +290,10 @@ pub fn starts(
         .enumerate()
         .filter(|(f, _)| matches!(lens.wanted[*f].sort, Sort::Amount | Sort::Date | Sort::Code))
         .filter_map(|(_, c)| Some((*c)?.0))
-        .filter(|&c| column(table, c, map.from).any(|t| !t.trim().is_empty()))
+        .filter(|&c| holds(table, map.from, c))
         .collect();
-    (starts, typed)
+    let (rows, label) = counted.map_or((None, None), |(rows, label)| (Some(rows), label));
+    Starts { rows, label, typed }
 }
 
 pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Vocabulary) -> Grid {
@@ -205,6 +364,7 @@ pub fn grid(mut table: Table, bbox: Rect, near: &[String], vocabulary: &mut Voca
         extent,
         digits,
         headed,
+        aligned: false,
     }
 }
 
@@ -215,6 +375,15 @@ pub fn body(table: &Table, from: u32) -> impl Iterator<Item = &records::Row> {
             && (matches!(r.role, Row::Data | Row::Unresolved)
                 || (r.row < table.header_rows && r.role != Row::Blank))
     })
+}
+
+/// The same with the rows of totals, which are items of a statement.
+pub fn lines(table: &Table, from: u32) -> impl Iterator<Item = &records::Row> {
+    let kept = |r: &&records::Row| matches!(r.role, Row::Data | Row::Unresolved | Row::Total);
+    table
+        .records
+        .iter()
+        .filter(move |r| r.row >= from && kept(r))
 }
 
 pub fn cell(row: &records::Row, col: u32) -> Option<&Cell> {
@@ -234,12 +403,28 @@ fn fit<'a>(
     let (mut good, mut all) = (0., 0);
     for text in cells.map(str::trim).filter(|t| !t.is_empty()) {
         all += 1;
+        if wanted.measured && !value::measure(text) {
+            continue;
+        }
         good += match &wanted.field.kind {
             Kind::Choice(options) => value::option(options, text).map_or(0., |o| o.1),
             _ => {
                 let words: Vec<&str> = text.split_whitespace().collect();
                 value::find(wanted.sort, &words, habits.comma).map_or(0., |(r, f)| {
-                    if r.len() == words.len() { f } else { 0.4 * f }
+                    // 27 KG is a number with its unit.
+                    let unit = wanted.sort == Sort::Amount
+                        && r.start == 0
+                        && words.len() - r.len() <= 2
+                        && words[r.end..]
+                            .iter()
+                            .all(|w| !w.chars().any(|c| c.is_ascii_digit()));
+                    if r.len() == words.len() {
+                        f
+                    } else if unit {
+                        0.9 * f
+                    } else {
+                        0.4 * f
+                    }
                 })
             }
         };
@@ -327,6 +512,7 @@ pub fn map(
         && (grid.headed || body(table, table.header_rows).next().is_some()))
     .then(|| {
         name_column(lens, grid, &mut columns, habits);
+        remaining(lens, grid, &mut columns, habits);
         let from = if grid.headed {
             table.rows
         } else {
@@ -342,7 +528,25 @@ pub fn map(
         }
     });
     if upright.is_none()
-        && let Some(columns) = labelled(lens, grid, habits)
+        && let Some(x) = crossed(lens, grid)
+        && !x.columns.contains(&0)
+        && let Some(f) =
+            (0..fields).find(|&f| f != x.head && f != x.value && lens.wanted[f].sort == Sort::Text)
+    {
+        let mut columns = vec![None; fields];
+        columns[f] = Some((0, 0.7));
+        columns[x.value] = Some((x.columns[0], 0.7));
+        return Some(Mapping {
+            grid: at,
+            columns,
+            sideways: false,
+            from: table.header_rows,
+            score: 1.,
+            follows: false,
+        });
+    }
+    if upright.is_none()
+        && let Some(columns) = labelled(lens, grid, habits).or_else(|| priced(lens, grid, habits))
     {
         // The first row of such a table is a record like the others.
         return Some(Mapping {
@@ -422,7 +626,19 @@ fn labelled(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<
         return None;
     }
     let plain = all.clone().find(|&f| tokens(f) == ["value"]);
-    let value = plain.or_else(|| named(&["value", "result", "rate"], Some(label)))?;
+    // The word must be the noun: item_value, and not value_impact.
+    let nouns = ["value", "result", "rate"];
+    let noun = |&f: &usize| {
+        f != label
+            && tokens(f)
+                .last()
+                .is_some_and(|t| nouns.contains(&t.as_str()))
+    };
+    let value = plain.or_else(|| all.clone().find(noun))?;
+    // A name and a value in lines of text are no record with many fields.
+    if grid.aligned && lens.wanted.len() > 10 {
+        return None;
+    }
     let words = grid.digits[0].is_some_and(|d| d < 0.4);
     let (fit, cells) = fit(lens, value, column(table, 1, 0), habits);
     if !words || cells < 2 || fit < 0.3 {
@@ -436,6 +652,74 @@ fn labelled(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<
     for (f, col) in more.zip(2..table.cols) {
         columns[f] = Some((col, 0.55));
     }
+    Some(columns)
+}
+
+/// The one column of words that no header gave away belongs to the one field that
+/// asks for a description.
+fn remaining(lens: &Lens<'_>, grid: &Grid, columns: &mut [Option<(u32, f32)>], habits: &Habits) {
+    if columns.iter().flatten().count() < 2 {
+        return;
+    }
+    let taken = |c: u32| columns.iter().flatten().any(|m| m.0 == c);
+    let words: Vec<u32> = (0..grid.table.cols)
+        .filter(|&c| !taken(c) && grid.digits[c as usize].is_some_and(|d| d < 0.3))
+        .collect();
+    let open: Vec<usize> = (0..lens.wanted.len())
+        .filter(|&f| columns[f].is_none() && lens.wanted[f].sort == Sort::Text)
+        .filter(|&f| {
+            super::text::tokens(&lens.wanted[f].field.name)
+                .iter()
+                .any(|t| matches!(t.as_str(), "description" | "item" | "product" | "name"))
+        })
+        .collect();
+    if let ([c], [f]) = (&words[..], &open[..]) {
+        let (fit, cells) = fit(
+            lens,
+            *f,
+            column(&grid.table, *c, grid.table.header_rows),
+            habits,
+        );
+        if cells >= 2 && fit >= 0.5 {
+            columns[*f] = Some((*c, 0.5));
+        }
+    }
+}
+
+/// A list without a header: words on the left, an amount on the right. They are
+/// what was bought and what it cost.
+fn priced(lens: &Lens<'_>, grid: &Grid, habits: &Habits) -> Option<Vec<Option<(u32, f32)>>> {
+    let table = &grid.table;
+    if table.header_rows > 0 || !(2..=4).contains(&table.cols) || lens.wanted.len() > 10 {
+        return None;
+    }
+    let named = |names: &[&str], sort: Sort| {
+        names.iter().find_map(|n| {
+            (0..lens.wanted.len()).find(|&f| {
+                lens.wanted[f].sort == sort
+                    && super::text::tokens(&lens.wanted[f].field.name)
+                        .iter()
+                        .any(|t| t == n)
+            })
+        })
+    };
+    let item = named(
+        &["description", "item", "product", "service", "name"],
+        Sort::Text,
+    )?;
+    let cost = named(
+        &["total", "amount", "price", "charge", "cost"],
+        Sort::Amount,
+    )?;
+    let left = (0..table.cols - 1).find(|&c| grid.digits[c as usize].is_some_and(|d| d < 0.4))?;
+    let last = table.cols - 1;
+    let (fit, cells) = fit(lens, cost, column(table, last, 0), habits);
+    if fit < 0.7 || cells < 2 {
+        return None;
+    }
+    let mut columns = vec![None; lens.wanted.len()];
+    columns[item] = Some((left, 0.5));
+    columns[cost] = Some((last, 0.5));
     Some(columns)
 }
 
@@ -478,11 +762,17 @@ pub fn follow(
     habits: &Habits,
 ) -> Option<Mapping> {
     let mut columns = vec![None; first.columns.len()];
-    let (mut fits, mut count) = (0., 0);
-    for (f, mapped) in first.columns.iter().enumerate() {
-        let Some((c, strength)) = *mapped else {
-            continue;
-        };
+    let (mut fits, mut count, mut misfits) = (0., 0, 0);
+    // A column that was blank so far must not take the place of a filled one.
+    let blank = |c: u32| before.digits[c as usize].is_none();
+    let mut order: Vec<(usize, u32, f32)> = first
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(f, m)| m.map(|(c, strength)| (f, c, strength)))
+        .collect();
+    order.sort_by_key(|&(_, c, _)| blank(c));
+    for (f, c, strength) in order {
         let (a, b) = before.extent[c as usize];
         let shared = |e: &(f32, f32)| e.1.min(b) - e.0.max(a);
         let Some((col, e)) = grid
@@ -495,22 +785,25 @@ pub fn follow(
             continue;
         };
         let col = col as u32;
-        if shared(e) < 0.3 * (b - a).min(e.1 - e.0)
+        let least = if blank(c) { 0.6 } else { 0.3 };
+        if shared(e) < least * (b - a).min(e.1 - e.0)
             || columns.iter().flatten().any(|x: &(u32, f32)| x.0 == col)
         {
             continue;
         }
         if let (Some(a), Some(b)) = (before.digits[c as usize], grid.digits[col as usize]) {
             if !before.headed && (a - b).abs() > 0.4 {
-                return None;
+                misfits += 1;
+                continue;
             }
             fits += fit(lens, f, column(&grid.table, col, 0), habits).0;
             count += 1;
         }
         columns[f] = Some((col, strength));
     }
-    let matched = first.columns.iter().flatten().count();
-    if count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
+    let filled = |c: &&(u32, f32)| !blank(c.0);
+    let matched = first.columns.iter().flatten().filter(filled).count();
+    if misfits * 4 > count || count * 3 < matched * 2 || count < 2 || fits / (count as f32) < 0.75 {
         return None;
     }
     // Does a row hold the same kind of print as the columns, or is it a header?
@@ -595,6 +888,16 @@ pub fn names_rows(grid: &Grid) -> bool {
         .is_some_and(|d| d < 0.4)
         && !rest.is_empty()
         && rest.iter().sum::<f32>() / rest.len() as f32 > 0.6
+}
+
+/// The one name in a header row that is a band over the whole table.
+pub fn band(table: &Table) -> Option<&Cell> {
+    let row = table
+        .records
+        .iter()
+        .find(|r| r.row == 0 && table.header_rows > 0)?;
+    let mut said = row.cells.iter().filter(|c| !c.text.trim().is_empty());
+    said.next().filter(|c| c.col == 0 && said.next().is_none())
 }
 
 /// The section row that stands above a row.

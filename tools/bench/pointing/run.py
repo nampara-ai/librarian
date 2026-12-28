@@ -8,7 +8,7 @@ HERE = Path(__file__).parent; sys.path.insert(0, str(HERE))
 import split as sp
 ap = argparse.ArgumentParser(); ap.add_argument("layouts"); ap.add_argument("out"); ap.add_argument("--half", default="dev")
 ap.add_argument("--names-only", action="store_true"); ap.add_argument("--per-doc", action="store_true"); ap.add_argument("--only"); ap.add_argument("--weights", default="-"); ap.add_argument("--certain", type=float, default=.5); ap.add_argument("--old", action="store_true"); ap.add_argument("--per-type", action="store_true"); ap.add_argument("--curve", action="store_true")
-ap.add_argument("--bin", default=str(HERE.parent / "wt-schema/target/release/examples/pointing"))
+ap.add_argument("--bin", default=str(HERE.parents[2] / "target/release/examples/pointing"))
 a = ap.parse_args(); out = Path(a.out); (out / "schemas").mkdir(parents=True, exist_ok=True)
 halves = json.load(open(HERE / "split.json"))
 
@@ -28,4 +28,4 @@ for r in sp.load():
     (out / "schemas" / f"{n}.json").write_text(json.dumps(strip(schema) if a.names_only else schema))
     lines.append(f"{layout}\t{out}/schemas/{n}.json\t{out}/{n}.json")
 subprocess.run([a.bin] + ([] if a.old else ["0" if a.curve else str(a.certain), a.weights]), input="\n".join(lines) + "\n", text=True, check=True)
-subprocess.run([str(HERE.parent / "bench/parsebench-code/.venv/bin/python"), str(HERE / "score.py"), str(out), "--half", a.half] + [f"--{x}" for x, y in (("per-doc", a.per_doc), ("per-type", a.per_type), ("curve", a.curve)) if y], check=True)
+subprocess.run([sys.executable, str(HERE / "score.py"), str(out), "--half", a.half] + [f"--{x}" for x, y in (("per-doc", a.per_doc), ("per-type", a.per_type), ("curve", a.curve)) if y], check=True)

@@ -305,6 +305,41 @@ Use `librarian records FILE.layout.json --check-bands [--expect-layout HASH]` on
 
 The optional `band` object stores same-baseline observations. Each link has `label` and `header` arrays and a single `amount`. All entries are zero-based word indices in the source layout on the table's page. `unresolved` lists unlinked amount indices. `unpaired_labels` lists groups of label indices. `band_unpaired` and `band_disagrees` flag incomplete links and differences from the original associations. Inspect both readings. These observations establish spatial alignment, which can occur by coincidence. They leave `records` and `checks` intact. The extra check permits up to eight million combined visits to page words and rules, counted once per table.
 
+### 3.5 Records from a schema
+
+`librarian extract` fills a schema from a parse layout with word positions. The library functions are `librarian_core::pointing::extract` for a schema and `librarian_core::pointing::describe` without one. The result has the format `librarian-extract-v1`.
+
+**Pointing.** No value is written by a model. Every value is a run of words of the page or the content of a table cell. A field for which no run has enough support stays empty.
+
+1. The schema is read into fields. The captions of a field are its name, its title and phrases quoted in its description. A quoted sentence with blanks, such as `located ____ miles from ____`, is matched as a whole and each blank is read. A number in a key or a description, such as `box_9b` or `Item 17`, breaks ties between captions that are alike.
+2. The words of each page are joined into lines and into runs that wide gaps separate. Each run is compared with the captions of each field. Words that are written alike, common abbreviations, a short list of business phrases that mean the same, such as "Bill To" for a customer, and a table of word vectors of 0.9 MB decide how alike they are.
+3. The places where a value can stand are searched for each caption found: after a colon, to the right, below, before, in the same cell or box, and under a heading. An address is recognized by its form. The name of the issuer, the currency and the kind of document have no caption on many pages. For fields with such names, the head of the first page is read.
+4. The search in a place looks for print of the kind asked for: a date, an amount, a code, a mark, an address or text.
+5. A logistic function of 26 measured features scores each candidate. The weights were fitted on synthetic pages.
+6. The candidates are assigned from the highest to the lowest score. A word serves one field only.
+7. A list of records is mapped to a table once: the headers of its columns are compared with the names of the fields, and the content of the columns with their types. Columns are also built from aligned lines where the parser found no table. A table that goes on over the next page is followed. When the schema has a field for what heads the columns, such as `year`, `period` or `rate_basis`, and one for the value, a table with a column for each year gives one record per cell. Blocks of captions that repeat are read as records too.
+8. A second logistic function gives each chosen value its confidence. It was fitted on synthetic pages, native and scanned, separately for single values and table cells.
+9. The value is then converted to the type of the schema. A value that does not read as that type is not given. The printed words are kept beside it.
+
+Each entry of `fields` has these members. A member without a value is left out.
+
+| Member | Meaning |
+| --- | --- |
+| `path` | JSON pointer into `data` |
+| `status` | `found`; `blank`, the caption is printed without a value; `unsure`, the evidence is too weak and the value is withheld; `absent`, no caption was found |
+| `printed` | The words as they are printed |
+| `page`, `bbox`, `words` | The page, the box in points from the top left, and the indices of the words in the layout |
+| `element`, `cell` | For a file without page positions, the element of the layout and the zero-based row and column |
+| `caption` | The caption or the path of headers the value was found by |
+| `place` | Where the value stands with respect to the caption: `inline`, `right`, `below`, `before`, `cell`, `box`, `address`, `learned` for a value that stands where corrected copies of the form hold theirs, or `heading` for a value from a title or the head of a page |
+| `confidence` | The estimate that the value is right, from 0 to 1 |
+| `origin` | Whether the words are native text, a text layer or a local OCR reading |
+| `offers` | Other runs that the captions point to, with the confidence of each, for a reviewer |
+
+A checkbox counts as an answer when a mark is printed or read in it. A pair of printed answers without a mark gives none. An empty list is `null` where the schema allows it.
+
+A layout of a file without positions, such as a Word document or a workbook, is read through its elements, which are set out in lines and columns for this purpose. A PDF layout must have been written with `parse --words`.
+
 ## 4. Method
 
 The parser has two stages. The first, in `crates/librarian-native/src/parse.rs`, reads the file through PDFium. The second, in `crates/librarian-core/src/layout/`, reconstructs the layout. The second stage performs no file access. It is compiled into the WebAssembly package, but no function of that package calls it yet.
@@ -871,6 +906,49 @@ The limit of -4 for the evidence was chosen on these pages and on the developmen
 The 36 pages took 52 minutes on four processor cores without a graphics processor, during part of which other programs ran. Without careful reading they take 32 seconds on the idle computer.
 
 `tools/bench/parsebench.py --group text_content --group text_formatting --structure all --ocr careful --llama-server /path/to/llama-server` repeats the first measurement.
+
+### 7.17 Filling a schema, 2026-12-28
+
+[ExtractBench](https://huggingface.co/datasets/llamaindex/ExtractBench) (Apache-2.0) has documents, each with a JSON Schema and the values that belong in it. Its short documents were used, which have at most 10 pages. Documents are of one type here when their schemas agree by at least half. The types were divided into two halves by a hash of their field names, so that no type of the held-out half was seen in development: 18 types for development, with at most 5 documents of each and 71 in all, and 19 types with 119 documents held out. The logistic functions were fitted on synthetic pages only. A value counts as exact when it equals the true one after the comparison that the benchmark prescribes for its type.
+
+The table gives means over the types, so that a type with long tables does not outweigh the others. `Exact`, `wrong` and `empty` divide the fields that have a true value. `Right` is the share of exact values among all values given. `Filled in` is the share of values given where nothing belongs. F1 is the value score of the benchmark.
+
+| Development half | Exact | Wrong | Empty | Right | Filled in | F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Default | 47.8 % | 10.2 % | 42.0 % | 72.1 % | 9.5 % | 0.600 |
+| `--fast` | 27.6 % | 8.5 % | 63.8 % | 58.9 % | 10.4 % | 0.444 |
+
+A result with every field empty has an F1 of 0.195 on the development half, because fields without a true value count. Over all fields of the development half, without regard to types, 77.1 percent are exact, 4.2 percent are wrong and 91.7 percent of the values given are right. Most of these fields are cells of long tables.
+
+Every value given was a run of words of its document. Of the true values that were not given, about three quarters stand in lists whose table was not found or not mapped.
+
+**Confidence.** The share of right values by the confidence they were given, over all values of the development half.
+
+| Confidence | Single values, default | Single values, `--fast` | Table cells, default | Table cells, `--fast` |
+| --- | --- | --- | --- | --- |
+| 0.9 to 1 | 81 % of 428 | 71 % of 328 | 98 % of 1,351 | 99 % of 765 |
+| 0.8 to 0.9 | 73 % of 322 | 44 % of 73 | 99 % of 8,555 | 99 % of 6,316 |
+| 0.7 to 0.8 | 53 % of 210 | 21 % of 33 | 79 % of 281 | 98 % of 813 |
+| 0.5 to 0.7 | 35 % of 176 | 8 % of 12 | 81 % of 473 | 80 % of 267 |
+
+The confidence of a single value is too high. On the synthetic pages it was fitted on, 95 percent of the values with at least 0.9 were right. `--certain 0.8` withholds the values that are right less often than not.
+
+**Time.** Filling the schema takes 35 ms of processor time per page after OCR and 19 ms with `--fast`, including the reading of the layout file. The parse is additional.
+
+**Learning.** The 8 development types with 5 documents each were filled after learning from other documents of the same type.
+
+| Corrected documents | Exact | Wrong | F1 |
+| --- | --- | --- | --- |
+| 0 | 42.1 % | 12.5 % | 0.509 |
+| 1 | 49.0 % | 15.6 % | 0.558 |
+| 2 | 49.7 % | 18.4 % | 0.556 |
+| 4 | 51.0 % | 19.0 % | 0.565 |
+
+Learning gives more right values and also more wrong ones. The gain comes from printed forms, where the place of a value on the page is learned. Captions alone brought no gain. With `--fast` the values are 20.1 and 21.1 percent exact with 0 and 4 documents. The documents of one type share an issuer in most cases, so that these numbers do not say what learning brings for documents of another issuer.
+
+**Without a schema** 39.5 percent of the true values stand in the result on the development half, and 30.8 percent with `--fast`.
+
+`tools/bench/pointing/` holds the scripts, and its README names the steps.
 
 ## 8. Rules for changing the parser
 

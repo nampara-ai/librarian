@@ -276,6 +276,10 @@ librarian records results/filing.layout.json --expect-layout "$LAYOUT_BLAKE3"
 librarian records --schema
 librarian parse ledger.pdf -o results --words
 librarian records results/ledger.layout.json --check-bands
+librarian extract invoice.pdf --schema invoice.schema.json
+librarian extract invoice.pdf --fields "invoice number, invoice date, total, lines.description, lines.amount"
+librarian extract invoices -o records --schema example-record.json
+librarian extract form.pdf
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -308,6 +312,8 @@ With `--images` the pictures of a document are saved in the folder `NAME.images`
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
 **Table records.** `records` prints private JSON to standard output. Use the exact layout file from a completed parse. Set `LAYOUT_BLAKE3` to the trusted receipt's layout digest for the optional check. Each original table cell keeps its row and column even when two headings have the same name. The report proposes heading paths, sections, signed amounts and checks of printed totals. It can read footnoted years in stacked headings, associate repeated measures below periods and flag inferred closing parentheses in a separate column. Verify these suggestions against the source before using a figure. The command leaves the parse and source files alone. For a native PDF parsed with `--words`, add `--check-bands` to compare sparse ledger entries with the printed column lines and word positions. The portable API calls this operation `table_records`. See [the records format](docs/PARSING_FOUNDATION.md#34-table-records).
+
+**Values for a schema.** `librarian extract` fills a schema from a document. The schema is a JSON Schema, an example record in JSON, or a list of field names. The program looks for the printed caption of each field and for the value that stands with it, and maps lists of records to the rows of tables. A value is always a run of words of the document. It is given with its page, its place, the caption it was found by and a confidence. A field without enough evidence stays empty. Without a schema the command returns the printed captions with their values, the form fields and the tables. With `--learn` it takes the captions of further fields from results that you corrected. The command runs on this computer and calls no model provider. Check values that matter against the page. See section 6.8 of the [Librarian reference](docs/RUST_FOUNDATION.md) and section 3.5 of the [parsing reference](docs/PARSING_FOUNDATION.md).
 
 Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as `--ocr`. It checks the existing text coverage before reading large raster regions. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 

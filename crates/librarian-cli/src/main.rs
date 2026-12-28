@@ -1,3 +1,4 @@
+mod extract_cmd;
 mod gui;
 mod onboarding;
 mod parse_cmd;
@@ -380,6 +381,46 @@ enum Command {
         #[arg(long, hide = true)]
         pdfium: Option<PathBuf>,
     },
+    /// Fill a schema from documents. Every value is a run of words that stands in
+    /// the document and is given with its page, its place and a confidence. A
+    /// field without enough evidence stays empty. Runs on this computer; nothing
+    /// is sent to a provider.
+    Extract {
+        /// Document files, folders of documents, or .layout.json files that `parse --words` wrote.
+        #[arg(required = true, value_name = "SOURCE")]
+        sources: Vec<PathBuf>,
+        /// File with a JSON Schema, an example record in JSON, or field names.
+        /// Without --schema and --fields, the printed captions, the form fields
+        /// and the tables of the document are read as they stand.
+        #[arg(long, value_name = "FILE", conflicts_with = "fields")]
+        schema: Option<PathBuf>,
+        /// Field names separated by commas. `lines.amount` is a field of a list of records.
+        #[arg(long, value_name = "NAMES")]
+        fields: Option<String>,
+        /// Output folder of an earlier run whose JSON reports you corrected. The captions
+        /// that name the corrected values are used for this run.
+        #[arg(long, value_name = "FOLDER")]
+        learn: Option<PathBuf>,
+        /// Folder for one JSON file per document, records.jsonl and CSV tables. Several documents need it, unless --json is given.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Include subfolders when a source is a folder.
+        #[arg(short, long)]
+        recursive: bool,
+        /// Read only the text that is in the files: no OCR of scanned pages and no structure models.
+        #[arg(long)]
+        fast: bool,
+        /// Withhold single values with a lower confidence, from 0 to 1, and table
+        /// cells with less than half of it.
+        #[arg(long, default_value_t = librarian_core::pointing::CERTAIN)]
+        certain: f32,
+        /// Parse this many files at the same time. The default follows the processor and the free memory.
+        #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
+        jobs: Option<u16>,
+        /// Stop reading a file after this many seconds without progress.
+        #[arg(long, value_name = "SECONDS", default_value_t = parse_cmd::PATIENCE, value_parser = clap::value_parser!(u64).range(5..=86400))]
+        timeout: u64,
+    },
     /// Convert UTF-8 text/Markdown directly, without adding it to the library.
     Convert {
         /// A .txt, .md or .markdown file.
@@ -686,6 +727,44 @@ async fn run(cli: Cli) -> Result<u8> {
                 patience: timeout,
                 replace,
                 stop: None,
+            });
+        }
+        Command::Extract {
+            ref sources,
+            ref schema,
+            ref fields,
+            ref learn,
+            ref output,
+            recursive,
+            fast,
+            certain,
+            jobs,
+            timeout,
+        } => {
+            anyhow::ensure!(
+                (0. ..=1.).contains(&certain),
+                "--certain takes a number from 0 to 1"
+            );
+            anyhow::ensure!(
+                learn.is_none() || schema.is_some() || fields.is_some(),
+                "--learn needs the schema of the earlier run: --schema or --fields"
+            );
+            let language = Config::load(&config_path)
+                .map(|c| c.processing.ocr_language)
+                .unwrap_or_else(|_| "en".into());
+            return extract_cmd::run(&extract_cmd::Request {
+                root: &root,
+                sources,
+                shape: extract_cmd::shape(schema.as_deref(), fields.as_deref())?,
+                learn: learn.as_deref(),
+                output: output.as_deref(),
+                recursive,
+                fast,
+                language: &language,
+                certain,
+                jobs: jobs.map(usize::from),
+                patience: timeout,
+                json: cli.json,
             });
         }
         Command::Convert { source, output } => {

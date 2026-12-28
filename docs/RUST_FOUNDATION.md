@@ -746,7 +746,7 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 | --- | --- |
 | `--library FOLDER` | Use this workspace instead of the active one |
 | `--config FILE` | Use this configuration file instead of `config.toml` in the workspace |
-| `--json` | Print JSON in place of text. It changes the output of `rip`, `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
+| `--json` | Print JSON in place of text. It changes the output of `rip`, `clean`, `run`, `search`, `passage`, `changes`, `export`, `prompts ROLE` and `parse -o`, lets `extract` read several documents without `-o`, and makes `status --watch` print instead of opening the terminal interface. Most other inspection commands already print JSON |
 | `-V`, `--version` | Print the program version |
 | `-h`, `--help` | Print help |
 
@@ -909,6 +909,7 @@ The fast PDF parser uses neighboring lines to check uncertain table cells and he
 | `records NAME.layout.json [--expect-layout HASH]` | Print private table records as JSON. The optional hash checks the exact layout bytes against the receipt's lowercase `layout_blake3` |
 | `records NAME.layout.json --check-bands [--expect-layout HASH]` | Compare sparse ledgers in a PDF parsed with `--words` against printed column lines and word positions |
 | `records --schema` | Print the JSON Schema for the records report |
+| `extract SOURCE... [--schema FILE \| --fields NAMES] [-o FOLDER]` | Fill a schema from documents. See section 6.8 |
 
 The local records reader accepts a completed parse layout of up to 128 MiB. It retains original table cells and supplies tentative header paths, row roles, signed decimals and checks of some printed totals. The reader can recognize years with short footnote markers under stacked labels. Repeated measure labels under periods can supply a final heading level. A column of closing parentheses can complete adjacent signed values. The report flags inferred column extensions for review. Locate a cell by layout digest, page, element ID and zero-based row and column. Verify the printed source and units before using a figure. No automatic correction takes place. An empty review list conveys no guarantee. Treat the output as sensitive source material.
 
@@ -1099,11 +1100,65 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | Status | Meaning |
 | --- | --- |
 | 0 | Success. Also an exit by Ctrl+S, and output written to a closed pipe |
-| 1 | An error; a job that failed or stopped at a ceiling; `parse` with a file that failed; `resume ID` for a job that a ceiling still stops |
+| 1 | An error; a job that failed or stopped at a ceiling; `parse` or `extract` with a file that failed; `resume ID` for a job that a ceiling still stops |
 | 2 | A job that needs review. Also an error in the command line |
 | 3 | A job that was paused or cancelled |
 
 Job statuses are returned by `clean`, `run`, `prepare`, `resume --start`, `retry --start` and `budget --start`. The jobs considered are: for `clean` and `prepare`, those queued by the command; for `run`, those queued or running when it started; for `resume --start`, all queued jobs; for `retry --start`, the new job; for `budget --start`, the named job. If any of them failed or stopped at its budget the status is 1. Otherwise it is 2 or 3 according to the last such job in the list.
+
+### 6.8 Filling a schema
+
+`librarian extract SOURCE...` reads documents and returns the values that a schema asks for. A source is a file of a kind that `parse` reads, a folder of such files, or a `.layout.json` file that `parse --words` wrote. The command runs on this computer. It needs no provider and sends nothing.
+
+| Option | Meaning |
+| --- | --- |
+| `--schema FILE` | File with the schema. See below |
+| `--fields NAMES` | Field names separated by commas, in place of a file |
+| `--learn FOLDER` | Folder of an earlier run whose reports you corrected. See below. Requires `--schema` or `--fields` |
+| `-o`, `--output FOLDER` | Folder for the results. It is created if it does not exist. Required for several documents, unless `--json` is given |
+| `-r`, `--recursive` | Include subfolders when a source is a folder |
+| `--fast` | Read only the text that is in the files. Without it, scanned pages are read with the bundled OCR engine and every page with the structure models, when they are installed. A note says when they are not |
+| `--certain N` | Withhold single values with a confidence below N, from 0 to 1, and table cells with a confidence below half of N. The default is 0.5 |
+| `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256 |
+| `--timeout SECONDS` | Stop reading a file after this time without progress, from 5 to 86400. The default is 300 |
+
+**The schema.** Three forms are accepted, in a file or, for the third, on the command line.
+
+| Form | Example |
+| --- | --- |
+| JSON Schema | `{"type": "object", "properties": {"total": {"type": "number"}}}` |
+| Example record | `{"invoice_number": "INV-1", "total": 10.5, "lines": [{"description": "", "amount": 0}]}` |
+| Names | `invoice number, total, lines.description, lines.amount` |
+
+In a JSON Schema the names, titles, types, formats, enumerations, examples and descriptions are used. A phrase in quotation marks in a description counts as a printed caption, or as one to avoid when the sentence says so. References within the file (`$ref`), nested objects and lists of objects are followed. In an example record the kind of each value sets the type. In a list of names, `lines.amount` is the field `amount` of a list of records `lines`. The names need not repeat the print: `invoice_number` is found at "Invoice No." and at "Invoice #".
+
+**Without a schema** the command returns what the document says by itself: each printed caption with its value, the form fields, and each table as a list of records with the headers as names.
+
+**Output.** Without `-o`, one JSON object is printed per document. With `-o` the folder receives these files.
+
+| File | Contents |
+| --- | --- |
+| `NAME.EXT.json` | The report of one document |
+| `records.jsonl` | One line per document with its name and its data |
+| `documents.csv` | One row per document with its single values |
+| `LIST.csv` | For each list of records in the schema, one row per record. `document` and `record` say where it belongs, `page` where it begins, and `lowest_confidence` is that of its least certain value |
+| `values.csv` | One row per value: its path, the printed words, the status, the confidence, the page and position, the caption and the origin of the words. For a file without page positions, the element and the cell |
+| `learned.csv` | With `--learn`: the captions that were learned, by field, with the trust given to each |
+| `layouts` | The Markdown and layout of each document, as `parse` writes them. A verified layout is used again by the next run |
+
+A name in a report is the name of the source file. A second document of the same name receives a number. Text in a CSV cell that a spreadsheet would run as a formula begins with an apostrophe.
+
+The report of a document holds `document`, its name; `layout`, the path of its layout in the output folder; `data`, which has the shape of the schema; and `fields`, which says for each value where it was found. Section 3.5 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) describes it. The exit status is 1 if a document failed.
+
+**Learning from corrections.** Where a document calls a field by a name that the schema does not contain, correct the value by hand and let the next run learn from it:
+
+1. Run `extract` with `-o`.
+2. Correct `data` in the JSON reports. Remove reports that you have not checked, or copy the checked ones with `layouts` to another folder. A corrected value must be printed in the document.
+3. Run `extract` with the same schema, `--learn` and the folder of the corrected reports, and with a new output folder.
+
+The program looks for every corrected value in the layout of its document and keeps the print that names it there as a caption of the field: the words before it, to its left or above it, or the header of its column. Captions that most of the corrected documents confirm are kept. Where the new document is a copy of the same printed form, the program also lays its print over that of the corrected copies and reads what stands in the same place. This gives more right values and also more wrong ones, as section 7.17 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) shows. No model is trained, and `learned.csv` shows every caption that was learned. Checkboxes teach nothing.
+
+Read every value that matters on the page it names. A confidence is an estimate, and section 7.17 of [PARSING_FOUNDATION.md](PARSING_FOUNDATION.md) states how often it was right in our measurements.
 
 ## 7. Configuration
 

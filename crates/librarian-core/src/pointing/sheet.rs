@@ -131,6 +131,17 @@ pub fn read(
         let mut last: Option<usize> = None;
         for i in line {
             let w = &page.words[i];
+            // A second text layer, or bold made by printing twice.
+            let twice = sheet.words.iter().rev().take(3).any(|b| {
+                let across = right(&b.bbox).min(right(&w.bbox)) - b.bbox.x.max(w.bbox.x);
+                let down = bottom(&b.bbox).min(bottom(&w.bbox)) - b.bbox.y.max(w.bbox.y);
+                b.text == w.text
+                    && across > 0.5 * b.bbox.w.min(w.bbox.w)
+                    && down > 0.5 * b.bbox.h.min(w.bbox.h)
+            });
+            if twice {
+                continue;
+            }
             let apart = last.is_none_or(|p| {
                 let before = &page.words[p].bbox;
                 let gap = w.bbox.x - right(before);

@@ -29,6 +29,12 @@ pub struct Field {
     pub about: String,
     /// The schema allows null.
     pub nullable: bool,
+    /// The numbers that a form prints for the field.
+    pub number: super::number::Number,
+    /// Quoted sentences with blanks: ____ miles from ____.
+    pub sentences: Vec<String>,
+    /// Captions that corrected documents print for the field.
+    pub learned: Vec<super::learn::Learned>,
 }
 
 impl Field {
@@ -132,19 +138,19 @@ fn from_names<'a>(names: impl Iterator<Item = &'a str>) -> Result<Field, String>
 }
 
 fn plain(name: &str, kind: Kind) -> Field {
+    let (number, words) = super::number::named(name);
     Field {
         name: name.into(),
-        captions: if name.is_empty() {
-            vec![]
-        } else {
-            vec![name.into()]
-        },
+        captions: if name.is_empty() { vec![] } else { vec![words] },
         avoid: vec![],
         sections: vec![],
         examples: vec![],
         about: String::new(),
         kind,
         nullable: false,
+        number,
+        sentences: vec![],
+        learned: vec![],
     }
 }
 
@@ -254,6 +260,9 @@ fn declared_field(name: &str, schema: &Value, root: &Value, depth: usize) -> Fie
             .examples
             .extend(examples.iter().filter_map(Value::as_str).map(str::to_owned));
     }
+    let told = super::number::told(&about);
+    field.number.item = field.number.item.take().or(told.item);
+    field.number.part = field.number.part.take().or(told.part);
     field.about = about;
     field.nullable = nullable || null(body);
     field
@@ -300,7 +309,7 @@ fn described(about: &str, field: &mut Field) {
                 other => other,
             };
             // The closing mark is followed by no letter, so "Operator's Name" stays whole.
-            let end = (i + 1..chars.len().min(i + 120)).find(|&j| {
+            let end = (i + 1..chars.len().min(i + 240)).find(|&j| {
                 chars[j] == close && chars.get(j + 1).is_none_or(|n| !n.is_alphanumeric())
             });
             if let Some(end) = end {
@@ -319,6 +328,13 @@ fn described(about: &str, field: &mut Field) {
                             && ["in the ", "under the ", "inside the "]
                                 .iter()
                                 .any(|w| sentence.ends_with(w)));
+                    if phrase.contains("__") {
+                        if field.sentences.len() < 4 && !avoiding {
+                            field.sentences.push(phrase);
+                        }
+                        i = end + 1;
+                        continue;
+                    }
                     // The two answers of a question are no caption for it.
                     if super::value::ticked(&phrase).is_some() {
                         i = end + 1;
