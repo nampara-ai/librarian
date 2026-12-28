@@ -144,3 +144,6 @@ df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regressio
 df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:848
 e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-counter.json:generic-api-key:2
 e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-safety.json:generic-api-key:2
+
+# Example field name in an archived Rust documentation comment, sec3_l7_tolerance.
+84e4e6d01f2993b8a3fa7c35727041d774cb983c:review/frontier/wip/schema.patch:generic-api-key:20695
