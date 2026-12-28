@@ -113,6 +113,32 @@ pub(crate) fn rivalled(page: &PageInput, grid: &Rect) -> bool {
     })
 }
 
+// Short underlines can line up down a whole page of statements. A strip
+// through two separate, wider tables cannot take their values away from
+// their row labels. Neither table alone need cover half of the strip.
+pub(crate) fn crosses_tables(page: &PageInput, strip: &Rect) -> bool {
+    let mut first_bottom = f32::INFINITY;
+    let mut last_top = f32::NEG_INFINITY;
+    for region in page.regions.iter().flatten() {
+        let r = &region.bbox;
+        if region
+            .table
+            .as_ref()
+            .is_some_and(|t| t.rows >= 2 && t.cols >= 2)
+            && r.w >= 2.0 * strip.w
+            && r.overlap_x(strip) >= 0.8 * strip.w
+            && r.overlap_y(strip) > 0.5 * r.h
+        {
+            first_bottom = first_bottom.min(r.bottom());
+            last_top = last_top.max(r.y);
+            if first_bottom < last_top {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn finer(page: &PageInput, table: &TableNode) -> bool {
     page.regions.iter().flatten().any(|r| {
         r.table.as_ref().is_some_and(|t| t.rows > table.rows)

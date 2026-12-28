@@ -71,7 +71,7 @@ fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
 
 /// Keep currency rows in the body. Column names may extend onto one or
 /// two lines above a stable run of numeric rows, even in an unruled table.
-fn settle_body_boundary(table: &mut Element) {
+fn settle_body_boundary(table: &mut Element, grouped: bool) {
     #[derive(Clone, Copy, Default)]
     struct Band {
         filled: usize,
@@ -144,10 +144,11 @@ fn settle_body_boundary(table: &mut Element) {
         // also occurs in status reports. Require a sign of a broken label
         // or a group heading before absorbing any extra lines.
         if bands[head - 1].filled == table.cols as usize
+            && !grouped
             && !table
                 .cells
                 .iter()
-                .any(|c| c.header && (c.colspan > 1 || c.text.trim_end().ends_with('-')))
+                .any(|c| c.header && c.text.trim_end().ends_with('-'))
         {
             return;
         }
@@ -208,7 +209,10 @@ fn complete_records(ctx: &Ctx, table: &TableNode, available: &[bool]) -> bool {
     })
 }
 
-fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Element {
+fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> Element {
+    // A repaired column span supplies no new evidence about body rows.
+    let grouped = table.cells.iter().any(|c| c.header && c.colspan > 1);
+    super::tables::tiers::restore(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
     e.cols = table.cols;
@@ -260,7 +264,7 @@ fn from_table(ctx: &Ctx, page: u32, table: TableNode, tally: &mut Tally) -> Elem
         });
     }
     if !table.modelled {
-        settle_body_boundary(&mut e);
+        settle_body_boundary(&mut e, grouped);
     }
     e.text = rows
         .values()
@@ -720,7 +724,13 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
     // 2. Tables whose grid was drawn.
     let mut table_boxes: Vec<Rect> = Vec::new();
     let grids = grids(page, &captions);
-    let learned = page.regions.is_none() && !ocr_layer && !ocr_read;
+    // A few words read in a logo or a chart do not make the page a scan.
+    let read = page
+        .words
+        .iter()
+        .filter(|w| w.origin == Origin::Ocr)
+        .count();
+    let learned = page.regions.is_none() && !ocr_layer && 2 * read <= page.words.len();
     let sheet = learned.then(|| Sheet::cut(ctx, &available));
     let (likely, fields) = sheet
         .as_ref()
@@ -898,7 +908,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         let rivalled = super::guide::rivalled(page, &grid.bbox);
-        if rivalled && grid.rows_only {
+        if grid.rows_only && (rivalled || super::guide::crosses_tables(page, &grid.bbox)) {
             continue;
         }
         let pictured = page.regions.iter().flatten().any(|r| {
@@ -1273,11 +1283,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     }
                     super::tables::columns::regroup(ctx, &mut table);
                 }
-                if table.confidence < 0.6 {
-                    uncertain_tables.push(table.bbox);
+                let second = super::tables::refine::separate_statement(ctx, &mut table);
+                for part in std::iter::once(table).chain(second) {
+                    if part.confidence < 0.6 {
+                        uncertain_tables.push(part.bbox);
+                    }
+                    elements.push(from_table(ctx, number, part, tally));
+                    flows.push(flow as u32);
                 }
-                elements.push(from_table(ctx, number, table, tally));
-                flows.push(flow as u32);
             }
             Node::Chart(_, at) => {
                 let chart = &drawn[at];
@@ -2685,7 +2698,7 @@ fn infer_the_boundary_between_wrapped_labels_and_amounts() {
                 spans: vec![],
             });
         }
-        settle_body_boundary(&mut t);
+        settle_body_boundary(&mut t, false);
         t.cells
             .iter()
             .filter(|c| c.col == 1)

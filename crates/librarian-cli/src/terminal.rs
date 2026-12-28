@@ -234,12 +234,8 @@ a  Parse PDFs now
    Parsing the same folder again continues where it stopped.
    Use librarian records FILE.layout.json in a shell to inspect
    table rows, grouped headings and totals. Keep this output private.
-   Check captions, dates, ambiguous sections, identifiers, units and signs
-   against the source.
    Add --check-bands for a PDF parsed with --words to review sparse
-   ledgers, partial lines and wrapped labels against word positions.
-   Inspect disagreements and missing evidence in the band review flags.
-   Use --expect-layout HASH to check the layout digest or
+   ledgers. Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
 
 HOME

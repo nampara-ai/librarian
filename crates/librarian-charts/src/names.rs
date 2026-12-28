@@ -162,9 +162,8 @@ fn rest(
     else {
         return;
     };
-    for s in 0..names.len() {
-        let strand = &plot.strands[s];
-        if names[s].is_some() {
+    for (open, strand) in names.iter_mut().zip(&plot.strands) {
+        if open.is_some() {
             continue;
         }
         let near = (0..view.entries.len()).find(|&e| {
@@ -180,7 +179,7 @@ fn rest(
                 })
         });
         if let Some(e) = near {
-            names[s] = name(e);
+            *open = name(e);
             used.push(e);
         }
     }

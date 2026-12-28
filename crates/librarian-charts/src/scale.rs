@@ -540,7 +540,7 @@ pub fn find(tokens: &[Token], edges: &[fn(&Token) -> f32]) -> Vec<Scale> {
         }
     }
     // One label serves one axis: the longest run of labels keeps it.
-    found.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    found.sort_by_key(|f| std::cmp::Reverse(f.1.len()));
     let mut used = vec![false; tokens.len()];
     let mut out = Vec::new();
     for (scale, taken) in found {

@@ -9,6 +9,7 @@ mod panels;
 pub(crate) mod refine;
 mod series;
 pub(super) mod shaped;
+pub(super) mod tiers;
 mod tracks;
 pub(super) mod widen;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};

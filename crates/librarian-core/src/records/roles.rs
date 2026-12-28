@@ -25,24 +25,28 @@ fn number(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_digit()) && !s.chars().any(char::is_alphabetic)
 }
 
-fn period(s: &str) -> bool {
-    let s = s.trim();
-    // Annotated years may carry a short footnote such as (a) or (2).
-    // Keep the full printed string in the path.
-    let s = s
-        .strip_suffix(')')
+fn year_note(s: &str) -> Option<(&str, &str)> {
+    s.strip_suffix(')')
         .and_then(|v| v.rsplit_once('('))
         .filter(|(year, note)| {
             year.trim_end().len() == 4
                 && (1..=3).contains(&note.len())
                 && note.bytes().all(|b| b.is_ascii_alphanumeric())
         })
-        .map_or(s, |(year, _)| year.trim_end());
+        .map(|(year, note)| (year.trim_end(), note))
+}
+
+fn period(s: &str) -> bool {
+    let s = s.trim();
+    // Annotated years may carry a short footnote such as (a) or (2).
+    // Keep the full printed string in the path.
+    let s = year_note(s).map_or(s, |(year, _)| year);
     s.len() <= 64
+        && !s.starts_with(['-', '−', '+'])
         && (s.len() == 4 || s.contains([' ', '/', '-']) || s.starts_with("FY"))
         && s.split(|c: char| !c.is_ascii_digit())
             .any(|part| part.len() == 4 && matches!(part.parse::<u16>(), Ok(1800..=2199)))
-        && !s.contains(['$', '£', '€', '%', '(', ')'])
+        && !s.contains(['$', '£', '€', '¥', '%', '(', ')'])
 }
 
 fn title(s: &str) -> bool {
@@ -54,11 +58,12 @@ fn title(s: &str) -> bool {
     ["total", "totals", "subtotal", "subtotals"]
         .iter()
         .any(|x| word.eq_ignore_ascii_case(x))
-        || (word.eq_ignore_ascii_case("grand")
-            && s.split_whitespace().nth(1).is_some_and(|v| {
-                v.trim_end_matches([':', '.', '*'])
-                    .eq_ignore_ascii_case("total")
-            }))
+        || s.get(..11)
+            .is_some_and(|p| p.eq_ignore_ascii_case("grand total"))
+}
+
+fn is_label(c: &Cell) -> bool {
+    c.col == 0 && c.text.chars().any(char::is_alphabetic)
 }
 
 fn looks_like_body(row: &Row) -> bool {
@@ -66,13 +71,20 @@ fn looks_like_body(row: &Row) -> bool {
     let Some(first) = values.next() else {
         return false;
     };
-    !first.header && values.any(|c| number(c.text.trim()))
+    !first.header && is_label(first) && values.any(|c| number(c.text.trim()))
 }
 
 // Some year spanners have a final row of measures below them. Require
 // repeated, named leaves in the same relative positions. A first data
 // row containing prices, dashes or an empty group is never enough.
 fn repeated_measures(periods: &Row, lower: &Row) -> bool {
+    let named = |c: &Cell| {
+        let t = c.text.trim();
+        c.rowspan == 1
+            && t.len() <= 128
+            && !t.chars().any(char::is_numeric)
+            && t.chars().any(char::is_alphabetic)
+    };
     let mut groups = 0;
     let mut reference = None;
     let mut leaves = written(lower).peekable();
@@ -80,30 +92,24 @@ fn repeated_measures(periods: &Row, lower: &Row) -> bool {
         if p.colspan < 2 || p.rowspan != 1 {
             return false;
         }
-        while leaves.peek().is_some_and(|l| l.col < p.col) {
-            if groups != 0 {
+        while let Some(l) = leaves.next_if(|l| l.col < p.col) {
+            if groups != 0 || l.col != 0 || l.col + l.colspan > p.col || !named(l) {
                 return false;
             }
-            leaves.next();
         }
         let end = p.col + p.colspan;
         let mut shape = vec![];
         while let Some(l) = leaves.next_if(|l| l.col < end) {
-            let t = l.text.trim();
-            if l.col + l.colspan > end
-                || l.rowspan != 1
-                || t.len() > 128
-                || period(t)
-                || !t.chars().any(char::is_alphabetic)
-            {
+            if l.col + l.colspan > end || !named(l) {
                 return false;
             }
-            shape.push((l.col - p.col, l.colspan, t));
+            shape.push((l.col - p.col, l.colspan, l.text.trim()));
         }
         if shape.len() < 2 || !shape.iter().any(|v| v.2 != shape[0].2) {
             return false;
         }
-        if *reference.get_or_insert_with(|| shape.clone()) != shape {
+        let group = (p.colspan, shape);
+        if *reference.get_or_insert_with(|| group.clone()) != group {
             return false;
         }
         groups += 1;
@@ -111,33 +117,58 @@ fn repeated_measures(periods: &Row, lower: &Row) -> bool {
     groups >= 2 && leaves.next().is_none()
 }
 
+// Two distinct years with printed letter notes are independent evidence
+// under a sparse, right-aligned heading. Bare figures, numeric parentheses
+// and a second note on the same year do not establish a period row.
+fn annotated_period_row(cells: &[&Cell]) -> bool {
+    let Some((stub, values)) = cells.split_first() else {
+        return false;
+    };
+    if !is_label(stub) || stub.text.chars().any(char::is_numeric) || values.len() < 2 {
+        return false;
+    }
+    let mut first = None;
+    let mut distinct = false;
+    for cell in values {
+        let Some((year, note)) = year_note(cell.text.trim()) else {
+            return false;
+        };
+        if note.len() != 1 || !note.as_bytes()[0].is_ascii_alphabetic() || !period(year) {
+            return false;
+        }
+        distinct |= year != *first.get_or_insert(year);
+    }
+    distinct
+}
+
 // A right-aligned block above the periods may be the first line of a
 // stacked heading. Require a separately supported sequence of printed
 // periods below it and numeric body rows below those. Do not interpret
 // a title over the stub as part of such a stack.
-fn stacked_periods(rows: &[Row]) -> Option<usize> {
-    let first = written(rows.first()?).next()?;
-    if first.col == 0 {
-        return None;
-    }
+fn stacked_periods(rows: &[Row], width: u32) -> Option<usize> {
     let mut prior_text = false;
     for (i, row) in rows.iter().take(8).enumerate() {
         let cells = written(row).collect::<Vec<_>>();
         if cells.is_empty() {
             continue;
         }
-        if cells
-            .iter()
-            .any(|c| number(c.text.trim()) && !period(&c.text))
+        if title(cells[0].text.trim())
+            || cells[0].text.trim_end().ends_with(':')
+            || cells
+                .iter()
+                .any(|c| !period(&c.text) && !c.text.chars().any(char::is_alphabetic))
         {
             return None;
         }
-        let periods = cells
+        let mut periods = cells
             .iter()
             .filter(|c| period(&c.text))
-            .map(|c| c.text.trim())
-            .collect::<BTreeSet<_>>();
-        if periods.len() >= 2 && prior_text {
+            .map(|c| c.text.trim());
+        if prior_text
+            && let Some(first) = periods.next()
+            && periods.any(|p| p != first)
+            && (supported_periods(rows, i, width) || annotated_period_row(&cells))
+        {
             return Some(i + 1);
         }
         if cells[0].col == 0
@@ -152,60 +183,32 @@ fn stacked_periods(rows: &[Row]) -> Option<usize> {
     None
 }
 
-// A rectangular export can repeat each parent in every physical column.
-// Admit the next row only with an explicit period stub and a complete,
-// repeated sequence. Preserve every independent printed parent address.
-fn tiled_periods(top: &Row, lower: &Row) -> bool {
-    let ([_, parents @ ..], [stub, leaves @ ..]) = (&top.cells[..], &lower.cells[..]) else {
-        return false;
-    };
-    if parents.len() != leaves.len()
-        || parents.len() < 4
-        || !descriptor(stub.text.trim())
-        || top
-            .cells
-            .iter()
-            .chain(&lower.cells)
-            .enumerate()
-            .any(|(i, c)| c.rowspan != 1 || c.colspan != 1 || c.col as usize != i % top.cells.len())
-    {
-        return false;
+// A merged stub elsewhere in the preceding row is no evidence that
+// year-sized amounts are dates. For a body-shaped row, require either
+// an intact repeated group or an actual parent over each proposed period.
+fn supported_periods(rows: &[Row], i: usize, width: u32) -> bool {
+    if i == 0 || written(&rows[i]).next().is_none_or(|c| c.col > 0) {
+        return true;
     }
-    let name = parents[0].text.trim();
-    let Some(n) = parents.iter().position(|p| p.text.trim() != name) else {
-        return false;
-    };
-    if n < 2 || !parents.len().is_multiple_of(n) {
-        return false;
+    let above = &rows[i - 1..];
+    if repeated_groups(above, width).is_some() {
+        return true;
     }
-    let cycle = &leaves[..n];
-    let mut periods = BTreeSet::new();
-    if !cycle.iter().all(|c| {
-        let s = c.text.trim();
-        period(s) && periods.insert(s)
-    }) {
-        return false;
-    }
-    let mut titles = BTreeSet::new();
-    parents
-        .chunks_exact(n)
-        .zip(leaves.chunks_exact(n))
-        .all(|(block, dates)| {
-            let title = block[0].text.trim();
-            title.chars().any(char::is_alphabetic)
-                && titles.insert(title)
-                && block.iter().all(|c| c.text.trim() == title)
-                && dates
-                    .iter()
-                    .zip(cycle)
-                    .all(|(c, expected)| c.text.trim() == expected.text.trim())
+    let parents = &above[0].cells;
+    written(&rows[i])
+        .filter(|c| c.col > 0 && period(&c.text))
+        .all(|c| {
+            let end = parents.partition_point(|p| p.col <= c.col);
+            parents[..end].last().is_some_and(|p| {
+                p.colspan > 1 && !p.text.trim().is_empty() && p.col + p.colspan >= c.col + c.colspan
+            })
         })
 }
 
 // The ordinary financial case has dates or measures above repeated numeric
 // rows. A lone label above a group of blank columns can also be a section.
 // Leave it in the body unless a lower header supplies the missing evidence.
-fn initial_header(rows: &[Row]) -> (usize, &'static str) {
+fn header(rows: &[Row], width: u32) -> (usize, &'static str) {
     let mut marked = 0;
     for (i, row) in rows.iter().enumerate() {
         if written(row).any(|c| !c.header) {
@@ -217,6 +220,17 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
     }
     let mut candidate = marked;
     for (i, row) in rows.iter().enumerate().skip(marked).take(8) {
+        // Below explicit periods, only a supported row of repeated measures
+        // may extend the header. A label followed by placeholders is data.
+        if candidate == marked
+            && marked > 0
+            && written(&rows[marked - 1])
+                .filter(|c| period(&c.text))
+                .nth(1)
+                .is_some()
+        {
+            break;
+        }
         let values: Vec<_> = written(row).collect();
         let Some(first) = values.first() else {
             continue;
@@ -225,8 +239,10 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
         let labelled = values
             .iter()
             .any(|c| c.text.chars().any(char::is_alphabetic));
-        if values.iter().any(|c| number(&c.text) && !period(&c.text))
-            || title(first.text.trim())
+        if values.iter().any(|c| {
+            (number(&c.text) && !period(&c.text))
+                || matches!(c.text.trim(), "-" | "−" | "–" | "—" | "(" | ")")
+        }) || title(first.text.trim())
             || first.text.trim_end().ends_with(':')
         {
             break;
@@ -241,18 +257,11 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
         // of all-text rows provides too little evidence to name columns.
         let more = dates >= 2 || (dates == 1 && first.col > 0);
         // A data row can coincidentally contain year-sized amounts
-        // immediately after an explicit header. A below-header extension
+        // below an explicit or inferred header. A below-header extension
         // needs a parent span or a repeated geometric group in that case.
         if candidate > 0
-            && (!more
-                || (candidate == marked
-                    && first.col == 0
-                    && !tiled_periods(&rows[candidate - 1], row)
-                    && repeated_groups(&rows[candidate - 1..], row.cells.len() as u32).is_none()))
-            && !rows[candidate - 1]
-                .cells
-                .iter()
-                .any(|c| c.colspan > 1 && !c.text.trim().is_empty())
+            && ((!more && !written(&rows[candidate - 1]).any(|c| c.colspan > 1))
+                || (more && !supported_periods(rows, i, width)))
         {
             break;
         }
@@ -271,18 +280,18 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
         }
         candidate = i + 1;
         if more {
-            if let Some(next) = rows.get(candidate)
-                && repeated_measures(row, next)
-            {
-                candidate += 1;
-            }
             break;
         }
     }
-    if marked == 0
-        && candidate == 0
-        && let Some(end) = stacked_periods(rows)
+    // A stack can outlast the ordinary scan. Extend a partial header only
+    // when the same named leaves repeat below the printed periods.
+    let end = candidate.max(stacked_periods(rows, width).unwrap_or(0));
+    if end > 0
+        && let Some(next) = rows.get(end)
+        && repeated_measures(&rows[end - 1], next)
     {
+        candidate = end + 1;
+    } else if candidate == 0 {
         candidate = end;
     }
     if candidate > marked
@@ -300,304 +309,6 @@ fn initial_header(rows: &[Row]) -> (usize, &'static str) {
     } else {
         (0, "unknown")
     }
-}
-
-// Some publishers put the scale above the dateline in the stub, or below
-// several subcolumns in a single spanning cell. Preserve it in printed order.
-pub(super) fn scale(text: &str) -> bool {
-    text.len() <= 180
-        && text.split(|c: char| !c.is_alphabetic()).any(|w| {
-            [
-                "thousand",
-                "thousands",
-                "million",
-                "millions",
-                "billion",
-                "billions",
-                "trillion",
-                "trillions",
-            ]
-            .iter()
-            .any(|u| w.eq_ignore_ascii_case(u))
-        })
-}
-
-fn descriptor(text: &str) -> bool {
-    text.len() <= 160
-        && (scale(text)
-            || text.split(|c: char| !c.is_alphabetic()).any(|w| {
-                [
-                    "year", "years", "ended", "ending", "fiscal", "quarter", "months", "period",
-                ]
-                .iter()
-                .any(|u| w.eq_ignore_ascii_case(u))
-                    || super::calendar::english_month(w)
-            }))
-}
-
-fn annotation(c: &Cell) -> bool {
-    let s = c.text.trim();
-    c.col > 0
-        && c.rowspan == 1
-        && s.len() <= 180
-        && s.starts_with('(')
-        && s.ends_with(')')
-        && (scale(s) || s.eq_ignore_ascii_case("(unaudited)"))
-}
-
-// Locate a date row directly over the values. Intervening captions in the
-// label column may have prevented a top-down header scan from starting.
-fn period_block(rows: &[Row]) -> Option<(usize, Vec<u32>)> {
-    let mut captions = Vec::new();
-    for (i, row) in rows.iter().take(8).enumerate() {
-        let cells = written(row).collect::<Vec<_>>();
-        if cells.is_empty() {
-            continue;
-        }
-        let first = cells[0];
-        let payload = &cells[usize::from(first.col == 0)..];
-        let dates = payload
-            .iter()
-            .copied()
-            .filter(|c| period(&c.text))
-            .collect::<Vec<_>>();
-        let dated = dates.len() >= 2 && dates.iter().any(|c| c.text != dates[0].text);
-        if dated {
-            if cells.iter().any(|c| c.rowspan != 1)
-                || (first.col == 0
-                    && (number(&first.text)
-                        || title(&first.text)
-                        || (!descriptor(&first.text) && i == 0)))
-            {
-                return None;
-            }
-            // A notes/measure column beside the periods has to be a
-            // separate text field. A dollar value on this line vetoes it.
-            let mixed = payload.len() != dates.len();
-            if mixed
-                && (i == 0
-                    || payload.iter().any(|c| {
-                        !period(&c.text)
-                            && (c.text.len() > 128
-                                || !c.text.chars().any(char::is_alphabetic)
-                                || c.text.chars().any(char::is_numeric))
-                    }))
-            {
-                return None;
-            }
-            let mut period_cue = false;
-            let mut scale_cue = first.col == 0 && scale(&first.text);
-            let mut span_cue = false;
-            let mut caution = mixed;
-            let mut unaligned_title = false;
-            for line in &rows[..i] {
-                let fields = written(line).collect::<Vec<_>>();
-                if fields.is_empty() {
-                    continue;
-                }
-                let stub = fields[0].col == 0;
-                if stub && fields.len() == 1 {
-                    captions.push(line.row);
-                    caution |= fields[0].text.trim_end().ends_with(':');
-                }
-                if stub && fields.len() > 1 && !descriptor(&fields[0].text) {
-                    // An unmarked title beside the column tree needs
-                    // complete coverage or a separate dated scale block.
-                    let mut parents = fields[1..].iter().peekable();
-                    for date in &dates {
-                        while parents
-                            .peek()
-                            .is_some_and(|p| p.col + p.colspan <= date.col)
-                        {
-                            parents.next();
-                        }
-                        if parents.peek().is_none_or(|p| {
-                            p.col > date.col || p.col + p.colspan < date.col + date.colspan
-                        }) {
-                            unaligned_title = true;
-                            break;
-                        }
-                    }
-                    caution = true;
-                }
-                for field in fields {
-                    scale_cue |= scale(&field.text);
-                    period_cue |= descriptor(&field.text) && !scale(&field.text);
-                    span_cue |= field.col > 0
-                        && field.col <= dates[0].col
-                        && field.col + field.colspan
-                            >= dates[dates.len() - 1].col + dates[dates.len() - 1].colspan;
-                }
-            }
-            if unaligned_title
-                && !(scale_cue
-                    && rows[..i].iter().any(|r| {
-                        let mut c = written(r);
-                        c.next()
-                            .is_some_and(|v| v.col == 0 && descriptor(&v.text) && !scale(&v.text))
-                            && c.next().is_none()
-                    }))
-            {
-                return None;
-            }
-            let mut end = i + 1;
-            if rows.get(end).is_some_and(|r| repeated_measures(row, r)) {
-                end += 1;
-            }
-            let mut hits = 0;
-            let mut financial = false;
-            for r in rows[end..].iter().take(16) {
-                let mut body = written(r);
-                let Some(label) = body.next() else { continue };
-                if label.col != 0 || !label.text.chars().any(char::is_alphabetic) {
-                    continue;
-                }
-                let mut used = None;
-                for c in body {
-                    financial |= c.text.contains(['$', '£', '€', '¥']);
-                    if !number(&c.text) {
-                        continue;
-                    }
-                    let j = dates.partition_point(|d| d.col <= c.col);
-                    if j > 0 && c.col + c.colspan <= dates[j - 1].col + dates[j - 1].colspan {
-                        if used.is_some_and(|v| v != j) {
-                            hits += 1;
-                            break;
-                        }
-                        used = Some(j);
-                    }
-                }
-            }
-            if caution && !(scale_cue || (period_cue && span_cue)) {
-                return None;
-            }
-            if !(captions.is_empty()
-                || financial
-                || descriptor(&first.text)
-                || scale_cue
-                || (span_cue && period_cue))
-            {
-                return None;
-            }
-            return (hits >= 2
-                || (hits == 1
-                    && rows.len() == end + 1
-                    && dates.len() >= 3
-                    && dates.iter().all(|c| c.colspan > 1)
-                    && financial))
-                .then_some((end, captions));
-        }
-        if cells
-            .iter()
-            .any(|c| number(&c.text) || !c.text.chars().any(char::is_alphabetic) || c.rowspan != 1)
-        {
-            return None;
-        }
-        if first.col == 0 && (first.text.len() > 256 || title(&first.text)) {
-            return None;
-        }
-    }
-    None
-}
-
-// A vertically merged stub can sit beside a horizontal duration heading.
-// Require an uninterrupted strip of calendar leaves. Year-sized balances
-// and a two-line description next to a single amount are insufficient.
-fn calendar_corner(rows: &[Row], width: u32) -> bool {
-    if rows.len() < 4 {
-        return false;
-    }
-    let mut top = written(&rows[0]);
-    let Some(stub) = top.next() else {
-        return false;
-    };
-    if stub.col != 0 || stub.rowspan != 2 || !stub.text.chars().any(char::is_alphabetic) {
-        return false;
-    }
-    let mut has_parent = false;
-    for cell in top {
-        if cell.rowspan != 1 || !cell.text.chars().any(char::is_alphabetic) || period(&cell.text) {
-            return false;
-        }
-        has_parent |= cell.colspan > 1 || descriptor(&cell.text);
-    }
-    if !has_parent {
-        return false;
-    }
-    let mut edge = stub.colspan;
-    for c in written(&rows[1]) {
-        if c.col != edge || c.colspan != 1 || c.rowspan != 1 {
-            return false;
-        }
-        edge += 1;
-    }
-    edge == width
-        && super::calendar::distinct(written(&rows[1]).map(|c| c.text.trim()))
-        && rows[2..]
-            .iter()
-            .take(16)
-            .filter(|row| {
-                let mut cells = written(row);
-                cells.next().is_some_and(|c| {
-                    c.col < stub.colspan && c.text.chars().any(char::is_alphabetic)
-                }) && cells.any(|c| c.col >= stub.colspan && number(&c.text) && !period(&c.text))
-            })
-            .take(2)
-            .count()
-            == 2
-}
-
-fn header(rows: &[Row], width: u32, captions: &mut Vec<u32>) -> (usize, &'static str) {
-    let (mut depth, mut source) = initial_header(rows);
-    if source != "layout"
-        && let Some((end, context)) = period_block(rows)
-        && end > depth
-    {
-        depth = end;
-        source = "inferred";
-        *captions = context;
-    }
-    if depth == 0 && calendar_corner(rows, width) {
-        return (2, "inferred");
-    }
-    // A table of year-valued facts can look like a temporal heading.
-    // Repeated year-shaped rows with named stubs warrant abstention.
-    if depth == 1
-        && source == "inferred"
-        && written(&rows[0])
-            .next()
-            .is_some_and(|c| c.col == 0 && !descriptor(&c.text))
-    {
-        let year_row = |r: &Row| {
-            let mut c = written(r);
-            c.next()
-                .is_some_and(|c| c.col == 0 && c.text.chars().any(char::is_alphabetic))
-                && written(r).count() >= 3
-                && c.all(|x| period(&x.text))
-        };
-        if year_row(&rows[0]) && rows[1..].iter().take(4).filter(|r| year_row(r)).count() >= 2 {
-            return (0, "unknown");
-        }
-    }
-    if depth > 0
-        && let Some(next) = rows.get(depth)
-        && written(next).next().is_some()
-        && written(next).all(annotation)
-        && rows[..depth]
-            .iter()
-            .any(|r| written(r).filter(|c| period(&c.text)).count() >= 2)
-        && rows[depth + 1..]
-            .iter()
-            .take(16)
-            .filter(|r| looks_like_body(r))
-            .take(2)
-            .count()
-            == 2
-    {
-        depth += 1;
-        source = "inferred";
-    }
-    (depth, source)
 }
 
 fn classify(row: &Row, width: u32) -> Kind {
@@ -637,174 +348,265 @@ fn classify(row: &Row, width: u32) -> Kind {
     Kind::Data
 }
 
-// Repeated labels under distinct stand-alone names are evidence for
-// unstyled sections. A row missing its figures alone cannot start one.
-fn recover_sections(rows: &mut [Row], review: &mut BTreeSet<String>) -> BTreeSet<usize> {
-    use std::collections::BTreeMap;
-    let mut current = None;
-    let mut names = BTreeMap::<&str, usize>::new();
-    let mut parent_ids = BTreeMap::new();
-    let mut children = BTreeMap::<&str, Vec<usize>>::new();
-    let mut counts = BTreeMap::<usize, usize>::new();
-    for (i, r) in rows.iter().enumerate() {
-        let label = written(r)
-            .next()
-            .filter(|c| c.col == 0 && c.rowspan == 1 && c.text.chars().any(char::is_alphabetic));
-        match (r.role, label) {
-            (Kind::Unresolved | Kind::Section, Some(c))
-                if written(r).count() == 1 && !title(c.text.trim()) =>
-            {
-                let next = names.len();
-                parent_ids.insert(i, *names.entry(c.text.trim()).or_insert(next));
-                current = Some(i);
-            }
-            (Kind::Data, Some(c)) => {
-                if let Some(parent) = current {
-                    let owners = children.entry(c.text.trim()).or_default();
-                    if owners.last() != Some(&parent) {
-                        owners.push(parent);
-                        *counts.entry(parent).or_default() += 1;
-                    }
-                }
-            }
-            (Kind::Data, _) => {}
-            _ => current = None,
-        }
-    }
-    let mut inferred = BTreeSet::new();
-    for parents in children.into_values() {
-        if parents.len() < 2 {
-            continue;
-        }
-        if parents
+pub(super) fn calendar_year(row: &Row) -> Option<u16> {
+    let cell = row.cells.first()?;
+    let value = cell.text.trim();
+    if cell.col != 0
+        || cell.colspan != 1
+        || cell.rowspan != 1
+        || value.len() != 4
+        || !value.bytes().all(|b| b.is_ascii_digit())
+        || cell.spans.iter().any(|v| v.superscript || v.strikeout)
+        || row
+            .cells
             .iter()
-            .all(|i| parent_ids[i] == parent_ids[&parents[0]])
+            .skip(1)
+            .filter(|v| number(&v.text))
+            .take(2)
+            .count()
+            < 2
+    {
+        return None;
+    }
+    value.parse().ok().filter(|v| (1800..=2199).contains(v))
+}
+
+// A numeric first field may be a measured quantity. Only promote a
+// calendar series under an explicit year heading or a recurring sequence
+// that restarts under separate labels. Continuations are checked after linking.
+fn calendar_labels(rows: &[Row], depth: usize, width: u32) -> Vec<bool> {
+    let mut labels = vec![false; rows.len()];
+    if depth == 0 {
+        return labels;
+    }
+    let stub = rows[..depth]
+        .iter()
+        .rev()
+        .filter_map(|row| row.cells.first())
+        .find(|c| c.col == 0 && !c.text.trim().is_empty())
+        .map(|c| c.text.trim());
+    let explicit = stub.is_some_and(|s| s.eq_ignore_ascii_case("year"));
+    if !explicit
+        && stub
+            .is_some_and(|s| !s.eq_ignore_ascii_case("item") && !s.eq_ignore_ascii_case("period"))
+    {
+        return labels;
+    }
+    let years = rows[depth..].iter().map(calendar_year).collect::<Vec<_>>();
+    let pairs = years.windows(2).enumerate().filter_map(|(i, p)| {
+        let (a, b) = (p[0]?, p[1]?);
+        (a.abs_diff(b) == 1).then_some((i + depth, a, b))
+    });
+    if explicit {
+        for (i, _, _) in pairs {
+            labels[i] = true;
+            labels[i + 1] = true
+        }
+    } else {
+        let mut candidates = std::collections::BTreeMap::new();
+        for (i, a, b) in pairs {
+            if i <= depth {
+                continue;
+            }
+            let caption = &rows[i - 1];
+            if written(caption).count() != 1
+                || !written(caption).any(is_label)
+                || matches!(classify(caption, width), Kind::Note)
+            {
+                continue;
+            }
+            // Starts after a caption are disjoint. Count the complete
+            // monotone run and require its endpoints to repeat together.
+            let step = i32::from(b) - i32::from(a);
+            let mut last = b;
+            let mut end = i + 2;
+            while let Some(&Some(next)) = years.get(end - depth) {
+                if i32::from(next) - i32::from(last) != step {
+                    break;
+                }
+                last = next;
+                end += 1;
+            }
+            if let Some(first) = candidates.insert((a, last), i..end) {
+                labels[first].fill(true);
+                labels[i..end].fill(true);
+            }
+        }
+    }
+    labels
+}
+
+// A section label may occupy several physical rows of the stub, e.g.
+// a bold series name followed by an italic parenthesized measurement.
+// Keep each row and any printed footnote. No text is copied into a cell.
+fn measurement_label(rows: &[Row]) -> bool {
+    let mut label = String::new();
+    let mut unit = String::new();
+    let mut ended = false;
+    for (idx, r) in rows.iter().enumerate() {
+        let mut cells = written(r);
+        let Some(c) = cells.next() else { return false };
+        if c.col != 0
+            || c.rowspan != 1
+            || c.colspan != 1
+            || c.header
+            || cells.next().is_some()
+            || c.text.len() > 256
+            || c.spans.len() > 32
+        {
+            return false;
+        }
+        let mut consumed = 0;
+        for s in &c.spans {
+            let (a, b) = (s.start as usize, s.end as usize);
+            if s.strikeout || a < consumed || !c.text[consumed..a].trim().is_empty() {
+                return false;
+            }
+            let piece = &c.text[a..b];
+            consumed = b;
+            if s.superscript {
+                if ended
+                    || !unit.ends_with(')')
+                    || piece.len() > 3
+                    || !piece.bytes().all(|b| b.is_ascii_digit())
+                {
+                    return false;
+                }
+                ended = true;
+            } else if ended {
+                return false;
+            } else if s.bold && !s.italic && unit.is_empty() && idx == 0 {
+                label.push_str(piece.trim());
+            } else if s.italic && !s.bold && !label.is_empty() {
+                unit.push_str(piece.trim());
+            } else {
+                return false;
+            }
+        }
+        if consumed == 0 || !c.text[consumed..].trim().is_empty() {
+            return false;
+        }
+    }
+    label.chars().any(char::is_alphabetic)
+        && !label.contains(['(', ')', ':'])
+        && unit
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|s| !s.contains(['(', ')']) && s.chars().any(char::is_alphanumeric))
+}
+
+fn measurement_sections(rows: &mut [Row], depth: usize, periods: &[bool]) -> bool {
+    if !rows[..depth]
+        .iter()
+        .rev()
+        .filter_map(|r| r.cells.first())
+        .find(|c| c.col == 0 && !c.text.trim().is_empty())
+        .is_some_and(|c| c.text.trim().eq_ignore_ascii_case("year"))
+    {
+        return false;
+    }
+    let mut changed = false;
+    let mut i = depth;
+    while i < rows.len() {
+        if !periods[i] {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < rows.len() && periods[i] {
+            i += 1;
+        }
+        let mut title = start;
+        while title > depth
+            && start - title < 4
+            && matches!(rows[title - 1].role, Kind::Section | Kind::Unresolved)
+        {
+            title -= 1;
+        }
+        if title == start
+            || i - start < 2
+            || (title > depth && !periods[title - 1])
+            || !rows[start..i].iter().all(|r| {
+                r.role == Kind::Data && r.label_col == Some(0) && r.section_rows.is_empty()
+            })
+            || !measurement_label(&rows[title..start])
         {
             continue;
         }
-        for p in parents {
-            if counts[&p] >= 2 && rows[p].role == Kind::Unresolved {
-                inferred.insert(p);
-            }
-        }
-    }
-    for &p in &inferred {
-        rows[p].role = Kind::Section;
-        review.insert("inferred_section".into());
-    }
-    inferred
-}
-
-// A partial section assignment can make an ambiguous key look unique.
-// If the same printed data label also occurs without a parent, decline
-// that inference. Leave the original rows, columns and figures intact.
-fn guard_sections(
-    rows: &mut [Row],
-    offset: usize,
-    inferred: &BTreeSet<usize>,
-    review: &mut BTreeSet<String>,
-) {
-    if inferred.is_empty() {
-        return;
-    }
-    let key = |r: &Row| {
-        r.cells[0]
-            .text
-            .chars()
-            .filter(|c| !c.is_whitespace() && *c != '\u{200b}')
-            .flat_map(char::to_lowercase)
-            .collect::<String>()
-    };
-    let loose = rows
-        .iter()
-        .filter(|r| r.role == Kind::Data && r.label_col == Some(0) && r.section_rows.is_empty())
-        .map(key)
-        .collect::<BTreeSet<_>>();
-    if loose.is_empty() {
-        return;
-    }
-    for r in rows {
-        if r.role == Kind::Data
-            && r.label_col == Some(0)
-            && r.section_rows
-                .last()
-                .is_some_and(|&p| inferred.contains(&(p as usize - offset)))
-            && loose.contains(&key(r))
+        let mut years = rows[start..i].iter().map(calendar_year);
+        let Some(Some(first)) = years.next() else {
+            continue;
+        };
+        let Some(Some(second)) = years.next() else {
+            continue;
+        };
+        let step = i32::from(second) - i32::from(first);
+        let mut prev = i32::from(second);
+        if step.abs() != 1
+            || !years.all(|y| {
+                prev += step;
+                y.map(i32::from) == Some(prev)
+            })
         {
-            r.section_rows.clear();
-            review.insert("ambiguous_section".into());
+            continue;
         }
+        for row in &mut rows[title..start] {
+            row.role = Kind::Section;
+        }
+        for row in &mut rows[start..i] {
+            row.section_rows.extend(title as u32..start as u32);
+        }
+        changed = true;
     }
+    changed
 }
 
-// Some parallel schedules contain intermediate totals. A matching
-// pair before a total and an identical run of two or more labels
-// after it can tie the run to the same parent. Require repetition under
-// distinct, named parents. Total names may include the parent's name.
-// Neither the summation pass nor its block boundaries change.
-fn repeated_schedules(rows: &mut [Row], review: &mut BTreeSet<String>) {
-    use std::collections::BTreeMap;
-    let mut witnesses = BTreeMap::<Vec<&str>, Vec<(usize, usize)>>::new();
-    let mut names = BTreeMap::new();
-    let mut owner = None;
-    for (i, r) in rows.iter().enumerate() {
-        match r.role {
-            Kind::Section => {
-                let next = names.len();
-                owner = written(r)
+// A label alone on its row without bold type or a colon. It heads a section
+// when the next printed row is a row of data with a name of its own. A name
+// that begins in lower case, or a label that stops in the middle, is one
+// label printed on two lines.
+fn plain_sections(rows: &[Row], width: u32) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut above: Option<usize> = None;
+    for (i, row) in rows.iter().enumerate() {
+        match classify(row, width) {
+            Kind::Blank => continue,
+            Kind::Unresolved if written(row).count() == 1 => {
+                above = written(row)
                     .next()
-                    .map(|c| (i, *names.entry(c.text.trim()).or_insert(next)));
+                    .filter(|c| is_label(c) && ends(c))
+                    .map(|_| i);
+                continue;
             }
-            Kind::Data => (),
-            Kind::Total => {
-                if let Some((parent, name)) = owner
-                    && i >= parent + 3
-                    && i + 2 < rows.len()
-                {
-                    let labelled = |r: &&Row| r.role == Kind::Data && r.label_col == Some(0);
-                    let prior = &rows[i - 2..i];
-                    if prior.iter().all(|r| labelled(&r)) {
-                        let labels = prior
-                            .iter()
-                            .chain(rows[i + 1..].iter().take_while(labelled))
-                            .map(|r| r.cells[0].text.trim())
-                            .collect::<Vec<_>>();
-                        if labels.len() >= 4 && labels[0] != labels[1] && labels[2] != labels[3] {
-                            witnesses.entry(labels).or_default().push((name, i));
-                        }
-                    }
-                }
-                owner = None;
+            Kind::Data
+                if written(row).next().is_some_and(|c| {
+                    is_label(c) && !c.text.trim().starts_with(char::is_lowercase)
+                }) && written(row).any(|c| c.col > 0 && number(&c.text)) =>
+            {
+                found.extend(above);
             }
-            _ => owner = None,
+            _ => {}
         }
+        above = None;
     }
-    let mut supported = Vec::new();
-    for (pattern, matches) in witnesses {
-        if matches.iter().any(|&(id, _)| id != matches[0].0) {
-            supported.extend(matches.into_iter().map(|(_, i)| (i, pattern.len() - 2)));
-        }
-    }
-    for (i, len) in supported {
-        if let Some(&parent) = rows[i].section_rows.last() {
-            for child in &mut rows[i + 1..=i + len] {
-                child.section_rows.push(parent);
-            }
-            review.insert("repeated_schedule".into());
-        }
-    }
+    found
+}
+
+fn ends(label: &Cell) -> bool {
+    let text = label.text.trim();
+    let open = |a, b| text.matches(a).count() > text.matches(b).count();
+    !title(text)
+        && !text.ends_with([',', ';', '-', '–', '—', '&', '/'])
+        && !open('(', ')')
+        && !open('[', ']')
 }
 
 pub(super) fn interpret(
     rows: &mut [Row],
     width: u32,
-    captions: &mut Vec<u32>,
     review: &mut BTreeSet<String>,
 ) -> (u32, &'static str) {
-    let (depth, source) = header(rows, width, captions);
-    if !captions.is_empty() {
-        review.insert("inferred_caption".into());
-    }
+    let (depth, source) = header(rows, width);
     match source {
         "inferred" => {
             review.insert("inferred_headers".into());
@@ -814,104 +616,33 @@ pub(super) fn interpret(
         }
         _ => {}
     }
-    let entity_stub = rows[..depth].iter().flat_map(written).any(|c| {
-        c.col == 0
-            && c.text.split_whitespace().any(|w| {
-                [
-                    "name",
-                    "supplier",
-                    "organization",
-                    "firm",
-                    "agency",
-                    "merchant",
-                    "store",
-                    "insurer",
-                    "provider",
-                    "contractor",
-                    "employer",
-                    "employee",
-                    "brand",
-                    "carrier",
-                    "recipient",
-                    "partner",
-                    "tenant",
-                    "fund",
-                    "borrower",
-                    "counterparty",
-                    "entity",
-                    "client",
-                    "vendor",
-                    "company",
-                    "customer",
-                    "product",
-                    "beneficiary",
-                    "payee",
-                    "manufacturer",
-                ]
-                .iter()
-                .any(|name| w.trim_end_matches(':').eq_ignore_ascii_case(name))
-            })
-    });
-    let body = &mut rows[depth..];
-    for r in body.iter_mut() {
-        r.role = classify(r, width);
-        // A person's or product's name may begin with the word Total.
-        if r.role == Kind::Total
-            && let Some(label) = r.cells.first()
-            && (entity_stub
-                || label.text.split_whitespace().last().is_some_and(|s| {
-                    [
-                        "inc",
-                        "corp",
-                        "llc",
-                        "llp",
-                        "plc",
-                        "ltd",
-                        "co",
-                        "gmbh",
-                        "limited",
-                        "corporation",
-                        "incorporated",
-                    ]
-                    .iter()
-                    .any(|x| s.trim_end_matches(['.', ',']).eq_ignore_ascii_case(x))
-                }))
-            && label
-                .text
-                .split_whitespace()
-                .next()
-                .is_some_and(|v| v.eq_ignore_ascii_case("total"))
-            && label
-                .text
-                .split_whitespace()
-                .nth(1)
-                .is_some_and(|v| v.starts_with(char::is_uppercase))
-        {
-            r.role = Kind::Data;
-            review.insert("ambiguous_total".into());
-        }
+    let periods = calendar_labels(rows, depth, width);
+    let sections = plain_sections(&rows[depth..], width);
+    if !sections.is_empty() {
+        review.insert("inferred_section".into());
     }
-    for r in &mut rows[..depth] {
-        r.role = Kind::Header;
-    }
-    let body = &mut rows[depth..];
-    let inferred = recover_sections(body, review);
     let mut section = None;
-    for r in body {
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.role = if i < depth {
+            Kind::Header
+        } else if sections.contains(&(i - depth)) {
+            Kind::Section
+        } else {
+            classify(r, width)
+        };
         match r.role {
             Kind::Section => section = Some(r.row),
             Kind::Note | Kind::Blank => section = None,
-            Kind::Unresolved => {
-                section = None;
-                review.insert("unresolved_row".into());
-            }
+            Kind::Unresolved => section = None,
             Kind::Data | Kind::Total => {
-                r.label_col = r
-                    .cells
-                    .iter()
-                    .find(|c| !c.text.trim().is_empty())
-                    .filter(|c| c.col == 0 && c.text.chars().any(char::is_alphabetic))
-                    .map(|c| c.col);
+                r.label_col = r.cells.first().filter(|c| is_label(c)).map(|c| c.col);
+                if periods[i] {
+                    r.label_col = Some(0);
+                    review.insert("inferred_period_label".into());
+                }
+                if r.label_col.is_none() && written(r).any(|c| number(&c.text)) {
+                    review.insert("unresolved_row".into());
+                }
                 r.section_rows.extend(section);
                 if r.role == Kind::Total {
                     section = None;
@@ -920,8 +651,12 @@ pub(super) fn interpret(
             Kind::Header => {}
         }
     }
-    repeated_schedules(&mut rows[depth..], review);
-    guard_sections(&mut rows[depth..], depth, &inferred, review);
+    if measurement_sections(rows, depth, &periods) {
+        review.insert("inferred_period_section".into());
+    }
+    if rows.iter().any(|r| r.role == Kind::Unresolved) {
+        review.insert("unresolved_row".into());
+    }
     (depth as u32, source)
 }
 
