@@ -528,7 +528,7 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Numbered sections.** A numbered list label can continue a section sequence on the same page. Two consecutive labels must have similar type, position and indentation. Each must introduce its own longer paragraph. One must already be a heading. A list of short consecutive entries does not qualify.
 
-**Section weight.** A plain number before an otherwise bold section title does not lower the heading by itself. The title text after the number must be covered by a bold span. The original number and emphasis ranges stay in the block.
+**Section weight.** Heading rank accounts for bold, italic or underlined type across the title after a plain section marker. The marker and the original emphasis ranges stay in the block. A short unnumbered heading in capitals that ends with a colon keeps its capital-letter rank when the next two headings on that page use the same numbering style.
 
 **Section regions.** When text and section regions overlap, an isolated bold line wrapping into two or three rows can keep its heading role. Full sentences also need printed underlining. A single bold row of capital letters with a leading bullet can serve as a heading when the selected region labels it as one.
 

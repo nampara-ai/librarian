@@ -633,10 +633,7 @@ fn covered(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
 
 // A plain section number can take most of a short label's width.
 // Rank the type of the title itself, leaving the number's actual face intact.
-fn bold_heading(element: &Element) -> bool {
-    if element.bold {
-        return true;
-    }
+fn styled_title(element: &Element, set: impl Fn(&super::Span) -> bool) -> bool {
     let text = element.text.trim_end();
     if !super::text::section_number(text) {
         return false;
@@ -650,7 +647,7 @@ fn bold_heading(element: &Element) -> bool {
         && element
             .spans
             .iter()
-            .any(|s| s.bold && (s.start as usize) <= start && (s.end as usize) >= text.len())
+            .any(|s| set(s) && (s.start as usize) <= start && (s.end as usize) >= text.len())
 }
 
 fn sizes(elements: &[Element], headings: &[usize]) -> Vec<f32> {
@@ -774,7 +771,8 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
     let ranks: Vec<Rank> = headings
         .iter()
         .zip(&labels)
-        .map(|(&i, label)| {
+        .enumerate()
+        .map(|(slot, (&i, label))| {
             let element = &elements[i];
             let size = tops
                 .iter()
@@ -788,16 +786,28 @@ pub(super) fn grade(elements: &mut [Element], pages: usize, titled: bool) {
                 .counter
                 .and_then(|counter| counters.iter().position(|known| *known == counter));
             let letters = element.text.chars().filter(|c| c.is_alphabetic()).count();
-            let acronym = letters <= 6 && label.word.is_none();
+            // A short caption introducing a numbered group can look like an
+            // acronym. Keep its capital-letter rank when the next two headings
+            // on this page use the same counter.
+            let introduces = label.counter.is_none()
+                && element.text.trim_end().ends_with(':')
+                && labels
+                    .get(slot + 1)
+                    .and_then(|l| l.counter)
+                    .is_some_and(|c| {
+                        labels.get(slot + 2).is_some_and(|l| l.counter == Some(c))
+                            && elements[headings[slot + 2]].page == element.page
+                    });
+            let acronym = letters <= 6 && label.word.is_none() && !introduces;
             (
                 size,
                 name.unwrap_or(names.len()),
                 counter.unwrap_or(0),
                 label.depth,
                 acronym || !capitals(&element.text),
-                !bold_heading(element),
-                covered(element, |span| span.italic),
-                !covered(element, |span| span.underline),
+                !(element.bold || styled_title(element, |s| s.bold)),
+                covered(element, |s| s.italic) || styled_title(element, |s| s.italic),
+                !(covered(element, |s| s.underline) || styled_title(element, |s| s.underline)),
             )
         })
         .collect();
