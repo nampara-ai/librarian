@@ -1,0 +1,112 @@
+{
+  "after_first": {
+    "after": {
+      "cpu_median_s": 0.112191,
+      "cpu_p95_s": 0.5703,
+      "cpu_sum_s": 189.020754,
+      "pages": 1350,
+      "parser_median_s": 0.097872,
+      "parser_p95_s": 0.575811,
+      "parser_sum_s": 145.206597,
+      "wall_median_s": 0.139707,
+      "wall_p95_s": 0.642756,
+      "wall_sum_s": 215.538312
+    },
+    "before": {
+      "cpu_median_s": 0.112019,
+      "cpu_p95_s": 0.534452,
+      "cpu_sum_s": 184.782173,
+      "pages": 1350,
+      "parser_median_s": 0.094078,
+      "parser_p95_s": 0.526762,
+      "parser_sum_s": 139.909361,
+      "wall_median_s": 0.136457,
+      "wall_p95_s": 0.608272,
+      "wall_sum_s": 210.1208
+    },
+    "files": 765,
+    "outcomes_before_after": {
+      "parsed_parsed": 735,
+      "refused_refused": 30
+    },
+    "page_count_changed": 0
+  },
+  "all": {
+    "after": {
+      "cpu_median_s": 0.113988,
+      "cpu_p95_s": 0.5703,
+      "cpu_sum_s": 386.786393,
+      "pages": 3099,
+      "parser_median_s": 0.098154,
+      "parser_p95_s": 0.575811,
+      "parser_sum_s": 301.304347,
+      "wall_median_s": 0.141044,
+      "wall_p95_s": 0.642756,
+      "wall_sum_s": 439.194893
+    },
+    "before": {
+      "cpu_median_s": 0.113403,
+      "cpu_p95_s": 0.547855,
+      "cpu_sum_s": 389.175513,
+      "pages": 3099,
+      "parser_median_s": 0.097256,
+      "parser_p95_s": 0.551082,
+      "parser_sum_s": 301.956876,
+      "wall_median_s": 0.140471,
+      "wall_p95_s": 0.614638,
+      "wall_sum_s": 441.042829
+    },
+    "files": 1530,
+    "outcomes_before_after": {
+      "parsed_parsed": 1472,
+      "refused_refused": 58
+    },
+    "page_count_changed": 0
+  },
+  "before_first": {
+    "after": {
+      "cpu_median_s": 0.116851,
+      "cpu_p95_s": 0.539946,
+      "cpu_sum_s": 197.765639,
+      "pages": 1749,
+      "parser_median_s": 0.098262,
+      "parser_p95_s": 0.590813,
+      "parser_sum_s": 156.09775,
+      "wall_median_s": 0.142197,
+      "wall_p95_s": 0.638574,
+      "wall_sum_s": 223.656582
+    },
+    "before": {
+      "cpu_median_s": 0.114208,
+      "cpu_p95_s": 0.581975,
+      "cpu_sum_s": 204.39334,
+      "pages": 1749,
+      "parser_median_s": 0.099594,
+      "parser_p95_s": 0.613411,
+      "parser_sum_s": 162.047516,
+      "wall_median_s": 0.142794,
+      "wall_p95_s": 0.629533,
+      "wall_sum_s": 230.922028
+    },
+    "files": 765,
+    "outcomes_before_after": {
+      "parsed_parsed": 737,
+      "refused_refused": 28
+    },
+    "page_count_changed": 0
+  },
+  "cpus": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "elapsed_s": 222.026775,
+  "input_sha256": "e489abd7b5362dffb78aebc529e51f31e7f049ad2333c6987f2de548b64b7395",
+  "programs_sha256": {
+    "after": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+    "before": "03f842923f24488c88fe11797d07c7c7a59f3f115d56d78c71dae7e70847e99f",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9"
+  },
+  "script_sha256": "e8c47a8566dce0e089c0b80d7fb12a8b70b7bc730f3379c72fe424a593e2aa94"
+}
