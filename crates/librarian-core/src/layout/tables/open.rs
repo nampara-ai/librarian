@@ -1364,15 +1364,22 @@ fn priced(ctx: &Ctx, course: &Course, cols: usize) -> bool {
         && sum(ctx, &amount.words)
 }
 
-/// A label with a colon on a line of its own, above a line with a label and
-/// values: the title of the rows below it.
-fn titled(ctx: &Ctx, course: &Course, next: &Course) -> bool {
+/// Whether a label on a line of its own is the title of the rows below it and
+/// not the first line of the label of the next row. It ends with a colon, or
+/// the first word of the next label would have fitted beside it with room to
+/// spare: labels reach as far as `edge`.
+fn titled(ctx: &Ctx, course: &Course, next: &Course, edge: f32, size: f32) -> bool {
     let ([title], [label, _, ..]) = (course.parts.as_slice(), next.parts.as_slice()) else {
         return false;
     };
+    let Some(&first) = label.words.first() else {
+        return false;
+    };
+    let room = edge - title.bbox.right() - ctx.word(first).bbox.w;
+    let fitted = room > 8.0 * size && label.bbox.x > title.bbox.x - 0.4 * size;
     title.from == 0
         && label.from == 0
-        && text_of(ctx, &title.words).trim_end().ends_with(':')
+        && (fitted || text_of(ctx, &title.words).trim_end().ends_with(':'))
         && text_of(ctx, &label.words).starts_with(char::is_uppercase)
 }
 
@@ -1512,6 +1519,11 @@ fn assemble_bands(
     }
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
     let mut heading = 0;
+    let labels = plan.courses[head..].iter().flat_map(|c| &c.parts);
+    let edge = labels
+        .filter(|p| p.from == 0)
+        .map(|p| p.bbox.right())
+        .fold(f32::MIN, f32::max);
     // The columns in which the row holds a whole number, or a dash, already.
     let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
@@ -1526,7 +1538,7 @@ fn assemble_bands(
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
             && (at < head || !numbers.iter().any(|p| taken.contains(&p.from)))
-            && !(at > head && titled(ctx, &plan.courses[at - 1], course))
+            && !(at > head && titled(ctx, &plan.courses[at - 1], course, edge, plan.size))
             && !grid.is_some_and(|g| {
                 g.row_edges
                     .iter()
