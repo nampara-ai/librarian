@@ -75,6 +75,7 @@ struct Worker {
     fault: Option<Fault>,
     queued: Arc<AtomicUsize>,
     size: u64,
+    missed_sample: bool,
 }
 
 impl Drop for Worker {
@@ -359,7 +360,15 @@ impl<'a> Crew<'a> {
             queued,
             fault: None,
             size: 0,
+            missed_sample: false,
         };
+        if self.request.worker_memory.is_some()
+            && !memory::held(&[worker.child.id()]).contains_key(&worker.child.id())
+        {
+            bail!(
+                "Cannot sample reader memory. No file was assigned to this worker. Check system permissions for --worker-memory-mib."
+            );
+        }
         let mut line = if isolated {
             let mut settings = self.settings.clone();
             settings.spread = Spread {
@@ -416,6 +425,7 @@ impl<'a> Crew<'a> {
         let worker = &mut self.workers[at];
         worker.heard = Instant::now();
         worker.drawing = false;
+        worker.missed_sample = false;
         worker.held = Some(Held {
             item,
             since: Instant::now(),
@@ -426,16 +436,25 @@ impl<'a> Crew<'a> {
         Ok(())
     }
 
-    fn watch(&mut self) {
+    fn watch(&mut self) -> Result<()> {
         let ids: Vec<u32> = self.workers.iter().map(|w| w.child.id()).collect();
         let sizes = memory::held(&ids);
         let patience = Duration::from_secs(self.request.patience);
         let drawing = Duration::from_secs(DRAWING);
         for worker in &mut self.workers {
-            worker.size = sizes.get(&worker.child.id()).copied().unwrap_or(0);
             if worker.fault.is_some() || worker.held.is_none() {
                 continue;
             }
+            let sample = sizes.get(&worker.child.id());
+            // One sample can race an exit notification. Never keep an
+            // explicitly limited job running blind after repeated failures.
+            if self.request.worker_memory.is_some() && sample.is_none() && worker.missed_sample {
+                bail!(
+                    "Cannot continue sampling reader memory for --worker-memory-mib. Stopping the active readers."
+                );
+            }
+            worker.missed_sample = sample.is_none();
+            worker.size = sample.copied().unwrap_or(0);
             if worker.size > worker.limit {
                 worker.fault = Some(Fault::Memory(worker.limit));
             } else if worker.queued.load(Ordering::Acquire) != 0 {
@@ -454,6 +473,7 @@ impl<'a> Crew<'a> {
                 end(&mut worker.child);
             }
         }
+        Ok(())
     }
 
     fn lost(&mut self, item: usize, fault: Fault) -> Result<bool, String> {
@@ -676,7 +696,9 @@ impl<'a> Crew<'a> {
             }
             if looked.elapsed() >= pause {
                 looked = Instant::now();
-                self.watch();
+                if let Err(error) = self.watch() {
+                    break Err(error);
+                }
             }
             self.flush(&mut heard, self.request.stopping(), &mut outcome, each)?;
             queue.lane = queue.lane.filter(|item| {

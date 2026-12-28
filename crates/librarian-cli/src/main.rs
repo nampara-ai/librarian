@@ -391,7 +391,7 @@ enum Command {
         /// Parse this many files at the same time. The default follows the processor and the free memory
         #[arg(short, long, value_parser = clap::value_parser!(u16).range(1..=256))]
         jobs: Option<u16>,
-        /// Lower the sampled memory threshold for each reader, including retries. Excludes separate servers.
+        /// Lower the sampled memory threshold for each reader, including retries. Requires working memory measurements. Excludes separate servers.
         #[arg(long, value_name = "MIB", value_parser = clap::value_parser!(u32).range(1..))]
         worker_memory_mib: Option<u32>,
         /// Stop reading a file after this many seconds without progress
