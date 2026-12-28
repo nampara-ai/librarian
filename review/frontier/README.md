@@ -258,6 +258,33 @@ In the first pair the sign raises the amounts that are fully right from 6,257 to
 
 The branch `codex/ledger-records-20261227` has a finer approach to the same question (6894428, `review/records/arbitration`). It decides region by region with evidence from the page. We have not checked it.
 
+## Words read inside a picture, 2026-12-28
+
+A diagram whose words were read by OCR stood as loose lines in the running text, with its picture at the top of the page. On pages without the layout model such an image is now a picture that holds its words, unless it carries a table, dense text or type that the file prints over it (304a493).
+
+| Odd half of opendataloader-bench, 100 pages | Before | After |
+| --- | --- | --- |
+| Headings | 0.8866 | 0.8925 |
+| Reading order | 0.9279 | 0.9291 |
+| Tables | 0.9715 | 0.9715 |
+
+Five pages change and none loses. The benchmark did not show the fault of the first version: it also took printed type into the picture, on 13 of 95 web pages with images. That was seen only by reading pages outside the benchmark. With the check that removed it, 44 of the 95 pages change. Of ten that were read, nine are better and one is mixed.
+
+**Failed: three quarters read.** The check leaves an image alone if any word on it is printed type. Images that hold both kinds fall into two groups by the share of their ink that was read, so a limit of three quarters looked better. It moved no benchmark figure and changed four of the 95 web pages, two for the better and two for the worse: a report lost its title into the picture, and a page number became picture text. It was dropped.
+
+## Threads that wait, 2026-12-28
+
+ONNX Runtime keeps the threads of a model busy while they wait for work. Since bb2309a they sleep. Five scans and five native pages, OCR and all models, one worker, both programs by turns, order reversed in the second round, load 16 to 22 on four cores:
+
+| Per page | Round | Before | After |
+| --- | --- | --- | --- |
+| Processor time | 1 | 7.65 s | 5.28 s |
+| Processor time | 2 | 8.08 s | 5.10 s |
+| Wall time | 1 | 24.5 s | 31.0 s |
+| Wall time | 2 | 34.4 s | 18.5 s |
+
+A third less processor time, and the results are the same byte for byte. Wall time shows no clear difference, and an idle machine was not measured. The 8-bit layout model alone took 2.65 s of processor time per page before and 0.88 s after.
+
 ## In progress
 
 | Workstream | Idea | Local branch |
