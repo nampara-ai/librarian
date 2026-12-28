@@ -630,7 +630,7 @@ pub(crate) fn parse_open<R: ReadRaster>(
     } = engines;
     let started = Instant::now();
     reset_substitute_faces(pdfium);
-    let file_size = input.metadata().map(|m| m.len()).unwrap_or(u64::MAX);
+    let probe_fonts = named_digits::eligible(&input);
     let pdf = pdfium.load_pdf_from_reader(input, None).map_err(|error| {
         let reason = match error {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
@@ -655,8 +655,11 @@ pub(crate) fn parse_open<R: ReadRaster>(
         anyhow::ensure!(pages > 0, "Cannot scan a PDF with no pages");
         pixel_input(&pdf, pages)?
     } else {
-        let digit_probe = named_digits::probe(pdfium, &pdf, file_size);
+        let digit_probe = probe_fonts
+            .then(|| named_digits::probe(pdfium, &pdf))
+            .flatten();
         let mut mined = mine_pdf(&pdf, pass != RasterPass::Legacy, digit_probe.as_ref())?;
+        drop(digit_probe);
         if let Some(drawing) = drawing.as_deref_mut() {
             residue::look(&pdf, &mut mined, drawing);
         }
@@ -1018,6 +1021,7 @@ fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
 
 struct Pending {
     text: String,
+    named_digit: bool,
     first_index: usize,
     small_digit_end: Option<usize>,
     bbox: Rect,
@@ -2016,7 +2020,7 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
 fn mine_pdf(
     pdf: &PdfDocument<'_>,
     studio: bool,
-    digit_probe: Option<&PdfDocument<'_>>,
+    digit_probe: Option<&named_digits::Probe<'_>>,
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
@@ -2098,7 +2102,7 @@ fn mine_pdf(
                     corroborated: false,
                     origin: Origin::Native,
                     confidence: 1.0,
-                    reread: false,
+                    reread: p.named_digit,
                 });
             }
         };
@@ -2109,11 +2113,12 @@ fn mine_pdf(
             if character.index() < consumed_until {
                 continue;
             }
+            let original = character.unicode_value();
             let raw = named
                 .as_ref()
                 .and_then(|map| map.get(&character.index()))
                 .copied()
-                .unwrap_or_else(|| character.unicode_value());
+                .unwrap_or(original);
             let mut c = if let Some(c) = char::from_u32(raw) {
                 c
             } else if let Some(c) = supplementary::same_glyph(&chars, &character, raw) {
@@ -2308,6 +2313,7 @@ fn mine_pdf(
                     {
                         p.font = font_of(&character);
                     }
+                    p.named_digit |= raw != original;
                     p.text.push(glyph);
                     p.cell_right = cell_right;
                     p.cell = p.cell.union(&cell.unwrap_or(bbox));
@@ -2335,6 +2341,7 @@ fn mine_pdf(
                     };
                     current = Some(Pending {
                         text: glyph.to_string(),
+                        named_digit: raw != original,
                         first_index: character.index(),
                         small_digit_end: None,
                         bbox,

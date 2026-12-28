@@ -1,15 +1,55 @@
 //! Some simple fonts have a coherent Differences array and a ToUnicode
 //! stream for a different numbering. Ask PDFium to label *those codes* in
-//! a disposable second reading. The original font, paint and text indices
+//! two disposable readings. The original font, paint and text indices
 //! remain authoritative. Never search content streams for character codes.
 use pdfium_render::prelude::*;
 use std::{
     collections::{BTreeMap, HashMap},
     fmt::Write as _,
-    io::{self, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
 };
 
-const LIMIT: usize = 48 * 1024 * 1024;
+const LIMIT: usize = 16 * 1024 * 1024;
+const MAX_OBJECTS: usize = 8192;
+const MAX_TAGS: usize = 8192;
+const CHECK: u32 = 0xe200;
+
+// A small compressed file can expand into a large object graph during
+// SaveAsCopy, before the writer gets any bytes. Budget from the source
+// trailer first. This hint can only disable probing, never assign a digit.
+fn modest_trailer(tail: &[u8]) -> bool {
+    let tail = String::from_utf8_lossy(tail);
+    let Some((_, fields)) = tail.rsplit_once("/Size") else {
+        return false;
+    };
+    let number = fields
+        .trim_start()
+        .split(|c: char| !c.is_ascii_digit())
+        .next();
+    matches!(
+        number.and_then(|n| n.parse::<usize>().ok()),
+        Some(1..=MAX_OBJECTS)
+    )
+}
+
+pub(super) fn eligible(mut file: &std::fs::File) -> bool {
+    let Ok(metadata) = file.metadata() else {
+        return false;
+    };
+    let size = metadata.len();
+    if size == 0 || size > LIMIT as u64 || !metadata.is_file() {
+        return false;
+    }
+    let mut tail = vec![0; size.min(65536) as usize];
+    let Ok(position) = file.stream_position() else {
+        return false;
+    };
+    let read = file
+        .seek(SeekFrom::End(-(tail.len() as i64)))
+        .and_then(|_| file.read_exact(&mut tail));
+    file.seek(SeekFrom::Start(position)).is_ok() && read.is_ok() && modest_trailer(&tail)
+}
+
 const MARK: u32 = 0xe100;
 const NAMES: [&str; 10] = [
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -100,7 +140,7 @@ fn dictionaries(bytes: &[u8], end: usize) -> Option<BTreeMap<usize, &str>> {
         let (first, count) = line.split_once(' ')?;
         let first = first.parse::<usize>().ok()?;
         let count = count.parse::<usize>().ok()?;
-        if first.checked_add(count)? > 200_000 {
+        if first.checked_add(count)? > MAX_OBJECTS {
             return None;
         }
         for id in first..first + count {
@@ -137,7 +177,7 @@ fn reference(s: &str) -> Option<(usize, &str)> {
     Some((number.parse().ok()?, tail))
 }
 
-fn overlay(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+fn overlay(bytes: &mut Vec<u8>, mark: u32) -> Option<()> {
     let tail = bytes.get(bytes.len().saturating_sub(256)..)?;
     let tail = std::str::from_utf8(tail).ok()?;
     let end = tail
@@ -162,10 +202,10 @@ fn overlay(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
         .next()?
         .parse::<usize>()
         .ok()?;
-    if size > 200_000 {
+    if size > MAX_OBJECTS {
         return None;
     }
-    let dicts = dictionaries(&bytes, end)?;
+    let dicts = dictionaries(bytes, end)?;
     let mut updates = BTreeMap::new();
     for (&id, &body) in &dicts {
         if !body.contains("/Subtype/Type1/")
@@ -206,7 +246,7 @@ fn overlay(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
             "begincmap\n1 begincodespacerange\n<00><FF>\nendcodespacerange\n10 beginbfchar\n",
         );
         for (code, d) in pairs {
-            writeln!(map, "<{code:02X}><{:04X}>", MARK + u32::from(d)).ok()?;
+            writeln!(map, "<{code:02X}><{:04X}>", mark + u32::from(d)).ok()?;
         }
         map.push_str("endbfchar\nendcmap\n");
         updates.insert(id, font);
@@ -231,21 +271,30 @@ fn overlay(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
         "{xref}trailer\n<</Root {root} 0 R /Size {size} /Prev {end}>>\nstartxref\n{start}\n%%EOF"
     )
     .ok()?;
-    Some(bytes)
+    (bytes.len() <= LIMIT).then_some(())
 }
 
-pub(super) fn probe<'a>(
-    engine: &'a Pdfium,
-    doc: &PdfDocument<'_>,
-    size: u64,
-) -> Option<PdfDocument<'a>> {
-    if size > LIMIT as u64 || doc.pages().len() > 256 {
+pub(super) struct Probe<'a> {
+    first: PdfDocument<'a>,
+    check: PdfDocument<'a>,
+}
+
+pub(super) fn probe<'a>(engine: &'a Pdfium, doc: &PdfDocument<'_>) -> Option<Probe<'a>> {
+    if doc.pages().len() > 256 {
         return None;
     }
     let mut buf = Buffer(Vec::new());
     doc.save_to_writer(&mut buf).ok()?;
-    let probe = engine.load_pdf_from_byte_vec(overlay(buf.0)?, None).ok()?;
-    (doc.pages().len() == probe.pages().len()).then_some(probe)
+    let size = buf.0.len();
+    overlay(&mut buf.0, MARK)?;
+    // A private-use character can also come from a font's own fallback.
+    // Only our labels move when we change the marker range.
+    let mut check = buf.0[..size].to_vec();
+    overlay(&mut check, CHECK)?;
+    let first = engine.load_pdf_from_byte_vec(buf.0, None).ok()?;
+    let check = engine.load_pdf_from_byte_vec(check, None).ok()?;
+    (doc.pages().len() == first.pages().len() && doc.pages().len() == check.pages().len())
+        .then_some(Probe { first, check })
 }
 
 type Key = [u32; 6];
@@ -271,22 +320,40 @@ fn location(c: &PdfPageTextChar<'_>) -> Option<Key> {
 }
 
 pub(super) fn page(
-    probe: Option<&PdfDocument<'_>>,
+    probe: Option<&Probe<'_>>,
     index: PdfPageIndex,
     original: &PdfPageTextChars<'_>,
 ) -> Option<HashMap<usize, u32>> {
-    let page = probe?.pages().get(index).ok()?;
+    let probe = probe?;
+    if original.len() > 65536 {
+        return None;
+    }
+    let page = probe.first.pages().get(index).ok()?;
+    let confirm = probe.check.pages().get(index).ok()?;
+    let check = confirm.text().ok()?;
+    let other = check.chars();
     let text = page.text().ok()?;
+    if text.chars().len() != other.len() || other.len() > 65536 {
+        return None;
+    }
     let mut markers = HashMap::new();
     for c in text.chars().iter() {
         let n = c.unicode_value();
         if (MARK..MARK + 10).contains(&n)
             && let Some(key) = location(&c)
         {
+            let witness = other.get(c.index()).ok()?;
+            if witness.unicode_value() != CHECK + (n - MARK) || location(&witness) != Some(key) {
+                continue;
+            }
+            let name = c.font_name();
+            if markers.len() >= MAX_TAGS || name.is_empty() || name.len() > 256 {
+                return None;
+            }
             markers
                 .entry(key)
                 .and_modify(|v| *v = None)
-                .or_insert(Some((n, c.font_name())));
+                .or_insert(Some((n, name)));
         }
     }
     if markers.is_empty() {
@@ -358,12 +425,21 @@ mod tests {
     }
 
     #[test]
+    fn budget_before_asking_pdfium_to_expand_compressed_objects() {
+        assert!(modest_trailer(b"trailer << /Size 12 /Root 1 0 R >>"));
+        assert!(modest_trailer(b"<</Size 11/Type/XRef>>stream"));
+        assert!(!modest_trailer(b"/Size 12 /Size 150000"));
+        assert!(!modest_trailer(b"/Size 99999999999999999999999999"));
+        assert!(!modest_trailer(b"missing trailer"));
+    }
+
+    #[test]
     fn ignore_stream_bodies_and_untrusted_offsets() {
         let s = format!("1 0 obj\r\n<< /Length 45 >>\r\nstream\n{SET}\nendstream\r\nendobj\r\n");
         let x = "xref\r\n1 1\r\n0000000000 00000 n\r\ntrailer\r\n";
         let bytes = format!("{s}{x}");
         assert!(dictionaries(bytes.as_bytes(), s.len()).unwrap().is_empty());
         assert!(dictionaries(bytes.as_bytes(), usize::MAX).is_none());
-        assert!(overlay(Vec::new()).is_none());
+        assert!(overlay(&mut Vec::new(), MARK).is_none());
     }
 }
