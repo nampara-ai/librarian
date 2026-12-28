@@ -1280,7 +1280,8 @@ fn page_elements(
                     }
                     super::tables::columns::regroup(ctx, &mut table);
                 }
-                let second = super::tables::refine::separate_statement(ctx, &mut table);
+                let second = super::tables::ledger::separate(ctx, &mut table, &grids)
+                    .or_else(|| super::tables::refine::separate_statement(ctx, &mut table));
                 let replacement = if second.is_none() && compare::eligible(ctx, &table) {
                     candidates
                         .get_or_insert_with(|| {

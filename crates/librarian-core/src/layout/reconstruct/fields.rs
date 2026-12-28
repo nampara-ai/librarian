@@ -100,6 +100,29 @@ fn compose(page: &PageInput, table: &Element, index: usize, cells: &[Cell]) -> E
     e
 }
 
+// A model can identify labelled rows at the same time as a larger
+// table. Keep only pairs independently covered by that field region.
+fn questions(page: &PageInput, t: &Element) -> bool {
+    t.evidence == Evidence::Model
+        && !t.continues
+        && t.cols == 2
+        && t.rows >= 2
+        && t.cells.len() == 2 * t.rows as usize
+        && t.cells.chunks_exact(2).all(|pair| {
+            pair[0].col == 0
+                && pair[1].col == 1
+                && pair[0].row == pair[1].row
+                && pair[0].text.trim_end().ends_with(['?', ':'])
+                && pair
+                    .iter()
+                    .all(|c| !c.header && !c.words.is_empty() && c.rowspan == 1 && c.colspan == 1)
+        })
+        && page.regions.iter().flatten().any(|r| {
+            r.kind == super::RegionKind::KeyValueRegion
+                && r.bbox.grow(2.0).intersection_area(&t.bbox) >= 0.80 * t.bbox.area()
+        })
+}
+
 pub(super) fn separate(
     elements: &mut Vec<Element>,
     body: &[usize],
@@ -113,9 +136,8 @@ pub(super) fn separate(
         let table = &elements[i];
         if !continuation
             && table.role == Role::Table
-            && table.rows == 1
             && let Some(&p) = index.get(&table.page)
-            && matches(pages[p], fonts, table)
+            && (matches(pages[p], fonts, table) || questions(pages[p], table))
         {
             fields.push((i, p));
         }

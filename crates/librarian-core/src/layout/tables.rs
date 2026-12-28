@@ -5,6 +5,7 @@ pub(super) mod bounds;
 pub(super) mod columns;
 pub(super) mod framed;
 pub(super) mod grouped;
+pub(super) mod ledger;
 pub mod open;
 pub(super) mod paint;
 pub(super) mod paired_rows;
