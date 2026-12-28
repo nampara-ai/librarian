@@ -331,8 +331,34 @@ pub(super) fn describe(r: &Report, item: &Item<'_>) -> String {
                 }
                 _ => "Page sizes differ. Full page bounds".into(),
             };
+            let mut regions = String::new();
+            if !v.regions.is_empty() {
+                regions.push_str(&format!("\nRegions ({}):", v.regions.len()));
+                for reg in v.regions.iter().take(8) {
+                    let kind = match reg.kind {
+                        librarian_native::studio::comparison::VisualChangeKind::Removed => {
+                            "removed"
+                        }
+                        librarian_native::studio::comparison::VisualChangeKind::Added => "added",
+                        librarian_native::studio::comparison::VisualChangeKind::Changed => {
+                            "changed"
+                        }
+                    };
+                    regions.push_str(&format!(
+                        "\n  {kind} · {} px · {}",
+                        reg.changed_pixels,
+                        bbox(reg.bbox)
+                    ));
+                }
+                if v.regions.len() > 8 || v.omitted_regions > 0 {
+                    regions.push_str(&format!(
+                        "\n  +{} more regions",
+                        v.regions.len().saturating_sub(8) + v.omitted_regions
+                    ));
+                }
+            }
             format!(
-                "{}Original pages · max edge {} px\n{why}\nA p{} · {}\nB p{} · {}\nPDF points from top left. Excludes project edits.",
+                "{}Original pages · max edge {} px\n{why}\nA p{} · {}\nB p{} · {}{regions}\nPDF points from top left. Excludes project edits.",
                 check(v.uncertain),
                 r.appearance.max_edge_pixels,
                 v.left,

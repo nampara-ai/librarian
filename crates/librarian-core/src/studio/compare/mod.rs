@@ -124,9 +124,43 @@ pub struct Comparison {
     /// occurs at the very end of a long document.
     #[serde(skip)]
     secondary_details: Vec<usize>,
+    /// Paired picture blocks on matching pages with equal crop/asset metadata,
+    /// checked against rendered page pixels by the native comparator.
+    #[serde(skip)]
+    unchecked_pictures: Vec<(u32, u32, String, String, bool)>,
 }
 
 impl Comparison {
+    /// Paired picture blocks (`(left_page, right_page, left_id, right_id, uncertain)`)
+    /// that have not already been flagged for crop or asset metadata changes.
+    pub fn unchecked_picture_pairs(&self) -> &[(u32, u32, String, String, bool)] {
+        &self.unchecked_pictures
+    }
+
+    /// Record a `Kind::Picture` change when rendered page pixels inside a paired
+    /// picture block differ between the two source PDFs.
+    pub fn record_picture_appearance_change(
+        &mut self,
+        left: &SourceMap,
+        right: &SourceMap,
+        left_id: &str,
+        right_id: &str,
+        uncertain: bool,
+    ) {
+        let Some(x) = left.blocks.iter().find(|b| b.element.id == left_id) else {
+            return;
+        };
+        let Some(y) = right.blocks.iter().find(|b| b.element.id == right_id) else {
+            return;
+        };
+        self.record(Kind::Picture, uncertain, || {
+            (
+                Some(passages::whole(left, x)),
+                Some(passages::whole(right, y)),
+            )
+        });
+    }
+
     fn record(
         &mut self,
         kind: Kind,
@@ -265,6 +299,9 @@ pub fn compare(left: &SourceMap, right: &SourceMap, same_base: bool) -> Option<C
         }
         if x.crop != y.crop || e.image_asset != f.image_asset {
             out.record(Kind::Picture, uncertain, block);
+        } else if e.role == Role::Picture && f.role == Role::Picture && !detached {
+            out.unchecked_pictures
+                .push((e.page, f.page, e.id.clone(), f.id.clone(), uncertain));
         }
         if e.role == Role::Table || f.role == Role::Table {
             if let Some(pairs) = cells::paired(e, f) {
