@@ -36,8 +36,11 @@ struct Walk<'o> {
     hidden: u64,
     depth: u32,
     pages: bool,
-    /// Pictures inside a line, with the file each shows. They follow the line.
+    /// Pictures inside a line, with the file each shows. They follow the line,
+    /// or the list that the line belongs to.
     pending: Vec<Option<String>>,
+    /// The line ends with the description of a picture.
+    described: bool,
 }
 
 fn element<'a>(node: Knot<'a>) -> Option<&'a Element> {
@@ -292,6 +295,7 @@ pub fn write(text: &str, out: &mut Builder) -> u64 {
         depth: 0,
         pages: false,
         pending: Vec::new(),
+        described: false,
     };
     walk.source = visible(tree.tree.root());
     walk.children(tree.tree.root(), &Setting::default());
@@ -312,6 +316,9 @@ impl Walk<'_> {
     }
 
     fn text(&mut self, text: &str, setting: &Setting) {
+        if std::mem::take(&mut self.described) && text.starts_with(char::is_alphanumeric) {
+            self.line.push(" ", &Style::default());
+        }
         if setting.pre {
             self.line.push(text, &setting.style);
             return;
@@ -350,6 +357,9 @@ impl Walk<'_> {
     }
 
     fn flush_pictures(&mut self) {
+        if !self.lists.is_empty() {
+            return;
+        }
         for part in std::mem::take(&mut self.pending) {
             self.out.picture("", part);
         }
@@ -357,6 +367,7 @@ impl Walk<'_> {
 
     fn close(&mut self, setting: &Setting) {
         let line = std::mem::take(&mut self.line);
+        self.described = false;
         if line.is_blank() {
             if setting.furniture.is_none() {
                 self.flush_pictures();
@@ -485,6 +496,7 @@ impl Walk<'_> {
                 self.close(&inner);
                 self.lists.pop();
                 self.label = None;
+                self.flush_pictures();
                 return;
             }
             "li" => {
@@ -582,10 +594,17 @@ impl Walk<'_> {
             .zip(e.attr("src"))
             .filter(|(_, target)| !target.contains(':'))
             .map(|(folder, target)| joined(folder, &unquoted(target)));
-        if self.line.is_blank() && self.label.is_none() {
+        let listed = described.is_empty() && !self.lists.is_empty();
+        if self.line.is_blank() && self.label.is_none() && !listed {
             self.out.picture(described, part);
         } else if !described.is_empty() {
+            // A picture of one letter is the first letter of its word.
+            let word = described.chars().nth(1).is_some();
+            if word && self.line.text.ends_with(char::is_alphanumeric) {
+                self.line.push(" ", &Style::default());
+            }
             self.line.mark(described, &setting.style);
+            self.described = word;
         } else {
             self.pending.push(part);
         }
@@ -739,6 +758,7 @@ impl Walk<'_> {
             depth: self.depth + 1,
             pages: false,
             pending: Vec::new(),
+            described: false,
         };
         let inner = Setting {
             style: element(node)
@@ -783,6 +803,7 @@ mod tests {
               <tr><td>B</td><td><img src="g.png" width="16" height="16" alt="Operational"></td></tr>
             </table>
             <p>Inline diagram: <img src="chart.png" width="400" height="240"></p>
+            <ul><li><img src="flag.png" alt="Flag">Peru<img src="p.jpg"></li><li><img src="o.png" alt="O">slo</li></ul>
         </body></html>"#;
         let mut builder = Builder::new();
         let source = write(html, &mut builder);
@@ -806,6 +827,16 @@ mod tests {
             .iter()
             .filter(|e| e.role == Role::Picture && e.text.is_empty())
             .count();
-        assert_eq!(undescribed, 1, "inline unlabelled diagram must be emitted");
+        assert_eq!(undescribed, 2, "inline unlabelled pictures must be emitted");
+        let end: Vec<(Role, &str)> = doc
+            .elements
+            .iter()
+            .rev()
+            .take(3)
+            .map(|e| (e.role, e.text.as_str()))
+            .collect();
+        assert_eq!(end[0], (Role::Picture, ""), "after the list, not inside it");
+        assert_eq!(end[1].1, "• Oslo");
+        assert_eq!(end[2].1, "• Flag Peru");
     }
 }
