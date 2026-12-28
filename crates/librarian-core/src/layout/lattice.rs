@@ -213,8 +213,11 @@ fn reconcile_joints(
     left: f32,
     right: f32,
 ) {
-    let mut i = 1;
-    while i < ys.len() {
+    // A header above a borderless body also has short endpoints.
+    // Join only between two independently drawn neighboring rows.
+    let anchored = |y: f32| hs.iter().any(|s| s.drawn && (s.at - y).abs() <= SNAP);
+    let mut i = 2;
+    while i + 1 < ys.len() {
         let (a, b) = (ys[i - 1], ys[i]);
         if b - a <= 2. * SNAP {
             let mut nearby = hs
@@ -226,6 +229,8 @@ fn reconcile_joints(
                 && line.at - a <= SNAP
                 && b - line.at <= SNAP
                 && nearby.next().is_none()
+                && anchored(ys[i - 2])
+                && anchored(ys[i + 1])
                 && !words.iter().any(|w| {
                     let r = w.bbox;
                     // A label spanning both rows outside the drawn portion
@@ -1048,10 +1053,16 @@ fn a_short_joint_uses_a_drawn_bar_once() {
     };
     let read = |lines: &[Stroke], words: &[super::Word]| {
         let mut rows = vec![0., 28.4, 31.8, 60.];
-        reconcile_joints(&mut rows, lines, words, 0., 100.);
+        let mut bounded = vec![Stroke { at: 0., ..bar }, Stroke { at: 60., ..bar }];
+        bounded.extend_from_slice(lines);
+        reconcile_joints(&mut rows, &bounded, words, 0., 100.);
         rows
     };
     assert_eq!(read(&[bar], &[]), vec![0., 30., 60.]);
+    let mut rows = vec![0., 28.4, 31.8, 60., 90.];
+    let sparse = [Stroke { at: 0., ..bar }, bar, Stroke { at: 90., ..bar }];
+    reconcile_joints(&mut rows, &sparse, &[], 0., 100.);
+    assert_eq!(rows.len(), 5);
     assert_eq!(
         read(
             &[Stroke {
