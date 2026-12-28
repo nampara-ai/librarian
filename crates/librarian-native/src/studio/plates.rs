@@ -70,7 +70,7 @@ pub(super) fn png(image: &DynamicImage) -> Result<Vec<u8>> {
 }
 
 pub(super) struct Render {
-    pub trim: bool,
+    pub trim: Option<surface::Content>,
     pub inspect: bool,
 }
 
@@ -78,11 +78,10 @@ impl Render {
     pub fn encode(&self, region: DynamicImage) -> Result<Plate> {
         let (width, height) = region.dimensions();
         let likely_blank = self.inspect && surface::likely_blank(&region);
-        let trim = if self.trim {
-            surface::trim(&region)
-        } else {
-            None
-        };
+        let trim = self
+            .trim
+            .as_ref()
+            .and_then(|content| surface::trim(&region, content));
         let bytes = match trim {
             Some((x, y, w, h)) => png(&region.crop_imm(x, y, w, h))?,
             None => png(&region)?,

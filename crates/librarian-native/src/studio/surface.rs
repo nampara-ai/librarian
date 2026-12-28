@@ -4,38 +4,51 @@ use image::{DynamicImage, GenericImageView};
 
 type Bounds = (u32, u32, u32, u32);
 
-pub(super) fn trim(image: &DynamicImage) -> Option<Bounds> {
+/// Normalized source word positions for an automatic Reading image.
+pub(super) struct Content {
+    pub physical_edges: [bool; 2],
+    pub labels: Option<[f32; 4]>,
+    pub first_line: Vec<[f32; 4]>,
+    /// A small verified strip below the source rectangle. Used only for
+    /// checking continuous strokes. Never published or saved to the project.
+    pub below: Option<DynamicImage>,
+}
+
+impl Content {
+    pub fn needs_context(&self) -> bool {
+        self.first_line.len() >= 2
+    }
+    pub fn observe(&mut self, page: &DynamicImage, x: u32, y: u32, width: u32) {
+        if self.needs_context() && width <= 4200 && page.height().saturating_sub(y) >= 12 {
+            self.below = Some(page.crop_imm(x, y, width, 12));
+        }
+    }
+}
+
+mod margins;
+
+pub(super) fn trim(image: &DynamicImage, content: &Content) -> Option<Bounds> {
     let paper = paper_color(image)?;
     let (w, h) = image.dimensions();
-    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
-    let mut hits = 0;
-    scan(image, paper, |x, y| {
-        // Each hit describes a 3 by 3 window ending at (x, y).
-        left = left.min(x.saturating_sub(2));
-        top = top.min(y.saturating_sub(2));
-        right = right.max(x + 1);
-        bottom = bottom.max(y + 1);
-        hits += 1;
-        false
-    });
-    if hits < 16 {
-        return None;
-    }
-
-    // Leave narrow margins alone. Decide each side independently so a mark
-    // touching one edge does not prevent trimming the opposite margin.
-    let pad = (w.min(h) / 80).max(4);
-    let inset = |margin: u32, extent: u32| {
-        if margin >= (3 * pad).max(extent / 25) {
+    let pad = (w.min(h) / 80).max(5);
+    let [left, top, right, bottom] = margins::extent(image, paper, content, pad)?;
+    let inset = |margin: u32, total: u32, boundary: bool| {
+        if margin
+            >= if boundary {
+                2 * pad
+            } else {
+                (3 * pad).max(total / 25)
+            }
+        {
             margin - pad
         } else {
             0
         }
     };
-    let x = inset(left, w);
-    let y = inset(top, h);
-    let width = w - x - inset(w - right, w);
-    let height = h - y - inset(h - bottom, h);
+    let x = inset(left, w, content.physical_edges[0]);
+    let y = inset(top, h, false);
+    let width = w - x - inset(w - right, w, content.physical_edges[1]);
+    let height = h - y - inset(h - bottom, h, false);
     (width < w || height < h).then_some((x, y, width, height))
 }
 
