@@ -1,0 +1,138 @@
+{
+  "counts": {
+    "opening": {
+      "absent": 79,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 947,
+      "exact": 947,
+      "held": 0,
+      "missing": 0,
+      "negative": 449,
+      "negative_exact": 449,
+      "pages": 9,
+      "repeated": 33,
+      "repeated_exact": 33,
+      "repeated_negative": 19,
+      "repeated_negative_exact": 19,
+      "reused": 0,
+      "rows": 342,
+      "targets": 947,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "total": {
+      "absent": 79,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 947,
+      "exact": 947,
+      "held": 0,
+      "missing": 0,
+      "negative": 449,
+      "negative_exact": 449,
+      "pages": 9,
+      "repeated": 33,
+      "repeated_exact": 33,
+      "repeated_negative": 19,
+      "repeated_negative_exact": 19,
+      "reused": 0,
+      "rows": 342,
+      "targets": 947,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "inputs": "109fb25fa09581d48b250a4e656fec64a1c774f904df434791c07f730ed00404",
+  "reader": "0dc4c097bc67f62f0ad0b0b379c4619322e1eaa0d3ec8da3a2c84e0685df600c",
+  "receipts": {
+    "t000": {
+      "base": "d8539c21c01363b13fd7d05de319ff77f94f9d8fa408e62ed5fcefd31f4f057f",
+      "index": "2f192ae8c15d9895532590fc18b5750908c638ec77e820f4d56ff21c19b8a68c",
+      "limits": 0,
+      "pages": 134,
+      "projection": "beefecefe2f6ede78658a042739f0510a3445701e1d9f1f95d9e32cbff5cf729",
+      "words": 76778
+    },
+    "t001": {
+      "base": "b35d880767267f80c549803517f969c2c6fb349c471e53ee7770b54111cf5f1e",
+      "index": "968eaf36eff85656272a902d0ec875a228c84153b41b88a6a046347e1de35d5b",
+      "limits": 0,
+      "pages": 492,
+      "projection": "3b1fd9c582f2406124c447b234d1362d12ba55bb1fe745b1fe26750d0aec4505",
+      "words": 202179
+    },
+    "t002": {
+      "base": "a2a9f002c50c8c1dacc053f430c48679e69cc9d3a13245b34d5ac93703e63649",
+      "index": "ae87ce28d35f0ed682af34df427965274e1d8378f27862fd46f048cf67d4b5bb",
+      "limits": 0,
+      "pages": 96,
+      "projection": "9daed4f275728b7f9b92e8632a625b8ddbfa3c665d04b8b1b269a87bd6bb4d00",
+      "words": 57435
+    },
+    "t003": {
+      "base": "f74d019234e7a339eccea06d29274a50a7b7139a8b4bf29ca9f56ba40f2cd411",
+      "index": "a37f9334e6e30e4690cba63aeaa226d2db2d76880f56413b331e6ad2cc6cc716",
+      "limits": 0,
+      "pages": 200,
+      "projection": "f74d019234e7a339eccea06d29274a50a7b7139a8b4bf29ca9f56ba40f2cd411",
+      "words": 121308
+    },
+    "t004": {
+      "base": "598de1bc33accf3ef2fb769f56ebaa40ffaa16b8fc42bbbfdb51331862bef2ad",
+      "index": "90986375b9b7beba9b04db765e32fb0319047338e183681777034ab3c35f311e",
+      "limits": 0,
+      "pages": 104,
+      "projection": "3c47169a8e69eb6947ef98d6f5edb06c40bd1026a49029f60e23933c99b7831c",
+      "words": 59878
+    },
+    "t005": {
+      "base": "c3328fc7f991d59a131c5e015c96738efde08dc071464cc57daadeebd4f95c88",
+      "index": "4fe1ea98d66f22e336537c28034e2f7b5787bf11770950a4e58d56971c11541d",
+      "limits": 0,
+      "pages": 86,
+      "projection": "4a1cd1f9184944bd762db8aee1bc1f8a94535bf7ed0931303314ae063477de54",
+      "words": 43648
+    },
+    "t006": {
+      "base": "23d6508f1e5adb7456fb12cf502f78c64c992724e0a623725c06ececfcd011a8",
+      "index": "6240b823618b378ede1693e41ef61b9bebec3438ce07f0fcebed580b6f076f20",
+      "limits": 0,
+      "pages": 97,
+      "projection": "4a65ea87e1774b9b66c660c7e7a4305f7746acbfa6560afb2eecbe29e559a732",
+      "words": 52105
+    },
+    "t007": {
+      "base": "a7bae5e8ee9be145d138c5a4b3a6557a93a16d1c1fb3a264954bce2bb7926e7a",
+      "index": "a8a30b01331d6e4a928eee8a33311dfb289c486f3b8a2f4f90681fd4088920da",
+      "limits": 0,
+      "pages": 117,
+      "projection": "472f3b5c62cc5dda422ce278c39c5a52a4311061ddf589f5eabedce332b5aa97",
+      "words": 64811
+    },
+    "t008": {
+      "base": "cdb935c95ba8592efdf2bbed3a4b1268b38af4b43fe49a3f90c3f5eb61a323e5",
+      "index": "420c4976ed5b9ed2dcc560fe3a144b963654e74084ac883a657ad6c65311e192",
+      "limits": 0,
+      "pages": 84,
+      "projection": "36d22cb78a8500158c76e606b84ea7a5763e7961af9c974356d338fbb9134518",
+      "words": 54450
+    }
+  },
+  "scorer": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+  "script": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+  "stats": {
+    "documents": 9,
+    "limits": 0,
+    "pages": 1410,
+    "rows": 3453,
+    "words": 732592
+  },
+  "study": "replication"
+}

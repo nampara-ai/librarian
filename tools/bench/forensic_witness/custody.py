@@ -67,7 +67,7 @@ class Paper:
                 return False
         return True
 
-    def fault(self, label, ids):
+    def fault(self, label, ids, bounds=()):
         # A footnote alone cannot establish a baseline for an alphabetic label.
         text = [i for i in label if any(c.isalpha() for c in self.words[i]["text"])]
         digits = [
@@ -112,6 +112,16 @@ class Paper:
         right = line[b + 1].t if b + 1 < len(line) else ""
         if left == "(" or right == ")":
             return "omitted_parenthesis"
+        # A leading or trailing minus can stand several spaces from the amount.
+        # The same mark in an adjacent empty lane can denote missing data.
+        # Hold a possible omission inside this cell. Never infer a replacement.
+        if len(bounds) == 2:
+            lo, hi = bounds
+            for pos in (a - 1, b + 1):
+                if 0 <= pos < len(line):
+                    token = line[pos]
+                    if token.t.translate(physical.NEG) == "-" and lo < token.left < token.r < hi:
+                        return "omitted_minus"
         return None
 
 
@@ -163,11 +173,14 @@ def audit(doc, report, h):
                     flags.append("unbound_bracket")
         meta = result["tables"][t["id"]]
         meta["review"] = [*meta["review"], *flags]
+    by_id = {t["id"]: t for t in tables}
     for row in result["rows"]:
         paper = sheet(row["page"])
+        edges = by_id[row["table"]]["rows"][row["row"]].get("edges") or ()
         for cell in row["cells"]:
             cell["review"].extend(issues[row["table"]])
-            fault = paper.fault(row["label_words"], cell["words"])
+            j = cell["column"]
+            fault = paper.fault(row["label_words"], cell["words"], edges[j : j + 2])
             if fault:
                 cell["review"].append(fault)
     return result

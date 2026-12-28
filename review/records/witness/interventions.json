@@ -1,0 +1,506 @@
+{
+  "panels": {
+    "beyond": {
+      "projection": "67f378676a930351da36bd7a24f65360160399d1d713bd395102a602074575a8",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 3787,
+        "documents": 10,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 590,
+        "rows": 590,
+        "scale_prior_accepted": 6,
+        "scale_specific_veto": 6,
+        "scale_trials": 6,
+        "scale_verified_accepted": 0,
+        "tables": 10,
+        "verified_held": 0,
+        "verified_open": 590
+      }
+    },
+    "close": {
+      "projection": "1efee927c524f7b6a7065aa5d8ca0d046869fc82b8df9a7e0d503c1a367dcdb7",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 1150,
+        "documents": 12,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 442,
+        "rows": 442,
+        "scale_prior_accepted": 7,
+        "scale_specific_veto": 7,
+        "scale_trials": 7,
+        "scale_verified_accepted": 0,
+        "tables": 12,
+        "verified_held": 0,
+        "verified_open": 442
+      }
+    },
+    "counter": {
+      "projection": "e58c436be88f41368b1e5e8dd22d904897f2a72eee702c2da85ffbb04ea4cb43",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 984,
+        "documents": 36,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "parentheses_prior_accepted": 79,
+        "parentheses_specific_veto": 79,
+        "parentheses_trials": 79,
+        "parentheses_verified_accepted": 0,
+        "prefix_prior_accepted": 30,
+        "prefix_specific_veto": 30,
+        "prefix_trials": 30,
+        "prefix_verified_accepted": 0,
+        "prior_held": 0,
+        "prior_open": 228,
+        "rows": 228,
+        "suffix_prior_accepted": 36,
+        "suffix_specific_veto": 36,
+        "suffix_trials": 36,
+        "suffix_verified_accepted": 0,
+        "tables": 33,
+        "verified_held": 0,
+        "verified_open": 228
+      }
+    },
+    "economic": {
+      "projection": "e57421c7c7e75958024d3c945bde79ade186fafa542b2b80cbd9cdf66ed04882",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 10174,
+        "documents": 24,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 1140,
+        "rows": 1140,
+        "scale_prior_accepted": 24,
+        "scale_specific_veto": 24,
+        "scale_trials": 24,
+        "scale_verified_accepted": 0,
+        "tables": 24,
+        "verified_held": 0,
+        "verified_open": 1140
+      }
+    },
+    "finalfresh": {
+      "projection": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 537,
+        "documents": 6,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 214,
+        "rows": 214,
+        "scale_prior_accepted": 4,
+        "scale_specific_veto": 4,
+        "scale_trials": 4,
+        "scale_verified_accepted": 0,
+        "tables": 5,
+        "verified_held": 0,
+        "verified_open": 214,
+        "year_prior_accepted": 1,
+        "year_specific_veto": 1,
+        "year_trials": 1,
+        "year_verified_accepted": 0
+      }
+    },
+    "finalpages": {
+      "projection": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 522,
+        "documents": 4,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 197,
+        "rows": 197,
+        "scale_prior_accepted": 4,
+        "scale_specific_veto": 4,
+        "scale_trials": 4,
+        "scale_verified_accepted": 0,
+        "tables": 8,
+        "verified_held": 0,
+        "verified_open": 197
+      }
+    },
+    "fiscal": {
+      "projection": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 1480,
+        "documents": 14,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 535,
+        "rows": 535,
+        "scale_prior_accepted": 6,
+        "scale_specific_veto": 6,
+        "scale_trials": 6,
+        "scale_verified_accepted": 0,
+        "tables": 15,
+        "verified_held": 0,
+        "verified_open": 535,
+        "year_prior_accepted": 1,
+        "year_specific_veto": 1,
+        "year_trials": 1,
+        "year_verified_accepted": 0
+      }
+    },
+    "fresh": {
+      "projection": "718b918d61109d60e5335436979a2172a73d1af95bcd373d60578040c1d2b729",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 1033,
+        "documents": 10,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 372,
+        "rows": 372,
+        "scale_prior_accepted": 1,
+        "scale_specific_veto": 1,
+        "scale_trials": 1,
+        "scale_verified_accepted": 0,
+        "tables": 10,
+        "verified_held": 0,
+        "verified_open": 372
+      }
+    },
+    "hard": {
+      "projection": "a274d353e9529e7c970e864c16c6a0fe92d7f7e1d40b03491ab9333448114065",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 581,
+        "documents": 6,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 205,
+        "rows": 205,
+        "scale_prior_accepted": 3,
+        "scale_specific_veto": 3,
+        "scale_trials": 3,
+        "scale_verified_accepted": 0,
+        "tables": 7,
+        "verified_held": 0,
+        "verified_open": 205
+      }
+    },
+    "leaders": {
+      "projection": "a6033b51136588c8a327d45a472a351675dc131c04899f1aa09e3384c099ba75",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 271,
+        "documents": 3,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 92,
+        "rows": 92,
+        "scale_prior_accepted": 1,
+        "scale_specific_veto": 1,
+        "scale_trials": 1,
+        "scale_verified_accepted": 0,
+        "tables": 3,
+        "verified_held": 0,
+        "verified_open": 92
+      }
+    },
+    "locked": {
+      "projection": "279436ec7ecc680ed37ebf5edd1c2e61e9c1788958a7455fb16d08552cddcd0d",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 742,
+        "documents": 7,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 275,
+        "rows": 275,
+        "scale_prior_accepted": 6,
+        "scale_specific_veto": 6,
+        "scale_trials": 6,
+        "scale_verified_accepted": 0,
+        "tables": 7,
+        "verified_held": 0,
+        "verified_open": 275
+      }
+    },
+    "lockedgov": {
+      "projection": "b2941f2c6c723bc9f5faa2076b98b22b53c2476fdb5da1dc450c527fb921f4e8",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 1478,
+        "documents": 4,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 172,
+        "rows": 172,
+        "scale_prior_accepted": 4,
+        "scale_specific_veto": 4,
+        "scale_trials": 4,
+        "scale_verified_accepted": 0,
+        "tables": 4,
+        "verified_held": 0,
+        "verified_open": 172
+      }
+    },
+    "pages": {
+      "projection": "42f7ec305ff2e0e866942ac443cdb77c29e3eb6be0a5e719a10c711ecc7eeb52",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 542,
+        "documents": 4,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 221,
+        "rows": 221,
+        "scale_prior_accepted": 2,
+        "scale_specific_veto": 2,
+        "scale_trials": 2,
+        "scale_verified_accepted": 0,
+        "tables": 11,
+        "verified_held": 0,
+        "verified_open": 221
+      }
+    },
+    "parallel": {
+      "projection": "018e3b68450e21a2c29df1c00ebd537757805e3c96a0904837b0d256a7a6440b",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 445,
+        "documents": 4,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 177,
+        "rows": 177,
+        "scale_prior_accepted": 6,
+        "scale_specific_veto": 6,
+        "scale_trials": 6,
+        "scale_verified_accepted": 0,
+        "tables": 9,
+        "verified_held": 0,
+        "verified_open": 177
+      }
+    },
+    "quarterly": {
+      "projection": "f1093078585c916f7de7d1e0da1b283114b3a78afc98c4c69ab2fecf96809364",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 13568,
+        "documents": 24,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 768,
+        "rows": 768,
+        "tables": 24,
+        "verified_held": 0,
+        "verified_open": 768
+      }
+    },
+    "repeat": {
+      "projection": "6373f7b0467902e7636d4744f7c8bfcbf053a1ba831736c68d539d771cb88566",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 1394,
+        "documents": 14,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 497,
+        "rows": 497,
+        "scale_prior_accepted": 7,
+        "scale_specific_veto": 7,
+        "scale_trials": 7,
+        "scale_verified_accepted": 0,
+        "tables": 14,
+        "verified_held": 0,
+        "verified_open": 497
+      }
+    },
+    "replication": {
+      "projection": "d978e49caccc2cdeacb9ecb87d829f6127b2f3194fff68aa2b8a3e06866b24c4",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 947,
+        "documents": 9,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 342,
+        "rows": 342,
+        "scale_prior_accepted": 6,
+        "scale_specific_veto": 6,
+        "scale_trials": 6,
+        "scale_verified_accepted": 0,
+        "tables": 9,
+        "verified_held": 0,
+        "verified_open": 342
+      }
+    },
+    "temporal": {
+      "projection": "603b5395096faef04e042c07aed1d195099318a4c328d9e1d9a170ac2b3eb488",
+      "scripts": {
+        "attacks.py": "c8c75974300bfa1ccfe862ea930866e6bb61f8aed73513ba723a9b5c03d2aa51",
+        "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e"
+      },
+      "stats": {
+        "cells": 2063,
+        "documents": 5,
+        "neighbor_prior_accepted": 4,
+        "neighbor_specific_veto": 4,
+        "neighbor_trials": 4,
+        "neighbor_verified_accepted": 0,
+        "new_cell_holds": 0,
+        "new_row_holds": 0,
+        "prior_held": 0,
+        "prior_open": 295,
+        "rows": 295,
+        "scale_prior_accepted": 5,
+        "scale_specific_veto": 5,
+        "scale_trials": 5,
+        "scale_verified_accepted": 0,
+        "tables": 5,
+        "verified_held": 0,
+        "verified_open": 295
+      }
+    }
+  },
+  "totals": {
+    "cells": 41698,
+    "documents": 196,
+    "neighbor_prior_accepted": 4,
+    "neighbor_specific_veto": 4,
+    "neighbor_trials": 4,
+    "neighbor_verified_accepted": 0,
+    "new_cell_holds": 0,
+    "new_row_holds": 0,
+    "parentheses_prior_accepted": 79,
+    "parentheses_specific_veto": 79,
+    "parentheses_trials": 79,
+    "parentheses_verified_accepted": 0,
+    "prefix_prior_accepted": 30,
+    "prefix_specific_veto": 30,
+    "prefix_trials": 30,
+    "prefix_verified_accepted": 0,
+    "prior_held": 0,
+    "prior_open": 6762,
+    "rows": 6762,
+    "scale_prior_accepted": 92,
+    "scale_specific_veto": 92,
+    "scale_trials": 92,
+    "scale_verified_accepted": 0,
+    "suffix_prior_accepted": 36,
+    "suffix_specific_veto": 36,
+    "suffix_trials": 36,
+    "suffix_verified_accepted": 0,
+    "tables": 210,
+    "verified_held": 0,
+    "verified_open": 6762,
+    "year_prior_accepted": 2,
+    "year_specific_veto": 2,
+    "year_trials": 2,
+    "year_verified_accepted": 0
+  }
+}

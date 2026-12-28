@@ -1,0 +1,122 @@
+{
+  "counts": {
+    "continuation": {
+      "absent": 27,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 135,
+      "exact": 135,
+      "held": 0,
+      "missing": 0,
+      "negative": 35,
+      "negative_exact": 35,
+      "pages": 4,
+      "repeated": 11,
+      "repeated_exact": 11,
+      "repeated_negative": 5,
+      "repeated_negative_exact": 5,
+      "reused": 0,
+      "rows": 54,
+      "targets": 135,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "opening": {
+      "absent": 42,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 387,
+      "exact": 387,
+      "held": 0,
+      "missing": 0,
+      "negative": 200,
+      "negative_exact": 200,
+      "pages": 4,
+      "repeated": 6,
+      "repeated_exact": 6,
+      "repeated_negative": 4,
+      "repeated_negative_exact": 4,
+      "reused": 0,
+      "rows": 143,
+      "targets": 387,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    },
+    "total": {
+      "absent": 69,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 522,
+      "exact": 522,
+      "held": 0,
+      "missing": 0,
+      "negative": 235,
+      "negative_exact": 235,
+      "pages": 8,
+      "repeated": 17,
+      "repeated_exact": 17,
+      "repeated_negative": 9,
+      "repeated_negative_exact": 9,
+      "reused": 0,
+      "rows": 197,
+      "targets": 522,
+      "unknown_label": 0,
+      "unknown_period": 0,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "inputs": "3b5ab678d882419416ce0645e66dace190345764948ee981fb25b362fbea813b",
+  "reader": "0dc4c097bc67f62f0ad0b0b379c4619322e1eaa0d3ec8da3a2c84e0685df600c",
+  "receipts": {
+    "u0": {
+      "base": "b4317c578b90106ca53c4a888f61e0f5e04748ac50110cc64e510ecbeeafbf8c",
+      "index": "81786cbb3be4cbab60d54dcf7f2a19d3a58c95dab1c3e1ecbf6a2d70e9ecc705",
+      "limits": 0,
+      "pages": 130,
+      "projection": "26c9e5becfb0c5d3d31cbe48bcce5c7cba9a559b81746014e706951997d580ff",
+      "words": 64509
+    },
+    "u1": {
+      "base": "d342375a3b719d0fc2747927246a1ead51582816f29c9841995eeb52728163e7",
+      "index": "ae29218998a9cd47dc7b7db0b55a38e634b6b366bead80297877c3286dd03546",
+      "limits": 0,
+      "pages": 192,
+      "projection": "9faa030f8279dceb12b263b9a0c8c2cb4faf769f584b01e5c436e1f879871e99",
+      "words": 110261
+    },
+    "u2": {
+      "base": "514c123b2b54e33563ec4dfc0cb12a524aa80728ed0c60650233f3961300cecb",
+      "index": "54d2ff66054a1eac6a10c0d02110ea2bb013b1050b10ee27c97c4ad3c1bd123d",
+      "limits": 0,
+      "pages": 149,
+      "projection": "f10f7d33ac71c0ddb7d6568c85bfc57e81ab5685d08df1a5408b1b39c89118a7",
+      "words": 94523
+    },
+    "u3": {
+      "base": "9c15014e137a860f5b0027a32d6e6f25ffd00aecd494d57f87e37a898b503a0b",
+      "index": "7e4729b39e5d949df2b0a0d4ebf4f4a4a9aa64cd5b86d8215034b49e44972f46",
+      "limits": 0,
+      "pages": 106,
+      "projection": "79b1404345530e6222291072e58d27187ba9dbf69d2b3e3d91b0da6fd8311b7a",
+      "words": 65319
+    }
+  },
+  "scorer": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+  "script": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+  "stats": {
+    "documents": 4,
+    "limits": 0,
+    "pages": 577,
+    "rows": 2458,
+    "words": 334612
+  },
+  "study": "finalpages"
+}
