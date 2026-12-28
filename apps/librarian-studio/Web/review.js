@@ -385,6 +385,43 @@
       }
     }
 
+    // Compare only located readings for one source word. A third word can
+    // exceed the host's display limit. Two withheld words may be identical.
+    function disagreement(scope, i) {
+      const reports = optical[scope];
+      const a = reports.get('vision')?.questions[i + 1];
+      const b = reports.get('paddle')?.questions[i + 1];
+      if (!a || !b || a.original === undefined || a.original !== b.original) return false;
+      function reading(row) {
+        if (row.status === 'no_distinct_match' && row.reason === 'matches_current') return 'current';
+        if (row.status === 'difference') return row.matches_alternative ? 'proposed' : 'third';
+        return null;
+      }
+      const left = reading(a), right = reading(b);
+      if (!left || !right) return false;
+      if (left !== right) return true;
+      return left === 'third' && !!a.other && !!b.other && a.other !== b.other;
+    }
+
+    function offerDisagreements() {
+      if (optical[filter].size < 2) return;
+      const ids = groups.get(filter);
+      const conflicts = [];
+      ids.forEach((i, slot) => { if (disagreement(filter, i)) conflicts.push(slot); });
+      if (!conflicts.length) return;
+      const label = conflicts.length === 1 ? 'Inspect OCR disagreement' :
+        `Next OCR disagreement (${conflicts.length})`;
+      const jump = button(label, () => {
+        if (locked()) return;
+        const after = selected < 0 ? start - 1 : ids.indexOf(selected);
+        const slot = conflicts.find(pos => pos > after) ?? conflicts[0];
+        start = Math.floor(slot / size) * size;
+        return inspect(ids[slot]);
+      }, 'rv-filter rv-next');
+      jump.setAttribute('aria-describedby', 'heldReadStatus');
+      head.append(jump);
+    }
+
     // A manual System check can finish while the same cards are open.
     function updateReaders() {
       const paddle = head.querySelector('.rv-read[data-reader="paddle"]');
@@ -475,6 +512,7 @@
         result.append(node('div', 'rv-unavailable', 'Paddle OCR files unavailable in this copy.'));
         result.append('No edits. OCR can repeat errors. Inspect the print.');
         head.append(actions, result);
+        offerDisagreements();
         updateReaders();
       }
       const unaligned = groups.get('unaligned').length;
@@ -703,6 +741,7 @@
           tags.append(node('span', 'rv-link', `At cleanup: ${hint}`));
         }
         const scope = scopeFor(q, origin);
+        if (scope && disagreement(scope, i)) tags.append(node('span', 'rv-warn', 'OCR readers disagree'));
         for (const report of scope ? optical[scope].values() : []) {
           const evidence = report.questions[i + 1];
           if (!evidence) continue;
