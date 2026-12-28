@@ -366,7 +366,7 @@ fn inset(piece: &Rect, size: f32) -> f32 {
     (0.25 * piece.w).min(size)
 }
 
-fn joined(ctx: &Ctx, words: &[u32]) -> String {
+fn text_of(ctx: &Ctx, words: &[u32]) -> String {
     let texts: Vec<&str> = words.iter().map(|&id| ctx.word(id).text.as_str()).collect();
     texts.join(" ")
 }
@@ -1405,7 +1405,7 @@ fn assemble_bands(
             line.push(headings::Label {
                 ink: part.bbox,
                 span: own(&part.bbox, plan.size, &plan.tracks),
-                text: joined(ctx, &part.words),
+                text: text_of(ctx, &part.words),
             });
         }
         let names = match plan.courses.get(at + 1).filter(|_| at + 1 < head) {
@@ -1464,12 +1464,22 @@ fn assemble_bands(
     }
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
     let mut heading = 0;
+    // The columns in which the row holds a number already.
+    let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
+        let numbers: Vec<usize> = course
+            .parts
+            .iter()
+            .filter(|p| p.figure && p.from == p.to && p.from > 0)
+            .filter(|p| text_of(ctx, &p.words).contains(|c: char| c.is_ascii_digit()))
+            .map(|p| p.from)
+            .collect();
         let joined = at > 0
             && at != head
             && (seams[at - 1] > 0.5 || goes_on[at - 1])
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
+            && (at < head || !numbers.iter().any(|col| taken.contains(col)))
             && !grid.is_some_and(|g| {
                 g.row_edges
                     .iter()
@@ -1481,7 +1491,9 @@ fn assemble_bands(
             });
         if !joined {
             rows.push(Vec::new());
+            taken.clear();
         }
+        taken.extend(numbers);
         let row = rows.last_mut()?;
         for part in &course.parts {
             match row.iter_mut().find(|c| c.0 <= part.to && c.1 >= part.from) {
