@@ -609,24 +609,6 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             atoms.push(Node::Table(table));
         }
     }
-    let mut settled = vec![false; fields.len()];
-    if learned {
-        let mut explained = vec![false; total];
-        for grid in grids.iter().filter(|grid| grid.boxed && grid.cols >= 3) {
-            if let Some(mut table) =
-                from_grid(ctx, grid, &available).filter(|table| !table.crowded(ctx))
-            {
-                super::tables::crest::adopt(ctx, &mut table, |id| {
-                    available[id as usize] && expected[id as usize] >= HEADED
-                });
-                table.words().for_each(|id| explained[id as usize] = true);
-            }
-        }
-        for (at, field) in fields.iter().enumerate() {
-            let known = (0..total).filter(|&i| owner[i] == Some(at) && explained[i]);
-            settled[at] = known.count() as f32 >= field.words as f32 * COVERED;
-        }
-    }
     for (index, grid) in grids.iter().enumerate() {
         if table_boxes
             .iter()
@@ -634,29 +616,21 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
         {
             continue;
         }
-        if learned {
+        let written = |cell: &super::lattice::GridCell| {
+            (0..total).any(|i| available[i] && cell.rect.contains_center(&page.words[i].bbox))
+        };
+        let trusted = grid.boxed
+            && 2 * grid.cells.iter().filter(|cell| written(cell)).count() >= grid.cells.len();
+        if learned && !trusted {
             let held: Vec<usize> = (0..total)
                 .filter(|&i| available[i] && grid.bbox.contains_center(&page.words[i].bbox))
                 .collect();
             let mean = held.iter().map(|&i| expected[i]).sum::<f32>() / held.len().max(1) as f32;
-            let boxed = grid.boxed
-                && grid.rows >= 3
-                && grid.cols >= 3
-                && grid
-                    .cells
-                    .iter()
-                    .filter(|cell| {
-                        held.iter()
-                            .any(|&i| cell.rect.contains_center(&page.words[i].bbox))
-                    })
-                    .count()
-                    * 2
-                    >= grid.cells.len();
             let banded = mean < UNRULED
                 && sheet
                     .as_ref()
                     .is_some_and(|sheet| sheet.banded(grid, &available));
-            if !boxed && !banded && mean < if grid.rows_only { UNRULED } else { RULED } {
+            if !banded && mean < if grid.rows_only { UNRULED } else { RULED } {
                 continue;
             }
             let mut inside = vec![0usize; fields.len()];
@@ -699,14 +673,8 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             if parting && !banded {
                 continue;
             }
-            let settled = banded
-                || grid.boxed
-                    && inside
-                        .iter()
-                        .zip(&settled)
-                        .all(|(inside, settled)| *inside == 0 || *settled);
             let fuller = grid.rows == 1 && gathered > held.len();
-            if !settled && (fuller || gathered as f32 >= held.len() as f32 * WIDER) {
+            if !banded && (fuller || gathered as f32 >= held.len() as f32 * WIDER) {
                 continue;
             }
         }
@@ -761,6 +729,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .filter(|table| (!pictured || table.filled()) && !(rivalled && table.crowded(ctx)))
             .filter(|table| {
                 !(learned
+                    && !grid.boxed
                     && table.crowded(ctx)
                     && fields.iter().any(|field| {
                         field.bbox.intersection_area(&grid.bbox) > 0.8 * grid.bbox.area()
@@ -792,7 +761,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                 taken[id as usize] = true;
             }
             table_boxes.push(table.bbox);
-            let better = if learned && (grid.rows_only || table.divided(ctx)) {
+            let better = if grid.boxed {
+                Vec::new()
+            } else if learned && (grid.rows_only || table.divided(ctx)) {
                 super::tables::open::rebuilt(ctx, &table)
             } else if native {
                 super::tables::open::sounder(ctx, &table)

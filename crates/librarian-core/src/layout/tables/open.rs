@@ -906,43 +906,7 @@ impl Plan {
             }
             depth += 1;
         }
-        depth = self.worded(ctx, depth).unwrap_or(depth);
-        let print = |part: &Part| {
-            let text: String = part
-                .words
-                .iter()
-                .flat_map(|&id| ctx.word(id).text.chars())
-                .collect();
-            let places = text.rfind('.').map_or(0, |at| {
-                let after = text[at + 1..].chars();
-                after.take_while(char::is_ascii_digit).count()
-            });
-            (
-                text.contains(['$', '€', '£', '¥']),
-                text.contains('%'),
-                places,
-            )
-        };
-        let alike = |course: &Course, next: &Course| {
-            let amounts = course.parts.iter().filter(|part| {
-                let own = print(part);
-                let below = next
-                    .parts
-                    .iter()
-                    .find(|other| other.from == part.from && other.to == part.to);
-                part.figure
-                    && !part.year
-                    && own != (false, false, 0)
-                    && below.is_some_and(|below| below.figure && print(below) == own)
-            });
-            amounts.count()
-        };
-        (1..depth.min(self.courses.len().saturating_sub(1)))
-            .find(|&at| {
-                let count = alike(&self.courses[at], &self.courses[at + 1]);
-                count >= 3 && 2 * count >= self.courses[at].parts.len()
-            })
-            .unwrap_or(depth)
+        self.worded(ctx, depth).unwrap_or(depth)
     }
 
     fn worded(&self, ctx: &Ctx, depth: usize) -> Option<usize> {
@@ -997,70 +961,6 @@ impl Plan {
             top = at;
         }
         starts
-    }
-
-    fn loosen(&mut self, ctx: &Ctx, head: usize) {
-        let size = self.size;
-        let mut inks: Vec<Option<Rect>> = vec![None; self.tracks.len()];
-        for part in self.courses[head..].iter().flat_map(|c| &c.parts) {
-            if part.from == part.to {
-                let ink = &mut inks[part.from];
-                *ink = Some(ink.map_or(part.bbox, |ink| ink.union(&part.bbox)));
-            }
-        }
-        let mut below = inks.clone();
-        for course in self.courses[..head].iter_mut().rev() {
-            let mut parts = Vec::with_capacity(course.parts.len());
-            let mut kinds = [true; 3];
-            for part in &course.parts {
-                let mut homes: Vec<Vec<u32>> = vec![Vec::new(); part.to - part.from + 1];
-                for &id in &part.words {
-                    let x = ctx.word(id).bbox.cx();
-                    let past = self.tracks[part.from + 1..=part.to]
-                        .iter()
-                        .zip(&self.tracks[part.from..part.to])
-                        .filter(|(next, own)| (own.1 + next.0) / 2.0 < x);
-                    homes[past.count()].push(id);
-                }
-                if homes.len() == 1 || homes.iter().any(Vec::is_empty) {
-                    parts.push((part.from, part.to, part.bbox, part.words.clone()));
-                    continue;
-                }
-                for (at, words) in homes.into_iter().enumerate() {
-                    let track = part.from + at;
-                    let bbox = union_all(words.iter().map(|&id| ctx.word(id).bbox));
-                    let apart = below[track].map(|under| {
-                        [
-                            bbox.x - under.x,
-                            bbox.cx() - under.cx(),
-                            bbox.right() - under.right(),
-                        ]
-                    });
-                    for (at, kind) in kinds.iter_mut().enumerate() {
-                        *kind &= apart.is_some_and(|apart| apart[at].abs() < 0.35 * size);
-                    }
-                    parts.push((track, track, bbox, words));
-                }
-            }
-            if course.parts.len() >= 3 && kinds.contains(&true) && parts.len() > course.parts.len()
-            {
-                course.parts = parts
-                    .into_iter()
-                    .map(|(from, to, bbox, words)| Part {
-                        bbox,
-                        from,
-                        to,
-                        figure: false,
-                        year: year(ctx, &words),
-                        words,
-                    })
-                    .collect();
-            }
-            below.clone_from(&inks);
-            for part in course.parts.iter().filter(|part| part.from == part.to) {
-                below[part.from] = Some(part.bbox);
-            }
-        }
     }
 
     fn fenced(&mut self, ctx: &Ctx, head: usize) {
@@ -1446,7 +1346,6 @@ fn assemble(ctx: &Ctx, mut plan: Plan, likely: f32) -> Option<TableNode> {
             *seam = 0.0;
         }
     }
-    plan.loosen(ctx, head);
     let head = plan.unwrap(ctx, head, &mut seams);
     for course in &mut plan.courses[..head] {
         let inks: Vec<(f32, f32)> = course
