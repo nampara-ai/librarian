@@ -665,6 +665,57 @@ pub(super) fn settle_edges(edges: &mut [f32], extents: &[(f32, f32)]) {
     }
 }
 
+/// In narrow ruled columns the last header tier can be much taller
+/// than a record. Require printed group labels above it, a full track
+/// of individual cells, and several columns of stacked short labels.
+fn stacked_labels(ctx: &Ctx, table: &TableNode, row: u32) -> bool {
+    if !table.ruled
+        || row + 2 >= table.rows
+        || !table
+            .cells
+            .iter()
+            .any(|c| c.row + c.rowspan == row && c.colspan > 1 && !c.words.is_empty())
+    {
+        return false;
+    }
+    let band = table.cells.iter().filter(|c| c.row == row);
+    if band.clone().count() != table.cols as usize
+        || !band.clone().all(|c| c.rowspan == 1 && c.colspan == 1)
+    {
+        return false;
+    }
+    let mut heights: Vec<_> = table
+        .cells
+        .iter()
+        .filter(|c| c.row > row && c.colspan == 1 && c.rowspan == 1 && !c.words.is_empty())
+        .map(|c| c.rect.h)
+        .collect();
+    if heights.len() < table.cols as usize {
+        return false;
+    }
+    let body = median(&mut heights).max(1.);
+    let stacked = band
+        .filter(|c| {
+            if c.rect.h < 3. * body || c.rect.h < 2. * c.rect.w || c.words.len() < 3 {
+                return false;
+            }
+            let mut words = c.words.iter().map(|&id| ctx.word(id));
+            words
+                .clone()
+                .any(|w| w.text.chars().any(char::is_alphabetic))
+                && words.all(|w| w.text.chars().count() <= 3)
+                && c.words
+                    .windows(2)
+                    .filter(|ids| {
+                        level(ctx, ids[1]) - level(ctx, ids[0]) > 0.6 * ctx.word(ids[0]).size
+                    })
+                    .count()
+                    >= 2
+        })
+        .count();
+    stacked >= 3 && 4 * stacked >= table.cols as usize
+}
+
 pub(super) fn layered(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
     let top = || {
         table
@@ -681,7 +732,9 @@ pub(super) fn layered(ctx: &Ctx, table: &TableNode, heading: u32) -> u32 {
         .unwrap_or(heading)
         .max(heading);
     let limit = first_amounts(ctx, table).unwrap_or(table.rows);
-    if reach < table.rows && reach <= limit {
+    if reach < limit && stacked_labels(ctx, table, reach) {
+        reach + 1
+    } else if reach < table.rows && reach <= limit {
         reach
     } else {
         heading
