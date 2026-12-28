@@ -12,3 +12,7 @@ Use a private workspace. Run the published corpus replay first, then point the s
 python -B "$BENCH/record_review/score.py" "$PRIVATE/run"
 python -B "$BENCH/record_geometry.py" "$VERIFIED_RECORDS"
 ```
+
+## Targeted follow-up
+
+The first prospective expense schedules contained 249 wrong owners. Existing warnings captured all 249. Page scope retained eight additional correct figures for review and geometry held another 14. This left zero exposure to the failure the proposed check is intended to catch. A follow-up targets multi-level headings on side-by-side schedules with a separate generator. The initial neighboring-table failure motivated the choice of class. The filter, scorer, release criteria and denominators stay fixed. Report the additional errors intercepted and the extra correct figures held for each trial separately. This targeted stress test cannot estimate prevalence.
