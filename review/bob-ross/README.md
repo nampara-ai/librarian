@@ -202,3 +202,104 @@ python3 tools/bench/benchmark.py \
 ```
 
 Confirm: (a) `15/15` pass on arm64 macOS with peak RSS well within the 8 GB unified memory budget, (b) Apple Vision (`--reader vision`) produces clean readings on `half_row_fax.tif` and `tiled_lzw.tif`, and (c) `00e734e` causes zero holdout score or accounting regressions on `opendataloader-bench`.
+
+---
+
+## 6. Cycle 2 Investigation & Examiner v2 (`librarian.vision-trial-run.v2`)
+
+All Cycle 1 (`Examiner v1.0`, `librarian.vision-trial-run.v1`) findings, digests, and paired `2/15 -> 15/15` results above are retained unmodified for historical traceability. Cycle 2 adds four atomic commits on top of `7414e42` to address the annotation appearance defect, strengthen the examiner with adversarial self-testing, add deterministic contradictory-icon conflict detection across HTML and DOCX, optimize composed figure crop rendering, and harden Studio visual comparison against global page shifts and lossy JPEG recompression while keeping micro-mark sensitivity.
+
+### 6.1 Cycle 2 Commit Order and Dispositions
+
+| Order | Commit | Scope | Disposition |
+| ---: | --- | --- | --- |
+| 6 | `81c9adc` | Deterministic table-column image-identity vs description conflict detection in HTML (local files + inline `data:` URIs) and DOCX embedded media (`office/icon_conflicts.rs`, `office/mod.rs`, `office/html.rs`, `office/docx.rs`, `extract/html.rs`, docs) | **Adopt** |
+| 7 | `51e34a8` | Collect PDF annotation overlay bounds during non-Studio `parse` when annotations exist (`parse.rs`) and use `try_render_crop` for single-figure pages (`extract/pdf.rs`, `parse/pictures.rs`) | **Adopt** |
+| 8 | `f9655db` | Global translational shift alignment with sub-pixel 3×3 Hausdorff envelope residual, lossy recompression/rendering-noise classification (`rendering_noise_only`), `max_channel_delta`, and micro-mark polarity refinement (`studio/comparison/mod.rs`, `cli/studio/comparison/details.rs`, docs) | **Adopt** |
+| 9 | *(this commit)* | Examiner v2 (`tools/bench/vision_trial.py` with fixed annotation `/BBox`, graphical target/completeness verification, exact field/numeric OCR fidelity, strict controlled refusal, blinded contradictory-lamp & legitimate-reuse suite, archival TIFF pixel reconstruction, and `self-test`) plus this Cycle 2 report addendum | **Adopt** |
+
+### 6.2 Independent Findings & Root Causes Resolved in Cycle 2
+
+1. **The Second Impression — Annotation `/AP /N` `/BBox` defect & non-Studio margin-annotation clipping (`51e34a8` + Examiner v2):**
+   - **Reproduced defect:** Under pinned PDFium 8066, the Cycle 1 `veterinary_annot_arrow.pdf` specimen placed a full-page `/BBox [0 0 612 792]` on the `/Line` annotation's `/AP /N` Form XObject while `/Rect` held the smaller arrow box, shrinking both annotation arrows to **59 red pixels** that missed the hoof completely. Replacing `/BBox` with `[rx0 ry0 rx1 ry1]` restored both arrows to **0 byte differences (`mae = 0.0`, `max_diff = 0`, 1112×731)** against the ordinary vector control on both pages.
+   - **New Librarian bug uncovered by `veterinary_margin_annot_arrow.pdf`:** Adding a margin-crossing `/Line` annotation arrow revealed that `crates/librarian-native/src/parse.rs:2387` gated `pdf_overlays()` on `studio == true`, leaving `page.overlays = None` during `librarian parse` and fast `librarian clean`. As a result, margin-crossing annotation arrows were clipped to `400.0 pt` wide instead of expanding to `455.0 pt`. Collecting `pdf_overlays` whenever `studio || !page.annotations().is_empty()` (while keeping pixel-rendering `covered_slots` strictly gated on `studio`) restored full margin-crossing annotation capture (`3,732` and `3,424` exact red pixels, `0` red-pixel diff and `0.00 pt` tip delta against the vector margin control).
+   - **Stronger graphical acceptance criteria:** Examiner v2 (`analyze_arrow_in_crop`) now verifies red-pixel completeness (`>= 1,800 px`), spatial span (`>= 60 pt`), arrowhead presence via perpendicular tip-vs-tail width ratio (distinguishing clipped-head shafts), single-target non-ambiguity (detecting two-target pages), and tip localization within `<= 18 pt` of the designated anatomical target (`near_forefoot`, `near_hind_foot`, `hock_moved`) and `< 35%` of the distance to wrong landmarks.
+   - **Composed rendering speed (`51e34a8`):** Switching single-figure composed crops in `extract/pdf.rs` and `parse/pictures.rs` to `try_render_crop` (falling back to full-page `render_page` only for multi-figure pages or crops exceeding 75% of page area) cut the archival composed rendering overhead on `veterinary_inside` + `veterinary_inside_moved` from **+314.2 ms** (Cycle 1) down to **+28.4 ms** (`907.9 ms` baseline raw XObject -> `936.3 ms` candidate composed, `+3.1%`).
+
+2. **The Examiner (`vision_trial.py` v2.0 + `self-test`):**
+   - Replaced the Cycle 1 bag-of-tokens `token_recall` gate with `score_structured_ocr` enforcing strict ordered field-label association (`Account` -> `4092-ALPHA`, `Status` -> `VERIFIED 2026`, `Total` -> `1,234.56 USD`) and exact ordered numerical fidelity (`["4092", "2026", "1,234.56"]`), retaining `legacy_token_recall` only as a secondary diagnostic.
+   - Hardened `score_controlled_refusal` to require normal error exit (`0 < rc < 128`, rejecting Unix signals such as `-11` SIGSEGV and shell codes `>= 128`), non-empty expected diagnostic stderr without panic/crash markers, and zero leftover `.md`/`.json` partial outputs.
+   - Added exact pixel reconstruction checks via archival extraction (`MAE == 0.0`) across tiled LZW (`Predictor=1` and `Predictor=2`) and four archival edge cases (`mm_16bit_tiled_lzw_pred2.tif`, `planar_rgb_tiled_lzw.tif`, `bilevel_whitezero_tiled_lzw.tif`, `palette8_tiled_lzw.tif`), plus `rot90_fax_tiled_lzw.tif` (Orientation=6 + swapped 98×204 fax DPI).
+   - Added `python3 tools/bench/vision_trial.py self-test`, which feeds 15 positive and poisoned/adversarial inputs directly into the scoring functions and verifies every bad answer is rejected (swapped `4092`/`2026`, transposed `1,234.65`, optical `4O92`/`2O26`, `rc=-11`, `rc=139`, empty stderr, Rust panic, partial output file, 59-px shrunken smudge, wrong-foot arrow, clipped-head shaft, and two-target ambiguity).
+
+3. **The Contradictory Lamp (`81c9adc`):**
+   - Implemented `office/icon_conflicts.rs` using canonical alpha-flattened RGB BLAKE3 digests plus 16×16 RGB thumbnail equivalence (`aspect drift <= 15%`, `MAE <= 6.0`, `max channel diff <= 32`) so exact duplicates, PNG-vs-JPEG re-encodings, and inline `data:image/*;base64` URIs match independently of filenames or explanatory text.
+   - **Precision rule (zero false positives on legitimate reuse):** A `review` finding is emitted for a table column only when (a) one visual artwork class carries at least two distinct normalized labels (ignoring case, whitespace, and trailing punctuation), AND (b) at least one of those labels also appears with a visually distinct artwork class in the same column.
+   - **Blinded evaluation:** On four completely blinded specimens with neutral filenames (`i_01.png`–`i_04.jpg`, `image1.png`–`image3.jpg`) and neutral notes (`blind_status_exact.html`, `blind_status_reencoded.html`, `blind_status_data_uri.html`, `blind_status_register.docx`), Librarian flags `review` with an explicit finding naming the column, conflicting rows, and labels while leaving the extracted cell text unaltered. On `legitimate_reuse_controls.html` (6 control tables: single generic placeholder avatar, mixed real portraits + shared default avatar, single generic warning glyph with unique messages, case/punctuation variants, unrelated tables reusing the same icons, and decorative icons), Librarian reports `tier: "deterministic"` with **0 false-positive warnings**.
+
+4. **Studio Compare — Micro-Changes, Global Shift Alignment, and Compression Noise (`f9655db`):**
+   - **Micro-changes:** Relaxed polarity classification when one ink polarity is strictly zero (`left_only == 0 && modified * 2 <= right_only` -> `Added`, and symmetrically `Removed`) so a 9-pixel 1.8×1.8 pt decimal point and a 70-pixel 10×10 pt checkbox tick both classify cleanly as `added`.
+   - **Global shift alignment:** Added `detect_global_shift` (1D horizontal/vertical ink-projection correlation over `±16 px` refined by exact RGB L1 distance, accepted only when the symmetric 3×3 Hausdorff envelope residual drops by `>= 75%`). On a `+2 pt` (`+3.23 px`) shifted page, `shift_2pt_identical.pdf` drops from `54,126` raw changed pixels to `5` subpixel-hinted specks (`0` substantive regions after filtering isolated `<= 2 px` shifted specks), and `shift_2pt_tree_removed.pdf` cleanly isolates the single removed corner tree (`kind: "removed"`, `796 px`, `max_channel_delta: 227`, `x=543.9, y=38.4, w=22.3, h=29.7 pt`) out of `54,285` shifted pixels.
+   - **Recompression noise vs real & faint edits:** Added a two-part substantive-change test (`max_channel_delta >= 52` or 3×3 signed per-channel mean difference `>= 16`). JPEG Q85 recompression of the unchanged horse (`veterinary_jpeg_q85.pdf`, `max_d = 31`, `max_3x3_mean = 11.2`) reports `rendering_noise_only: true`, `regions: []`, and `counts.picture == 0` while still recording raw `changed_pixels`; adding a moved arrow (`veterinary_jpeg_q85_moved.pdf`) or a faint 1.2 pt low-contrast arrow (`veterinary_faint_1p.pdf`, `max_d = 152`) still triggers `counts.picture == 1`.
+
+### 6.3 Cycle 2 Paired Results, Digests, Timing, and Memory (Examiner v2.0, Release Binaries, `--ocr`)
+
+- **Examiner v2 self-test:** `python3 tools/bench/vision_trial.py self-test` -> **15 / 15 PASS**
+- **Specimen manifest (`manifest.json`, `librarian.vision-trial.v2`) SHA-256:** `34821c6b060865794e796baf640a888f6a73924efae8e48954373d96293b3a0f`
+- **Baseline release binary (`71b0b256`, thin LTO) SHA-256:** `3bc63a6a66d0d4ceee42b52c679b70861432f928afc0f1671ae2c143eb57f3fe`
+- **Candidate release binary (`f9655db`, thin LTO) SHA-256:** `426eb9c20011012eb6b6a41701c04d8bd79702e79f3437c29395d478d8f1f0e9`
+- **Validation checks on `f9655db`:** `cargo fmt --all -- --check` (pass), `cargo clippy --workspace --all-targets -- -D warnings` (pass), `cargo test --workspace` (pass: 56/56 `librarian-core`, 64/64 `librarian-native`, 3/3 `persistence`), `ruff check --config tools/ruff.toml tools/bench/vision_trial.py` (pass).
+
+| Check | Baseline (`71b0b256`) | Candidate (`f9655db`) | Notes |
+| --- | --- | --- | --- |
+| `second_impression_archival_distinct_and_localized` | FAIL | PASS | 3 distinct crops localized to `near_forefoot`, `near_hind_foot`, `hock_moved` |
+| `second_impression_annot_pixel_parity_and_target` | PASS | PASS | Fixed `/BBox`: byte-exact (`mae=0.0`, `max_diff=0`) vs vector control on both pages |
+| `second_impression_margin_vector_and_annot_unclipped` | FAIL | PASS | Vector `[447.8, 447.8]` & annot `[455.0, 455.0]` pt; `0` red-px diff (`3732`/`3424`), `0.0 pt` tip delta |
+| `second_impression_adversarial_controls` | PASS | PASS | `no_arrow` (0 red px), `clipped_head` (no arrowhead), `two_targets` (ambiguous) |
+| `happy_little_tree_removed_corner` | FAIL | PASS | 1 `removed` region (`22.3 × 30.3 pt`) |
+| `proof_two_corners_separated` | FAIL | PASS | 2 separate `removed` corner regions |
+| `second_impression_studio_compare_moved_arrow` | FAIL | PASS | `counts: {"picture": 1}` linked to `p2-e2` |
+| `second_impression_studio_compare_reordered` | FAIL | PASS | `counts: {"picture": 2}` |
+| `studio_micro_changes_decimal_and_checkbox` | FAIL | PASS | 1.8 pt decimal dot (9 px) & 10 pt checkbox (70 px) both `added` |
+| `studio_shift_2pt_alignment_and_isolation` | FAIL | PASS | `dx=1.86, dy=1.86 pt`; identical `54,126 -> 0` regions; removed tree isolated (`1` region, `796 px`) |
+| `studio_jpeg_recompression_vs_real_and_faint_edits` | FAIL | PASS | JPEG Q85 unchanged `rendering_noise_only=true, picture=0`; JPEG+moved & faint 1.2 pt arrow both `picture=1` |
+| `control_wiring_reversed_arrow` | FAIL | PASS | Pinpoint arrowhead regions linked to `p1-e1` |
+| `control_matrix_shaded_square` | FAIL | PASS | Separated `removed`+`added`; touching balanced |
+| `control_radio_selection` | FAIL | PASS | Option 1 `removed`, Option 2 `added` |
+| `control_surrounding_text_only` | PASS | PASS | `counts: {"rewrite": 2}`, `0` picture changes |
+| `html_small_status_lamps_and_inline_unlabelled` | FAIL | PASS | Status text preserved, decorative omitted, 2 unlabelled pictures routed |
+| `contradictory_lamp_blinded_html_and_docx_detection` | FAIL | PASS | Exact PNG, JPEG re-encode, inline `data:` URI, and DOCX all flagged `review` without altering text |
+| `contradictory_lamp_legitimate_reuse_zero_false_positives` | PASS | PASS | All 6 control tables (`deterministic`, 0 conflict warnings) |
+| `html_library_status_lamps_audible_and_searchable` | FAIL | PASS | Audible export & search preserve status labels |
+| `tiff_tiled_lzw_pixel_exact_and_ocr` | FAIL | PASS | `MAE == 0.0` pixel reconstruction + exact structured OCR on `Predictor=1` & `Predictor=2` |
+| `tiff_archival_variants_pixel_exact` | FAIL | PASS | `mm_16bit`, `planar_rgb`, `bilevel_whitezero`, `palette8` all byte-exact (`MAE == 0.0`) |
+| `tiff_corrupt_controlled_refusal` | PASS | PASS | Hardened check: `0 < rc < 128`, diagnostic stderr, zero partial outputs |
+| `tiff_fax_aspect_and_exact_field_ocr` | FAIL | PASS | `half_row_fax` & `rot90_fax_tiled_lzw` (Orientation=6): aspect `0.694`, exact `["4092", "2026", "1,234.56"]` |
+| **Total (`librarian.vision-trial-run.v2`)** | **5 / 23** | **23 / 23** | **Zero crashes, zero accounting failures** |
+
+#### Cycle 2 Timing & Memory Deltas (Linux x86_64 Devbox, Release Binaries)
+
+| Metric | Baseline (`71b0b256`) | Candidate (`f9655db`) | Delta |
+| --- | ---: | ---: | ---: |
+| Peak child RSS across full 23-check run (`--ocr`) | 374.1 MB | 375.1 MB | **+1.0 MB** |
+| Archival two-doc extraction (`veterinary_inside` + `moved`) | 907.9 ms | 936.3 ms | **+28.4 ms** (down from +314.2 ms in Cycle 1 via `try_render_crop`) |
+| `parse` annotation arrow PDF (no OCR) | 168.8 ms | 167.0 ms | -1.8 ms |
+| `parse` margin-arrow PDF (no OCR) | 166.7 ms | 167.5 ms | +0.8 ms |
+| `studio compare` moved arrow (2 pages) | 157.6 ms | 166.8 ms | +9.2 ms |
+| `parse` blinded HTML status register | 73.2 ms | 51.5 ms | -21.7 ms |
+
+### 6.4 Peer Coordination & Updated Integration Notes
+
+- Checked open pull requests (`gh pr list -R nampara-ai/librarian --state open`): zero open PRs target `bob-ross/images-and-vision`.
+- Checked `origin/main` (`7e26d25`, PRs #132–#134): `crates/librarian-native/src/parse.rs` had 14 lines added on `main` outside line 2387 (clean merge); doc files (`README.md`, `docs/PARSING_FOUNDATION.md`, `docs/RUST_FOUNDATION.md`) touch separate paragraphs.
+- **Updated shortest check on the 8 GB Apple M2 Mac mini:**
+  ```sh
+  python3 tools/bench/vision_trial.py self-test
+  python3 tools/bench/vision_trial.py generate --out /tmp/vision-trial-v2
+  python3 tools/bench/vision_trial.py run \
+    --librarian ./target/release/librarian \
+    --library "$LIBRARIAN_TEST_LIBRARY" \
+    --specimens /tmp/vision-trial-v2 \
+    --out /tmp/vision-trial-v2-mac --ocr
+  ```
+  Confirm `15/15` examiner self-test pass and `23/23` v2 pass on arm64 macOS within the 8 GB memory budget, plus Root's standard `opendataloader-bench` holdout invariance check.
