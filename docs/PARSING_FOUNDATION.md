@@ -396,6 +396,8 @@ Use `librarian records FILE.layout.json --check-bands [--expect-layout HASH]` on
 
 Recovery under a shared units exception requires distinct, consecutive year columns. Only their own printed values can be recovered. Both this rule and the currency placeholder rule abstain when the row contains a second text label. A section such as `2022 (restated)` blocks carrying a prior year into that section.
 
+**Printed rates.** For a single labeled row, a percentage in its own headed cell can appear in `figures` with `symbol` set to `%`. For example, `21.00 %` yields `21.00` and `(0.24) %` yields `-0.24`. The reader keeps the percent sign with the digits in the original cell. It never divides by 100, adds these rates into a total, proposes a swap with them or uses them as evidence for a page continuation.
+
 **Dates above grouped rows.** In `section_rows`, an outer date can precede a subgroup. The cell trace treats both links as inferred. This requires bold or italic headings at the start of successive panels, with consecutive years or the same month and day in consecutive years. The panels must share at least two labels with numeric entries and the same final label. A blank, a note or an unresolved row inside a panel blocks the extension. Check `inferred_period_section` and compare the headings with the page.
 
 **Currency placeholders.** A currency sign followed by an em dash in a cell with its own distinct heading stays in the source record. It contributes no figure. The report keeps `ambiguous_amount`, leaves that row out of arithmetic checks and can still address amounts under other headings. An isolated currency sign or an unowned delimiter can still withhold all the figures on that row.

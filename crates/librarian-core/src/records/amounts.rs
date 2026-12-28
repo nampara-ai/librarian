@@ -30,6 +30,7 @@ pub struct Figure {
     #[serde(rename = "decimal", serialize_with = "decimal")]
     #[schemars(with = "String")]
     cents: i128,
+    /// Printed currency or percent sign. Percentages are never rescaled.
     pub symbol: Option<char>,
     /// Column of the digit-bearing cell.
     pub col: u32,
@@ -320,6 +321,7 @@ fn values(
         return (out, false);
     }
     let mut complete = !crosses_heading(&cells[0], owners);
+    let single_label = one_stub(cells);
     let anchor = |col: u32| owners[col as usize];
     let stub = anchor(end);
     for group in cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
@@ -339,12 +341,35 @@ fn values(
             && let Some(mark) = cell.text.trim().strip_prefix(['$', '£', '€', '¥'])
             && mark.trim_start() == "—"
         {
-            if !one_stub(cells) {
+            if !single_label {
                 *ambiguous = true;
                 return (vec![], false);
             }
             *ambiguous = true;
             complete = false;
+            continue;
+        }
+        // A percent sign has to be part of the same single, headed
+        // value. Record the displayed rate and its symbol without
+        // letting it enter a sum, an exchange hint or a continuation.
+        if single_label
+            && owned
+            && let [cell] = group
+            && !cell.header
+            && cell.colspan == 1
+            && plain(cell)
+            && let Some(header) = header
+            && let Some(printed) = cell.text.trim().strip_suffix('%')
+            && let Some((cents, None)) = amount(printed)
+        {
+            complete = false;
+            out.push(Figure {
+                cents,
+                symbol: Some('%'),
+                col: cell.col,
+                parts: vec![cell.col],
+                header,
+            });
             continue;
         }
         let mut valid = true;
