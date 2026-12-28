@@ -1,0 +1,12 @@
+{
+  "files": {
+    "record_challenge/assess.py": "30ffd44b10d58dbeba96c8baff26487e1695257829c89eec65f11460e0c99247",
+    "record_challenge/create.py": "53bddbe4e3fcdae466f312a29c0e7aef031693c5f497cb3a6cddd721bc22bc4c",
+    "record_challenge/review_audit.py": "61e4f7512086b90735eb32e00a6b452b2dde0e98f0a681bbd5b3fcf2b0c1468a",
+    "record_challenge/run.py": "19524e01600245baa1477c25e7ee90c947739c0b9a57c4ffa53fb7185f297c4a",
+    "record_challenge/verify.py": "4cf8866c0c237d356587bf5465b3c0088ffe134a55491fc78ebd755196db8aef",
+    "record_neighbors/PROTOCOL.md": "aef2f42aab0df4e5808b5fa2b35cd58ac35a60d047284616c2840afa3f33ee3f",
+    "record_neighbors/neighbors.py": "fdcdba278a7b27fb066a677452c23e2bd171fb65fd9e340c7bfb1df2f6dd41b3"
+  },
+  "truth": "0a1f61c441c2a55ba5c5f251fe626d6b93248404c4fd12f773832a11fd53a120"
+}
