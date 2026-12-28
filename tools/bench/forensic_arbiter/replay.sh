@@ -55,6 +55,15 @@ case "$study" in
     economic|quarterly|beyond|temporal)
         python -B "$bench/arb_$study/econ_pair.py" "$root" "${arms[@]}" > "$out/transitions.json" ;;
 esac
+# The decision is archived before row-level verification. The checked
+# export is the final output. Keep its independent score alongside it.
+python -B "$here/certify.py" "$out" "$layouts" "$pdfs" > "$out/cert.json"
+case "$study" in
+    lastmarks|interventions|adverse|safety|audit|signcheck|blind|confirmation|counter)
+        python -B "$scorer" "$root" "$layouts" "$out/checked" > "$out/checked.json" ;;
+    *)
+        python -B "$scorer" "$root" --arm decision "$layouts" "$out/decision" --arm checked "$layouts" "$out/checked" > "$out/audited.json" ;;
+esac
 identity > "$dest/end"
 cmp "$dest/start" "$dest/end"
 mv "$dest/end" "$dest/complete.json"
