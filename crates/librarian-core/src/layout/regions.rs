@@ -442,7 +442,7 @@ impl Segmenter<'_, '_> {
             }
             let mut k = 0;
             while k + 1 < strips.len() {
-                if strips.len() > 2 && self.bulleted(&strips[k], &strips[k + 1]) {
+                if strips.len() > 2 && self.itemized(&strips, k) {
                     let bullets = strips.remove(k);
                     strips[k].extend(bullets);
                     gutters.remove(k);
@@ -836,15 +836,20 @@ impl Segmenter<'_, '_> {
         bands.max_by_key(|(band, _)| band.end() - band.start())
     }
 
-    fn bulleted(&self, strip: &[Entry], beside: &[Entry]) -> bool {
-        let mut signs = strip.iter().map(|entry| match entry.item {
-            Item::Word(id) => Some(self.ctx.word(id).text.as_str()),
-            Item::Atom(_) => None,
-        });
-        let Some(Some(first)) = signs.next() else {
-            return false;
-        };
-        if strip.len() < 2 || first.chars().count() != 1 || !signs.all(|sign| sign == Some(first)) {
+    /// Whether a strip holds the bullets or the numbers of the list beside it.
+    fn itemized(&self, strips: &[Vec<Entry>], at: usize) -> bool {
+        let (strip, beside) = (&strips[at], &strips[at + 1]);
+        let mut signs = Vec::with_capacity(strip.len());
+        for entry in strip {
+            let Item::Word(id) = entry.item else {
+                return false;
+            };
+            signs.push(self.ctx.word(id).text.as_str());
+        }
+        let bullets = signs.len() >= 2
+            && signs[0].chars().count() == 1
+            && signs.iter().all(|sign| *sign == signs[0]);
+        if !(bullets || consecutive(&signs) && self.wrapped(strips, at)) {
             return false;
         }
         let bounds = union_all(beside.iter().map(|e| e.bbox));
@@ -862,6 +867,23 @@ impl Segmenter<'_, '_> {
             lead(mark) - bounds.x <= 0.1 * bounds.w
                 && lead(mark) - mark.bbox.right() <= 4.0 * mark.bbox.h
         }) && beside.len() >= 6 * strip.len()
+    }
+
+    /// Whether every other strip has more lines than there are numbers. In a table,
+    /// a number stands for a row.
+    fn wrapped(&self, strips: &[Vec<Entry>], at: usize) -> bool {
+        let lines = |strip: &Vec<Entry>| {
+            let words = strip.iter().filter_map(|entry| match entry.item {
+                Item::Word(id) => Some(self.ctx.word(id)),
+                Item::Atom(_) => None,
+            });
+            let (baselines, sizes): (Vec<f32>, Vec<f32>) =
+                words.map(|w| (word_baseline(w), word_size(w))).unzip();
+            let size = sizes.into_iter().fold(0.0, f32::max);
+            cluster(baselines, 0.3 * size).len()
+        };
+        let mut others = (0..strips.len()).filter(|k| *k != at);
+        others.all(|k| lines(&strips[k]) >= 2 * strips[at].len())
     }
 
     fn classify(&self, strips: &[Vec<Entry>], narrowest: f32, size: f32) -> Kind {
@@ -1074,6 +1096,16 @@ impl Segmenter<'_, '_> {
         };
         near(bbox.y) && near(bbox.bottom())
     }
+}
+
+/// Whether the signs are the numbers of a list one after the other.
+fn consecutive(signs: &[&str]) -> bool {
+    let number = |sign: &&str| {
+        let inner = sign.trim_matches(['(', ')', '[', ']', '.']);
+        (inner.len() < sign.len()).then(|| inner.parse::<u32>().ok())?
+    };
+    let numbers: Option<Vec<u32>> = signs.iter().map(number).collect();
+    signs.len() >= 3 && numbers.is_some_and(|n| n.windows(2).all(|pair| pair[0] + 1 == pair[1]))
 }
 
 struct Label {

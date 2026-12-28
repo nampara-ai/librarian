@@ -271,7 +271,82 @@ fn folio_line(ctx: &Ctx, line: &Line) -> bool {
     number && last.bbox.x - before.bbox.right() >= 1.5 * line.size
 }
 
-fn deliberate_breaks(ctx: &Ctx, lines: &[Line], pitch: f32, body: f32, right: f32) -> Vec<bool> {
+/// The usual step from line to line in a column, in units of the type size.
+struct Steps {
+    /// Notes are often set closer than the text above them.
+    sizes: Vec<(f32, f32)>,
+    others: f32,
+}
+
+/// The type size and the step of two lines, and whether both are full lines.
+type Step = (f32, f32, bool);
+
+fn alike(one: f32, other: f32) -> bool {
+    (one - other).abs() <= 0.05 * one.max(1.0)
+}
+
+/// Ordinary leading is the smallest step that recurs. A few lines set closer do
+/// not count beside many that share a wider step.
+fn smallest(steps: &[Step], wanted: impl Fn(&Step) -> bool) -> Option<f32> {
+    let steps = steps.iter().filter(|step| wanted(step));
+    let mut steps: Vec<f32> = steps.map(|step| step.1).collect();
+    steps.sort_by(f32::total_cmp);
+    let runs = (0..steps.len()).map(|i| {
+        let run = steps[i..].iter().take_while(|r| **r <= steps[i] * 1.06);
+        &steps[i..i + run.count()]
+    });
+    let runs: Vec<&[f32]> = runs.collect();
+    let most = runs.iter().map(|run| run.len()).max()?;
+    let run = runs.into_iter().find(|run| run.len() >= 2.max(most / 4))?;
+    Some(run.iter().sum::<f32>() / run.len() as f32)
+}
+
+impl Steps {
+    fn of(lines: &[Line], usual: f32) -> Self {
+        // The limits of a sum and the parts of a fraction are no lines of text.
+        const FULL: usize = 8;
+        let steps = lines.windows(2).filter_map(|pair| {
+            let (upper, lower) = (&pair[0], &pair[1]);
+            let step = (lower.baseline - upper.baseline) / upper.size.max(1.0);
+            let full = upper.chars.min(lower.chars) >= FULL;
+            (alike(upper.size, lower.size) && (0.8..3.0).contains(&step))
+                .then_some((upper.size, step, full))
+        });
+        Self::among(&steps.collect::<Vec<_>>(), usual)
+    }
+
+    /// A column of one-line entries shows only paragraph steps, so the document's
+    /// own leading caps it.
+    fn among(steps: &[Step], usual: f32) -> Self {
+        let capped = |found: Option<f32>| found.map(|step| step.min(usual * 1.05));
+        let mut sizes: Vec<(f32, f32)> = Vec::new();
+        for (size, _, _) in steps {
+            if sizes.iter().any(|(known, _)| alike(*known, *size)) {
+                continue;
+            }
+            let own = |least: f32| {
+                smallest(steps, |(other, step, full)| {
+                    *full && *step >= least && alike(*size, *other)
+                })
+            };
+            // Lines of text closer than their own size would touch.
+            let own = own(1.0).or_else(|| own(0.0));
+            sizes.extend(capped(own).map(|step| (*size, step)));
+        }
+        let any = smallest(steps, |step| step.2).or_else(|| smallest(steps, |_| true));
+        Self {
+            sizes,
+            others: capped(any).unwrap_or(usual),
+        }
+    }
+
+    fn pitch(&self, size: f32) -> f32 {
+        let own = self.sizes.iter().find(|(known, _)| alike(*known, size));
+        own.map_or(self.others, |(_, step)| *step)
+    }
+}
+
+fn deliberate_breaks(ctx: &Ctx, lines: &[Line], steps: &Steps, body: f32, right: f32) -> Vec<bool> {
     let mut broken = vec![false; lines.len()];
     let mut start = 0;
     let runs = lines.chunk_by(|a, b| {
@@ -283,7 +358,7 @@ fn deliberate_breaks(ctx: &Ctx, lines: &[Line], pitch: f32, body: f32, right: f3
             && (a.size - b.size).abs() <= 0.12 * size
             && size < 1.15 * body
             && step >= 0.4 * size
-            && step <= 1.2 * pitch * size
+            && step <= 1.2 * steps.pitch(size) * size
     });
     for run in runs {
         let edge = run.iter().map(|l| l.bbox.right()).fold(f32::MIN, f32::max);
@@ -684,31 +759,13 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         .iter()
         .map(|l| l.bbox.right())
         .fold(f32::MIN, f32::max);
-    // Typical pitch of this column, in points per unit of font size.
-    let mut ratios: Vec<f32> = lines
-        .windows(2)
-        .filter(|w| (w[0].size - w[1].size).abs() <= 0.05 * w[0].size.max(1.0))
-        .map(|w| (w[1].baseline - w[0].baseline) / w[0].size.max(1.0))
-        .filter(|r| (0.8..3.0).contains(r))
-        .collect();
-    // Ordinary leading is the smallest step that recurs. A column of one-line
-    // entries shows only paragraph steps, so the document's own leading caps it.
-    ratios.sort_by(f32::total_cmp);
-    let need = 2.max(ratios.len() / 12);
-    let local = (0..ratios.len()).find_map(|i| {
-        let run = ratios[i..]
-            .iter()
-            .take_while(|r| **r <= ratios[i] * 1.06)
-            .count();
-        (run >= need).then(|| ratios[i..i + run].iter().sum::<f32>() / run as f32)
-    });
-    let pitch = local.unwrap_or(ctx.stats.pitch).min(ctx.stats.pitch * 1.05);
+    let steps = Steps::of(&lines, ctx.stats.pitch);
     let flush = lines
         .iter()
         .filter(|l| l.bbox.right() >= right - 1.5)
         .count();
     let justified = lines.len() >= 4 && flush * 5 >= lines.len() * 3;
-    let mut broken = deliberate_breaks(ctx, &lines, pitch, body, right).into_iter();
+    let mut broken = deliberate_breaks(ctx, &lines, &steps, body, right).into_iter();
 
     let mut blocks: Vec<Block> = Vec::new();
     let mut lines = lines.into_iter();
@@ -728,7 +785,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         && a.italic == b.italic
                         && (a.size - b.size).abs() <= 0.02 * a.size
                         && step >= 0.4 * a.size
-                        && step <= 1.2 * pitch * a.size.max(b.size)
+                        && step <= 1.2 * steps.pitch(a.size) * a.size.max(b.size)
                 })
                 .next()
                 .unwrap();
@@ -819,7 +876,7 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
                         .first()
                         .zip(previous.words.last())
                         .is_some_and(|(a, b)| ctx.word(*a).font == ctx.word(*b).font);
-                (step > 1.2 * pitch * size && !wrap)
+                (step > 1.2 * steps.pitch(size) * size && !wrap)
                     || (index && previous.words.last().is_some_and(|id| {
                         super::regions::page_reference(&ctx.word(*id).text)
                     }))
@@ -867,7 +924,9 @@ pub(crate) fn flow_blocks(ctx: &Ctx, words: &[u32]) -> Vec<Draft> {
         let gap_above = match block_index.checked_sub(1) {
             Some(before) => {
                 let (above, first) = (blocks[before].last(), block.first());
-                (first.baseline - above.baseline) / (pitch * first.size.max(above.size).max(1.0))
+                (first.baseline - above.baseline)
+                    / (steps.pitch(first.size.max(above.size))
+                        * first.size.max(above.size).max(1.0))
             }
             None => f32::MAX,
         };
@@ -1131,4 +1190,23 @@ pub(crate) fn figure_text(ctx: &Ctx, words: &[u32]) -> Composed {
     let lines = lines_from(ctx, words);
     let refs: Vec<&Line> = lines.iter().collect();
     compose(ctx, &refs, Join::Lines)
+}
+
+#[test]
+fn notes_and_limits_do_not_narrow_the_lines_of_the_text() {
+    let mut lines = vec![(11.0, 1.48, true); 3];
+    lines.extend([(11.0, 0.95, false); 3]);
+    lines.extend([(11.0, 0.87, true); 2]);
+    lines.extend([(8.0, 1.19, true); 3]);
+    let steps = Steps::among(&lines, 1.47);
+    assert!((steps.pitch(11.0) - 1.48).abs() < 0.01);
+    assert!((steps.pitch(8.0) - 1.19).abs() < 0.01);
+}
+
+#[test]
+fn three_lines_set_closer_do_not_break_the_others() {
+    let mut lines = vec![(12.0, 1.33, true); 24];
+    lines.extend([(12.0, 1.07, true), (12.0, 1.0, true), (12.0, 1.0, true)]);
+    let steps = Steps::among(&lines, 1.33);
+    assert!((steps.pitch(12.0) - 1.33).abs() < 0.01);
 }

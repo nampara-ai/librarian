@@ -1714,3 +1714,26 @@ fn the_foot_of_a_page_does_not_stand_between_its_columns() {
     let last = page.elements.last().expect("the page has text");
     assert_eq!(last.text, "2 Annual Report");
 }
+
+#[test]
+fn numbers_of_a_list_belong_to_the_column_of_its_text() {
+    let mut words = Vec::new();
+    let prose = [
+        "the", "members", "of", "the", "board", "met", "twice", "and",
+    ];
+    for row in 0..36 {
+        let y = 90.0 + row as f32 * 12.0;
+        line(&mut words, &prose, 60.0, y, 10.0);
+        if row % 3 == 0 {
+            line(&mut words, &[&format!("{}.", row / 3 + 2)], 330.0, y, 10.0);
+        }
+        line(&mut words, &prose[..6], 350.0, y, 10.0);
+    }
+    let page = document(vec![page(1, words)]);
+    let text: Vec<&str> = page.elements.iter().map(|e| e.text.as_str()).collect();
+    let left = text.iter().rposition(|text| text.contains("twice and"));
+    let right = text
+        .iter()
+        .position(|text| text.contains("board met") && !text.contains("twice"));
+    assert!(left < right, "{text:?}");
+}
