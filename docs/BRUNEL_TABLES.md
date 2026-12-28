@@ -28,7 +28,7 @@ Compared with the base, the six native sets gained 38 exact tables and 1,147 cor
 
 On the first two native sets the current reader recovered 38 of 90 tables exactly. The reference pipeline recovered 17. Thirteen exact tables were common to both. The model recovered four pages the current reader missed. A strategy selecting the better complete output on each page could reach at most 42 of 90 on this trial.
 
-The two additional answer keys have SHA-256 fingerprints `d236e18a4fb1f4d3eedb00ecd52f20274cca1d03f884c57adff78c7f47b653ae` and `6186f1094f253ecedb2ace7b56a3a6f05eaacd3808c77893c9f686978e669163`, in order of collection size 30 and 24. The lower sections retain the earlier numbers at `221403a` to show the cost of the additional check.
+The lower sections retain the earlier numbers at `221403a` to show the cost of the additional check.
 
 ### Downstream check
 
@@ -44,6 +44,23 @@ The next trial should measure detection and row segmentation separately from rec
 
 In a temporary build I combined the current reader with `71b0b25` and replayed 439 pages through `relayout` with extraction fixed. Those pages comprised 230 native schedules, 96 OCR copies, 26 mixed controls and 87 public report pages. The combined build and this branch agreed on Markdown, cell text, dimensions and spans. The same comparison between `71b0b25` and the original base also matched. The final standalone debug executable was 135,503,248 bytes, up 208,616 bytes from the base with identical build settings. The product adds no runtime model.
 
+### Finance integration note
+
+A direct combination of `3bb6eca` and Finance's `8428fae` has one overlapping hunk in `from_table` in [reconstruct.rs](../crates/librarian-core/src/layout/reconstruct.rs). The printed group information comes from the table before title restoration. Pass that information to the body boundary check. Keep the painted row-label pass immediately after it and build the text rows from the resulting cells. In a temporary checkout the resolved section was
+
+```rust
+if !table.modelled {
+    settle_body_boundary(&mut e, grouped);
+    super::tables::grouped::painted_stubs(ctx, &mut e);
+}
+let mut rows: BTreeMap<u32, Vec<&str>> = BTreeMap::new();
+for cell in &e.cells {
+    rows.entry(cell.row).or_default().push(&cell.text);
+}
+```
+
+The temporary combination passed all 85 core library tests with `cargo test --offline --locked -p librarian-core --lib`. The standalone Brunel branch passed all 57 core tests, formatting and Clippy with warnings denied. The combined check covers the two snapshots named above. The branches remain separate.
+
 ## What changed
 
 * `9f46974` adds a reader for schedules with horizontal rules. Two rows with neighboring entries must support each divider. Different pairs may come from different rows. The reader intersects the whitespace intervals. An isolated amount must stay on the same side at both endpoints of every neighboring interval. Competing amounts for one label cause the reader to decline.
@@ -58,7 +75,7 @@ I also built main at `71b0b25` and a temporary tree with `221403a` applied to th
 
 ## Earlier measurements at `221403a`
 
-Independent agents generated new PDFs with separate answer keys. Each row below represents a distinct collection except for the OCR copies. The keys and page contents stay outside Git. Aggregate results from earlier collections guided subsequent research. The 36-page collection was generated for validation of that revision. The formal project benchmarks remain untouched.
+Independent agents generated new PDFs with separate answer keys. Each row below represents a distinct collection except for the OCR copies. The answer keys, generated PDFs and individual parse outputs stay outside Git. Earlier trial notes included digests of the synthetic keys. This revision omits them. Aggregate results from earlier collections guided subsequent research. The 36-page collection was generated for validation of that revision. The formal project benchmarks remain untouched.
 
 An exact page requires one table with the right dimensions, all spanning-cell anchors and extents, and all cell text at the right addresses, including blanks. Whitespace collapses and case stays significant. Header flags, coordinates and reading order outside the table are unscored. A negative page requires zero tables. Nonblank counts give credit for exact text at the right address, including on an otherwise incorrect grid. A wrong table count yields zero such credit and an empty set of predicted spans for the paired comparison.
 
@@ -84,12 +101,12 @@ The engineering sets were separate from these trials. The first contained 72 doc
 
 Four new public reports contained 87 pages, 99,477 words and 87 detected tables. Character and word accounting passed. The final revision changed the top row of four tables in the November 2026 BLS employment report. A visual check of PDF pages 16, 17, 18 and 27 confirmed the group names and the pairs of periods. The remaining three documents retained identical reconstructed document JSON and Markdown. These reports lack comprehensive answer keys.
 
-| Source | SHA-256 of tested PDF |
-| --- | --- |
-| [BLS employment, November 2026](https://www.bls.gov/news.release/pdf/empsit.pdf) | `85892784e40097d17ece39acc7b90834141530c9a669b4941c96eca9af325ca6` |
-| [BLS CPI, November 2026](https://www.bls.gov/news.release/pdf/cpi.pdf) | `38f41b6f44f8758b571a4985d993628a978f9efd8f3c6165865223f53e551c42` |
-| [Census residential sales, May 2026](https://www.census.gov/construction/nrs/pdf/newressales_202605.pdf) | `56a0126f2da0ba6d552d59bc0eceddda351c53757676d6244772451b1774789a` |
-| [Census residential sales, November 2026](https://www.census.gov/construction/nrs/pdf/newressales.pdf) | `f88081d80ca481f6e7b35f8b6fcf3877172cd3514baacf1fa0371770d7cc8a75` |
+Public sources for this check follow. Some agencies replace the current PDF at the same URL.
+
+* [BLS employment, November 2026](https://www.bls.gov/news.release/pdf/empsit.pdf)
+* [BLS CPI, November 2026](https://www.bls.gov/news.release/pdf/cpi.pdf)
+* [Census residential sales, May 2026](https://www.census.gov/construction/nrs/pdf/newressales_202605.pdf)
+* [Census residential sales, November 2026](https://www.census.gov/construction/nrs/pdf/newressales.pdf)
 
 ### Local cost check
 
@@ -99,7 +116,7 @@ The unoptimized Linux CLI with debug symbols disabled grew from 135,294,632 to 1
 
 [Microsoft's postprocessor](https://github.com/microsoft/table-transformer/blob/16d124f616109746b7785f03085100f1f6247575/src/postprocess.py) distinguishes row and column geometry from spanning cells. [aioaneid's training constraints](https://github.com/aioaneid/table-transformer/blob/11819eededba16c02378bbdcd8b27c9fee7b35d2/relax/relax_constraints.py#L294-L390) preserve token ownership as box edges move. Both ideas motivated the interval test. [Susanin1991](https://github.com/Susanin1991/table-transformer/blob/ebebb42e205c92d3def7619736443b2829cd9758/detr/util/cv2_prediction.py#L110-L133) uses OCR geometry and image operations. [baulbo](https://github.com/baulbo/table-transformer-simple-inference/blob/c233947e2902c2fea0fd97b8a3e28f6bb561feb2/main.py#L245-L301) uses row and column intersections with per-cell OCR. These are useful alternatives for scans. The private comparison used Microsoft's MIT postprocessor. All new parser code is original. Upstream code, DETR and weights stay outside this branch.
 
-The comparison used the [Xenova FP32 export](https://huggingface.co/Xenova/table-transformer-structure-recognition/tree/5387550de655512721e1b88e4e42117001ba4813) of Microsoft's structure recognizer, 115,811,109 bytes, SHA-256 `2c90a63298df61006a45267932f47b345a8b104ce53fd504eacf11aee3c05a41`. ONNX Runtime 1.24.4 ran on one CPU thread. PyMuPDF cropped the union of horizontal lines and rectangles at least 20% of page width and at most 2.5 points high, padded by 8 points, at 144 dpi. The export's normalization and 800/1000 edge settings applied. Each query used the softmax winner including the no-object class and a 0.5 cutoff. The reference `objects_to_cells` received native PyMuPDF words from the crop. Librarian used whole pages through PDFium. Cropping, word extraction and rendering differ. This measures two specific pipelines on these layouts. It does not establish general model rankings.
+The comparison used the [Xenova FP32 export](https://huggingface.co/Xenova/table-transformer-structure-recognition/tree/5387550de655512721e1b88e4e42117001ba4813) of Microsoft's structure recognizer, 115,811,109 bytes. ONNX Runtime 1.24.4 ran on one CPU thread. PyMuPDF cropped the union of horizontal lines and rectangles at least 20% of page width and at most 2.5 points high, padded by 8 points, at 144 dpi. The export's normalization and 800/1000 edge settings applied. Each query used the softmax winner including the no-object class and a 0.5 cutoff. The reference `objects_to_cells` received native PyMuPDF words from the crop. Librarian used whole pages through PDFium. Cropping, word extraction and rendering differ. This measures two specific pipelines on these layouts. It does not establish general model rankings.
 
 | Collection | TATR exact | Base exact | 221403a exact | TATR nonblank | 221403a nonblank |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -119,13 +136,3 @@ python3 tools/bench/table_pairs.py "$TRUTH" "$PDFS" "$LEFT" "$RIGHT"
 ```
 
 Use one page per file. The JSON answer key is a list of records with PDF basename `file`, lowercase `sha256`, text matrix `rows`, and list `cells`. Give each span a zero-based `row` and `col` plus `rowspan` and `colspan`. Ordinary cells may be omitted from the list. Put the text at the upper left of a span and empty strings in all covered positions. Use empty arrays for both fields on a negative page. Optional `header_rows` enables the link measure. The scorer expands spans in the first column and specified heading rows, then checks each nonblank body entry at its address with the entire label path. It includes entries with a printed first-column label and at least one printed column heading. The reference supplies the heading depth to both readings. This measure tests the grid at that depth and leaves header classification unscored. The scorer verifies source hashes, rejects duplicate PDFs and checks word and character accounting. It prints aggregate JSON.
-
-Original private answer-key SHA-256 fingerprints for the four earlier native groups and the mixed controls follow in collection order before basename normalization. These identify this run. Independent replications should use fresh inputs.
-
-```
-9007536819a5225aa18ab565ce5b0ca5ee4f6be2a1ed235202b39e7f2bf3f552
-5da54dcdccd0937ae5915b3944db90a686eecb40fe7ca01f29b985d41a69f847
-75332986af3989c2435d05c938de9dbe15e64e517d0709b45327e4471be9687a
-b7546c8416d32a0a121bb781eb007c4fa772fd4b50d987799cc9a1ae7cd8b912
-ea5a377382c17ded55dce611c891b5e22ed09a28737151fe7357ed0a8603609c
-```
