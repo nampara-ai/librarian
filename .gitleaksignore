@@ -58,3 +58,10 @@ ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/pre
 ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:48
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:10
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:263
+
+# SHA-256 of the crossover reference labels, LOCK in digit-audit/crossover/score.py at 1a32e28.
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-after.json:generic-api-key:1565
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-before.json:generic-api-key:1584
+# SHA-256 of the optical labels, LOCK in tools/bench/record_digit_partial/partial.py at 8428fae.
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical.json:generic-api-key:4
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical-detail.json:generic-api-key:9
