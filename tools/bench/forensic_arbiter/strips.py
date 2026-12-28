@@ -36,8 +36,6 @@ def group(page, ls):
         opts = []
         pos = bisect_left(ys, w.y)
         for y, i, em, digits in bodies[max(0, pos - 1) : pos + 1]:
-            if w.x < digits[0].left - 5 * em or w.x > digits[-1].r + 5 * em:
-                continue
             crossing = any(min(y, w.y) < q < max(y, w.y) and a < w.x < b for q, a, b in bars)
             if crossing:
                 continue
@@ -45,7 +43,19 @@ def group(page, ls):
                 q for q, a, b in bars if a < min(w.x, digits[0].x) and b > max(w.x, digits[-1].x)
             ]
             enclosed = any(q < min(y, w.y) for q in caps) and any(q > max(y, w.y) for q in caps)
-            if abs(y - w.y) > (3.25 if enclosed else 1.4) * em:
+            if enclosed:
+                low = max(q for q in caps if q < min(y, w.y))
+                high = min(q for q in caps if q > max(y, w.y))
+                isolated = bisect_left(ys, high) - bisect_right(ys, low) == 1
+            else:
+                isolated = False
+            if not isolated and (
+                abs(y - w.y) > 1.4 * em
+                or w.x < digits[0].left - 5 * em
+                or w.x > digits[-1].r + 5 * em
+            ):
+                continue
+            if isolated and w.x < ls[i][0].left:
                 continue
             opts.append((abs(y - w.y) / em, i, y))
         opts.sort()
@@ -122,7 +132,7 @@ def cells(page, lines, touched):
 
 
 def audit(page, batch, stats):
-    if len(batch) > 1 or len(page["words"]) > p.MAX_WORDS or len(page["rules"]) > 2048:
+    if len(batch) > 32 or len(page["words"]) > p.MAX_WORDS or len(page["rules"]) > 2048:
         return batch, False
     ls, which = bridge.geometry.row_index(page)
     grouped = group(page, ls)
@@ -144,10 +154,12 @@ def audit(page, batch, stats):
                     if any(c.isdecimal() for c in lookup[i].t)
                 }
 
-            prior = amounts(batch[0]) if batch else {}
+            prior = {i: v for old in batch for i, v in amounts(old).items()}
             current = amounts(fresh)
             if prior.items() <= current.items() and (
-                not batch or batch[0]["header_page"] == page["number"]
+                all(old["header_page"] == page["number"] for old in batch)
+                and len({t["unit"] for t in batch if t["unit"]}) <= 1
+                and (len(batch) <= 1 or "aligned_stations" not in fresh["review"])
             ):
                 if (
                     batch
@@ -170,6 +182,25 @@ def audit(page, batch, stats):
                 )
                 if batch:
                     old = batch[0]
+                    if len(batch) > 1:
+                        fresh["prior_sections"] = [
+                            dict(
+                                id=t["id"],
+                                title=t["title"],
+                                unit=t["unit"],
+                                review=t["review"],
+                                context_word_ids=t["context_word_ids"],
+                            )
+                            for t in batch
+                        ]
+                        for t in batch[1:]:
+                            fresh["held_word_ids"].extend(t["held_word_ids"])
+                            fresh["review"].extend(
+                                v
+                                for v in t["review"]
+                                if v not in ("incomplete_heading", "repeated_heading")
+                            )
+                        fresh["review"].append("context_review")
                     for k in ("title", "unit", "context_word_ids"):
                         fresh[k] = old[k]
                     fresh["held_word_ids"].extend(old["held_word_ids"])
@@ -185,6 +216,22 @@ def audit(page, batch, stats):
                     )
                 stats["reconstructed_strips"] += 1
                 return [fresh], True
+    if len(batch) > 1:
+        # A separate physical run can fail to cover every section.
+        # Hold unresolved nearby claims independently in each run.
+        result = []
+        changed = False
+        for old in batch:
+            candidate, modified = conservative(
+                [old], lines, touched, failures, lookup, which, page, stats
+            )
+            result.extend(candidate)
+            changed |= modified
+        return result, changed
+    return conservative(batch, lines, touched, failures, lookup, which, page, stats)
+
+
+def conservative(batch, lines, touched, failures, lookup, which, page, stats):
     if not batch:
         return batch, False
     # Without reliable geometry, withhold unresolved signs on the
@@ -205,12 +252,7 @@ def audit(page, batch, stats):
             if k not in touched | failures:
                 continue
             unresolved = [
-                w
-                for w in lines[k]
-                if punctuation(w)
-                and which[w.i] != k
-                and w.i not in used
-                and max(digit.left - w.r, w.left - digit.r) < 6 * digit.em
+                w for w in lines[k] if punctuation(w) and which[w.i] != k and w.i not in used
             ]
             if not unresolved and k not in failures:
                 continue

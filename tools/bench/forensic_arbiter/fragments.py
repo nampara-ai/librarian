@@ -160,3 +160,27 @@ def annual(page, current, native, ls, which, lookup, stats):
         return refuse()
     stats["annual_islands"] += 1
     return [table], True
+
+
+def separate(table, which, lookup):
+    """Split a fused record only with equal independent lines in every field."""
+    records = []
+    for r in table["records"]:
+        cells = r["cells"]
+        if r["role"] == "header" or not cells or r["label_col"] is None or r["figures"]:
+            records.append(r)
+            continue
+        lines = [{which[i] for i in c.get("words", []) if i in which} for c in cells]
+        if len(lines[0]) != 2 or not all(s == lines[0] for s in lines):
+            records.append(r)
+            continue
+        split = []
+        for n in sorted(lines[0]):
+            new = []
+            for c in cells:
+                ids = [i for i in c["words"] if which[i] == n]
+                text = p.text([lookup[i] for i in ids])
+                new.append(dict(c, words=ids, text=text))
+            split.append(dict(r, cells=new))
+        records.extend(split)
+    return dict(table, records=records)

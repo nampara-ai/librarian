@@ -9,6 +9,7 @@ import folio
 import fragments
 import mirror
 import recheck
+import ruled
 import strips
 from evidence import boxes, bridge, p, period_paths, positions
 from safety import check_rows, marker_proof, prior_holds
@@ -350,6 +351,7 @@ def choose(page, base, native, stats):
             stats["margin_sequence"] += 1
             changed = True
     for n in fragments.sections(native, lookup):
+        n = fragments.separate(n, which, lookup)
         item = proposal(page, n, ls, which, lookup, stats)
         if not item:
             continue
@@ -396,6 +398,11 @@ def choose(page, base, native, stats):
         if verified:
             current = [verified]
             changed = True
+    if len(current) == 1 and "election" not in current[0]:
+        grid = ruled.recover(page, current[0], ls, which, lookup)
+        if grid:
+            stats["numbered_schedule"] += 1
+            return [grid], True
     return current, changed or restored
 
 

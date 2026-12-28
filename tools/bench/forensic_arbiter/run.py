@@ -16,6 +16,7 @@ import folio
 import fragments
 import mirror
 import recheck
+import ruled
 import safety
 import strips
 
@@ -40,6 +41,7 @@ def pins(binary):
         recheck,
         folio,
         strips,
+        ruled,
         continuity,
         fragments,
         mirror,
