@@ -325,6 +325,8 @@ impl Sheet<'_> {
             word.excluded = Some(Exclusion::Filled);
         }
         for &at in &held {
+            // A field value owns its text, independent of the glyphs it covers.
+            self.words[at].tabular_digits.clear();
             self.words[at].font = self.font;
         }
         if !rows && !leftward(value) && !held.iter().any(|&i| self.words[i].rotated) {
@@ -342,6 +344,7 @@ impl Sheet<'_> {
                 && letters.next().is_none()
         });
         if let Some(word) = printed {
+            word.tabular_digits.clear();
             word.text = mark.to_owned();
             return;
         }

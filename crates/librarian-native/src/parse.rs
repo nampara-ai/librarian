@@ -5,6 +5,7 @@ mod clip;
 mod decoding;
 mod face;
 mod facsimile;
+mod figures;
 mod forms;
 mod frames;
 mod illustrations;
@@ -25,6 +26,7 @@ mod sheets;
 mod spacing;
 mod supplementary;
 pub(crate) mod symbols;
+mod tabular;
 mod transcript;
 pub mod witness;
 pub(crate) use frames::tiff_frames;
@@ -2025,6 +2027,7 @@ fn mine_pdf(
 ) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
+    let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
@@ -2084,6 +2087,7 @@ fn mine_pdf(
                     (p.size, p.baseline) = p.base();
                 }
                 words.push(Word {
+                    tabular_digits: Vec::new(),
                     ink_font: None,
                     superscript_start: raised_digits(&p, &chars, display),
                     scripts: if studio { Vec::new() } else { p.scripts() },
@@ -2109,6 +2113,8 @@ fn mine_pdf(
         };
         let named = named_digits::page(digit_probe, index, &chars);
         let mut consumed_until = 0;
+        let mut digits = tabular::Digits::default();
+        let mut tabular_digits = Vec::new();
         let mut shifted = None;
         for character in chars.iter() {
             if character.index() < consumed_until {
@@ -2199,6 +2205,12 @@ fn mine_pdf(
                 continue;
             }
             let hidden = unpainted(&character);
+            if !hidden
+                && display.upright
+                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
+            {
+                tabular_digits.push(reading);
+            }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
@@ -2364,6 +2376,7 @@ fn mine_pdf(
         flush(&mut current, &mut words, line);
 
         check_pale_text(&page, width, height, &mut words, &pale);
+        tabular::bind(&mut words, &cells, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
@@ -2469,6 +2482,7 @@ fn mine_pdf(
         } else {
             layout::mark_words(&mut input, &drawn.tints, &marked);
         }
+        tabular::apply(&mut input.words, &mut input.bad_chars);
         for word in &mut input.words {
             if word.superscript_start.is_some()
                 && (word.excluded.is_some()

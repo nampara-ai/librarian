@@ -93,7 +93,7 @@ In `studio check-held` reports, a `no_distinct_match` result can carry a `reason
 
 The standalone scorer accepts candidates of up to 256 model tokens, including context. Longer inputs go to review without truncation. Replacing the scorer or its weights causes a fresh comparison on the next run.
 
-In the Mac app, attach a proposed edition and choose **Held for review → Check held words in PDF**. Studio reads only eligible pages with local Vision. A disagreement stays a human decision.
+Open **Held for review** on an attached edition. Choose **macOS Vision** or **Paddle OCR** to check eligible words on this Mac. Run both to compare their findings on the same cards. Paddle requires a kit with its text models. Studio checks the kit before the first Paddle pass. It never downloads a reader or switches readers on your behalf. Inspect the print before deciding.
 
 Focused OCR also checks damaged page references in a scanned back-of-book index. A second reading that preserves the digits and punctuation can become a manual choice. Compare it with the printed page before accepting.
 
@@ -123,7 +123,7 @@ Run `librarian studio schema` for the running worker’s block and patch schemas
 
 In terminal review, `u` switches between questions and read-only Evidence when both are available. `f` cycles filters. Pending hides marked and selected questions. Inspect unaligned evidence with `studio plan PROJECT --include-alignment`. Keep those readings private. When two readings are plausible, a saved model preference can appear as `held` with a final decision of `review`. For candidates from OCR, the document or the English lexicon, Studio holds either model choice if the readings differ only by one inserted or deleted letter. Verify the source before choosing.
 
-The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
+The `rank-only` build limits AI comparisons to local likelihood scoring. Stage it with `--rank-only` and `--inference` in `tools/package_studio.py` or `tools/package_workbench.py`. Both packagers accept `--structure-engines PATH` to include ONNX Runtime and the layout and table models. Add `--paddle-engines PATH` alone or alongside that option for the PP-OCRv6 small text detector and recognizer. Point it at the unmodified `engines` directory from `librarian engines install`. The kit includes one shared ONNX Runtime. For a second reading of held words, use `studio check-held PROJECT --edition EDITION --reader paddle`. The check makes no edits. Use `studio doctor` to check the installed mode. The Mac app checks the files listed in its Runtime inventory and rejects unexpected entries. Keep the original PDF, unreviewed `raw.md`, review records and receipts in working storage. A receipt can include source and edit details even for a text-only export.
 
 In the desk, Ctrl+E or F2 applies a text draft. Ctrl+D or F3 saves a separate copy. Esc asks before discarding a changed draft or pending review selection. In review `p` saves the full source page, Page Up/Down scroll, and `s` selects eligible suggestions across filters after confirmation. **Check a saved edition** compares an edition with the open project.
 
@@ -261,12 +261,6 @@ On Unix the dashboard exits when its terminal disconnects. Background queue work
 
 ## Commands
 
-**Local review of printed numbers.** Run `librarian audit-digits FILE [--amounts [--cells]] [--private-use | --shifted] [--page N] [--pdfium PATH]` on a PDF with positioned text. The command prints JSON. It keeps the PDF and ordinary parse results unchanged. Page numbers start at 1. Omit `--page` to check the document. Use `--pdfium` to select an installed shared library. The default compares native digits with ink rendered in PDFium. `--private-use` also checks private character codes next to digit shapes. `--shifted` looks for a consistently displaced run of ASCII codes in a font. Select one of these modes at a time.
-
-With `--amounts`, each finding gives the raw characters in a compact run, a proposed spelling, page, box and changed glyphs. The check uses ink shape and baseline position for periods, commas, parentheses, plus and minus signs. It retains existing digit readings by default. Combine it with `--shifted` or `--private-use` to include supported digit suggestions. The result gives no numeric interpretation or currency conversion. Verify the printed sign, separators, adjacent cells and unit. Missing text, detached marks, unusual glyphs, rotated pages and ambiguous shapes can escape detection. Check the page counters and skip reasons. An empty result cannot certify an amount.
-
-Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
-
 Each line is a separate example. Check the queue before starting a general worker. `clean --extract-only` disables provider use for the new jobs. A general worker also picks up older jobs with their saved settings. Use **Extract locally** in the graphical interface for a run limited to the reviewed files.
 
 ```sh
@@ -284,6 +278,11 @@ librarian parse mixed.pdf -o mixed-results --create-output --ocr=selective
 librarian parse poor-scan.pdf -o results --ocr=careful
 librarian parse report.pdf -o results --structure
 librarian parse filing.pdf -o results --structure=careful
+librarian records results/filing.layout.json
+librarian records results/filing.layout.json --expect-layout "$LAYOUT_BLAKE3" --source filing.pdf
+librarian records --schema
+librarian parse ledger.pdf -o results --words
+librarian records results/ledger.layout.json --check-bands
 librarian clean chapter.txt -o finished --create-output --extract-only --queue-only
 librarian clean source-folder -o finished --create-output --recursive
 librarian run
@@ -313,6 +312,16 @@ For scanned tables, combine `--ocr=selective` with `--structure=all` to use loca
 
 For doubtful lines, `--ocr=careful` checks local vision proposals against the earlier word positions. Omitted words stay in place. Unsupported formula commands can cause a whole line to keep its earlier reading. Review critical values against the original.
 
+
+**Table records.** `records` prints private JSON to standard output. Use the exact layout file from a completed parse. Set `LAYOUT_BLAKE3` to the trusted receipt's layout digest for the optional layout check. Pass `--source` to compare the original file with the digest declared in that layout. Each original table cell keeps its row and column even when two headings have the same name. The report proposes heading paths, sections, signed amounts and checks of printed totals. It can read footnoted years in stacked headings, associate repeated measures below periods and flag inferred closing parentheses in a separate column. Verify these suggestions against the source before using a figure. The command leaves the parse and source files alone. For a native PDF parsed with `--words`, add `--check-bands` to compare sparse ledger entries with the printed column lines and word positions. The portable API calls this operation `table_records`. See [the records format](docs/PARSING_FOUNDATION.md#34-table-records).
+
+**Measures beside year series.** Under a Year heading, a bold series name and an italic measure in parentheses can occupy several rows in the first column. For consecutive years, `records` can link each data row to those printed rows in `section_rows`. The table then carries `inferred_period_section` for review. Read the linked cells in order. The original cells retain any footnote.
+
+Under a right-aligned heading, a row label followed by at least two distinct years can identify a header even without a spanning cell. For this inference, each printed year must carry a single letter in parentheses. Two numeric body rows must follow within the next 16 rows. The column path retains the printed note.
+
+**Consecutive statements.** Some financial statements share column positions across consecutive tables. Librarian can separate them when the page shows a new set of headings between rows of amounts. It also checks for short underlines that cross wider tables and for titles or notes inside a detected grid. If part of a stacked heading has lost its row boundary, the reader uses an intact group of matching labels and the positions of the amounts below. The words in the repaired heading come from the original group. Check the split and the heading paths against the page before using a figure.
+
+**Tabular digits.** A visible native word can contain a painted digit that its PDF maps to punctuation or an unreadable character. For a supported embedded CFF font, Librarian checks all ten named digits against their tabular variants. A reading needs a matching outline and a unique digit at the measured bounds. The parser leaves ambiguous cases alone. With `--words`, `tabular_digits` on the word lists the corrected UTF-8 byte offset (`byte`), PDFium character `index` on that page, original Unicode scalar as an integer (`original`), proposed digit (`value`), page rectangle (`bbox`) and font digest (`font_blake3`). Studio groups these positions in a `tabular_digits` finding. This local check needs neither OCR nor a model. Inspect the printed values before relying on them.
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Stroke measurements on that layer use half a pixel of edge allowance and require a stronger change in stroke weight for bold text. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 

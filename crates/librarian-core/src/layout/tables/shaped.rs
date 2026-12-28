@@ -196,6 +196,9 @@ pub(crate) fn from_shape(ctx: &Ctx, region: &ModelRegion, usable: &[bool]) -> Op
         part_heading(ctx, &mut table);
     }
     split_columns(ctx, &mut table);
+    if !spelled {
+        super::refine::isolate_schedule(ctx, &mut table);
+    }
     drop_empty_tracks(&mut table);
     if !spelled {
         settle_headers(ctx, &mut table);

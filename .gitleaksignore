@@ -58,3 +58,92 @@ ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/pre
 ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:48
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:10
 046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:263
+
+# SHA-256 of the crossover reference labels, LOCK in digit-audit/crossover/score.py at 1a32e28.
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-after.json:generic-api-key:1565
+1a32e28198a617d6ac13cbb2faaba2efc9566536:review/transfer-20261227/digit-audit/results/cross-before.json:generic-api-key:1584
+# SHA-256 of the optical labels, LOCK in tools/bench/record_digit_partial/partial.py at 8428fae.
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical.json:generic-api-key:4
+8428fae2cd43ce8bdddfa603d129646879c63d63:review/records/rules/results/optical-detail.json:generic-api-key:9
+
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_audit/score.py at 0a641ddf.
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:32
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:68
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:105
+0a641ddf695f0fa487bef0d7d5b51abdf094a9e2:review/records/forensics/results/audit.json:generic-api-key:142
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_blind/score.py at 1106d345.
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:23
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:50
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:78
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:105
+1106d3459493405f2e96d50f126d8b8aca566440:review/records/forensics/results/blind.json:generic-api-key:132
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_confirmation/score.py at fefeb1bf.
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:18
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:40
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:63
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:85
+fefeb1bffffaf360af1054c86fce18796505ada2:review/records/forensics/results/confirmation.json:generic-api-key:107
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_safety/score.py at 73f576a1.
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:28
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:60
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:93
+73f576a1d07ece38c56e4dd1626c590179590109:review/records/forensics/results/safety.json:generic-api-key:126
+# SHA-256 of the printed reference labels, LOCK in tools/bench/forensics_sign_check/score.py at a7605b3a.
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:49
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:102
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:156
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:209
+a7605b3a7747a5f322aa78c54555dfeafc47df66:review/records/forensics/results/signcheck.json:generic-api-key:262
+
+# Reference label hashes in the comparison reports. Each matches LOCK in the named scorer.
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:254
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:551
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-audit.json:generic-api-key:848
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:4
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:62
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-blind.json:generic-api-key:120
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:4
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:65
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-confirmation.json:generic-api-key:126
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:254
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:551
+e1b19ef2a5fa8c5afefe442eb4a4c5b9d71a61bb:review/records/bridge/results/controls-signcheck.json:generic-api-key:848
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:254
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:551
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-counter.json:generic-api-key:848
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:213
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:469
+7ab63800622f935bdd4adeed3a5b4a480733ca3a:review/records/bridge/results/joint-safety.json:generic-api-key:725
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:254
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:551
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-counter.json:generic-api-key:848
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:213
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:469
+35b5078951b9ca35027a0e158fa814f57c211e8d:review/records/bridge/results/last-safety.json:generic-api-key:725
+98594afa4c7b46d59bd10bc05e7430e254b2a9a5:review/records/bridge/results/paired-last-counter.json:generic-api-key:63
+98594afa4c7b46d59bd10bc05e7430e254b2a9a5:review/records/bridge/results/paired-last-safety.json:generic-api-key:52
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/paired_counter.json:generic-api-key:63
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/paired_safety.json:generic-api-key:52
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:254
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:551
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-counter.json:generic-api-key:848
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:213
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:469
+dfb466cb6e225d61d1f3078aa7eae33f65f3c57c:review/records/bridge/results/real-safety.json:generic-api-key:725
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:254
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:551
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-audit.json:generic-api-key:848
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:4
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:62
+668140346536635a93c11fdeeb7ce4c779e276dd:review/records/bridge/results/regression-blind.json:generic-api-key:120
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:4
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:65
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-confirmation.json:generic-api-key:126
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:254
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:551
+df03149befec2b5ddca42938402adc1ffda4233c:review/records/bridge/results/regression-signcheck.json:generic-api-key:848
+e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-counter.json:generic-api-key:2
+e321c31d47745ac99edadcedbeff80da5757c448:review/records/bridge/results/review-safety.json:generic-api-key:2
+
+# Example field name in an archived Rust documentation comment, sec3_l7_tolerance.
+84e4e6d01f2993b8a3fa7c35727041d774cb983c:review/frontier/wip/schema.patch:generic-api-key:20695

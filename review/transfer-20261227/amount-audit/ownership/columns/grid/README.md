@@ -62,7 +62,9 @@ The source PDFs are retrievable from the panel recipes and remain outside Git. R
 
 ## Integration checks
 
-The full branch merged in simulation with main at 86d5a88, Brunel at d1b19bb and the Finance branch at bfe03ca. Root's 30d611f still overlaps an earlier Kepler change in crates/librarian-native/src/parse.rs around named and tabular digit initialization. The delta since fb4fb2d touches three Rust sources in parse/witness and the audit materials. The simulation left all branches unchanged. Resolve that earlier conflict explicitly before integrating the entire history.
+The measured work ends at 7e14067. The full branch merged in simulation with main at 86d5a88, Brunel at d1b19bb and the Finance branch at bfe03ca. Once Root's PR 133 reached main, the complete branch had one merge conflict in crates/librarian-native/src/parse.rs. The follow-up merge of 685858d into Kepler kept Root's tabular catalog, page cache and digit evidence next to the existing named-digit map. The existing consumed_until counter handles stacked fractions and supplementary glyphs. The earlier fraction counter had no other users. The three identical usage entries now live in the [command guide](../../../../../../docs/PRINTED_NUMBERS.md).
+
+The audit sources and the four outer parser helpers used in the direct harness were unchanged. After integration, the core, app, native, CLI and native test targets passed Rust metadata compilation. All 28 isolated witness tests passed again. The full native test execution and measured PDF runs below took place before that merge.
 
 The CLI and native harness used Rust 1.96 on Linux with cached dependencies. A parallel build was killed. Rebuilding with a single CPU and 32 code generation units succeeded. All 52 single-page reports matched across the CLI and direct native call. See [parity.json](parity.json) for the SHA-256 values of sorted, compact Python JSON, with alt denoting the first panel. A repository-wide Cargo run and macOS product tests were outside this check.
 

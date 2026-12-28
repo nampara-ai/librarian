@@ -24,6 +24,6 @@ Rust terminal program
 ------------------------------------------------------------------------
 
 Native packages of the Rust terminal program include PDFium, ONNX Runtime,
-PaddleOCR PP-OCRv5 models, LibreOffice and the Noto Sans font. Their versions,
-sources and licenses are listed in docs/THIRD_PARTY.md, and each package
-carries the upstream license files.
+PaddleOCR PP-OCRv6 and PP-OCRv5 models, LibreOffice and the Noto Sans font.
+Their versions, sources and licenses are listed in docs/THIRD_PARTY.md,
+and each package carries the upstream license files.

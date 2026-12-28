@@ -13,6 +13,7 @@ Ask the distributor for the following folders on approved media. The examples us
 | Location | Contents to check |
 | --- | --- |
 | `Studio/` | `librarian`, `librarian-vision` for Apple Vision OCR, `engines/pdfium/lib/libpdfium.dylib`, PDFium manifest and licenses, `build.json`, `SHA256SUMS`, manuals and notices |
+| `Studio/` with Paddle OCR | Check `paddle` in `build.json`. Under `engines/` expect `onnxruntime`, `det` and `rec`. Each folder has a manifest. Both model folders contain `inference.onnx` and `inference.yml`. |
 | `Studio/` with structure models | Check `structure` in `build.json`. Under `engines/` expect `onnxruntime` and a `model.onnx` in each of `layout`, `table-encoder`, `table-decoder` and `table-boxes`. All five directories include `manifest.json`. |
 | `Studio/` with rank-only inference | Require `librarian-rank` and reject a kit containing `llama-server`. Check the `rank_only` flag and the `inference.ranker` entry in `build.json`. |
 | `Studio/` with chat and ranking tools | Expect both `librarian-rank` and `llama-server`. For either inference package check `inference.revision` against the approved llama.cpp build, here b10470 at `34af94cd9ab277632e27caeec2d41de2fd091b31`. |
@@ -47,7 +48,7 @@ codesign --verify --strict --all-architectures Studio/librarian Studio/librarian
 codesign -dv --verbose=4 Studio/librarian
 ```
 
-For a kit with structure models, also run `codesign --verify --strict --all-architectures Studio/engines/onnxruntime/lib/libonnxruntime.1.22.0.dylib`.
+For a kit with structure models or Paddle OCR, also run `codesign --verify --strict --all-architectures Studio/engines/onnxruntime/lib/libonnxruntime.1.22.0.dylib`.
 
 For a chat kit that includes `llama-server`, also run `codesign --verify --strict --all-architectures Studio/llama-server`. On a rank-only kit stop if this helper is present. Repeat the display command for each signed file and compare the signing details. If macOS blocks execution, request an approved package. Leave system protections enabled.
 
@@ -237,7 +238,11 @@ For the standard app, omit `--inference` to ship without bundled GGUF tools. The
 
 Both `tools/package_studio.py` and `tools/package_workbench.py` omit structure assets by default. For standard or rank-only builds, add `--structure-engines PATH` with the unmodified `engines` directory prepared by `librarian engines install --structure` in the full CLI. Use paths without links. Stage and publish outside that directory. Keep `--pdfium` and any required `--inference` argument.
 
-The packagers check manifests, sizes and pinned hashes. They copy only ONNX Runtime 1.22.0, its license and notices and the four `model.onnx` files from this directory. The library and models count toward the 512 MiB Runtime limit. Both packagers sign the library, write new manifests, record `structure` in `build.json` and include the files in `SHA256SUMS`. The staged CLI must report `structure.installed` as `true`. Packaging runs no layout inference.
+For local text recognition with Paddle OCR, use `--paddle-engines PATH` in either packager. On the preparation machine, run `librarian engines install` in the full CLI and point this option at the resulting `engines` directory. The same path restrictions apply. You may supply both options together. Use the same directory twice when it contains both sets of models.
+
+Both packagers check the manifests, sizes and pinned hashes. They sign one copy of ONNX Runtime 1.22.0 and include its license and notices. The structure option adds four `model.onnx` files, the Paddle option adds two ONNX models and their matching YAML files. Both count toward the 512 MiB Runtime limit. Check `build.json` for each requested group and verify `SHA256SUMS`. Packaging checks `studio doctor` for `structure.installed` or `ocr.paddle.assets_present` as applicable. These checks establish file presence. Exercise each requested engine on a known public sample before trusting the installation.
+
+For a read-only comparison on an existing edition run `librarian studio check-held PROJECT --edition EDITION --reader paddle`. Compare the readings with the source before applying any changes. Omit both engine options to keep the smaller Vision package.
 
 ### Rank-only app and terminal kit
 

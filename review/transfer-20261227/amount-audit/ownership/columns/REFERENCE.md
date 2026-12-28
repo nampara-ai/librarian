@@ -1,6 +1,6 @@
 # Review of printed numbers
 
-Run `librarian audit-digits FILE --amounts --cells --pdfium PATH` with the same options as before. The output format is unchanged. The following details apply to the sign ownership entry in the three command guides.
+Run `librarian audit-digits FILE --amounts --cells --pdfium PATH` with the same options as before. The output format is unchanged. See the [command guide](../../../../../docs/PRINTED_NUMBERS.md) for usage, output and limitations.
 
 A sign may precede a currency unit. Repeated numeric columns can support a detached minus when the adjacent percentages independently show the same pattern of signed and unsigned rows. In a fully ruled box the reader also checks for a single printed minus on a separate baseline. Conflicting claims are withheld.
 
