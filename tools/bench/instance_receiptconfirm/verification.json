@@ -1,0 +1,40 @@
+{
+  "checks": {
+    "below_pages": 2,
+    "carry": 8,
+    "changed_labels": 4,
+    "closing": 12,
+    "exchange_after_movement": 6,
+    "exchange_before_movement": 3,
+    "inline_pages": 2,
+    "movement": 12,
+    "shared_rows": 44,
+    "subtotals": 36
+  },
+  "counts": {
+    "q0": {
+      "amounts": 123,
+      "dash": 12,
+      "negative": 60,
+      "rows": 45
+    },
+    "q1": {
+      "amounts": 114,
+      "dash": 9,
+      "negative": 51,
+      "rows": 41
+    },
+    "q2": {
+      "amounts": 121,
+      "dash": 11,
+      "negative": 50,
+      "rows": 44
+    },
+    "q3": {
+      "amounts": 121,
+      "dash": 11,
+      "negative": 50,
+      "rows": 44
+    }
+  }
+}

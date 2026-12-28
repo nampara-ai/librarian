@@ -1,0 +1,283 @@
+{
+  "adapter": {
+    "absent": {
+      "natural_tables": 0,
+      "proposals": {
+        "1": {
+          "candidate": "positive",
+          "expected": "positive",
+          "prior": "positive"
+        }
+      }
+    },
+    "adjacent": {
+      "natural_tables": 0,
+      "proposals": {
+        "1": {
+          "candidate": "positive",
+          "expected": "positive",
+          "prior": "positive"
+        }
+      }
+    },
+    "bare": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "held"
+        },
+        "1": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "joined": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "positive"
+        },
+        "1": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "mixedscale": {
+      "candidate": {
+        "exact": 9,
+        "held": 21
+      },
+      "prior": {
+        "conflicting_scale": 21,
+        "exact": 9
+      }
+    },
+    "samescale": {
+      "candidate": {
+        "exact": 30
+      },
+      "prior": {
+        "exact": 30
+      }
+    },
+    "split": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "positive"
+        },
+        "1": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "held"
+        },
+        "2": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "stacked": {
+      "clean": {
+        "candidate": {
+          "exact": 30
+        },
+        "prior": {
+          "exact": 30
+        }
+      },
+      "other_header": {
+        "candidate": {
+          "exact": 21,
+          "held": 9
+        },
+        "prior": {
+          "exact": 21,
+          "wrong_period": 9
+        }
+      },
+      "other_scale": {
+        "candidate": {
+          "exact": 9,
+          "held": 21
+        },
+        "prior": {
+          "exact": 9,
+          "wrong_scale": 21
+        }
+      },
+      "text_scale_only": {
+        "candidate": {
+          "exact": 9,
+          "held": 21
+        },
+        "prior": {
+          "exact": 9,
+          "held": 21
+        }
+      },
+      "text_year_only": {
+        "rejected": "Untraceable heading"
+      }
+    }
+  },
+  "code": {
+    "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+    "ownership_trial.py": "ea22105a36fc28b1d54eebfa7897ba19ac71722797c54c09318e10363d9b4095"
+  },
+  "native": {
+    "absent": {
+      "natural_tables": 0,
+      "proposals": {
+        "1": {
+          "candidate": "positive",
+          "expected": "positive",
+          "prior": "positive"
+        }
+      }
+    },
+    "adjacent": {
+      "natural_tables": 0,
+      "proposals": {
+        "1": {
+          "candidate": "positive",
+          "expected": "positive",
+          "prior": "positive"
+        }
+      }
+    },
+    "bare": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "held"
+        },
+        "1": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "joined": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "positive"
+        },
+        "1": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "mixedscale": {
+      "candidate": {
+        "exact": 9,
+        "held": 21
+      },
+      "prior": {
+        "conflicting_scale": 21,
+        "exact": 9
+      }
+    },
+    "samescale": {
+      "candidate": {
+        "exact": 30
+      },
+      "prior": {
+        "exact": 30
+      }
+    },
+    "split": {
+      "natural_tables": 0,
+      "proposals": {
+        "0": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "positive"
+        },
+        "1": {
+          "candidate": "held",
+          "expected": "held",
+          "prior": "held"
+        },
+        "2": {
+          "candidate": "negative",
+          "expected": "negative",
+          "prior": "negative"
+        }
+      }
+    },
+    "stacked": {
+      "clean": {
+        "candidate": {
+          "exact": 30
+        },
+        "prior": {
+          "exact": 30
+        }
+      },
+      "other_header": {
+        "candidate": {
+          "exact": 21,
+          "held": 9
+        },
+        "prior": {
+          "exact": 21,
+          "wrong_period": 9
+        }
+      },
+      "other_scale": {
+        "candidate": {
+          "exact": 9,
+          "held": 21
+        },
+        "prior": {
+          "exact": 9,
+          "wrong_scale": 21
+        }
+      },
+      "text_scale_only": {
+        "candidate": {
+          "exact": 9,
+          "held": 21
+        },
+        "prior": {
+          "exact": 9,
+          "held": 21
+        }
+      },
+      "text_year_only": {
+        "rejected": "Untraceable heading"
+      }
+    }
+  },
+  "reference": "c1fccbeb0b3716bd8426c9105d20f6c44f595569a75ef97a08741fd05dc754c3",
+  "sources": {
+    "absent": "cd84764892cc489da574659f887aa34ba6725dbe5714a0180b1e3f9e6f239b3a",
+    "adjacent": "4bb4fc1f06ec76a48867a709e13e3684e91512f0c16b539908860aa1e951c933",
+    "bare": "bbdc4e22d342202adffe43c778910420c1b0e8214d3efd47e898602ab8699241",
+    "joined": "8905ac1cebb3f15465cd608f917b0d8ec686b7d96f126486aae8ba9a49708c27",
+    "mixedscale": "33e8bab1ac4fbf49b4c678f4615af5468fc0b380fb6e5b7f0f2d8aa155b2445d",
+    "samescale": "9b0b289898fc15a5ae70e0ec753f489e36fc80ae86e195f9a6f8e4a94da4df45",
+    "split": "46e6862821119274df23ff0481bf2e6578e6dc462707fc9e67b58ba7de131293",
+    "stacked": "4dbed48901dd49e0f72b39d7676c92e68252a59486dd5cf9f8b8189592b715b9"
+  }
+}

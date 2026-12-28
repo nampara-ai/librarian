@@ -1,0 +1,101 @@
+{
+  "finalfresh": {
+    "projection": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89",
+    "stats": {
+      "documents": 6,
+      "interior": 204,
+      "localized": 121,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_localized": 152
+    }
+  },
+  "finalpages": {
+    "projection": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78",
+    "stats": {
+      "blocked": 3,
+      "documents": 4,
+      "escaped": 2,
+      "explicit_preserved": 5,
+      "false_unique": 5,
+      "interior": 181,
+      "localized": 104,
+      "nonadjacent_escape": 2,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_blocked": 5,
+      "replay_explicit": 5,
+      "replay_localized": 144
+    }
+  },
+  "fresh": {
+    "projection": "718b918d61109d60e5335436979a2172a73d1af95bcd373d60578040c1d2b729",
+    "stats": {
+      "blocked": 14,
+      "documents": 10,
+      "escaped": 6,
+      "explicit_preserved": 20,
+      "false_unique": 20,
+      "interior": 352,
+      "localized": 228,
+      "nonadjacent_escape": 6,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_blocked": 20,
+      "replay_explicit": 20,
+      "replay_localized": 302
+    }
+  },
+  "pages": {
+    "projection": "42f7ec305ff2e0e866942ac443cdb77c29e3eb6be0a5e719a10c711ecc7eeb52",
+    "stats": {
+      "blocked": 1,
+      "documents": 4,
+      "escaped": 1,
+      "explicit_preserved": 2,
+      "false_unique": 2,
+      "interior": 198,
+      "localized": 98,
+      "nonadjacent_escape": 1,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_blocked": 2,
+      "replay_explicit": 2,
+      "replay_localized": 123
+    }
+  },
+  "parallel": {
+    "projection": "018e3b68450e21a2c29df1c00ebd537757805e3c96a0904837b0d256a7a6440b",
+    "stats": {
+      "blocked": 6,
+      "documents": 4,
+      "escaped": 2,
+      "explicit_preserved": 8,
+      "false_unique": 8,
+      "interior": 144,
+      "localized": 88,
+      "nonadjacent_escape": 2,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_blocked": 8,
+      "replay_explicit": 8,
+      "replay_localized": 122
+    }
+  },
+  "replication": {
+    "projection": "d978e49caccc2cdeacb9ecb87d829f6127b2f3194fff68aa2b8a3e06866b24c4",
+    "stats": {
+      "blocked": 2,
+      "documents": 9,
+      "explicit_preserved": 2,
+      "false_unique": 2,
+      "interior": 324,
+      "localized": 206,
+      "original_added_holds": 0,
+      "original_unowned": 0,
+      "replay_blocked": 2,
+      "replay_explicit": 2,
+      "replay_localized": 271
+    }
+  }
+}
