@@ -265,6 +265,7 @@ impl Typeface {
             if let Some(text) = named {
                 seen.finding = Finding::Refuted(text.into());
                 seen.vouched = Some(Vouch::For);
+                seen.several = false;
             } else if unproven {
                 seen.finding = Finding::Silent;
             }

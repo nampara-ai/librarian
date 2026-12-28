@@ -24,6 +24,8 @@ pub struct Spot {
     pub area: [f32; 4],
     /// Quarter turns, clockwise.
     pub turns: u8,
+    /// The character of the page that is drawn there.
+    index: usize,
 }
 
 impl Spot {
@@ -45,8 +47,6 @@ const LARGEST: usize = 4 << 20;
 /// On so many pages the ink of a glyph is examined, in so many places on each.
 const TRIES: u8 = 3;
 const SPOTS: usize = 8;
-/// The same for a glyph whose character is lost, as others may share it.
-const MORE: usize = 24;
 /// Printed for a glyph that the font does not tell from another one.
 const UNREAD: &str = "\u{fffd}";
 
@@ -82,6 +82,8 @@ struct Sighting {
     tries: u8,
     /// The glyphs that the ink has shown. One is a verdict, several are a contradiction.
     shown: Vec<u16>,
+    /// A lost character that can stand for several of the glyphs is read place by place.
+    several: bool,
     /// What else is known of the glyph, once it was asked.
     vouched: Option<Vouch>,
 }
@@ -95,6 +97,8 @@ struct Typeface {
     sightings: Vec<Sighting>,
     /// The glyphs in the order of the text.
     heard: Vec<u32>,
+    /// What the open page shows at the places of lost characters.
+    apart: HashMap<usize, String>,
     trusted: Option<Trust>,
     /// Whether a character of the file that could be right is contradicted.
     mistaken: bool,
@@ -220,7 +224,11 @@ fn spot(character: &PdfPageTextChar<'_>) -> Option<Spot> {
     let turns = turns([m.a(), m.b(), m.c(), m.d()])?;
     let r = character.tight_bounds().ok()?;
     let area = [r.left(), r.bottom(), r.right(), r.top()].map(|v| v.value);
-    Some(Spot { area, turns })
+    Some(Spot {
+        area,
+        turns,
+        index: character.index(),
+    })
 }
 
 fn inked(cage: Cage) -> bool {
@@ -242,6 +250,7 @@ impl Typeface {
             spots: Vec::new(),
             tries: 0,
             shown: Vec::new(),
+            several: false,
             vouched: None,
         }
     }
@@ -311,13 +320,27 @@ impl Typeface {
         names
     }
 
-    fn reading(&self, id: u32) -> Option<Better<'_>> {
+    fn reading(&self, id: u32, index: usize) -> Option<Better<'_>> {
         let trust = self.trusted?;
-        let (text, certainty): (&str, f32) = match (&self.sightings[id as usize].finding, trust) {
+        let seen = &self.sightings[id as usize];
+        if seen.several {
+            let shown = self.apart.get(&index);
+            return Some(shown.map_or(
+                Better {
+                    text: UNREAD,
+                    certainty: 0.0,
+                },
+                |text| Better {
+                    text,
+                    certainty: 1.0,
+                },
+            ));
+        }
+        let (text, certainty): (&str, f32) = match (&seen.finding, trust) {
             (Finding::Refuted(text), _) | (Finding::Doubted(text), Trust::Whole) => (text, 1.0),
             (Finding::Torn(true), _) => (UNREAD, 0.0),
             (Finding::Torn(_) | Finding::Silent, Trust::Whole)
-                if self.mistaken || astray(self.sightings[id as usize].claim) =>
+                if self.mistaken || astray(seen.claim) =>
             {
                 (UNREAD, 0.0)
             }
@@ -393,35 +416,36 @@ impl Typeface {
         total > 0 && (numbered || signs * 10 >= total * 9) && spelled * 10 >= total * 9
     }
 
-    /// The glyph that the ink shows, among those of the same extent. `same` tells
-    /// the glyphs that need not be told apart.
-    fn settle(
-        &mut self,
-        id: usize,
-        ink: Ink<'_>,
-        same: impl Fn(&[Vec<f32>], usize, usize) -> bool,
-    ) -> Option<u16> {
+    /// The glyph that the ink shows, among those of the same extent. Glyphs of one
+    /// name need not be told apart.
+    fn settle(&mut self, id: usize, ink: Ink<'_>, names: &[Option<String>]) -> Option<u16> {
         let seen = &mut self.sightings[id];
         // They stay for the second opinion, which looks at the same places.
         let spots = seen.spots.clone();
-        if seen.tries < TRIES {
+        if seen.tries < TRIES || seen.several {
             let glyph = self.program.as_ref()?.glyph(seen.places[0])?;
             let area = sketch::grown(glyph.cage);
             let outlines = sketches(&self.data, &seen.places).into_iter();
             let outlines: Vec<Vec<f32>> = outlines
                 .map(|sketch| Some(sketch?.raster(area)))
                 .collect::<Option<_>>()?;
-            let same = |a: usize, b: usize| same(&outlines, a, b);
+            let same = |a: usize, b: usize| names[a] == names[b];
             if (1..outlines.len()).all(|other| same(0, other)) {
                 return Some(seen.places[0]);
             }
-            seen.tries += u8::from(!spots.is_empty());
-            for drawn in spots.into_iter().filter_map(|spot| ink(spot.grown())) {
+            seen.tries = seen.tries.saturating_add(u8::from(!spots.is_empty()));
+            for spot in spots {
+                let Some(drawn) = ink(spot.grown()) else {
+                    continue;
+                };
                 let shown = sketch::shown(&outlines, &drawn, same);
                 let Some((best, _)) = shown.filter(|(_, fit)| *fit >= sketch::SURE) else {
                     continue;
                 };
                 let first = (0..best).find(|other| same(best, *other)).unwrap_or(best);
+                if let (true, Some(text)) = (seen.several, &names[first]) {
+                    self.apart.insert(spot.index, text.clone());
+                }
                 if !seen.shown.contains(&seen.places[first]) {
                     seen.shown.push(seen.places[first]);
                 }
@@ -449,7 +473,8 @@ impl Typeface {
             }
             let names = self.names(&seen.places);
             let places = seen.places.clone();
-            let place = self.settle(id, ink, |_, a, b| names[a] == names[b]);
+            self.sightings[id].several = astray(seen.claim) && names.iter().any(|n| *n != names[0]);
+            let place = self.settle(id, ink, &names);
             let at = place.and_then(|place| places.iter().position(|p| *p == place));
             let text = at.and_then(|at| names[at].clone());
             let named = names.iter().all(Option::is_some);
@@ -498,6 +523,7 @@ impl Cipher {
         self.pause();
         for at in 0..self.faces.len() {
             let mut face = std::mem::take(&mut self.faces[at]);
+            face.apart.clear();
             face.judge(&ink, &self.faces);
             face.sightings.iter_mut().for_each(|s| s.spots.clear());
             self.faces[at] = face;
@@ -507,7 +533,7 @@ impl Cipher {
     /// The text of a drawn character, where the font is known to say better.
     pub fn at(&self, index: usize) -> Option<Better<'_>> {
         let (face, id) = (*self.page.get(index)?)?;
-        self.faces[face].reading(id)
+        self.faces[face].reading(id, index)
     }
 
     fn pause(&mut self) {
@@ -567,10 +593,11 @@ impl Cipher {
         let id = match face.glyphs.get(&key) {
             Some(id) => {
                 let seen = &mut face.sightings[*id as usize];
-                let most = if astray(claim) { MORE } else { SPOTS };
+                // A mark for lost characters says nothing about the next place.
+                let each = astray(claim) && seen.places.len() > 1;
                 let asked = seen.places.len() > 1 && seen.tries < TRIES
                     || seen.finding != Finding::Sound && seen.vouched.is_none();
-                if asked && seen.spots.len() < most {
+                if each || asked && seen.spots.len() < SPOTS {
                     seen.spots.extend(spot(character));
                     face.fresh |= face.trusted.is_some();
                 }
