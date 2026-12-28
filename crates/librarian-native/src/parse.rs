@@ -2412,6 +2412,9 @@ fn mine_with(
             if c == '¤' && beside_number(&chars, character.index()) {
                 c = '€';
             }
+            if let Some(picture) = cipher.picture(character.index(), c) {
+                c = picture;
+            }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
             // printed but undecodable glyph so a local reread can address it.

@@ -8,6 +8,7 @@ mod witness;
 pub use sketch::SIDE;
 
 use super::decoding::lost;
+use super::symbols::Set;
 use librarian_core::layout::{Restoration, Restored};
 use pdfium_render::prelude::{PdfFontToken, PdfPageTextChar, PdfPageTextChars, ToPdfFontToken};
 use program::{Cage, Program, akin, mend, sketches};
@@ -100,6 +101,8 @@ struct Typeface {
     /// What the open page shows at the places of lost characters.
     apart: HashMap<usize, String>,
     trusted: Option<Trust>,
+    /// Whether the font draws pictures under the codes of letters.
+    pictures: Option<Set>,
     /// Whether a character of the file that could be right is contradicted.
     mistaken: bool,
     fresh: bool,
@@ -167,6 +170,10 @@ pub struct Cipher {
     last: Option<usize>,
     /// The font and the glyph of each character of the page.
     page: Vec<Option<(usize, u32)>>,
+    /// The characters of the page that stand in a font of pictures.
+    pictures: HashMap<usize, Set>,
+    /// The font that was looked up last.
+    open: Option<usize>,
 }
 
 fn identity(name: &str, data: &[u8]) -> [u8; 32] {
@@ -496,6 +503,7 @@ impl Cipher {
         // Fonts are known by their handle only as long as a page holds them.
         self.here.clear();
         self.page.clear();
+        self.pictures.clear();
         self.pause();
         let drawn: Vec<_> = chars
             .iter()
@@ -517,6 +525,9 @@ impl Cipher {
                 _ => beside.any(|other| Some(other) == *bounds),
             };
             let found = (!joint).then(|| self.note(character, claim)).flatten();
+            if let Some(set) = self.open.take().and_then(|face| self.faces[face].pictures) {
+                self.pictures.insert(character.index(), set);
+            }
             self.page.resize(character.index(), None);
             self.page.push(found);
         }
@@ -533,6 +544,12 @@ impl Cipher {
     /// The embedded font of a character. Fonts can share a name.
     pub fn face_at(&self, index: usize) -> Option<usize> {
         Some((*self.page.get(index)?)?.0)
+    }
+
+    /// The picture or the Greek letter that a font such as Wingdings draws for a
+    /// character of the file.
+    pub fn picture(&self, index: usize, c: char) -> Option<char> {
+        self.pictures.get(&index)?.read(c)
     }
 
     /// The text of a drawn character, where the font is known to say better.
@@ -573,16 +590,19 @@ impl Cipher {
     fn face(&mut self, character: &PdfPageTextChar<'_>) -> Option<usize> {
         let object = character.text_object().ok()?;
         let font = object.font();
-        if let Some(face) = self.here.get(&font.token()) {
-            return Some(*face);
+        self.open = self.here.get(&font.token()).copied();
+        if self.open.is_some() {
+            return self.open;
         }
         let mut data = font.data().unwrap_or_default();
-        let key = identity(&character.font_name(), &data);
+        let name = character.font_name();
+        let key = identity(&name, &data);
         let face = *self.known.entry(key).or_insert_with(|| {
             mend(&mut data);
             let program = Program::read(&data);
             self.faces.push(Typeface {
                 program,
+                pictures: Set::of(&name),
                 data: if data.len() <= LARGEST {
                     data
                 } else {
@@ -593,7 +613,8 @@ impl Cipher {
             self.faces.len() - 1
         });
         self.here.insert(font.token(), face);
-        Some(face)
+        self.open = Some(face);
+        self.open
     }
 
     fn note(&mut self, character: &PdfPageTextChar<'_>, claim: char) -> Option<(usize, u32)> {

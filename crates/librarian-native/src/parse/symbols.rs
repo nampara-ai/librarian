@@ -94,27 +94,182 @@ pub(crate) fn private(c: char) -> bool {
     matches!(c, '\u{f020}'..='\u{f0ff}')
 }
 
-pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
-    if !private(c) {
-        return None;
-    }
-    let code = c as u32 - 0xf000;
-    let name = font.to_ascii_lowercase();
-    if name.contains("wingdings") {
-        return WINGDINGS
-            .iter()
-            .find(|(from, _)| *from == code)
-            .map(|(_, to)| *to);
-    }
-    let (table, first) = match code {
-        0x20..=0x7e => (SYMBOL_LOW, 0x20),
-        0xa0..=0xef => (SYMBOL_HIGH, 0xa0),
-        0xf1..=0xfe => (SYMBOL_TOP, 0xf1),
+/// Fonts that draw pictures or Greek letters under the codes of a keyboard.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Set {
+    Wingdings,
+    Wingdings2,
+    Wingdings3,
+    Webdings,
+    Dingbats,
+    Symbol,
+    /// A set of icons in an order of its own.
+    Icons,
+    /// A font with signs of its own beside ordinary letters.
+    Mixed,
+}
+
+const WINGDINGS2: &[(u32, char)] = &[
+    (0x4f, '✗'),
+    (0x50, '✓'),
+    (0x51, '☒'),
+    (0x52, '☑'),
+    (0x53, '☒'),
+    (0x54, '☒'),
+    (0xa3, '□'),
+    (0xcb, '✚'),
+];
+const WINGDINGS3: &[(u32, char)] = &[
+    (0x70, '▲'),
+    (0x71, '▼'),
+    (0x72, '△'),
+    (0x73, '▽'),
+    (0x74, '◀'),
+    (0x75, '▶'),
+    (0x76, '◁'),
+    (0x77, '▷'),
+    (0x7d, '▶'),
+];
+const WEBDINGS: &[(u32, char)] = &[(0x61, '✓'), (0x63, '□'), (0x67, '■'), (0x6e, '●')];
+/// The place of a picture among the glyphs of Wingdings, with its code. Some
+/// programs store the first for the second.
+const PLACES: &[(u32, u32)] = &[
+    (0x83, 0xa7),
+    (0x84, 0x6e),
+    (0x85, 0xa8),
+    (0x86, 0x6f),
+    (0x89, 0x71),
+    (0x99, 0x76),
+];
+/// What Windows has at the codes from 0x80 to 0x9f.
+const WINDOWS: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
+
+fn dingbat(code: u32) -> Option<char> {
+    let found = match code {
+        0x25 => '☎',
+        0x2a => '☛',
+        0x2b => '☞',
+        0x48 => '★',
+        0x6c => '●',
+        0x6e => '■',
+        0x73 => '▲',
+        0x74 => '▼',
+        0x75 => '◆',
+        0x77 => '◗',
+        0xa8 => '♣',
+        0xa9 => '♦',
+        0xaa => '♥',
+        0xab => '♠',
+        0xd5 => '→',
+        0xd6 => '↔',
+        0xd7 => '↕',
+        0x21..=0x7e => return char::from_u32(0x2700 + code - 0x20),
+        0xa1..=0xa7 => return char::from_u32(0x2761 + code - 0xa1),
+        0xac..=0xb5 => return char::from_u32(0x2460 + code - 0xac),
+        0xb6..=0xd4 => return char::from_u32(0x2776 + code - 0xb6),
+        0xd8..=0xef | 0xf1..=0xfe => return char::from_u32(0x2798 + code - 0xd8),
         _ => return None,
     };
-    name.contains("symbol")
-        .then(|| table.chars().nth((code - first) as usize))
-        .flatten()
+    Some(found)
+}
+
+impl Set {
+    pub fn of(font: &str) -> Option<Self> {
+        let name = font.rsplit('+').next().unwrap_or(font).to_lowercase();
+        let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+        let has = |part: &str| name.contains(part);
+        Some(match () {
+            () if has("wingdings2") => Self::Wingdings2,
+            () if has("wingdings3") => Self::Wingdings3,
+            () if has("wingdings") => Self::Wingdings,
+            () if has("webdings") => Self::Webdings,
+            () if has("dingbats") || has("monotypesorts") => Self::Dingbats,
+            () if name.starts_with("symbol") || has("euclidsymbol") => Self::Symbol,
+            () if ["icons", "icomoon", "awesome"].iter().any(|part| has(part)) => Self::Icons,
+            () if has("symbol") => Self::Mixed,
+            () => return None,
+        })
+    }
+
+    fn table(self) -> &'static [(u32, char)] {
+        match self {
+            Self::Wingdings => WINGDINGS,
+            Self::Wingdings2 => WINGDINGS2,
+            Self::Wingdings3 => WINGDINGS3,
+            Self::Webdings => WEBDINGS,
+            Self::Dingbats | Self::Symbol | Self::Icons | Self::Mixed => &[],
+        }
+    }
+
+    fn picture(self, code: u32) -> Option<char> {
+        match self {
+            Self::Dingbats => dingbat(code),
+            Self::Symbol | Self::Mixed => {
+                let (table, first) = match code {
+                    0x20..=0x7e => (SYMBOL_LOW, 0x20),
+                    0xa0..=0xef => (SYMBOL_HIGH, 0xa0),
+                    0xf1..=0xfe => (SYMBOL_TOP, 0xf1),
+                    _ => return None,
+                };
+                table.chars().nth((code - first) as usize)
+            }
+            _ => {
+                let found = self.table().iter().find(|(from, _)| *from == code);
+                found.map(|(_, to)| *to)
+            }
+        }
+    }
+
+    fn draws(self, c: char) -> bool {
+        match self {
+            Self::Dingbats => matches!(c, '①'..='⑩' | '■'..='◿' | '☀'..='➿' | '←'..='↕'),
+            Self::Symbol | Self::Mixed => {
+                c == 'µ'
+                    || [SYMBOL_LOW, SYMBOL_HIGH, SYMBOL_TOP]
+                        .iter()
+                        .any(|t| t.contains(c))
+            }
+            _ => self.table().iter().any(|(_, to)| *to == c),
+        }
+    }
+
+    /// The code behind a character that the font cannot draw.
+    fn code(self, c: char) -> Option<u32> {
+        let own = u32::from(c);
+        if self == Self::Mixed || self.draws(c) {
+            return None;
+        }
+        match own {
+            0x01 | 0x03..=0x08 | 0x0e..=0x1f if self != Self::Symbol => Some(own),
+            0x21..=0x7e | 0xa1..=0xff => Some(own),
+            0x80..=0x9f if self == Self::Wingdings => {
+                let place = PLACES.iter().find(|(place, _)| *place == own);
+                place.map(|(_, code)| *code)
+            }
+            0x80..=0x9f => None,
+            _ => {
+                let at = WINDOWS.chars().position(|other| other == c)?;
+                Some(0x80 + at as u32)
+            }
+        }
+    }
+
+    /// What the font draws for a character of the file, when that is another one. A
+    /// picture without a character of its own keeps its code in the private area.
+    pub fn read(self, c: char) -> Option<char> {
+        if private(c) {
+            return self.picture(u32::from(c) - 0xf000);
+        }
+        let code = self.code(c)?;
+        self.picture(code).or_else(|| {
+            let pictures = self != Self::Symbol;
+            char::from_u32(0xf000 + code).filter(|_| pictures)
+        })
+    }
+}
+
+pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
+    Set::of(font)?.read(c)
 }
 
 #[cfg(test)]
@@ -140,5 +295,32 @@ mod tests {
             );
         }
         assert_eq!(decoded("ArialMT", '\u{f057}'), None);
+    }
+
+    #[test]
+    fn a_letter_in_a_pictograph_font_is_the_code_of_a_picture() {
+        for (font, given, drawn) in [
+            ("LBLIJR+Wingdings-Regular", 'l', Some('●')),
+            ("Wingdings", '§', Some('▪')),
+            ("Wingdings", 'Ÿ', Some('•')),
+            ("Wingdings", '\u{83}', Some('▪')),
+            ("Wingdings", '✓', None),
+            ("Wingdings", '•', None),
+            ("Wingdings", '!', Some('\u{f021}')),
+            ("Wingdings 2", 'P', Some('✓')),
+            ("MonotypeSorts", 'l', Some('●')),
+            ("ZapfDingbatsITCbyBT-Regular", 'r', Some('❒')),
+            ("ZapfDingbats", 'ñ', Some('➱')),
+            ("GFSDUZ+Symbol", 'W', Some('Ω')),
+            ("Symbol", '³', Some('≥')),
+            ("Symbol", '×', None),
+            ("Symbol", '(', None),
+            ("SymbolMT", 'µ', None),
+            ("Segoe UI Symbol", 'W', None),
+            ("BIGOSZ+GLYPHICONS-Regular", 'Ô', Some('\u{f0d4}')),
+            ("Wingdings", '\u{1}', Some('\u{f001}')),
+        ] {
+            assert_eq!(decoded(font, given), drawn, "{font} {given}");
+        }
     }
 }
