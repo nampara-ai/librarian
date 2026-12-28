@@ -16,7 +16,7 @@ The archive directory is the same tree (`effc102c…`) in all three commits of t
 ## The three decisions
 
 1. **Apply none of the nine.** `main.patch` and `onebox.patch` are exact copies of commits that are already in the history of this branch. `schema.patch` and most of `layout.patch` have landed in later form. `text.patch` is documentation for code that is not in it. What is still missing on the tip (forms, chart guard, table reader, judge) exists in newer versions than the archive.
-2. **Keep the table reader's weights on hold.** `reader/net.bin` is a trained network with a recorded recipe, but 45 % of its training draws are PDF files of the open web, whose documents remain under the copyright of their authors. No grant to distribute weights made from them is on record. The bytes are also superseded, and used without a limit they found three to four times as many false tables as the rules. Root decides whether such weights may ship. The cheapest observation that would settle whether the web pages are needed at all is described under question A.
+2. **Keep the table reader's weights on hold.** `reader/net.bin` is a trained network with a recorded recipe, but 45 % of its training draws are PDF files of the open web, whose documents remain under the copyright of their authors. No grant to distribute weights made from them is on record. The bytes are also superseded, and used without a limit they found three to four times as many false tables as the rules. **They are already public.** This repository is public, and the archive commit `84e4e6d` has carried the whole file inside `tables.patch` and `judge.patch` since 28 December, 04:52 UTC. Leaving the patches unapplied does not take it back. Root decides whether such weights may ship, and whether the copy in the history may stay. The cheapest observation that would settle whether the web pages are needed at all is described under question A.
 3. **Take the forms next.** It is the most valuable work in the archive that no one can use yet. It holds no weights, so no licence question stands in its way, and its gain held on the half of the outside forms that nobody had looked at. Take its descendant, not the patch.
 
 ## Inventory
@@ -118,7 +118,7 @@ Files were compared by content. Lines were compared as text of more than 12 char
 | `3facbdff0fa89f7db798f3de8834373f46ce43368fe6778d276d97b1a3e18191` | 90, 300 | `b1a556f` | Interim fit: rules 0.833, network 0.865, judge 0.880, perfect 0.899 on another tenth of the web files |
 | `8c8ddbc04e78dfcd5da6e02a2a7790c15eeec1312709a2bc42093a5422c3ec7c` | 87, 300 | `ded6a3f` | Taught pages without tables: 87 false tables per 1,000 web pages (rules 72, network 278), 43 on DocLayNet pages (rules 52, network 185). The price: 0.843 on pages with tables |
 
-All four are *local*. No trained file with 84 measurements was ever committed.
+The four commits are *local*, but the first file is not: two older versions of `judge.patch` in the public history contain it (`a38111f`, `fd52261`). A third version (`32734eb`) contains a file of 83 measurements and 150 trees, 30,154 bytes, SHA-256 `d56125b240f8215b20643a6fa44b026f167ce6aa6494dc594b6915b56e04c6c7`. The message of its commit names tagged web pages as truth, so the question about web files applies to it. No trained file with 84 measurements was ever committed.
 
 **What can be trusted.** The four bytes can be trusted to be neutral and nothing more. No score of any judge belongs to `judge.patch`. The worth in this table is the judge's own measure, half agreement of cells and half values under the right headings, and is not comparable with "tables entirely right".
 
@@ -158,7 +158,7 @@ Keyed by SHA-256 of the decoded file.
 
 | SHA-256, bytes | Path and patch | Producer and recipe | Data and terms | Grant for the weights | State |
 | --- | --- | --- | --- | --- | --- |
-| `5ade746dd675137f768516f1e23ca42418086b1c81530a4b3f07ff97287df412` 1,201,446 | `layout/reader/net.bin`; tables, judge | This project, run q6 step 1,000, `tools/train/tables/` | FinTabNet (IBM, CDLA-Permissive-1.0), FinTabNet.c labels (CDLA-Permissive-2.0), pages generated from its tables, web PDF files of CC-MAIN-2021-31-PDF-UNTRUNCATED and Common Crawl | None recorded. The code licence does not cover it. The corpus is offered for research, its documents belong to their authors | **On hold.** Superseded |
+| `5ade746dd675137f768516f1e23ca42418086b1c81530a4b3f07ff97287df412` 1,201,446 | `layout/reader/net.bin`; tables, judge | This project, run q6 step 1,000, `tools/train/tables/` | FinTabNet (IBM, CDLA-Permissive-1.0), FinTabNet.c labels (CDLA-Permissive-2.0), pages generated from its tables, web PDF files of CC-MAIN-2021-31-PDF-UNTRUNCATED and Common Crawl | None recorded. The code licence does not cover it. The corpus is offered for research, its documents belong to their authors | **On hold**, and already public through `84e4e6d`. Superseded |
 | `3fbf037cb6bcb6178ea17e51a1766736cbcb464e4bc6991e76c0961d313c9446` 4 | `layout/trees/readings.bin`; judge | Written by hand, `struct.pack('<HH', 84, 0)` | None | None needed. `docs/THIRD_PARTY.md` in the patch says it was fitted on FinTabNet and web files. For these bytes that is wrong | Placeholder. Its trained successors are **on hold** for the reason of `net.bin` |
 | `80712e75ba76c4fc157a398a984c6bece9fd09600c1d5825dbb337c1bb3d6c86` 898,700 | `crates/librarian-core/data/near16.bin`; schema; on the tip | `tools/train/pointing/near_table.py` from `minishlab/potion-base-2M`, revision `389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da` | `model.safetensors` `f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8`, `tokenizer.json` `e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50` | MIT, by Minish. The text is in `licenses/potion-LICENSE.txt` | **Clear.** Made again for this report from that revision: identical, byte for byte |
 | `1eda12c6c2df296d0d86a861a329b70b696902841b79e8cfdd513c2c43f2e882` 75,244 | `layout/trees/slants.bin`; main and all that contain it; on the tip, not on main | Commit `262fd66`, LightGBM trees for italic type on scans | "920 page images made from PDFs whose fonts are known" (`docs/PARSING_FOUNDATION.md`). Which PDFs is not recorded. The entry in `docs/THIRD_PARTY.md` names three table and layout collections and fits these trees badly | Not determined | **On hold** |
@@ -177,7 +177,7 @@ The other external models (PDFium, ONNX Runtime, PP-OCR, LightOnOCR-3, TableForm
 **Smallest safe sequence.**
 
 1. Nothing from the archive is applied. `onebox`, `main` and `schema` need no further attention. The archive stays as it is.
-2. Root states whether weights trained on tagged PDF files of the open web may be distributed. The reader and every trained judge wait for that answer.
+2. Root states whether weights trained on PDF files of the open web may be distributed, and whether the copies in the public history may stay. Removing them would mean rewriting the history of this branch, which the request rules out, so nothing was done. The reader and every trained judge wait for that answer. So does the model of `librarian sort`, which is not in the archive and not published: it learned from the first pages and the names of such files.
 3. The origin of the page images behind `slants.bin` and `strokes.bin` is written down, or the two are fitted again on pages made with public fonts, before the branch goes to main.
 4. Forms land from their descendant when they read 0 of the 222 development table pages and no page without a form as a form.
 5. The charts' later line lands with its guard run over all 1,651 tagged files.
@@ -196,3 +196,7 @@ cargo test -p librarian-core --lib umpire
 ```
 
 This was run here from a fresh clone. The patch applies, the tree agrees, and the result is `1 passed; 1 failed`: `the_right_reading_wins_whoever_brings_it` fails with "two columns in one". The failure is the finding. A second replay, without Cargo, is `tools/train/pointing/near_table.py` with the pinned revision of potion-base-2M; it must give `near16.bin` as in the register.
+
+## Correction
+
+The first version of this file (`3df2bed`) did not say that `net.bin` is already public, and it called all trained judge files local. Both points are corrected above.
