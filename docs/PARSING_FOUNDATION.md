@@ -552,6 +552,8 @@ The fast layout pass checks OCR blocks in cased scripts with the existing headin
 
 **Overlapping index columns.** Long names can extend into the neighboring column. When both native columns descend in order and repeatedly pair labels with indented page references, the extractor follows that order across the overlap. A printed page reference closes its entry even if the next column starts with a lowercase name.
 
+**Worker memory.** Keeping a PDF reader open saves model startup time. CPU sessions for layout, table structure and local Paddle OCR now release temporary tensors without an arena for each model. The reader still keeps the model weights open. Peak process memory depends on page size and the operating system.
+
 **Text around a central illustration.** When separate paragraphs wrap around a group of pictures, the reader can finish the text on each side before placing the pictures and their short captions. If a picture sits against an outside margin, or a block cannot be assigned to one side or to the pictures, the normal reading order stays in use.
 
 **Carried column headings.** A sheet can begin with column labels from a previous schedule and then start a different schedule. When both sets have separate underlines and a caption between them, keep the earlier labels in their own table and place the caption before the second table. A word above a tall label needs support from the same column in the earlier heading. Ambiguous groupings retain the original reading.

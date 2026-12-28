@@ -286,7 +286,14 @@ fn blank(at: usize) -> (Run, String) {
 }
 
 fn session(environment: &Environment, path: &Path, threads: usize) -> Result<Session> {
+    // A worker keeps its sessions between files. Let go of the temporary
+    // tensors after unusually large page and strip batches.
     Session::builder(environment)?
+        .with_execution_providers([ort::ep::CPU::default()
+            .with_arena_allocator(false)
+            .build()
+            .error_on_failure()])
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .with_intra_threads(threads)
         .map_err(|e| anyhow::anyhow!(e.to_string()))?
         .with_memory_pattern(false)
