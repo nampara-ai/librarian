@@ -1,0 +1,452 @@
+{
+  "artifacts_sha256": {
+    "bridge": "b5889d6204c0c145df04d532227e6f46e7450c9772b0a4ab628afca82cf9477e",
+    "peer": "43f9599038455e9471e30ab129343bf497341f62a6e44ab9fd37546187e1c935"
+  },
+  "pages": {
+    "w000": {
+      "bridge": {
+        "exact": 0,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 880,
+        "withheld_review": [
+          [
+            "experimental",
+            "repeated_heading"
+          ]
+        ],
+        "wrong_headings": []
+      },
+      "family": "periods",
+      "intersection": {
+        "neither": 760,
+        "peer_only": 120
+      },
+      "peer": {
+        "exact": 120,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 760,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w001": {
+      "bridge": {
+        "exact": 420,
+        "multiple": 0,
+        "outside": 300,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 6,
+            "count": 60,
+            "emitted": "(percentage points) Net earnings2 interest, and",
+            "expected": "Contribution to percent change in personal income (percentage points) Net earnings2"
+          },
+          {
+            "column": 7,
+            "count": 60,
+            "emitted": "income (percentage points) Dividends, rent",
+            "expected": "Contribution to percent change in personal income (percentage points) Dividends, interest, and rent"
+          },
+          {
+            "column": 8,
+            "count": 60,
+            "emitted": "(percentage points) Transfer receipts",
+            "expected": "Contribution to percent change in personal income (percentage points) Transfer receipts"
+          },
+          {
+            "column": 10,
+            "count": 60,
+            "emitted": "Dollar change (millions) Net earnings2 interest, and",
+            "expected": "Dollar change (millions) Net earnings2"
+          },
+          {
+            "column": 11,
+            "count": 60,
+            "emitted": "Dollar change (millions) Dividends, rent",
+            "expected": "Dollar change (millions) Dividends, interest, and rent"
+          }
+        ]
+      },
+      "family": "components",
+      "intersection": {
+        "both": 420,
+        "peer_only": 300
+      },
+      "peer": {
+        "exact": 720,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w002": {
+      "bridge": {
+        "exact": 0,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 880,
+        "withheld_review": [
+          [
+            "experimental",
+            "repeated_heading"
+          ]
+        ],
+        "wrong_headings": []
+      },
+      "family": "periods",
+      "intersection": {
+        "neither": 750,
+        "peer_only": 130
+      },
+      "peer": {
+        "exact": 130,
+        "multiple": 50,
+        "outside": 50,
+        "physical_omitted": 600,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 9,
+            "count": 50,
+            "emitted": "Percent change from preceding period1 2023",
+            "expected": "Percent change from\npreceding period1 2023 Rank"
+          },
+          {
+            "column": 15,
+            "count": 50,
+            "emitted": "Percent change from preceding period1 2024",
+            "expected": "Percent change from\npreceding period1 2024 Rank Q2"
+          }
+        ]
+      }
+    },
+    "w003": {
+      "bridge": {
+        "exact": 420,
+        "multiple": 0,
+        "outside": 300,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 6,
+            "count": 60,
+            "emitted": "(percentage points) Net earnings2 interest, and",
+            "expected": "Contribution to percent change in personal income (percentage points) Net earnings2"
+          },
+          {
+            "column": 7,
+            "count": 60,
+            "emitted": "income (percentage points) Dividends, rent",
+            "expected": "Contribution to percent change in personal income (percentage points) Dividends, interest, and rent"
+          },
+          {
+            "column": 8,
+            "count": 60,
+            "emitted": "(percentage points) Transfer receipts",
+            "expected": "Contribution to percent change in personal income (percentage points) Transfer receipts"
+          },
+          {
+            "column": 10,
+            "count": 60,
+            "emitted": "Dollar change (millions) Net earnings2 interest, and",
+            "expected": "Dollar change (millions) Net earnings2"
+          },
+          {
+            "column": 11,
+            "count": 60,
+            "emitted": "Dollar change (millions) Dividends, rent",
+            "expected": "Dollar change (millions) Dividends, interest, and rent"
+          }
+        ]
+      },
+      "family": "components",
+      "intersection": {
+        "both": 420,
+        "peer_only": 300
+      },
+      "peer": {
+        "exact": 720,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w004": {
+      "bridge": {
+        "exact": 0,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 880,
+        "withheld_review": [
+          [
+            "experimental",
+            "repeated_heading"
+          ]
+        ],
+        "wrong_headings": []
+      },
+      "family": "periods",
+      "intersection": {
+        "neither": 760,
+        "peer_only": 120
+      },
+      "peer": {
+        "exact": 120,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 760,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w005": {
+      "bridge": {
+        "exact": 420,
+        "multiple": 0,
+        "outside": 300,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 6,
+            "count": 60,
+            "emitted": "(percentage points) Net earnings2 interest, and",
+            "expected": "Contribution to percent change in personal income (percentage points) Net earnings2"
+          },
+          {
+            "column": 7,
+            "count": 60,
+            "emitted": "income (percentage points) Dividends, rent",
+            "expected": "Contribution to percent change in personal income (percentage points) Dividends, interest, and rent"
+          },
+          {
+            "column": 8,
+            "count": 60,
+            "emitted": "(percentage points) Transfer receipts",
+            "expected": "Contribution to percent change in personal income (percentage points) Transfer receipts"
+          },
+          {
+            "column": 10,
+            "count": 60,
+            "emitted": "Dollar change (millions) Net earnings2 interest, and",
+            "expected": "Dollar change (millions) Net earnings2"
+          },
+          {
+            "column": 11,
+            "count": 60,
+            "emitted": "Dollar change (millions) Dividends, rent",
+            "expected": "Dollar change (millions) Dividends, interest, and rent"
+          }
+        ]
+      },
+      "family": "components",
+      "intersection": {
+        "both": 420,
+        "peer_only": 300
+      },
+      "peer": {
+        "exact": 720,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w006": {
+      "bridge": {
+        "exact": 180,
+        "multiple": 0,
+        "outside": 700,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 3,
+            "count": 60,
+            "emitted": "Millions of dollars Q1r",
+            "expected": "Millions of dollars Seasonally adjusted at annual rates 2024 Q1r"
+          },
+          {
+            "column": 4,
+            "count": 60,
+            "emitted": "Millions of dollars 2024 Q2r",
+            "expected": "Millions of dollars Seasonally adjusted at annual rates 2024 Q2r"
+          },
+          {
+            "column": 5,
+            "count": 60,
+            "emitted": "Millions of dollars Seasonally adjusted at annual rates Q3r",
+            "expected": "Millions of dollars Seasonally adjusted at annual rates 2024 Q3r"
+          },
+          {
+            "column": 6,
+            "count": 60,
+            "emitted": "Millions of dollars Q4r",
+            "expected": "Millions of dollars Seasonally adjusted at annual rates 2024 Q4r"
+          },
+          {
+            "column": 7,
+            "count": 60,
+            "emitted": "Millions of dollars 2025 Q1p",
+            "expected": "Millions of dollars Seasonally adjusted at annual rates 2025 Q1p"
+          },
+          {
+            "column": 8,
+            "count": 60,
+            "emitted": "2024",
+            "expected": "Percent change from\npreceding period1 2024"
+          },
+          {
+            "column": 9,
+            "count": 50,
+            "emitted": "2024 Rank",
+            "expected": "Percent change from\npreceding period1 2024 Rank"
+          },
+          {
+            "column": 10,
+            "count": 60,
+            "emitted": "Q1r",
+            "expected": "Percent change from\npreceding period1 2024 Q1r"
+          },
+          {
+            "column": 12,
+            "count": 60,
+            "emitted": "Q3r",
+            "expected": "Percent change from\npreceding period1 2024 Q3r"
+          },
+          {
+            "column": 13,
+            "count": 60,
+            "emitted": "Q4r",
+            "expected": "Percent change from\npreceding period1 2024 Q4r"
+          },
+          {
+            "column": 14,
+            "count": 60,
+            "emitted": "2025 Q1p",
+            "expected": "Percent change from\npreceding period1 2025 Q1p"
+          },
+          {
+            "column": 15,
+            "count": 50,
+            "emitted": "2025 Rank Q1",
+            "expected": "Percent change from\npreceding period1 2025 Rank Q1"
+          }
+        ]
+      },
+      "family": "periods",
+      "intersection": {
+        "both": 120,
+        "bridge_only": 60,
+        "neither": 700
+      },
+      "peer": {
+        "exact": 120,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 760,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    },
+    "w007": {
+      "bridge": {
+        "exact": 420,
+        "multiple": 0,
+        "outside": 300,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": [
+          {
+            "column": 6,
+            "count": 60,
+            "emitted": "(percentage points) Net earnings2 interest, and",
+            "expected": "Contribution to percent change in personal income (percentage points) Net earnings2"
+          },
+          {
+            "column": 7,
+            "count": 60,
+            "emitted": "income (percentage points) Dividends, rent",
+            "expected": "Contribution to percent change in personal income (percentage points) Dividends, interest, and rent"
+          },
+          {
+            "column": 8,
+            "count": 60,
+            "emitted": "(percentage points) Transfer receipts",
+            "expected": "Contribution to percent change in personal income (percentage points) Transfer receipts"
+          },
+          {
+            "column": 10,
+            "count": 60,
+            "emitted": "Dollar change (millions) Net earnings2 interest, and",
+            "expected": "Dollar change (millions) Net earnings2"
+          },
+          {
+            "column": 11,
+            "count": 60,
+            "emitted": "Dollar change (millions) Dividends, rent",
+            "expected": "Dollar change (millions) Dividends, interest, and rent"
+          }
+        ]
+      },
+      "family": "components",
+      "intersection": {
+        "both": 420,
+        "peer_only": 300
+      },
+      "peer": {
+        "exact": 720,
+        "multiple": 0,
+        "outside": 0,
+        "physical_omitted": 0,
+        "withheld_review": [],
+        "wrong_headings": []
+      }
+    }
+  },
+  "scorer_sha256": "fafb7aef550d1dd7f42543765e7457d2fe46cf08a443d263b8f7bae67105b8dd",
+  "strict_intersection": {
+    "all": {
+      "both": 1800,
+      "bridge_only": 60,
+      "neither": 2970,
+      "peer_only": 1570
+    },
+    "components": {
+      "both": 1680,
+      "peer_only": 1200
+    },
+    "negative": {
+      "both": 68,
+      "bridge_only": 1,
+      "neither": 30,
+      "peer_only": 127
+    },
+    "periods": {
+      "both": 120,
+      "bridge_only": 60,
+      "neither": 2970,
+      "peer_only": 370
+    },
+    "transitions": {
+      "exact_to_exact": 1800,
+      "exact_to_unassigned": 1570,
+      "multiple_to_unassigned": 50,
+      "unassigned_to_exact": 60,
+      "unassigned_to_unassigned": 2920
+    }
+  },
+  "target_pairs_sha256": "6541288eda7d14c4b9864b0836ccf1b1c2bdde8ce50574d8ff2c4c1a4ae80ad2",
+  "truth_sha256": "c4b1ce58a2a7f9b29048b7a171b36684c23e48dd3d3ba52c339f3327ff0a3710"
+}
