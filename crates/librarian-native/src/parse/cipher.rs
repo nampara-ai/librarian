@@ -541,6 +541,26 @@ impl Cipher {
         self.faces[face].reading(id, index)
     }
 
+    /// Whether a blank is drawn as large as a letter or as a stroke at the height of
+    /// a minus sign, and the font does not say as what. Other small ink can be a dot
+    /// that leads to a page number.
+    pub fn hides(&self, index: usize) -> bool {
+        let Some(Some((face, id))) = self.page.get(index) else {
+            return false;
+        };
+        let face = &self.faces[*face];
+        let seen = &face.sightings[*id as usize];
+        let place = seen.places.first();
+        let glyph = place.and_then(|place| face.program.as_ref()?.glyph(*place));
+        !matches!(seen.finding, Finding::Sound)
+            && glyph.is_some_and(|glyph| {
+                let [left, low, right, high] = glyph.cage;
+                let letter = high - low >= 0.3 && right - left >= 0.05;
+                let dash = high - low >= 0.02 && right - left >= 0.25;
+                letter || (dash && low >= 0.12 && high <= 0.5)
+            })
+    }
+
     fn pause(&mut self) {
         if let Some(face) = self.last.take() {
             let heard = &mut self.faces[face].heard;
