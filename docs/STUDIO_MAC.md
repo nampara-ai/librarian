@@ -2,6 +2,8 @@
 
 Use the standard **Librarian Studio** app on an Apple silicon Mac with macOS 14 or later. It works on one project at a time. The PDF stays unchanged. Save corrections in the project and export a separate Markdown edition. You do not need a model to import, read scans, edit, review or export.
 
+The window shows **Verifying local resources** while Studio checks its bundled files. **Opening workspace** appears while the local editor loads. You can drop one PDF or project during startup. Studio waits for the editor to connect before offering the file. If the editor fails to open, use **Reload workspace** to retry. A failed resource check stops launch.
+
 ## From PDF to finished copy
 
 1. Choose **Open PDF** or drop one PDF on the window. To resume work, open the `.librarian` project instead. Opening the PDF again starts a new project.
