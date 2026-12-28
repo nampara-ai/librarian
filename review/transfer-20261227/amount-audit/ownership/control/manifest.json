@@ -1,0 +1,76 @@
+{
+  "sources": [
+    {
+      "id": "c002",
+      "url": "https://www.ocf-fco.ca/wp-content/uploads/2025/06/Ottawa-Community-Foundation-12312024-FS-Final-1.pdf",
+      "host": "ocf-fco.ca",
+      "pages": 24,
+      "size": 357855,
+      "sha256": "948115f8f92562a64033962d285d622570f77776277963802c02c96c36ad0b7f",
+      "label_page": null
+    },
+    {
+      "id": "c003",
+      "url": "https://www.hamiltoncommunityfoundation.ca/wp-content/uploads/2024/09/HCF-Final-FS-March-31-2024.pdf",
+      "host": "hamiltoncommunityfoundation.ca",
+      "pages": 20,
+      "size": 660073,
+      "sha256": "62b6693d7bfb04bac5cb46e1a87fd46aa31235b997ec4b132ef0bb604d59e2cf",
+      "label_page": 7
+    },
+    {
+      "id": "c005",
+      "url": "https://sarniacommunityfoundation.ca/wp-content/uploads/2025/07/Sarnia-Community-Foundation-2024-fs.pdf",
+      "host": "sarniacommunityfoundation.ca",
+      "pages": 15,
+      "size": 402229,
+      "sha256": "2f2aee2ec8027d903eaf9b5fb6ffd5e3196bd8b7eada83a3e23d13cdc4349b93",
+      "label_page": 8
+    },
+    {
+      "id": "c006",
+      "url": "https://klwcf.ca/wp-content/uploads/2025/08/Kenora-Lake-of-the-Woods-Community-Foundation-2024-2-Financial-Statements.pdf",
+      "host": "klwcf.ca",
+      "pages": 17,
+      "size": 743581,
+      "sha256": "1e262a1c490cf60d928adc55782dd6b3596946d3527aae2f8de5dc912525bd1f",
+      "label_page": null
+    },
+    {
+      "id": "c012",
+      "url": "https://www.houstonfoodbank.org/wp-content/uploads/2024/12/The-Houston-Food-Bank-and-Subsidiaries-Audit-Report-2023.pdf",
+      "host": "houstonfoodbank.org",
+      "pages": 34,
+      "size": 517943,
+      "sha256": "cfab61293639c4e63c22ce81398dfb3cc1dfb4d4c99570381f0778b47c102682",
+      "label_page": 10
+    },
+    {
+      "id": "c017",
+      "url": "https://fitchburgartmuseum.org/wp-content/uploads/2024/12/FAM-FY24-Financial-Statements.pdf",
+      "host": "fitchburgartmuseum.org",
+      "pages": 18,
+      "size": 302789,
+      "sha256": "db0b12bf1eb94ed724b6a3696fc09d09d1e75056425d86de294919ab1135383c",
+      "label_page": null
+    },
+    {
+      "id": "c021",
+      "url": "https://nbmaa.org/pdfs/FY22-NBMAA-PDF-Issued-FS-Audit.pdf",
+      "host": "nbmaa.org",
+      "pages": 26,
+      "size": 1093324,
+      "sha256": "ab64fbeca81e7ac34e1eefbeccee4b6554f3e4c02547de30e659b078fa30880c",
+      "label_page": null
+    },
+    {
+      "id": "c023",
+      "url": "https://newarkmuseumart.org/wp-content/uploads/2026/04/2025-Audited-Financials-PDF.pdf",
+      "host": "newarkmuseumart.org",
+      "pages": 27,
+      "size": 427221,
+      "sha256": "5c9e79f76730335a33e100c22b1521791926a55af5c3b95afcfb8762944be48b",
+      "label_page": 9
+    }
+  ]
+}

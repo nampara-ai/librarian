@@ -1,0 +1,51 @@
+{
+  "pymupdf": "1.26.6",
+  "manifest_sha256": "53d77b5ed67f989e3fc00a5b32a65c6447c373d066a54aaffdeb86d4b891e91e",
+  "truth_sha256": "c41eaddca964e24ec8330a0a4f96a8123c3a501a963036984130575117050a03",
+  "pages": [
+    {
+      "id": "c003",
+      "page": 7,
+      "original_sha256": "fd35b6901b030bcec5acf6cc8c49f02dea2956fa4454016d61823334e237f403",
+      "raster_size": [
+        1224,
+        1584
+      ],
+      "rgb144_sha256": "5db71b2caf0a34326ace0ac5178dfb3730e2d7bbcc72c513f4b0efd521886658",
+      "contents_sha256": "3cad16e9e3dc31041ae8fd1c74de31e9f12bcda5ab31b616d1643f8556bc01ad"
+    },
+    {
+      "id": "c005",
+      "page": 8,
+      "original_sha256": "e4dd5c83af812aa35fe7169e6c5c776d5e0e62eb5d7b6fec53102fbb5dfd219a",
+      "raster_size": [
+        1224,
+        1584
+      ],
+      "rgb144_sha256": "f7640cb2442eac373098848e758d8c69d69ea0eb799844e509789e4b8f04e8cf",
+      "contents_sha256": "3e3303e10408351117a998a01ceb2a28e21f67c8357016271c2f47a28500b6a0"
+    },
+    {
+      "id": "c012",
+      "page": 10,
+      "original_sha256": "78df9899c2b59ab95e55150e0b8fb2e326470bc7dadad23aa9c511358d39d586",
+      "raster_size": [
+        1224,
+        1584
+      ],
+      "rgb144_sha256": "129fe80f89fc26aabb079d6c2f94d2d80cba9d3bf92d60b03d82f89c7101760e",
+      "contents_sha256": "21153723ecf543da059b24059288ab140853545e9af97511fa7b0305bf794740"
+    },
+    {
+      "id": "c023",
+      "page": 9,
+      "original_sha256": "6dab0211cca08363a9bcebe2d1f4eccc2cf60199237421f0e7c3badda1aea04b",
+      "raster_size": [
+        1360,
+        1760
+      ],
+      "rgb144_sha256": "c5ec77e4419687fef756b9d8d0cbebcd1168dc571b4cd01c71a4abaa7d94fee0",
+      "contents_sha256": "4af479df0f6b6cf0e91c6eb8f3a77842d0d3fb1ed53396a28933870f966740c7"
+    }
+  ]
+}

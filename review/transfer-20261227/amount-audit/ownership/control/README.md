@@ -1,0 +1,15 @@
+# North American publisher controls
+
+The panel contains 8 English-language financial reports, 181 pages, and 4,505,015 source bytes. Four Canadian community foundations, three US art museums and one US food bank provide the reports. Each manifest entry identifies the public PDF by URL, SHA-256, size, page count and host.
+
+## Selection and labels
+
+The annotator selected these sources and labeled the cells without consulting detector code or prediction outputs during this panel. The annotator had reviewed an earlier version of the checker on different data. The search surfaced 33 links. Screening used direct HTTPS PDF links on .ca, .org or .gov sites, a 3,500,000 byte cap, 6 to 41 pages, and available prior source host and hash metadata. Of 15 retrievable qualifying PDFs, the first four distinct publishers per country in search order with at least seven parenthesized comma-grouped integers on one upright page supplied the panel. The page screen counted text-layer matches of `\(\s*\d{1,3}(?:,\d{3})+\s*\)`. A second overlap screen checked 266 local input metadata files and 1,259 PDFs in selected prior and concurrent test directories for host or exact file reuse. It found zero matches. Related fonts, auditors and layouts may recur.
+
+The two selected reports with the highest single-page match counts per country supplied the four labeled pages. The annotator manually read six two-column row pairs on each rendered cash flow statement at 1.4 pixels per PDF point, choosing rows that mix positive and parenthesized figures. The 48 distinct labels include 26 compact parenthesized figures and 22 unsigned figures. Twelve of the 24 row pairs have opposite signs. Each rectangle uses top-left PDF points. Source page numbers start at one. The sample uses comma grouping and whole dollars. It provides no estimate for decimal marks, separated signs, dashes, scans or corrupted font maps.
+
+## Reproduction
+
+Run `python prepare.py work` with Python 3.12, curl and PyMuPDF 1.26.6. The optional output directory defaults to the working directory. The script verifies both data file digests, downloads the publisher files under `work/pdfs/`, checks byte hashes and page counts, and exports the four labeled pages under `work/original/`. Each exported page keeps the source content and font mappings. The script checks the decoded page content digest, 144 dpi RGB render and text at every labeled rectangle against the publisher page. It records the verification in `work/proof.json`. The primary labels come from visual transcription. A separate text-layer comparison checks transcription and rectangle alignment. PyMuPDF versions and rendering platforms can affect proof hashes.
+
+Use the full sources to screen for unexpected changes, then review any changed cells visually. The 48 labels support exact cell scoring on four pages. Other source pages have no hand labels. Keep source PDFs and rendered pages local. Store the manifests, hashes, labels and verification script for independent replay.
