@@ -244,3 +244,127 @@ Measured in isolated fresh child processes via `os.wait4` (`ru_maxrss`) to exclu
 | Scope-aware cross-reference resolver | `970ac9e7` (`references.rs`) | **Adopt (read-only metadata)** | Optional `Document.references` field (omitted when empty); 10/10 on controls, 415/563 resolved on `frcp_2024`, honest `ambiguous`/`missing` reporting, no mutation of text or Markdown. |
 | Studio born-digital level preservation, live `studio::hierarchy`/`references`, and Editor boundary/path guard | `25190982` | **Adopt** | Fixes Studio `Path(F)` collapses (`05_toc_and_appendix` `0.000 -> 1.000`, `rfc9110` `0.080 -> 0.955`, `irs_p334` `0.000 -> 0.907`, `irs_p17` `0.000 -> 0.730`) and keeps Editor section paths intact across splits/deletions. |
 | Legacy `outline::grade` test helpers | `970ac9e7` (`outline.rs`) | **Hold (`#[cfg(test)]`) -> Retire later** | Kept gated under `#[cfg(test)]` solely to preserve existing `outline.rs` unit tests untouched; can be retired once those tests are migrated to `hierarchy::resolve`. |
+
+---
+
+## 7. Round 2 Follow-Up Investigation
+
+All Round 1 results in Sections 1–6 are preserved intact above. This section records five follow-up fixes, targeted control verdicts (native and Tesseract OCR), Studio evidence-continuity traces, a 4-stage ablation on identical sources, hand-checked cross-reference precision on fresh documents, and the standalone reproduction tools published alongside this report.
+
+### 7.1 Published Reproduction Tools
+
+Two standalone, dependency-minimal scripts are published beside this report (no raw external PDFs are committed):
+
+- `review/linnaeus/controls_gen.py`: generates all 7 synthetic PDF controls (`01..05` hierarchy/cover controls, `06_multiref_conflict_and_subclauses.pdf`, and `07_roman_arabic_folios.pdf`) with `.ref.json` / `reference_controls_manifest.json` manifests via ReportLab (`python3 review/linnaeus/controls_gen.py --out /tmp/linnaeus_controls`).
+- `review/linnaeus/hierarchy_eval.py`: scores any parser `.layout.json` (`hierarchy` tree and projected `elements` levels) and Studio `.librarian/blocks.json` against PDF bookmark ground truth (unwrapping a single page-1 cover-title wrapper bookmark when it encloses `>= 80%` of entries) and reports matched and full denominators plus exact accounting (`unassigned_words == 0`, `duplicated_words == 0`, `chars_out + hyphens_removed == chars_in`).
+
+### 7.2 Targeted Controls: Before vs After (Native & Tesseract OCR)
+
+#### Nine-Control Pack (Before `66ac2ee7` vs After Round 2)
+
+| Control | Before (`66ac2ee7`) | After Round 2 (Native) | Key Observed Evidence |
+| --- | --- | --- | --- |
+| `link_none.pdf` | PASS | **PASS** | `Section 1` -> `Section 1. Coverage` (p.1, conf `0.859`). |
+| `link_neighbor.pdf` | **FAIL** (resolved `Section 1` to p.3 `Exclusions` via paragraph bbox) | **PASS** | Mention-level word-box alignment isolates link on `Exhibit B`; `Section 1` -> `Section 1. Coverage` (p.1, conf `0.859`, `link_conflict: false`). |
+| `link_direct.pdf` | PASS (silently dropped local conflict) | **PASS** | Direct link on `Section 1` -> `Section 1. Exclusions` (p.3, conf `0.850`), with `link_conflict: true` and competing local candidate `Section 1. Coverage` (p.1) retained in `alternatives`. |
+| `scope_a.pdf` | PASS | **PASS** | `Section 1 of Exhibit A` -> `Section 1. Coverage` (p.2, conf `0.953`). |
+| `scope_a1.pdf` | **REVIEW** (truncated `Exhibit A-1` to `Exhibit A`, resolved to p.2) | **PASS** | `Section 1 of Exhibit A-1` -> `Section 1. Exclusions` (p.3, conf `0.953`). |
+| `scope_absent.pdf` | **REVIEW** (truncated `Exhibit A-1` to `Exhibit A`, resolved to p.2) | **PASS** | `Section 1 of Exhibit A-1` -> `missing`, `targets: []`. |
+| `parent_text.pdf` | PASS | **PASS** | `Exclusions` -> `parent='Coverage B'`, `depth=2`, `uncertain=false`. |
+| `parent_bitmap.pdf` | **FAIL** (`Exclusions` attached to `Coverage A` at conf `0.99`, `Coverage A` `end_page=4`) | **PASS** | `Coverage B` retained as `unmatched_bookmark` (`element_id="outline-2"`, `missing_from_text: true`, `uncertain: true`, extent `order 4..=7`, `page 3..=4`); `Coverage A` closes cleanly at `order 0..=3`, `page 1..=2`; `Exclusions` attaches to `outline-2` (`depth=2`, `conf=0.75`, `uncertain: true`). |
+| `depth_7.pdf` | PASS (parser) / **clamped to L=6 sibling in Studio** | **PASS (Parser & Studio)** | `Inspection` (`depth=6`) governs `Rejection criteria` (`depth=7`, `projected_level=6`) through both parser and Studio projection. |
+| **Totals** | `PASS: 5, REVIEW: 2, FAIL: 2` | **`PASS: 9, REVIEW: 0, FAIL: 0`** | Zero newly broken controls across Round 1 (`01..05`: `71/71` exact in Parser and Studio) and Round 2 (`9/9` + `06..07`). |
+
+#### `parent_bitmap.pdf`: Native Extraction vs OCR-Enabled Extraction (`tesseract 5.3.4`)
+
+| Mode | Command | `Coverage B` Node | `Exclusions` Parent / Uncertainty | `Coverage A` Governed Extent | Accounting |
+| --- | --- | --- | --- | --- | --- |
+| Native | `librarian parse parent_bitmap.pdf` | `outline-2` (`source: unmatched_bookmark`, `missing_from_text: true`, `uncertain: true`, `conf: 0.72`) | `outline-2` (`Coverage B`), `depth=2`, `uncertain: true`, `conf: 0.75` | `order 0..=3`, `page 1..=2` (zero leakage into p.3–4) | `accounted=true` |
+| OCR-enabled | `librarian parse --ocr=standard parent_bitmap.pdf` (Tesseract 5.3.4) | `p3-e1` (`origin: ocr`, `role: heading`, `source: declared_bookmark`, `missing_from_text: false`, `uncertain: false`, `conf: 0.99`) | `p3-e1` (`Coverage B`), `depth=2`, `uncertain: false`, `conf: 0.99` | `order 0..=4`, `page 1..=3` (note: native `Picture` element `p3-e0` precedes OCR `p3-e1` at `order=4`; all p.3 prose `p3-e2` and p.4 `Exclusions` lie inside `Coverage B` `order 5..=8`) | `accounted=true` |
+
+#### Fresh Controls (`06_multiref_conflict_and_subclauses.pdf` & `07_roman_arabic_folios.pdf`)
+
+- `06_multiref_conflict_and_subclauses.pdf`: `11/11` mentions exact on page 1–2:
+  - `Section 1` (unlinked neighbor next to linked `Exhibit B`) -> `resolved` to `Section 1. Coverage` (p.1, `link_conflict: false`).
+  - `Exhibit B` (direct link) -> `resolved` to `Exhibit B` (p.4).
+  - `Section 1 of Exhibit A` (explicit textual scope conflicting with direct PDF link to p.4 `Exhibit B`) -> `ambiguous`, `link_conflict: true`, preserving both `Section 1. Coverage` (p.1) and `Section 1. Alternate Terms` (p.4).
+  - `Section 1 of Exhibit A-1` and `Exhibit A-1, Section 1` -> both `resolved` to `Section 1. Exclusions` (p.2).
+  - `Section 3.2 of Schedule B-12` -> `resolved` to `Section 3.2. Fees` (p.3).
+  - `Section 1 of Exhibit A-2` -> `missing` (never collapses to `Exhibit A`).
+  - `§ 4.2` -> `resolved` to `§ 4.2 Limitation of Liability` (p.1).
+  - `Rule 12(b)(6)` (sub-clauses not separately headed) -> `resolved` to `Rule 12. Defenses and Objections` (p.1) with `parent_only: true`, `requested_subclause: "(b)(6)"`.
+  - `Section 2.1(a)(3)` (headed `(a) Filing` -> `(3) Timing`) -> `resolved` to `(3) Timing` (p.1) with `parent_only: false`, `requested_subclause: None`.
+- `07_roman_arabic_folios.pdf`: `See page 2` -> `resolved` to PDF page `4` (`printed_folio: "2"`, `conf: 0.92`) in both Parser and Studio (`Layer::Running` retained in `studio::references`).
+
+### 7.3 Studio Evidence Continuity and Stripped `nist_sp800_53r5` Divergence
+
+#### Root Cause of Stripped `nist_sp800_53r5` Divergence (`323/358` Parser vs `1/358` Studio)
+
+- **First divergence:** Page 1, `p1-e1` (`Role::Title`, `"Security and Privacy Controls for Information Systems and Organizations"`).
+- **Mechanism:** `librarian parse` flattened form appearances on pp. 368–370, giving `max_depth == 6` (`shift = u8::from(has_title && max_depth <= 5) == 0`, top-level sections at `level = 1`). `librarian rip` did not flatten forms, giving `max_depth == 5` (`shift == 1`, all 357 sections shifted to `level = 2..6`). Meanwhile `studio/outline.rs` assigned `p1-e1` (`Role::Title`) `level = 1`, and `SourceMap` did not persist `document.hierarchy`. As a result, all **357 non-title headings** (355 matched reference descendants) became children of `p1-e1`, collapsing exact Studio paths from `323/358` to `1/358`.
+- **Fix:**
+  1. `SourceMap` now persists `hierarchy: Option<Hierarchy>` (reconciled via `hierarchy::reconcile_live` with `projected_level` stamped per heading), keeping `Role::Title` at `depth = 0` (`parent_id = None`) regardless of `shift`.
+  2. `studio::project` leaves `Role::Title` blocks level-free (`level: None`, matching parser `layout.json` and `studio::edit`'s rule that only `Role::Heading` carries `1..=6`), while `studio::reading` still renders `Role::Title` as `# Title` in Markdown.
+  3. `hierarchy::resolve` grants top-level `MacroKind::Chapter` root candidacy when no `Book` or `Part` is active on the spine.
+- **Cover-page regression check:** All 5 ordinary cover-page controls (`01..05`) remain `71/71` (`100%`) in Parser, Studio `hierarchy`, and Studio block levels, and `opendataloader-bench` (200 PDFs) remains `0.9139` overall (`0.9364` ODD, `0.8914` EVEN, `200/200` exact accounting).
+
+#### Studio Evidence Continuity Across Clean Projection, Unrelated Edits, and Structural Edits
+
+Verified both on real `librarian rip` bundles (`depth_7.pdf`, `ny_iso_cp1030.pdf`, `07_roman_arabic_folios.pdf`, `nist_sp800_53r5_stripped.pdf`) and unit tests in `studio::hierarchy_tests`:
+
+| Case | Clean Studio Projection | After Unrelated Body Edit | After Deliberate Structural Edit |
+| --- | --- | --- | --- |
+| `depth_7.pdf` (`Rejection criteria`) | `depth=7`, `parent_id=p6-e0` (`Inspection`, `depth=6`), `projected_level=6`, `Inspection` governs `order 10..=13`. | `depth=7` and `Inspection` parentage preserved intact. | Promoting `Rejection criteria` to `level=2` sets `depth=2`, `source=manual_edit`, `parent_id=h0`; extents shrink cleanly. |
+| `ny_iso_cp1030.pdf` (`Loss Or Damage To Products`) | `confidence=0.510`, `uncertain=true`, `source=indentation`, `alternatives=[p1-e5 (B. Exclusions, score=22.0)]` preserved in `blocks.json`. | Exact `confidence=0.510`, `uncertain=true`, and `alternatives` preserved intact. | Setting explicit heading level clears `uncertain=false`, empties `alternatives`, records `source=manual_edit` (`conf=1.0`), and updates parent immediately. |
+| 6-page Roman (`i, ii`) + Arabic (`1..4`) folios | Footers stay on `Layer::Running`; `studio::references` resolves `See page 2` -> PDF page `4` (`printed_folio="2"`). | Editing body text preserves PDF page `4` resolution. | Removing page 4's footer still resolves `page 2` -> PDF page `4` via corroborated Arabic offset (`+2`). |
+
+### 7.4 True 4-Stage Ablation on Identical Sources
+
+All four stages were compiled to distinct release binaries and evaluated with the identical `review/linnaeus/hierarchy_eval.py` scorer across all 14 Dev + Holdout PDFs (intact and bookmark-stripped). Exact word/character accounting passed on **56 / 56** runs (`acct = true`). Table cells report `Path(F)` exact count (`Path(M)` matched rate in parentheses) for Parser (`P`) and Studio (`S`):
+
+- **S0 Base:** `71b0b256` (`librarian-base`)
+- **S1 Bookmark fix alone:** `2fb20143` (`librarian-stage1`)
+- **S2 + Round 1 Hierarchy/References:** `970ac9e7` (`librarian-stage2`)
+- **S3 Full Round 2 Candidate:** `20062d8` (`librarian-r2`, including Round 2 fixes + Studio/Editor continuity)
+
+| Document (Ref Count) | S0 Base (`P` / `S`) | S1 Bookmark (`P` / `S`) | S2 + Hier/Refs (`P` / `S`) | S3 Full Round 2 (`P` / `S`) |
+| --- | --- | --- | --- | --- |
+| `irs_p17` intact (122) | `23 (0.202)` / `18 (0.158)` | `41 (0.360)` / `18 (0.158)` | `47 (0.409)` / `34 (0.296)` | **`47 (0.409)` / `40 (0.348)`** |
+| `irs_p334` intact (118) | `18 (0.165)` / `17 (0.156)` | `18 (0.165)` / `17 (0.156)` | `44 (0.379)` / `34 (0.293)` | **`44 (0.379)` / `44 (0.379)`** |
+| `rfc9110` intact (310) | `28 (0.091)` / `24 (0.078)` | `309 (1.000)` / `296 (0.964)` | `309 (1.000)` / `296 (0.964)` | **`309 (1.000)` / `299 (0.974)`** |
+| `irs_p17` stripped (122) | `2 (0.018)` / `2 (0.018)` | `2 (0.018)` / `2 (0.018)` | `54 (0.478)` / `30 (0.266)` | **`54 (0.478)` / `47 (0.416)`** |
+| `irs_p334` stripped (118) | `18 (0.165)` / `14 (0.128)` | `18 (0.165)` / `14 (0.128)` | `67 (0.578)` / `45 (0.388)` | **`67 (0.578)` / `67 (0.578)`** |
+| `rfc9110` stripped (310) | `294 (0.952)` / `24 (0.078)` | `294 (0.952)` / `24 (0.078)` | `306 (0.990)` / `24 (0.078)` | **`306 (0.990)` / `296 (0.964)`** |
+| `nist_sp800_63_3` intact (46) | `34 (0.756)` / `34 (0.756)` | `44 (0.978)` / `44 (0.978)` | `44 (0.978)` / `44 (0.978)` | **`44 (0.978)` / `44 (0.978)`** |
+| `nist_sp800_53r5` intact (358) | `42 (0.119)` / `42 (0.119)` | `351 (0.997)` / `352 (1.000)` | `351 (0.997)` / `351 (0.997)` | **`351 (0.997)` / `351 (0.997)`** |
+| `progit` intact (123) | `123 (1.000)` / `123 (1.000)` | `123 (1.000)` / `123 (1.000)` | `123 (1.000)` / `123 (1.000)` | **`123 (1.000)` / `123 (1.000)`** |
+| `nfip_dwelling_policy` intact (10) | `10 (1.000)` / `10 (1.000)` | `10 (1.000)` / `10 (1.000)` | `10 (1.000)` / `10 (1.000)` | **`10 (1.000)` / `10 (1.000)`** |
+| `nist_sp800_63_3` stripped (46) | `0 (0.000)` / `2 (0.044)` | `0 (0.000)` / `2 (0.044)` | `0 (0.000)` / `3 (0.067)` | `0 (0.000)` / `3 (0.067)` |
+| `nist_sp800_53r5` stripped (358) | `349 (0.992)` / `1 (0.003)` | `349 (0.992)` / `1 (0.003)` | `318 (0.903)` / `3 (0.009)` | **`318 (0.903)` / `318 (0.903)`** |
+| `progit` stripped (123) | `123 (1.000)` / `3 (0.024)` | `123 (1.000)` / `3 (0.024)` | `123 (1.000)` / `3 (0.024)` | **`123 (1.000)` / `123 (1.000)`** |
+| `nfip_dwelling_policy` stripped (10) | `0 (0.000)` / `0 (0.000)` | `0 (0.000)` / `0 (0.000)` | `1 (0.100)` / `0 (0.000)` | `1 (0.100)` / `0 (0.000)` |
+
+Key ablation takeaways (including honest adverse deltas):
+- **S0 -> S1 (Bookmark fix alone)** drives almost all intact deep-bookmark recovery (`rfc9110` `28 -> 309`, `nist_sp800_53r5` `42 -> 351`, `nist_sp800_63_3` `34 -> 44`) and changes nothing on stripped PDFs.
+- **S1 -> S2 (Hierarchy/References)** drives stripped-document parser recovery (`irs_p17` `2 -> 54`, `irs_p334` `18 -> 67`, `rfc9110` `294 -> 306`, plus intact `irs_p334` `18 -> 44`). Adverse trade-off: on `nist_sp800_53r5_stripped` Parser, S2 drops `349 -> 318` (`-31` exact paths when `Role::Title` is excluded from section parentage at `depth=0`).
+- **S2 -> S3 (Studio/Editor + Round 2)** eliminates the Studio divergence across the board: `nist_sp800_53r5_stripped` Studio jumps `3 -> 318/358` (both `studio::hierarchy` and `blocks.json` levels), `progit_stripped` Studio jumps `3 -> 123/123`, `rfc9110_stripped` Studio jumps `24 -> 296/310`, `irs_p334_stripped` Studio jumps `45 -> 67/118`, and `irs_p17_stripped` Studio jumps `30 -> 47/122`.
+
+### 7.5 Hand-Checked Fresh Cross-Reference Destination Accuracy
+
+A stratified sample of resolved, ambiguous, and missing mentions from three fresh documents (`frcp_2024.pdf`, `scotus_loper_bright.pdf`, and `06_multiref_conflict_and_subclauses.pdf`) was checked directly against the extracted text of each destination PDF page:
+
+| Document | Total Mentions (`res / amb / miss`) | Sampled Resolved Verified Exact | Wrong Destinations | Spurious Source Mention | Ambiguous Cases (Sampled) | Missed Mentions Observed in Sampled Context |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| `frcp_2024.pdf` (140p) | `632 (431 / 42 / 159)`, `274 parent_only` | `9 / 10` (`section 2072` -> `§ 2072` p.6; `Rule F` -> p.130; `Rule 11(b)` -> p.37 `parent_only`; `Rule 37(b)(2)(A)(ii)` -> p.79 `parent_only`; `Rule 32(a)` -> p.73 `parent_only`; `Rule 31` -> p.71; `Rule 30` -> p.68; `Rule 59` -> p.102; `Rule E(5)` -> p.127 `parent_only`) | `0` | `1` (`Rule 69` inside an unclassified running-header line on p.109 pointing to `Rule 69` on p.109) | `2` genuine multi-rule ambiguities (`Rule 6(c)`, `Rule 2` in main FRCP vs Social Security Supplemental Rules); `1` external-statute false match (`Section 3 of Public Law 93-595` matched internal `Rule 3`) | Compound conjunction/range tails (`"Rule 30 or 31"` missed `"31"`; `"section 2072 or 2075"` missed `"2075"`; `"Rule 37(b)(2)(A)(ii)–(vii)"` kept only leading sub-clause) |
+| `scotus_loper_bright.pdf` (114p) | `189 (36 / 0 / 153)` | `8 / 8` (superscript footnote marks `1, 4, 7, 1, 3, 5, 7, 2` on pp. 13, 23, 36, 56, 61, 67, 77, 97 -> exact same-page footnotes) | `0` | `0` | `0` (external statutes `16 U.S.C. §1801`, `5 U.S.C. §551`, `Article III` honestly `missing`) | None in sampled context |
+| `06_multiref_conflict_and_subclauses.pdf` (4p) | `11 (9 / 1 / 1)`, `1 link_conflict`, `1 parent_only` | `9 / 9` (`Exhibit B`, `Section 1`, `Section 1 of Exhibit A-1`, `Exhibit A-1, Section 1`, `Section 3.2 of Schedule B-12`, `§ 4.2`, `Rule 12(b)(6)` `parent_only`, `Section 2.1(a)(3)` exact child, `Exhibit A-1`) | `0` | `0` | `1` genuine conflicting PDF link (`Section 1 of Exhibit A`, `link_conflict: true`, p.1 vs p.4); `1` absent scope (`Section 1 of Exhibit A-2` -> `missing`) | `0` |
+| **Combined Sample** | **`832 (476 / 43 / 313)`** | **`26 / 27` (`96.3%`)** | **`0`** | **`1`** | **`3` genuine + `1` external-statute false match** | **Compound conjunction/range tails (`or N`, `–(vii)`)** |
+
+### 7.6 Round 2 Regression & Scale Check (Linux x86-64)
+
+- `opendataloader-bench` (200 PDFs, `tools/bench/score.py` unmodified): `200/200` exact accounting, `4.73 s` (`64.2 MB` peak RSS), `overall = 0.9139` (`odd_dev = 0.9364`, `even_holdout = 0.8914`) — zero regression vs Round 1 (`0.9139`) and `+0.0010` over Base (`0.9129`).
+- `postgresql_17.pdf` (3,290 pages, standalone fresh process via `os.wait4`):
+  - Intact: `41.72 s`, `454.2 MB` peak RSS, `6,229,141 / 6,229,141` chars accounted (`0` unassigned, `0` duplicated), `2,551` hierarchy nodes, `2,352` references.
+  - Stripped: `28.25 s`, `445.7 MB` peak RSS, `6,229,141 / 6,229,141` chars accounted, `2,429` hierarchy nodes, `2,352` references.
+- **Newly broken controls:** `0` (`01..05` `71/71` Parser & Studio; 9-control pack `9/9 PASS`; `06..07` all checks exact).
+
