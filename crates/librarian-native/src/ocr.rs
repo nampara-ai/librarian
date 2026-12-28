@@ -156,6 +156,7 @@ pub fn tesseract_words(image: &Path, language: &str) -> Result<Vec<OcrWord>> {
 }
 
 fn invoke(image: &Path, args: &[&str], seconds: u64) -> Result<String> {
+    crate::used::mark(crate::used::TESSERACT);
     let mut child = tesseract_command()
         .arg(image)
         .args(args)

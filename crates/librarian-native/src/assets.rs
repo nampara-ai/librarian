@@ -341,6 +341,15 @@ pub fn pinned(root: &Path, folder: &str) -> Result<String> {
     Ok(asset.unwrap_or_default().to_owned())
 }
 
+/// The name and the checksum of an installed engine.
+pub fn identity(root: &Path, folder: &str) -> Result<(String, String)> {
+    let (_, manifest) = manifest(root, folder)?;
+    let part = |key: &str| manifest["asset"][key].as_str().map(str::to_owned);
+    part("name")
+        .zip(part("sha256"))
+        .with_context(|| format!("The manifest of {folder} names no engine"))
+}
+
 fn manifest(root: &Path, folder: &str) -> Result<(PathBuf, serde_json::Value)> {
     let managed = root.join(folder);
     let bundled = std::env::current_exe()?

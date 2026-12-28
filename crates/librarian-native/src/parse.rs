@@ -409,6 +409,7 @@ impl Modelled {
             if let Some(&degrees) = tilts.get(&index) {
                 image = level::straightened(&image, degrees);
             }
+            crate::used::page(page.number);
             transcripts::read(vision, page, &image, &found, strips)?;
         }
         Ok(())
@@ -468,6 +469,7 @@ impl Modelled {
                 Structure::load(&self.engines, share).context(UNLOADED)
             },
             |reader, (page, image, mut measured)| {
+                crate::used::page(page.number);
                 if let Some(mut view) = Upright::of(page) {
                     let image = match view.turns {
                         1 => image.rotate270(),
@@ -2386,6 +2388,8 @@ fn mine_with(
         let mut form = forms::Form::default();
         let mut own = usize::MAX;
         let number = index as u32 + 1;
+        crate::used::page(number);
+        crate::used::mark(crate::used::PDFIUM);
         if !studio {
             form = forms::survey(&page, display, number)?;
             if form.drawn {

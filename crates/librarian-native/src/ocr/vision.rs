@@ -197,6 +197,7 @@ impl Vision {
     }
 
     pub fn transcribe(&self, image: &RgbImage, longest: usize) -> Result<Option<Transcript>> {
+        crate::used::mark(FOLDER);
         let request = question(image, "grounding", longest, true)?;
         self.persist(async || {
             let asked = self.ask(&request, FIRST_WORD * 2);

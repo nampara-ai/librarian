@@ -199,6 +199,7 @@ impl Structure {
     ) -> Result<()> {
         let rgb = image.to_rgb8();
         let (width, height) = (page.width, page.height);
+        crate::used::mark("page-layout");
         let mut regions = sheet::find(&mut self.layout, &rgb, width, height)?;
         regions.retain(|region| !blackened(page, region));
         page.regions = Some(regions.clone());
@@ -284,6 +285,8 @@ impl Structure {
         area: Rect,
         most_rows: usize,
     ) -> Result<Option<TableShape>> {
+        crate::used::mark("table-encoder");
+        crate::used::mark("table-decoder");
         let options = crate::inference::run_options()?;
         let encoded = self.encoder.run_with_options(ort::inputs![
             "imgs" => Tensor::from_array(([1, 3, TABLE_SIDE as usize, TABLE_SIDE as usize], table_pixels(crop)))?,
@@ -345,6 +348,7 @@ impl Structure {
             memory.len() == MEMORY * WIDTH,
             "Unexpected table model memory"
         );
+        crate::used::mark("table-boxes");
         let mut boxes = Vec::with_capacity(4 * cells.count);
         let options = crate::inference::run_options()?;
         for states in cells.states.chunks(CELLS * WIDTH) {

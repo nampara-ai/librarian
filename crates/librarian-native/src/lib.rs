@@ -23,6 +23,7 @@ pub mod provider;
 pub mod store;
 pub mod structure;
 pub mod studio;
+pub mod used;
 
 use librarian_app::{AppError, InputFormat, convert};
 use librarian_core::{MAX_SOURCE_BYTES, RenderedDocument};

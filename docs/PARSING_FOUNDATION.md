@@ -275,6 +275,7 @@ The file `NAME.layout.json` has two top-level members, `summary` and `document`.
 | `pages`, `words`, `elements` | Counts |
 | `ocr_pages` | Count of pages read by local OCR |
 | `structure_pages` | Count of pages read by the page structure models |
+| `engines` | The readers and models that worked on the file. Each has its `name`, `sha256`, the first 12 characters of the checksum in its manifest, and `pages`, the count of pages it worked on. `sha256` is `null` for Tesseract and for a PDFium library named with `--pdfium`. A PDF read without local OCR and models names PDFium only. A Word or text file names none. A recognizer that was only asked which script a page is in is named too |
 | `simplified_pages` | Numbers of the pages laid out from their words alone because the first layout failed or did not pass the accounting of section 6 |
 | `amounts` | `in_tables`, the amounts in tables with six or more, and `proved`, those that a sum of their table proves. See section 6.1 |
 | `broken_sum_pages` | Numbers of the pages with a sum that does not come out. See section 6.1 |

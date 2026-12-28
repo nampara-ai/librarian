@@ -36,6 +36,7 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         font,
         pass,
     } = sheet;
+    crate::used::page(page.number);
     let legacy = pass == RasterPass::Legacy;
     let mut done = Reading {
         index,

@@ -10,6 +10,7 @@ use librarian_native::{
     ocr::{Service, VISION_ROOM},
     parse,
     parse_outputs::Outputs,
+    used::Used,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -117,6 +118,9 @@ pub struct Parsed {
     pub ocr_pages: u32,
     #[serde(default)]
     pub structure_pages: u32,
+    /// The readers and models that worked on this file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub engines: Vec<Used>,
     /// Pages laid out from their words alone, because the first layout failed
     /// or its accounting did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -214,6 +218,7 @@ impl Parsed {
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
             "structure_pages": self.structure_pages,
+            "engines": self.engines,
             "simplified_pages": self.simplified_pages,
             "amounts": {"in_tables": self.amounts, "proved": self.proved_amounts},
             "broken_sum_pages": self.broken_sum_pages,
@@ -466,7 +471,7 @@ pub(crate) fn execute_selected(
 }
 
 // Changes in output semantics can precede a package or schema version bump.
-const PARSE_REVISION: u32 = 10;
+const PARSE_REVISION: u32 = 11;
 
 // Stamp the files the parser can actually select. Include optional readers and
 // missing assets. Do this once per resumable batch, never per document.
