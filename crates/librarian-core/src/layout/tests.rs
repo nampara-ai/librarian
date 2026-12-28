@@ -1193,6 +1193,101 @@ fn independent_scan_columns_keep_holes_and_decline_disputed_owners() {
 }
 
 #[test]
+fn scan_requires_one_owner_for_each_amount_fragment() {
+    let ocr = |s: &str, x, y| Word {
+        origin: Origin::Ocr,
+        ..word(s, x, y, 10.)
+    };
+    let mut input = page(1, vec![]);
+    for (x, column) in [
+        (40., ["Line", "New", "Old", "Other", "Later", "Last"]),
+        (200., ["Price", "140", "182", "190", "265", "312"]),
+        (300., ["Refund", "170", "153", "80", "81", ""]),
+        (410., ["Rate", "21", "22", "23", "24", "26"]),
+    ] {
+        for (i, s) in column.into_iter().enumerate() {
+            if !s.is_empty() {
+                input.words.push(ocr(s, x, 60. + 24. * i as f32));
+            }
+        }
+    }
+    input.words.extend([
+        ocr("-", 182., 84.),
+        ocr("$", 191., 84.),
+        ocr("(", 291., 108.),
+        ocr(")", 318., 108.),
+        ocr("%", 423., 132.),
+        ocr("1,", 187., 156.),
+        ocr("-", 305., 180.),
+    ]);
+    input.words.reverse();
+    let accepts =
+        |p: &PageInput| layout_context(p, |ctx, free| tables::scan::records(ctx, free).is_some());
+    assert!(accepts(&input));
+    let doc = document(vec![input.clone()]);
+    assert!(doc.stats.accounted());
+    let table = doc.elements.iter().find(|e| e.role == Role::Table).unwrap();
+    assert_eq!((table.rows, table.cols), (6, 4));
+    for (r, c, text) in [
+        (1, 1, "-$140"),
+        (2, 2, "(153)"),
+        (3, 3, "23%"),
+        (4, 1, "1,265"),
+        (5, 2, "-"),
+    ] {
+        let cell = table
+            .cells
+            .iter()
+            .find(|v| v.row == r && v.col == c)
+            .unwrap();
+        assert_eq!(cell.text.replace(' ', ""), text);
+        assert_eq!(
+            cell.words
+                .iter()
+                .map(|&i| input.words[i as usize].text.as_str())
+                .collect::<String>(),
+            text
+        );
+    }
+    let mut divided = input.clone();
+    divided.rules.push(Rect::new(190., 67., 0.5, 30.));
+    assert!(!accepts(&divided));
+    let mut across = input.clone();
+    let minus = across
+        .words
+        .iter_mut()
+        .find(|w| w.text == "-" && w.bbox.x == 182.)
+        .unwrap();
+    minus.bbox.y -= 2.;
+    minus.baseline -= 2.;
+    across.rules.push(Rect::new(175., 79.5, 40., 0.25));
+    assert!(!accepts(&across));
+    let mut isolated = input.clone();
+    let dash = isolated
+        .words
+        .iter_mut()
+        .find(|w| w.text == "-" && w.bbox.x == 305.)
+        .unwrap();
+    dash.bbox.y -= 5.;
+    dash.baseline -= 5.;
+    assert!(accepts(&isolated));
+    isolated.rules.push(Rect::new(30., 174., 440., 0.25));
+    assert!(!accepts(&isolated));
+    isolated.rules[0] = Rect::new(300., 174., 20., 0.25);
+    assert!(!accepts(&isolated));
+    isolated.rules[0] = Rect::new(200., 174., 20., 0.25);
+    assert!(accepts(&isolated));
+    let mut unmatched = input.clone();
+    unmatched.words.retain(|w| w.text != ")");
+    assert!(!accepts(&unmatched));
+    let mut stray = input.clone();
+    stray.words.push(ocr("-", 250., 108.));
+    assert!(!accepts(&stray));
+    input.words.push(ocr("-", 200., 204.));
+    assert!(!accepts(&input));
+}
+
+#[test]
 fn full_text_matrix_retains_its_drawn_boundaries() {
     let mut input = page(1, vec![]);
     for y in [60., 110., 160., 210., 260.] {

@@ -1,5 +1,7 @@
 //! Independent numeric columns can preserve row positions when OCR
 //! baselines split a record. Require agreement before attaching labels.
+mod amounts;
+
 use super::{Ctx, Line, TableNode, intact, median, series, split_line, word_size};
 use crate::layout::geom::{Rect, union_all};
 
@@ -97,6 +99,7 @@ struct Row {
     y: f32,
     values: Vec<Option<u32>>,
     labels: Vec<u32>,
+    fragments: Vec<u32>,
 }
 
 // Each occupied position must be corroborated by another column.
@@ -137,6 +140,7 @@ fn agree(cols: &[Vec<u32>], level: impl Fn(u32) -> f32, pitch: f32) -> Option<Ve
             y,
             values,
             labels: Vec::new(),
+            fragments: Vec::new(),
         });
     }
     if !(4..=400).contains(&rows.len()) {
@@ -287,7 +291,8 @@ fn bind(
             if y > last
                 && y - last < 1.7 * pitch
                 && bx(id).right() >= stub_end
-                && ctx.word(id).text.contains(char::is_numeric)
+                && (ctx.word(id).text.contains(char::is_numeric)
+                    || amounts::fragment(&ctx.word(id).text))
             {
                 return None;
             }
@@ -300,15 +305,31 @@ fn bind(
         if candidates.next().is_some() {
             return None;
         }
-        if bx(id).right() < stub_end {
-            if series::field(&ctx.word(id).text) {
+        let s = &ctx.word(id).text;
+        if amounts::fragment(s) {
+            // A dash in an empty field has no partner to check against.
+            // Project the row to the mark and respect short local rules.
+            let b = bx(id);
+            let center = rows[r].y + axes.slope * b.cx();
+            if (y - rows[r].y).abs() > 0.3 * pitch
+                || ctx.page.rules.iter().any(|rule| {
+                    rule.w > rule.h
+                        && rule.cy() > center.min(b.cy())
+                        && rule.cy() < center.max(b.cy())
+                        && rule.overlap_x(&b) > 0.
+                })
+            {
+                return None;
+            }
+            rows[r].fragments.push(id);
+        } else if bx(id).right() < stub_end {
+            if series::field(s) && !s.bytes().all(|c| c.is_ascii_digit()) {
                 return None;
             }
             rows[r].labels.push(id);
         } else {
             // Preserve an opaque OCR reading only inside an independently
             // established slot. It cannot create a row or a column.
-            let s = &ctx.word(id).text;
             if number(s)
                 || !s.chars().all(char::is_alphanumeric)
                 || (y - rows[r].y).abs() > 0.3 * pitch
@@ -330,7 +351,7 @@ fn bind(
 
 // Two lines of a wrapped stub must share horizontal space. Keep short
 // separators in the stub effective even when the table is very wide.
-fn label(ctx: &Ctx, mut ids: Vec<u32>, axes: Axes) -> Option<Line> {
+fn label(ctx: &Ctx, mut ids: Vec<u32>, axes: Axes, split: bool) -> Option<Line> {
     let level = |i| axes.level(ctx.word(i).bbox);
     ids.sort_by(|&a, &b| level(a).total_cmp(&level(b)));
     let top = level(*ids.first()?);
@@ -352,6 +373,26 @@ fn label(ctx: &Ctx, mut ids: Vec<u32>, axes: Axes) -> Option<Line> {
         }
     }
     let line = Line::build(ctx, ids);
+    // A room or account identifier can be part of a row name. It
+    // needs an adjoining word on the same line, well inside the stub.
+    for (at, &i) in line.words.iter().enumerate() {
+        let w = ctx.word(i);
+        if !series::field(&w.text) {
+            continue;
+        }
+        let near = &line.words[at.saturating_sub(1)..(at + 2).min(line.words.len())];
+        if !split
+            || !near.iter().any(|&j| {
+                let other = ctx.word(j);
+                other.text.contains(char::is_alphabetic)
+                    && (level(i) - level(j)).abs() < 0.4 * axes.em
+                    && (w.bbox.x - other.bbox.right()).max(other.bbox.x - w.bbox.right())
+                        <= 0.6 * axes.em
+            })
+        {
+            return None;
+        }
+    }
     (line
         .words
         .iter()
@@ -377,6 +418,18 @@ pub(super) fn read(ctx: &Ctx, lines: &[Line]) -> Option<TableNode> {
     let names = headings(ctx, &ids, cols.len(), rows[0].y, axes)?;
     let tracks = tracks(ctx, &rows, &names, axes)?;
     bind(ctx, &ids, &mut rows, &names, &tracks, axes)?;
+    let split = rows.iter().any(|r| !r.fragments.is_empty());
+    // Include headings in the horizontal bounds only after measuring
+    // the columns from repeated numeric observations.
+    let corridors = if split {
+        tracks
+            .iter()
+            .zip(&names[1..])
+            .map(|(b, name)| b.union(&name.bbox))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let n = names.len();
     let mut cells: Vec<_> = names
         .into_iter()
@@ -386,31 +439,23 @@ pub(super) fn read(ctx: &Ctx, lines: &[Line]) -> Option<TableNode> {
     for (r, row) in rows.into_iter().enumerate() {
         let mut words = row.labels.clone();
         words.extend(row.values.iter().flatten());
-        if !intact(ctx, &[Line::build(ctx, words)]) {
+        if !intact(ctx, &[Line::build(ctx, words)], &row.fragments) {
             return None;
         }
-        let label = label(ctx, row.labels, axes)?;
-        // An OCR fragment contiguous with a label or another amount
-        // cannot fill an apparent blank in the next field.
+        let label = label(ctx, row.labels, axes, split)?;
         let mut right = label.bbox.right();
-        for &i in row.values.iter().flatten() {
-            let b = ctx.word(i).bbox;
-            if b.x - right <= 0.8 * em {
-                return None;
-            }
-            right = b.right();
-        }
         let index = r as u32 + 1;
         cells.push(series::cell(ctx, index, 0, 1, false, label.words));
-        for (k, id) in row.values.into_iter().enumerate() {
-            cells.push(series::cell(
-                ctx,
-                index,
-                k + 1,
-                1,
-                false,
-                id.into_iter().collect(),
-            ));
+        let fields = amounts::place(ctx, &corridors, row.values, row.fragments, axes)?;
+        for (k, ids) in fields.into_iter().enumerate() {
+            let field = series::cell(ctx, index, k + 1, 1, false, ids);
+            if !field.words.is_empty() {
+                if field.rect.x - right <= 0.8 * em {
+                    return None;
+                }
+                right = field.rect.right();
+            }
+            cells.push(field);
         }
     }
     Some(TableNode {

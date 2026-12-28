@@ -6,7 +6,9 @@ rowspan and colspan, default 1). Only spanning cells need to be listed.
 Place text at the upper left of each span and empty strings in covered slots.
 Provide header_rows to score body text with its row label and heading path.
 Paired row changes require the same unique value in the same column in the
-answer and both readings. Links use the supplied header depth.
+answer and both readings. Links use the supplied header depth. Sign comparisons
+require matching positions and matching text after removing whitespace, sign
+marks and parentheses. They preserve the exact sign glyphs and their order.
 A wrong table count yields no predictions.
 Use rows=[] and cells=[] for a negative page. Run with Python 3.12 and blake3.
 """
@@ -78,6 +80,44 @@ def unique_rows(cells, depth):
             key = col, value
             positions[key] = row if key not in positions else None
     return {key: row for key, row in positions.items() if row is not None}
+
+
+def marks(cells, depth):
+    """Match sign characters at fixed addresses with unchanged magnitude and unit."""
+    if not depth:
+        return {}
+    result = {}
+    signs = "+-−–\u2014()"
+    for r, c, value in cells:
+        if r < depth or not c or not any(ch.isdecimal() for ch in value):
+            continue
+        token = "".join(value.split())
+        if any(not ch.isdecimal() and ch not in signs + "$€£¥₹,.%" for ch in token):
+            continue
+        body = "".join(ch for ch in token if ch not in signs)
+        result[r, c, body] = tuple((i, ch) for i, ch in enumerate(token) if ch in signs)
+    return result
+
+
+def compare_marks(totals, text, old_cells, new_cells, depth):
+    expected = marks(text, depth)
+    errors = []
+    coverage = []
+    for side, cells in (("before", old_cells), ("after", new_cells)):
+        actual = marks(cells, depth)
+        shared = expected.keys() & actual.keys()
+        wrong = {k for k in shared if expected[k] != actual[k]}
+        coverage.append(shared)
+        errors.append(wrong)
+        totals[f"comparable_signs_{side}"] += len(shared)
+        totals[f"wrong_signs_{side}"] += len(wrong)
+    # Separate new coverage from a changed sign on an existing reading.
+    paired = coverage[0] & coverage[1]
+    totals["paired_signs"] += len(paired)
+    totals["sign_repairs"] += len((errors[0] - errors[1]) & paired)
+    totals["sign_regressions"] += len((errors[1] - errors[0]) & paired)
+    totals["new_wrong_signs"] += len(errors[1] - errors[0])
+    totals["removed_wrong_signs"] += len(errors[0] - errors[1])
 
 
 def reading(path, digest, expected):
@@ -176,6 +216,7 @@ def compare(items, pdfs, before, after):
         left, old_cells, prior, previous = reading(before / path, digest, expected)
         right, new_cells, current, proposed = reading(after / path, digest, expected)
         old, new = text & old_cells, text & new_cells
+        compare_marks(totals, text, old_cells, new_cells, depth)
 
         # A repeated amount cannot identify its source row. Count collisions
         # only for values unique within the same column on both sides.

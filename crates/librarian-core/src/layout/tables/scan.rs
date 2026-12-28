@@ -86,7 +86,7 @@ fn continuation(ctx: &Ctx, text: &Line, anchor: &Line, pitch: f32) -> bool {
 // Clustering on a corrected baseline must respect the original scan.
 // A surviving horizontal separator can veto a whole proposed record,
 // including an amount already clustered with a neighboring label.
-fn intact(ctx: &Ctx, row: &[Line]) -> bool {
+fn intact(ctx: &Ctx, row: &[Line], fragments: &[u32]) -> bool {
     let mut top = f32::INFINITY;
     let mut bottom = f32::NEG_INFINITY;
     let mut width = 0f32;
@@ -104,6 +104,13 @@ fn intact(ctx: &Ctx, row: &[Line]) -> bool {
             top = top.min(w.bbox.cy());
             bottom = bottom.max(w.bbox.cy());
         }
+    }
+    // The column pass validates fragments separately. Their centers
+    // still participate in the veto for a line through the whole row.
+    for &id in fragments {
+        let y = ctx.word(id).bbox.cy();
+        top = top.min(y);
+        bottom = bottom.max(y);
     }
     !ctx.page.rules.iter().any(|rule| {
         rule.w >= 0.5 * width
@@ -216,7 +223,7 @@ fn by_line(ctx: &Ctx, lines: &[Line]) -> Option<TableNode> {
         };
         body[row].push(line.clone());
     }
-    if !body.iter().all(|row| intact(ctx, row)) {
+    if !body.iter().all(|row| intact(ctx, row, &[])) {
         return None;
     }
     let top = header.checked_sub(1).map(|i| &lines[i]).filter(|l| {
