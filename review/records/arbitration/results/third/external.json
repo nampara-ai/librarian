@@ -1,0 +1,212 @@
+{
+  "receipts_sha256": {
+    "paired.json": "91bf7f853f8e1a817ec4a89dc731a349ab17f883ea2b66f50403e6f1e5348ca2"
+  },
+  "run": {
+    "inputs": {
+      "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+      "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+      "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+      "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+      "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+      "election.py": "f48ea7a2aad8eaa36302ac08cc247ff401d0f1991658976f278217cc68040b70",
+      "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+      "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+      "fragments.py": "e614e5a5207cc285a85da5e7bf368cf2912b51971695c65631e44d736f7d67e2",
+      "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+      "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+      "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+      "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+      "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+      "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+      "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+      "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+      "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+      "run.py": "e80dfa6a9e17c4038c9bdaa0ad95e39238d87cf3b1c8a710774193a9da560f74",
+      "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+      "strips.py": "157bafc06cb29a951665f8d16d83d92bbef71c1e5a8434ddbacf09109d938f26"
+    },
+    "layout_set": "eb0f541e1b2d071e91f627ddb7dad6d2f41b037401e76794f06c227f95906f08",
+    "outputs": {
+      "decision": "3eb4723806319d313dd76d6f16178ac527bf56f7552d0831740405541482af88",
+      "finance": "3eb4723806319d313dd76d6f16178ac527bf56f7552d0831740405541482af88",
+      "native": "14193541efa970669bddf145bdab54722cb22c14029a06bc8ad6080fd1701c0c"
+    },
+    "seconds": {
+      "arbitration": 0.5199298459920101,
+      "finance": 0.8058564730090438,
+      "native": 0.3241030480057816,
+      "total": 2.1277098020000267
+    },
+    "stats": {
+      "changed_documents": 0
+    },
+    "totals": {
+      "decision": {
+        "arithmetic_scope_ambiguous": 12,
+        "documents": 12,
+        "figures": 4368,
+        "limits": 0,
+        "pages": 12,
+        "tables": 12,
+        "withheld": 0,
+        "words": 4368
+      },
+      "finance": {
+        "arithmetic_scope_ambiguous": 12,
+        "documents": 12,
+        "figures": 4368,
+        "limits": 0,
+        "pages": 12,
+        "tables": 12,
+        "withheld": 0,
+        "words": 4368
+      },
+      "native": {
+        "documents": 12,
+        "figures": 0,
+        "limits": 0,
+        "pages": 12,
+        "tables": 0,
+        "withheld": 0,
+        "words": 0
+      }
+    }
+  },
+  "scores": {
+    "arms": {
+      "decision": {
+        "artifacts_sha256": "72789612cfc33324025ac383b8eb574e7bc2fa2287c239b73d0265816bc6621a",
+        "parse_log_sha256": "93406cf820939f9e6be752e253c8209e6560c2bdaef5f41072d07b76e1d68237",
+        "total": {
+          "at_missing": 0,
+          "emitted": 4368,
+          "exact": 4368,
+          "located": 4368,
+          "missing_references": 0,
+          "missing_slots": 6,
+          "multiple": 0,
+          "multiple_emissions": 0,
+          "negative": 757,
+          "negative_exact": 757,
+          "negative_strict": 757,
+          "outside": 0,
+          "pages": 12,
+          "physical_duplicate": 0,
+          "physical_exact": 4368,
+          "physical_exact_core_negative": 757,
+          "physical_exact_value": 4368,
+          "physical_omitted": 0,
+          "physical_omitted_negative": 0,
+          "physical_wrong_heading": 0,
+          "physical_wrong_label": 0,
+          "physical_wrong_owner": 0,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_word_ids": 0,
+          "sign_only": 0,
+          "strict_exact": 4368,
+          "targets": 4368,
+          "unassigned": 0,
+          "unlocated_claims": 0,
+          "unmapped_targets": 0,
+          "wrong": 0,
+          "zero": 150,
+          "zero_exact": 150
+        }
+      },
+      "finance": {
+        "artifacts_sha256": "72789612cfc33324025ac383b8eb574e7bc2fa2287c239b73d0265816bc6621a",
+        "parse_log_sha256": "93406cf820939f9e6be752e253c8209e6560c2bdaef5f41072d07b76e1d68237",
+        "total": {
+          "at_missing": 0,
+          "emitted": 4368,
+          "exact": 4368,
+          "located": 4368,
+          "missing_references": 0,
+          "missing_slots": 6,
+          "multiple": 0,
+          "multiple_emissions": 0,
+          "negative": 757,
+          "negative_exact": 757,
+          "negative_strict": 757,
+          "outside": 0,
+          "pages": 12,
+          "physical_duplicate": 0,
+          "physical_exact": 4368,
+          "physical_exact_core_negative": 757,
+          "physical_exact_value": 4368,
+          "physical_omitted": 0,
+          "physical_omitted_negative": 0,
+          "physical_wrong_heading": 0,
+          "physical_wrong_label": 0,
+          "physical_wrong_owner": 0,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_word_ids": 0,
+          "sign_only": 0,
+          "strict_exact": 4368,
+          "targets": 4368,
+          "unassigned": 0,
+          "unlocated_claims": 0,
+          "unmapped_targets": 0,
+          "wrong": 0,
+          "zero": 150,
+          "zero_exact": 150
+        }
+      },
+      "native": {
+        "artifacts_sha256": "51669d696907318617cdc90ba8dce7e49fa220944ad76a45e62ade65ad5ff12a",
+        "parse_log_sha256": "93406cf820939f9e6be752e253c8209e6560c2bdaef5f41072d07b76e1d68237",
+        "total": {
+          "at_missing": 0,
+          "emitted": 0,
+          "exact": 0,
+          "located": 0,
+          "missing_references": 0,
+          "missing_slots": 6,
+          "multiple": 0,
+          "multiple_emissions": 0,
+          "negative": 757,
+          "negative_exact": 0,
+          "negative_strict": 0,
+          "outside": 0,
+          "pages": 12,
+          "physical_duplicate": 0,
+          "physical_exact": 0,
+          "physical_exact_core_negative": 0,
+          "physical_exact_value": 0,
+          "physical_omitted": 4368,
+          "physical_omitted_negative": 757,
+          "physical_wrong_heading": 0,
+          "physical_wrong_label": 0,
+          "physical_wrong_owner": 0,
+          "physical_wrong_polarity": 0,
+          "physical_wrong_value": 0,
+          "reused_word_ids": 0,
+          "sign_only": 0,
+          "strict_exact": 0,
+          "targets": 4368,
+          "unassigned": 4368,
+          "unlocated_claims": 0,
+          "unmapped_targets": 0,
+          "wrong": 0,
+          "zero": 150,
+          "zero_exact": 0
+        }
+      }
+    },
+    "paired": {
+      "decision": {
+        "exact_to_exact": 4368
+      },
+      "native": {
+        "exact_to_unassigned": 4368
+      }
+    },
+    "preparer_sha256": "35cf9029f642dc34f7e323ae0c8b5db8a9ec0d2ae8691c7dfbd3d093f29dbc77",
+    "reference": "finance",
+    "scorer_sha256": "e406921873acb02e7edf993ea874ea7d7630ac9f36774bc2a59fe4303ed038d1",
+    "truth_sha256": "254e54b1b4375c4d1b7ea9c66b737a4d28c95a66fa7295eddcbc1b57cb6e233f"
+  }
+}
