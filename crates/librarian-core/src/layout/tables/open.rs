@@ -1364,6 +1364,24 @@ fn priced(ctx: &Ctx, course: &Course, cols: usize) -> bool {
         && sum(ctx, &amount.words)
 }
 
+/// A label with a colon on a line of its own, above a line with a label and
+/// values: the title of the rows below it.
+fn titled(ctx: &Ctx, course: &Course, next: &Course) -> bool {
+    let ([title], [label, _, ..]) = (course.parts.as_slice(), next.parts.as_slice()) else {
+        return false;
+    };
+    title.from == 0
+        && label.from == 0
+        && text_of(ctx, &title.words).trim_end().ends_with(':')
+        && text_of(ctx, &label.words).starts_with(char::is_uppercase)
+}
+
+/// A number that goes on in the next line, as "3.00–" does above "9.50%".
+fn unfinished(text: &str) -> bool {
+    text.contains(|c: char| c.is_ascii_digit())
+        && text.ends_with(['-', '–', '—', '−', ',', ';', '/', '&'])
+}
+
 fn assemble(ctx: &Ctx, plan: Plan, likely: f32) -> Option<TableNode> {
     assemble_bands(ctx, plan, likely, None)
 }
@@ -1494,22 +1512,21 @@ fn assemble_bands(
     }
     let mut rows: Vec<Vec<(usize, usize, Vec<u32>)>> = Vec::new();
     let mut heading = 0;
-    // The columns in which the row holds a number already.
+    // The columns in which the row holds a whole number, or a dash, already.
     let mut taken: Vec<usize> = Vec::new();
     for (at, course) in plan.courses.iter().enumerate() {
-        let numbers: Vec<usize> = course
+        let numbers: Vec<&Part> = course
             .parts
             .iter()
             .filter(|p| p.figure && p.from == p.to && p.from > 0)
-            .filter(|p| text_of(ctx, &p.words).contains(|c: char| c.is_ascii_digit()))
-            .map(|p| p.from)
             .collect();
         let joined = at > 0
             && at != head
             && (seams[at - 1] > 0.5 || goes_on[at - 1])
             && !ruled_amounts(ctx, &plan.courses[at - 1], course)
             && !(priced(ctx, &plan.courses[at - 1], cols) && priced(ctx, course, cols))
-            && (at < head || !numbers.iter().any(|col| taken.contains(col)))
+            && (at < head || !numbers.iter().any(|p| taken.contains(&p.from)))
+            && !(at > head && titled(ctx, &plan.courses[at - 1], course))
             && !grid.is_some_and(|g| {
                 g.row_edges
                     .iter()
@@ -1523,7 +1540,8 @@ fn assemble_bands(
             rows.push(Vec::new());
             taken.clear();
         }
-        taken.extend(numbers);
+        let whole = |p: &&&Part| !unfinished(&text_of(ctx, &p.words));
+        taken.extend(numbers.iter().filter(whole).map(|p| p.from));
         let row = rows.last_mut()?;
         for part in &course.parts {
             match row.iter_mut().find(|c| c.0 <= part.to && c.1 >= part.from) {
