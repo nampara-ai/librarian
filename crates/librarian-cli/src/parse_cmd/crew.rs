@@ -405,6 +405,7 @@ impl<'a> Crew<'a> {
             attachments: side(&attachments, source.attachments(Path::new(""))),
             known,
             reduced: trouble.is_some_and(|t| t.reduced),
+            lean: trouble.is_some(),
             look: trouble.is_none(),
         };
         let mut line = serde_json::to_vec(&Order::Job(Box::new(job)))?;

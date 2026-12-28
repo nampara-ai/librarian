@@ -1,4 +1,4 @@
-use super::{Careful, Parsed, Report, plan};
+use super::{Careful, Parsed, Report, memory, plan};
 use anyhow::{Context, Result};
 use librarian_core::layout::{self, RenderOptions};
 use librarian_native::{export, inference, ocr::Vision, parse, parse_outputs};
@@ -129,6 +129,8 @@ pub struct Job {
     pub attachments: Option<Side>,
     pub known: Option<Known>,
     pub reduced: bool,
+    /// Take as little memory as possible: an earlier attempt was stopped.
+    pub lean: bool,
     pub look: bool,
 }
 
@@ -223,6 +225,7 @@ fn serve(lines: &mpsc::Receiver<Vec<u8>>) -> Result<()> {
     librarian_native::config::read_distribution()?;
     let settings: Settings = serde_json::from_slice(&lines.recv()?)?;
     settings.spread.apply();
+    inference::measure_room(memory::available);
     reply(&Reply::Ready);
     let mut bench = Bench {
         root: settings.root.clone().into(),
@@ -321,6 +324,7 @@ impl Bench {
 
     fn one(&mut self, source: &Path, digest: &str, job: &Job) -> Result<Parsed> {
         let started = Instant::now();
+        inference::slim(job.lean);
         let mut note = None;
         let mut drawing = |begun| reply(if begun { &Reply::Drawing } else { &Reply::Busy });
         let drawing = job.look.then_some(&mut drawing as &mut dyn FnMut(bool));

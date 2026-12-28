@@ -283,10 +283,14 @@ impl Structure {
                 pixels[c * side * side + i] = pixel[c];
             }
         }
-        let output = self.layout.run(ort::inputs![
-            "images" => Tensor::from_array(([1, 3, side, side], pixels))?,
-            "orig_target_sizes" => Tensor::from_array(([1usize, 2], vec![1i64, 1]))?,
-        ])?;
+        let options = crate::inference::run_options()?;
+        let output = self.layout.run_with_options(
+            ort::inputs![
+                "images" => Tensor::from_array(([1, 3, side, side], pixels))?,
+                "orig_target_sizes" => Tensor::from_array(([1usize, 2], vec![1i64, 1]))?,
+            ],
+            &options,
+        )?;
         let (_, labels) = output["labels"].try_extract_tensor::<i64>()?;
         let (_, boxes) = output["boxes"].try_extract_tensor::<f32>()?;
         let (_, scores) = output["scores"].try_extract_tensor::<f32>()?;
@@ -343,9 +347,10 @@ impl Structure {
         area: Rect,
         most_rows: usize,
     ) -> Result<Option<TableShape>> {
-        let encoded = self.encoder.run(ort::inputs![
+        let options = crate::inference::run_options()?;
+        let encoded = self.encoder.run_with_options(ort::inputs![
             "imgs" => Tensor::from_array(([1, 3, TABLE_SIDE as usize, TABLE_SIDE as usize], table_pixels(crop)))?,
-        ])?;
+        ], &options)?;
         let keys = memory(&encoded["mem_k"])?;
         let values = memory(&encoded["mem_v"])?;
         let mut progress = Progress::default();
@@ -404,12 +409,16 @@ impl Structure {
             "Unexpected table model memory"
         );
         let mut boxes = Vec::with_capacity(4 * cells.count);
+        let options = crate::inference::run_options()?;
         for states in cells.states.chunks(CELLS * WIDTH) {
             let count = states.len() / WIDTH;
-            let output = self.boxes.run(ort::inputs![
-                "bbox_enc_flat" => &encoded["bbox_enc"],
-                "tag_H" => Tensor::from_array(([count, WIDTH], states.to_vec()))?,
-            ])?;
+            let output = self.boxes.run_with_options(
+                ort::inputs![
+                    "bbox_enc_flat" => &encoded["bbox_enc"],
+                    "tag_H" => Tensor::from_array(([count, WIDTH], states.to_vec()))?,
+                ],
+                &options,
+            )?;
             let (_, found) = output["pred_bboxes"].try_extract_tensor::<f32>()?;
             ensure!(found.len() == 4 * count, "Unexpected table model boxes");
             boxes.extend_from_slice(found);
