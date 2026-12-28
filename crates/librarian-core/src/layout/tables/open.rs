@@ -1512,19 +1512,32 @@ fn assemble_bands(
         };
         let level = plan.courses[at + 1..head].first().is_some_and(close);
         goes_on[at] = level || headings::goes_on(&names);
-        for (label, name) in line.iter_mut().zip(names) {
-            let wide = reach(ctx, &label.ink, plan.size, &inks, &plan.tracks);
-            label.span = match name {
+        let wide: Vec<(usize, usize)> = line
+            .iter()
+            .map(|label| reach(ctx, &label.ink, plan.size, &inks, &plan.tracks))
+            .collect();
+        let mut spans: Vec<(usize, usize)> = (line.iter().zip(&names).zip(&wide))
+            .map(|((label, name), wide)| match *name {
                 Names::On(span) if goes_on[at] => span,
                 Names::Nothing if goes_on[at] => label.span,
                 Names::All(span) if wide.0 > span.0 || wide.1 < span.1 => span,
-                _ => wide,
-            };
+                _ => *wide,
+            })
+            .collect();
+        let named: Vec<Option<(usize, usize)>> = names
+            .iter()
+            .map(|name| match name {
+                Names::All(span) => Some(*span),
+                _ => None,
+            })
+            .collect();
+        headings::apart(&mut spans, &named, &wide);
+        for (label, span) in line.iter_mut().zip(&spans) {
+            label.span = *span;
         }
-        for (part, label) in plan.courses[at].parts.iter_mut().zip(&line) {
-            (part.from, part.to) = label.span;
+        for (part, span) in plan.courses[at].parts.iter_mut().zip(&spans) {
+            (part.from, part.to) = *span;
         }
-        let spans: Vec<(usize, usize)> = line.iter().map(|l| l.span).collect();
         if at + 1 < head && (goes_on[at] || seams[at] > 0.5) && fits(&spans, &plan.courses[at + 1])
         {
             for label in line {

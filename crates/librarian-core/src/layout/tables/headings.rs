@@ -156,6 +156,29 @@ pub(super) fn goes_on(names: &[Names]) -> bool {
             .all(|n| matches!(n, Names::On(_) | Names::Nothing))
 }
 
+/// Settles which columns each label of a line takes when two of them would
+/// share one: first the columns that the line below names for a label, then
+/// those that its position gives.
+pub(super) fn apart(
+    spans: &mut [(usize, usize)],
+    named: &[Option<(usize, usize)>],
+    wide: &[(usize, usize)],
+) {
+    let meets = |spans: &[(usize, usize)], at: usize, span: (usize, usize)| {
+        let mut others = spans.iter().enumerate().filter(|(other, _)| *other != at);
+        others.any(|(_, o)| o.0 <= span.1 && o.1 >= span.0)
+    };
+    for by_name in [true, false] {
+        for at in 0..spans.len() {
+            let Some(name) = named[at] else { continue };
+            let span = if by_name { name } else { wide[at] };
+            if meets(spans, at, spans[at]) && !meets(spans, at, span) {
+                spans[at] = span;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,5 +234,19 @@ mod tests {
         let on = read(&wrapped, &pairs, 11.0, false);
         assert_eq!(on, [On((1, 1)), On((3, 3))]);
         assert!(goes_on(&on));
+    }
+
+    #[test]
+    fn no_column_stands_below_two_labels() {
+        let named = [Some((1, 2)), Some((3, 4))];
+        let mut spans = [(1, 2), (2, 4)];
+        apart(&mut spans, &named, &[(1, 1), (2, 4)]);
+        assert_eq!(spans, [(1, 2), (3, 4)]);
+        let mut spans = [(1, 3), (3, 4)];
+        apart(&mut spans, &[Some((1, 3)), None], &[(1, 2), (3, 4)]);
+        assert_eq!(spans, [(1, 2), (3, 4)]);
+        let mut spans = [(1, 1), (1, 1)];
+        apart(&mut spans, &[None, Some((1, 2))], &[(1, 1), (1, 1)]);
+        assert_eq!(spans, [(1, 1), (1, 1)]);
     }
 }
