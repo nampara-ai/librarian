@@ -1,9 +1,11 @@
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
 #[cfg(target_os = "linux")]
-fn number(path: &str) -> Option<u64> {
+fn number(path: &Path) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
@@ -12,28 +14,52 @@ pub fn available() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
     let whole = line.split_whitespace().nth(1)?.parse::<u64>().ok()? * 1024;
-    // The limits of a container, in the present and the earlier interface.
-    // Pages of files count as used although the kernel gives them up first.
-    let limit = [
-        ("memory.max", "memory.current", "memory.stat"),
-        (
-            "memory/memory.limit_in_bytes",
-            "memory/memory.usage_in_bytes",
-            "memory/memory.stat",
-        ),
-    ]
-    .into_iter()
-    .find_map(|(most, used, parts)| {
-        let place = |name: &str| format!("/sys/fs/cgroup/{name}");
-        let most = number(&place(most))?;
-        let parts = std::fs::read_to_string(place(parts)).unwrap_or_default();
-        let files = parts
-            .lines()
-            .find_map(|l| l.strip_prefix("inactive_file ")?.trim().parse().ok());
-        let used = number(&place(used)).unwrap_or(0);
-        Some(most.saturating_sub(used.saturating_sub(files.unwrap_or(0))))
-    });
-    Some(limit.map_or(whole, |limit| whole.min(limit)))
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    Some(groups(&own).iter().filter_map(room).fold(whole, u64::min))
+}
+
+/// The groups that may limit the memory of this process, each with the names of
+/// its files: from its own group up to the root, in the present and the earlier
+/// interface. A service manager sets the limit on the group itself. In a
+/// container the path can be that of the host, and only the root is visible.
+#[cfg(target_os = "linux")]
+fn groups(own: &str) -> Vec<(PathBuf, [&'static str; 2])> {
+    let mut found = Vec::new();
+    for line in own.lines() {
+        let mut parts = line.splitn(3, ':').skip(1);
+        let (Some(kinds), Some(path)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let (root, names) = if kinds.is_empty() {
+            ("/sys/fs/cgroup", ["memory.max", "memory.current"])
+        } else if kinds.split(',').any(|kind| kind == "memory") {
+            (
+                "/sys/fs/cgroup/memory",
+                ["memory.limit_in_bytes", "memory.usage_in_bytes"],
+            )
+        } else {
+            continue;
+        };
+        let path = Path::new(path.trim_start_matches('/'));
+        found.extend(path.ancestors().map(|at| (Path::new(root).join(at), names)));
+    }
+    found
+}
+
+/// What a group may still take. Pages of files count as used although the
+/// kernel gives them up first.
+#[cfg(target_os = "linux")]
+fn room((folder, [most, used]): &(PathBuf, [&str; 2])) -> Option<u64> {
+    let most = number(&folder.join(most))?;
+    let used = number(&folder.join(used)).unwrap_or(0);
+    let parts = std::fs::read_to_string(folder.join("memory.stat")).unwrap_or_default();
+    let part = |name: &str| {
+        let value = parts.lines().find_map(|l| l.strip_prefix(name))?;
+        value.trim().parse::<u64>().ok()
+    };
+    // The earlier interface counts the groups below only in the total.
+    let files = part("total_inactive_file ").or_else(|| part("inactive_file "));
+    Some(most.saturating_sub(used.saturating_sub(files.unwrap_or(0))))
 }
 
 // Sample the memory available alongside the editor and local models
@@ -171,4 +197,30 @@ pub fn held(processes: &[u32]) -> HashMap<u32, u64> {
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub fn held(_: &[u32]) -> HashMap<u32, u64> {
     HashMap::new()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn the_limit_of_the_own_group_and_of_every_group_above_it_counts() {
+        let of = |own: &str| {
+            let list = super::groups(own).into_iter();
+            list.map(|(folder, [most, _])| folder.join(most).display().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of("4:cpu,memory:/jobs/one\n3:cpuset:/\n0::/\n"),
+            [
+                "/sys/fs/cgroup/memory/jobs/one/memory.limit_in_bytes",
+                "/sys/fs/cgroup/memory/jobs/memory.limit_in_bytes",
+                "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+                "/sys/fs/cgroup/memory.max",
+            ]
+        );
+        assert_eq!(
+            of("0::/system.slice/reader.service\n").len(),
+            3,
+            "own group, slice and root"
+        );
+    }
 }
