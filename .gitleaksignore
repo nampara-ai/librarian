@@ -36,3 +36,25 @@
 89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/newhold5/rendered.json:generic-api-key:719
 89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/packtest.json:generic-api-key:16
 89be63decb5124a5d1d811c1834ad3e145c629c9:review/evidence/06-finish-line/checks/packtest36.json:generic-api-key:16
+# Public SEC benchmark inputs. These six SHA-256 values in two snapshots
+# match the per-group LOCK in tools/bench/record_external_*.py at each commit.
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:195
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:386
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:4
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:577
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:768
+3eb0375613cb0e407c1e4201962d12982d33aa0c:review/records/transfer/data/release-e.json:generic-api-key:959
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:197
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:389
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:5
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:581
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:773
+b957571c7a44671849f53fbd59a75544011a352d:review/records/transfer/data/first-readings.json:generic-api-key:965
+
+# Public SEC 2021 benchmark SHA-256 pins in the two historical records.
+# Each value matches LOCK or BOOK_LOCK in tools/bench/record_external_2021.py at that commit.
+ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:15
+ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:32
+ebc0574db340cde557f2eda01b93d3c1bc72abbd:review/records/integration/external/preparation.json:generic-api-key:48
+046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:10
+046de6ec89e67b0d235528c7033545d91abd82cf:review/records/integration/external/results.json:generic-api-key:263

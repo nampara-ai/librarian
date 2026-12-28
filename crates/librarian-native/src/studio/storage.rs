@@ -11,10 +11,14 @@ use std::{
 };
 use tempfile::{NamedTempFile, TempDir};
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod journal;
+
 const MAP: &str = "blocks.json";
 const LOG: &str = "history.json";
 const MAP_LIMIT: usize = 512 * 1024 * 1024;
 const HISTORY_LIMIT: usize = 64 * 1024 * 1024;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 pub(super) fn check_dir(path: &Path) -> Result<()> {
     ensure!(
@@ -49,13 +53,117 @@ pub(super) fn regular(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-/// The returned file owns the lock. Closing it releases the lock on every exit path.
-fn lock_project(dir: &Path, exclusive: bool) -> Result<File> {
+pub(super) struct LockedProject<'a> {
+    dir: &'a Path,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    root: File,
+    anchor: File,
+    history: File,
+}
+
+impl LockedProject<'_> {
+    /// Read from offset zero after staging the writer's bytes. A second
+    /// descriptor is intentional: try_clone shares the replay cursor.
+    fn record(&self, name: &str) -> Result<Option<File>> {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let result = journal::regular(&self.root, name);
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let result = regular(&self.dir.join(name));
+        match result {
+            Ok(file) => Ok(Some(file)),
+            Err(e) => {
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                if e.downcast_ref::<rustix::io::Errno>() == Some(&rustix::io::Errno::NOENT) {
+                    return Ok(None);
+                }
+                if e.downcast_ref::<io::Error>()
+                    .is_some_and(|cause| cause.kind() == io::ErrorKind::NotFound)
+                {
+                    return Ok(None);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Keep a missing optional record distinct from a zero-byte file. A
+    /// linked bookmark or inspection record is never a writable target.
+    pub(super) fn stamp(&self, name: &str, limit: u64) -> Result<Option<String>> {
+        let Some(file) = self.record(name)? else {
+            return Ok(None);
+        };
+        #[cfg(unix)]
+        if name != LOG {
+            use std::os::unix::fs::MetadataExt;
+            ensure!(
+                file.metadata()?.nlink() == 1,
+                "Refusing a linked {name} file"
+            );
+        }
+        let mut hasher = blake3::Hasher::new();
+        let count = io::copy(&mut file.take(limit + 1), &mut hasher)?;
+        ensure!(count != 0 && count <= limit, "Invalid length for {name}");
+        Ok(Some(hasher.finalize().to_hex().to_string()))
+    }
+
+    /// Stage and sync private bytes, then recheck the record under the original
+    /// lock. The check returns whether a previous record may be replaced.
+    pub(super) fn publish(
+        self,
+        name: &'static str,
+        bytes: &[u8],
+        revision: &str,
+        check: impl FnOnce(&Self) -> Result<bool>,
+        published: super::ProjectError,
+    ) -> Result<()> {
+        ensure!(
+            matches!(name, LOG | "marks.json" | "inspections.json"),
+            "Invalid project record"
+        );
+        // A restore can rewrite the same inode while we validate the edit.
+        // Recheck the bytes as well as the directory entries under the lock.
+        let verify = || {
+            ensure!(
+                self.stamp(LOG, HISTORY_LIMIT as u64)?.as_deref() == Some(revision),
+                super::ProjectError::Stale
+            );
+            check(&self)
+        };
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        self.write_record(name, bytes, verify, published)?;
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            self.check()?;
+            let mut file = NamedTempFile::new_in(self.dir)?;
+            file.write_all(bytes)?;
+            file.as_file().sync_all()?;
+            let replace = verify()?;
+            self.check()?;
+            drop(self.history);
+            let path = self.dir.join(name);
+            if replace {
+                file.persist(path)?;
+            } else {
+                file.persist_noclobber(path)?;
+            }
+            sync_dir(self.dir).context(published)?;
+        }
+        Ok(())
+    }
+}
+
+/// Open the journal only after acquiring the block map lock.
+fn lock_project(dir: &Path, exclusive: bool) -> Result<LockedProject<'_>> {
     use std::time::{Duration, Instant};
 
     check_dir(dir)?;
-    let path = dir.join(MAP);
-    let anchor = regular(&path)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let root = journal::directory(dir)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let open = |name: &str| journal::regular(&root, name);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let open = |name: &str| regular(&dir.join(name));
+    let anchor = open(MAP)?;
     let deadline = Instant::now() + Duration::from_secs(2);
     let contention = fs2::lock_contended_error().raw_os_error();
     loop {
@@ -73,27 +181,46 @@ fn lock_project(dir: &Path, exclusive: bool) -> Result<File> {
                 }
                 std::thread::sleep(remaining.min(Duration::from_millis(25)));
             }
-            Err(e) => return Err(e).with_context(|| format!("Cannot lock {}", path.display())),
+            Err(e) => {
+                return Err(e).with_context(|| format!("Cannot lock {}", dir.join(MAP).display()));
+            }
         }
     }
 
     // A rename during the wait can leave us holding an unrelated lock.
-    check_dir(dir)?;
-    let held = anchor.metadata()?;
-    let current = path.symlink_metadata()?;
-    #[cfg(unix)]
-    let matches = {
-        use std::os::unix::fs::MetadataExt;
-        held.dev() == current.dev() && held.ino() == current.ino()
+    let history = open(LOG)?;
+    let locked = LockedProject {
+        dir,
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        root,
+        anchor,
+        history,
     };
-    // Portable metadata can detect some replacements but cannot prove identity.
-    #[cfg(not(unix))]
-    let matches = held.len() == current.len() && held.modified()? == current.modified()?;
-    ensure!(
-        held.is_file() && current.is_file() && matches,
-        "The project block map changed while locking. Reopen the project and retry"
-    );
-    Ok(anchor)
+    locked.check()?;
+    Ok(locked)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl LockedProject<'_> {
+    fn check(&self) -> Result<()> {
+        check_dir(self.dir)?;
+        for (name, file) in [(MAP, &self.anchor), (LOG, &self.history)] {
+            let held = file.metadata()?;
+            let current = self.dir.join(name).symlink_metadata()?;
+            #[cfg(unix)]
+            let matches = {
+                use std::os::unix::fs::MetadataExt;
+                held.dev() == current.dev() && held.ino() == current.ino()
+            };
+            // Portable metadata can detect some replacements but cannot prove identity.
+            #[cfg(not(unix))]
+            let matches = held.len() == current.len()
+                && held.modified()? == current.modified()?
+                && held.created().ok() == current.created().ok();
+            ensure!(current.is_file() && matches, super::ProjectError::Stale);
+        }
+        Ok(())
+    }
 }
 
 fn bounded(mut file: File, limit: usize) -> Result<Vec<u8>> {
@@ -564,25 +691,27 @@ impl Branch {
 // A combined reread and clean must publish against the original project
 // as well as its derived copy. Only the snapshot identities must stay in memory.
 pub struct CleanParent {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    location: Option<journal::Location>,
     dir: PathBuf,
     base_blake3: String,
     pub(super) version: Revision,
 }
 
-fn lock_snapshot(
-    dir: &Path,
+fn lock_snapshot<'a>(
+    dir: &'a Path,
     version: &Revision,
     base_blake3: &str,
     exclusive: bool,
-) -> Result<File> {
-    let mut anchor = lock_project(dir, exclusive)?;
-    let bytes = bounded(regular(&dir.join(LOG))?, HISTORY_LIMIT)?;
+) -> Result<LockedProject<'a>> {
+    let mut locked = lock_project(dir, exclusive)?;
+    let bytes = bounded(locked.history.try_clone()?, HISTORY_LIMIT)?;
     ensure!(
         blake3::hash(&bytes).to_hex().as_str() == version.revision,
         super::ProjectError::Stale
     );
     ensure!(
-        crate::export::stream_digest(&mut anchor)? == base_blake3,
+        crate::export::stream_digest(&mut locked.anchor)? == base_blake3,
         "The original block map changed. Open an intact copy"
     );
     ensure!(
@@ -590,20 +719,28 @@ fn lock_snapshot(
             == version.source_blake3,
         "The source changed. Open an intact copy"
     );
-    Ok(anchor)
+    // Bookmark and inspection writers start after the potentially long PDF read.
+    locked.check()?;
+    Ok(locked)
 }
 
 impl CleanParent {
     pub(super) fn lock(&self, marks: &str) -> Result<File> {
-        let anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, false)?;
-        super::review::ensure_current(&self.dir, marks)?;
-        Ok(anchor)
+        let locked = lock_snapshot(&self.dir, &self.version, &self.base_blake3, false)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(place) = &self.location {
+            place.require(&locked.root, &locked.anchor)?;
+        }
+        super::review::check_locked(&locked, marks)?;
+        Ok(locked.anchor)
     }
 }
 
 impl Project {
     pub fn into_clean_parent(self) -> CleanParent {
         CleanParent {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            location: self.location,
             dir: self.dir,
             base_blake3: self.base_blake3,
             version: self.version,
@@ -681,6 +818,8 @@ impl History {
 }
 
 pub struct Project {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    location: Option<journal::Location>,
     history_targets: HistoryTargets,
     base_blake3: String,
     // None while map.blocks itself is the validated, page-sorted original.
@@ -930,7 +1069,11 @@ pub(super) fn validate(map: &SourceMap) -> Result<()> {
 
 impl Project {
     fn load(dir: &Path, file: File) -> Result<(Self, History)> {
-        let bytes = bounded(regular(&dir.join(LOG))?, HISTORY_LIMIT)?;
+        Self::load_files(dir, file, regular(&dir.join(LOG))?)
+    }
+
+    fn load_files(dir: &Path, file: File, log: File) -> Result<(Self, History)> {
+        let bytes = bounded(log, HISTORY_LIMIT)?;
         let history: History =
             serde_json::from_slice(&bytes).context("Cannot decode the project history")?;
         if let Some(expected) = history.history_blake3.as_deref() {
@@ -939,12 +1082,20 @@ impl Project {
                 "Project history checksum mismatch. Open an intact copy of the project"
             );
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let location = journal::Location::bind(dir, &file)?;
         let base = bounded(file, MAP_LIMIT)?;
         ensure!(
             blake3::hash(&base).to_hex().as_str() == history.base_blake3,
             "The original block map changed. Open an intact copy of the project"
         );
-        Self::from_encoded(dir, base, history, &bytes)
+        let (project, history) = Self::from_encoded(dir, base, history, &bytes)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let project = Self {
+            location: Some(location),
+            ..project
+        };
+        Ok((project, history))
     }
 
     /// Keep the same map round trip and source verification as a reopened import.
@@ -986,6 +1137,8 @@ impl Project {
         Ok((
             Self {
                 dir: dir.to_owned(),
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                location: None,
                 map,
                 version,
                 base_blake3: history.base_blake3.clone(),
@@ -997,6 +1150,24 @@ impl Project {
             },
             history,
         ))
+    }
+
+    /// An optional host continuity check for a particular open directory and
+    /// map. This is neither authorization nor an identity for archived copies.
+    pub fn session_binding(&self) -> Result<Option<String>> {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(held) = &self.location {
+            use std::os::unix::fs::MetadataExt;
+            let mut tag = blake3::Hasher::new();
+            tag.update(b"librarian.studio.location.v1");
+            for file in [&held.root, &held.map] {
+                let meta = file.metadata()?;
+                tag.update(&meta.dev().to_le_bytes());
+                tag.update(&meta.ino().to_le_bytes());
+            }
+            return Ok(Some(tag.finalize().to_hex().to_string()));
+        }
+        Ok(None)
     }
 
     pub fn open(dir: &Path) -> Result<Self> {
@@ -1118,8 +1289,24 @@ impl Project {
         exclusive: bool,
         run: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let _anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, exclusive)?;
+        let _locked = self.snapshot_lock(exclusive)?;
         run()
+    }
+
+    fn snapshot_lock(&self, exclusive: bool) -> Result<LockedProject<'_>> {
+        let locked = lock_snapshot(&self.dir, &self.version, &self.base_blake3, exclusive)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(place) = &self.location {
+            place.require(&locked.root, &locked.anchor)?;
+        }
+        Ok(locked)
+    }
+
+    pub(super) fn with_writer<T>(
+        &self,
+        run: impl FnOnce(LockedProject<'_>) -> Result<T>,
+    ) -> Result<T> {
+        run(self.snapshot_lock(true)?)
     }
 
     pub fn template(&self) -> Patch {
@@ -1136,19 +1323,28 @@ impl Project {
     /// open of the published journal. A failed final sync returns no projection.
     fn commit(
         dir: &Path,
+        opened: Option<&Self>,
         revision: &str,
         source: Option<&str>,
         marks: Option<&str>,
         event: Event,
     ) -> Result<Self> {
-        let anchor = lock_project(dir, true)?;
-        let (mut project, mut history) = Self::load(dir, anchor.try_clone()?)?;
+        let locked = lock_project(dir, true)?;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(place) = opened.and_then(|p| p.location.as_ref()) {
+            place.require(&locked.root, &locked.anchor)?;
+        }
+        let (mut project, mut history) =
+            Self::load_files(dir, locked.anchor.try_clone()?, locked.history.try_clone()?)?;
         ensure!(
             source.is_none_or(|s| s == project.map.source.blake3),
             "This patch belongs to another source PDF"
         );
         ensure!(
-            revision == project.version.revision,
+            revision == project.version.revision
+                && opened.is_none_or(
+                    |p| p.version.revision == revision && p.base_blake3 == project.base_blake3
+                ),
             super::ProjectError::Stale
         );
         if let Some(expected) = marks {
@@ -1202,14 +1398,20 @@ impl Project {
             project.replay(&history)?;
             project.check_assets_except(&project.map.blocks, &retained)?;
         }
-        let mut file = NamedTempFile::new_in(dir)?;
-        file.write_all(&bytes)?;
-        file.as_file().sync_all()?;
-        file.persist(dir.join(LOG))?;
-        sync_dir(dir).with_context(|| super::ProjectError::Published(next.revision.clone()))?;
+        locked.publish(
+            LOG,
+            &bytes,
+            revision,
+            |lock| {
+                if let Some(expected) = marks {
+                    super::review::check_locked(lock, expected)?;
+                }
+                Ok(true)
+            },
+            super::ProjectError::Published(next.revision.clone()),
+        )?;
         project.version = next;
         project.screen_readings();
-        drop(anchor);
         Ok(project)
     }
 
@@ -1225,10 +1427,53 @@ impl Project {
         Ok(Self::redo_and_open(dir, revision)?.version)
     }
 
-    /// For a resident client that continues from the committed projection.
+    /// Reload another writer's revision only if the opened project is still here.
+    pub fn refresh(&self) -> Result<Self> {
+        let fresh = Self::open(&self.dir)?;
+        ensure!(
+            fresh.base_blake3 == self.base_blake3,
+            super::ProjectError::Moved
+        );
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let (Some(held), Some(now)) = (&self.location, &fresh.location) {
+            held.require(&now.root, &now.map)?;
+        }
+        Ok(fresh)
+    }
+
+    /// Continue a resident session from the committed projection, under
+    /// the same source, revision and directory binding as the displayed edit.
+    pub fn save_patch(&self, patch: Patch) -> Result<Self> {
+        Self::commit_patch(&self.dir, Some(self), patch)
+    }
+    pub fn undo_edit(&self) -> Result<Self> {
+        Self::commit(
+            &self.dir,
+            Some(self),
+            &self.version.revision,
+            None,
+            None,
+            Event::Undo,
+        )
+    }
+    pub fn redo_edit(&self) -> Result<Self> {
+        Self::commit(
+            &self.dir,
+            Some(self),
+            &self.version.revision,
+            None,
+            None,
+            Event::Redo,
+        )
+    }
+
     pub fn apply_and_open(dir: &Path, patch: Patch) -> Result<Self> {
+        Self::commit_patch(dir, None, patch)
+    }
+    fn commit_patch(dir: &Path, opened: Option<&Self>, patch: Patch) -> Result<Self> {
         Self::commit(
             dir,
+            opened,
             &patch.revision,
             Some(&patch.source_blake3),
             patch.mark_revision.as_deref(),
@@ -1239,11 +1484,11 @@ impl Project {
     }
 
     pub fn undo_and_open(dir: &Path, revision: &str) -> Result<Self> {
-        Self::commit(dir, revision, None, None, Event::Undo)
+        Self::commit(dir, None, revision, None, None, Event::Undo)
     }
 
     pub fn redo_and_open(dir: &Path, revision: &str) -> Result<Self> {
-        Self::commit(dir, revision, None, None, Event::Redo)
+        Self::commit(dir, None, revision, None, None, Event::Redo)
     }
 
     pub(super) fn check_assets(&self, blocks: &[Block]) -> Result<()> {
@@ -1268,36 +1513,14 @@ impl Project {
     }
 
     pub(super) fn publish_png(&self, bytes: &[u8]) -> Result<String> {
-        let hash = blake3::hash(bytes).to_hex().to_string();
-        let _anchor = lock_snapshot(&self.dir, &self.version, &self.base_blake3, true)?;
-        let dir = self.dir.join("assets");
-        check_dir(&dir)?;
-        let path = dir.join(format!("{hash}.png"));
-        match path.symlink_metadata() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => write(&path, bytes)?,
-            Err(e) => return Err(e.into()),
-            Ok(_) => {
-                // Only a proven mismatch warrants replacement, not a read error.
-                let existing = regular(&path)?;
-                if existing.metadata()?.len() == bytes.len() as u64
-                    && bounded(existing, 64 * 1024 * 1024)? == bytes
-                {
-                    return Ok(hash);
-                }
-                let mut temp = NamedTempFile::new_in(&dir)?;
-                temp.write_all(bytes)?;
-                temp.as_file().sync_all()?;
-                check_dir(&dir)?;
-                ensure!(
-                    path.symlink_metadata()?.is_file(),
-                    "Image destination is no longer a regular file"
-                );
-                temp.persist(&path)?;
-            }
-        }
-        sync_dir(&dir).context("Image published but durability is unconfirmed")?;
-        self.asset_bytes(&hash)?;
-        Ok(hash)
+        ensure!(
+            bytes.len() as u64 <= Self::IMAGE_LIMIT,
+            "The decoded PNG exceeds 64 MiB"
+        );
+        ensure!(bytes.starts_with(PNG_SIGNATURE), "Invalid PNG signature");
+        let hash = blake3::hash(bytes);
+        self.with_writer(|locked| locked.write_png(&hash, bytes))?;
+        Ok(hash.to_hex().to_string())
     }
 
     pub(super) fn asset_bytes(&self, hash: &str) -> Result<Vec<u8>> {
@@ -1306,13 +1529,62 @@ impl Project {
         check_dir(&assets)?;
         let bytes = bounded(
             regular(&assets.join(format!("{hash}.png")))?,
-            64 * 1024 * 1024,
+            Self::IMAGE_LIMIT as usize,
         )?;
         ensure!(
-            blake3::hash(&bytes).to_hex().as_str() == hash
-                && bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            blake3::hash(&bytes).to_hex().as_str() == hash && bytes.starts_with(PNG_SIGNATURE),
             "Image does not match its saved digest"
         );
         Ok(bytes)
+    }
+}
+
+// A different length proves a mismatch even for an oversized damaged asset.
+// With equal lengths a failed read must never authorize replacement.
+fn png_matches(file: File, bytes: &[u8]) -> Result<bool> {
+    Ok(file.metadata()?.len() == bytes.len() as u64
+        && bounded(file, Project::IMAGE_LIMIT as usize)? == bytes)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl LockedProject<'_> {
+    fn write_png(&self, hash: &blake3::Hash, bytes: &[u8]) -> Result<()> {
+        let dir = self.dir.join("assets");
+        let check = || {
+            self.check()?;
+            check_dir(&dir)
+        };
+        check()?;
+        let path = dir.join(format!("{hash}.png"));
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => write(&path, bytes)?,
+            Err(e) => return Err(e.into()),
+            Ok(_) => {
+                let identical = png_matches(regular(&path)?, bytes)?;
+                check()?;
+                if identical {
+                    return Ok(());
+                }
+                let mut temp = NamedTempFile::new_in(&dir)?;
+                temp.write_all(bytes)?;
+                temp.as_file().sync_all()?;
+                check()?;
+                ensure!(
+                    path.symlink_metadata()?.is_file(),
+                    "Image destination is no longer a regular file"
+                );
+                temp.persist(&path)?;
+            }
+        }
+        (|| -> Result<()> {
+            sync_dir(&dir)?;
+            check_dir(&dir)?;
+            ensure!(
+                png_matches(regular(&path)?, bytes)?,
+                "Image does not match its saved digest"
+            );
+            check()
+        })()
+        .context(super::ProjectError::ImagePublished(*hash))
     }
 }

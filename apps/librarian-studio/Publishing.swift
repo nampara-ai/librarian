@@ -52,13 +52,21 @@ extension Workspace {
             return reply(nil, "Project revision changed. Refresh and inspect it before continuing.")
         }
         if kind == "check-held" {
-            guard let edition = project.edition, isDigest(pin),
+            guard let edition = project.edition, isDigest(pin), isDigest(sourceDigest),
                   let plan = data["plan_id"] as? String, isDigest(plan),
                   let marks = data["mark_revision"] as? String, isDigest(marks) else {
                 return reply(nil,"Attach a clean edition and refresh the review before checking these words.")
             }
-            let held = HeldRequest(revision:pin, plan:plan, marks:marks, pageCount:pageCount)
-            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader","vision",
+            guard let name = (data["reader"] ?? "vision") as? String,
+                  let reader = HeldRequest.Reader(rawValue: name) else {
+                return reply(nil,"Choose macOS Vision or Paddle OCR to check held words.")
+            }
+            guard reader != .paddle || paddleAssetsPresent else {
+                return reply(nil,"Run System check to confirm this copy of Studio includes Paddle OCR.")
+            }
+            let held = HeldRequest(reader:reader, revision:pin, sourceDigest:sourceDigest,
+                                   plan:plan, marks:marks, pageCount:pageCount)
+            return launch(kind, route + [project.url.path,"--edition",edition.path,"--reader",reader.rawValue,
                                          "--plan-id",plan,"--mark-revision",marks,"--include-reading","--progress"], held:held, reply:reply)
         }
         if kind == "image" {
@@ -66,7 +74,7 @@ extension Workspace {
                 guard let url else { return reply(NSNull(),nil) }
                 guard matches(data), revision == pin else { return reply(nil,"Project changed during image selection.") }
                 guard isDigest(pin) else { return reply(nil,"Refresh the project before staging an image.") }
-                launch(kind, route + [project.url.path,url.path,"--revision",pin], imageRevision:pin, reply:reply)
+                launch(kind, route + [project.url.path], image:(url, pin), reply:reply)
             }
         }
         var args = route + [project.url.path,"--revision",pin]
@@ -126,7 +134,11 @@ extension Workspace {
                 args += ["--endpoint",service.endpoint,"--model",service.model,"--profile",service.profile]
                 if !service.revision.isEmpty { args += ["--service-revision",service.revision] }
                 if let ca = service.ca { args += ["--ca",ca.path] }
-                if !service.token.isEmpty { args += ["--use-local-token"]; access = service.token }
+                if !service.token.isEmpty {
+                    confirm.append("Studio will save the edition and review. Model decisions will bypass the project cache.")
+                    args += ["--use-local-token"]
+                    access = service.token
+                }
             } else {
                 return reply(nil, "Choose a local model or configure an approved service first.")
             }
@@ -197,7 +209,7 @@ extension Workspace {
         } else { proceed() }
     }
 
-    private func isDigest(_ value: String) -> Bool {
+    func isDigest(_ value: String) -> Bool {
         value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
@@ -281,14 +293,29 @@ extension Workspace {
     }
 
     private func launch(_ kind: String, _ args: [String], output: URL? = nil, read: URL? = nil,
-                        token: String? = nil, imageRevision: String? = nil, ocr: OCRRequest? = nil,
+                        token: String? = nil, image: (url: URL, revision: String)? = nil, ocr: OCRRequest? = nil,
                         held: HeldRequest? = nil, reply: @escaping Reply) {
         guard active == nil, !writing, !switching else { return reply(nil,"Another operation is in progress.") }
+        var arguments = ["--json","--job-errors"] + args
+        if ["image", "export", "reread", "clean", "check-held"].contains(kind) {
+            guard let binding = current?.binding, isDigest(binding) else {
+                return reply(nil,"Open the intended project again before starting this job.")
+            }
+            arguments += ["--project-binding",binding]
+        }
+        var imageInput: FileHandle?
+        let imageRevision = image?.revision
+        if kind == "image" {
+            guard let image, let selection = Panels.openImage(image.url) else {
+                return reply(nil,"Choose a readable PNG or JPEG file up to 64 MiB.")
+            }
+            imageInput = selection.file
+            arguments += ["--stdin","--stdin-stamp",selection.stamp,"--revision",image.revision]
+        }
         var env = environment
         if let token { env["LIBRARIAN_LOCAL_TOKEN"] = token }
         // Decide at launch, after confirmation. The CLI checks the actual page
         // count and limits the size of the snapshot shared with the renderer.
-        var arguments = ["--json","--job-errors"] + args
         if (kind == "clean" || kind == "export") && canSplitAudit {
             arguments += ["--audit-workers", "2"]
         }
@@ -298,7 +325,7 @@ extension Workspace {
         emit(["type":"progress", "kind":kind, "started":true])
         let start = ProcessInfo.processInfo.systemUptime
         let origin = current
-        job.start(progress: { [weak self] record in
+        job.start(image: imageInput, progress: { [weak self] record in
             guard let self, self.active === job else { return }
             self.emit(["type":"progress", "kind":kind, "record":record])
         }) { [self] outcome in
@@ -311,7 +338,12 @@ extension Workspace {
             let inventory = kind == "doctor" && outcome["exit"] as? Int == 1 && raw?["rip_ready"] as? Bool == false
             var rereadChild: OCRRequest.Child?
             let report: Object? = completed || inventory ? raw.flatMap {
-                if let held { return cancelled ? nil : held.summary($0) }
+                if let held {
+                    guard !cancelled, let origin, current?.ticket == origin.ticket,
+                          revision == held.revision, sourceDigest == held.sourceDigest,
+                          pageCount == held.pageCount else { return nil }
+                    return held.summary($0)
+                }
                 guard let report = publicReport(kind, $0, planOnly: output == nil,
                                                 ocr: ocr, imageRevision: imageRevision) else { return nil }
                 if kind == "reread", output != nil {
@@ -332,6 +364,7 @@ extension Workspace {
             } : nil
             if kind == "doctor" {
                 structureInstalled = cancelled ? nil : report?["structure_installed"] as? Bool
+                paddleAssetsPresent = completed && !cancelled && report?["paddle_assets_present"] as? Bool == true
             }
             let success = completed && report != nil
             var response: Object = ["ok":success, "report":report ?? [:], "kind":kind,
@@ -350,7 +383,7 @@ extension Workspace {
                     response["message"] = "The Mac reported critical memory pressure. Studio requested a stop. Check the destination, then close other apps or choose a smaller GGUF before retrying."
                 } else if cancelled { response["message"] = "Stop requested. Completion was not confirmed." }
                 else if inventory && report != nil { response["message"] = "PDFium could not load. Check the Studio installation before importing PDFs." }
-                else if let advice = JobReports.recovery(raw) { response["message"] = advice }
+                else if let advice = JobReports.recovery(raw, kind: kind) { response["message"] = advice }
                 else if kind == "image" { response["message"] = "Could not confirm the image for this revision. Refresh the project and check the image." }
                 else if kind == "verify" { response["message"] = "Verification did not complete successfully. Check the edition, any supplied receipt digest and the selected project revision." }
                 else if outcome["ok"] as? Bool == true { response["message"] = "The command finished but its report was incomplete or unexpected." }

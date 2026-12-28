@@ -1941,6 +1941,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "librarian-charts"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "librarian-cli"
 version = "0.1.0"
 dependencies = [
@@ -1956,6 +1965,7 @@ dependencies = [
  "hyper-util",
  "image",
  "indicatif",
+ "libc",
  "librarian-core",
  "librarian-native",
  "ratatui",
@@ -1976,6 +1986,7 @@ name = "librarian-core"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "librarian-charts",
  "pulldown-cmark",
  "regex",
  "schemars",
@@ -2005,7 +2016,9 @@ dependencies = [
  "keyring",
  "libc",
  "librarian-app",
+ "librarian-charts",
  "librarian-core",
+ "librarian-tags",
  "ndarray",
  "ort",
  "pdfium-render",
@@ -2031,6 +2044,13 @@ dependencies = [
  "unicode-normalization",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "librarian-tags"
+version = "0.1.0"
+dependencies = [
+ "pdfium-render",
 ]
 
 [[package]]

@@ -9,10 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, HashMap},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::Path,
 };
-use tempfile::NamedTempFile;
 
 const FILE: &str = "inspections.json";
 const MAX_BYTES: u64 = 8 << 20;
@@ -77,29 +76,29 @@ fn load(dir: &Path, source: &str) -> Result<(String, BTreeSet<String>)> {
     Ok((stamp(&bytes), saved.reviewed.into_iter().collect()))
 }
 
-fn publish(dir: &Path, sheet: &ReviewSheet, saved: Saved) -> Result<String> {
+fn publish(
+    locked: storage::LockedProject<'_>,
+    sheet: &ReviewSheet,
+    saved: Saved,
+) -> Result<String> {
     let bytes = serde_json::to_vec(&saved)?;
     ensure!(bytes.len() as u64 <= MAX_BYTES, "Too many inspections");
-    let mut temp = NamedTempFile::new_in(dir)?;
-    temp.write_all(&bytes)?;
-    temp.as_file().sync_all()?;
-    review::ensure_current(dir, &sheet.mark_revision)?;
-    let current = read(dir)?;
-    ensure!(
-        stamp(current.as_deref().unwrap_or_default()) == saved.previous_blake3
-            && current.as_ref().is_none_or(|data| !data.is_empty()),
-        ProjectError::InspectionsChanged
-    );
-    if current.is_some() {
-        temp.persist(dir.join(FILE))?;
-    } else {
-        temp.persist_noclobber(dir.join(FILE))?;
-    }
     let next = stamp(&bytes);
-    #[cfg(unix)]
-    std::fs::File::open(dir)
-        .and_then(|file| file.sync_all())
-        .with_context(|| ProjectError::InspectionsPublished(next.clone()))?;
+    locked.publish(
+        FILE,
+        &bytes,
+        &sheet.revision,
+        |lock| {
+            review::check_locked(lock, &sheet.mark_revision)?;
+            let current = lock.stamp(FILE, MAX_BYTES)?;
+            ensure!(
+                current.as_deref().unwrap_or(&stamp(&[])) == saved.previous_blake3,
+                ProjectError::InspectionsChanged
+            );
+            Ok(current.is_some())
+        },
+        ProjectError::InspectionsPublished(next.clone()),
+    )?;
     Ok(next)
 }
 
@@ -361,7 +360,7 @@ impl Project {
                     .any(|(_, id)| id == pair_id),
             ProjectError::InspectionsChanged
         );
-        self.with_current(true, || {
+        self.with_writer(|locked| {
             review::ensure_current(&self.dir, &sheet.mark_revision)?;
             let (previous_blake3, mut ids) = load(&self.dir, &sheet.source_blake3)?;
             ensure!(previous_blake3 == stamp, ProjectError::InspectionsChanged);
@@ -372,7 +371,7 @@ impl Project {
             }
             ensure!(ids.len() <= MAX_PAIRS, "Too many saved inspections");
             publish(
-                &self.dir,
+                locked,
                 sheet,
                 Saved {
                     source_blake3: sheet.source_blake3.clone(),

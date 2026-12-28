@@ -160,13 +160,27 @@ pub(crate) fn split_rows(ctx: &Ctx, table: &mut TableNode) {
                 }
             }
         }
-        if stacked == 0 || (stacked == 1 && members.len() > 2) {
+        // Every column holds an entry on every line.
+        let even = lines.len() >= 3
+            && members.len() >= 2
+            && members.len() as u32 == table.cols
+            && members.iter().all(|index| {
+                let words = &table.cells[*index].words;
+                let mut held: Vec<usize> = words
+                    .iter()
+                    .map(|id| nearest(&lines, level(ctx, *id)))
+                    .collect();
+                held.sort_unstable();
+                held.dedup();
+                held.len() == lines.len()
+            });
+        if !even && (stacked == 0 || (stacked == 1 && members.len() > 2)) {
             continue;
         }
         let marks: Vec<f32> = lines
             .iter()
             .zip(&votes)
-            .filter(|(_, votes)| **votes * 2 >= stacked)
+            .filter(|(_, votes)| even || **votes * 2 >= stacked)
             .map(|(line, _)| *line)
             .collect();
         let extra = marks.len().saturating_sub(1) as u32;
@@ -550,7 +564,19 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
         let mut distinct = homes.clone();
         distinct.sort_unstable();
         distinct.dedup();
-        if homes.len() < parts.len() || distinct.len() < 2 {
+        // A cell drawn as one holds a running sentence more often than the
+        // entries of several columns. Entries stand clearly apart.
+        // "1 100,00" with a space between the groups of digits is one amount.
+        let sentence = parts.windows(2).zip(homes.windows(2)).any(|(pair, home)| {
+            let (a, b) = (&pair[0], &pair[1]);
+            let gap = b.anchor.x - a.anchor.right();
+            home[0] != home[1]
+                && a.anchor.overlap_y(&b.anchor) > 0.5 * a.anchor.h.min(b.anchor.h)
+                && gap < 1.2 * a.size
+                && (gap < 0.4 * a.size
+                    || !(value(&content(ctx, &a.words)) && value(&content(ctx, &b.words))))
+        });
+        if homes.len() < parts.len() || distinct.len() < 2 || sentence {
             continue;
         }
         let whole = cell.clone();
@@ -590,6 +616,132 @@ pub(super) fn unspan(ctx: &Ctx, table: &mut TableNode, columns: &[f32]) {
     }
     table.cells.extend(fresh);
     table.cells.sort_by_key(|c| (c.row, c.col));
+}
+
+/// Values stacked in a cell without lines, one beside each row of the other
+/// columns, are the entries of those rows.
+pub(super) fn unstack(ctx: &Ctx, table: &mut TableNode) {
+    let mut edges = vec![f32::MAX; table.rows as usize + 1];
+    for cell in &table.cells {
+        let edge = &mut edges[cell.row as usize];
+        *edge = edge.min(cell.rect.y);
+    }
+    edges[table.rows as usize] = table.bbox.bottom();
+    let mut fresh = Vec::new();
+    for cell in &mut table.cells {
+        if cell.rowspan < 2 || cell.words.len() < 2 {
+            continue;
+        }
+        let lines = lines_from(ctx, &cell.words);
+        let homes: Vec<u32> = lines
+            .iter()
+            .map(|line| {
+                let y = line.bbox.cy();
+                let row = edges[1..table.rows as usize].partition_point(|&edge| edge <= y);
+                row as u32
+            })
+            .collect();
+        let own = cell.row..cell.row + cell.rowspan;
+        let each = homes.windows(2).all(|pair| pair[0] < pair[1])
+            && homes.iter().all(|row| own.contains(row));
+        // Amounts and dates, or the same entry in every row. A label that
+        // wraps is one entry of several rows.
+        let texts: Vec<String> = lines.iter().map(|l| content(ctx, &l.words)).collect();
+        let entries = texts.iter().all(|t| {
+            value(t)
+                && !numbering(t)
+                && !t.starts_with('(')
+                && t.contains(|c: char| c.is_ascii_digit())
+        }) || texts.iter().all(|t| *t == texts[0]);
+        if lines.len() < 2 || 2 * lines.len() <= cell.rowspan as usize || !each || !entries {
+            continue;
+        }
+        let whole = cell.clone();
+        for row in own {
+            let part = TableCell {
+                row,
+                rowspan: 1,
+                rect: Rect::from_edges(
+                    whole.rect.x,
+                    edges[row as usize],
+                    whole.rect.right(),
+                    edges[row as usize + 1],
+                ),
+                words: homes
+                    .iter()
+                    .position(|home| *home == row)
+                    .map(|at| lines[at].words.clone())
+                    .unwrap_or_default(),
+                ..whole.clone()
+            };
+            if row == whole.row {
+                *cell = part;
+            } else {
+                fresh.push(part);
+            }
+        }
+    }
+    table.cells.extend(fresh);
+    table.cells.sort_by_key(|c| (c.row, c.col));
+}
+
+/// A column that holds nothing but currency signs belongs to the amounts on
+/// its right, and one of closing brackets and percent signs to those on its
+/// left.
+pub(super) fn join_signs(ctx: &Ctx, table: &mut TableNode) {
+    let mut col = 0;
+    while col < table.cols && table.cols > 2 {
+        let of = |col: u32| {
+            let cells = table.cells.iter();
+            cells.filter(move |c| c.col == col && c.colspan == 1 && !c.words.is_empty())
+        };
+        let all = |col: u32, test: fn(&str) -> bool| {
+            of(col).count() > 0 && of(col).all(|c| test(&content(ctx, &c.words)))
+        };
+        let plain = |a: u32, b: u32| {
+            table.cells.iter().all(|c| {
+                c.rowspan == 1 && c.colspan == 1
+                    || c.col + c.colspan <= a
+                    || c.col > b
+                    || c.col <= a && c.col + c.colspan > b
+            })
+        };
+        let (from, to) = if col + 1 < table.cols && all(col, currency) && plain(col, col + 1) {
+            (col, col + 1)
+        } else if col > 0 && all(col, trailing) && plain(col - 1, col) {
+            (col - 1, col)
+        } else {
+            col += 1;
+            continue;
+        };
+        let mut moved: Vec<TableCell> = Vec::new();
+        table.cells.retain(|c| {
+            let single = c.col == to && c.colspan == 1;
+            if single {
+                moved.push(c.clone());
+            }
+            !single
+        });
+        for cell in &mut table.cells {
+            if cell.col == from && cell.colspan == 1 {
+                if let Some(at) = moved.iter().position(|m| m.row == cell.row) {
+                    let other = moved.swap_remove(at);
+                    cell.words.extend(other.words);
+                    cell.rect = cell.rect.union(&other.rect);
+                }
+            } else if cell.col <= from && cell.col + cell.colspan > to {
+                cell.colspan -= 1;
+            } else if cell.col > to {
+                cell.col -= 1;
+            }
+        }
+        for mut cell in moved {
+            cell.col = from;
+            table.cells.push(cell);
+        }
+        table.cols -= 1;
+        table.cells.sort_by_key(|c| (c.row, c.col));
+    }
 }
 
 pub(super) fn settle_edges(edges: &mut [f32], extents: &[(f32, f32)]) {

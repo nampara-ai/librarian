@@ -3,7 +3,7 @@
 
 Use trusted, stable local inputs, a populated Cargo cache and a private output
 parent. Probe the staged CLI with --help and studio doctor. Structure models
-are included only with --structure-engines.
+are included only with --structure-engines. Add --paddle-engines to stage OCR weights.
 """
 
 import argparse
@@ -52,22 +52,23 @@ def directory(path):
     return path
 
 
-def structure_source(path, staging_parent):
+def engine_source(path, staging_parent):
     if path is None:
         return None
     source = directory(Path(path))
     parent = directory(staging_parent).resolve(strict=True)
     if any(source.samefile(p) for p in (parent, *parent.parents)):
-        raise ValueError('stage and publish outside the --structure-engines directory')
+        raise ValueError('stage and publish outside the engines directory')
     return source
 
 
-def new_output(path, structure_engines):
+def new_output(path, structure_engines, paddle_engines=None):
     output = directory(path.parent) / path.name
     if os.path.lexists(output):
         raise FileExistsError(f'output already exists: {output}')
     # Check before creating even the temporary staging directory.
-    structure_source(structure_engines, output.parent)
+    engine_source(structure_engines, output.parent)
+    engine_source(paddle_engines, output.parent)
     return output
 
 
@@ -197,10 +198,10 @@ def sign(path, signer, *, library=False):
         raise ValueError(f"not executable after signing: {path}")
 
 
-def check_identity(runtime, signer, app=None, *, structure=False):
+def check_identity(runtime, signer, app=None, *, onnx=False):
     # Strict verification alone accepts a mixture of individually valid signatures.
     paths = [runtime / name for name in ('librarian', 'librarian-vision', DYLIB_ROOT)]
-    if structure:
+    if onnx:
         paths.append(regular(runtime / ORT_ROOT))
     for name in (inference_build.RANKER, llama.SERVER):
         path = runtime / name
@@ -228,13 +229,13 @@ def check_identity(runtime, signer, app=None, *, structure=False):
                 leaf = certificate
 
 
-def probe(binary, *args):
+def probe(binary, *args, timeout=15):
     with tempfile.TemporaryDirectory() as home:
         env = {"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home,
                "XDG_CONFIG_HOME": home, "XDG_DATA_HOME": home, "NO_COLOR": "1"}
         return subprocess.check_output(
             ['/usr/bin/sandbox-exec', '-p', inference_build.PROFILE, binary, *args],
-            env=env, cwd=home, stdin=subprocess.DEVNULL, timeout=15, text=True,
+            env=env, cwd=home, stdin=subprocess.DEVNULL, timeout=timeout, text=True,
         )
 
 
@@ -246,11 +247,12 @@ def workspace_version():
     return version
 
 
-def check_mode(binary, rank_only, *, structure=False):
+def check_mode(binary, rank_only, *, structure=False, paddle=False):
     expected = {'rank_only': rank_only, 'cli_rank_only': rank_only,
                 'studio_protocol': 1, 'studio_version': workspace_version(),
                 'scorer_protocol': 'librarian.rank.v1'}
-    report = json.loads(probe(binary, 'studio', 'doctor'))
+    # A cold doctor hashes the staged models on the destination volume.
+    report = json.loads(probe(binary, 'studio', 'doctor', timeout=120))
     if not isinstance(report, dict):
         raise ValueError('expected a studio doctor JSON object')
     for key, value in expected.items():
@@ -269,6 +271,11 @@ def check_mode(binary, rank_only, *, structure=False):
         assets = report.get('structure')
         if not isinstance(assets, dict) or assets.get('installed') is not True:
             raise ValueError('--structure-engines requires studio doctor to report structure.installed=true')
+    if paddle:
+        ocr = report.get('ocr', {})
+        status = ocr.get('paddle') if isinstance(ocr, dict) else None
+        if not isinstance(status, dict) or status.get('assets_present') is not True:
+            raise ValueError('studio doctor did not find the staged PaddleOCR files')
     for key, name in (('ranker', inference_build.RANKER), ('llama_server', llama.SERVER)):
         path = runtime / name
         disabled = rank_only and key == 'llama_server'
@@ -340,16 +347,16 @@ def stage_pdfium(runtime, source, signer):
     return {'archive_sha256': pin['sha256'], 'input_sha256': expected[DYLIB], 'sha256': sha}, names
 
 
-def structure_plan():
+def onnx_plan(*, structure, paddle):
     """Select by folder, never by a path supplied by an installed manifest."""
     pins = read_json(ROOT / 'crates/librarian-native/src/engine-assets.json')
 
-    def select(specs, folder):
+    def select(specs, folder, *, multipart=False):
         matches = [spec for spec in specs if spec['folder'] == folder]
         if len(matches) != 1:
             raise ValueError(f'expected one repository pin for {folder}')
         pin = matches[0]
-        if (pin.get('parts') or not isinstance(pin.get('sha256'), str)
+        if ((pin.get('parts') and not multipart) or not isinstance(pin.get('sha256'), str)
                 or not re.fullmatch('[0-9a-f]{64}', pin['sha256'])):
             raise ValueError(f'expected a single pinned asset for {folder}')
         return pin
@@ -365,6 +372,20 @@ def structure_plan():
         'LICENSE': 'c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674',
         'ThirdPartyNotices.txt': 'e00f828e0a33de591a355ae6606d2625f5758da7d2c844db7821c9dd3e3647b6',
     }
+    if paddle:
+        # Both config files are pinned. In particular the recognizer uses
+        # its own alphabet and cannot safely borrow a different YAML file.
+        for folder in ('det', 'rec'):
+            pin = select(pins['common'], folder, multipart=True)
+            parts = pin.get('parts')
+            if (pin['archive'] != 'file' or pin['members'] != {'inference.onnx': 'inference.onnx'}
+                    or not isinstance(parts, list) or len(parts) != 1
+                    or parts[0]['path'] != 'inference.yml'
+                    or not re.fullmatch('[0-9a-f]{64}', parts[0]['sha256'])):
+                raise ValueError(f'expected a pinned ONNX and YAML pair for {folder}')
+            yield pin, {'inference.onnx': pin['sha256'], 'inference.yml': parts[0]['sha256']}
+    if not structure:
+        return
     for folder in STRUCTURE_MODELS:
         pin = select(pins['structure'], folder)
         original = pin['url'].rsplit('/', 1)[-1]
@@ -373,7 +394,7 @@ def structure_plan():
         yield pin, {'model.onnx': pin['sha256']}
 
 
-def structure_manifest(source, pin, required):
+def engine_manifest(source, pin, required):
     # Check names as stored, including case on case-insensitive volumes.
     names = {'manifest.json'} | {name.split('/')[0] for name in required}
     if {p.name for p in directory(source).iterdir()} != names:
@@ -419,20 +440,23 @@ def structure_manifest(source, pin, required):
     return records
 
 
-def stage_structure(runtime, source, signer):
+def stage_onnx(runtime, structure, paddle, signer):
     engines = directory(runtime / 'engines')
-    plan = list(structure_plan())
-    wanted = {pin['folder'] for pin, _ in plan}
-    missing = wanted.difference(p.name for p in directory(source).iterdir())
-    if missing:
-        raise ValueError(f'--structure-engines requires {sorted(missing)} in {source} from librarian engines install --structure')
+    plan = onnx_plan(structure=structure is not None, paddle=paddle is not None)
+    # Both readers use the same pinned runtime. Only stage and sign it once.
+    common = structure if structure is not None else paddle
+    available = {source: {p.name for p in directory(source).iterdir()}
+                 for source in (structure, paddle) if source is not None}
     build = {}
     hashes = {}
     remaining = RUNTIME_LIMIT
     for pin, required in plan:
         folder = pin['folder']
+        source = paddle if folder in ('det', 'rec') else common
+        if folder not in available[source]:
+            raise ValueError(f'missing required engine {folder} in {source}')
         installed = source / folder
-        records = structure_manifest(installed, pin, required)
+        records = engine_manifest(installed, pin, required)
         dest = engines / folder
         dest.mkdir()
         staged = []
@@ -451,6 +475,8 @@ def stage_structure(runtime, source, signer):
                 sign(target, signer, library=True)
                 sha = llama.digest(target)
                 build[folder] = {'archive_sha256': pin['sha256'], 'input_sha256': original, 'sha256': sha}
+            elif name in ('inference.onnx', 'inference.yml'):
+                build.setdefault(folder, {})[name] = {'sha256': sha, 'bytes': record['bytes']}
             elif name == 'model.onnx':
                 build[folder] = {'sha256': sha, 'bytes': record['bytes']}
             staged.append({'path': name, 'sha256': sha, 'bytes': regular(target).stat().st_size})
@@ -610,7 +636,8 @@ def verify_runtime(runtime, sealed):
 
 def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | None,
                   signer: str = '-', *, rank_only: bool = False,
-                  structure_engines: Path | None = None) -> dict[str, str]:
+                  structure_engines: Path | None = None,
+                  paddle_engines: Path | None = None) -> dict[str, str]:
     """Populate a private directory. Retain the returned digests across outer signing."""
     if sys.platform != 'darwin' or platform.machine() != 'arm64':
         raise ValueError('use native arm64 Python on macOS')
@@ -621,7 +648,10 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
         raise ValueError("supply an identity or '-' for ad hoc signing")
     if rank_only and inference is None:
         raise ValueError('--rank-only requires --inference')
-    structure_engines = structure_source(structure_engines, runtime)
+    structure_engines = engine_source(structure_engines, runtime)
+    paddle_engines = engine_source(paddle_engines, runtime)
+    structure = structure_engines is not None
+    paddle = paddle_engines is not None
     cli = copy_cli(binary, runtime / 'librarian')
     sign(cli, signer)
     check_help(cli)
@@ -637,9 +667,13 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
     build = {'target': TARGET, 'binary_sha256': digests['librarian'],
              'vision': {'minimum_system': package.MINIMUM_SYSTEM, 'sha256': digests['librarian-vision']},
              'pdfium': library}
-    if structure_engines is not None:
-        build['structure'], structure_hashes = stage_structure(runtime, structure_engines, signer)
-        digests.update(structure_hashes)
+    if structure or paddle:
+        installed, hashes = stage_onnx(runtime, structure_engines, paddle_engines, signer)
+        if structure:
+            build['structure'] = {k: installed[k] for k in ('onnxruntime', *STRUCTURE_MODELS)}
+        if paddle:
+            build['paddle'] = {k: installed[k] for k in ('onnxruntime', 'det', 'rec')}
+        digests.update(hashes)
     if inference is not None:
         tools = stage_inference(runtime, directory(inference), signer, rank_only=rank_only)
         build['inference'] = tools
@@ -649,8 +683,8 @@ def stage_runtime(runtime: Path, binary: Path, pdfium: Path, inference: Path | N
         if not rank_only:
             digests[llama.SERVER] = tools['sha256']
     names.update(digests)
-    build.update(check_mode(cli, rank_only, structure=structure_engines is not None))
-    check_identity(runtime, signer, structure=structure_engines is not None)
+    build.update(check_mode(cli, rank_only, structure=structure, paddle=paddle))
+    check_identity(runtime, signer, onnx=structure or paddle)
     if rank_only:
         build['fallback'] = 'STUDIO_OFFLINE.md'
     write_json(runtime / 'build.json', build)
@@ -675,7 +709,10 @@ def add_rank_only(parser):
                         help='require the rank-only Studio CLI and --inference; ship only the GGUF ranker for inference')
 
 
-def add_structure_engines(parser):
+def add_engine_options(parser):
+    parser.add_argument('--paddle-engines', type=Path, metavar='PATH',
+                        help='include the pinned PP-OCRv6 small detector and recognizer from an offline '
+                             'engines directory, with ONNX Runtime')
     parser.add_argument('--structure-engines', type=Path, metavar='PATH',
                         help='include ONNX Runtime and the layout and table models from the unmodified '
                              'offline engines directory created by librarian engines install --structure')
@@ -689,15 +726,16 @@ def main():
     parser.add_argument('--inference', type=Path, help='static build_mac_inference.py bundle with notices and build.json')
     parser.add_argument('--identity', default='-', help='codesign identity (default: ad hoc)')
     add_rank_only(parser)
-    add_structure_engines(parser)
+    add_engine_options(parser)
     args = parser.parse_args()
     try:
-        output = new_output(args.output, args.structure_engines)
+        output = new_output(args.output, args.structure_engines, args.paddle_engines)
         with tempfile.TemporaryDirectory(prefix='.studio-', dir=output.parent) as tmp:
             runtime = Path(tmp) / 'runtime'
             runtime.mkdir(mode=0o700)
             stage_runtime(runtime, args.binary, args.pdfium, args.inference, args.identity,
-                          rank_only=args.rank_only, structure_engines=args.structure_engines)
+                          rank_only=args.rank_only, structure_engines=args.structure_engines,
+                          paddle_engines=args.paddle_engines)
             distribution_modes(runtime)
             llama.publish(runtime, output)
         print(output)

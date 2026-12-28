@@ -243,6 +243,7 @@ pub fn run(request: &Request<'_>) -> Result<u8> {
             pdfium: None,
             ocr: ocr.then_some(request.language),
             selective: false,
+            automatic: false,
             multilingual: false,
             server: None,
             careful: Careful::default(),

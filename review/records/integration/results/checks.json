@@ -1,0 +1,59 @@
+{
+  "builds": {
+    "baseline": "f241c68448f18f4db11dadbffb547ca0eb4057a425683b3c95fc9341872eedb6",
+    "candidate": "ad6a157504413ed0c4ef0bb4ecf329907d163e2001e5d67c9dee5398832442f5",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+    "wasm": "9bd85269e7969b4ac6f044212984a473170fc125eda56087b2c7725a2081d297"
+  },
+  "cargo_fmt": "passed",
+  "clippy": "passed",
+  "host": "Linux x86_64 Xeon Platinum 8573C",
+  "node": "24.24.0",
+  "ruff_tools": "passed",
+  "rust": "1.96.0",
+  "sweep": {
+    "candidate": {
+      "counts": {
+        "parsed": 1472,
+        "refused": 58
+      },
+      "elapsed_s": 64,
+      "files": 1530,
+      "log_sha256": "06de5a0e3f96b8ab6cc84ed3046332aad20f30bca6e01869c862f8a2937f0317",
+      "pages": 3099
+    },
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "jobs": 4,
+    "rootplus": {
+      "counts": {
+        "parsed": 1472,
+        "refused": 58
+      },
+      "elapsed_s": 64,
+      "files": 1530,
+      "log_sha256": "976fda47daa4b2fadfa28e1843cfb3d390eb539cf2e8066777c553643469ca99",
+      "pages": 3099
+    },
+    "rootplus_with_concurrent_jobs": {
+      "counts": {
+        "parsed": 1471,
+        "refused": 58,
+        "timeout": 1
+      },
+      "elapsed_s": 292,
+      "files": 1530,
+      "log_sha256": "5c9cd2bfee5fa923b6c264d93ee4597c47d7d56109f6d711de5e2e56d9a4c951",
+      "pages": 2747
+    },
+    "timeout_per_file": 60
+  },
+  "wasm_bindgen": "0.2.130",
+  "workspace_failed": 0,
+  "workspace_ignored": 0,
+  "workspace_passed": 142
+}

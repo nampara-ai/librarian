@@ -167,15 +167,17 @@
   });
   const review=window.studioReview($('reviewPane'),{
     locate:async q=>{
-      if (!await go({page:q.page,id:q.block,markers:q,reviewing:true})) return false;
+      if (!plan || !await go({page:q.page,id:q.block,markers:q,reviewing:plan})) return false;
       return paper.located(q);
     },
-    checkHeld:async sheet=>{
+    heldReaders:setup.heldReaders,
+    paddleAssets:setup.paddleAssets,
+    checkHeld:async (sheet,reader)=>{
       if (busy() || selecting || blocked || !project?.attached || sheet!==plan) return null;
       const before=pin();
       jobsBusy=true; paint();
       try {
-        const evidence=await setup.checkHeld(sheet);
+        const evidence=await setup.checkHeld(sheet,reader);
         if (!sameTarget(before) || sheet!==plan) throw new Error('Refresh the review before using these results.');
         return evidence;
       } finally { jobsBusy=false; paint(); }
@@ -212,12 +214,15 @@
     if (!booted) return;
     embeddedStatus();
     const dirty=inspector.dirty();
+    cmd('refresh').hidden=!blocked || !summary;
+    cmd('recover').hidden=blocked || !drafts.count();
+    cmd('refresh').disabled=cmd('recover').disabled=busy();
     $('statusText').classList.toggle('warning',blocked||dirty);
-    $('statusText').textContent=blocked?'Refresh required · check saved changes':saving?'Saving…':
+    $('statusText').textContent=blocked?'Check the last save':saving?'Saving…':
       dirty?'Unsaved changes · ⌘S to save':summary?
       (summary.damaged_images?.length?quantity(summary.damaged_images.length,'damaged image'):
       summary.sensitive_pages?.length?quantity(summary.sensitive_pages.length,'page')+' flagged for publication':
-      summary.version.sequence?'Changes saved locally':'Original project'):'Ready';
+      summary.version.sequence?'Changes saved locally':'No saved edits'):'Ready';
     if (!summary) { $('context').textContent='Original PDFs stay unchanged'; return; }
     const c=page?.page;
     const stats=c ? [human(c.kind), quantity(page.blocks.length,'block'), c.excluded?quantity(c.excluded,'excluded word'):null] : [];
@@ -256,8 +261,12 @@
     const open=!!summary, frozen=busy();
     $('start').hidden=open; $('desk').hidden=!open;
     $('crumb').hidden=$('publish').hidden=!open;
-    $('name').textContent=open?summary.source.name:'';
-    $('name').title=project?.name || '';
+    // A reread copy and its parent share a PDF name and may both be at r0.
+    const folder=open ? project.name : '';
+    const source=open ? summary.source.name : '';
+    $('name').textContent=folder;
+    $('sourceName').textContent=source;
+    $('identity').title=open?'Project · '+folder+'\nSource · '+source:'';
     for(const id of ['open','project','importTo','openMenu','reread','clean','export','models','more','result']) {
       qa('[data-cmd="'+id+'"]').forEach(el=>el.disabled=frozen || (blocked&&['clean','reread','export'].includes(id)));
     }
@@ -384,12 +393,18 @@
       notice('The text changed. Choose the match again in Find.');
       return false;
     }
+    // Saving the draft in permit() may have refreshed or retired this sheet.
+    if (options.reviewing && options.reviewing!==plan) {
+      notice('The review changed. Choose the reading again.');
+      return false;
+    }
     if (!options.reviewing) review.leaveLocation();
     const token=++navTicket;
     const fresh=options.reload||page?.page.page!==n;
     const result=fresh ? await readPage(n) : page;
     if (token!==navTicket || result.version.revision!==summary.version.revision ||
         (options.range && !sameTarget(options.matchTarget))) return false;
+    if (options.reviewing && options.reviewing!==plan) return false;
     if (result.page.page!==n) throw new Error('The project returned a different page. Refresh the project.');
     if (appearance==='markdown') {
       ++textTicket; $('mdText').textContent=''; appearance='edit';
@@ -443,7 +458,7 @@
     try {
       const data=await sheet();
       if (!current()) return false;
-      review.show(data,project.attached);
+      review.show(data,project.attached,findings);
       plan=data; paint();
       return true;
     } catch (e) {
@@ -734,7 +749,7 @@
           for (const n of action.questions) marks[n-1]=action.status==='clear'?null:action.status;
           ++paneTicket;
           plan={...plan,marks,mark_revision:result.mark_revision};
-          review.show(plan,false);
+          review.show(plan,false,findings);
         } else if (!await pullPlan({saved:message,focus:true})) {
           // The write was acknowledged even though no replacement sheet was installed.
           return true;
@@ -920,7 +935,7 @@
     ]));
     content.append(tag('p','','PDF imports create new projects in Application Support. Use Show project in Finder to inspect the raw extraction and schemas. Use Import PDF to… to select a destination.'));
     content.append(tag('p','','Reread shows a plan before you save a new project. Selective uses OCR where unread images may contain text. Scan replaces the text layer on specific pages. Structure uses installed models for layout and tables without OCR. System check lists installed tools.'));
-    content.append(tag('p','','Edit previews approximate placement. Source always shows the PDF. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
+    content.append(tag('p','','The top bar identifies the active project above its source. Check the project before saving. Placement fields show up to three decimals and keep the full value until edited. Source always shows the PDF. Edit previews approximate placement. Neither editing nor exporting removes sensitive content from the original. Check every proposed change against its source.'));
     return dialog('Studio guide','Open a PDF, inspect its blocks and choose Reread or Clean with AI if needed.',[['Done',true,'primary']],content);
   }
   function fileMenu(where,full=false) {
@@ -962,9 +977,16 @@
       if (document.querySelector('dialog[open]')) return;
       if (name==='cancel') return await setup.cancel();
       if (name==='help') return help();
-      if (name==='recover' && !busy()) return await drafts.recover();
+      if (name==='recover' && !busy()) {
+        try { return await drafts.recover(); }
+        finally { status(); }
+      }
       if (name==='reveal' && project) return await call('reveal',{ticket:project.ticket});
-      if ((name==='models'||name==='doctor') && !busy()) return await setup.run(name);
+      if (name==='models' && !busy()) return await setup.run(name);
+      if (name==='doctor' && !busy()) {
+        try { return await setup.run(name); }
+        finally { review.updateReaders(); }
+      }
       if (!busy()) {
         if (name==='open') return await pick('pdf');
         if (name==='importTo'||name==='scanPdf') return await pick('pdf',{custom:true,scan:name==='scanPdf'});

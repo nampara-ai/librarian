@@ -1,6 +1,7 @@
 //! Lines, document statistics and text composition.
 use super::bidi::{self, Kind};
 use super::geom::{median, quantile, union_all};
+use super::labels;
 use super::{Font, PageInput, Rect, Span, Word};
 use crate::lexicon::recognized;
 use std::collections::{HashMap, HashSet};
@@ -323,6 +324,53 @@ impl Line {
     }
 }
 
+// A hidden search layer can put a small raised character entirely above
+// its printed row. Require both adjacent source slots on the same line,
+// close in the same reading direction and on a common baseline. These
+// anchors determine placement only, never the character's transcription.
+impl PageInput {
+    pub(crate) fn raised_scan_mark(&self, id: u32) -> Option<(u32, u32)> {
+        let word = self.words.get(id as usize)?;
+        if !(word.hidden || word.origin == super::Origin::OcrLayer)
+            || word.text.is_empty()
+            || word.text.chars().take(4).count() > 3
+            || word.text.contains(char::is_alphabetic)
+        {
+            return None;
+        }
+        let (before, after) = (id.checked_sub(1)?, id.checked_add(1)?);
+        let left = self.words.get(before as usize)?;
+        let right = self.words.get(after as usize)?;
+        if [left, word, right].iter().any(|w| {
+            w.line != word.line
+                || w.excluded.is_some()
+                || w.rotated
+                || w.quarter_turns != 0
+                || !(w.hidden || w.origin == super::Origin::OcrLayer)
+        }) || !left.text.contains(char::is_alphabetic)
+            || !right.text.contains(char::is_alphabetic)
+        {
+            return None;
+        }
+        let size = word_size(left).min(word_size(right));
+        let base = word_baseline(left);
+        let rise = (base - word_baseline(word)) / size;
+        let (l, r) = if left.bbox.x < right.bbox.x {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let gap = |a: &Word, b: &Word| (b.bbox.x - a.bbox.right()) / size;
+        ((0.22..=0.8).contains(&rise)
+            && (base - word_baseline(right)).abs() <= 0.16 * size
+            && word_size(word) <= size * 0.85
+            && word.bbox.h <= 0.8 * left.bbox.h.max(right.bbox.h)
+            && (-0.1..=0.8).contains(&gap(l, word))
+            && (-0.1..=0.8).contains(&gap(word, r)))
+        .then_some((before, after))
+    }
+}
+
 /// Group words of one column flow into text lines, top to bottom.
 pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut ids: Vec<u32> = words.to_vec();
@@ -356,6 +404,10 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
     let mut index = 0;
     while index < lines.len() {
         let small = &lines[index];
+        let anchors = match small.words.as_slice() {
+            [id] => ctx.page.raised_scan_mark(*id),
+            _ => None,
+        };
         let mut target = None;
         for neighbour in [index.wrapping_sub(1), index + 1] {
             let Some(other) = lines.get(neighbour) else {
@@ -366,7 +418,10 @@ pub(crate) fn lines_from(ctx: &Ctx, words: &[u32]) -> Vec<Line> {
                 && small.bbox.x >= other.bbox.x - other.size
                 && small.bbox.right() <= other.bbox.right() + 2.0 * other.size
                 && small.chars * 4 <= other.chars.max(1);
-            if attached {
+            let anchored = anchors.is_some_and(|(before, after)| {
+                other.words.contains(&before) && other.words.contains(&after)
+            });
+            if anchored || (attached && anchors.is_none()) {
                 target = Some(neighbour);
                 break;
             }
@@ -492,31 +547,26 @@ pub(crate) fn sentence_end(text: &str) -> bool {
 /// then a separator or a capitalised title. "Table 3 lists the pins" is prose.
 pub(crate) fn caption_like(text: &str) -> bool {
     let trimmed = text.trim_start();
-    let lower = trimmed.to_lowercase();
-    if ["source:", "sources:", "table:", "figure:"]
-        .iter()
-        .any(|p| lower.starts_with(p))
-    {
+    if labels::source(trimmed) {
         return true;
     }
-    let labels = [
-        "figure",
-        "fig.",
-        "fig",
-        "table",
-        "chart",
-        "exhibit",
-        "image",
-        "plate",
-        "scheme",
-        "listing",
-        "algorithm",
-    ];
-    let Some(label) = labels.iter().find(|l| lower.starts_with(**l)) else {
-        return false;
+    let first = trimmed.split_whitespace().next().unwrap_or_default();
+    let Some((_, glued)) = labels::label(first) else {
+        // Hungarian puts the number first: "3. táblázat".
+        let mut words = trimmed.split_whitespace();
+        return words.next().is_some_and(labels::number)
+            && words
+                .next()
+                .and_then(|word| labels::label(word))
+                .is_some_and(|(_, rest)| rest.starts_with(['.', ':']));
     };
-    let rest = &trimmed[label.len()..];
-    if !rest.starts_with(char::is_whitespace) {
+    if glued == ":" {
+        return true;
+    }
+    let rest = &trimmed[first.len() - glued.len()..];
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let apart = rest.starts_with(char::is_whitespace);
+    if !apart && first.is_ascii() {
         return false;
     }
     let rest = rest.trim_start();
@@ -524,10 +574,7 @@ pub(crate) fn caption_like(text: &str) -> bool {
         .chars()
         .take_while(|c| c.is_alphanumeric() || ".-–".contains(*c))
         .collect();
-    if number.is_empty()
-        || number.chars().count() > 7
-        || !number.chars().any(|c| c.is_ascii_digit())
-    {
+    if number.is_empty() || number.chars().count() > 7 || !labels::number(&number) {
         return false;
     }
     let after = &rest[number.len()..];
@@ -536,11 +583,12 @@ pub(crate) fn caption_like(text: &str) -> bool {
     }
     match after.chars().next() {
         Some(':' | '|' | '—') => true,
-        Some(c) if c.is_whitespace() => after
-            .trim_start()
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit() || "\"“(:—–-".contains(c)),
+        Some(c) if c.is_whitespace() => after.trim_start().chars().next().is_some_and(|c| {
+            c.is_uppercase()
+                || c.is_ascii_digit()
+                || c.is_alphabetic() && !c.is_lowercase()
+                || "\"“«„(:—–-".contains(c)
+        }),
         _ => false,
     }
 }

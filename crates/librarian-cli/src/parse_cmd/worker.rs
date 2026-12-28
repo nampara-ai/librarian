@@ -75,6 +75,8 @@ pub struct Settings {
     pub words: bool,
     pub ocr: Option<String>,
     pub selective: bool,
+    /// Read scans when an engine is installed, and say nothing of it when no page needed one.
+    pub automatic: bool,
     #[serde(default)]
     pub multilingual: bool,
     pub vision: Option<String>,
@@ -152,6 +154,20 @@ pub enum Reply {
     Done(Box<Parsed>),
 }
 
+// Only the private worker may take this path. Its coordinator owns publication
+// and each complete reply has been flushed before control returns to the worker.
+fn leave_worker(code: i32) -> ! {
+    #[cfg(unix)]
+    // SAFETY: _exit accepts any status. A control pipe can close on a different
+    // thread during native inference. Running process-wide C++ finalizers here
+    // can tear down resources still in use, causing an abort on parent loss.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
+}
+
 fn reply(message: &Reply) {
     let mut line = serde_json::to_vec(message).unwrap_or_default();
     line.push(b'\n');
@@ -161,7 +177,7 @@ fn reply(message: &Reply) {
         .and_then(|()| output.flush())
         .is_err()
     {
-        std::process::exit(1);
+        leave_worker(1);
     }
 }
 
@@ -171,7 +187,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
     }
     std::panic::set_hook(Box::new(|info| {
         reply(&Reply::Broken(info.to_string().replace('\n', " ")));
-        std::process::exit(101);
+        leave_worker(101);
     }));
     let (send, lines) = mpsc::channel();
     std::thread::spawn(move || {
@@ -183,7 +199,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
                 break;
             }
         }
-        std::process::exit(0);
+        leave_worker(0);
     });
     match serve(&lines) {
         Ok(()) => Some(ExitCode::SUCCESS),
@@ -197,7 +213,7 @@ pub fn serve_if_requested() -> Option<ExitCode> {
 struct Bench {
     settings: Settings,
     root: PathBuf,
-    reader: Option<Option<parse::Reader>>,
+    reader: Option<Option<parse::Standby>>,
     modelled: Option<parse::Modelled>,
 }
 
@@ -229,7 +245,7 @@ impl Bench {
         if let Some(language) = &self.settings.ocr
             && self.reader.is_none()
         {
-            let mut reader = parse::Reader::find(&self.root, "paddle", language);
+            let mut reader = parse::Standby::find(&self.root, language);
             if self.settings.multilingual {
                 reader
                     .as_mut()
@@ -241,7 +257,7 @@ impl Bench {
             {
                 reader.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?)?;
             }
-            if reader.is_none() {
+            if reader.is_none() && !self.settings.automatic {
                 reply(&Reply::Note(
                     "No local OCR engine was found. Scanned pages are reported and not read. Install the engines, or install Tesseract."
                         .into(),
@@ -249,18 +265,19 @@ impl Bench {
             }
             self.reader = Some(reader);
         }
-        if let Some(scope) = self.settings.structure
-            && self.modelled.is_none()
-        {
-            let mut modelled = parse::Modelled::load(self.root.join("engines"), scope).context(
-                "The page structure models could not be loaded. Run `librarian engines install --structure`",
-            )?;
-            if let Some(endpoint) = &self.settings.vision
-                && self.settings.careful.tables
-            {
-                modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
+        if self.modelled.is_none() {
+            let engines = self.root.join("engines");
+            if let Some(scope) = self.settings.structure {
+                let mut modelled = parse::Modelled::find(engines, scope)?;
+                if let Some(endpoint) = &self.settings.vision
+                    && self.settings.careful.tables
+                {
+                    modelled.consult(Vision::at(endpoint, Arc::new(|| reply(&Reply::Busy)))?);
+                }
+                self.modelled = Some(modelled);
+            } else if self.settings.automatic && matches!(self.reader, Some(Some(_))) {
+                self.modelled = parse::Modelled::find(engines, parse::Scope::Scanned).ok();
             }
-            self.modelled = Some(modelled);
         }
         Ok(())
     }
@@ -269,11 +286,7 @@ impl Bench {
         if !parse::drawn(source) {
             return None;
         }
-        Some(match self.reader.as_ref()?.as_ref()? {
-            parse::Reader::Paddle(_) if self.settings.multilingual => "paddle+tesseract",
-            parse::Reader::Paddle(_) => "paddle",
-            parse::Reader::Tesseract(_) => "tesseract",
-        })
+        Some(self.reader.as_ref()?.as_ref()?.name())
     }
 
     fn take(&mut self, job: Job) -> Result<()> {
@@ -315,6 +328,7 @@ impl Bench {
             parse::Engines::default()
         } else {
             if self.settings.ocr.is_some()
+                && !self.settings.automatic
                 && parse::drawn(source)
                 && !matches!(self.reader, Some(Some(_)))
             {
@@ -376,6 +390,15 @@ impl Bench {
                 Ok(())
             },
         )?;
+        if self.settings.automatic && matches!(self.reader, Some(None)) {
+            let left = parsed.document.routing.iter();
+            let left = left.filter(|page| page.tier == layout::Tier::Ocr).count();
+            if left > 0 {
+                note = Some(format!(
+                    "{left} page(s) hold pictures that can contain text and were not read, because no local OCR engine is installed. Run `librarian engines install`"
+                ));
+            }
+        }
         let markdown = layout::markdown(&parsed.document, self.settings.options);
         let stats = &parsed.document.stats;
         let mut record = Parsed {
@@ -384,6 +407,7 @@ impl Bench {
             pages: stats.pages,
             ocr_pages: parsed.ocr_pages.len() as u32,
             structure_pages: parsed.structure_pages.len() as u32,
+            simplified_pages: parsed.document.stats.simplified_pages.clone(),
             words: stats.words,
             elements: stats.elements,
             roles: stats.roles.clone(),

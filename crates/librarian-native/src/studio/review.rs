@@ -11,10 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::Path,
 };
-use tempfile::NamedTempFile;
 
 /// Untrusted bookmarks, never instructions to select or apply a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,28 +74,33 @@ pub(super) fn ensure_current(dir: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
-fn publish_marks(dir: &Path, expected: &str, file: &MarkFile) -> Result<String> {
-    let bytes = serde_json::to_vec(file)?;
-    ensure!(bytes.len() as u64 <= MARK_BYTES, "Too many bookmarks");
-    let mut temp = NamedTempFile::new_in(dir)?;
-    temp.write_all(&bytes)?;
-    temp.as_file().sync_all()?;
-    let current = mark_bytes(dir)?;
+pub(super) fn check_locked(locked: &storage::LockedProject<'_>, expected: &str) -> Result<bool> {
+    let current = locked.stamp("marks.json", MARK_BYTES)?;
+    let empty = mark_revision(None);
     ensure!(
-        mark_revision(current.as_deref()) == expected,
+        current.as_deref().unwrap_or(&empty) == expected,
         super::ProjectError::MarksChanged
     );
-    let path = dir.join("marks.json");
-    if current.is_some() {
-        temp.persist(path)?;
-    } else {
-        temp.persist_noclobber(path)?;
-    }
-    #[cfg(unix)]
-    std::fs::File::open(dir)
-        .and_then(|f| f.sync_all())
-        .with_context(|| super::ProjectError::MarksPublished(mark_revision(Some(&bytes))))?;
-    Ok(mark_revision(Some(&bytes)))
+    Ok(current.is_some())
+}
+
+fn publish_marks(
+    locked: storage::LockedProject<'_>,
+    revision: &str,
+    expected: &str,
+    file: &MarkFile,
+) -> Result<String> {
+    let bytes = serde_json::to_vec(file)?;
+    ensure!(bytes.len() as u64 <= MARK_BYTES, "Too many bookmarks");
+    let next = mark_revision(Some(&bytes));
+    locked.publish(
+        "marks.json",
+        &bytes,
+        revision,
+        |lock| check_locked(lock, expected),
+        super::ProjectError::MarksPublished(next.clone()),
+    )?;
+    Ok(next)
 }
 
 fn question_numbers(indices: &[usize], count: usize) -> Result<BTreeSet<usize>> {
@@ -482,7 +486,7 @@ impl Project {
             plan.source == self.version.source_blake3 && plan.revision == self.version.revision,
             super::ProjectError::Stale
         );
-        let stamp = self.with_current(true, || {
+        let stamp = self.with_writer(|locked| {
             let (mut saved, revision) = self.saved_marks()?;
             ensure!(revision == plan.stamp, super::ProjectError::MarksChanged);
             for number in question_numbers(indices, plan.keys.len())? {
@@ -499,7 +503,7 @@ impl Project {
                 previous_blake3: revision.clone(),
                 marks: saved.into_iter().collect(),
             };
-            publish_marks(&self.dir, &revision, &file)
+            publish_marks(locked, &self.version.revision, &revision, &file)
         })?;
         plan.stamp.clone_from(&stamp);
         Ok(stamp)
@@ -677,6 +681,6 @@ impl Project {
     /// Commit exactly the displayed choices if both the text and bookmarks still match.
     pub fn accept(&self, plan_id: &str, marks: &str, indices: &[usize]) -> Result<super::Revision> {
         let patch = self.select(plan_id, marks, indices)?;
-        Project::apply(self.path(), patch)
+        Ok(self.save_patch(patch)?.version)
     }
 }

@@ -23,7 +23,13 @@ Send one UTF-8 JSON object followed by LF. Escape line breaks inside strings. Th
 - Use the exact fields in the envelope, request, action and change objects. Unknown fields at these levels fail decoding. Operation names use snake case. Omit optional fields to take defaults.
 - Success has `id`, `ok:true` and `result`. Failure has `id`, `ok:false` and `error` with `code`, `message` and `outcome`. Branch on the code and outcome. A complete failure reply can report a committed write.
 
-`snapshot` returns the open projection. `refresh` reopens the project and requires the same base map digest. Both return the following summary fields. `studio inspect PROJECT` returns the same summary when `--page` is omitted.
+`snapshot` returns the open projection. `refresh` reopens the project and requires the same base map digest. On macOS and Linux, a resident session and the terminal editor also retain handles to the original directory and map. If a replacement copy appears at the same path, even one with the same revision, reopen the intended copy explicitly. Preserve any draft first.
+
+The writer checks the journal contents after staging the new record. It rechecks dependent bookmarks and inspections before publishing. On macOS and Linux, record and image installation use the held directory and check the installed file afterwards. Keep projects in a private local directory. Advisory locking coordinates cooperating editors. It cannot prevent another process from writing between the final check and the rename. If confirmation fails after a rename, inspect the original folder and any moved copy before retrying. Other platforms use path and metadata checks with weaker identity guarantees.
+
+A local host may send `{"op":"snapshot","include_binding":true}` to obtain an additional `binding` for the open directory and map on macOS and Linux. Other systems return null. Studio compares it before transferring an unsaved draft or switching workers, and supplies it to jobs that stage images, read or export the open project. A binding only checks continuity while the project is open. Keep the revision pin. Use a fresh picker selection to switch copies.
+
+Both return the following summary fields. `studio inspect PROJECT` returns the same summary when `--page` is omitted.
 
 `history` contains `undo` and `redo`. Each is null or a single `{op,count,page,row,col}` target for the next transaction in that direction. `count` covers all changes. `op` and the location describe only the first change. `page` is one-based or null if unavailable. `row` and `col` are zero-based for a first `cell` change and null otherwise. No block ID or edit text is included. For a large transaction, save the target before undo or redo and use its page to navigate after success. Request a new `snapshot` for the next targets. Write replies omit `history`.
 
@@ -302,7 +308,7 @@ Pins prevent conflicting writes. Repeating a bookmark or inspection status publi
 | `invalid_edit` | `not_committed`. Check the current target, text, geometry and change sequence. |
 | `rejected` | `not_committed`. Check the requested page, source, selection, assets, plan and edition. A damaged inspection file can also block a status write. |
 | `refresh_required` | `not_committed` for this request. Refresh and verify the same project. A failed refresh leaves the session blocked, including `snapshot`. |
-| `not_durable` | `committed`. Publication succeeded and final sync failed. `kind` identifies the published token in `value` as `revision`, `mark_revision` or `stamp`. The session blocks. Reopen and verify before continuing. |
+| `not_durable` | `committed`. Publication succeeded and final sync or confirmation failed. `kind` identifies the published token in `value` as `revision`, `mark_revision` or `stamp`. The session blocks. Reopen and verify before continuing. |
 | `response_too_large` | `unknown`. The worker could not encode the complete reply within the cap. It returns a failure with the reply ID. Reconcile any write before proceeding. |
 
 On timeout, broken pipe, partial reply or lost acknowledgement, stop sending writes. Preserve the prior pins and user draft. If the stream is synchronized, send `refresh`. Otherwise settle the old process and start a new session with `snapshot`. Verify the project and source, compare the revision and reread the affected blocks. Reload the plan with the same options. Check actual bookmarks and their stamp. For an inspection, compare `inspections.stamp` and the `reviewed` value for the original `pair_id`. A missing entry leaves the outcome uncertain. A changed token alone cannot identify the author. Resolve ambiguity with the user before issuing a new write.
@@ -314,7 +320,7 @@ Keep path selection and process launch in the trusted host. Pass paths as argume
 | Work outside the session | Separate invocation |
 | --- | --- |
 | Import or check local engines | `librarian rip source.pdf --output draft.librarian` or `librarian studio doctor` |
-| Stage an image | `librarian studio image draft.librarian replacement.png --revision REV` returns `{asset,version}`. The optional pin checks the current revision under the project lock before staging. Use `asset` in a subsequent edit pinned to that revision. Staging alone leaves history unchanged. |
+| Stage an image | `librarian studio image draft.librarian replacement.png --revision REV` returns `{asset,version}`. The optional pin checks the current revision under the project lock before staging. Use `asset` in a subsequent edit pinned to that revision. Staging alone leaves history unchanged. For a stream, replace the image path with `--stdin` and pipe the bytes of a single PNG or JPEG, up to 64 MiB. The command waits for end of input. A path and `--stdin` are mutually exclusive. With job errors enabled, `not_durable` means the PNG was installed but final checks failed. Inspect the asset before trying again. Staging alone creates no history record. |
 | Reread or produce a cleanup edition | `librarian studio reread` or `librarian studio clean`. Start a new session for a different project or edition path. |
 | Prepare a patch without committing or apply a patch file | `librarian studio template`, `studio select` or `studio apply` under `librarian`. |
 | Write a PNG or publish an edition | `librarian studio preview draft.librarian --page 1 --output page.png` or `librarian studio export draft.librarian --revision R --output edition` |

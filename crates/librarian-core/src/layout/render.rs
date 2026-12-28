@@ -1,6 +1,7 @@
 //! Deterministic projections of the layout model.
 use super::text::{list_marker, solid};
 use super::*;
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderOptions {
@@ -500,6 +501,30 @@ pub(crate) fn html_table(
     out
 }
 
+/// The header rows whose every filled cell is set in one kind of type
+/// throughout. The header mark already sets such a row apart. Type that
+/// distinguishes some of its cells or words is worth writing.
+fn shared_type(element: &Element, set: fn(&Span) -> bool) -> HashSet<u32> {
+    let whole = |cell: &Cell| {
+        let mut at = 0;
+        for span in cell.spans.iter().filter(|span| set(span)) {
+            let gap = cell.text.get(at..span.start as usize);
+            if gap.is_none_or(|gap| gap.contains(char::is_alphanumeric)) {
+                return false;
+            }
+            at = span.end as usize;
+        }
+        let rest = cell.text.get(at..).unwrap_or_default();
+        !rest.contains(char::is_alphanumeric)
+    };
+    let filled = || element.cells.iter().filter(|c| !c.text.trim().is_empty());
+    let mut rows: HashSet<u32> = filled().map(|cell| cell.row).collect();
+    for cell in filled().filter(|cell| !cell.header || !whole(cell)) {
+        rows.remove(&cell.row);
+    }
+    rows
+}
+
 pub(crate) fn table(
     element: &Element,
     options: RenderOptions,
@@ -517,13 +542,20 @@ pub(crate) fn table(
         .map(|c| c.row + 1)
         .max()
         .unwrap_or(0);
+    let bold = shared_type(element, |span| span.bold);
+    let italic = shared_type(element, |span| span.italic);
     // A Markdown table can express grouped column headings by naming the whole
     // path. A body cell spanning rows or columns still needs the original HTML.
     let written = |cell: &Cell, html: bool| {
-        // Header status describes a cell's role. Only the recorded spans
-        // determine which printed words receive inline emphasis.
         let setting = if html { Setting::Html } else { Setting::Cell };
-        if options.styles {
+        if options.styles && (bold.contains(&cell.row) || italic.contains(&cell.row)) {
+            let mut spans = cell.spans.clone();
+            for span in &mut spans {
+                span.bold &= !bold.contains(&cell.row);
+                span.italic &= !italic.contains(&cell.row);
+            }
+            projected(&cell.text, &spans, 0, setting, options)
+        } else if options.styles {
             projected(&cell.text, &cell.spans, 0, setting, options)
         } else {
             dressed(&cell.text, &changes(&cell.spans), 0, setting)
@@ -595,6 +627,60 @@ pub(crate) fn table(
         }
     }
     out.trim_end().to_owned()
+}
+
+/// A chart as its title, the data it shows and the remarks printed in it.
+fn chart_table(chart: &librarian_charts::Chart, headed: bool) -> String {
+    use std::fmt::Write as _;
+    let lines = |labels: &mut dyn Iterator<Item = &librarian_charts::Label>| -> Vec<String> {
+        labels.map(|l| escape_html(&l.text)).collect()
+    };
+    let rows = chart.table();
+    let shown =
+        |label: &&librarian_charts::Label| !rows.iter().flatten().any(|c| c.text == label.text);
+    let mut out = String::new();
+    let names = lines(
+        &mut chart
+            .axes
+            .iter()
+            .filter_map(|a| a.title.as_ref())
+            .filter(shown),
+    );
+    if !names.is_empty() {
+        out.push_str(&names.join("  \n"));
+        out.push_str("\n\n");
+    }
+    out.push_str("<table>\n");
+    if let Some(title) = chart.title.as_ref().filter(|_| !headed) {
+        let _ = writeln!(out, "<caption>{}</caption>", escape_html(&title.text));
+    }
+    for row in &rows {
+        out.push_str("<tr>");
+        for cell in row {
+            let tag = if cell.header { "th" } else { "td" };
+            let _ = write!(out, "<{tag}");
+            if cell.rows > 1 {
+                let _ = write!(out, " rowspan=\"{}\"", cell.rows);
+            }
+            if cell.columns > 1 {
+                let _ = write!(out, " colspan=\"{}\"", cell.columns);
+            }
+            let _ = write!(out, ">{}</{tag}>", escape_html(&cell.text));
+        }
+        out.push_str("</tr>\n");
+    }
+    out.push_str("</table>");
+    out.push_str(match chart.sources() {
+        (_, 0) => "",
+        (0, _) => "\n\nValues measured from the drawing.",
+        _ => "\n\nValues without a printed label measured from the drawing.",
+    });
+    let notes = lines(&mut chart.notes.iter());
+    if !notes.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(&notes.join("  \n"));
+    }
+    out
 }
 
 /// Reader Markdown. Every body element appears exactly once, in reading order.
@@ -677,6 +763,10 @@ pub fn markdown_with_locations(
             || element.role == Role::Hidden
             || (element.role.furniture() && !options.furniture)
         {
+            continue;
+        }
+        // The title of a chart is written into the table of its data.
+        if super::charts::titles(element, sequence.get(index + 1).copied()) {
             continue;
         }
         // Stitch a table that continues over following pages into one.
@@ -851,7 +941,25 @@ pub fn markdown_with_locations(
                         element.bbox.h
                     );
                 }
-                if !text.trim().is_empty() {
+                if let Some(chart) = &element.chart {
+                    if !piece.is_empty() {
+                        piece.push_str("\n\n");
+                    }
+                    let page = sequence[..index]
+                        .iter()
+                        .rev()
+                        .take_while(|e| e.page == element.page)
+                        .copied();
+                    let mut page = page.enumerate();
+                    // The element in front was left out above.
+                    let headed = super::charts::headed(
+                        chart,
+                        page.by_ref()
+                            .filter(|(at, e)| *at > 0 || !super::charts::titles(e, Some(element)))
+                            .map(|(_, e)| e),
+                    );
+                    piece.push_str(&chart_table(chart, headed));
+                } else if !text.trim().is_empty() {
                     if !piece.is_empty() {
                         piece.push_str("\n\n");
                     }
@@ -898,6 +1006,11 @@ pub fn markdown_with_locations(
                 record(start..out.len(), source);
             }
         }
+        if let Some(title) = index.checked_sub(1).map(|at| sequence[at])
+            && super::charts::titles(title, Some(sequence[index]))
+        {
+            record(start..out.len(), title);
+        }
         joining = element.continues && element.role != Role::Table;
         tight = element.tight;
         before = Some(sequence[index]);
@@ -909,6 +1022,51 @@ pub fn markdown_with_locations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_header_row_in_one_type_keeps_only_type_that_sets_cells_apart() {
+        let cell = |row, col, text: &str, bold: &[(u32, u32)]| Cell {
+            row,
+            col,
+            rowspan: 1,
+            colspan: 1,
+            header: row < 2,
+            text: text.into(),
+            spans: bold
+                .iter()
+                .map(|&(start, end)| Span {
+                    start,
+                    end,
+                    bold: true,
+                    ..Span::default()
+                })
+                .collect(),
+            words: Vec::new(),
+            bbox: Rect::new(0.0, 0.0, 1.0, 1.0),
+        };
+        let cells = vec![
+            cell(0, 0, "Net sales", &[(0, 3), (4, 9)]),
+            cell(0, 1, "2026", &[(0, 4)]),
+            cell(1, 0, "Unit", &[]),
+            cell(1, 1, "EUR", &[(0, 3)]),
+            cell(2, 0, "Total", &[(0, 5)]),
+            cell(2, 1, "17", &[(0, 2)]),
+        ];
+        let element: Element = serde_json::from_value(serde_json::json!({
+            "id": "e1", "page": 1, "role": "table", "text": "", "order": 0, "font_size": 9.0,
+            "bbox": Rect::new(0.0, 0.0, 1.0, 1.0), "origin": "native", "confidence": 1.0,
+            "rows": 3, "cols": 2, "cells": cells
+        }))
+        .unwrap();
+        let text = table(&element, RenderOptions::default(), |_, _, _| {});
+        for kept in [
+            "<th>Net sales</th><th>2026</th>",
+            "<th>Unit</th><th><b>EUR</b></th>",
+            "<td><b>Total</b></td><td><b>17</b></td>",
+        ] {
+            assert!(text.contains(kept), "{text}");
+        }
+    }
 
     #[test]
     fn visible_links_keep_emphasis_and_uri_in_the_source() {

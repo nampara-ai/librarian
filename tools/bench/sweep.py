@@ -5,7 +5,7 @@ zero timeouts. The PDF collections are supplied by the caller and stay outside
 this repository.
 
 usage: sweep.py --librarian BIN [--pdfium LIB] [--library WORKSPACE] [--structure routed|all]
-                [--jobs N] [--timeout S] FOLDER...
+                [--ocr MODE] [--jobs N] [--timeout S] FOLDER...
 """
 import argparse
 import collections
@@ -23,6 +23,7 @@ def main():
     ap.add_argument("--pdfium", type=Path)
     ap.add_argument("--library", type=Path)
     ap.add_argument("--structure", choices=["routed", "all"])
+    ap.add_argument("--ocr", help="value for --ocr of `librarian parse`")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=60)
     ap.add_argument("folders", nargs="+", type=Path)
@@ -37,6 +38,8 @@ def main():
 
     if args.structure:
         base.append(f"--structure={args.structure}")
+    if args.ocr:
+        base.append(f"--ocr={args.ocr}")
 
     def run(path):
         try:
@@ -50,6 +53,8 @@ def main():
         if done.returncode == 0:
             try:
                 summary = json.loads(err.strip().splitlines()[-1])
+                if summary.get("simplified_pages"):
+                    return path, "accounting failure", 0, 0.0, "repaired on pages " + str(summary["simplified_pages"])
                 return path, "parsed", summary["pages"], summary["timing_ms"]["total"], ""
             except (ValueError, KeyError, IndexError):
                 return path, "parsed without summary", 0, 0.0, err[-200:]

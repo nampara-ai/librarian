@@ -56,7 +56,7 @@ struct Cli {
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
     Rip(studio::Rip),
-    /// Print source-addressed table records and arithmetic review hints from an existing parse.
+    /// Print source-addressed table records, inferred captions, headings and warnings about sections, dates, signs, identifiers or totals.
     Records {
         /// Input .layout.json from parse. Keep the output private.
         #[arg(required_unless_present = "schema")]
@@ -64,7 +64,7 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
-        /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
+        /// Compare sparse ledger cells and headings with native PDF words and rules. Flags conflicting or missing readings. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
         /// Print the JSON Schema of the records report.
@@ -119,7 +119,8 @@ enum Command {
         /// Send no image requests to the model.
         #[arg(long)]
         no_vision: bool,
-        /// Omit front matter, title, synopsis, page markers and review notes.
+        /// Omit front matter, title, synopsis, page markers and review notes
+        /// from the Markdown.
         #[arg(long)]
         body_only: bool,
         /// Queue without starting the worker.
@@ -229,6 +230,14 @@ enum Command {
     Show {
         /// Job number.
         id: i64,
+    },
+    /// Show review notes and source coverage for a library job.
+    ///
+    /// Notes remain available for jobs cleaned with --body-only.
+    /// Use --json for all findings and zero-based passage indices.
+    Review {
+        /// Job number.
+        job: i64,
     },
     /// Show what the fast pipeline's editor did to a job: rounds, commands, words changed.
     Changes {
@@ -350,16 +359,20 @@ enum Command {
         /// Include word indices and positioned words in the JSON.
         #[arg(long)]
         words: bool,
-        /// Read pages that have no text with local OCR: the bundled engine when
-        /// it is installed, otherwise Tesseract. Such pages are routed `review`.
-        /// The bundled reader can recheck the script on later lines of a mixed scan.
-        /// Verify amounts and language changes against the original.
+        /// Read pictures of text with local OCR: the bundled engine when it is
+        /// installed, otherwise Tesseract. Pages without text of their own are
+        /// routed `review`. Verify amounts and language changes against the original.
+        /// `auto` is what happens without this option: scans and large regions
+        /// without text are read when an engine is installed, with the installed
+        /// page structure models on pages that come from OCR. The engine starts
+        /// only for a file that needs it. `off` reads no picture. `--ocr` alone
+        /// is `standard`, which also reads small illustrations.
         /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
         /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
         /// doubtful lines with a local vision model, which is much slower.
-        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard")]
-        ocr: Option<OcrEffort>,
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard", default_value = "auto", hide_default_value = true)]
+        ocr: OcrEffort,
         /// The llama-server program that careful reading starts. The default is the one beside this program or an installed one
         #[arg(long, value_name = "PATH")]
         llama_server: Option<PathBuf>,
@@ -459,6 +472,8 @@ enum ConfigCommand {
 }
 #[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
 enum OcrEffort {
+    Auto,
+    Off,
     Selective,
     Multilingual,
     Standard,
@@ -705,12 +720,13 @@ async fn run(cli: Cli) -> Result<u8> {
                 recursive,
                 options,
                 words,
-                ocr: ocr.map(|_| language.as_str()),
-                selective: matches!(ocr, Some(OcrEffort::Selective | OcrEffort::Multilingual)),
-                multilingual: ocr == Some(OcrEffort::Multilingual),
+                ocr: (ocr != OcrEffort::Off).then_some(language.as_str()),
+                selective: matches!(ocr, OcrEffort::Selective | OcrEffort::Multilingual),
+                automatic: ocr == OcrEffort::Auto,
+                multilingual: ocr == OcrEffort::Multilingual,
                 server: llama_server.as_deref(),
                 careful: parse_cmd::Careful {
-                    lines: ocr == Some(OcrEffort::Careful),
+                    lines: ocr == OcrEffort::Careful,
                     tables: structure == Some(StructureScope::Careful),
                 },
                 structure: structure.map(|scope| match scope {
@@ -817,6 +833,13 @@ async fn run(cli: Cli) -> Result<u8> {
         }
         Command::Config { action } => {
             configure(action, &config_path)?;
+            return Ok(0);
+        }
+        Command::Review { job } => {
+            let output = Library::open_for_review(&root)
+                .and_then(|library| review_output(&library, job, cli.json))
+                .map_err(|error| anyhow::Error::msg(ui::clean(&format!("{error:#}"))))?;
+            writeln!(io::stdout().lock(), "{output}")?;
             return Ok(0);
         }
         _ => {}
@@ -1225,6 +1248,14 @@ async fn run(cli: Cli) -> Result<u8> {
         _ => unreachable!(),
     }
     Ok(0)
+}
+
+fn review_output(library: &Library, job: i64, json: bool) -> Result<String> {
+    let report = librarian_native::export::review::report(library, job)?;
+    if json {
+        return Ok(serde_json::to_string_pretty(&report)?);
+    }
+    Ok(report.text())
 }
 
 /// The command line starts the worker whatever the state of the connection

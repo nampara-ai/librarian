@@ -2,6 +2,7 @@
 //! replace a cell. A cell address is scoped to the exact layout artifact.
 mod amounts;
 mod bands;
+mod calendar;
 mod roles;
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
@@ -10,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use amounts::{Check, Figure, Swap};
-pub use bands::{Band, Link};
+pub use bands::{Band, Link, Relation};
 pub use roles::Kind;
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
@@ -44,6 +45,9 @@ pub struct Table {
     pub cols: u32,
     pub header_rows: u32,
     pub header_source: String,
+    /// Stand-alone title or unit rows above a supported period block.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub caption_rows: Vec<u32>,
     pub columns: Vec<Column>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
@@ -225,7 +229,9 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
 
-    let (header_rows, header_source) = roles::interpret(&mut records, e.cols, &mut review);
+    let mut caption_rows = Vec::new();
+    let (header_rows, header_source) =
+        roles::interpret(&mut records, e.cols, &mut caption_rows, &mut review);
     let mut columns: Vec<_> = (0..e.cols)
         .map(|col| Column {
             col,
@@ -236,6 +242,9 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         .collect();
     let headers = &records[..header_rows as usize];
     for (index, row) in headers.iter().enumerate() {
+        if caption_rows.contains(&row.row) {
+            continue;
+        }
         let mut groups = roles::repeated_groups(&headers[index..], e.cols)
             .unwrap_or_default()
             .into_iter();
@@ -277,16 +286,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             review.insert("inferred_group".into());
         }
     }
-    let mut seen = BTreeMap::new();
-    for col in &columns {
-        if !col.path.is_empty()
-            && seen
-                .insert(&col.path, &col.header_cells)
-                .is_some_and(|previous| previous != &col.header_cells)
-        {
-            review.insert("duplicate_header_path".into());
-        }
-    }
+    review_paths(&columns, &mut review);
     let checks = amounts::check(&mut records, &columns, &mut review);
     Ok(Table {
         element: e.id,
@@ -296,12 +296,49 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         cols: e.cols,
         header_rows,
         header_source: header_source.into(),
+        caption_rows,
         columns,
         records,
         checks,
         band: None,
         review,
     })
+}
+
+// Keep literal paths and cell references even if two displayed dates
+// could mean the same day. Match under a common date order and parent.
+// A spanning header repeated by expansion is still one printed cell.
+fn review_paths(columns: &[Column], review: &mut BTreeSet<String>) {
+    let mut dates = BTreeMap::new();
+    let mut seen = BTreeMap::new();
+    for col in columns {
+        if !col.path.is_empty()
+            && seen
+                .insert(&col.path, &col.header_cells)
+                .is_some_and(|previous| previous != &col.header_cells)
+        {
+            review.insert("duplicate_header_path".into());
+        }
+
+        let Some((leaf, parents)) = col.path.split_last() else {
+            continue;
+        };
+        match calendar::readings(leaf) {
+            Ok(None) => (),
+            Err(()) => {
+                review.insert("invalid_header_date".into());
+            }
+            Ok(Some(pair)) => {
+                for (order, day) in pair.into_iter().enumerate() {
+                    if let Some(previous) = dates.insert((parents, order, day), leaf)
+                        && previous != leaf
+                    {
+                        review.insert("possible_date_alias".into());
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

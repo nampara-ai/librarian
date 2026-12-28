@@ -129,9 +129,27 @@ def result(example, source, markdown, layout):
 
 
 def html_tables(markdown):
-    from parse_bench.inference.providers.parse.markitdown import MarkItDownProvider
+    """Pipe tables as HTML, read by the rules of GitHub's Markdown: the evaluator
+    takes the inside of an HTML table as it stands, so a mark such as ~~5~~ or an
+    escape such as \\$ has to be resolved here, as every reader of the file does."""
+    from markdown_it import MarkdownIt
 
-    return MarkItDownProvider._convert_md_tables_to_html(markdown)
+    reader = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
+    out, rows = [], []
+
+    def flush():
+        made = reader.render("\n".join(rows)).strip() if len(rows) > 1 else ""
+        out.extend([made] if made.startswith("<table>") else rows)
+        rows.clear()
+
+    for line in markdown.split("\n"):
+        if line.strip().startswith("|"):
+            rows.append(line)
+            continue
+        flush()
+        out.append(line)
+    flush()
+    return "\n".join(out)
 
 
 def cases(part, args):

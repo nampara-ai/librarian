@@ -4,7 +4,7 @@ These scripts fill the schemas of [ExtractBench](https://huggingface.co/datasets
 
 1. Put `short.jsonl` of the data set and the PDF files under `data/eb/`, and the scorer of the benchmark under `scorer/`.
 2. `python split.py` writes `split.json`, the types and the two halves.
-3. `librarian parse FOLDER -o layouts/NAME --words --structure=all --ocr` parses the documents. Leave out `--structure` and `--ocr` to measure `--fast`.
+3. `librarian parse FOLDER -o layouts/NAME --words --structure=all --ocr` parses the documents. Use `--ocr=off` without `--structure` to measure `--fast`.
 4. `cargo build --release -p librarian-core --example pointing` builds the program that fills many schemas in one process.
 5. `python run.py layouts/NAME runs/NAME --bin PROGRAM` fills and scores the development half. `--half hold` does the same for the held-out half. Read only its totals.
 

@@ -2,6 +2,8 @@
 
 27 December 2026. Private engineering trial on top of Root's Studio branch at `184bbfd`. The ordinary parser, Studio editor, OCR configuration, Markdown and layout format keep their previous behavior. Review this feature as a separate read-only operation.
 
+[Second trial](transfer/README.md) covers calendar headings in Excel, new annual statements, conflicts between PDF readings, regression checks and operating costs. The results below describe the first trial.
+
 ## Try it
 
 Run in a private scratch directory. Use a fresh output path. Native PDF extraction uses the existing PDFium installation. No language model, new runtime dependency or remote service participates in the projection.

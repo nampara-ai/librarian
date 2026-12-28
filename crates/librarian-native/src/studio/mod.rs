@@ -46,14 +46,16 @@ pub enum JobIssue {
     RefinementCheck(u32),
 }
 
-/// The UI must distinguish an unsuccessful edit from a committed edit whose
-/// final directory sync failed. Other validation errors leave disk unchanged.
+/// A final check can fail after publication. Installing a PNG alone does
+/// not commit a history edit.
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
     #[error("Project is busy. Wait for other project operations to finish, then retry")]
     Busy,
     #[error("Stale revision. Reopen the project before applying changes")]
     Stale,
+    #[error("The project folder or block map was replaced. Reopen the intended project")]
+    Moved,
     #[error(
         "Page {0} uses unsupported source words. Import source.pdf as a new project. Keep this project to compare your saved edits."
     )]
@@ -72,6 +74,10 @@ pub enum ProjectError {
         "Inspection status {0} published but durability is unconfirmed. Reopen before retrying."
     )]
     InspectionsPublished(String),
+    #[error(
+        "PNG {0} was installed but the final check failed. No history edit was made. Reopen the intended project and check the image before retrying."
+    )]
+    ImagePublished(blake3::Hash),
 }
 
 #[cfg(target_os = "macos")]

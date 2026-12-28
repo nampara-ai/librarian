@@ -1,17 +1,23 @@
 (function () {
   'use strict';
-  const {tag,button,notice,error,imageURI} = studioUI;
+  const {tag,button,notice,error,imageURI,points} = studioUI;
   const clip = (n,a,b) => Math.max(a, Math.min(n,b));
   const sides = ['nw','n','ne','e','se','s','sw','w'];
   const different = (a,b) => !a || !b || ['x','y','w','h'].some(k => Math.abs(a[k]-b[k])>.01);
   const area = r => r.w*r.h;
   const roleVisible = b => !b.removed && b.role!=='hidden' && ['content','index','contents','divider','running'].includes(b.layer);
   const contains = (r,p) => p.x>=r.x && p.y>=r.y && p.x<=r.x+r.w && p.y<=r.y+r.h;
+  function fromEdges(base,x,y,right,bottom) {
+    // Recomputing an unchanged size as (x + width) - x can lose precision.
+    return {x,y,
+      w:x===base.x && right===base.x+base.w ? base.w : right-x,
+      h:y===base.y && bottom===base.y+base.h ? base.h : bottom-y};
+  }
   function clipped(r,w,h) {
     if (!r) return null;
     const x=clip(r.x,0,w), y=clip(r.y,0,h);
-    const size={x,y,w:clip(r.x+r.w,0,w)-x,h:clip(r.y+r.h,0,h)-y};
-    return size.w>0 && size.h>0 ? size : null;
+    const right=clip(r.x+r.w,0,w), bottom=clip(r.y+r.h,0,h);
+    return right>x && bottom>y ? fromEdges(r,x,y,right,bottom) : null;
   }
   function bounds(boxes) {
     let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;
@@ -358,15 +364,24 @@
       const slots=[...(markers.words||[]),...(markers.other_words||[])];
       const r=clipped(bounds(wordBoxes(slots)) || markers.rect,page.width,page.height);
       if (!r) { lens.hidden=true; return; }
+      // A raised_mark finding uses consecutive source slots. Include the
+      // baseline in the strip, keeping the outline on the disputed ink.
+      let line=r;
+      if (markers.raisedMark) {
+        const i=markers.words[0], neighbors=wordBoxes([i-1,i+1]);
+        if (neighbors.length===2) line=clipped(bounds([r,...neighbors]),page.width,page.height) || r;
+      }
       lens.hidden=false;
       const w=windowBox.clientWidth,h=windowBox.clientHeight;
-      const factor=Math.max(.01,Math.min(5.5,36/r.h,(w-24)/r.w,(h-16)/r.h));
+      const factor=Math.max(.01,Math.min(5.5,36/r.h,(w-24)/r.w,(h-16)/line.h));
       const shift=(start,span,total,extent)=> {
         const size=total*factor;
         return size<extent ? (extent-size)/2 : clip(extent/2-(start+span/2)*factor,extent-size,0);
       };
-      const x=shift(r.x,r.w,page.width,w);
-      const y=shift(r.y,r.h,page.height,h);
+      // Center the mark when the full words would run off the strip.
+      const across=line.w*factor<=w-24 ? line : r;
+      const x=shift(across.x,across.w,page.width,w);
+      const y=shift(line.y,line.h,page.height,h);
       if (detail.src!==scan.src) detail.src=scan.src;
       detail.style.cssText='width:'+page.width*factor+'px;height:'+page.height*factor+'px;left:'+x+'px;top:'+y+'px';
       const rect={x:x+r.x*factor,y:y+r.y*factor,w:r.w*factor,h:r.h*factor};
@@ -378,12 +393,25 @@
       markers=null;
       highlight();
     }
+    // A page can open without word coordinates if its full reply was too
+    // large. Showing the page alone cannot attest to the selected words.
+    const markerLimit=1500;
+    function locatedWords(question) {
+      if (!question.words?.length) return false;
+      return [question.words,question.other_words || []].every(group=>
+        group.length<=markerLimit && group.every(i=>Number.isSafeInteger(i) && i>=0 &&
+          clipped(page.words?.[i]?.bbox,page.width,page.height)));
+    }
     async function located(question) {
       const before=seq;
       await firstFrame;
       if (seq!==before || markers!==question || mode!=='source' || !page) return false;
       if (!visible) {
         notice('Refresh to load the original page before reviewing this item.',true);
+        return false;
+      }
+      if (!locatedWords(question)) {
+        notice('The PDF could not highlight every word in this reading. Inspect the original before editing.',true);
         return false;
       }
       return true;
@@ -402,7 +430,7 @@
       if (rect && visible && !crop && !draw && !drag?.next) layer(hints,'cell-focus',rect);
       if (!page || !markers || crop) return;
       const add=(slots,cls)=>{
-        for (const r of wordBoxes(slots).slice(0,1500)) layer(hints,cls,r);
+        for (const r of wordBoxes(slots).slice(0,markerLimit)) layer(hints,cls,r);
       };
       add(markers.words,'marker'); add(markers.other_words,'marker competing');
       if (markers.rect) layer(hints,'marker target',markers.rect);
@@ -502,7 +530,7 @@
         input.type='number'; input.step='any'; input.required=true;
         input.min=key==='x'||key==='y'?0:0.001;
         input.max=key==='x'||key==='w'?page.width:page.height;
-        input.addEventListener('input',readFields);
+        input.addEventListener('input',()=>readField(key));
         fields[key]=input; label.append(input); group.append(label);
       }
       const hint=tag('div','crop-hint'), actions=tag('div','crop-actions');
@@ -510,34 +538,45 @@
       const cancel=button('Cancel',null,endTool,'quiet');
       const apply=button(onInsert?'Add image':'Apply crop','check',submit,'primary');
       actions.append(hint,cancel,apply);
-      let pending=false;
-      function validate(r) {
-        const bad=Object.keys(fields).filter(k=>!fields[k].validity.valid || !Number.isFinite(r[k]));
+      const pageSize=` · ${points(page.width,fields.x)} × ${points(page.height,fields.y)} pt`;
+      const baseline={};
+      let pending=false, draft;
+      function validate() {
+        const bad=Object.keys(fields).filter(k=>!fields[k].validity.valid || !Number.isFinite(draft[k]));
         let message='X, Y ≥ 0 · Width, height ≥ 0.001 pt';
         if (bad.some(k=>fields[k].validity.rangeOverflow)) message='Value exceeds page size.';
         if (!bad.length) {
-          if (r.x+r.w>page.width) bad.push('x','w');
-          if (r.y+r.h>page.height) bad.push('y','h');
+          if (draft.x+draft.w>page.width) bad.push('x','w');
+          if (draft.y+draft.h>page.height) bad.push('y','h');
           message='Crop extends beyond the page.';
         }
         for (const k in fields) fields[k].setAttribute('aria-invalid',String(bad.includes(k)));
-        hint.textContent=(bad.length?message:'PDF source · top left')+` · ${page.width} × ${page.height} pt`;
+        hint.textContent=(bad.length?message:'PDF source · top left')+pageSize;
         apply.disabled=pending || !!bad.length;
         return !bad.length;
       }
-      function readFields() {
-        const r={};
-        for (const k in fields) r[k]=fields[k].valueAsNumber;
-        if (!validate(r)) return;
-        crop=r; renderSelection(); showRect(crop);
+      function readField(key) {
+        // Keep incomplete edits separate from the last valid crop. Never reparse untouched fields.
+        const input=fields[key], base=baseline[key];
+        const same=input.value!=='' && input.value===base.display;
+        input.title=same ? base.full+' pt' : '';
+        draft={...draft,[key]:same ? base.full : input.valueAsNumber};
+        if (!validate()) return;
+        crop=draft; renderSelection(); showRect(crop);
       }
       function sync(r) {
-        for (const k in fields) fields[k].value=r===empty && !['x','y'].includes(k)?'':String(r[k]);
+        draft=r;
+        for (const k in fields) {
+          const input=fields[k];
+          input.value=r===empty && (k==='w'||k==='h') ? '' : points(r[k],input);
+          baseline[k]={display:input.value,full:r[k]};
+          input.title=input.value ? String(r[k])+' pt' : '';
+        }
         if (r===empty) {
           for (const input of Object.values(fields)) input.removeAttribute('aria-invalid');
           hint.textContent='Drag on the PDF or enter a rectangle in points from the top left.';
           apply.disabled=true;
-        } else validate(r);
+        } else validate();
       }
       function focus() { fields.x.focus({preventScroll:true}); fields.x.select(); }
       function restore() {
@@ -548,7 +587,7 @@
         if (pending || locked || drag || !crop || apply.disabled || cropEditor!==editor) return;
         const bbox=crop;
         const current=()=>cropEditor===editor && selected===block && crop===bbox &&
-          mode==='edit' && !locked && !drag && validate(bbox);
+          mode==='edit' && !locked && !drag && validate();
         pending=apply.disabled=true;
         try {
           if (onInsert) {
@@ -565,7 +604,7 @@
           pending=false;
           if (cropEditor===editor) {
             // A cancelled confirmation leaves the same coordinates editable.
-            validate(crop); focus();
+            validate(); focus();
           }
         }
       }
@@ -694,14 +733,14 @@
         let {x,y}=start, r=x+start.w, b=y+start.h;
         const minW=Math.min(start.w,3),minH=Math.min(start.h,3);
         if (d.how==='move') {
-          x=clip(x+deltaX,0,w-start.w); y=clip(y+deltaY,0,h-start.h); r=x+start.w; b=y+start.h;
+          d.next={...start,x:clip(x+deltaX,0,w-start.w),y:clip(y+deltaY,0,h-start.h)};
         } else {
           if (d.how.includes('w')) x=clip(x+deltaX,0,r-minW);
           if (d.how.includes('e')) r=clip(r+deltaX,x+minW,w);
           if (d.how.includes('n')) y=clip(y+deltaY,0,b-minH);
           if (d.how.includes('s')) b=clip(b+deltaY,y+minH,h);
+          d.next=fromEdges(start,x,y,r,b);
         }
-        d.next={x,y,w:r-x,h:b-y};
       }
       hover.hidden=true; box.hidden=false;
       ratio(d.next,box);
@@ -751,7 +790,7 @@
     });
     window.addEventListener('blur',()=>{ hold=false; cancelDrag(); updateTool(); });
     function shows(question,model,block) {
-      return visible && mode==='source' && page===model && markers===question && selected===block &&
+      return visible && mode==='source' && page===model && markers===question && selected===block && locatedWords(question) &&
         !selectedCell && !crop && page.page.page===question.page && (selected?.id ?? null)===(question.block ?? null);
     }
     return {load,hide,select,located,release,shows,mode:setMode,tool:chooseTool,busy,zoom:changeZoom,outline,crop:startCrop,

@@ -32,6 +32,8 @@ pub struct Request<'a> {
     pub pdfium: Option<&'a Path>,
     pub ocr: Option<&'a str>,
     pub selective: bool,
+    /// Read scans when an engine is installed. The choice of regions is the selective one.
+    pub automatic: bool,
     pub multilingual: bool,
     pub server: Option<&'a Path>,
     pub careful: Careful,
@@ -115,6 +117,9 @@ pub struct Parsed {
     pub ocr_pages: u32,
     #[serde(default)]
     pub structure_pages: u32,
+    /// Pages laid out from their words alone after a failed accounting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub simplified_pages: Vec<u32>,
     pub words: u32,
     pub elements: u32,
     pub roles: BTreeMap<String, u32>,
@@ -162,6 +167,7 @@ impl Parsed {
             "pages": self.pages,
             "ocr_pages": self.ocr_pages,
             "structure_pages": self.structure_pages,
+            "simplified_pages": self.simplified_pages,
             "words": self.words,
             "elements": self.elements,
             "roles": self.roles,
@@ -422,16 +428,23 @@ fn visual_runtimes(request: &Request<'_>) -> Result<BTreeMap<String, Option<Stri
         library.as_deref().map(runtime_digest).transpose()?,
     );
     let root = request.root.join("engines");
+    if request.automatic {
+        let scans = ["onnxruntime", "det", "rec"].iter();
+        for folder in scans.chain(assets::LANGUAGES).chain(assets::STRUCTURE) {
+            values.insert((*folder).into(), assets::pinned(&root, folder).ok());
+        }
+    }
     let mut add = |folder: &str, name: &str| -> Result<()> {
         let path = assets::locate(&root, folder, name).ok();
         let digest = path.as_deref().map(runtime_digest).transpose()?;
         values.insert(format!("{folder}/{name}"), digest);
         Ok(())
     };
-    if request.structure.is_some() || request.ocr.is_some() {
+    let read = request.ocr.is_some() && !request.automatic;
+    if request.structure.is_some() || read {
         add("onnxruntime", assets::runtime_name())?;
     }
-    if request.ocr.is_some() {
+    if read {
         for folder in ["det", "rec"].iter().chain(assets::LANGUAGES) {
             add(folder, "inference.onnx")?;
             add(folder, "inference.yml")?;
@@ -470,6 +483,9 @@ fn work(
     ];
     if request.selective {
         settings.push("selective".into());
+    }
+    if request.automatic {
+        settings.push("automatic".into());
     }
     if request.multilingual {
         settings.push("multilingual".into());
@@ -691,6 +707,16 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             println!("Pages: {}", routing_words(&file.routing));
             if file.ocr_pages > 0 {
                 println!("Pages read by local OCR: {}", file.ocr_pages);
+            }
+            if !file.simplified_pages.is_empty() {
+                println!(
+                    "Pages laid out from their words alone, to be checked: {}",
+                    file.simplified_pages
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
                 println!("Wrote {}", path.display());

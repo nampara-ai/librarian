@@ -45,6 +45,10 @@ fn decimal<S: serde::Serializer>(value: &i128, s: S) -> Result<S::Ok, S::Error> 
 }
 
 pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
+    parse(raw, false)
+}
+
+fn parse(raw: &str, tenths: bool) -> Option<(i128, Option<char>)> {
     let s = raw.trim();
     if s.len() > 40 {
         return None;
@@ -74,10 +78,13 @@ pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
     let symbol = outer.or(inner);
     let s = s[inner.map_or(0, char::len_utf8)..].trim_start();
     let (whole, fraction) = if let Some((a, b)) = s.split_once('.') {
-        if b.len() != 2 || !b.bytes().all(|c| c.is_ascii_digit()) {
+        if !(b.len() == 2 || (tenths && b.len() == 1)) || !b.bytes().all(|c| c.is_ascii_digit()) {
             return None;
         }
-        (a, b.parse::<i128>().ok()?)
+        (
+            a,
+            b.parse::<i128>().ok()? * if b.len() == 1 { 10 } else { 1 },
+        )
     } else {
         (s, 0)
     };
@@ -106,11 +113,237 @@ pub(super) fn amount(raw: &str) -> Option<(i128, Option<char>)> {
     ))
 }
 
-// A printed symbol and parentheses may occupy separate cells in an SEC
-// filing. Group fragments only within the very same physical leaf header.
-fn values(row: &Row, columns: &[Column]) -> (Vec<Figure>, bool) {
+// Avoid converting reference numbers and dates to ordinary amounts.
+fn identifier(s: &str) -> bool {
+    let mut previous = "";
+    for w in s
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let any = |choices: &[&str]| choices.iter().any(|t| w.eq_ignore_ascii_case(t));
+        if any(&[
+            "id",
+            "identifier",
+            "code",
+            "sku",
+            "isbn",
+            "zip",
+            "postcode",
+            "ssn",
+            "vin",
+            "routing",
+            "iban",
+            "ein",
+            "tin",
+            "upc",
+            "gtin",
+            "cik",
+            "cusip",
+            "phone",
+            "telephone",
+            "fax",
+            "mobile",
+            "serial",
+            "ref",
+            "reference",
+            "dob",
+        ]) || (any(&["number", "no", "num", "nbr"])
+            && [
+                "account",
+                "acct",
+                "invoice",
+                "case",
+                "matter",
+                "file",
+                "docket",
+                "tracking",
+                "check",
+                "order",
+                "receipt",
+                "claim",
+                "license",
+                "policy",
+                "part",
+                "item",
+                "customer",
+                "patient",
+                "employee",
+                "badge",
+                "permit",
+                "member",
+                "tax",
+                "registration",
+                "document",
+                "contract",
+                "parcel",
+                "batch",
+                "lot",
+                "model",
+            ]
+            .iter()
+            .any(|t| previous.eq_ignore_ascii_case(t)))
+        {
+            return true;
+        }
+        previous = w;
+    }
+    s.trim_end().ends_with('#') || s.eq_ignore_ascii_case("year") || s.eq_ignore_ascii_case("date")
+}
+
+// A number printed as 2024 can be a count or a year. Require a calendar
+// heading and uniform four-digit data to infer a year-valued column.
+fn calendar(s: &str) -> bool {
+    let t = s.trim().trim_end_matches(':');
+    if t.len() > 80 || t.contains(['$', '£', '€', '¥', '%']) || t.chars().any(char::is_numeric)
+    {
+        return false;
+    }
+    let mut last = "";
+    for w in t
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+    {
+        if last.eq_ignore_ascii_case("to") && w.eq_ignore_ascii_case("date") {
+            return false;
+        }
+        if [
+            "per", "each", "every", "prior", "current", "previous", "next", "full", "ending",
+            "ended", "over", "same", "this",
+        ]
+        .iter()
+        .any(|t| w.eq_ignore_ascii_case(t))
+        {
+            return false;
+        }
+        last = w;
+    }
+    [
+        "year",
+        "date",
+        "founded",
+        "opened",
+        "closed",
+        "established",
+        "born",
+        "hired",
+        "joined",
+        "retired",
+        "graduated",
+        "started",
+        "built",
+        "issued",
+        "expires",
+        "acquired",
+        "admitted",
+        "incorporated",
+    ]
+    .iter()
+    .any(|t| last.eq_ignore_ascii_case(t))
+}
+
+// Shape check for a possible compact date. No claim of a valid date.
+fn calendar_number(s: &str) -> bool {
+    if !matches!(s.len(), 4 | 8) || !s.bytes().all(|v| v.is_ascii_digit()) {
+        return false;
+    }
+    matches!(s[..4].parse::<u16>(), Ok(1800..=2199))
+        && (s.len() == 4
+            || (matches!(s[4..6].parse::<u8>(), Ok(1..=12))
+                && matches!(s[6..].parse::<u8>(), Ok(1..=31))))
+}
+
+fn guarded_columns(rows: &[Row], columns: &[Column]) -> (Vec<bool>, Vec<bool>) {
+    let mut protected: Vec<_> = columns
+        .iter()
+        .map(|c| c.path.iter().any(|s| identifier(s)))
+        .collect();
+    let mut years = vec![0_u32; columns.len()];
+    let mut number_columns = vec![false; columns.len()];
+    for c in rows
+        .iter()
+        .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
+        .flat_map(|r| &r.cells)
+    {
+        let text = c.text.trim();
+        if c.rowspan != 1 || c.colspan != 1 || text.is_empty() {
+            continue;
+        }
+        let k = c.col as usize;
+        if text.bytes().any(|v| v.is_ascii_digit()) {
+            number_columns[k] = true;
+        }
+        if calendar_number(text) {
+            years[k] = years[k].saturating_add(1);
+        } else if !matches!(text, "–" | "—" | "-") {
+            years[k] = u32::MAX;
+        }
+    }
+    for (i, c) in columns.iter().enumerate() {
+        if (2..u32::MAX).contains(&years[i]) && c.path.last().is_some_and(|s| calendar(s)) {
+            protected[i] = true;
+        }
+    }
+    (protected, number_columns)
+}
+
+fn marker(s: &str) -> bool {
+    let s = s.trim();
+    // A hyphen inside a word is not a free-standing sign.
+    if let Some((a, b)) = s.split_once('-')
+        && a.chars().next_back().is_some_and(char::is_alphabetic)
+        && b.starts_with(char::is_alphabetic)
+        && a.chars().chain(b.chars()).all(char::is_alphabetic)
+    {
+        return false;
+    }
+    !s.is_empty()
+        && !s.chars().any(char::is_numeric)
+        && s.chars().any(|c| {
+            matches!(
+                c,
+                '(' | ')'
+                    | '-'
+                    | '−'
+                    | '–'
+                    | '—'
+                    | '$'
+                    | '£'
+                    | '€'
+                    | '¥'
+                    | '%'
+                    | '+'
+                    | '±'
+                    | '﹣'
+                    | '－'
+                    | '\u{20a0}'..='\u{20cf}'
+            )
+        })
+        && s.chars().filter(|c| c.is_alphabetic()).take(5).count() <= 4
+}
+
+// When a detached sign precedes a currency designator it can affect the
+// following number. A dash by itself may also be a trailing minus.
+fn forward_only(s: &str) -> bool {
+    let s = s.trim();
+    s.starts_with(['−', '-', '–', '—', '('])
+        && s.chars().skip(1).any(|c| {
+            c.is_alphabetic() || matches!(c, '$' | '£' | '€' | '¥' | '\u{20a0}'..='\u{20cf}')
+        })
+}
+
+// Compare complete paths. A note spanning all values can give different
+// periods the same terminal anchor. Grouping by that anchor would join them.
+fn values(
+    row: &Row,
+    columns: &[Column],
+    protected: &[bool],
+    number_columns: &[bool],
+    tenths: bool,
+    review: &mut BTreeSet<String>,
+) -> (Vec<Figure>, bool) {
     let mut out = Vec::new();
     let mut complete = true;
+    let mut blocked = std::collections::BTreeMap::new();
     let Some(label) = row
         .cells
         .first()
@@ -118,18 +351,25 @@ fn values(row: &Row, columns: &[Column]) -> (Vec<Figure>, bool) {
     else {
         return (out, false);
     };
-    let anchor = |col: u32| columns[col as usize].header_cells.last().copied();
-    // A sign with no supporting header of its own may refer across a
-    // boundary. In this case keep the entire row as source text.
+    // Some layouts place the detached currency designator in the stub.
+    // "USD−" may look alphabetic enough to be treated as a row name.
+    let stub = label.text.trim();
+    if marker(stub)
+        && (stub.starts_with(['-', '−', '–', '—', '﹣', '－', '('])
+            || stub.ends_with(['-', '−', '–', '—', '﹣', '－']))
+    {
+        review.insert("unbound_marker".into());
+        return (out, false);
+    }
+    let anchor = |col: u32| columns[col as usize].header_cells.as_slice();
     for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
         let mut buffer = String::new();
         let mut parts = Vec::new();
         let mut number = None;
         let mut valid = true;
         let header = anchor(group[0].col);
-        if header.is_some() && header == anchor(label.col) {
-            complete = false;
-            continue;
+        if !header.is_empty() && header == anchor(label.col) {
+            valid = false;
         }
         let mut last = None;
         for c in group.iter().filter(|c| !c.text.trim().is_empty()) {
@@ -152,6 +392,43 @@ fn values(row: &Row, columns: &[Column]) -> (Vec<Figure>, bool) {
             parts.push(c.col);
             buffer.push_str(text);
         }
+        // An orphan marker can negate a neighboring figure or change
+        // its unit. Quarantine both sides including gaps, retain only
+        // independently headed numeric siblings, and skip the total.
+        let parsed = valid.then(|| parse(&buffer, tenths)).flatten();
+        if parsed.is_none() && group.iter().any(|c| marker(&c.text)) {
+            // A dash in a separately headed column which holds numbers
+            // in other rows can stand for a missing value. A free-standing
+            // sign in a gutter or underneath a stub lacks that evidence.
+            let currency_tail = buffer.strip_prefix(['$', '£', '€', '¥']).map(str::trim);
+            let placeholder = valid
+                && !header.is_empty()
+                && (matches!(buffer.as_str(), "–" | "—")
+                    || matches!(currency_tail, Some("–" | "—" | "-" | "−")))
+                && group.iter().any(|c| {
+                    c.text.trim_end().ends_with(['-', '−', '–', '—'])
+                        && (c.col..c.col + c.colspan).any(|k| number_columns[k as usize])
+                });
+            // A supported numeric rate and its percent glyph already
+            // share an address. It is not an amount and neither of its
+            // neighbours depends on the glyph.
+            let percentage = valid
+                && !header.is_empty()
+                && buffer
+                    .strip_suffix('%')
+                    .and_then(|v| parse(v, true))
+                    .is_some_and(|(_, symbol)| symbol.is_none());
+            if !(placeholder || percentage) {
+                review.insert("unbound_marker".into());
+                let prefix = valid
+                    && number.is_none()
+                    && (forward_only(&buffer)
+                        || matches!(currency_tail, Some("–" | "—" | "-" | "−")));
+                blocked.insert(group[0].col, !prefix);
+            }
+            complete = false;
+            continue;
+        }
         if !valid {
             complete = false;
             continue;
@@ -159,14 +436,16 @@ fn values(row: &Row, columns: &[Column]) -> (Vec<Figure>, bool) {
         if buffer.is_empty() {
             continue;
         }
-        if matches!(
-            buffer.as_str(),
-            "(" | ")" | "-" | "−" | "$" | "£" | "€" | "¥" | "%" | "+"
-        ) {
-            return (vec![], false);
-        }
-        if let (Some(col), Some(header), Some((cents, symbol))) = (number, header, amount(&buffer))
-        {
+        if let (Some(col), Some(&header), Some((cents, symbol))) = (number, header.last(), parsed) {
+            if protected[col as usize]
+                || (buffer.len() > 1
+                    && buffer.starts_with('0')
+                    && buffer.bytes().all(|b| b.is_ascii_digit()))
+            {
+                complete = false;
+                review.insert("possible_identifier".into());
+                continue;
+            }
             out.push(Figure {
                 cents,
                 symbol,
@@ -179,6 +458,30 @@ fn values(row: &Row, columns: &[Column]) -> (Vec<Figure>, bool) {
             // numeric siblings stay addressable. No arithmetic on this row.
             complete = false;
         }
+    }
+    if !blocked.is_empty() {
+        let mut unsafe_cols = BTreeSet::new();
+        let mut last = None;
+        let mut pending = false;
+        for group in row.cells[1..].chunk_by(|a, b| anchor(a.col) == anchor(b.col)) {
+            let col = group[0].col;
+            if let Some(&backward) = blocked.get(&col) {
+                if backward && let Some(c) = last {
+                    unsafe_cols.insert(c);
+                }
+                pending = true;
+            } else if let Some(c) = group
+                .iter()
+                .find(|c| c.text.bytes().any(|b| b.is_ascii_digit()))
+            {
+                if pending {
+                    unsafe_cols.insert(c.col);
+                }
+                pending = false;
+                last = Some(c.col);
+            }
+        }
+        out.retain(|f| !unsafe_cols.contains(&f.col));
     }
     complete &= !out.is_empty();
     (out, complete)
@@ -227,7 +530,10 @@ fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
         for (i, v) in fields.iter().enumerate() {
             // A running balance or intervening subtotal can make the
             // flat sum uninformative. Do not drop those terms to force a fit.
-            if v.header != result[i].header {
+            if v.header != result[i].header
+                || columns[v.col as usize].header_cells
+                    != columns[result[i].col as usize].header_cells
+            {
                 return None;
             }
             if let Some(s) = v.symbol
@@ -284,11 +590,28 @@ pub(super) fn check(
     review: &mut BTreeSet<String>,
 ) -> Vec<Check> {
     let mut out = Vec::new();
+    let (protected, number_columns) = guarded_columns(rows, columns);
+    let tenths = rows
+        .iter()
+        .flat_map(|r| &r.cells)
+        .any(|c| c.text.contains(['$', '£', '€', '¥']) || super::roles::scale(&c.text));
     for r in rows
         .iter_mut()
         .filter(|r| matches!(r.role, Kind::Data | Kind::Total))
     {
-        (r.figures, r.complete_figures) = values(r, columns);
+        (r.figures, r.complete_figures) =
+            values(r, columns, &protected, &number_columns, tenths, review);
+        if review.contains("ambiguous_total")
+            && r.cells.first().is_some_and(|c| {
+                c.text
+                    .split_whitespace()
+                    .next()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("total"))
+            })
+            && r.role == Kind::Data
+        {
+            r.complete_figures = false;
+        }
     }
     let mut first = 0;
     for (i, row) in rows.iter().enumerate() {
@@ -337,7 +660,7 @@ pub(super) fn suffixes(rows: &[Row], columns: &[Column]) -> Vec<usize> {
                         && a.rowspan == 1
                         && left.len() <= 39
                         && left.contains('(')
-                        && amount(&format!("{left})")).is_some()
+                        && parse(&format!("{left})"), true).is_some()
                 });
             eligible[k] = Some(eligible[k].unwrap_or(true) && valid);
             previous = Some(c);

@@ -158,6 +158,75 @@ pub(crate) fn render_page(page: &PdfPage<'_>, width: f32) -> Result<DynamicImage
         .as_image()?)
 }
 
+/// The darkness of the page in a grid of cells over a small area. What stands
+/// there is turned clockwise by some quarter turns, and the grid is turned back.
+pub(super) fn cells(
+    page: &PdfPage<'_>,
+    (width, height): (f32, f32),
+    rect: Rect,
+    side: usize,
+    turns: u8,
+) -> Option<Vec<f32>> {
+    const PIXELS: f32 = 80.0;
+    const WIDEST: f32 = 60_000.0;
+    let r = clipped(rect, width, height)?;
+    let scale = (PIXELS / r.h.min(r.w).max(0.5)).min(WIDEST / width.max(height));
+    let (left, top) = ((r.x * scale).floor(), (r.y * scale).floor());
+    let across = ((r.right() * scale).ceil() - left) as i32;
+    let down = ((r.bottom() * scale).ceil() - top) as i32;
+    if !(1..=2000).contains(&across) || !(1..=2000).contains(&down) {
+        return None;
+    }
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(
+            (width * scale).round() as i32,
+            (height * scale).round() as i32,
+        )
+        .limit_render_image_cache_size(true)
+        .set_origin(-(left as i32), -(top as i32));
+    let mut bitmap = PdfBitmap::empty(across, down, PdfBitmapFormat::default()).ok()?;
+    page.render_into_bitmap_with_config(&mut bitmap, &config)
+        .ok()?;
+    let image = bitmap.as_image().ok()?.to_luma8();
+    let mut sums = vec![(0.0_f32, 0_u32); side * side];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let place = |at: u32, first: f32, from: f32, size: f32| {
+            let part = (at as f32 + 0.5 + first - from * scale) / (size * scale);
+            (0.0..1.0)
+                .contains(&part)
+                .then_some((part * side as f32) as usize)
+        };
+        if let (Some(column), Some(row)) = (place(x, left, r.x, r.w), place(y, top, r.y, r.h)) {
+            let cell = &mut sums[row.min(side - 1) * side + column.min(side - 1)];
+            cell.0 += 1.0 - f32::from(pixel.0[0]) / 255.0;
+            cell.1 += 1;
+        }
+    }
+    // In an area with fewer pixels than cells, some cells have no pixel centre.
+    let nearest = |at: usize, first: f32, from: f32, size: f32, most: u32| {
+        let part = (at as f32 + 0.5) / side as f32;
+        (((from + part * size) * scale - first) as u32).min(most - 1)
+    };
+    let drawn = |row: usize, column: usize| match sums[row * side + column] {
+        (_, 0) => {
+            let x = nearest(column, left, r.x, r.w, image.width());
+            let y = nearest(row, top, r.y, r.h, image.height());
+            1.0 - f32::from(image.get_pixel(x, y).0[0]) / 255.0
+        }
+        (sum, count) => sum / count as f32,
+    };
+    let cells = (0..side * side).map(|at| {
+        let (row, column) = standing((at / side, at % side), side - 1, turns);
+        drawn(row, column)
+    });
+    Some(cells.collect())
+}
+
+/// Where a cell of an upright drawing stands after some clockwise quarter turns.
+fn standing((row, column): (usize, usize), last: usize, turns: u8) -> (usize, usize) {
+    (0..turns % 4).fold((row, column), |(row, column), _| (column, last - row))
+}
+
 /// Use a smaller bitmap for a single export crop, or return None to render the page.
 pub(crate) fn try_render_crop(
     page: &PdfPage<'_>,
@@ -165,6 +234,30 @@ pub(crate) fn try_render_crop(
     height: f32,
     rect: Rect,
 ) -> Option<DynamicImage> {
+    window_at(page, width, height, rect, target_width(width), MAX_HEIGHT).map(|v| v.0)
+}
+
+// No full-page high resolution bitmap. Limit the frame dimensions and
+// allocate only the requested band at up to eight pixels per point.
+pub(super) fn mark_crop(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+) -> Option<(DynamicImage, Rect)> {
+    let scale = (1_200_000.0 / rect.area()).sqrt().min(8.0);
+    let target = (width * scale).round().clamp(1., 8192.) as i32;
+    window_at(page, width, height, rect, target, 8192)
+}
+
+fn window_at(
+    page: &PdfPage<'_>,
+    width: f32,
+    height: f32,
+    rect: Rect,
+    target: i32,
+    max_height: i32,
+) -> Option<(DynamicImage, Rect)> {
     let (pw, ph) = (page.width().value, page.height().value);
     if ![width, height, pw, ph]
         .iter()
@@ -176,29 +269,30 @@ pub(crate) fn try_render_crop(
         return None;
     }
     // Match pdfium-render 0.9.5's full display frame, including f32 rounding.
-    let target = target_width(width);
     let mut scale = target as f32 / pw;
-    if ph * scale > MAX_HEIGHT as f32 {
-        scale = MAX_HEIGHT as f32 / ph;
+    if ph * scale > max_height as f32 {
+        scale = max_height as f32 / ph;
     }
     let fw = (pw * scale).round() as u32;
     let fh = (ph * scale).round() as u32;
-    if !(1..=target as u32).contains(&fw) || !(1..=MAX_HEIGHT as u32).contains(&fh) {
+    if !(1..=target as u32).contains(&fw) || !(1..=max_height as u32).contains(&fh) {
         return None;
     }
     let (x, y, w, h) = crop_pixels(fw, fh, width, height, rect)?;
     // Keep antialiasing edges outside the crop. All sums and products below
-    // are bounded by the 2600 x 4200 frame and a four-pixel gutter.
+    // are bounded by the 8192 x 8192 frame and a four-pixel gutter.
     const PAD: u32 = 4;
     let left = x.saturating_sub(PAD);
     let top = y.saturating_sub(PAD);
     let bw = (x + w + PAD).min(fw) - left;
     let bh = (y + h + PAD).min(fh) - top;
-    if bw * bh * 4 >= fw * fh * 3 {
+    if bw * bh * 4 >= fw * fh * 3 || (max_height != MAX_HEIGHT && bw * bh > 1_500_000) {
         return None;
     }
     // Translate the normal page and form draws together. Clipping disables forms.
-    let config = page_config(target).set_origin(-(left as i32), -(top as i32));
+    let config = page_config(target)
+        .set_maximum_height(max_height)
+        .set_origin(-(left as i32), -(top as i32));
     let mut bitmap = PdfBitmap::empty(bw as i32, bh as i32, PdfBitmapFormat::default()).ok()?;
     page.render_into_bitmap_with_config(&mut bitmap, &config)
         .ok()?;
@@ -206,7 +300,12 @@ pub(crate) fn try_render_crop(
     if image.width() != bw || image.height() != bh {
         return None;
     }
-    Some(image.crop_imm(x - left, y - top, w, h))
+    let sx = width / fw as f32;
+    let sy = height / fh as f32;
+    Some((
+        image.crop_imm(x - left, y - top, w, h),
+        Rect::new(x as f32 * sx, y as f32 * sy, w as f32 * sx, h as f32 * sy),
+    ))
 }
 
 pub(crate) fn crop_region(
@@ -244,4 +343,21 @@ fn crop_pixels(
     let right = ((r.right() * sx).ceil() as u32).min(fw);
     let bottom = ((r.bottom() * sy).ceil() as u32).min(fh);
     (right > x && bottom > y).then(|| (x, y, right - x, bottom - y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::standing;
+
+    #[test]
+    fn a_cell_of_turned_type_is_found_where_it_stands_on_the_page() {
+        // The top left corner goes to the top right, and so on around.
+        let corner = |turns| standing((0, 0), 19, turns);
+        assert_eq!(
+            [0, 1, 2, 3].map(corner),
+            [(0, 0), (0, 19), (19, 19), (19, 0)]
+        );
+        assert_eq!(standing((3, 5), 19, 1), (5, 16));
+        assert_eq!(standing((3, 5), 19, 4), (3, 5));
+    }
 }

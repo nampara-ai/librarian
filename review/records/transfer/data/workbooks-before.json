@@ -1,0 +1,225 @@
+{
+  "readers": {
+    "first": "7fc5061edc3cd6dafd37afe1abe0147e2ed13255a3b554e9f6c4dc4cd3d036eb",
+    "second": "ce676e96f07bf8eb3fa70f4ffd55f8bd655f351317bd647c81e8de16dbb8b7b6"
+  },
+  "groups": {
+    "fir": {
+      "coverage": {
+        "workbooks": 11,
+        "eligible_books": 11,
+        "numeric_occurrences": 17118,
+        "unique_keys": 4248,
+        "repeated_keys": 2380
+      },
+      "first": {
+        "missing": 3068,
+        "matched": 1180,
+        "supported": 1069
+      },
+      "second": {
+        "missing": 3068,
+        "matched": 1180,
+        "supported": 1158
+      },
+      "text_overlap": {
+        "both": 1180,
+        "first": 0,
+        "second": 0,
+        "neither": 3068
+      },
+      "figure_overlap": {
+        "both": 1069,
+        "first": 0,
+        "second": 89,
+        "neither": 3090
+      }
+    },
+    "larch": {
+      "coverage": {
+        "workbooks": 13,
+        "eligible_books": 12,
+        "numeric_occurrences": 10657,
+        "unique_keys": 3160,
+        "repeated_keys": 1469
+      },
+      "first": {
+        "missing": 2163,
+        "matched": 997,
+        "supported": 647
+      },
+      "second": {
+        "missing": 2163,
+        "matched": 997,
+        "supported": 982
+      },
+      "text_overlap": {
+        "both": 997,
+        "first": 0,
+        "second": 0,
+        "neither": 2163
+      },
+      "figure_overlap": {
+        "both": 647,
+        "first": 0,
+        "second": 335,
+        "neither": 2178
+      }
+    },
+    "spruce": {
+      "coverage": {
+        "workbooks": 13,
+        "eligible_books": 11,
+        "numeric_occurrences": 6338,
+        "unique_keys": 1238,
+        "repeated_keys": 1101
+      },
+      "first": {
+        "missing": 599,
+        "matched": 639,
+        "supported": 569
+      },
+      "second": {
+        "missing": 599,
+        "matched": 639,
+        "supported": 635
+      },
+      "text_overlap": {
+        "both": 639,
+        "first": 0,
+        "second": 0,
+        "neither": 599
+      },
+      "figure_overlap": {
+        "both": 569,
+        "first": 0,
+        "second": 66,
+        "neither": 603
+      }
+    },
+    "thousand": {
+      "coverage": {
+        "workbooks": 18,
+        "eligible_books": 17,
+        "numeric_occurrences": 15496,
+        "unique_keys": 6410,
+        "repeated_keys": 2318
+      },
+      "first": {
+        "missing": 3874,
+        "matched": 2536,
+        "supported": 2525
+      },
+      "second": {
+        "missing": 3874,
+        "matched": 2536,
+        "supported": 2528
+      },
+      "text_overlap": {
+        "both": 2536,
+        "first": 0,
+        "second": 0,
+        "neither": 3874
+      },
+      "figure_overlap": {
+        "both": 2525,
+        "first": 0,
+        "second": 3,
+        "neither": 3882
+      }
+    },
+    "retro": {
+      "coverage": {
+        "workbooks": 19,
+        "eligible_books": 19,
+        "numeric_occurrences": 37158,
+        "unique_keys": 9740,
+        "repeated_keys": 5434
+      },
+      "first": {
+        "missing": 7407,
+        "matched": 2333,
+        "supported": 2171
+      },
+      "second": {
+        "missing": 7407,
+        "matched": 2333,
+        "supported": 2314
+      },
+      "text_overlap": {
+        "both": 2333,
+        "first": 0,
+        "second": 0,
+        "neither": 7407
+      },
+      "figure_overlap": {
+        "both": 2171,
+        "first": 0,
+        "second": 143,
+        "neither": 7426
+      }
+    },
+    "archive": {
+      "coverage": {
+        "workbooks": 16,
+        "eligible_books": 16,
+        "numeric_occurrences": 25762,
+        "unique_keys": 7454,
+        "repeated_keys": 3958
+      },
+      "first": {
+        "missing": 5177,
+        "matched": 2277,
+        "supported": 2260
+      },
+      "second": {
+        "missing": 5177,
+        "matched": 2277,
+        "supported": 2263
+      },
+      "text_overlap": {
+        "both": 2277,
+        "first": 0,
+        "second": 0,
+        "neither": 5177
+      },
+      "figure_overlap": {
+        "both": 2260,
+        "first": 0,
+        "second": 3,
+        "neither": 5191
+      }
+    },
+    "all": {
+      "coverage": {
+        "workbooks": 90,
+        "eligible_books": 86,
+        "numeric_occurrences": 112529,
+        "unique_keys": 32250,
+        "repeated_keys": 16660
+      },
+      "first": {
+        "missing": 22288,
+        "matched": 9962,
+        "supported": 9241
+      },
+      "second": {
+        "missing": 22288,
+        "matched": 9962,
+        "supported": 9880
+      },
+      "text_overlap": {
+        "both": 9962,
+        "first": 0,
+        "second": 0,
+        "neither": 22288
+      },
+      "figure_overlap": {
+        "both": 9241,
+        "first": 0,
+        "second": 639,
+        "neither": 22370
+      }
+    }
+  }
+}

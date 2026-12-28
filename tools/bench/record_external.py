@@ -15,6 +15,9 @@ from lxml import etree
 from openpyxl import load_workbook
 
 BASE = "https://www.sec.gov/Archives/edgar/data/"
+# The printed amount stays in its displayed unit. Scale only selects the reference.
+SCALE = "6"
+WORKBOOK_UNIT = {"6": "$inmillions", "3": "$inthousands"}
 GROUPS = {"dev": ["aapl"], "issuers": ["amzn", "goog", "meta", "tsla"], "layouts": ["msft", "nvda"]}
 # Relative URL, original HTML and SEC Financial_Report.xlsx digests.
 INPUTS = {
@@ -99,14 +102,14 @@ def displayed(row, index):
 
 
 def worksheet_keys(path):
-    """Rows in USD million sheets with explicit period columns."""
+    """Rows in USD sheets with the selected scale and explicit period columns."""
     keys = set()
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
         for sheet in workbook:
             dates = {}
             for n, row in enumerate(sheet.values):
-                if n == 0 and "$inmillions" not in norm(row[0]):
+                if n == 0 and WORKBOOK_UNIT[SCALE] not in norm(row[0]):
                     break
                 for i, value in enumerate(row[1:], 1):
                     if n < 4 and isinstance(value, str):
@@ -160,7 +163,7 @@ def reference(rows, dates, usd, workbook, excluded):
                 excluded["tag_count_or_row"] += len(tags)
                 continue
             tag = tags[0]
-            if tag.get("unitRef") not in usd or tag.get("scale") != "6":
+            if tag.get("unitRef") not in usd or tag.get("scale") != SCALE:
                 excluded["unit_or_scale"] += 1
                 continue
             date = dates.get(tag.get("contextRef"))

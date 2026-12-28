@@ -226,15 +226,20 @@ a  Parse PDFs now
    PowerPoint, Excel, OpenDocument, web, book, mail, image or text file
    becomes a Markdown file and a JSON file of typed blocks: headings,
    paragraphs, lists, tables, pictures. Needs only the workspace; the
-   PDF engine is installed the first time if it is missing. Two boxes
-   in the form add local OCR for scanned pages and local models for
-   tables and headings; what they need is installed when first used.
+   PDF engine is installed the first time if it is missing. Scanned
+   pages are read when a local OCR engine is installed. Two boxes in
+   the form add OCR for small pictures and local models for tables and
+   headings; what they need is installed when first used.
    Another box saves and reads attached and embedded files.
    Parsing the same folder again continues where it stopped.
    Use librarian records FILE.layout.json in a shell to inspect
    table rows, grouped headings and totals. Keep this output private.
+   Check captions, dates, ambiguous sections, identifiers, units and signs
+   against the source.
    Add --check-bands for a PDF parsed with --words to review sparse
-   ledgers. Use --expect-layout HASH to check the layout digest or
+   ledgers, partial lines and wrapped labels against word positions.
+   Inspect disagreements and missing evidence in the band review flags.
+   Use --expect-layout HASH to check the layout digest or
    librarian records --schema for the report format.
    Use librarian extract FILE --fields \"invoice number, total\" in a
    shell to get named values with the page and place of each. --schema
@@ -302,6 +307,10 @@ results are kept. What the cleaning changed is the editing record of the
 fast pipeline: the rounds and commands of each section, the sections a
 check did not confirm, and the words kept, repaired, replaced, removed
 and added.
+
+For documents marked ! (needs review), the document menu and the result
+screen offer Review notes. It shows findings and source coverage even
+when the Markdown contains only the body.
 
 LIMITS
 
@@ -403,10 +412,11 @@ configuration file.
 
 COMMAND LINE
 
-parse FILE|FOLDER -o FOLDER [--ocr] · clean SOURCE -o FOLDER · status
+parse FILE|FOLDER -o FOLDER [--ocr=off] · clean SOURCE -o FOLDER · status
 search QUERY · passage JOB BLOCK [--find TEXT] [--open-original]
         [--source-image N | --cell-image N] [--open-image]
-show ID · pages ID · print ID · changes ID · doctor
+show ID · review JOB · pages ID · print ID · changes ID · doctor
+--json review JOB    All findings and zero-based passage indices
 export ID --output FOLDER [--format md|txt|okf] [--create-output]
 budget ID · budget ID --max-requests N --resume --start
 Run librarian --help for every command. The complete reference is the
@@ -781,6 +791,9 @@ fn document_menu(
     if job.output.is_some() {
         choices.push(("open", "Read the result".into()));
     }
+    if status == "needs_review" {
+        choices.push(("review", "Review notes".into()));
+    }
     if matches!(status, "complete" | "needs_review") {
         choices.push(("export", "Export this edition".into()));
     }
@@ -846,6 +859,7 @@ fn document_menu(
                 )?;
             }
         }
+        "review" => review_notes(terminal, library, job.id)?,
         "export" => {
             use librarian_native::export::edition::{Format, export};
             let formats = [Format::Md, Format::Txt, Format::Okf];
@@ -1103,6 +1117,9 @@ pub(crate) fn finished_screen(
         if job.output.is_some() {
             choices.push(("open", "Read the result"));
         }
+        if job.status == "needs_review" {
+            choices.push(("review", "Review notes"));
+        }
         if has_changes(library, id)? {
             choices.push(("changes", "Read what the cleaning changed"));
         }
@@ -1135,6 +1152,7 @@ pub(crate) fn finished_screen(
                     )?;
                 }
             }
+            "review" => review_notes(terminal, library, id)?,
             "changes" => {
                 let report = librarian_native::fast::report(library, id)?;
                 ui::notice(
@@ -1174,6 +1192,12 @@ pub(crate) fn has_changes(library: &Library, id: i64) -> Result<bool> {
         |row| row.get(0),
     )?;
     Ok(cleaned > 0)
+}
+
+fn review_notes(terminal: &mut ratatui::DefaultTerminal, library: &Library, id: i64) -> Result<()> {
+    let body = crate::review_output(library, id, false)
+        .unwrap_or_else(|error| ui::clean(&format!("Could not read review notes. {error:#}")));
+    ui::notice(terminal, &format!("Review notes · #{id}"), &body)
 }
 
 fn diagnostics(terminal: &mut ratatui::DefaultTerminal, library: &Library, id: i64) -> Result<()> {

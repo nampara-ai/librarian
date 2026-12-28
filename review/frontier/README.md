@@ -31,13 +31,149 @@ Development half, measured with `tools/bench/frontier.py` on commit 69833fa of t
 
 The published figures cover the whole collections, ours one half.
 
+## Warning: our table rules are fitted to the development half, 2026-12-27
+
+ParseBench 1 tables, native text, no models. The held-out half was read as a total, once.
+
+| Engine | Development, 211 pages | Held out, 292 pages | Change |
+| --- | --- | --- | --- |
+| Ours at ad489e2 | 0.827 | 0.669 | -0.158 |
+| Nutrient, 6 November run | 0.880 | 0.848 | -0.032 |
+| LlamaParse Agentic Plus | 0.936 | 0.930 | -0.006 |
+| LightOnOCR-3-0.8B | not taken | 0.853 | |
+
+The held-out half is a little harder for others and much harder for us. Pages under 0.5: 14 % of the development half, 32 % of the held-out half. Averaged over documents instead of pages, ours falls from 0.79 to 0.68. opendataloader-bench shows the same: tables 0.972 on the odd documents, 0.725 on the even ones. Formatting shows no such gap (0.586 held out).
+
+So every table figure of the development half in this log and in the reference overstates what a new document gets. The gains came from rules written while looking at those pages. What follows:
+
+* A table change is judged first on 371 tagged tables of random web files that nobody looked at (rules today: 42.9 % whole tables right), then on the held-out total at milestones. The development half only checks that nothing broke.
+* No new table rule is written from a development page.
+* The first learned table reader failed that web test too, 30.7 % against 42.9 %, although it had won clearly on annual reports, its training material. It was not merged.
+
 ## Findings
 
 * Nearly all benchmark pages carry native text, and most charts are vector drawings. The words and lines are given. What is missing is structure and roles.
 * PP-DocLayoutV4 (Apache-2.0) with native words assigned to its regions scored 0.703 on grounding without OCR or tuning, against 0.525 for the present layout model with OCR.
 * Many tables have nearly perfect cells and no matching record, because a title is read as a header row or a header row as data.
 * On 12 of 154 native text pages the score is 0. Several have fonts whose character map is missing or false.
+* 32 of 165 development pages of ParseBench 2 financial tables score 0.03 because of the letters, not the tables. Digits with glyph names such as `two.tnum` come out as punctuation, and one filing producer writes subset fonts whose character map belongs to another numbering, so that "The Security" is read as "IWT HTRdaXch". Nothing looks missing, and the text is printed with confidence.
+* Correction, 27 December. The public leaderboard and the published result files hold Nutrient's run of 21 September. A newer run of 6 November lies in an open request for the result collection (number 4 there, revision 201e7101). It scores 0.880 on the development tables, not 0.772, and is above our 0.863 with models. The comparison on main (`docs/PARSER_COMPARISON.md`) uses it and is right. Compare with the November run from now on. The published figures of other engines can be out of date in the same way.
+* The scorer read our own tables wrongly until 27 December. The converter of ParseBench for Markdown tables leaves `~~5~~` and `\$` as they stand and takes `a_b_c` for emphasis. `tools/bench/frontier.py` now reads pipe tables by the rules of GitHub's Markdown. This changes the reading of about 55 development pages. With the same output, strikeout reads 0.876 instead of 0.736 (commit 3f0d4b6, development half), and no other part moves by more than 0.0005. The parser did not change, so this is not a gain.
+* Is there text in this picture? A small detector (1.8 MB) was tried as a cheap gate before OCR on 240 pictures of development pages. The detector that OCR uses anyway answers in 33 ms (median) and found no text in 45 of them. The small one at 320 pixels takes 7 ms and misses 6 of 100 pictures with text. The saving is too small for the loss, so no gate was built. What costs time is starting the engine, drawing the page and recognition.
 * A score cache wrote false zeros when only part of the pages was scored again. Fixed on 2026-12-27; a partly cached run now equals a fresh one.
+
+## Scanned pages: is a router worth it? 2026-12-27
+
+99 scanned pages of the development half of ParseBench text, 91 of its formatting part. Ours is `--ocr --structure=all`, without careful reading. The others are published outputs scored with the same scorer (`tools/bench/rivals.py`).
+
+| Engine | Text | of it correctness | of it order | Formatting |
+| --- | --- | --- | --- | --- |
+| Ours | 0.772 | 0.817 | 0.601 | 0.575 |
+| LightOnOCR-3-0.8B | 0.826 | 0.848 | 0.713 | 0.552 |
+| MinerU2.5-Pro-1.2B | 0.819 | 0.850 | 0.686 | 0.378 |
+| OvisOCR2 | 0.826 | 0.861 | 0.673 | 0.249 |
+| OCRia-1 | 0.863 | 0.878 | 0.756 | 0.778 |
+| LlamaParse Agentic Plus | 0.859 | 0.876 | 0.751 | 0.717 |
+| Perfect choice for each page, ours or LightOnOCR | 0.861 | 0.882 | 0.743 | 0.691 |
+| Perfect choice for each page, ours or any of the three small ones | 0.877 | 0.896 | 0.762 | 0.709 |
+
+* The two local readers complement each other: a perfect choice between them equals the best published engines in text.
+* A perfect choice is a ceiling, not a result.
+* The careful reading of section 4.1 already is a judge: the vision model proposes and the letter probabilities of the recognizer decide word by word. Its cost is the trouble, 87 seconds for a page on four cores against less than one.
+* It changes words only. The widest gap in text is the order of reading (0.601 against 0.751), and the wider one is formatting. Neither is touched by it.
+* What follows: order and roles on scans from the new layout model, and careful reading of the doubtful regions instead of the whole page.
+
+## Tables: is a judge worth it? 2026-12-27
+
+211 table pages of the development half of ParseBench. "Merged" is commit 3f0d4b6, which joins main and the long-running branch. "With models" is the earlier branch with `--ocr --structure=all`.
+
+| Engine | Table score | of it cells and structure | of it records |
+| --- | --- | --- | --- |
+| LlamaParse Agentic Plus | 0.936 | 0.951 | 0.913 |
+| OCRia-1 | 0.915 | 0.938 | 0.882 |
+| Ours with models | 0.863 | 0.912 | 0.795 |
+| LightOnOCR-3-0.8B | 0.832 | 0.876 | 0.778 |
+| Ours merged, native text only | 0.827 | 0.883 | 0.753 |
+| MinerU2.5-Pro-1.2B | 0.778 | 0.923 | 0.598 |
+| Nutrient DWS Agentic, 6 November | 0.880 | 0.918 | 0.825 |
+| Nutrient DWS Agentic, 21 September | 0.772 | 0.820 | 0.709 |
+| Perfect choice, our two readings | 0.897 | | 0.841 |
+| Perfect choice, our model reading or LightOnOCR | 0.931 | | 0.895 |
+| Perfect choice, ours or any small open model | 0.952 | | 0.918 |
+
+A judge that picks the better of the readings at hand is worth building for tables. The ceiling with one small open model is level with the best published engine.
+
+## The merged engine, native text only, 2026-12-27
+
+Development half, before (69833fa) and after the merge (3f0d4b6).
+
+| Part | Before | Merged |
+| --- | --- | --- |
+| Tables | 0.769 | 0.827 |
+| Charts | 0.056 | 0.059 |
+| Grounding | 0.437 | 0.435 |
+| ParseBench 2 text | 0.576 | 0.574 |
+| ParseBench 2 headings, strikeout, underline | 0.957, 0.715, 0.919 | 0.958, 0.736, 0.917 |
+| ParseBench 2 tables | 0.761 | 0.808 |
+| ParseBench 2 complex headers | 0.130 | 0.130 |
+| ParseBench 2 financial, insurance, dense | 0.581, 0.602, 0.596 | 0.581, 0.606, 0.598 |
+| ParseBench 2 charts, grounding | 0.061, 0.601 | 0.062, 0.602 |
+| ParseBench 2 forms, fillable forms | 0.713, 0.914 | 0.716, 0.916 |
+
+56 of the 73 pages with complex headers are scans, which this run does not read. Their 17 native pages score 0.557.
+
+## The cost of reading by default, 2026-12-27
+
+40 pages of opendataloader-bench, one worker, processor time: 0.35 s without local reading, 26 s with `--ocr`, 17 s with `--ocr=selective`. 13 of the pages hold pictures, and nearly all of the time goes into photographs, logos and figures. Reading must become the default for scans, and must first ask at almost no cost whether a picture holds text.
+
+### Automatic reading, second measurement
+
+The engine now starts at the first picture that needs it, and the page models are used only for pages whose words come from OCR. Development half, ParseBench 1:
+
+| Part | Off | Automatic |
+| --- | --- | --- |
+| Text (253 pages): correctness, order, together | 0.802, 0.599, 0.736 | 0.877, 0.804, 0.854 |
+| Formatting (241 pages) | 0.579 | 0.754 |
+| Tables (211 pages): GriTS, records, together | not finished | 0.887, 0.744, 0.825 |
+
+Processor time for ten scanned pages by step: finding the lines 3.9 s, reading them 1.4 s, looking for foreign scripts 1.2 s, headings 0.65 s, loading 0.53 s. The line finder is the part to replace.
+
+## Tables declared by the author, 2026-12-27
+
+A tagged PDF says which words belong to which cell. In a sample of 602 PDFs from Common Crawl, 37 % had a usable structure tree and 17 % had tagged tables. None of the test collections shows this: their pages were cut out of their files and mostly lost the tags.
+
+* **What the tags leave out.** Word and Excel state no spans and leave out covered cells; Excel also leaves out empty ones. The spans follow from the positions. Excel writes a sheet with hidden columns as one table a cell. Those pieces are put together again.
+* **First reading of 150 unseen files with frozen rules**, 36 changed pages looked at: about 25 better, 7 no different, 4 worse. The rules changed after that, so this is not the score of the present ones.
+* **Tags for the text and the reading order of whole pages:** worse than our own reading, 0.827 against 0.864. Not used.
+* **Training material.** 1,501 more tagged files give labels for the table network, from documents nobody chose for a benchmark.
+
+## Ideas that failed, 2026-12-27
+
+* **Clipping rectangles as cell borders.** Found on 0 to 3 % of pages. Not worth code.
+* **A router for text pages.** The gain of a perfect choice was too small to pay for it.
+* **A judge between our own two readings of a table.** The first one scored 0.8657, the page models alone 0.8671. A perfect choice reaches 0.893 between rules and page models and 0.900 with the learned reader added. It stays open only for regions, and only if that ceiling is clearly higher.
+* **Author tags as teacher for headings.** 322 tagged web files with three or more heading tags. On 53 of them the present heading trees find 78 % of the tagged headings (AUC 0.93), but 49 % of what they call a heading is tagged as something else. Reading 40 of those cases: most are real headings, such as "4.1 Mamdani" and "9.1 Scheduled Version Updates", which the authors left as plain paragraphs. Table tags are made by the program and are mostly right; heading tags depend on the author and are often missing. Training on them would teach the trees to miss headings.
+* **A table network trained on annual reports only.** Better on financial tables (0.581 to 0.646) and worse everywhere else (ParseBench 1 tables 0.7685 to 0.7442). It joins neighbouring tables. Mixed training replaces it.
+
+## Where formatting is lost, 2026-12-27
+
+Automatic reading, 230 pages of the development half, score 0.754. Lost on titles 0.133, on styling 0.079, on formulas 0.034, on code 0.012. The share lost on titles, by cause, for each page with titles:
+
+| Cause | Loss |
+| --- | --- |
+| Title right, level wrong against its parent | 0.078 |
+| Text not read | 0.055 |
+| Text slightly different, from OCR | 0.036 |
+| Title split or joined | 0.028 |
+| Written as a bold line | 0.021 |
+| Written as a plain line | 0.017 |
+| Inside a table | 0.013 |
+
+Finding titles is nearly solved. Their levels are not.
+
+## A claim that cannot be checked
+
+`docs/PARSING_FOUNDATION.md` says that companies of the benchmark collections were left out of the training of a model. The list used for it is not in the repository, so the claim cannot be confirmed. Treat it as unproven until the list is stored.
 
 ## In progress
 
@@ -51,6 +187,28 @@ The published figures cover the whole collections, ours one half.
 
 ## Ideas not started
 
+* **Embedded invoices.** Factur-X and ZUGFeRD invoices carry their data as XML inside the PDF. Read it, and compare it with the page.
+* **Descriptions of figures** from the tags of tagged PDFs.
+* **Text objects as evidence.** Words drawn by one text command usually share a cell. A feature for the table network.
+* **Heading levels** from the whole document at once, instead of page by page.
 * **A judge between readings.** MiniCPM-OCR-Jev (2B, Apache-2.0) scores how likely a reading of a region is to be correct. First measure the ceiling with `tools/bench/rivals.py` and `tools/bench/oracle.py`.
 * **Schemas by pointing.** A decision model chooses, for each field of a schema, among the exact values found in the document. Nothing is generated, so nothing is invented. Candidates: Laya (149M encoder, Apache-2.0), TinyJev 0.6B (MIT).
 * **A router on page geometry**, only if the ceiling measurement shows that one engine per page is worth it.
+* **Heads learned from corrections.** One small frozen encoder with a head of about 1 MB for each question, fitted locally in seconds from the values an owner corrects.
+* **Document classification and splitting.** Owner-supplied classes, page by page, so that a bundle of scanned papers is divided into its documents. Static embeddings with layout features first.
+
+## Survey of small models, 2026-12-27
+
+Sizes and licences are those of the model pages. Accuracy claims of the vendors are not repeated here, because none has been checked on our task.
+
+| Model | Size | Licence | Possible use | State |
+| --- | --- | --- | --- | --- |
+| PP-LCNet_x0_25_textline_ori | 1.0 MB, ONNX | Apache-2.0 | Upside-down lines | Low priority. The direction of a page is already decided by reading up to five lines both ways |
+| Magika standard v3.3 | 0.8 MB | Apache-2.0 | File type from bytes, 214 types | Not tested |
+| DocumentFigureClassifier v2.5 | 17 MB, ONNX | MIT | Figure kind, 26 classes, among them line, bar, pie, scatter and box charts | For charts that are pictures |
+| PP-LCNet_x1_0_table_cls | 6.8 MB, ONNX | Apache-2.0 | Ruled or unruled table | Native lines already say this; for scans only |
+| image-script-identification | 3.7 MB, ONNX | Apache-2.0 | Script of a scan without Tesseract | Not tested; the page has no description |
+| potion-base-2M | 7.6 MB | MIT | Static word embeddings for schema keys and captions | With the schema work |
+| Laya multilingual | 322M parameters | Apache-2.0 | One-pass choice among options | With the schema work |
+| TinyJev 0.6B | 1.2 GB | MIT | The same | With the schema work |
+| MiniCPM-OCR-Jev | 2B parameters, 4.4 GB | Apache-2.0 | Judge between readings of a region | After the ceiling measurement |

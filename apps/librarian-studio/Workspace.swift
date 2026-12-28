@@ -11,8 +11,9 @@ final class Workspace {
     var current: Location?
     var worker: SessionWorker?
     var active: StudioJob?
-    // Only a validated CLI inventory can enable a structure request.
+    // Only a validated CLI inventory can enable optional bundled engines.
     var structureInstalled: Bool?
+    var paddleAssetsPresent = false
     private let pressure = DispatchSource.makeMemoryPressureSource(
         eventMask: [.normal, .warning, .critical], queue: .main)
     private var memoryPressure = false
@@ -78,6 +79,7 @@ final class Workspace {
         guard recovered.indices.contains(index) else { return reply(NSNull(),nil) }
         let item = recovered[index]
         let same = current?.url.standardizedFileURL == item.location.url.standardizedFileURL
+            && item.location.binding != nil && current?.binding == item.location.binding
         let body: Object = ["key":item.key, "draft":item.fields, "count":recovered.count,
                             "project":item.location.brief, "revision":item.revision,
                             "here":same, "matches":same && revision == item.revision]
@@ -104,8 +106,8 @@ final class Workspace {
 
     @discardableResult
     func remember(_ url: URL, as kind: ItemKind, edition: URL? = nil, reread: OCRRequest.Child? = nil,
-                  revealOnly: Bool = false) -> Location {
-        let location = Location(url: url, kind: kind, edition: edition, reread: reread, revealOnly: revealOnly)
+                  revealOnly: Bool = false, binding: String? = nil) -> Location {
+        let location = Location(url: url, kind: kind, edition: edition, reread: reread, revealOnly: revealOnly, binding: binding)
         locations.append(location)
         if locations.count > 96 { locations.removeFirst() }
         return location
@@ -129,11 +131,21 @@ final class Workspace {
             return emit(["type":"notice","message":"A document is already waiting. Try opening this one after it."])
         }
         guard !busy else { return emit(["type":"notice","message":"Finish the current operation before opening another document."]) }
-        guard urls.count == 1, let url = urls.first, url.isFileURL,
-              ["pdf","librarian"].contains(url.pathExtension.lowercased()) else {
-            return emit(["type":"notice", "message":"Drop one PDF or Librarian project. Use the terminal queue for a folder of PDFs."])
+        let message = "Drop one PDF or Librarian project. Use the terminal queue for a folder of PDFs."
+        guard urls.count == 1, let url = urls.first, url.isFileURL else {
+            return emit(["type":"notice", "message":message])
         }
-        let item = remember(url, as: url.pathExtension.lowercased() == "pdf" ? .pdf : .project)
+        let ext = url.pathExtension.lowercased()
+        if ext != "pdf" && ext != "librarian" {
+            // Older save panels and the terminal can create plain project
+            // folders. Accept a recognizable folder here. The CLI still
+            // validates the entire project before it can be viewed.
+            guard ["blocks.json", "history.json", "source.pdf"].allSatisfy({ name in
+                let file = url.appendingPathComponent(name)
+                return (try? file.resourceValues(forKeys:[.isRegularFileKey]))?.isRegularFile == true
+            }) else { return emit(["type":"notice", "message":message]) }
+        }
+        let item = remember(url, as: ext == "pdf" ? .pdf : .project)
         pendingOffer = item
         sendPendingOffer()
     }
@@ -264,14 +276,21 @@ final class Workspace {
         var args = ["--json","studio","session",url.path]
         if let edition { args += ["--edition",edition.path] }
         let next = SessionWorker(executable: cli, arguments: args, environment: environment)
-        next.send(["op":"snapshot"]) { [self] response in
+        next.send(["op":"snapshot","include_binding":true]) { [self] response in
             guard epoch == generation else { next.close(); return reply(nil, "The view was closed.") }
             switching = false
-            guard let summary = response["result"] as? Object, let pages = summary["pages"] as? [Object],
+            guard var summary = response["result"] as? Object, let pages = summary["pages"] as? [Object],
                   !pages.isEmpty, (summary["version"] as? Object)?["revision"] is String else {
                 next.close()
                 let error = (response["error"] as? Object)?["message"] as? String ?? "Check the project files in Finder."
                 return reply(nil, "Could not open the project. \(error)")
+            }
+            // Compare before replacing the worker or touching the unsaved draft.
+            // Only a fresh user selection may take us to a new copy at this URL.
+            guard let binding = summary.removeValue(forKey:"binding") as? String, isDigest(binding),
+                  target.binding == nil || target.binding == binding else {
+                next.close()
+                return reply(nil, "The project folder or block map changed. Keep your draft and choose the intended copy with Open project.")
             }
             if let child = target.reread, !child.matches(summary, pages: pages, page: page) {
                 next.close()
@@ -287,7 +306,7 @@ final class Workspace {
             worker?.close()
             worker = next
             // Only the result ticket stays pinned. The live project can advance to another revision.
-            let item = remember(url, as: .project, edition: edition)
+            let item = remember(url, as: .project, edition: edition, binding: binding)
             current = item
             sensitive = []
             adoptVersion(summary)
@@ -323,7 +342,8 @@ final class Workspace {
                 guard let configured else { return reply(NSNull(),nil) }
                 self.model = nil
                 self.service = configured
-                reply(["kind":"service","name":configured.model, "profile":configured.profile],nil)
+                reply(["kind":"service", "name":configured.model, "profile":configured.profile,
+                       "cacheDecisions":configured.token.isEmpty],nil)
             }
         #endif
         case "forget":

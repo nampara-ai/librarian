@@ -10,6 +10,7 @@ license.workspace = true
 rank-only = []
 
 [dependencies]
+librarian-charts.workspace = true
 librarian-app.workspace = true
 librarian-core.workspace = true
 thiserror.workspace = true
@@ -33,6 +34,7 @@ quick-xml.workspace = true
 encoding_rs.workspace = true
 scraper.workspace = true
 ego-tree.workspace = true
+librarian-tags.workspace = true
 pdfium-render.workspace = true
 sha2.workspace = true
 flate2.workspace = true

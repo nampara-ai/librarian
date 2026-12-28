@@ -28,6 +28,7 @@ pub enum Reason {
     ConflictingReadings,
     LowConfidence,
     AmbiguousTable,
+    RaisedMark,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -230,6 +231,10 @@ pub(super) fn assess(
         }
         if !b.visible() {
             continue;
+        }
+        let raised: Vec<_> = super::targets::raised_slots(p, b).collect();
+        if !raised.is_empty() {
+            add(Reason::RaisedMark, raised.len(), raised);
         }
         let low: Vec<_> = e
             .words

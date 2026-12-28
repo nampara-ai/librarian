@@ -12,6 +12,8 @@ pub(crate) enum Node {
     Table(TableNode),
     /// A picture or vector figure with the words drawn inside it.
     Figure(Rect, Vec<u32>),
+    /// A chart that was read, by its place in the list of claims.
+    Chart(Rect, usize),
 }
 
 impl Node {
@@ -19,7 +21,7 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
-            Node::Figure(rect, _) => *rect,
+            Node::Figure(rect, _) | Node::Chart(rect, _) => *rect,
         }
     }
 }
@@ -968,6 +970,7 @@ impl Segmenter<'_, '_> {
                 if let Some(table) = from_strips(ctx, &trimmed, &rule_ys)
                     && (supported || (listed < 0.6 * bbox.area() && table.numeric(ctx)))
                     && self.expects(&table)
+                    && !super::tags::prose(ctx.page, table.words())
                 {
                     return Kind::Table(table);
                 }

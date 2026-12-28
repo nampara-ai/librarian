@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+librarian-charts.workspace = true
 serde.workspace = true
 schemars.workspace = true
 thiserror.workspace = true

@@ -136,7 +136,7 @@ fn index(page: &PageInput, include: impl Fn(&Word) -> bool) -> Result<Vec<Entry>
     Ok(entries)
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Location {
     Missing,
     Unique(u32),
@@ -258,6 +258,18 @@ fn compare(
     optical: &PageInput,
     include_alignment: bool,
 ) -> Result<Detail> {
+    compare_with_locations(original, slots, optical, include_alignment, |_, _| {})
+}
+
+// Held checks can retain reciprocal locations without adding them to the audit.
+// Conflict links are resolved separately, after the measured slots are known.
+fn compare_with_locations(
+    original: &PageInput,
+    slots: &BTreeSet<u32>,
+    optical: &PageInput,
+    include_alignment: bool,
+    mut observe: impl FnMut(u32, Location),
+) -> Result<Detail> {
     let mut counts = Counts {
         live_original: original
             .words
@@ -277,17 +289,20 @@ fn compare(
             anyhow::bail!("Original word slot is out of range");
         };
         ensure!(source.excluded.is_none(), "Original word slot is excluded");
-        if !usable(source.bbox) || source.text.trim().is_empty() {
-            counts.unlocated += 1;
-            continue;
-        }
-        let other = match locate(source.bbox, &pixels) {
+        let location = if !usable(source.bbox) || source.text.trim().is_empty() {
+            Location::Missing
+        } else {
+            locate(source.bbox, &pixels)
+        };
+        let other = match location {
             Location::Missing => {
                 counts.unlocated += 1;
+                observe(slot, location);
                 continue;
             }
             Location::Ambiguous => {
                 counts.ambiguous += 1;
+                observe(slot, location);
                 continue;
             }
             Location::Unique(id) => id,
@@ -295,8 +310,10 @@ fn compare(
         let scan = &optical.words[usize::try_from(other)?];
         if locate(scan.bbox, &live) != Location::Unique(slot) || scan.text.trim().is_empty() {
             counts.ambiguous += 1;
+            observe(slot, Location::Ambiguous);
             continue;
         }
+        observe(slot, Location::Unique(other));
         matched.insert(other);
         if source.text == scan.text {
             counts.exact += 1;

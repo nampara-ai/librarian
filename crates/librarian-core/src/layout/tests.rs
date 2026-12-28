@@ -109,6 +109,7 @@ fn cell_values_keep_native_emphasis_and_deletions_across_ocr_boundaries() {
             bold: true,
             italic: true,
             mono: false,
+            restored: None,
         },
     ];
     let stats = text::DocStats::measure(std::iter::once(&input));
@@ -704,6 +705,98 @@ fn group_heading_preserves_adjacent_spans_in_an_open_grid() {
 }
 
 #[test]
+fn shaded_and_framed_cells_form_a_grid() {
+    let shape = |input: &PageInput| {
+        lattice::grids(input, &[])
+            .iter()
+            .map(|g| (g.rows, g.cols, g.solid))
+            .collect::<Vec<_>>()
+    };
+    let words: Vec<_> = (0..12)
+        .map(|i| {
+            word(
+                "Entry",
+                110. + 100. * (i % 3) as f32,
+                104. + 20. * (i / 3) as f32,
+                10.,
+            )
+        })
+        .collect();
+    let cell = |i: usize, space: f32| {
+        Rect::new(
+            100. + 100. * (i % 3) as f32,
+            100. + 20. * (i / 3) as f32,
+            100. - space,
+            20. - space,
+        )
+    };
+    // Cells painted in two colours in turn, without any line.
+    let mut input = page(1, words.clone());
+    for i in 0..12 {
+        input.fills.push(cell(i, 0.));
+        input.tones.push([0xdddddd, 0xeeeecc][(i % 3 + i / 3) % 2]);
+    }
+    assert_eq!(shape(&input), [(4, 3, true)]);
+    // White boxes cannot be seen on white paper.
+    input.tones.fill(0xffffff);
+    assert!(shape(&input).iter().all(|grid| !grid.2));
+    // A frame around every cell, with a space of three points between them.
+    let mut input = page(1, words);
+    for i in 0..12 {
+        let r = cell(i, 3.);
+        input.rules.push(Rect::new(r.x, r.y, r.w, 0.));
+        input.rules.push(Rect::new(r.x, r.bottom(), r.w, 0.));
+        input.rules.push(Rect::new(r.x, r.y, 0., r.h));
+        input.rules.push(Rect::new(r.right(), r.y, 0., r.h));
+    }
+    assert_eq!(shape(&input), [(4, 3, true)]);
+}
+
+#[test]
+fn a_doubled_word_costs_one_page_its_lines_and_not_the_file() {
+    let pages: Vec<_> = (1..=2)
+        .map(|number| {
+            let mut input = page(
+                number,
+                (0..9)
+                    .map(|i| {
+                        let (x, y) = (110. + 100. * (i % 3) as f32, 113. + 20. * (i / 3) as f32);
+                        word("Entry", x, y, 10.)
+                    })
+                    .collect(),
+            );
+            for i in 0..4 {
+                let step = i as f32;
+                input
+                    .rules
+                    .push(Rect::new(100., 100. + 20. * step, 300., 0.));
+                input
+                    .rules
+                    .push(Rect::new(100. + 100. * step, 100., 0., 60.));
+            }
+            input
+        })
+        .collect();
+    let input = DocumentInput {
+        format: "test".into(),
+        fonts: vec![Font::default()],
+        pages,
+        ..Default::default()
+    };
+    let mut document = reconstruct(&input);
+    assert!(document.stats.accounted() && document.stats.simplified_pages.is_empty());
+    let cells = &mut document.elements[0].cells;
+    let word = cells[0].words[0];
+    cells[1].words.push(word);
+    let document = super::reconstruct::simplified(&input, document);
+    assert!(document.stats.accounted());
+    assert_eq!(document.stats.simplified_pages, [1]);
+    assert_eq!(document.routing[0].tier, Tier::Review);
+    let second = document.elements.iter().find(|e| e.page == 2).unwrap();
+    assert_eq!(second.evidence, Evidence::Ruling);
+}
+
+#[test]
 fn a_group_can_take_two_separate_bands_on_one_line() {
     use super::finder::Sheet;
     use super::text::{Ctx, DocStats};
@@ -991,4 +1084,43 @@ fn display_emphasis_preserves_source_weight_and_plain_output() {
     assert!(!doc.elements[0].bold);
     doc.elements[0].origin = Origin::Native;
     assert_eq!(markdown(&doc, RenderOptions::default()).trim(), "Summary");
+}
+
+#[test]
+fn a_missing_partial_rule_preserves_values_in_each_record() {
+    let mut input = page(1, vec![]);
+    for y in [100., 120., 160.] {
+        input.rules.push(Rect::new(100., y, 240., 0.));
+    }
+    input.rules.push(Rect::new(100., 140., 160., 0.));
+    for x in [100., 180., 260., 340.] {
+        for y in [100., 120., 140.] {
+            input.rules.push(Rect::new(x, y, 0., 20.));
+        }
+    }
+    for (texts, y) in [
+        (["Item", "Fee", "Total"], 114.),
+        (["East", "12.50", "25.00"], 134.),
+        (["West", "62.50", "75.00"], 154.),
+    ] {
+        for (col, text) in texts.iter().enumerate() {
+            input
+                .words
+                .push(word(text, 105. + col as f32 * 80., y, 10.));
+        }
+    }
+    layout_context(&input, |ctx, available| {
+        let grids = lattice::grids(&input, &[]);
+        let table = tables::from_grid(ctx, &grids[0], available).unwrap();
+        let totals: Vec<_> = table
+            .cells
+            .iter()
+            .filter(|c| c.col == 2)
+            .map(|c| (c.row, c.rowspan, c.words.as_slice()))
+            .collect();
+        assert_eq!(
+            totals,
+            [(0, 1, &[2][..]), (1, 1, &[5][..]), (2, 1, &[8][..])]
+        );
+    });
 }
