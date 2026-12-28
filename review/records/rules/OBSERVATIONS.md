@@ -25,3 +25,17 @@ PYTHONPATH="$BENCH" python -B "$BENCH/record_series_audit.py" "$WORK/truth.json"
 ```
 
 This comparison appends a separate observation in memory at an unclaimed source address. It preserves existing claims and counts disagreements. The original publisher comparison runs on each view. Its strict targets require a unique normalized row label and the entire header path. A claim outside those keys can escape the wrong-value count. Use the additional claim count and the additional exact matches together. Each run requires all expected reports.
+
+## Combined evidence
+
+The supplementary export may miss integers that already have supported figures. The experiment in record_evidence.py puts the unmodified records data under report. It adds claims only when no contributing cell of an existing figure occupies the measurement's address. Same-address agreement is counted once. Differing readings and collisions with a detached sign or other existing part are held separately. Individual labels, printed scales, source headers and layout digests remain inspectable.
+
+The [magnitude comparison](../../../tools/bench/record_magnitude/MAGNITUDE_PLAN.md) fixed its two original arms before parsing. The [combined replay](results/measurement-combination.json) is a secondary analysis on the exact pinned reports. The published controls and scoring script support an independent replay. Run the last command with the same cases directory and run directory as the completed magnitude evaluation.
+
+```bash
+python -B "$BENCH/test_record_evidence.py"
+python -B "$BENCH/record_evidence.py" document.records.json > document.evidence.json
+python -B "$BENCH/record_combination_trial.py" "$CASES/truth.json" "$RUN"
+```
+
+The comparison uses signed numeric equality at the correct location, with the row label and heading. The ordinary financial reader serializes to two decimal places, so numeric equality and preservation of printed scale are separate outcomes. The combined view supplies no guarantee that every numeric field carries a measurable quantity. For example, a code can contain a decimal point and a printed dash can hide a convention for missing data. Consumers need field definitions and independent review.

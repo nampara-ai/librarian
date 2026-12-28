@@ -1,0 +1,30 @@
+{
+  "freecad": {
+    "additional_observations": 2407,
+    "agreements": 603,
+    "combined_exact_tables": 3,
+    "combined_fn": 1304,
+    "combined_fp": 0,
+    "combined_tp": 3010,
+    "facts": 4314,
+    "held": 0,
+    "ordinary_fp": 0,
+    "ordinary_lost": 0,
+    "ordinary_tp": 603,
+    "tables": 7
+  },
+  "synthetic": {
+    "additional_observations": 1152,
+    "agreements": 256,
+    "combined_exact_tables": 56,
+    "combined_fn": 128,
+    "combined_fp": 0,
+    "combined_tp": 1664,
+    "facts": 1792,
+    "held": 0,
+    "ordinary_fp": 0,
+    "ordinary_lost": 0,
+    "ordinary_tp": 512,
+    "tables": 72
+  }
+}
