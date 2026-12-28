@@ -1,0 +1,84 @@
+{
+  "receipts_sha256": {},
+  "run": {
+    "inputs": {
+      "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+      "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+      "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+      "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+      "election.py": "b5724bf08d30749b427ddf1f1ced47fb78c12d03793ac9e6e34734a3b2c1021c",
+      "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+      "fragments.py": "e614e5a5207cc285a85da5e7bf368cf2912b51971695c65631e44d736f7d67e2",
+      "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+      "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+      "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+      "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+      "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+      "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+      "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+      "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+      "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+      "run.py": "4f81b19f405d1088236644dd316baa9eb2d65596291d1f351bf70e3463acecef",
+      "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93"
+    },
+    "layout_set": "ad13448678abe4c7b63e86dca30e1a8a9d1fa7e75558508d8067ba6a58bd2d51",
+    "outputs": {
+      "decision": "f581deb9f2660c9b7fcffe8dd9e14a14b1f91c28fd45cc3bb552ab9081919f93",
+      "finance": "4db7bc52d3bce0342cf5876bdf3ec7d2260c7f56787709b553674840253f5a9a",
+      "native": "29dbfe5145819c5e11ae9134c519caf24eed8898a893c7e379d9f8cb2dce8548"
+    },
+    "seconds": {
+      "arbitration": 7.472688444999221,
+      "finance": 14.757106746059435,
+      "native": 20.427663526039396,
+      "total": 57.67023503000382
+    },
+    "stats": {
+      "changed_documents": 27,
+      "dates": 26,
+      "grid": 3,
+      "incomplete": 7,
+      "overlap": 1,
+      "span_reassigned": 1,
+      "stub_conflict": 1,
+      "unchanged": 18
+    },
+    "totals": {
+      "decision": {
+        "arithmetic_row_total_ambiguous": 40,
+        "arithmetic_scope_ambiguous": 79,
+        "arithmetic_subtotal_ambiguous": 110,
+        "arithmetic_subtotal_match": 12,
+        "documents": 503,
+        "figures": 19070,
+        "limits": 0,
+        "pages": 503,
+        "tables": 210,
+        "withheld": 83,
+        "words": 23386
+      },
+      "finance": {
+        "arithmetic_row_total_ambiguous": 40,
+        "arithmetic_scope_ambiguous": 76,
+        "arithmetic_subtotal_ambiguous": 110,
+        "arithmetic_subtotal_match": 12,
+        "documents": 503,
+        "figures": 18928,
+        "limits": 0,
+        "pages": 503,
+        "tables": 207,
+        "withheld": 85,
+        "words": 23162
+      },
+      "native": {
+        "documents": 503,
+        "figures": 12449,
+        "limits": 0,
+        "pages": 503,
+        "tables": 301,
+        "withheld": 0,
+        "words": 13268
+      }
+    }
+  }
+}
