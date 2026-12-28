@@ -40,6 +40,14 @@ pub(crate) struct TableNode {
     pub confidence: f32,
 }
 
+/// Printed absence codes can occupy a measurement lane. A row of
+/// such entries is still data even if none of its cells contain digits.
+pub(super) fn missing_measurement(text: &str) -> bool {
+    ["NA", "N/A", "N.A."]
+        .iter()
+        .any(|code| text.eq_ignore_ascii_case(code))
+}
+
 impl TableNode {
     pub(crate) fn numeric(&self, ctx: &Ctx) -> bool {
         let text = |cell: &TableCell| -> String {

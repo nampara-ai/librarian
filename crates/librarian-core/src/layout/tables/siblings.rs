@@ -44,6 +44,11 @@ fn group<'a>(ctx: &'a Ctx, column: &[&TableCell]) -> Option<(Pair, [&'a str; 2])
         return None;
     };
     let ids = pair(ctx, leaves)?;
+    let [left, right] = ids.map(|id| ctx.word(id));
+    // Two words in one label, such as “Net cost”, do not establish lanes.
+    if right.bbox.x - left.bbox.right() < 0.9 * left.size.max(right.size) {
+        return None;
+    }
     let centers = ids.map(|id| ctx.word(id).bbox.cx());
     let gap = centers[1] - centers[0];
     let cut = (centers[0] + centers[1]) * 0.5;
@@ -70,12 +75,16 @@ fn group<'a>(ctx: &'a Ctx, column: &[&TableCell]) -> Option<(Pair, [&'a str; 2])
         for id in fields {
             let text = ctx.word(id).text.trim();
             let figure = series::field(text);
-            if !(figure
-                || (text.chars().count() <= 3
-                    && text.chars().all(char::is_alphabetic)
-                    && !text.is_empty()))
-            {
+            if !(figure || super::missing_measurement(text)) {
                 return None;
+            }
+            // Splitting one negative amount across a thousands space can
+            // leave a balanced-looking pair of unbalanced fragments.
+            if text.contains(['(', ')']) {
+                let inner = text.strip_prefix('(')?.strip_suffix(')')?;
+                if inner.contains(['(', ')']) || !inner.chars().any(char::is_numeric) {
+                    return None;
+                }
             }
             complete &= figure && text.chars().any(char::is_numeric);
         }
@@ -162,7 +171,9 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, source: &TableNode) -> Option<TableNo
         cols[cell.col as usize].push(cell);
     }
     let stub: Vec<_> = cols[0].iter().copied().filter(|c| c.row >= 2).collect();
-    if stub.len() != table.rows as usize - 2
+    // A third pair of values in the first column is not a row label.
+    if group(ctx, &cols[0]).is_some()
+        || stub.len() != table.rows as usize - 2
         || stub.iter().any(|c| c.words.is_empty() || c.words.len() > 5)
     {
         return None;
@@ -207,7 +218,14 @@ pub(super) fn read(ctx: &Ctx, grid: &Grid, source: &TableNode) -> Option<TableNo
         }
         start += 2;
     }
-    if parents.len() < 2 || !tracks::same_words(source, &output) {
+    if parents.len() < 2
+        || !tracks::same_words(source, &output)
+        || output.iter().any(|cell| {
+            cell.words
+                .iter()
+                .any(|&id| !cell.rect.grow(0.75).contains_center(&ctx.word(id).bbox))
+        })
+    {
         return None;
     }
     output.sort_by_key(|c| (c.row, c.col));

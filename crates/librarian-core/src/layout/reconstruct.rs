@@ -110,11 +110,8 @@ fn settle_body_boundary(table: &mut Element) {
         let number = !letters && s.contains(|c: char| c.is_ascii_digit());
         band.filled += 1;
         band.words += usize::from(letters);
-        band.unsuitable |= number
-            || s.chars().count() > 60
-            || ["NA", "N/A", "N.A."]
-                .iter()
-                .any(|missing| s.eq_ignore_ascii_case(missing));
+        band.unsuitable |=
+            number || s.chars().count() > 60 || super::tables::missing_measurement(s);
         if cell.col == 0 {
             band.stub = letters;
         } else {
