@@ -306,6 +306,10 @@ enum Command {
     AuditDigits {
         /// One PDF, with a printed text layer.
         source: PathBuf,
+        /// Review complete signed spellings, including grouping and decimal marks.
+        /// Emits candidate runs with per-glyph evidence. Does not determine locale.
+        #[arg(long)]
+        amounts: bool,
         /// Include private-use glyphs next to visually recognized digits.
         #[arg(long)]
         private_use: bool,
@@ -591,6 +595,7 @@ async fn run(cli: Cli) -> Result<u8> {
         }
         Command::AuditDigits {
             source,
+            amounts,
             private_use,
             shifted,
             page,
@@ -605,9 +610,14 @@ async fn run(cli: Cli) -> Result<u8> {
             } else {
                 DigitMode::Native
             };
-            let audit = audit(&engine, &source, page, mode)?;
             let mut out = io::stdout().lock();
-            serde_json::to_writer(&mut out, &audit)?;
+            if amounts {
+                let report =
+                    librarian_native::parse::witness::amounts::audit(&engine, &source, page, mode)?;
+                serde_json::to_writer(&mut out, &report)?;
+            } else {
+                serde_json::to_writer(&mut out, &audit(&engine, &source, page, mode)?)?;
+            }
             writeln!(out)?;
             return Ok(0);
         }

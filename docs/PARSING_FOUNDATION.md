@@ -4,6 +4,12 @@ This document covers the input, output, reading and page reconstruction of the p
 
 Choose **PDF layout** or `parse` for standalone Markdown and JSON files. Choose **Import** → **Extract locally** for a searchable edition with a retained original. **Clean with AI** can also create an edition using a verified provider. The fast pipeline uses this parser when importing a PDF. A published edition can be exported again through **Export** or `librarian export ID -o FOLDER --format md|txt|okf`.
 
+## Review of printed numbers
+
+**Local review of printed numbers.** Run `librarian audit-digits FILE [--amounts] [--private-use | --shifted] [--page N] [--pdfium PATH]` on a PDF with positioned text. The command prints JSON. It keeps the PDF and ordinary parse results unchanged. Page numbers start at 1. Omit `--page` to check the document. Use `--pdfium` to select an installed shared library. The default compares native digits with ink rendered in PDFium. `--private-use` also checks private character codes next to digit shapes. `--shifted` looks for a consistently displaced run of ASCII codes in a font. Select one of these modes at a time.
+
+With `--amounts`, each finding gives the raw characters in a compact run, a proposed spelling, page, box and changed glyphs. The check uses ink shape and baseline position for periods, commas, parentheses, plus and minus signs. It retains existing digit readings by default. Combine it with `--shifted` or `--private-use` to include supported digit suggestions. The result gives no numeric interpretation or currency conversion. Verify the printed sign, separators, adjacent cells and unit. Missing text, detached marks, unusual glyphs, rotated pages and ambiguous shapes can escape detection. Check the page counters and skip reasons. An empty result cannot certify an amount.
+
 ## PDF Studio projects
 
 A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. The crop keeps both neighboring words visible. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.

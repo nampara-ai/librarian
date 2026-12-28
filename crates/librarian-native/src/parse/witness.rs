@@ -1,5 +1,7 @@
 //! Opt-in visual checks for conflicting native decimal digits. The proposed
 //! character is review evidence. Never feed it back into the parser.
+#[path = "witness/amounts.rs"]
+pub mod amounts;
 use super::{page_geometry, unpainted};
 use anyhow::{Context, Result, ensure};
 use librarian_core::layout::Rect;
