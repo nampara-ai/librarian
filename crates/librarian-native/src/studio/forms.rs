@@ -1,4 +1,6 @@
 //! Read-only widget inventory. Stored field data is never proof of what was printed.
+mod captions;
+
 use super::{Project, ProjectError, host, render};
 use crate::parse;
 use anyhow::{Result, bail, ensure};
@@ -34,6 +36,8 @@ struct FormPage {
     annotation_slots: Option<usize>,
     source_coverage: Option<OverlayCounts>,
     omitted_widgets: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption_status: Option<&'static str>,
     widgets: Vec<Widget>,
 }
 
@@ -46,6 +50,8 @@ struct Widget {
     disposition: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<Stored>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption_hint: Option<captions::Hint>,
 }
 
 #[derive(Serialize, schemars::JsonSchema)]
@@ -57,6 +63,7 @@ enum Stored {
 
 struct Inspection {
     include_values: bool,
+    captions: bool,
     slots: usize,
     widgets: usize,
     bytes: usize,
@@ -146,6 +153,7 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
         width: p.width,
         height: p.height,
         status: "page_unavailable",
+        caption_status: scan.captions.then_some("unavailable"),
         stored_coverage: p.overlays.as_ref().map(OverlayCounts::from),
         ..Default::default()
     };
@@ -201,7 +209,7 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
                 .iter()
                 .any(|w| w.lacks_visible_support() || w.hidden || w.origin == Origin::OcrLayer)
     };
-    let hold = match &p.overlays {
+    let unavailable = match &p.overlays {
         _ if count > work || out.omitted_widgets > 0 => Some("limit_reached"),
         _ if missing => Some("annotation_unreadable"),
         _ if xfa => Some("xfa"),
@@ -212,11 +220,39 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
         _ if render::sensitive(p) => Some("redaction_or_covered_words"),
         _ if pending.is_empty() => None,
         _ if form != Some(T::Acrobat) => Some("form_unavailable"),
-        _ if scan.include_values && uncertain() => Some("visibility_uncertain"),
         _ => None,
     };
+    // The request for private values must not change the reason a caption
+    // was skipped. Both reports may use the same page visibility survey.
+    let caption_target = scan.captions
+        && !p.words.is_empty()
+        && pending
+            .iter()
+            .any(|(item, _)| matches!(item.kind, Kind::TextField | Kind::Choice));
+    let visibility_uncertain = unavailable.is_none()
+        && !pending.is_empty()
+        && (scan.include_values || caption_target)
+        && uncertain();
+    let hold = if scan.include_values && visibility_uncertain {
+        Some("visibility_uncertain")
+    } else {
+        unavailable
+    };
     out.status = hold.unwrap_or("complete");
+    out.caption_status = if scan.captions {
+        match unavailable {
+            Some(reason) => Some(reason),
+            _ if pending.is_empty() => Some("no_fields"),
+            _ if !caption_target => Some("no_candidates"),
+            _ if visibility_uncertain => Some("visibility_uncertain"),
+            _ => captions::preflight(p, pending.len(), covers.len()),
+        }
+    } else {
+        None
+    };
+    let inspect_captions = scan.captions && out.caption_status.is_none();
     host::check()?;
+    let mut eligible = Vec::new();
     for (item, annotation) in pending {
         let overlaps = |r: Rect| {
             covers.iter().any(|b| b.intersection_area(&r) > 0.)
@@ -226,7 +262,7 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
                         && o.bbox.is_some_and(|b| b.intersection_area(&r) > 0.)
                 })
         };
-        let result = match (hold, item.bbox, annotation.as_ref()) {
+        let candidate = match (hold, item.bbox, annotation.as_ref()) {
             (_, _, None) => Err("annotation_unreadable"),
             _ if item.hidden => Err("hidden"),
             (_, _, Some(a)) if a.is_invisible_if_unsupported() => Err("visibility_uncertain"),
@@ -234,10 +270,29 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
             (_, None, _) => Err("unlocated"),
             (_, _, Some(a)) if !on_page(sheet, a) => Err("off_page_or_unlocated"),
             (Some(reason), _, _) => Err(reason),
-            _ if !scan.include_values => Err("metadata_only"),
-            (_, Some(r), _) if overlaps(r) => Err("visibility_uncertain"),
-            (_, _, Some(a)) => read(a, &mut scan.bytes),
+            (_, Some(r), Some(a)) => Ok((r, a)),
         };
+        let text_control = inspect_captions && matches!(item.kind, Kind::TextField | Kind::Choice);
+        let blocked =
+            (scan.include_values || text_control) && candidate.is_ok_and(|(r, _)| overlaps(r));
+        if text_control
+            && !blocked
+            && let Ok((_, a)) = candidate
+            && let Some(field) = a.as_form_field()
+            && field.is_exported_on_submit()
+            && field.as_text_field().is_none_or(|t| !t.is_password())
+        {
+            eligible.push(out.widgets.len());
+        }
+        let result = candidate.and_then(|(_, a)| {
+            if !scan.include_values {
+                Err("metadata_only")
+            } else if blocked {
+                Err("visibility_uncertain")
+            } else {
+                read(a, &mut scan.bytes)
+            }
+        });
         let (disposition, value) = match result {
             Ok(v) => ("stored_unverified", Some(v)),
             Err(reason) => (reason, None),
@@ -249,7 +304,11 @@ fn inspect(pdf: &PdfDocument<'_>, p: &PageInput, scan: &mut Inspection) -> Resul
             hidden: item.hidden,
             disposition,
             value,
+            caption_hint: None,
         });
+    }
+    if inspect_captions {
+        out.caption_status = Some(captions::link(p, &covers, &eligible, &mut out.widgets));
     }
     Ok(out)
 }
@@ -262,6 +321,26 @@ impl Project {
         library: &std::path::Path,
         page: Option<u32>,
         include_values: bool,
+    ) -> Result<FormReport> {
+        self.form_report(library, page, include_values, false)
+    }
+
+    /// Link printed source words to original controls on one page.
+    pub fn inspect_form_captions(
+        &self,
+        library: &std::path::Path,
+        page: u32,
+        include_values: bool,
+    ) -> Result<FormReport> {
+        self.form_report(library, Some(page), include_values, true)
+    }
+
+    fn form_report(
+        &self,
+        library: &std::path::Path,
+        page: Option<u32>,
+        include_values: bool,
+        captions: bool,
     ) -> Result<FormReport> {
         host::check()?;
         let input = &self.map.input.pages;
@@ -283,6 +362,7 @@ impl Project {
         );
         let mut scan = Inspection {
             include_values,
+            captions,
             slots: 8 * layout::MAX_ANNOTATION_SLOTS,
             widgets: 8 * layout::MAX_OVERLAY_ITEMS,
             bytes: 64 * 1024,

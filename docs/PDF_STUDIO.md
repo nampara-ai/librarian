@@ -133,12 +133,15 @@ For a client that already displays a project, pass `--revision REV` to `studio i
 ~~~sh
 ./librarian studio forms-schema > "$work/form-schema.json"
 ./librarian studio forms "$p" > "$work/fields.json"
+./librarian studio forms "$p" --page 1 --revision "$revision" --captions > "$work/captions.json"
 ./librarian studio forms "$p" --page 1 --revision "$revision" --include-values > "$work/private-fields.json"
 ~~~
 
 For the last command set `revision` to the current `version.revision` from `studio inspect`. The revision check is optional. A mismatch aborts. Use the PDF page number starting at 1. Store the output in a private directory. It may contain sensitive text. The value report reads the original PDF even after edits to the reading copy.
 
 The JSON report `librarian.forms.v1` binds the inventory to the original source digest, base map and revision. A widget's address is its PDF page and zero-based annotation index. Link annotations count toward the index. Rectangles use top-left display coordinates in points. A missing rectangle has no trustworthy location. A widget is one occurrence. Several widgets can share a field.
+
+**Printed captions.** `studio forms PROJECT --page N --captions` adds tentative links between original text or choice controls and isolated printed labels. `caption_hint.word_indices` refers to zero-based words in that page of the original `blocks.json` input, bound to `base_blake3`. `placement` describes the label relative to the control. `caption_status` reports whether the page was inspected. An inspected page may yield no links. A split label or a nearby checkbox or radio option can make a link ambiguous. Crowded, covered or unsupported material can also prevent a link. The report never adds fields to ordinary tables or edits printed text. Stored values still require a separate `--include-values` flag. Check each link against the original page.
 
 Check `status`, `source_coverage`, `stored_coverage`, `omitted_widgets` and each widget's `disposition`. A complete inventory can still have unavailable values. `reported_widgets` counts rows returned, including widgets with no value. The command limits a document request to 4,096 pages, 131,072 annotation slots and 16,384 widgets. A page survey stops at 16,384 annotation slots or 2,048 stored overlays. Request one page at a time when a document limit applies. Per-page limits still apply. Unreadable slots and incomplete surveys can conceal additional widgets.
 
