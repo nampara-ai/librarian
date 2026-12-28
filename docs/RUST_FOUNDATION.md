@@ -1022,6 +1022,8 @@ Recovery under a shared units exception requires distinct, consecutive year colu
 
 **Separate schedules.** If one inferred region covers two distinct ruled tables with text between them, the reader can restore both grids together. The intervening note remains outside both. Narrow repeated underlines in one value column can otherwise join unrelated schedules. Inspect the source page for ambiguous layouts.
 
+**Raised references.** A small parenthesized reference printed just above and to the right of a short table label stays after its label. The cell retains both original word references for inspection.
+
 **Dates above grouped rows.** In `section_rows`, an outer date can precede a subgroup. The cell trace treats both links as inferred. This requires bold or italic headings at the start of successive panels, with consecutive years or the same month and day in consecutive years. The panels must share at least two labels with numeric entries and the same final label. A blank, a note or an unresolved row inside a panel blocks the extension. Check `inferred_period_section` and compare the headings with the page.
 
 **Currency placeholders.** A currency sign followed by an em dash in a cell with its own distinct heading stays in the source record. It contributes no figure. The report keeps `ambiguous_amount`, leaves that row out of arithmetic checks and can still address amounts under other headings. An isolated currency sign or an unowned delimiter can still withhold all the figures on that row.

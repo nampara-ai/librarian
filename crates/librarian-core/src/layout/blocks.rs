@@ -1133,7 +1133,31 @@ pub(super) fn flow_with_bookmarks(
 
 /// Text of a table cell or a figure: lines stay separate unless they wrap.
 pub(crate) fn cell_text(ctx: &Ctx, words: &[u32]) -> Composed {
-    let lines = lines_from(ctx, words);
+    let mut lines = lines_from(ctx, words);
+    // On a short label a raised “(1)” can be too long relative to
+    // the text for the ordinary line grouper. It has its own baseline
+    // but is printed immediately to the right of the final word.
+    if let [mark, body] = lines.as_slice()
+        && let [id] = mark.words.as_slice()
+        && let Some(&last) = body.words.last()
+        && mark.size <= body.size * 0.8
+        && (0.0..=0.6 * body.size).contains(&(mark.bbox.x - body.bbox.right()))
+        && (0.22 * body.size..=0.6 * body.size).contains(&(body.baseline - mark.baseline))
+        && mark.bbox.overlap_y(&body.bbox) >= 0.5 * mark.bbox.h.max(0.1)
+        && [*id, last].iter().all(|&i| {
+            let w = ctx.word(i);
+            w.origin == super::Origin::Native && !w.leftward && !w.rotated && !w.hidden && !w.reread
+        })
+        && ctx.word(last).text.chars().any(char::is_alphabetic)
+        && ctx
+            .word(*id)
+            .text
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .is_some_and(|s| (1..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        lines = vec![Line::build(ctx, words.to_vec())];
+    }
     let refs: Vec<&Line> = lines.iter().collect();
     compose(ctx, &refs, Join::Cell)
 }
