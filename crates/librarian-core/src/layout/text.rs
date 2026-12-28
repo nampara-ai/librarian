@@ -683,6 +683,15 @@ fn shifted(ctx: &Ctx, line: &Line, index: usize) -> Script {
     }
 }
 
+/// Whether a word begins with the raised number of a note and goes on with the
+/// note itself. The mass number of an isotope stands before one or two letters.
+fn opens_a_note(text: &str, first: Script, end: usize) -> bool {
+    let (mark, rest) = text.split_at(end);
+    first == Script::Raised
+        && !mark.contains(char::is_alphabetic)
+        && rest.chars().take_while(|c| c.is_alphabetic()).count() > 2
+}
+
 fn segments(word: &super::Word, whole: Script) -> Vec<(std::ops::Range<usize>, Script)> {
     let end = word.text.len();
     if whole != Script::Level || word.scripts.is_empty() {
@@ -729,6 +738,13 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
         lowered: false,
     });
     assert!(segments(&word, Script::Level) == vec![(0..2, Script::Level), (2..4, Script::Raised)]);
+}
+
+#[test]
+fn a_raised_number_before_a_note_is_no_part_of_its_first_word() {
+    assert!(opens_a_note("1Department", Script::Raised, 1));
+    assert!(!opens_a_note("18F-FDG", Script::Raised, 2));
+    assert!(!opens_a_note("1Department", Script::Level, 1));
 }
 
 /// First parts that English sets off with a hyphen before a word of its own.
@@ -1029,6 +1045,9 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 next.script = script;
                 if run.as_ref().is_none_or(|(s, _)| *s != next) {
                     close(&mut run, out.text.len(), &mut out.spans);
+                    if word_index == 0 && opens_a_note(&word.text, first.1, range.start) {
+                        out.text.push(' ');
+                    }
                     run = Some((next, out.text.len() as u32));
                 }
                 out.text.push_str(&word.text[range]);
