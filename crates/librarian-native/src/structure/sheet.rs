@@ -1,12 +1,16 @@
 //! The regions of a page, their kinds and their reading order, found by the
 //! page layout model.
 use super::MIN_SCORE;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use image::{RgbImage, imageops::FilterType};
 use librarian_core::layout::{ModelRegion, Rect, RegionKind, Rival};
 use ort::{session::Session, value::Tensor};
 
 const SIDE: u32 = 800;
+/// Places that the model looks at, and the kinds it knows.
+const QUERIES: usize = 300;
+const CLASSES: usize = 25;
+/// The middle of a place, and its four corners as distances from there.
 const FIELDS: usize = 10;
 /// Below this a second reading of a place says nothing.
 const FAINT: f32 = 0.02;
@@ -57,61 +61,57 @@ pub(super) fn find(
             pixels[c * side * side + i] = f32::from(pixel[c]) / 255.0;
         }
     }
+    let input = Tensor::from_array(([1, 3, side, side], pixels))?;
     let options = crate::inference::run_options()?;
-    let output = model.run_with_options(
-        ort::inputs![
-            "im_shape" => Tensor::from_array(([1usize, 2], vec![SIDE as f32; 2]))?,
-            "image" => Tensor::from_array(([1, 3, side, side], pixels))?,
-            "scale_factor" => Tensor::from_array(([1usize, 2], vec![1f32; 2]))?,
-        ],
-        &options,
-    )?;
-    let (_, rows) = output[0].try_extract_tensor::<f32>()?;
-    let (_, queries) = output[2].try_extract_tensor::<i64>()?;
-    let (shape, ahead) = output[3].try_extract_tensor::<f32>()?;
-    let (_, next) = output[4].try_extract_tensor::<f32>()?;
-    let count = queries.len();
-    let known = shape.last().map_or(0, |n| *n as usize);
-    ensure!(
-        rows.len() == FIELDS * count
-            && ahead.len() == known * known
-            && next.len() == known * known
-            && queries
-                .iter()
-                .all(|q| usize::try_from(*q).is_ok_and(|q| q < known)),
-        "Unexpected layout model output"
-    );
-    let (sx, sy) = (width / SIDE as f32, height / SIDE as f32);
-    let mut found: Vec<Found> = rows
-        .chunks_exact(FIELDS)
-        .zip(queries)
-        .filter(|(row, _)| row[1] >= FAINT)
-        .filter_map(|(row, query)| {
-            let edge = |from: usize, best: fn(f32, f32) -> f32| {
-                (0..4)
-                    .map(|corner| row[from + 2 * corner])
-                    .reduce(best)
-                    .unwrap_or_default()
-            };
-            let bbox = Rect::from_edges(
-                (edge(2, f32::min) * sx).max(0.0),
-                (edge(3, f32::min) * sy).max(0.0),
-                (edge(2, f32::max) * sx).min(width),
-                (edge(3, f32::max) * sy).min(height),
-            );
-            (bbox.finite() && bbox.w > 0.0 && bbox.h > 0.0).then_some(Found {
-                region: ModelRegion {
-                    kind: kind(row[0] as usize)?,
-                    bbox,
-                    score: row[1],
-                    order: None,
-                    also: Vec::new(),
-                    table: None,
-                },
-                query: *query as usize,
-            })
-        })
-        .collect();
+    let output = model.run_with_options(ort::inputs!["pixel_values" => input], &options)?;
+    let read = |name: &str, width: usize| -> Result<&[f32]> {
+        let value = output
+            .get(name)
+            .context("The layout model lacks an output")?;
+        let (_, values) = value.try_extract_tensor::<f32>()?;
+        ensure!(
+            values.len() == QUERIES * width,
+            "Unexpected layout model output"
+        );
+        Ok(values)
+    };
+    let odds = read("logits", CLASSES)?;
+    let places = read("pred_boxes", FIELDS)?;
+    let ahead = read("relative_order_logits", QUERIES)?;
+    let next = read("successor_order_logits", QUERIES)?;
+    let mut found: Vec<Found> = Vec::new();
+    let rows = odds.chunks_exact(CLASSES).zip(places.chunks_exact(FIELDS));
+    for (query, (odds, place)) in rows.enumerate() {
+        let corners =
+            |axis: usize| (0..4).map(move |k| place[axis] + place[2 * k + axis + 2] - 0.5);
+        let least = |axis: usize| corners(axis).fold(f32::INFINITY, f32::min).max(0.0);
+        let most = |axis: usize| corners(axis).fold(f32::NEG_INFINITY, f32::max).min(1.0);
+        let bbox = Rect::from_edges(
+            least(0) * width,
+            least(1) * height,
+            most(0) * width,
+            most(1) * height,
+        );
+        if !(bbox.finite() && bbox.w > 0.0 && bbox.h > 0.0) {
+            continue;
+        }
+        for (class, odds) in odds.iter().enumerate() {
+            let score = 1.0 / (1.0 + (-odds).exp());
+            if let Some(kind) = kind(class).filter(|_| score >= FAINT) {
+                found.push(Found {
+                    region: ModelRegion {
+                        kind,
+                        bbox,
+                        score,
+                        order: None,
+                        also: Vec::new(),
+                        table: None,
+                    },
+                    query,
+                });
+            }
+        }
+    }
     found.sort_by(|a, b| b.region.score.total_cmp(&a.region.score));
     let mut kept: Vec<Found> = Vec::new();
     for one in found {
@@ -132,7 +132,7 @@ pub(super) fn find(
         kept.iter()
             .map(|a| {
                 kept.iter()
-                    .map(|b| matrix[a.query * known + b.query])
+                    .map(|b| matrix[a.query * QUERIES + b.query])
                     .collect()
             })
             .collect()

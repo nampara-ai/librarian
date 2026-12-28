@@ -144,28 +144,37 @@ fn written_out(table: &ModelRegion, surer: &[ModelRegion]) -> bool {
     area >= 0.6 * table.bbox.area() && trust >= 0.9 * area && trust >= (table.score + 0.3) * area
 }
 
+/// Whether the processor adds up products of 8-bit numbers without cutting them
+/// off. Older x86 processors need the slower exact way for the same result.
+fn whole_products() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return is_x86_feature_detected!("avx512vnni") || is_x86_feature_detected!("avxvnni");
+    #[cfg(not(target_arch = "x86_64"))]
+    true
+}
+
 impl Structure {
     pub fn load(engines: &Path, threads: usize) -> Result<Self> {
         let environment = crate::inference::environment(engines)?;
         let threads = threads.clamp(1, 8);
-        let open = |folder: &str| -> Result<Session> {
+        let open = |folder: &str, exact: bool| -> Result<Session> {
             let path = crate::assets::locate(engines, folder, "model.onnx")?;
             Ok(Session::builder(&environment)?
                 .with_intra_threads(threads)
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?
-                .with_config_entry("session.x64quantprecision", "1")
+                .with_config_entry("session.x64quantprecision", if exact { "1" } else { "0" })
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?
                 .commit_from_file(path)?)
         };
         Ok(Self {
-            layout: open("page-layout")?,
-            encoder: open("table-encoder")?,
+            layout: open("page-layout", !whole_products())?,
+            encoder: open("table-encoder", true)?,
             decoder: Decoder::read(&std::fs::read(crate::assets::locate(
                 engines,
                 "table-decoder",
                 "model.onnx",
             )?)?)?,
-            boxes: open("table-boxes")?,
+            boxes: open("table-boxes", true)?,
             _environment: environment,
         })
     }

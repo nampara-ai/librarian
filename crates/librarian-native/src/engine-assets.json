@@ -314,12 +314,15 @@
     "structure": [
         {
             "name": "Page layout model (PP-DocLayoutV4)",
-            "url": "https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_onnx/resolve/beb3488e0d7f3a3610d5dc9c2277de8fbdf40d1c/inference.onnx",
-            "sha256": "47e158c877ba082674a00463e01a52aa84917f3ba5a2c77731688c85eb4b6e75",
+            "url": "https://huggingface.co/stefanj0/PP-DocLayoutV4-int8-onnx/resolve/239d33140715256e6b41dc2b990396f4e903e8e8/PP-DocLayoutV4-int8-v2.onnx",
+            "sha256": "1fb0d383267d168e4ce2d7970ad56264517d5538d149d24440f27cdbe01bd186",
             "archive": "file",
             "folder": "page-layout",
+            "upgrades": [
+                "47e158c877ba082674a00463e01a52aa84917f3ba5a2c77731688c85eb4b6e75"
+            ],
             "members": {
-                "inference.onnx": "model.onnx"
+                "PP-DocLayoutV4-int8-v2.onnx": "model.onnx"
             }
         },
         {
