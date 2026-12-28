@@ -864,6 +864,30 @@ fn english_evidence(vocab: &HashSet<String>) -> usize {
     if known * 2 >= words { words } else { 0 }
 }
 
+fn one_ocr_word(ctx: &Ctx, first: u32, second: u32, join: Join) -> bool {
+    let a = ctx.source_word(first);
+    let b = ctx.source_word(second);
+    if join == Join::Flow && ctx.stats.ocr_english && split_ocr_word(a, b) {
+        return true;
+    }
+    if first.checked_add(1) != Some(second) || ctx.whole.binary_search(&first).is_err() {
+        return false;
+    }
+    match join {
+        Join::Flow => true,
+        // A blank inside a cell may mark a field boundary. Only collapse
+        // touching ink if the document also contains the intact word.
+        Join::Cell => {
+            (a.bbox.right() - b.bbox.x).abs() <= 0.01 * word_size(a).min(word_size(b))
+                && ctx
+                    .stats
+                    .vocab
+                    .contains(&format!("{}{}", a.text, b.text).to_ascii_lowercase())
+        }
+        Join::Lines => false,
+    }
+}
+
 fn same_ocr_run(left: &Word, right: &Word) -> bool {
     left.line == right.line
         && left.font == right.font
@@ -1141,18 +1165,14 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                         || trailing
                         || label
                         || cjk_ordinal(ctx, line, word_index)
-                        || (join == Join::Flow
+                        || (join != Join::Lines
                             && (ctx.stats.ocr_english || !ctx.whole.is_empty())
                             && !line.mono
                             && !style.code
                             && style.link.is_none()
                             && style.script == Script::Level
                             && run.as_ref().is_some_and(|(active, _)| *active == style)
-                            && ((ctx.stats.ocr_english
-                                && split_ocr_word(ctx.source_word(before), ctx.source_word(id)))
-                                || (!ctx.whole.is_empty()
-                                    && before.checked_add(1) == Some(id)
-                                    && ctx.whole.binary_search(&before).is_ok()))
+                            && one_ocr_word(ctx, before, id, join)
                             && !ctx.divided(left.bbox, word.bbox))
                     {
                         ""
