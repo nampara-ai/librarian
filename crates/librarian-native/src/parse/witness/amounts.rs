@@ -17,10 +17,21 @@ struct Page {
     candidate_runs: usize,
     readable_runs: usize,
     withheld_boundaries: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    disputed_signs: Vec<Dispute>,
     flagged: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     unchanged: Option<Vec<Amount>>,
     skipped: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Dispute {
+    sign_index: usize,
+    body_index: usize,
+    rule: &'static str,
+    reason: &'static str,
+    witness_index: Option<usize>,
 }
 
 #[derive(Serialize)]

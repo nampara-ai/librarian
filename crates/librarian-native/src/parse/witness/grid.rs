@@ -584,6 +584,31 @@ mod tests {
         row
     }
 
+    #[test]
+    fn an_occupied_mark_column_counts_even_without_a_body_endpoint() {
+        let row = baseline(100., true);
+        let mut peer = baseline(50., false);
+        for (i, value) in peer.pieces.iter_mut().enumerate() {
+            value.bbox.x = row.pieces[2 * i].bbox.right() - value.bbox.w;
+        }
+        let mut owners = [
+            Some(Owner::Assigned(1, "parallel")),
+            None,
+            Some(Owner::Assigned(3, "sequence")),
+            None,
+        ];
+        let mut disputes = vec![];
+        super::super::headings::check(&row, &[peer], &[], &mut owners, &mut disputes);
+        assert!(matches!(owners[0], Some(Owner::Disputed)));
+        assert!(matches!(owners[2], Some(Owner::Disputed)));
+        assert_eq!(disputes.len(), 2);
+        assert!(
+            disputes
+                .iter()
+                .all(|d| d.reason == "occupied_column" && d.witness_index.is_some())
+        );
+    }
+
     fn spaced(y: f32) -> Line {
         let mut row = baseline(y, true);
         for (i, g) in row.glyphs.iter_mut().enumerate() {

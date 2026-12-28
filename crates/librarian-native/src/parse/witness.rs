@@ -33,8 +33,24 @@ pub struct Finding {
     pub support: usize,
 }
 
+/// Review evidence for a repeated visual disagreement that did not
+/// qualify as a finding. Font names group votes and may alias subsets.
+#[derive(Serialize)]
+pub struct MixedDigit {
+    original: char,
+    alternative: char,
+    total: usize,
+    original_support: usize,
+    alternative_support: usize,
+    original_index: usize,
+    alternative_index: usize,
+    width_vetoes: usize,
+}
+
 #[derive(Default, Serialize)]
 pub struct Coverage {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mixed_digits: Vec<MixedDigit>,
     pub page: u32,
     pub native_digits: usize,
     pub private_use: usize,
@@ -331,6 +347,7 @@ fn neighbors(a: &Observation, b: &Observation) -> bool {
 struct Tally {
     total: usize,
     support: [usize; 10],
+    first: [Option<usize>; 10],
 }
 
 type Votes = BTreeMap<(String, char), Tally>;
@@ -366,7 +383,12 @@ fn shifted_bases(votes: &Votes) -> BTreeMap<&str, i32> {
 // Require multiple distinct observations of the same conflict. Font names
 // can alias different subsets, so each proposed digit must also stand on
 // its own ink. Never spread a finding to an unexamined glyph.
-fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Finding> {
+fn corroborate_with_review(
+    readings: Vec<Observation>,
+    page: u32,
+    shifted: bool,
+    review: Option<&mut Vec<MixedDigit>>,
+) -> Vec<Finding> {
     let mut votes = Votes::new();
     let mut places = BTreeMap::new();
     for item in &readings {
@@ -380,6 +402,46 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
         tally.total += 1;
         if !item.width_conflict {
             tally.support[item.proposed] += 1;
+            tally.first[item.proposed].get_or_insert(item.index);
+        }
+    }
+    if let Some(review) = review {
+        for ((_, original), tally) in &votes {
+            let Some(native) = original.to_digit(10).map(|n| n as usize) else {
+                continue;
+            };
+            let Some(original_index) = tally.first[native] else {
+                continue;
+            };
+            // A unique alternative has more votes than every other
+            // reading, including the decoded digit, yet falls short of
+            // 4/5. Show both examples without changing either vote.
+            for (digit, &support) in tally.support.iter().enumerate() {
+                if digit == native
+                    || support < 2
+                    || support * 5 >= tally.total * 4
+                    || tally
+                        .support
+                        .iter()
+                        .enumerate()
+                        .any(|(d, &n)| d != digit && n >= support)
+                {
+                    continue;
+                }
+                let Some(alternative_index) = tally.first[digit] else {
+                    continue;
+                };
+                review.push(MixedDigit {
+                    original: *original,
+                    alternative: (b'0' + digit as u8) as char,
+                    total: tally.total,
+                    original_support: tally.support[native],
+                    alternative_support: support,
+                    original_index,
+                    alternative_index,
+                    width_vetoes: tally.total - tally.support.iter().sum::<usize>(),
+                });
+            }
         }
     }
     let bases = shifted.then(|| shifted_bases(&votes));
@@ -533,10 +595,11 @@ fn inspect(
             font,
         });
     }
-    Ok(corroborate(
+    Ok(corroborate_with_review(
         observations,
         coverage.page,
         mode == DigitMode::Shifted,
+        (!cells && mode == DigitMode::Native).then_some(&mut coverage.mixed_digits),
     ))
 }
 
@@ -576,6 +639,10 @@ pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, mode: DigitMode) -
 mod tests {
     use super::*;
 
+    fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Finding> {
+        corroborate_with_review(readings, page, shifted, None)
+    }
+
     fn read(i: usize, proposed: usize) -> Observation {
         let x = i as f32 * 10.0;
         Observation {
@@ -586,6 +653,38 @@ mod tests {
             width_conflict: false,
             font: String::from("Example"),
         }
+    }
+
+    #[test]
+    fn split_votes_show_both_samples_and_preserve_the_cutoff() {
+        let mut review = Vec::new();
+        let split = |n: usize| {
+            (0..n)
+                .map(|i| read(i, if i == 3 { 6 } else { 7 }))
+                .collect()
+        };
+        assert!(corroborate_with_review(split(4), 1, false, Some(&mut review)).is_empty());
+        assert_eq!(review.len(), 1);
+        let mixed = &review[0];
+        assert_eq!((mixed.original, mixed.alternative), ('6', '7'));
+        assert_eq!((mixed.original_index, mixed.alternative_index), (3, 0));
+        assert_eq!(
+            (
+                mixed.original_support,
+                mixed.alternative_support,
+                mixed.total
+            ),
+            (1, 3, 4)
+        );
+        review.clear();
+        assert_eq!(
+            corroborate_with_review(split(5), 1, false, Some(&mut review)).len(),
+            4
+        );
+        let mut veto: Vec<Observation> = split(4);
+        veto[3].width_conflict = true;
+        assert!(corroborate_with_review(veto, 1, false, Some(&mut review)).is_empty());
+        assert!(review.is_empty());
     }
 
     #[test]

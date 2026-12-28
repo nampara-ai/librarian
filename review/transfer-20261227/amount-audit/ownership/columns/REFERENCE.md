@@ -59,3 +59,9 @@ An `object` prefix belongs to a single PDF text object that starts with the mark
 At most 64 positioning probes run per page. A painted space must precede a potential digit to spend one. Tables with repeated vertical dividers also use Brunel's printed grid on the existing grayscale render. A candidate within a unique band is withheld if it omits another recognized sign or digit there. Open tables may return no bands. Grouping by text object and repeated spacing can still join unrelated fields. Check the sign, adjacent entries, digit count and unit at the source.
 
 One printed frame can cover several amounts and an account label. A recurring gutter limits the completeness check on that side of the amount. An isolated gap does not. The check ignores a hyphen flanked by ordinary words. A sign or digit still inside the field can veto a partial reading.
+
+## Competing signs and headings
+
+After the grid votes, check each rightward `parallel` or `sequence` assignment against text-only headings and other rows in the local grid. A label over the dash and a different label over the amount support separate columns. An amount ending in the dash column can disprove ownership even on a row that lacks both expected amounts. Two distinct headings at the paired amount endpoints plus an intervening text line can separate a second table whose row lacks this amount endpoint. A vertical gap alone gives no exemption. Equally spaced dash and amount pairs with no supporting pair of headings remain ambiguous.
+
+Each `disputed_signs` entry names the attempted rule and the first conflict. Inspect the page at `sign_index`, `body_index` and, when present, `witness_index`. The latter points to the label or competing value. A disputed mark can withhold a neighboring value too. These indices identify source glyphs. Headings with digits, single-letter labels, distant rows, uneven fields and aligned captions from a continuation can still defeat this check.

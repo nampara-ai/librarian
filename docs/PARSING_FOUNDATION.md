@@ -12,6 +12,8 @@ With `--amounts`, each finding gives the raw characters in a compact run, a prop
 
 Add `--cells` to `--amounts` for an experimental local check of sign ownership. It groups glyphs by baseline. Printed rules and neighboring rows help separate adjacent amounts. Each returned cell gives estimated bounds in points, evidence for the side edges, PDFium character indices and sign indices. Changed spellings appear in `findings`. Each page also lists `unchanged` readings, which can contain sensitive data. The audit counts ambiguous candidates it withholds. It can miss marks and assign a sign to the wrong cell. Inspect both neighboring amounts before using a reading. It writes no financial records.
 
+In cell mode, `disputed_signs` on a page lists withheld signs when headings, occupied fields or repeating gaps cast doubt on ownership. In the default digit check, `mixed_digits` gives vote counts and example glyph indices when a repeated alternative leads and falls short of 80% support alongside a reading of the decoded digit. Both lists appear when populated. Inspect the original print, including `unchanged` amounts.
+
 ## PDF Studio projects
 
 A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. The crop keeps both neighboring words visible. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.

@@ -1,0 +1,192 @@
+[
+  {
+    "id": "w101",
+    "page": 27,
+    "targets": [
+      {
+        "rect": [
+          42,
+          72,
+          63,
+          88
+        ],
+        "amount": "9.",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          291,
+          729,
+          327,
+          746
+        ],
+        "amount": "-25-",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "w125",
+    "page": 9,
+    "targets": [
+      {
+        "rect": [
+          298,
+          761,
+          320,
+          775
+        ],
+        "amount": "7",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "w126",
+    "page": 9,
+    "targets": [
+      {
+        "rect": [
+          379,
+          541,
+          416,
+          554
+        ],
+        "amount": "9",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "w127",
+    "page": 21,
+    "targets": [
+      {
+        "rect": [
+          241,
+          174.26,
+          286,
+          183.5
+        ],
+        "amount": "3",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          241,
+          183.5,
+          286,
+          192.74
+        ],
+        "amount": "15",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          241,
+          193.26,
+          286,
+          202.74
+        ],
+        "amount": "-",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          241,
+          203.26,
+          286,
+          212.74
+        ],
+        "amount": "18",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          452,
+          121,
+          493,
+          133
+        ],
+        "amount": "2024",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          672,
+          121,
+          710,
+          133
+        ],
+        "amount": "2023",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          386,
+          575,
+          411,
+          588
+        ],
+        "amount": "19",
+        "style": "reference"
+      }
+    ]
+  },
+  {
+    "id": "w128",
+    "page": 17,
+    "targets": [
+      {
+        "rect": [
+          335,
+          175,
+          378,
+          192
+        ],
+        "amount": "2024",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          521,
+          175,
+          566,
+          192
+        ],
+        "amount": "2023",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          62,
+          317,
+          209,
+          331
+        ],
+        "amount": "Cashandcashequivalents-",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          62,
+          346,
+          209,
+          360
+        ],
+        "amount": "Investments-fiscalprogram",
+        "style": "reference"
+      },
+      {
+        "rect": [
+          301,
+          742,
+          339,
+          758
+        ],
+        "amount": "14",
+        "style": "reference"
+      }
+    ]
+  }
+]

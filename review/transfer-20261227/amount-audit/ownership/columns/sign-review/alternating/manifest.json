@@ -1,0 +1,54 @@
+{
+  "sources": [
+    {
+      "id": "w101",
+      "url": "https://tunidito.org/wp-content/uploads/2025/01/Independent-Auditors-Report-and-Financial-Statements-December-31-2023-and-2022.pdf",
+      "host": "tunidito.org",
+      "sha256": "70421d9fff6238bfb2d57a42495949ef158c5851217eb24c58307fa4d7e8fa18",
+      "pages": 29,
+      "size": 348233,
+      "label_page": 27,
+      "isolation": "select"
+    },
+    {
+      "id": "w125",
+      "url": "https://miamibaysidefoundation.org/wp-content/uploads/2025/08/Miami-Bayside-Foundation-12-31-2023-2022-Audited-Financial-Statements.pdf",
+      "host": "miamibaysidefoundation.org",
+      "sha256": "181d67fc51a9b9077392008715155a6e63fac0f445223a533e1079d53057cf37",
+      "pages": 30,
+      "size": 416248,
+      "label_page": 9,
+      "isolation": "select"
+    },
+    {
+      "id": "w126",
+      "url": "https://www.centralfloridazoo.org/wp-content/uploads/2026/02/2025-CFZ-Final-Financial-Statements.pdf",
+      "host": "centralfloridazoo.org",
+      "sha256": "76881c041bee4b646f7a03cceddce9423c9cc030f98f667325eaa0ae6d77ca42",
+      "pages": 23,
+      "size": 2162776,
+      "label_page": 9,
+      "isolation": "select"
+    },
+    {
+      "id": "w127",
+      "url": "https://www.newyorkcharters.org/wp-content/uploads/2025/04/Manhattan-CS-2023-24-Audit.pdf",
+      "host": "newyorkcharters.org",
+      "sha256": "07940720f0f82dd58fad6ff1a292308171def91dd45b57ea37c6c9d30fbc46b9",
+      "pages": 23,
+      "size": 395747,
+      "label_page": 21,
+      "isolation": "select"
+    },
+    {
+      "id": "w128",
+      "url": "https://secure.nmdoj.gov/coros/Documents/85-0417115/IndependentAuditorsReport2023-FYE20240630.pdf",
+      "host": "secure.nmdoj.gov",
+      "sha256": "b25f0c12bc63765e8e0d9c3340625588d0f995db3d6cc3a3e65d920c5369c846",
+      "pages": 20,
+      "size": 914489,
+      "label_page": 17,
+      "isolation": "select"
+    }
+  ]
+}

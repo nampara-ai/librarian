@@ -3,6 +3,8 @@
 use super::*;
 #[path = "grid.rs"]
 mod grid;
+#[path = "headings.rs"]
+mod headings;
 #[path = "panels.rs"]
 mod panels;
 
@@ -387,7 +389,8 @@ fn attach_units(lines: &mut [Line]) {
     }
 }
 
-fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> Vec<Line> {
+fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> (Vec<Line>, Vec<headings::Caption>) {
+    let mut captions = Vec::new();
     glyphs.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
     let mut lines = Vec::new();
     let mut group = Vec::<Glyph>::new();
@@ -396,6 +399,9 @@ fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> Vec<Line> {
             .first()
             .is_some_and(|a| g.baseline - a.baseline > 0.13 * a.em.min(g.em))
         {
+            if let Some(c) = headings::caption(&mut group) {
+                captions.push(c);
+            }
             if let Some(l) = line(std::mem::take(&mut group), image) {
                 lines.push(l);
             }
@@ -403,11 +409,14 @@ fn rows(mut glyphs: Vec<Glyph>, image: &Raster) -> Vec<Line> {
         }
         group.push(g);
     }
+    if let Some(c) = headings::caption(&mut group) {
+        captions.push(c);
+    }
     if let Some(l) = line(group, image) {
         lines.push(l);
     }
     attach_units(&mut lines);
-    lines
+    (lines, captions)
 }
 
 // Count only distinct nearby rows with an independently visible sign and
@@ -445,6 +454,7 @@ fn gap(a: &Piece, b: &Piece) -> f32 {
 }
 
 enum Owner {
+    Disputed,
     Placeholder,
     Assigned(usize, &'static str),
     Unresolved,
@@ -1024,6 +1034,7 @@ fn assemble(
             continue;
         }
         match owners[j].as_ref() {
+            Some(Owner::Disputed) => return None,
             Some(Owner::Assigned(i, reason)) if *i == pos => {
                 ownership = reason;
                 first = first.min(j);
@@ -1359,7 +1370,7 @@ pub(super) fn read(
         })
         .collect();
     strokes.sort_unstable_by_key(|g| g.index);
-    let lines = rows(glyphs, image);
+    let (lines, captions) = rows(glyphs, image);
     if lines.iter().any(|l| l.pieces.len() > 512) {
         status.skipped = Some("row_limit");
         return Vec::new();
@@ -1380,6 +1391,13 @@ pub(super) fn read(
             .collect();
         let grid = &lines[n.saturating_sub(24)..lines.len().min(n + 25)];
         grid::resolve(row, grid, &mut owners);
+        headings::check(
+            row,
+            grid,
+            &captions,
+            &mut owners,
+            &mut status.disputed_signs,
+        );
         for (i, piece) in row.pieces.iter().enumerate() {
             if piece.kind != Kind::Body {
                 continue;

@@ -323,6 +323,7 @@ enum Command {
     /// Check native PDF digits against visible ink locally. Print JSON review
     /// candidates without changing any text. An empty list cannot certify a PDF.
     /// The default check withholds a digit change when both widths contradict it.
+    /// Inspect disputed_signs for withheld signs and mixed_digits for split votes.
     AuditDigits {
         /// One PDF, with a printed text layer.
         source: PathBuf,

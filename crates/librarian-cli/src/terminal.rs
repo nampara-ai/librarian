@@ -243,6 +243,7 @@ a  Parse PDFs now
    The default check compares ink and glyph widths before flagging digits.
    --amounts includes signs and separators. Add --cells for cell
    boundaries and unchanged amounts. Check the original page.
+   Inspect disputed_signs for withheld signs and mixed_digits for split votes.
 
 HOME
 
