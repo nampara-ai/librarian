@@ -1134,6 +1134,35 @@ fn page_elements(
             }
         }
     }
+    // Do this after all predicted grids have claimed their own words.
+    if sections.len() <= 32 {
+        for (_, t) in &mut sections {
+            let obstacles = figures
+                .iter()
+                .chain(&table_boxes)
+                .copied()
+                .chain(grids.iter().map(|g| g.bbox))
+                .chain(
+                    page.regions
+                        .iter()
+                        .flatten()
+                        .filter(|r| {
+                            r.tabular()
+                                || matches!(r.kind, RegionKind::Picture | RegionKind::Footnote)
+                        })
+                        .map(|r| r.bbox),
+                );
+            if let Some(full) = super::tables::continuation::leading(ctx, t, &available, obstacles)
+            {
+                for id in full.words() {
+                    available[id as usize] = false;
+                    taken[id as usize] = true;
+                }
+                table_boxes.push(full.bbox);
+                *t = full;
+            }
+        }
+    }
     for (title, part) in sections {
         if !title.is_empty() {
             panel_labels.push((part.bbox, title));
