@@ -15,7 +15,9 @@ use super::text::{
     terminal,
 };
 use super::*;
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const HEADING: f32 = 0.45;
 const RULED: f32 = 0.1;
@@ -2344,11 +2346,13 @@ fn scan_opener(elements: &[Element], i: usize, body: f32, width: f32) -> bool {
 
 pub fn reconstruct(input: &DocumentInput) -> Document {
     let document = observe(input, |_, _| {});
-    if document.stats.accounted() {
+    let mut document = if document.stats.accounted() {
         document
     } else {
         simplified(input, document)
-    }
+    };
+    super::sums::prove(&mut document);
+    document
 }
 
 /// Pages that lost or doubled a word are laid out once more from their words
@@ -2393,29 +2397,22 @@ pub(super) fn simplified(input: &DocumentInput, first: Document) -> Document {
     }
     let mut plain = input.clone();
     for &i in &faulty {
-        let page = &mut plain.pages[i];
-        page.rules.clear();
-        page.fills.clear();
-        page.tones.clear();
-        page.frames.clear();
-        page.charts.clear();
-        page.tags.clear();
-        page.regions = None;
-        page.words.iter_mut().for_each(|w| w.tag = None);
+        bare(&mut plain.pages[i]);
     }
     let mut document = observe(&plain, |_, _| {});
     if faulty.is_empty() || !document.stats.accounted() {
         return first;
     }
-    document.stats.simplified_pages = faulty.iter().map(|&i| input.pages[i].number).collect();
+    let faulty: Vec<u32> = faulty.iter().map(|&i| input.pages[i].number).collect();
     for route in &mut document.routing {
-        if document.stats.simplified_pages.contains(&route.page) {
-            if route.tier == Tier::Deterministic {
-                route.tier = Tier::Review;
-            }
-            route.reasons.push(SIMPLIFIED.to_owned());
+        if faulty.contains(&route.page) {
+            route.doubt(SIMPLIFIED);
         }
     }
+    let listed = &mut document.stats.simplified_pages;
+    listed.extend(faulty);
+    listed.sort_unstable();
+    listed.dedup();
     let mut tiers = BTreeMap::new();
     for route in &document.routing {
         *tiers.entry(route.tier.name().to_owned()).or_insert(0u32) += 1;
@@ -2425,6 +2422,125 @@ pub(super) fn simplified(input: &DocumentInput, first: Document) -> Document {
 }
 
 const SIMPLIFIED: &str = "the word accounting failed with the lines and shading of this page; it was laid out from its words alone";
+const FAILED: &str = "the layout program failed on this page; it was laid out from its words alone";
+
+impl Route {
+    fn doubt(&mut self, reason: &str) {
+        if self.tier == Tier::Deterministic {
+            self.tier = Tier::Review;
+        }
+        self.reasons.push(reason.to_owned());
+    }
+}
+
+/// Leaves a page only its words and pictures.
+fn bare(page: &mut PageInput) {
+    page.rules.clear();
+    page.fills.clear();
+    page.tones.clear();
+    page.frames.clear();
+    page.charts.clear();
+    page.tags.clear();
+    page.regions = None;
+    page.words.iter_mut().for_each(|w| w.tag = None);
+}
+
+thread_local!(static GUARDED: Cell<bool> = const { Cell::new(false) });
+
+/// Whether this thread is laying out a page. A panic there costs the page its
+/// layout and not the file, so a panic hook must not end the program.
+pub fn guarded() -> bool {
+    GUARDED.get()
+}
+
+fn guard<T>(work: impl FnOnce() -> T) -> Option<T> {
+    let before = GUARDED.replace(true);
+    let done = catch_unwind(AssertUnwindSafe(work));
+    GUARDED.set(before);
+    done.ok()
+}
+
+/// Lays out one page. If the program fails, the page is laid out from its
+/// words alone, and if that fails as well, each of its lines is a paragraph.
+/// The second value says whether it failed.
+fn page_result(ctx: &Ctx, tally: &mut Tally) -> (PageResult, bool) {
+    let attempt = |ctx: &Ctx| {
+        guard(|| {
+            let mut tally = Tally::default();
+            (page_elements(ctx, &mut tally), tally)
+        })
+    };
+    let first = attempt(ctx);
+    let failed = first.is_none();
+    let done = first.or_else(|| {
+        let mut page = ctx.page.clone();
+        bare(&mut page);
+        attempt(&Ctx {
+            page: &page,
+            ..*ctx
+        })
+    });
+    let mut result = match done {
+        Some((result, own)) => {
+            tally.hyphens_removed += own.hyphens_removed;
+            tally.hyphens_kept += own.hyphens_kept;
+            result
+        }
+        None => {
+            let elements = page_lines(ctx);
+            PageResult {
+                flows: vec![0; elements.len()],
+                elements,
+                typed: Vec::new(),
+                route: Route {
+                    page: ctx.page.number,
+                    tier: Tier::Review,
+                    reasons: Vec::new(),
+                    regions: Vec::new(),
+                },
+            }
+        }
+    };
+    if failed {
+        result.route.doubt(FAILED);
+    }
+    (result, failed)
+}
+
+/// The words of a page in the order of the file, a paragraph for each line.
+pub(super) fn page_lines(ctx: &Ctx) -> Vec<Element> {
+    let page = ctx.page;
+    let in_flow = in_flow(page);
+    let mut lines: Vec<(bool, Vec<u32>)> = Vec::new();
+    for (id, word) in (0u32..).zip(&page.words) {
+        let shown = in_flow(word);
+        match lines.last_mut() {
+            Some((same, line))
+                if *same == shown && {
+                    let last = ctx.word(line[line.len() - 1]);
+                    !shown || last.bbox.overlap_y(&word.bbox) > 0.5 * word.bbox.h
+                } =>
+            {
+                line.push(id);
+            }
+            _ => lines.push((shown, vec![id])),
+        }
+    }
+    lines
+        .into_iter()
+        .map(|(shown, words)| {
+            let role = if shown { Role::Paragraph } else { Role::Hidden };
+            let boxes = words.iter().map(|id| ctx.word(*id).bbox);
+            let bbox = union_all(boxes.filter(Rect::finite));
+            let mut e = element(page.number, role, bbox);
+            e.text = plain(ctx, &words);
+            e.font_size = ctx.word(words[0]).size;
+            e.origin = ctx.word(words[0]).origin;
+            e.words = words;
+            e
+        })
+        .collect()
+}
 
 pub fn observe(
     input: &DocumentInput,
@@ -2440,6 +2556,7 @@ pub fn observe(
     let stats = DocStats::measure(reading.iter().map(|p| p.as_ref()));
     let body = stats.body;
     let mut tally = Tally::default();
+    let mut simplified_pages = Vec::new();
     let mut elements: Vec<Element> = Vec::new();
     let mut flows: Vec<(u32, u32)> = Vec::new();
     let mut routing = Vec::new();
@@ -2463,7 +2580,10 @@ pub fn observe(
             fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
         };
-        let result = page_elements(&ctx, &mut tally);
+        let (result, failed) = page_result(&ctx, &mut tally);
+        if failed {
+            simplified_pages.push(page.number);
+        }
         for (word, role, cut) in result.typed {
             typeset.insert((page.number, word), role);
             if cut {
@@ -2916,6 +3036,7 @@ pub fn observe(
         reading_figures: Vec::new(),
         hierarchy: (!hierarchy.nodes.is_empty()).then_some(hierarchy),
         references,
+        sums: Vec::new(),
         format: input.format.clone(),
         stats: Stats {
             pages: page_count as u32,
@@ -2925,7 +3046,7 @@ pub fn observe(
             line_pitch: stats.pitch,
             unassigned_words: seen.iter().flatten().filter(|c| **c == 0).count() as u32,
             duplicated_words: seen.iter().flatten().filter(|c| **c > 1).count() as u32,
-            simplified_pages: Vec::new(),
+            simplified_pages,
             chars_in,
             chars_out,
             hyphens_removed: tally.hyphens_removed,

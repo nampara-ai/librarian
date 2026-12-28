@@ -597,7 +597,7 @@ impl Builder {
                 regions: Vec::new(),
             });
         }
-        Document {
+        let mut document = Document {
             schema: librarian_core::layout::SCHEMA.to_owned(),
             format: format.to_owned(),
             pages: summaries,
@@ -615,7 +615,10 @@ impl Builder {
             reading_figures: Vec::new(),
             hierarchy: None,
             references: Vec::new(),
+            sums: Vec::new(),
             routing,
-        }
+        };
+        librarian_core::layout::sums::prove(&mut document);
+        document
     }
 }

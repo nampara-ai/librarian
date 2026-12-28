@@ -409,7 +409,8 @@ fn squeezed(ctx: &Ctx, piece: &Piece, gutters: &[(f32, f32)]) -> Option<Vec<Piec
                 (ctx.word(piece.words[i]).bbox.x - gutter.1).abs() < 0.3 * piece.size
             })?);
     }
-    if breaks.len() < 2 {
+    // The words of a line need not stand in the order of their places.
+    if breaks.len() < 2 || !breaks.is_sorted_by(|a, b| a < b) {
         return None;
     }
     let mut parts = Vec::with_capacity(breaks.len() + 1);

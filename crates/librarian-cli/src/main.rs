@@ -374,13 +374,14 @@ enum Command {
         /// Read pictures of text with local OCR: the bundled engine when it is
         /// installed, otherwise Tesseract. Pages without text of their own are
         /// routed `review`. Verify amounts and language changes against the original.
-        /// `auto` is what happens without this option: scans and large regions
-        /// without text are read when an engine is installed, with the installed
+        /// `auto` is what happens without this option: scans, large regions
+        /// without text and images with the shape of a line of text are read
+        /// when an engine is installed, with the installed
         /// page structure models on pages that come from OCR. The engine starts
         /// only for a file that needs it. `off` reads no picture. `--ocr` alone
         /// is `standard`, which also reads small illustrations.
-        /// `selective` checks noisy hidden transcripts and reads uncovered scans and large regions, skipping small
-        /// illustrations on text pages. `multilingual` adds script checks on uncertain scans
+        /// `selective` checks noisy hidden transcripts and reads uncovered scans, large regions and images with the shape
+        /// of a line of text, skipping other small illustrations on text pages. `multilingual` adds script checks on uncertain scans
         /// with Paddle and installed Tesseract language packs (requires osd). `careful` also reads pages with
         /// doubtful lines with a local vision model, which is much slower.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "standard", default_value = "auto", hide_default_value = true)]

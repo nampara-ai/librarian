@@ -28,6 +28,7 @@ mod reconstruct;
 pub mod references;
 mod regions;
 pub(crate) mod render;
+pub mod sums;
 pub mod tables;
 pub mod tags;
 #[cfg(test)]
@@ -44,7 +45,7 @@ pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative
 pub use judge::{FACE, bold, italic};
 pub use marks::mark_words;
 pub(crate) use reconstruct::MarginRow;
-pub use reconstruct::{Survey, observe, plans, reconstruct, survey};
+pub use reconstruct::{Survey, guarded, observe, plans, reconstruct, survey};
 pub use references::{CrossReference, ReferenceKind, ReferenceStatus, ReferenceTarget};
 pub use render::{
     CellSlot, RenderOptions, TableProjection, address, markdown, markdown_with_locations,
@@ -924,8 +925,8 @@ pub struct Stats {
     pub hyphens_kept: u32,
     pub roles: std::collections::BTreeMap<String, u32>,
     pub tiers: std::collections::BTreeMap<String, u32>,
-    /// Pages laid out from their words alone because the first layout lost
-    /// or doubled a word.
+    /// Pages laid out from their words alone because the first layout failed,
+    /// lost a word or doubled one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub simplified_pages: Vec<u32>,
 }
@@ -960,6 +961,9 @@ pub struct Document {
     pub hierarchy: Option<Hierarchy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<CrossReference>,
+    /// The sums that the numbers of the tables obey.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sums: Vec<sums::TableSums>,
     pub routing: Vec<Route>,
     pub stats: Stats,
 }

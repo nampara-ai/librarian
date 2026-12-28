@@ -97,8 +97,15 @@ pub(super) fn read<R: ReadRaster + ?Sized>(
         ink::settle(&mut page.words, first);
         ink::style(page, image, font);
         rows::level(page, first, drawn);
-        let left = page.residue.iter().flatten();
-        let shown: Vec<Rect> = page.images.iter().chain(left).copied().collect();
+        let left = page.residue.iter().flatten().copied();
+        let large = |image: &&Rect| raster::sizable(page, image);
+        let shown: Vec<Rect> = page
+            .images
+            .iter()
+            .filter(large)
+            .copied()
+            .chain(left)
+            .collect();
         page.raster_regions.retain(|region| {
             region.status != layout::RasterStatus::NoText
                 || shown

@@ -751,6 +751,7 @@ fn list_labels_keep_their_printed_styles() {
         reading_figures: vec![],
         hierarchy: None,
         references: vec![],
+        sums: vec![],
         routing: vec![],
         stats: Stats::default(),
     };

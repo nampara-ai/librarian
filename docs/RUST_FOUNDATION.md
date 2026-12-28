@@ -570,7 +570,7 @@ Press **a** on Home. The form reads PDF files and the other formats listed in se
 | Save and read attached and embedded files | Saves the files held in other files to the folder `NAME.attachments` and parses them, as `parse --attachments` does (section 6.1) |
 | Show tracked changes and comments of Word files | Marks inserted and deleted text and adds the comments as notes, as `parse --redlines` does (section 6.1) |
 | Include word positions in the JSON | Adds positioned words, fonts and bookmarks |
-| Read small pictures too, with local OCR | Reads every displayed raster region, as `parse --ocr` does (section 6.1). Without this box, scanned pages and large regions without text are read when an engine is installed, as `parse` does |
+| Read small pictures too, with local OCR | Reads every displayed raster region, as `parse --ocr` does (section 6.1). Without this box, scanned pages, large regions without text and images with the shape of a line of text are read when an engine is installed, as `parse` does |
 | Find tables and headings with local models (slower) | Reads every page with the page structure models, as `parse --structure=all` does (section 6.1) |
 | 3 Parse now | Runs the parser |
 | Earlier results (N) | Lists up to 20 earlier results of this workspace |
@@ -973,7 +973,7 @@ The following options apply to `parse`.
 | `--attachments` | Save the files held in other files to the folder `NAME.attachments` and parse those of a kind that can be parsed. Needs `-o`. See below |
 | `--redlines` | Show the tracked changes and comments of Word and RTF documents. See below |
 | `--words` | Add positioned words, fonts and bookmarks to the JSON. Applies to PDF files |
-| `--ocr[=auto\|off\|standard\|selective\|multilingual\|careful]` | Which pictures of text the local OCR engine reads. Without the option the value is `auto`: scanned pages and large regions without text, if an engine is installed. `--ocr` alone is `standard`, which also reads small pictures. `off` reads none. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
+| `--ocr[=auto\|off\|standard\|selective\|multilingual\|careful]` | Which pictures of text the local OCR engine reads. Without the option the value is `auto`: scanned pages, large regions without text and images with the shape of a line of text, if an engine is installed. `--ocr` alone is `standard`, which also reads small pictures. `off` reads none. `careful` also reads pages with doubtful lines with a local vision model and is much slower. See below |
 | `--llama-server PATH` | The `llama-server` program that careful reading starts |
 | `--structure[=routed\|all\|careful]` | Find tables and page structure with the local models. `routed`, the default value, reads the pages that hold a table or an image; `all` reads every page. `careful` reads every page and also reads the tables with a local vision model, which is much slower. See below |
 | `-j`, `--jobs N` | Parse N files at the same time, from 1 to 256. The default is the number of processor cores, or fewer when the free memory does not allow for them |
@@ -1008,7 +1008,7 @@ The parser reads raster regions with the bundled engine when it is installed, ot
 
 | Value of `--ocr` | Regions read | Page structure models |
 | --- | --- | --- |
-| `auto`, the default | Scanned pages, large regions whose text the file does not hold, and hidden text layers that look badly recognized | On pages whose words come mostly from OCR, if they are installed and `--structure` is absent |
+| `auto`, the default | Scanned pages, large regions whose text the file does not hold, images with the shape of a line of text, and hidden text layers that look badly recognized | On pages whose words come mostly from OCR, if they are installed and `--structure` is absent |
 | `off` | None. The regions are reported as needing OCR | With `--structure` |
 | `standard`, also `--ocr` alone | Every qualifying region, including small pictures | With `--structure` |
 | `selective` | The same as `auto` | With `--structure` |
@@ -1026,7 +1026,7 @@ In a worker process the engine starts at the first picture that needs it. A run 
 
 **Fast parsing and selective OCR.** The command `librarian parse` checks visible strokes on qualifying searchable scans. A hidden text layer supplies the words. Bold and italic type on that layer are judged by the same measures as in the words of a scan that OCR has read. The parser can recover bold, italic, underline, strikeout and highlight marks. It keeps the original words, positions, source font indices and visibility flags. With `--words`, an optional `ink_font` index identifies a face inferred from the image. This step uses PDFium and needs no OCR installation. A scan without a text layer still needs OCR.
 
-Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
+Use `librarian parse scans.pdf --ocr=selective` for a mix of typed pages and scans. This command-line option uses the same local reader as the other modes. It checks the existing text coverage before reading large raster regions, and it also checks noisy hidden text layers. On text-rich pages it skips small images, except those with the shape of a line of text. A skipped image can still carry text and remain in the review queue. Use `--ocr` for exhaustive raster reading. Use a fresh output folder for comparisons across builds.
 
 For search or speech, use `librarian parse input.pdf --link-labels -o out --create-output`. Markdown keeps visible link labels, printed addresses and inline emphasis. Link destinations remain in the layout JSON. Omit this flag for clickable Markdown. The flag has no further effect on plain text.
 

@@ -117,9 +117,18 @@ pub struct Parsed {
     pub ocr_pages: u32,
     #[serde(default)]
     pub structure_pages: u32,
-    /// Pages laid out from their words alone after a failed accounting.
+    /// Pages laid out from their words alone, because the first layout failed
+    /// or its accounting did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub simplified_pages: Vec<u32>,
+    /// Amounts in tables, and how many of them a sum of their table proves.
+    #[serde(default)]
+    pub amounts: u32,
+    #[serde(default)]
+    pub proved_amounts: u32,
+    /// Pages with a sum that comes out in other columns and not in one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken_sum_pages: Vec<u32>,
     pub words: u32,
     pub elements: u32,
     pub roles: BTreeMap<String, u32>,
@@ -206,6 +215,8 @@ impl Parsed {
             "ocr_pages": self.ocr_pages,
             "structure_pages": self.structure_pages,
             "simplified_pages": self.simplified_pages,
+            "amounts": {"in_tables": self.amounts, "proved": self.proved_amounts},
+            "broken_sum_pages": self.broken_sum_pages,
             "words": self.words,
             "elements": self.elements,
             "roles": self.roles,
@@ -768,14 +779,26 @@ pub fn run(request: Request<'_>) -> Result<u8> {
             if file.ocr_pages > 0 {
                 println!("Pages read by local OCR: {}", file.ocr_pages);
             }
+            let list = |pages: &[u32]| {
+                let pages = pages.iter().map(u32::to_string);
+                pages.collect::<Vec<_>>().join(", ")
+            };
             if !file.simplified_pages.is_empty() {
                 println!(
                     "Pages laid out from their words alone, to be checked: {}",
-                    file.simplified_pages
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    list(&file.simplified_pages)
+                );
+            }
+            if file.proved_amounts > 0 {
+                println!(
+                    "Amounts in tables proved by their sums: {} of {}",
+                    file.proved_amounts, file.amounts
+                );
+            }
+            if !file.broken_sum_pages.is_empty() {
+                println!(
+                    "Pages with a sum that does not come out, to be checked: {}",
+                    list(&file.broken_sum_pages)
                 );
             }
             for path in [&file.markdown, &file.json].into_iter().flatten() {
