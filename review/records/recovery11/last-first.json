@@ -1,0 +1,106 @@
+{
+  "cases": {
+    "w198cba091": {
+      "counts": {
+        "name_scale": 0,
+        "rows": 2,
+        "signed": 4,
+        "targets": 4,
+        "withheld": 2
+      },
+      "layout": "116b64b3d108f180a8386b7d2effe35241fbd40d67ca6a99bb23bbb322ebafb3",
+      "projection": "ed350e51a26c6cae12e95d228e08dadc52540dc15ce43c556e85addadf288dc0",
+      "proof": null,
+      "role": "parent",
+      "source": "340236062402ccd36fd99bc0d637f5effebb195196e414866d8f2105b877126d",
+      "view": "83c16791c18d38dd0fd3c2c8b72508eb9acd3f1c5f680e76444ab496d8e9e4ad"
+    },
+    "w784efef9f": {
+      "counts": {
+        "name_scale": 0,
+        "rows": 2,
+        "signed": 4,
+        "targets": 4,
+        "withheld": 2
+      },
+      "layout": "2e313313449214e3e1bd7401fcee870183e0300fa46a7d61c9e1f47ba9d500ec",
+      "projection": "5eaf5557d94dda3c05dc9c1de55e27a02af41890f1909769a3d0653f7f397b7b",
+      "proof": null,
+      "role": "parent",
+      "source": "68f9738c1c6990b80b8c9ad4b05ed7fc8ffe18bf2b263b39195c1309ad74a977",
+      "view": "261fa29cea04bd056e9024be311006fddeabfa4ac523bf7a950a0a2aaa7bb2b6"
+    },
+    "w78a3a9f2f": {
+      "counts": {
+        "name_scale": 4,
+        "rows": 2,
+        "signed": 4,
+        "targets": 4,
+        "withheld": 2
+      },
+      "layout": "8ea639bd59153147cace28a7214b26892d37e7469ddac3613787fa1ee2a8e0d0",
+      "projection": "a65e21ab633d880b69ef156c0eb52d28a2d711b0ad62e0859b22d1015debd531",
+      "proof": null,
+      "role": "consolidated",
+      "source": "bf83e25c4319f53501047971ed5d6b3e668795575ab02c7d00a4c3478fc7d01a",
+      "view": "46c922ed83e774388463bc01c6887feca156dfc5c10ce117dad597ec25cbdce6"
+    },
+    "wcbd2645e5": {
+      "counts": {
+        "name_scale": 4,
+        "rows": 2,
+        "signed": 4,
+        "targets": 4,
+        "withheld": 2
+      },
+      "layout": "2646581bf922a2a1154306a4a197fecf892d0a26777f4f799efa3c1e07e0a137",
+      "projection": "9232d4f53f1bd850f28cdd2aaeaa03b13dddb85557db56104f0000b44a90fd83",
+      "proof": null,
+      "role": "consolidated",
+      "source": "e1c6a3b571049f9d1eb58e876caae9446f7de076574785ed1a2f9d26e4feaf09",
+      "view": "3d7eae12fe1851a2b53c05ecaed0c1aec94c3d59726fbd7a2077e27b4338f7f2"
+    }
+  },
+  "denied": {},
+  "gate": "415b6d297860032ce3e34de82cc850897aa704bce553a732e9b227365929ff44",
+  "manifest": "a91af6235f39715b1af36af78b6c8116d92fae07e13909337654cccfedda174e",
+  "mode": "first",
+  "policy": {
+    "base": {
+      "annual_rows.py": "a5f186a02185119ecc2f2fcc51354502a31ba623678532557e7d724782144ac4",
+      "binding.py": "3c54b4ae55cfc30215cc1e46987888f0720405c1fd86a32ab7bcac82b688983f",
+      "cash.py": "e82f16cc710e8878471002be1016e46f06e6ff0313ba5db854ecdc8c3a469b96",
+      "census.py": "f3b1949feb2649ebe392701795f66e97fed37f1f004963a2a2a28e7e3b68e5b0",
+      "custody.py": "5f954c550b5c405675ff2491e49efbdc06d197b7e8dc1afb93e74ed1b88ec779",
+      "denomination.py": "829b347390cc247f65cc8f19b170e88b9b4c6f3cc9b95d429e8d7c9f2d50c393",
+      "held.py": "9d11460e73ab884789b5a396595e088b16e3613956b33e0ca9acdb04b98dab92",
+      "leaders.py": "bb0e1311883832e8a8c078c56de356b53dbe142c2e90d13c4a77f944d3ba4f92",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "measure.py": "e500ceb578138060543617651940749c9f13bfd7026a17c0da794b7c29e07f92",
+      "omissions.py": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "ownership.py": "4881574e367b830731c2f1b838b5ae8705dfe49a0c748156fdf6084c4bbe08c0",
+      "pipeline.py": "73b17216e2e2732453fc87a509820ebb8f75eb194dc1a4381b1114daf1dcede0",
+      "residual.py": "746acdd70bce6cbb36d5d6669708682dd706578129b4c9363eb64d3570537cdf",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+      "windows.py": "bc63decc6f4717f49369f76d8c0dc27d9e8138e427b101484a5f622d43a509c7"
+    },
+    "recovery": {
+      "absent.py": "ec49d6e4b3e38de33a30eefaca0b46646261c77b22f5355ad444d07a11760506",
+      "bands.py": "ea5ffbfdebc8da123b7e2d8498e5b91f76157dcfc2bb2e04d8050e52883c6a16",
+      "heading.py": "1d22ce375bc45a16ac0fe7fc09ff7983a1a48cbb5f61249afa37229bf5cc8108",
+      "reader11.py": "409972eb94222c0cf9e34e6550d493d00ca470b0bc783f6c37814b287142624c",
+      "scope.py": "645ebb81116dc26e7871747e25dcc58f6ece1f509db84643c4c7161fe1d8855e"
+    }
+  },
+  "script": "e65323c33c9e69b71e877b0b623712f651e3f2d8d02ea16c235551ebc877040a",
+  "study": "noteslast11",
+  "totals": {
+    "name_scale": 8,
+    "rows": 8,
+    "signed": 16,
+    "targets": 16,
+    "withheld": 8
+  }
+}

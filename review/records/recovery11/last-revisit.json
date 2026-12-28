@@ -1,0 +1,62 @@
+{
+  "cases": {
+    "w198cba091": {
+      "counts": {
+        "refused": 2,
+        "rows": 2,
+        "targets": 4
+      },
+      "proofs": []
+    },
+    "w784efef9f": {
+      "counts": {
+        "refused": 2,
+        "rows": 2,
+        "targets": 4
+      },
+      "proofs": []
+    },
+    "w78a3a9f2f": {
+      "counts": {
+        "refused": 2,
+        "rows": 2,
+        "targets": 4
+      },
+      "proofs": []
+    },
+    "wcbd2645e5": {
+      "counts": {
+        "earlier": 4,
+        "exact": 4,
+        "rows": 2,
+        "targets": 4
+      },
+      "proofs": [
+        "4c0ad794b4d621c35959db0d64dec573f0e3606750ce34148ac152d2b694d230",
+        "06b7b93ee31f460d3634a781b9ab054c457493a0b5cbffda0a9326a7f8b0a107"
+      ]
+    }
+  },
+  "counts": {
+    "earlier": 4,
+    "exact": 4,
+    "refused": 6,
+    "rows": 8,
+    "targets": 16
+  },
+  "denied": {
+    "actual_issuer": 2,
+    "actual_statement": 2,
+    "actual_unit": 2,
+    "actual_year": 2,
+    "inverted_boundary": 2,
+    "nearby_issuer": 2,
+    "swapped_years": 2,
+    "wrong_scale": 2,
+    "wrong_source": 2
+  },
+  "policy": "514dae8c76566927ef7c91fa1728752707c6301310ad1a384f69f81c32cd413d",
+  "replay": "fcd9c2864a81455c5a9fdfd6c1bd1028d2e73058adb39765a60dd28592e4d14a",
+  "script": "89678f97d62412e88f68923deeb20b2456d56acc4df07a4ec0916ae9e4799269",
+  "study": "noteslast11"
+}

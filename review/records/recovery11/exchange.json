@@ -1,0 +1,120 @@
+{
+  "panels": {
+    "receiptconfirm": {
+      "cases": {
+        "q1": {
+          "counts": {
+            "included": 1,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 3,
+            "rows": 1,
+            "signed": 3
+          },
+          "index": "708d7f9534054a915d66fab4715a5ddc7db0a9337646162327b2d99918bcba52"
+        },
+        "q2": {
+          "counts": {
+            "held": 3,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 6,
+            "rows": 1,
+            "separate": 1,
+            "signed": 3
+          },
+          "index": "89df44a58ca46ea40f7fd2344958cdb55db98ebd297f4e9f33a84ef570595414"
+        },
+        "q3": {
+          "counts": {
+            "held": 3,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 6,
+            "rows": 1,
+            "separate": 1,
+            "signed": 3
+          },
+          "index": "10d584ff6195b73cf2bf00549a34094418a2dee179c1db8c9e40abece253bf02"
+        }
+      },
+      "counts": {
+        "held": 6,
+        "included": 1,
+        "mutations_denied": 63,
+        "other_denied": 9,
+        "previously_held": 15,
+        "rows": 3,
+        "separate": 2,
+        "signed": 9
+      },
+      "manifest": "d2e38b27b7f677cd8f770483f988d0addff3097eb0dc63e9c1070189bb3b68f1"
+    },
+    "receiptlast": {
+      "cases": {},
+      "counts": {},
+      "manifest": "5ffbd66845f2af2d8ffed3e93873f6ec7856386e637995d466268c6e5617947f"
+    },
+    "receipts10": {
+      "cases": {
+        "j0": {
+          "counts": {
+            "included": 1,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 3,
+            "rows": 1,
+            "signed": 3
+          },
+          "index": "7dd84ea628be72de377975fdc7acb391f35b1e4c2b48b03dce7f4b46258fed58"
+        },
+        "j1": {
+          "counts": {
+            "included": 1,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 3,
+            "rows": 1,
+            "signed": 3
+          },
+          "index": "18bc51fe82bebd1055ea15575ec4f3e0705e12418b00c90a2ea0d4dc3f6c3ca5"
+        }
+      },
+      "counts": {
+        "included": 2,
+        "mutations_denied": 42,
+        "other_denied": 6,
+        "previously_held": 6,
+        "rows": 2,
+        "signed": 6
+      },
+      "manifest": "d069f82c856b7a73cf9c6ec756f298bff3693cf6052ee69ede7578fbde573c35"
+    },
+    "second11": {
+      "cases": {
+        "w1": {
+          "counts": {
+            "included": 1,
+            "mutations_denied": 21,
+            "other_denied": 3,
+            "previously_held": 3,
+            "rows": 1,
+            "signed": 3
+          },
+          "index": "640ee78864012c411e70501281b0ff6929218afb1cc3ec31126de472da5beddc"
+        }
+      },
+      "counts": {
+        "included": 1,
+        "mutations_denied": 21,
+        "other_denied": 3,
+        "previously_held": 3,
+        "rows": 1,
+        "signed": 3
+      },
+      "manifest": "6dd922e26e150947705a9c18fdcdbcba625698098e0fb3f55fcb6b7ce73f4057"
+    }
+  },
+  "policy": "d9e2f151d8bbe97729559e517b44f898465f92ba800c127e80b4e80da6aae32d",
+  "script": "ec979c21f47dedbb222d3343862a13754f9fd5a7cdf8a7fe7f2037e812f306fa"
+}
