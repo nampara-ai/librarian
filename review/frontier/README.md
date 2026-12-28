@@ -353,11 +353,11 @@ On files of unseen authors a perfect choice adds at most 0.1 points to that, so 
 
 Limits of the comparison. The margins come from a state of `work/tables` that was not committed, of 12:07, whose rules also know contents lists better; on the development half those rules alone reach 0.8324. We have not checked on which pages the margins were set. The third check favours the rules, because its pages were chosen for being right. The pages with model regions (`--structure`) were not measured with this judge.
 
-The code and the scripts are on the branch `work/judge` (`tools/train/judge/README.md`). It becomes interesting again when a third reader joins that errs in other places than these two.
+The code and the scripts are on the branch `work/judge` (`tools/train/judge/README.md`). That branch is not published, because its weights learned from web files whose license question is open. It becomes interesting again when a third reader joins that errs in other places than these two.
 
 ## Stability under small disturbances, 2026-12-28
 
-Hypothesis: a wrong reading of a table hangs on one marginal decision and changes when the page is disturbed a little; a right one does not. 859 tagged tables of 430 web files, read by the rules and by a network that never saw web pages, once as they are and six times disturbed (words moved, lines left out, scaled, handed over in another order). `tools/train/judge/stability.py` on the branch `work/judge` repeats it.
+Hypothesis: a wrong reading of a table hangs on one marginal decision and changes when the page is disturbed a little; a right one does not. 859 tagged tables of 430 web files, read by the rules and by a network that never saw web pages, once as they are and six times disturbed (words moved, lines left out, scaled, handed over in another order). `tools/train/judge/stability.py` on the branch `work/judge`, which is not published, repeats it.
 
 * The difference in stability tells the better of the two readings with an area under the curve of 0.664 (0.590 to 0.734 when files are drawn again), against 0.623 for the stability of the rules alone and 0.524 for that of the network alone.
 * Beside a judge that measures the page and had not seen these files it adds nothing: 0.898 without, 0.895 with stability, on 204 open places.
