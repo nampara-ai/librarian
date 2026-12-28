@@ -174,11 +174,14 @@ fn cjk_ordinals_retain_their_numeric_font_and_do_not_join_distant_words() {
 #[test]
 fn headings_get_levels_from_their_type_or_from_the_bookmarks() {
     let mut pages = Vec::new();
+    // Three names in the largest type. One or two could be the title.
     let parts = [
         ("Methods", 18.),
         ("Samples", 14.),
         ("Results", 18.),
         ("Limits", 14.),
+        ("Outlook", 18.),
+        ("Sources", 14.),
     ];
     for (n, pair) in parts.chunks(2).enumerate() {
         let mut words = Vec::new();
@@ -205,15 +208,15 @@ fn headings_get_levels_from_their_type_or_from_the_bookmarks() {
         let heads = document.elements.iter().filter(|e| e.role == Role::Heading);
         heads.map(|e| (e.text.clone(), e.level)).collect()
     };
-    let names = |levels: [u8; 4]| -> Vec<(String, Option<u8>)> {
+    let names = |levels: [u8; 6]| -> Vec<(String, Option<u8>)> {
         let named = parts.iter().zip(levels);
         named
             .map(|((name, _), level)| ((*name).to_owned(), Some(level)))
             .collect()
     };
-    assert_eq!(levels(&reconstruct(&input)), names([1, 2, 1, 2]));
+    assert_eq!(levels(&reconstruct(&input)), names([1, 2, 1, 2, 1, 2]));
 
-    for (i, level) in [1, 2, 3, 1].into_iter().enumerate() {
+    for (i, level) in [1, 2, 3, 1, 1, 2].into_iter().enumerate() {
         input.outline.push(OutlineItem {
             title: parts[i].0.into(),
             page: 1 + i as u32 / 2,
@@ -222,7 +225,7 @@ fn headings_get_levels_from_their_type_or_from_the_bookmarks() {
         });
     }
     let document = reconstruct(&input);
-    assert_eq!(levels(&document), names([1, 2, 3, 1]));
+    assert_eq!(levels(&document), names([1, 2, 3, 1, 1, 2]));
     let nodes = document.hierarchy.unwrap().nodes;
     assert_eq!(nodes[2].parent_order, Some(nodes[1].order));
 }
