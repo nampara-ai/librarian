@@ -124,6 +124,20 @@ pub(crate) fn solid(left: &str, right: &str) -> bool {
     }
 }
 
+/// Whether a slash at the end of a line stands between two parts of one term, as
+/// in `and/or`, a date or an address.
+fn slashed(left: &str, right: &str) -> bool {
+    let before = left.strip_suffix('/').and_then(|l| l.chars().next_back());
+    before.is_some_and(char::is_alphanumeric) && right.starts_with(char::is_alphanumeric)
+}
+
+#[test]
+fn a_term_goes_on_after_a_slash_at_the_line_end() {
+    assert!(slashed("4/22/", "2025"));
+    assert!(!slashed("/", "or"));
+    assert!(!slashed("and/", "(or"));
+}
+
 /// A word that ends with a hyphen directly after a letter.
 pub(crate) fn ends_with_break_hyphen(text: &str) -> bool {
     let mut chars = text.chars().rev();
@@ -1020,7 +1034,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                             out.text.truncate(cut);
                             out.hyphens_removed += 1;
                         }
-                    } else if !solid(&left.text, &word.text) {
+                    } else if !solid(&left.text, &word.text) && !slashed(&left.text, &word.text) {
                         separator = " ";
                     }
                 }
