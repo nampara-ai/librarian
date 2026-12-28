@@ -39,6 +39,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
+    ///
+    /// Use --json for per-project wall times in stages_ms, from setup to publication.
     Rip(studio::Rip),
     /// Inspect, edit, undo, preview and publish an editable PDF project.
     Studio {

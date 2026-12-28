@@ -275,6 +275,7 @@ fn from_table(ctx: &Ctx, page: u32, mut table: TableNode, tally: &mut Tally) -> 
     let grouped = table.cells.iter().any(|c| c.header && c.colspan > 1);
     super::tables::tiers::restore(ctx, &mut table);
     super::tables::spans::spread(ctx, &mut table);
+    super::tables::bounds::align(ctx, &mut table);
     let mut e = element(page, Role::Table, table.bbox);
     e.rows = table.rows;
     e.cols = table.cols;
