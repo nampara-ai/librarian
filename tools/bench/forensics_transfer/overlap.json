@@ -1,0 +1,45 @@
+{
+  "dp": {
+    "empty_pages": 0,
+    "files": 200,
+    "matching_files": 0,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slice_pixels": 0,
+    "matching_slice_words": 0,
+    "matching_slices": 0,
+    "pages": 200
+  },
+  "parsebench": {
+    "empty_pages": 94,
+    "files": 1010,
+    "matching_files": 0,
+    "matching_page_pixels": 1,
+    "matching_page_tokens": 0,
+    "matching_slice_pixels": 0,
+    "matching_slice_words": 0,
+    "matching_slices": 0,
+    "pages": 1012
+  },
+  "reserve": {
+    "empty_pages": 0,
+    "files": 15,
+    "matching_files": 0,
+    "matching_page_pixels": 0,
+    "matching_page_tokens": 0,
+    "matching_slice_pixels": 0,
+    "matching_slice_words": 0,
+    "matching_slices": 0,
+    "pages": 182
+  },
+  "slices": {
+    "empty_pages": 0,
+    "files": 30,
+    "pages": 30
+  },
+  "source": {
+    "empty_pages": 11,
+    "files": 10,
+    "pages": 400
+  }
+}
