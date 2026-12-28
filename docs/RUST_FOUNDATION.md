@@ -751,6 +751,8 @@ The internal commands and options are hidden from help. `setup-verify` runs the 
 
 ### PDF Studio
 
+**Inspect a reading in Studio.** A dashed outline shows keyboard focus. A blue card highlight means Studio found the position in the PDF. For an unresolved pair, **Page shown** confirms that position. **Unaligned** means Studio lacks a reliable match to editable text. Compare both readings with the page. **Mark inspected** removes the pair from **To inspect** and leaves the saved text unchanged. Use **Reopen** to return it to that list. **Accept checked** still acts on editing questions checked in other views.
+
 A hidden OCR layer can place a small raised character above its line. Studio uses the two adjacent words and the printed position to place it. A raised dot or ring in scanned prose can carry a `raised_mark` finding with its page, passage and original word slot. Focused rereading can spend a spare check on a detailed crop when the page's overlay survey permits it. A separate one-to-three-digit reading between the same two printed words stays in the evidence for review. Check the original before editing a note number. No number is inferred from another part of the page.
 
 A long-lived editor retains the identity of the project directory and block map on macOS and Linux. The writer stages journal records under the lock, rechecks dependent records, installs relative to the held directory and checks the installed identity. On other platforms the checks depend on paths and metadata. Use private local storage with cooperating writers. On an uncertain save, check what reached disk before retrying. See [Studio sessions](STUDIO_SESSION.md).
