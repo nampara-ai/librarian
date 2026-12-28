@@ -7,7 +7,7 @@ use super::guide::finer;
 use super::lattice::grids;
 use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
-use super::tables::{TableNode, from_grid};
+use super::tables::{TableCell, TableNode, from_grid};
 use super::text::{
     Ctx, DocStats, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end, solid,
     terminal,
@@ -389,6 +389,34 @@ pub fn plans(
             found(at, &plan, &plan.seams(&ctx), &plan.crowns(&ctx));
         }
     }
+}
+
+pub(super) fn tables_of(ctx: &Ctx) -> Vec<TableNode> {
+    let found = page_elements(ctx, &mut Tally::default()).elements;
+    let tables = found.into_iter().filter(|e| e.role == Role::Table);
+    tables
+        .map(|table| TableNode {
+            bbox: table.bbox,
+            rows: table.rows,
+            cols: table.cols,
+            cells: table
+                .cells
+                .into_iter()
+                .map(|cell| TableCell {
+                    row: cell.row,
+                    col: cell.col,
+                    rowspan: cell.rowspan,
+                    colspan: cell.colspan,
+                    header: cell.header,
+                    words: cell.words,
+                    rect: cell.bbox,
+                })
+                .collect(),
+            ruled: table.evidence == Evidence::Ruling,
+            modelled: table.evidence == Evidence::Model,
+            confidence: table.confidence,
+        })
+        .collect()
 }
 
 fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
@@ -1712,6 +1740,19 @@ pub fn observe(
             page,
             fonts: if typed { &proportional } else { &fonts },
             stats: &stats,
+        };
+        let lost = super::tables::verdict::overruled(&ctx);
+        let kept = (!lost.is_empty()).then(|| {
+            let regions = page.regions.iter().flatten().enumerate();
+            let regions = regions.filter(|(at, _)| !lost.contains(at));
+            PageInput {
+                regions: Some(regions.map(|(_, region)| region.clone()).collect()),
+                ..page.as_ref().clone()
+            }
+        });
+        let ctx = Ctx {
+            page: kept.as_ref().unwrap_or(page),
+            ..ctx
         };
         let result = page_elements(&ctx, &mut tally);
         let start = elements.len();

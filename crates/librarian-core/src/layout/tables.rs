@@ -7,6 +7,7 @@ pub mod open;
 pub(super) mod paint;
 pub(crate) mod refine;
 pub(super) mod shaped;
+pub(super) mod verdict;
 use super::geom::{cluster, median, merge_intervals, quantile, union_all};
 use super::lattice::Grid;
 use super::text::{Ctx, Line, lines_from};

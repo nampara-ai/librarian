@@ -103,7 +103,6 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
     for old in rivals {
         if !held(&tables, &old.bbox) {
             tables.retain(|new| !rival(&old.bbox, &new.bbox));
-            kept.push(old);
         } else if let Some(shape) = &old.table {
             for new in tables.iter_mut().filter(|n| rival(&old.bbox, &n.bbox)) {
                 if let Some(table) = &mut new.table {
@@ -111,6 +110,7 @@ pub fn adopt(page: &mut PageInput, found: &[Rect], strip: Rect, reading: &str) {
                 }
             }
         }
+        kept.push(old);
     }
     kept.extend(tables);
     page.regions = Some(kept);
