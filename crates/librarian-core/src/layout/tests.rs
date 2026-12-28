@@ -328,6 +328,428 @@ fn offset_columns_read_down_each_column() {
     assert!(!document.elements.iter().any(|e| e.role == Role::Table));
 }
 
+/// The regions of the layout model own words, never parts of a line, and set
+/// the order. What no region holds is read where it stands.
+#[test]
+fn ranked_regions_hold_whole_lines_and_lead_the_reading() {
+    let mut words = Vec::new();
+    line(
+        &mut words,
+        &["Second", "story", "ends", "here"],
+        72.0,
+        100.0,
+        10.0,
+    );
+    line(
+        &mut words,
+        &["First", "story", "comes", "before"],
+        330.0,
+        100.0,
+        10.0,
+    );
+    line(&mut words, &["Inset", "label"], 350.0, 300.0, 10.0);
+    line(
+        &mut words,
+        &["Unclaimed", "closing", "line"],
+        72.0,
+        600.0,
+        10.0,
+    );
+    let region = |kind, x: f32, y: f32, w: f32, h: f32, order| ModelRegion {
+        kind,
+        bbox: Rect::new(x, y, w, h),
+        score: 0.9,
+        order: Some(order),
+        also: Vec::new(),
+        table: None,
+    };
+    let mut sheet = page(1, words);
+    sheet.regions = Some(vec![
+        region(RegionKind::Text, 330.0, 88.0, 120.0, 16.0, 0),
+        // The box ends before the last word of its line.
+        region(RegionKind::Text, 72.0, 88.0, 75.0, 16.0, 1),
+        region(RegionKind::Picture, 330.0, 200.0, 200.0, 200.0, 2),
+        region(RegionKind::Caption, 345.0, 290.0, 80.0, 16.0, 3),
+    ]);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let read: Vec<(Role, &str)> = document
+        .elements
+        .iter()
+        .map(|e| (e.role, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Role::Paragraph, "First story comes before"),
+            (Role::Paragraph, "Second story ends here"),
+            (Role::Paragraph, "Unclaimed closing line"),
+            (Role::Picture, ""),
+            (Role::Caption, "Inset label"),
+        ]
+    );
+}
+
+/// The model may rank the regions of a column out of place. A column is read
+/// downwards all the same, and a numbered line in the margin is the heading of
+/// the clause beside it.
+#[test]
+fn a_column_is_read_downwards_with_the_side_headings_before_their_clauses() {
+    let mut words = Vec::new();
+    let mut regions = Vec::new();
+    let mut region = |kind, x: f32, y: f32, w: f32, order| {
+        regions.push(ModelRegion {
+            kind,
+            bbox: Rect::new(x, y - 12.0, w, 16.0),
+            score: 0.9,
+            order: Some(order),
+            also: vec![Rival {
+                kind: RegionKind::SectionHeader,
+                score: 0.2,
+            }],
+            table: None,
+        });
+    };
+    for (at, (clause, order)) in [("16.", 5), ("17.", 3), ("18.", 4)].into_iter().enumerate() {
+        let y = 100.0 + 60.0 * at as f32;
+        line(&mut words, &[clause, "Payment"], 80.0, y, 10.0);
+        region(RegionKind::Aside, 78.0, y, 80.0, at as u32);
+        let text = ["In", clause, "the", "buyer", "shall", "pay", "in", "full"];
+        line(&mut words, &text, 200.0, y, 10.0);
+        region(RegionKind::Text, 198.0, y, 320.0, order);
+    }
+    let mut sheet = page(1, words);
+    sheet.regions = Some(regions);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let read: Vec<(Role, &str)> = document
+        .elements
+        .iter()
+        .map(|e| (e.role, &e.text[..6]))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Role::Heading, "16. Pa"),
+            (Role::Paragraph, "In 16."),
+            (Role::Heading, "17. Pa"),
+            (Role::Paragraph, "In 17."),
+            (Role::Heading, "18. Pa"),
+            (Role::Paragraph, "In 18."),
+        ]
+    );
+}
+
+/// Two columns whose lines share their baselines, with a picture between them
+/// that leaves too little white for a gutter.
+#[test]
+fn a_picture_between_two_columns_parts_their_lines() {
+    let mut words = Vec::new();
+    for row in 0..14 {
+        let y = 100.0 + 12.0 * row as f32;
+        let left = ["left", "column", "of", "the", "sheet"];
+        line(&mut words, &left, 100.0, y, 10.0);
+        let right = ["right", "column", "of", "the", "sheet"];
+        line(&mut words, &right, 280.0, y, 10.0);
+    }
+    let mut sheet = page(1, words);
+    sheet.images = vec![Rect::new(215.0, 110.0, 63.0, 60.0)];
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let mixed = |e: &&Element| e.text.contains("left") && e.text.contains("right");
+    assert_eq!(document.elements.iter().filter(mixed).count(), 0);
+}
+
+/// A page header in large type that the model half takes for a title is one,
+/// but not a line that runs on over the pages.
+#[test]
+fn a_page_header_becomes_a_heading_unless_it_runs_over_the_pages() {
+    let sheet = |number: u32, title: &str| {
+        let mut words = Vec::new();
+        line(&mut words, &[title, "of", "Choosing"], 72.0, 60.0, 24.0);
+        for row in 0..12 {
+            let y = 120.0 + 14.0 * row as f32;
+            let text = ["The", "body", "of", "the", "page", "runs", "on", "here"];
+            line(&mut words, &text, 72.0, y, 10.0);
+        }
+        let region = |kind, y: f32, h: f32, order, also| ModelRegion {
+            kind,
+            bbox: Rect::new(70.0, y, 400.0, h),
+            score: 0.8,
+            order: Some(order),
+            also,
+            table: None,
+        };
+        let title = Rival {
+            kind: RegionKind::Title,
+            score: 0.4,
+        };
+        let mut sheet = page(number, words);
+        sheet.regions = Some(vec![
+            region(RegionKind::PageHeader, 36.0, 32.0, 0, vec![title]),
+            region(RegionKind::Text, 108.0, 180.0, 1, Vec::new()),
+        ]);
+        sheet
+    };
+    let headers = |second: &str| {
+        let document = document(vec![sheet(1, "Art"), sheet(2, second)]);
+        let tops = document.elements.iter().filter(|e| e.bbox.y < 80.0);
+        tops.filter(|e| e.role == Role::Header).count()
+    };
+    assert_eq!(headers("Craft"), 0);
+    assert_eq!(headers("Art"), 2);
+}
+
+/// The grid of a chart is no table. Its words, turned ones included, return to
+/// the page and are placed once.
+#[test]
+fn a_grid_that_the_model_sees_as_a_chart_gives_back_each_word_once() {
+    let mut words = Vec::new();
+    for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
+        for (column, x) in [110.0, 210.0, 310.0].into_iter().enumerate() {
+            words.push(word(&format!("r{row}c{column}"), x, y, 10.0));
+        }
+    }
+    words[0].rotated = true;
+    words[0].quarter_turns = 3;
+    let mut sheet = page(1, words);
+    for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
+        sheet.rules.push(Rect::new(100.0, y, 300.0, 0.0));
+    }
+    for x in [100.0, 200.0, 300.0, 400.0] {
+        sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
+    }
+    let tables = |sheet: PageInput| {
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let tables = document.elements.iter().filter(|e| e.role == Role::Table);
+        tables.count()
+    };
+    assert_eq!(tables(sheet.clone()), 1);
+    sheet.regions = Some(vec![ModelRegion {
+        kind: RegionKind::Chart,
+        bbox: Rect::new(95.0, 95.0, 310.0, 130.0),
+        score: 0.9,
+        order: Some(0),
+        also: Vec::new(),
+        table: None,
+    }]);
+    assert_eq!(tables(sheet), 0);
+}
+
+/// The model calls a chart a picture. One that was read stands once, with its
+/// data and in the place of the picture, and gives back no word.
+#[test]
+fn a_chart_that_was_read_takes_the_place_of_the_picture() {
+    let mut words = Vec::new();
+    line(
+        &mut words,
+        &["text", "above", "the", "chart"],
+        72.0,
+        100.0,
+        10.0,
+    );
+    line(&mut words, &["10", "20", "30"], 100.0, 250.0, 8.0);
+    line(
+        &mut words,
+        &["text", "below", "the", "chart"],
+        72.0,
+        400.0,
+        10.0,
+    );
+    let mut sheet = page(1, words);
+    sheet.charts = vec![librarian_charts::Chart {
+        frame: librarian_charts::Frame::new(90.0, 150.0, 400.0, 300.0),
+        title: None,
+        axes: Vec::new(),
+        corner: None,
+        categories: Vec::new(),
+        series: Vec::new(),
+        confidence: 0.9,
+        words: vec![4, 5, 6],
+        notes: Vec::new(),
+    }];
+    let region = |kind, y: f32, h: f32, order| ModelRegion {
+        kind,
+        bbox: Rect::new(70.0, y, 350.0, h),
+        score: 0.9,
+        order: Some(order),
+        also: Vec::new(),
+        table: None,
+    };
+    sheet.regions = Some(vec![
+        region(RegionKind::Text, 90.0, 14.0, 0),
+        region(RegionKind::Chart, 145.0, 160.0, 1),
+        region(RegionKind::Text, 390.0, 14.0, 2),
+    ]);
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let parts = document.elements.iter();
+    let parts: Vec<_> = parts.map(|e| (e.role, e.chart.is_some())).collect();
+    assert_eq!(
+        parts,
+        [
+            (Role::Paragraph, false),
+            (Role::Picture, true),
+            (Role::Paragraph, false)
+        ]
+    );
+}
+
+/// The model often sees a label and its text as one region. Where the file states
+/// the type, a bold line keeps its own line. The type of a scan states nothing.
+#[test]
+fn type_that_the_file_states_parts_a_region() {
+    let read = |origin| {
+        let mut words = Vec::new();
+        line(&mut words, &["Opening", "hours"], 72.0, 200.0, 10.0);
+        let bold = words.len() - 2;
+        for (row, texts) in [
+            [
+                "the", "gates", "open", "at", "eight", "in", "the", "morning",
+            ],
+            [
+                "and", "close", "again", "when", "it", "is", "getting", "dark",
+            ],
+        ]
+        .iter()
+        .enumerate()
+        {
+            line(&mut words, texts, 72.0, 212.0 + 12.0 * row as f32, 10.0);
+        }
+        words[bold..bold + 2].iter_mut().for_each(|w| w.font = 1);
+        words.iter_mut().for_each(|w| w.origin = origin);
+        let mut sheet = page(1, words);
+        sheet.regions = Some(vec![ModelRegion {
+            kind: RegionKind::Text,
+            bbox: Rect::new(70.0, 190.0, 400.0, 40.0),
+            score: 0.9,
+            order: Some(0),
+            also: Vec::new(),
+            table: None,
+        }]);
+        let document = reconstruct(&DocumentInput {
+            format: "test".into(),
+            fonts: vec![
+                Font::default(),
+                Font {
+                    bold: true,
+                    ..Font::default()
+                },
+            ],
+            pages: vec![sheet],
+            outline: Vec::new(),
+        });
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let parts = document.elements.iter();
+        parts.map(|e| e.text.clone()).collect::<Vec<_>>()
+    };
+    let text = "the gates open at eight in the morning and close again when it is getting dark";
+    assert_eq!(read(Origin::Native), [format!("Opening hours\n{text}")]);
+    assert_eq!(read(Origin::Ocr), [format!("Opening hours {text}")]);
+}
+
+/// The words read inside a diagram stay with it, at its place on the page. A
+/// passage that was pasted as an image is read as text, and type that the file
+/// prints over an image is text of the page.
+#[test]
+fn lettering_stays_with_its_picture_and_a_pasted_passage_does_not() {
+    let read = |pasted: bool, origin: Origin| {
+        let image = if pasted {
+            Rect::new(100.0, 185.0, 260.0, 80.0)
+        } else {
+            Rect::new(100.0, 150.0, 400.0, 200.0)
+        };
+        let mut words = Vec::new();
+        let above = ["the", "cycle", "can", "be", "drawn", "as", "follows"];
+        let below = ["our", "project", "set", "out", "to", "explore", "it"];
+        line(&mut words, &above, 72.0, 120.0, 10.0);
+        line(&mut words, &below, 72.0, 400.0, 10.0);
+        let native = words.len();
+        if pasted {
+            for row in 0..5 {
+                let texts = [
+                    "these", "lines", "were", "pasted", "from", "another", "sheet",
+                ];
+                line(&mut words, &texts, 110.0, 200.0 + 13.0 * row as f32, 10.0);
+            }
+        } else {
+            for (text, x, y) in [("READERS", 400.0, 180.0), ("PUBLISHERS", 120.0, 182.0)] {
+                line(&mut words, &[text], x, y, 10.0);
+            }
+            line(&mut words, &["LIBRARIES"], 260.0, 320.0, 10.0);
+        }
+        words[native..].iter_mut().for_each(|w| w.origin = origin);
+        let mut sheet = page(1, words);
+        sheet.images = vec![image];
+        sheet.raster_regions = vec![RasterRegion {
+            bbox: image,
+            status: RasterStatus::Recognized,
+            ruled: false,
+            asset: None,
+        }];
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        document
+    };
+    let roles = |document: &Document| {
+        let elements = document.elements.iter();
+        elements.map(|e| e.role).collect::<Vec<_>>()
+    };
+    let diagram = read(false, Origin::Ocr);
+    let (text, picture) = (Role::Paragraph, Role::Picture);
+    assert_eq!(roles(&diagram), [text, picture, text]);
+    assert_eq!(diagram.elements[1].words.len(), 3);
+    let passage = read(true, Origin::Ocr);
+    let texts = passage.elements.iter().filter(|e| e.role == text);
+    let texts: Vec<_> = texts.map(|e| e.words.len()).collect();
+    assert_eq!(texts, [7, 35, 7]);
+    let background = &passage.elements[0];
+    assert!(background.role == picture && background.words.is_empty());
+    let printed = read(false, Origin::Native);
+    let mut pictures = printed.elements.iter().filter(|e| e.role == picture);
+    assert!(pictures.all(|e| e.words.is_empty()));
+}
+
+/// Names printed left of a grid are its first column. The ends of the lines of
+/// a text column that stands there are not. The page model has read the page,
+/// so the drawn grid is asked before the finder of open tables.
+#[test]
+fn a_grid_takes_labels_beside_it_but_not_the_ends_of_running_lines() {
+    let columns = |running: bool| {
+        let mut words = Vec::new();
+        for (row, y) in [115.0, 145.0, 175.0, 205.0].into_iter().enumerate() {
+            words.push(word("label", 270.0, y, 10.0));
+            if running {
+                line(
+                    &mut words,
+                    &["these", "words", "run", "into", "the"],
+                    157.5,
+                    y,
+                    10.0,
+                );
+            }
+            for x in [310.0, 410.0, 510.0] {
+                words.push(word(&format!("{row}7"), x, y, 10.0));
+            }
+        }
+        let mut sheet = page(1, words);
+        for y in [100.0, 130.0, 160.0, 190.0, 220.0] {
+            sheet.rules.push(Rect::new(300.0, y, 300.0, 0.0));
+        }
+        for x in [300.0, 400.0, 500.0, 600.0] {
+            sheet.rules.push(Rect::new(x, 100.0, 0.0, 120.0));
+        }
+        sheet.regions = Some(Vec::new());
+        let document = document(vec![sheet]);
+        assert!(document.stats.accounted(), "{:?}", document.stats);
+        let table = document.elements.iter().find(|e| e.role == Role::Table);
+        table.map(|table| table.cols)
+    };
+    assert_eq!(columns(false), Some(4));
+    assert_eq!(columns(true), Some(3));
+}
+
 /// A hyphen at a line end is a compound unless the document shows otherwise.
 /// Characters are accounted for either way.
 #[test]

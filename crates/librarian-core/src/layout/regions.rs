@@ -14,6 +14,8 @@ pub(crate) enum Node {
     Figure(Rect, Vec<u32>),
     /// A chart that was read, by its place in the list of claims.
     Chart(Rect, usize),
+    /// A region of the page layout model, by its position in the list of panes.
+    Pane(usize, Rect),
 }
 
 impl Node {
@@ -21,7 +23,7 @@ impl Node {
         match self {
             Node::Flow(words) => union_all(words.iter().map(|id| ctx.word(*id).bbox)),
             Node::Table(table) => table.bbox,
-            Node::Figure(rect, _) | Node::Chart(rect, _) => *rect,
+            Node::Figure(rect, _) | Node::Chart(rect, _) | Node::Pane(_, rect) => *rect,
         }
     }
 }
@@ -361,7 +363,7 @@ impl Segmenter<'_, '_> {
             return;
         }
         if entries.len() < 2 || depth > 24 {
-            self.leaf(entries);
+            self.leaf(entries, depth);
             return;
         }
         let mut sizes: Vec<f32> = entries
@@ -554,7 +556,7 @@ impl Segmenter<'_, '_> {
                 }
             }
         }
-        self.leaf(entries);
+        self.leaf(entries, depth);
     }
 
     // A wide label can close a body gutter. Match word starts, not gutter midpoints.
@@ -734,8 +736,21 @@ impl Segmenter<'_, '_> {
     }
 
     /// One column: text and atoms in top-to-bottom order.
-    fn leaf(&mut self, entries: Vec<Entry>) {
+    fn leaf(&mut self, entries: Vec<Entry>, depth: usize) {
         let rows = self.rows(&entries, None);
+        if depth <= 24
+            && let Some((band, cut)) = self.parted(&entries, &rows)
+        {
+            let (before, after) = outside(&entries, &rows, *band.start(), *band.end());
+            let members = rows[band].iter().flat_map(|row| &row.members);
+            let (left, right) = members
+                .map(|&i| entries[i])
+                .partition(|entry| entry.bbox.cx() <= cut);
+            for part in [before, left, right, after] {
+                self.split(part, depth + 1);
+            }
+            return;
+        }
         let mut pending: Vec<u32> = Vec::new();
         for row in rows {
             let mut atoms: Vec<(f32, usize)> = Vec::new();
@@ -764,6 +779,61 @@ impl Segmenter<'_, '_> {
         if !pending.is_empty() {
             self.out.push(Node::Flow(pending));
         }
+    }
+
+    /// Lines of one row that a picture or another block separates belong to
+    /// different columns, however little white it leaves beside them. Gives the
+    /// rows in which nothing crosses the middle of the block, and that middle.
+    fn parted(
+        &self,
+        entries: &[Entry],
+        rows: &[Row],
+    ) -> Option<(std::ops::RangeInclusive<usize>, f32)> {
+        let words = |row: &Row| -> Vec<Rect> {
+            let members = row.members.iter().map(|&i| &entries[i]);
+            let words = members.filter(|entry| matches!(entry.item, Item::Word(_)));
+            words.map(|entry| entry.bbox).collect()
+        };
+        let lines: Vec<Vec<Rect>> = rows.iter().map(words).collect();
+        let open = |line: &[Rect], cut: f32| {
+            let near = |word: &Rect| (word.x - cut).max(cut - word.right());
+            line.iter().all(|word| near(word) > 0.35 * word.h)
+        };
+        let blocks = entries.iter().filter(|e| matches!(e.item, Item::Atom(_)));
+        let bands = blocks.filter_map(|block| {
+            let block = &block.bbox;
+            let cut = block.cx();
+            let between = |at: &usize| {
+                let middle = (rows[*at].top + rows[*at].bottom) / 2.0;
+                let line = &lines[*at];
+                middle >= block.y
+                    && middle <= block.bottom()
+                    && line.iter().any(|word| word.right() <= block.x + 1.0)
+                    && line.iter().any(|word| word.x >= block.right() - 1.0)
+                    && open(line, cut)
+            };
+            // One line can run on beside a small sign that is set in it.
+            let parted: Vec<usize> = (0..rows.len()).filter(between).collect();
+            let (&first, &last) = (parted.first()?, parted.last()?);
+            if parted.len() < 2 || !lines[first..=last].iter().all(|line| open(line, cut)) {
+                return None;
+            }
+            // The columns go on above and below the block as far as lines on
+            // both sides keep clear of its width. The years under a chart do not.
+            let sides = |line: &[Rect]| -> Option<bool> {
+                let left = line.iter().filter(|w| w.right() <= block.x + 1.0).count();
+                let right = line.iter().filter(|w| w.x >= block.right() - 1.0).count();
+                (left + right == line.len()).then_some(left > 0 && right > 0)
+            };
+            let reach = |lines: &mut dyn Iterator<Item = &Vec<Rect>>| -> usize {
+                let sides: Vec<bool> = lines.map_while(|line| sides(line)).collect();
+                sides.iter().rposition(|both| *both).map_or(0, |at| at + 1)
+            };
+            let first = first - reach(&mut lines[..first].iter().rev());
+            let last = last + reach(&mut lines[last + 1..].iter());
+            Some((first..=last, cut))
+        });
+        bands.max_by_key(|(band, _)| band.end() - band.start())
     }
 
     fn bulleted(&self, strip: &[Entry], beside: &[Entry]) -> bool {

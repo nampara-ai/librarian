@@ -103,6 +103,9 @@ def boxes(layout):
             if e["page"] != page["number"] or label is None:
                 continue
             b = e["bbox"]
+            # The label says where furniture stands: a number at the top of the page is a page header.
+            if e["role"] == "page_number" and b["y"] + b["h"] / 2 < h / 2:
+                label = "Page-header"
             box = {"x": b["x"] / w, "y": b["y"] / h, "w": b["w"] / w, "h": b["h"] / h, "confidence": 1.0, "label": label}
             table = e["role"] in ("table", "chart") and e.get("cells")
             items.append({"type": label, "md": e.get("text", ""), "html": grid(e) if table else "",

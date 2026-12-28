@@ -7,6 +7,8 @@ fn textual(kind: RegionKind) -> bool {
     !matches!(
         kind,
         RegionKind::Picture
+            | RegionKind::Chart
+            | RegionKind::Seal
             | RegionKind::Table
             | RegionKind::Form
             | RegionKind::KeyValueRegion

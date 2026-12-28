@@ -1127,7 +1127,7 @@ An OKF v0.1 bundle is a directory with a `.okf` suffix. Its root `index.md` decl
 | `config edit` | Open the file in the editor named by `VISUAL` or `EDITOR`, then validate it. The file is created if absent. The default editor is `vi`, or `notepad` on Windows |
 | `config reset` | Copy an existing file to `config.toml.backup-SECONDS`, then write the defaults |
 | `engines install` | Download, verify and install the engines into the workspace, with the OCR models for further scripts. An engine from an earlier release that this release replaces is exchanged |
-| `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 282 MB |
+| `engines install --structure` | The same, with the page structure models for `parse --structure` and `studio reread --mode structure`. They add 276 MB |
 | `engines install --careful` | The same, with the vision model that `parse --ocr=careful` and `parse --structure=careful` use. It adds 1.0 GB |
 | `engines list` | Print the pinned engine assets for this platform |
 | `doctor` | Print the workspace, configuration path, platform, provider protocol, whether a model and a credential are configured, the pinned engine assets and the office renderer found. It does not check that the engines are installed. No provider request is made |
@@ -1382,7 +1382,7 @@ Further limits: an image may be at most 16,000 pixels on a side; a rendered page
 | PP-OCRv6 small detector, small recognizer and tiny recognizer | PaddleOCR | Local OCR of Latin scripts, Chinese and Japanese |
 | PP-OCRv5 recognizers for Cyrillic, Arabic, Devanagari, Korean, Thai, Tamil, Telugu and Greek | PaddleOCR | Local OCR of these scripts |
 | LightOnOCR | 3, 0.8B, GGUF | Reading of pages with doubtful lines for `parse --ocr=careful` and of tables for `parse --structure=careful`. Installed by `engines install --careful` |
-| Heron page layout model | docling-layout-heron | Page regions for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
+| Page layout model | PP-DocLayoutV4, PaddleOCR | Page regions and their reading order for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
 | TableFormer table model | V1, accurate | Rows and columns of tables for `parse --structure` and `studio reread --mode structure`. Installed by `engines install --structure` |
 | LibreOffice | 26.8.2 | Office documents to PDF. In packages only |
 | Tesseract | external | Optional OCR. Not supplied |

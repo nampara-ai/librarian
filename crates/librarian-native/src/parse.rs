@@ -43,7 +43,7 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use librarian_core::layout::{
     self, Document, DocumentInput, Exclusion, Font, Link, Marks, Origin, OutlineItem, PageInput,
-    Rect, ScriptRun, Tag, Word,
+    Rect, ScriptRun, Tag, Upright, Word,
 };
 use librarian_tags::{Owner, Tagged};
 pub use pdfium_render::prelude::Pdfium;
@@ -432,7 +432,9 @@ impl Modelled {
         let mut wanted: Vec<(usize, &mut PageInput)> = input.pages.iter_mut().enumerate().collect();
         wanted.retain(|(_, page)| {
             let sideways = page.words.iter().filter(|w| w.quarter_turns != 0).count();
-            !page.words.is_empty() && sideways * 2 <= page.words.len() && self.wants(page, document)
+            !page.words.is_empty()
+                && (sideways * 2 <= page.words.len() || Upright::of(page).is_some())
+                && self.wants(page, document)
         });
         let count = wanted.len();
         let jobs = wanted.into_iter().map(|(index, page)| {
@@ -454,8 +456,21 @@ impl Modelled {
                 let share = threads / inference::hands().clamp(1, count.max(1));
                 Structure::load(&self.engines, share).context(UNLOADED)
             },
-            |reader, (page, image, measured)| {
-                reader.read(&image, page, &measured)?;
+            |reader, (page, image, mut measured)| {
+                if let Some(mut view) = Upright::of(page) {
+                    let image = match view.turns {
+                        1 => image.rotate270(),
+                        2 => image.rotate180(),
+                        _ => image.rotate90(),
+                    };
+                    for bbox in &mut measured {
+                        *bbox = view.place(*bbox);
+                    }
+                    reader.read(&image, &mut view.page, &measured)?;
+                    page.regions = view.regions();
+                } else {
+                    reader.read(&image, page, &measured)?;
+                }
                 Ok(page.number)
             },
         );
@@ -1162,6 +1177,37 @@ fn family(name: &str) -> &str {
 /// Ideographs, kana and the signs set among them.
 fn unspaced(c: char) -> bool {
     matches!(u32::from(c), 0x3000..=0x30FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0xFF01..=0xFF60)
+}
+
+/// Whether the letters around this one advance against its writing angle. A
+/// negative font size and a negative horizontal scale cancel out on the page,
+/// but not in the angle, which then says that upright text stands on its head.
+fn advances_against(
+    angle: f32,
+    character: &PdfPageTextChar<'_>,
+    chars: &PdfPageTextChars<'_>,
+    display: Display,
+    size: f32,
+) -> bool {
+    let place = |c: &PdfPageTextChar<'_>| {
+        let (x, y) = c.origin().ok()?;
+        Some(display.point(x.value, y.value))
+    };
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let Some(here) = place(character) else {
+        return false;
+    };
+    let step = |index: Option<usize>| {
+        let there = place(&chars.get(index?).ok()?)?;
+        let (dx, dy) = (there.0 - here.0, there.1 - here.1);
+        let length = dx.hypot(dy);
+        let along = (dx * cos + dy * sin) / length;
+        ((0.05 * size..=4.0 * size).contains(&length) && along.abs() > 0.9).then_some(along)
+    };
+    let index = character.index();
+    let ahead = step(index.checked_add(1));
+    let along = ahead.or_else(|| step(index.checked_sub(1)).map(|back| -back));
+    along.is_some_and(|along| along < 0.0)
 }
 
 fn unpainted(c: &PdfPageTextChar<'_>) -> bool {
@@ -2674,8 +2720,13 @@ fn mine_with(
                     }
                     let font = font_of(&character, &mut fonts);
                     let baseline = foot;
-                    let angle =
+                    let mut angle =
                         (writing_angle(&character) + 90.0 * f32::from(rotation)).rem_euclid(360.0);
+                    if (5.0..=355.0).contains(&angle)
+                        && advances_against(angle, &character, &chars, display, size)
+                    {
+                        angle = (angle + 180.0).rem_euclid(360.0);
+                    }
                     let rotated = angle > 5.0 && angle < 355.0;
                     let cardinal = (angle / 90.0).round();
                     let quarter_turns = if (angle - cardinal * 90.0).abs() <= 5.0 {

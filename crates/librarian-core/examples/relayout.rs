@@ -34,6 +34,14 @@ fn main() {
             )
             .expect("JSON can be written");
         }
+        if set("LAYOUT") {
+            std::fs::write(
+                output.join(format!("{stem}.layout.json")),
+                serde_json::to_vec(&serde_json::json!({ "document": document }))
+                    .expect("document is serializable"),
+            )
+            .expect("layout file can be written");
+        }
         std::fs::write(
             output.join(format!("{stem}.md")),
             layout::markdown(&document, options),
