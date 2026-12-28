@@ -384,6 +384,26 @@ fn a_column_is_read_downwards_with_the_side_headings_before_their_clauses() {
     );
 }
 
+/// Two columns whose lines share their baselines, with a picture between them
+/// that leaves too little white for a gutter.
+#[test]
+fn a_picture_between_two_columns_parts_their_lines() {
+    let mut words = Vec::new();
+    for row in 0..14 {
+        let y = 100.0 + 12.0 * row as f32;
+        let left = ["left", "column", "of", "the", "sheet"];
+        line(&mut words, &left, 100.0, y, 10.0);
+        let right = ["right", "column", "of", "the", "sheet"];
+        line(&mut words, &right, 280.0, y, 10.0);
+    }
+    let mut sheet = page(1, words);
+    sheet.images = vec![Rect::new(215.0, 110.0, 63.0, 60.0)];
+    let document = document(vec![sheet]);
+    assert!(document.stats.accounted(), "{:?}", document.stats);
+    let mixed = |e: &&Element| e.text.contains("left") && e.text.contains("right");
+    assert_eq!(document.elements.iter().filter(mixed).count(), 0);
+}
+
 /// A page header in large type that the model half takes for a title is one,
 /// but not a line that runs on over the pages.
 #[test]
