@@ -499,6 +499,7 @@ pub enum Action {
     /// Print the JSON schema for one entry returned by sections.
     SectionSchema,
     /// Browse this revision's headings or trace a visible block to its ancestors.
+    /// PDF bookmarks contribute only where they match visible headings.
     Sections {
         project: PathBuf,
         /// Return the enclosing headings, starting with the outermost.

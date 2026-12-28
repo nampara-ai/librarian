@@ -10,6 +10,7 @@ mod arbiter;
 mod aside;
 pub mod bidi;
 mod blocks;
+mod bookmarks;
 pub mod finder;
 mod geom;
 mod guide;
