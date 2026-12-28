@@ -10,7 +10,7 @@ sys.path[:0] = [str(BENCH / "forensic_witness"), str(BENCH)]
 import cash  # noqa: E402
 import omissions  # noqa: E402
 import windows  # noqa: E402
-from forensic_receipts import census, denomination, ownership, residual  # noqa: E402
+from forensic_receipts import census, denomination, held, ownership, residual  # noqa: E402
 
 ledger = cash.ledger
 lookup = census.lookup
@@ -23,6 +23,7 @@ def policy():
         HERE / "ownership.py",
         HERE / "denomination.py",
         HERE / "residual.py",
+        HERE / "held.py",
     ]
     names += [BENCH / "forensic_witness" / (n + ".py") for n in ("binding", "omissions", "windows")]
     return {**windows.trial.sources(), **{p.name: ledger.reader.sha(p) for p in names}}
@@ -44,6 +45,7 @@ def read(doc, report, h, stats):
         raise ValueError("Unbound input")
     chosen = census.revise(doc, report, stats)
     chosen = cash.propose(doc, chosen, stats)
+    chosen = held.revise(doc, chosen, stats)
     return chosen, index(doc, chosen, h, stats)
 
 
@@ -74,8 +76,9 @@ def views(doc, report, h):
 def select(doc, report, h, stats):
     """Return the original and proposed page readings with full-document ambiguity retained."""
     before = census.revise(doc, report, stats)
-    baseline = index(doc, before, h, stats)
-    proposals = list(windows.reconcile(list(views(doc, before, h)), stats))
+    base_checked = held.revise(doc, before, stats)
+    baseline = index(doc, base_checked, h, stats)
+    proposals = list(windows.reconcile(list(views(doc, base_checked, h)), stats))
     usage = Counter(i for span, _, _ in proposals for i in span)
     used = set()
     # Reject an overlap when a downstream table still depends on an old heading.
