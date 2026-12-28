@@ -491,7 +491,6 @@ fn horizontal(
     let limit = image.height as f32 / image.sy;
     let mut margin = 0.6 * cap;
     let mut search = 4.0 * cap;
-    let mut wall_limit = limit;
     let mut support = 0;
     let anchor = if above { bbox.y } else { bbox.bottom() };
     for line in near {
@@ -507,11 +506,6 @@ fn horizontal(
             } else {
                 p.bbox.y - anchor
             };
-            // A column may have vertical rails around many unruled
-            // rows. A competing amount ends the safe search interval.
-            if gap > 0. && p.kind == Kind::Body {
-                wall_limit = wall_limit.min(gap);
-            }
             if gap > 0. {
                 search = search.min(gap);
             }
@@ -521,7 +515,7 @@ fn horizontal(
             }
         }
     }
-    if ruled && let Some(edge) = trace(image, bbox, above, wall_limit) {
+    if ruled && let Some(edge) = trace(image, bbox, above, limit) {
         return edge;
     }
     let x0 = (bbox.x * image.sx).ceil() as usize;
@@ -735,6 +729,53 @@ fn unclaimed(centers: &[Center], bounds: Rect, indices: &[usize]) -> bool {
         .any(|c| c.x >= bounds.x && c.x < bounds.right() && !indices.contains(&c.index))
 }
 
+// A separately painted minus may have no text object. Inspect the
+// upper and lower strips of a closed field, leaving a pixel guard around
+// antialiased ink and the border. A shaded strip can be uniform.
+fn extra_ink(image: &Raster, field: Rect, run: Rect) -> bool {
+    let left = ((field.x * image.sx) as usize).saturating_add(4);
+    let right = ((field.right() * image.sx) as usize)
+        .min(image.width)
+        .saturating_sub(3);
+    if left >= right {
+        return true;
+    }
+    let top = ((field.y * image.sy) as usize).saturating_add(4);
+    let bottom = ((field.bottom() * image.sy) as usize)
+        .min(image.height)
+        .saturating_sub(3);
+    let above = ((run.y * image.sy) as usize).min(bottom).saturating_sub(2);
+    let below = ((run.bottom() * image.sy).ceil() as usize)
+        .saturating_add(2)
+        .max(top);
+    for y in (top..above).chain(below..bottom) {
+        let start = y * image.stride;
+        let strip = &image.pixels[start + left..start + right];
+        let light = strip.iter().copied().max().unwrap_or(0);
+        if strip
+            .iter()
+            .filter(|&&p| light.saturating_sub(p) > 60)
+            .nth(2)
+            .is_some()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn supported(image: &Raster, centers: &[Center], cell: &Evidence, run: Rect) -> bool {
+    let enclosed = [cell.left, cell.right, cell.top, cell.bottom]
+        .iter()
+        .all(|edge| edge.method == "rule");
+    if !enclosed {
+        // An isolated digit can be the last glyph of a wrapped value.
+        // Require a physical box before surfacing one on its own.
+        return cell.indices.len() > 1;
+    }
+    !unclaimed(centers, cell.bounds, &cell.indices) && !extra_ink(image, cell.bounds, run)
+}
+
 pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec<Amount> {
     if glyphs.len() > 20_000 {
         status.skipped = Some("cell_limit");
@@ -776,10 +817,7 @@ pub(super) fn read(glyphs: Vec<Glyph>, image: &Raster, status: &mut Page) -> Vec
                 continue;
             };
             if let Some(c) = &a.cell
-                && [c.left, c.right, c.top, c.bottom]
-                    .iter()
-                    .all(|e| e.method == "rule")
-                && unclaimed(&centers, c.bounds, &c.indices)
+                && !supported(image, &centers, c, a.bbox)
             {
                 status.withheld_boundaries += 1;
                 continue;
@@ -952,5 +990,28 @@ mod tests {
         ];
         assert!(unclaimed(&centers, bounds, &[8]));
         assert!(!unclaimed(&centers, bounds, &[6, 8]));
+    }
+
+    #[test]
+    fn a_graphic_in_either_strip_blocks_a_bare_number_on_shaded_paper() {
+        let mut img = Raster {
+            width: 64,
+            height: 70,
+            stride: 64,
+            pixels: vec![208; 64 * 70],
+            sx: 1.,
+            sy: 1.,
+        };
+        let field = Rect::new(3., 3., 58., 64.);
+        let run = Rect::new(15., 32., 32., 9.);
+        img.pixels[34 * 64 + 15..34 * 64 + 47].fill(0);
+        img.pixels[3 * 64 + 3..3 * 64 + 62].fill(0);
+        assert!(!extra_ink(&img, field, run));
+        for y in [18, 52] {
+            let line = y * 64 + 45..y * 64 + 53;
+            img.pixels[line.clone()].fill(54);
+            assert!(extra_ink(&img, field, run));
+            img.pixels[line].fill(208);
+        }
     }
 }
