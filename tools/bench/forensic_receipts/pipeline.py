@@ -10,14 +10,20 @@ sys.path[:0] = [str(BENCH / "forensic_witness"), str(BENCH)]
 import cash  # noqa: E402
 import omissions  # noqa: E402
 import windows  # noqa: E402
-from forensic_receipts import census, ownership  # noqa: E402
+from forensic_receipts import census, denomination, ownership, residual  # noqa: E402
 
 ledger = cash.ledger
 lookup = census.lookup
 
 
 def policy():
-    names = [HERE / "pipeline.py", HERE / "census.py", HERE / "ownership.py"]
+    names = [
+        HERE / "pipeline.py",
+        HERE / "census.py",
+        HERE / "ownership.py",
+        HERE / "denomination.py",
+        HERE / "residual.py",
+    ]
     names += [BENCH / "forensic_witness" / (n + ".py") for n in ("binding", "omissions", "windows")]
     return {**windows.trial.sources(), **{p.name: ledger.reader.sha(p) for p in names}}
 
@@ -26,6 +32,8 @@ def index(doc, report, h, stats):
     raw = cash.index(doc, report, h)
     protected = ownership.protect(doc, report, raw, stats)
     visible = census.audit(doc, report, protected, stats)
+    visible = residual.audit(doc, report, visible, stats)
+    visible = denomination.attach(doc, report, visible, stats)
     return omissions.audit(visible, doc["pages"], stats)
 
 
