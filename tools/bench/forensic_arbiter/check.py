@@ -25,6 +25,77 @@ def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def verify_confirmation(inputs, executables):
+    for name in ("locked", "lockedgov"):
+        panel = read(REPORT / "results/confirmation" / (name + ".json"))
+        path = HERE.parent / ("arb_" + name)
+        for binary in ("records", "parser", "pdfium"):
+            require(panel["executable"][binary] == executables[binary], name + " " + binary)
+        require(panel["executable"]["scorer"] == sha(path / "score.py"), name + " scoring")
+        run, audit = panel["run"], panel["audit"]
+        require(run["inputs"] == inputs and audit["script"] == sha(HERE / "certify.py"), name)
+        require(audit["prior"] == run["outputs"]["decision"], name + " certification")
+        if name == "locked":
+            require(
+                panel["receipts_sha256"]["paired.json"] == panel["transitions"]["paired_sha256"],
+                name + " paired",
+            )
+            truth = read(path / "inputs.json")["lock"]
+            scoring = HERE.parent / "forensic_issuers" / "score.py"
+            amount, exact = "eligible", "exact_supported"
+        else:
+            truth = read(path / "sources.json")["answers"]
+            require(read(path / "recurrence.json")["current"] == truth, name + " recurrence")
+            scoring = path / "score.py"
+            amount, exact = "targets", "strict_exact"
+        initial = panel["scores"]
+        checked = panel["checked_scores"]
+        for grade in (initial, checked):
+            require(
+                grade["truth_sha256"] == truth and grade["scorer_sha256"] == sha(scoring),
+                name + " scorer",
+            )
+        require(initial["arms"]["decision"] == checked["arms"]["decision"], name + " decision")
+        if audit["prior"] == audit["checked"]:
+            require(checked["arms"]["decision"] == checked["arms"]["checked"], name + " unchanged")
+        grade = checked["arms"]["checked"]["total"]
+        require(
+            grade["pages"] == audit["stats"]["documents"] == run["totals"]["decision"]["documents"],
+            name + " pages",
+        )
+        require(
+            grade[exact] + grade["unassigned"] == grade[amount]
+            and grade["negative_exact"] <= grade["negative"] <= grade[amount],
+            name + " arithmetic",
+        )
+        require(grade["emitted"] == grade[exact] + grade["outside"], name + " output")
+        if name == "locked":
+            for arm in ("native", "finance", "decision"):
+                require(
+                    panel["transitions"]["total"][arm] == initial["arms"][arm]["total"][exact],
+                    name + " transitions",
+                )
+        else:
+            for key in (amount, exact, "negative", "negative_exact", "outside"):
+                require(
+                    sum(row[key] for row in checked["arms"]["checked"]["by_date"].values())
+                    == grade[key],
+                    name + " vintages",
+                )
+        print(
+            name,
+            {arm: s["total"][exact] for arm, s in initial["arms"].items()},
+            "checked",
+            grade[exact],
+            "of",
+            grade[amount],
+            "negative",
+            grade["negative_exact"],
+            "outside",
+            grade["outside"],
+        )
+
+
 def verify():
     releases = {
         phase: {p.stem: read(p) for p in (REPORT / "results" / phase).glob("*.json")}
@@ -134,7 +205,8 @@ def verify():
         and repeat["projections"] == 20,
         "Fresh parse",
     )
-    print("Receipts reconciled", sum(map(len, releases.values())))
+    verify_confirmation(inputs, repeat["executable"])
+    print("Receipts reconciled", 2 + sum(map(len, releases.values())))
 
 
 if __name__ == "__main__":
