@@ -36,6 +36,11 @@ fn year_note(s: &str) -> Option<(&str, &str)> {
         .map(|(year, note)| (year.trim_end(), note))
 }
 
+fn has_year(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_digit())
+        .any(|part| part.len() == 4 && matches!(part.parse::<u16>(), Ok(1800..=2199)))
+}
+
 fn period(s: &str) -> bool {
     let s = s.trim();
     // Annotated years may carry a short footnote such as (a) or (2).
@@ -44,8 +49,7 @@ fn period(s: &str) -> bool {
     s.len() <= 64
         && !s.starts_with(['-', '−', '+'])
         && (s.len() == 4 || s.contains([' ', '/', '-']) || s.starts_with("FY"))
-        && s.split(|c: char| !c.is_ascii_digit())
-            .any(|part| part.len() == 4 && matches!(part.parse::<u16>(), Ok(1800..=2199)))
+        && has_year(s)
         && !s.contains(['$', '£', '€', '¥', '%', '(', ')'])
 }
 
@@ -616,7 +620,7 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
         || rows[..depth]
             .iter()
             .flat_map(written)
-            .any(|c| period(&c.text))
+            .any(|c| has_year(&c.text))
     {
         return None;
     }
@@ -633,7 +637,9 @@ fn date_panels(rows: &[Row], depth: usize) -> Option<Vec<usize>> {
             starts.push(i);
         } else {
             let unstable = match r.role {
-                Kind::Section => written(r).any(|c| period(&c.text)),
+                // A qualified or restated year also ends the previous panel,
+                // even when it is ineligible to begin a new one.
+                Kind::Section => written(r).any(|c| has_year(&c.text)),
                 Kind::Data | Kind::Total => r.label_col != Some(0),
                 _ => true,
             };
