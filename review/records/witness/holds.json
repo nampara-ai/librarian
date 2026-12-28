@@ -1,0 +1,28 @@
+{
+  "distinct": 16,
+  "evidence": "624daf4de6bc2c30e3f29b7c63153a08aba9eedbcddd339ce8c1a9dfe113fa4e",
+  "holds": [
+    {
+      "address": "50a23f8981a41fbb52e64f5e9fbe143c790d8aca996fb1e55e9771832ef3ebd1",
+      "columns": [
+        1,
+        2
+      ],
+      "page": 134,
+      "source": "9746ef844991d7fa3add1c6e296b19da29ab05c017592775cee9966365432511"
+    }
+  ],
+  "repeated": 2,
+  "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+  "stats": {
+    "annual_rows": 1241,
+    "cells": 3037,
+    "pages": 47,
+    "retained_cells": 1,
+    "rows": 1241,
+    "sparse_rows": 434,
+    "unclaimed_tokens": 2,
+    "withheld_rows": 1
+  },
+  "views": "846d304b80dde4e7dc62c0358d3d93eb4e1556a11c852be2b79441d645149e8f"
+}

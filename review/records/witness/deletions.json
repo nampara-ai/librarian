@@ -1,0 +1,236 @@
+{
+  "panels": {
+    "beyond": {
+      "projection": "67f378676a930351da36bd7a24f65360160399d1d713bd395102a602074575a8",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 3787,
+        "documents": 10,
+        "rows": 590
+      }
+    },
+    "close": {
+      "projection": "1efee927c524f7b6a7065aa5d8ca0d046869fc82b8df9a7e0d503c1a367dcdb7",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 442,
+        "cells": 1150,
+        "deletions": 1098,
+        "documents": 12,
+        "located": 1098,
+        "missed": 0,
+        "rows": 442,
+        "sparse_rows": 94
+      }
+    },
+    "counter": {
+      "projection": "e58c436be88f41368b1e5e8dd22d904897f2a72eee702c2da85ffbb04ea4cb43",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 984,
+        "documents": 36,
+        "rows": 228
+      }
+    },
+    "economic": {
+      "projection": "e57421c7c7e75958024d3c945bde79ade186fafa542b2b80cbd9cdf66ed04882",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 10174,
+        "documents": 24,
+        "rows": 1140
+      }
+    },
+    "finalfresh": {
+      "projection": "9f517e61a1d43be9648419452c93953b30c76678c430c4d87a96313f66b33b89",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 214,
+        "cells": 537,
+        "deletions": 498,
+        "documents": 6,
+        "located": 498,
+        "missed": 0,
+        "rows": 214,
+        "sparse_rows": 66
+      }
+    },
+    "finalpages": {
+      "projection": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 197,
+        "cells": 522,
+        "deletions": 498,
+        "documents": 4,
+        "located": 498,
+        "missed": 0,
+        "rows": 197,
+        "sparse_rows": 45
+      }
+    },
+    "fiscal": {
+      "projection": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 535,
+        "cells": 1480,
+        "deletions": 1435,
+        "documents": 14,
+        "located": 1435,
+        "missed": 0,
+        "rows": 535,
+        "sparse_rows": 80
+      }
+    },
+    "fresh": {
+      "projection": "718b918d61109d60e5335436979a2172a73d1af95bcd373d60578040c1d2b729",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 372,
+        "cells": 1033,
+        "deletions": 1002,
+        "documents": 10,
+        "located": 1002,
+        "missed": 0,
+        "rows": 372,
+        "sparse_rows": 52
+      }
+    },
+    "hard": {
+      "projection": "a274d353e9529e7c970e864c16c6a0fe92d7f7e1d40b03491ab9333448114065",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 205,
+        "cells": 581,
+        "deletions": 570,
+        "documents": 6,
+        "located": 570,
+        "missed": 0,
+        "rows": 205,
+        "sparse_rows": 23
+      }
+    },
+    "leaders": {
+      "projection": "a6033b51136588c8a327d45a472a351675dc131c04899f1aa09e3384c099ba75",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 92,
+        "cells": 271,
+        "deletions": 269,
+        "documents": 3,
+        "located": 269,
+        "missed": 0,
+        "rows": 92,
+        "sparse_rows": 3
+      }
+    },
+    "locked": {
+      "projection": "279436ec7ecc680ed37ebf5edd1c2e61e9c1788958a7455fb16d08552cddcd0d",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 275,
+        "cells": 742,
+        "deletions": 715,
+        "documents": 7,
+        "located": 715,
+        "missed": 0,
+        "rows": 275,
+        "sparse_rows": 56
+      }
+    },
+    "lockedgov": {
+      "projection": "b2941f2c6c723bc9f5faa2076b98b22b53c2476fdb5da1dc450c527fb921f4e8",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 1478,
+        "documents": 4,
+        "rows": 172
+      }
+    },
+    "pages": {
+      "projection": "42f7ec305ff2e0e866942ac443cdb77c29e3eb6be0a5e719a10c711ecc7eeb52",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 221,
+        "cells": 542,
+        "deletions": 497,
+        "documents": 4,
+        "located": 497,
+        "missed": 0,
+        "rows": 221,
+        "sparse_rows": 76
+      }
+    },
+    "parallel": {
+      "projection": "018e3b68450e21a2c29df1c00ebd537757805e3c96a0904837b0d256a7a6440b",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 177,
+        "cells": 445,
+        "deletions": 427,
+        "documents": 4,
+        "located": 427,
+        "missed": 0,
+        "rows": 177,
+        "sparse_rows": 25
+      }
+    },
+    "quarterly": {
+      "projection": "f1093078585c916f7de7d1e0da1b283114b3a78afc98c4c69ab2fecf96809364",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 13568,
+        "documents": 24,
+        "rows": 768
+      }
+    },
+    "repeat": {
+      "projection": "6373f7b0467902e7636d4744f7c8bfcbf053a1ba831736c68d539d771cb88566",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 497,
+        "cells": 1394,
+        "deletions": 1364,
+        "documents": 14,
+        "located": 1361,
+        "missed": 3,
+        "rows": 497,
+        "sparse_rows": 67
+      }
+    },
+    "replication": {
+      "projection": "d978e49caccc2cdeacb9ecb87d829f6127b2f3194fff68aa2b8a3e06866b24c4",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "annual_rows": 342,
+        "cells": 947,
+        "deletions": 917,
+        "documents": 9,
+        "located": 917,
+        "missed": 0,
+        "rows": 342,
+        "sparse_rows": 49
+      }
+    },
+    "temporal": {
+      "projection": "603b5395096faef04e042c07aed1d195099318a4c328d9e1d9a170ac2b3eb488",
+      "script": "7e56bc6148c869d6aafd1d7d71118aa1c3e8b3b3aa19b8df8019a0603f99a94e",
+      "stats": {
+        "cells": 2063,
+        "documents": 5,
+        "rows": 295
+      }
+    }
+  },
+  "totals": {
+    "annual_rows": 3569,
+    "cells": 41698,
+    "deletions": 9290,
+    "documents": 196,
+    "located": 9287,
+    "missed": 3,
+    "rows": 6762,
+    "sparse_rows": 636
+  }
+}
