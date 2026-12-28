@@ -1614,6 +1614,7 @@ fn walk<'a>(
                 if let Some(rect) = bounds(chain) {
                     drawn.drawings.push(rect);
                 }
+                drawn.sketch.shade(&object, chain, display);
             }
             PdfPageObject::XObjectForm(form) => {
                 if depth < 8
@@ -2206,9 +2207,12 @@ pub fn pdf_input(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
     mine_pdf(pdf, false, None)
 }
 
-/// The same with the shapes of every page, for work on the chart reader.
-pub fn pdf_drawing(pdf: &PdfDocument<'_>) -> Result<DocumentInput> {
-    mine_with(pdf, false, None, scene::Hold::All)
+/// The same with the structure that the author declared and with the shapes of
+/// every page, for work on the chart reader.
+pub fn pdf_drawing(pdfium: &Pdfium, path: &Path) -> Result<DocumentInput> {
+    let tagged = Tagged::open(pdfium, std::fs::File::open(path)?);
+    let pdf = pdfium.load_pdf_from_file(path, None)?;
+    mine_with(&pdf, false, tagged.as_ref(), scene::Hold::All)
 }
 
 fn page_links(page: &PdfPage<'_>, display: Display) -> Vec<Link> {
@@ -2960,6 +2964,9 @@ fn mine_with(
         added
             .fills
             .append(&mut forms::unframe(&form, &mut drawn.rules));
+        if !studio {
+            drawn.sketch.colour(&page, width, height);
+        }
         let overlays = studio.then(|| pdf_overlays(&page, display, width));
         if let Some(survey) = &overlays {
             // Annotation rectangles are only candidates. Require the actual

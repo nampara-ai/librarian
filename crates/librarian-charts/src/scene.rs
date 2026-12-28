@@ -137,6 +137,12 @@ pub struct Shape {
     /// The window through which the path is seen.
     #[serde(default)]
     pub clip: Option<Frame>,
+    /// What lies below can be seen through the filling.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sheer: bool,
+    /// Followed in a picture: the vertices are steps on the way, not data.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub traced: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -150,6 +156,57 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// The page turned so that its text is upright, where nearly all of it runs
+    /// upwards or downwards, and the way back for frames.
+    pub fn upright(&self) -> Option<(Scene, impl Fn(&Frame) -> Frame + use<>)> {
+        let near =
+            |angle: f32, to: f32| ((angle - to + 180.0).rem_euclid(360.0) - 180.0).abs() < 8.0;
+        let count = |to: f32| {
+            let words = self.words.iter().filter(|w| near(w.angle, to));
+            words.map(|w| w.text.chars().count()).sum::<usize>()
+        };
+        let all: usize = self.words.iter().map(|w| w.text.chars().count()).sum();
+        let up = [270.0, 90.0].map(count);
+        let upwards = up[0] > up[1];
+        if up[0].max(up[1]) * 10 < all * 6 || self.words.len() < 6 {
+            return None;
+        }
+        let (width, height) = (self.width, self.height);
+        let turn = move |x: f32, y: f32| match upwards {
+            true => (height - y, x),
+            false => (y, width - x),
+        };
+        let back = move |x: f32, y: f32| match upwards {
+            true => (y, height - x),
+            false => (width - y, x),
+        };
+        let frame = |f: &Frame, by: &dyn Fn(f32, f32) -> (f32, f32)| {
+            let corners = [by(f.x0, f.y0), by(f.x1, f.y1)];
+            Frame::around(corners.into_iter()).unwrap_or(*f)
+        };
+        let mut out = self.clone();
+        (out.width, out.height) = (height, width);
+        for word in &mut out.words {
+            word.frame = frame(&word.frame, &turn);
+            word.angle = (word.angle + if upwards { 90.0 } else { -90.0 }).rem_euclid(360.0);
+            word.base = None;
+        }
+        for shape in &mut out.shapes {
+            for dot in shape.runs.iter_mut().flat_map(|r| &mut r.dots) {
+                (dot.x, dot.y) = turn(dot.x, dot.y);
+            }
+            shape.clip = shape.clip.map(|c| frame(&c, &turn));
+        }
+        for image in &mut out.images {
+            *image = frame(image, &turn);
+        }
+        let around = move |f: &Frame| {
+            let corners = [back(f.x0, f.y0), back(f.x1, f.y1)];
+            Frame::around(corners.into_iter()).unwrap_or(*f)
+        };
+        Some((out, around))
+    }
+
     /// Points of all shapes, a measure of their size in memory.
     pub fn points(&self) -> usize {
         let runs = self.shapes.iter().flat_map(|s| &s.runs);

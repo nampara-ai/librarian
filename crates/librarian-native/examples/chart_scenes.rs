@@ -23,20 +23,20 @@ fn main() -> Result<()> {
     let engine = parse::pdfium(Path::new("."), library.as_deref())?;
     for file in files {
         let stem = file.file_stem().unwrap_or_default().to_string_lossy();
-        let pdf = match engine.load_pdf_from_file(&file, None) {
-            Ok(pdf) => pdf,
+        let mut input = match parse::pdf_drawing(&engine, &file) {
+            Ok(input) => input,
             Err(e) => {
                 eprintln!("{}: {e}", file.display());
                 continue;
             }
         };
-        let mut input = parse::pdf_drawing(&pdf)?;
         for page in &mut input.pages {
             let Some(shapes) = page.shapes.take() else {
                 eprintln!("{} page {}: too many shapes", file.display(), page.number);
                 continue;
             };
             let scene = parse::scene::describe(page, &input.fonts, shapes);
+            let scene = parse::scene::read(page, &scene).unwrap_or(scene);
             let name = if page.number == 1 {
                 format!("{stem}.json")
             } else {

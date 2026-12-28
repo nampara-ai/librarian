@@ -38,6 +38,7 @@ mod turns;
 mod typewriter;
 
 pub use apparent::{Placed, headings as apparent_headings};
+pub use charts::barred;
 pub use geom::Rect;
 pub use guide::table_extent;
 pub use hierarchy::{Hierarchy, HierarchyNode, HierarchySource, ParentAlternative};

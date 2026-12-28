@@ -241,6 +241,7 @@ Search hits identify a job and a zero-based block. `librarian passage JOB BLOCK 
 | Code | A fenced block |
 | Table | A pipe table. A table with merged cells or multiple header rows is written as an HTML table |
 | Picture | An HTML comment giving the page and the position, or a link to the saved picture with the images option. Labels printed inside the picture, or its description in an Office file, follow |
+| Chart read from the drawing | An HTML table of its data with one row for each category and one column for each series. The title is its `<caption>`. Axis titles that the table does not show precede it, and the remarks printed in the chart follow it. A value measured from the drawing has `~` before it, and one line after the table says so. The numbers printed along the axes are not written. See section 4.2 |
 | Header, footer, page number | Omitted, unless furniture is requested |
 | Hidden text | Omitted |
 
@@ -297,16 +298,33 @@ Each element:
 | `font_size`, `bold` | Dominant size and weight |
 | `spans` | Inline styles: `start` and `end` byte offsets into `text`, with `bold`, `italic`, `code`, `superscript`, `subscript`, `underline`, `strikeout`, `highlight`, `link` or `change`. A `change` has `edit`, which is `inserted` or `deleted`, and the `author` and `date` that the file records |
 | `rows`, `cols`, `cells` | For a table. Each cell has `row`, `col`, `text`, `bbox` and, where they apply, `rowspan`, `colspan`, `header` and `spans`; with the words option, `words` |
+| `chart` | For a picture whose data was read from its drawing. See below |
 | `image_asset` | For a picture saved with the images option, its path relative to the Markdown file |
 | `continues` | The element is completed by the next body element |
 | `tight` | The join to the next element completes a word and takes no space |
 | `stacked` | The element is a line that follows the line above it in one group, as in an address |
 | `origin` | `native`; `ocr_layer` for invisible text laid over a scanned page by an earlier OCR; or `ocr` for text read from the page image by local OCR. The value `model` is defined for later use and is not produced |
-| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats) or `model` (a table read by the table model of section 4.3) |
+| `evidence` | `layout` (measured from the page), `ruling` (a drawn or scanned grid), `declared` (stated by the file: the bookmarks of a PDF file, or the structure of the other formats), `geometry` (a chart worked out from the shapes of its drawing) or `model` (a table read by the table model of section 4.3) |
 | `confidence` | A number from 0 to 1. Embedded OCR-layer elements are capped at 0.8. For an element containing new OCR words, the lowest of the layout confidence and those word scores is retained |
 | `words` | Indices into the page's word list. Present with the words option |
 
 A member at its default is omitted: `level` except on headings; empty `spans`, `cells` and `words`; `rows` and `cols` of 0; false `continues`, `tight` and `stacked`; false span flags and an absent `link`; a cell `header` that is false; `rowspan` and `colspan` of 1.
+
+`chart` holds:
+
+| Member | Meaning |
+| --- | --- |
+| `frame` | The drawing with its labels, without the title: `x0`, `y0`, `x1`, `y1` |
+| `title` | The printed title |
+| `axes` | For each numeric axis: `side`, which is `x`, `y`, `x2` or `y2`; `title`; the `style` in which its numbers are printed; the `low` and `high` ends of its labels; and `log` for a logarithmic axis |
+| `categories` | The rows. Each has a `label` and, for names in two levels, a `group` |
+| `series` | The columns. Each has a `name`, a `group`, a `kind`, its colour `ink`, one entry in `values` for each category, null where no value was found, and `empty` where there are such entries |
+| `confidence` | A number from 0 to 1. It is also the confidence of the element |
+| `notes` | Lines printed in the chart that are in neither the table nor the axes |
+
+`empty` says what the null entries of a series mean: `zero_or_missing` where nothing is drawn and a zero would look the same, so that the file cannot tell them apart, or `missing` where nothing was found although a zero would have been drawn. A zero that was read is a value with the `number` 0.
+
+Each value has a `text`, the `number`, and a `source`: `printed` for a number printed at the mark, which is written as printed, or `measured` for a number worked out from the position of the mark. The Markdown puts `~` before the `text` of a measured value; the JSON does not. A label is an object with `text`. With the words option, labels, values and axes also have `words`, and so has the chart itself.
 
 With the words option, `pages` holds for each page:
 
@@ -639,6 +657,22 @@ The parser can retain a weak table label on the same line as a strong candidate.
 A separate row of year labels inside a statement can start a second table. The labels must repeat the start of the first header. The parser checks both layouts, their column counts and their word coverage before splitting. A centered label in the left column can span several rows beside grouped column headings. For an inferred header, the parser checks for a row of amounts and for up to two lines of labels followed by two numeric records. A cell spanning the proposed boundary prevents the adjustment.
 
 Spacing, type size, indentation and a following list restart can identify a heading between blocks. On a single page, a smaller first subsection can identify a numbered section title in the top margin. A sequence of matching section numbers can place a subsection below its parent even if it uses larger type. A level taken from a bookmark is retained.
+
+#### Charts
+
+In most PDF files a chart is a drawing made of rectangles, lines and curves, and its data can be calculated from their positions. The crate `crates/librarian-charts` does this. It performs no file access and uses no model. The parser gives it the words of a page and its visible shapes with their colours, before tables and paragraphs are looked for. It is always on. A page whose text nearly all runs upwards or downwards is turned first. A page with more than 60,000 shapes or 400,000 points is read without it, and so are the pages of a Studio project.
+
+1. **Axes.** A row or column of printed numbers is an axis when the numbers are a straight-line function of their positions, or their logarithms are. Percent signs, currency signs, scale suffixes, grouped digits, decimal commas, bracketed negatives and powers of ten with a raised exponent are read. Grid lines and tick marks give the exact positions when there are any. A second axis can stand on the other side.
+2. **Marks.** Bars that stand on one base form a set: side by side, stacked, or stacked to a whole. Lines may be drawn as one path, in pieces, or as the outline of their stroke. Areas must stand on the base or on another area. Pie and ring segments are measured by their angles, also where the circle is stretched or drawn tilted. A bar that a later one covers is left out, and where the parts of a stack overlap in the file, each counts as far as it can be seen. Bars and segments with a gradient take their colour from a small picture of the page. Single markers and lines across the chart are read as well.
+3. **Names.** Categories are taken from the labels along the other axis, in one or two levels, straight or turned. Where only some labels of a regular sequence are printed, such as every fifth year or every third month, the others are filled in. Steps finer than the printed ones, such as the quarters between printed years, are used only where the points of the lines or the bars lie on them. Otherwise only the printed steps are written, because a value between two points would be invented. Month names are known in 14 languages. Series are named by the legend, matched by colour, form and dash, or by a label at the mark or at the end of the line. A legend entry can show two colours of one series side by side.
+4. **Printed values.** A number printed at a mark is written as printed. It confirms the axis only where it agrees with the length or height of the mark. Where most bars agree with their numbers, a number in the usual place of another bar is its value even if the bar has a different length, because charts drawn by hand are not always true to scale. Where most numbers contradict the axis, only the values that agree with their numbers are written, and the rest is left empty. Numbers at both ends of a line correct an axis whose labels stand a little off. Without a numeric axis, bars and lines are read when the numbers printed at them agree with one common scale.
+5. **Measured values.** A mark without a printed number is measured on the axis and written with as many digits as a tenth of a point on the page can support. In the Markdown such a value has `~` before it, and the line "~ measured from the drawing" stands under the table. An axis without grid lines or tick marks is known only from the middle of its labels, which can shift all values of a chart by the same small amount. Section 7.19 states how far measured values are off.
+6. **Zero and missing.** A zero is written as 0 when the drawing shows it: a bar of no height, a stroke in the colour and width of a bar on the line where the bars begin, or a printed zero in that place. A printed zero alone is accepted when most bars carry their numbers, or when the axis is known, begins at the foot of the bars, and no other number stands in the same row or at the same place. In every other case the cell is empty and the entry in the JSON is null. An empty cell can be a missing value or a zero of which the file holds no trace: Chrome leaves a bar of no height out of a PDF that it prints.
+7. **Acceptance.** Points for the number of labels, marks, names and agreeing values, and against marks without explanation, decide whether the drawing is a chart. A drawing that does not reach the limit is left to the following steps as before.
+
+Tables that are certain without the chart come first: a table that the author tagged, and a drawn grid with text in most of its cells. Where a chart has taken a word of such a table, the charts of the page are read again without the words and lines of that table, until none of them does. A drawn grid gives way to a chart that is well proved by its axis or its numbers, because a chart with grid lines can look like a grid.
+
+The words of an accepted chart belong to its element, and its title is a caption before it. An error of the source, such as a label printed at the wrong bar, is not corrected.
 
 ### 4.3 Page structure models
 
@@ -1165,6 +1199,42 @@ The model is published in two files, one in floating point and one with convolut
 
 The difference in agreement is 0.0045 with a standard error of 0.0028. The parser uses the 8-bit file. On the development half of the two collections of section 7.12, read with `--ocr --structure=all`, `layout` scored 0.7869 and `layout2` 0.9063. With the regions of the floating-point file the same pages gave 0.7920 and 0.9091.
 
+### 7.19 Charts, 2026-12-28
+
+Charts read from their drawing, without a model. The first collection of ParseBench checks single values of a chart, the second compares complete data tables.
+
+| | Development half | Held-out half |
+| --- | --- | --- |
+| Single values (`chart`, 270 pages of the development half) | 0.604 | 0.482 |
+| Complete tables (`charts`) | 0.649 | 0.562 |
+
+A page whose chart is a picture counts in these figures. The reader does not read pictures of charts, so such a page scores what its text gives.
+
+**Error of measured values.** The second collection says for each reference table whether the page prints the numbers. Where it does, the values were compared twice: as the page is, and with the printed numbers hidden, so that every value had to be measured. A value counts as off when it differs by more than 2 percent and the rounding of the printed number.
+
+| Development half | As the page is | Numbers hidden |
+| --- | --- | --- |
+| Printed values that differ | 1.0 % of 2,428 | |
+| Measured values that are off | 10.7 % of 460, in 25 charts | 5.1 % of 1,996, in 97 charts |
+| Bars | 5 of 144 | 10 of 1,100 |
+| Lines | 41 of 300 | 41 of 457 |
+| Pies | 2 of 4 | 4 of 33 |
+| Stacked bars | 1 of 12 | 46 of 398 |
+| Measured values that differ by more than 5 % and the rounding | 4.1 % | 2.7 % |
+| Measured values that differ by more than 20 % and the rounding | 0.7 % | 1.3 % |
+
+The mark `~` says how a value was obtained. It is not an estimate of its error, and the program does not state one for single values. The values that are off with the numbers visible stand in 6 of the 25 charts. A value was compared only where the names of its category and series agree with the reference, so a value under a wrong name is not in these figures. A measured value should be checked against the page before a decision depends on it.
+
+With the numbers visible, 41 of the 49 values that are off are points of lines on two pages of one report. Whether the reader or the reference is right there is not settled. `review/frontier/README.md` states what was observed.
+
+**Charts with known data.** `tools/bench/chart_synth.py` draws charts of 16 kinds with matplotlib, LibreOffice, ECharts and Vega. Of the 6,611 values of 384 charts, 98.8 percent were found and 99.3 percent of the values written were right. The reader was developed with these charts. `tools/bench/chart_zero.py` tests zeros and missing values with the same programs and Plotly, among them pages with a 0 that means something else. No missing value was written as a zero.
+
+**False charts.** No chart was found on 256 text pages, and two on 211 pages of tables. Both are charts.
+
+**Words.** 1,651 tagged PDF files from Common Crawl hold 6,210 tagged tables. The parser found 475 charts in 81 of these files, and no tagged table lost a word to a chart. On the 203 pages of the development half on which charts were found, every word belongs to exactly one element.
+
+**Time.** Working out the charts takes 1.2 ms per page at the median of 258 chart pages, 27 ms at the 95th percentile and 473 ms at most, on one processor core.
+
 ## 8. Rules for changing the parser
 
 These rules are stated in `AGENTS.md` and apply to every change to reconstruction.
@@ -1179,6 +1249,7 @@ These rules are stated in `AGENTS.md` and apply to every change to reconstructio
 - **Drawn minus signs.** A minus sign that a file draws as a line or a filled box, not as a character, is lost without a report, and the amount appears without its sign.
 - **Scanned and mixed pages.** Both can contain unreadable tables, images or text. An unread raster region receives the `ocr` tier even when other parts of the page have native text. A region yielding words is reported for review. A region yielding no words requires visual inspection or table review. Section 4.1 describes the region limits.
 - **Pictures.** The parser reports each picture’s position and, with the images option, saves the picture. A fast cleaning job also publishes a local copy of the printed illustration. Model descriptions of PDF pictures are outside this pipeline.
+- **Charts.** Charts that are images, that are scanned, or whose labels are drawn as shapes in place of text are not read. Scatter plots with a label for each point, box plots, floating bars, maps and three-dimensional charts are not read, or only in part. Bars drawn over each other from the same base can be taken for a stack, and their values are then wrong. A line painted dash by dash as separate shapes is left out. A chart next to another one with a legend can take over names from that legend where the colours agree. A chart whose axis has no numbers and whose marks carry none has no values to read. Categories and series are written without a name when none was found.
 - **Tables without ruled lines.** Without `--structure` these are the least accurate result.
 - **Bold lead-in lines.** In a document without bookmarks, a short bold line above a paragraph may be labelled a heading.
 - **Fonts without a Unicode mapping.** A page is assigned to `ocr` when more than 2 percent of its characters are undecodable or more than one fifth are private-use code points. With local OCR such text is read from the rendered page, as section 4.1 describes. Without it, the text is lost, and a font that yields wrong but valid letters is detected only when it names its glyphs (section 4.1).

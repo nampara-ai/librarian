@@ -22,8 +22,103 @@ pub fn scales(view: &View<'_>) -> Vec<Scale> {
     for scale in &mut scales {
         scale::settle(scale, &view.marks.segs);
     }
+    ruled(view, &mut scales);
     scales.retain(|s| !s.years() && s.high() - s.low() > 1.5 * s.size);
     scales
+}
+
+/// Goes on along the grid lines beyond the labels that stand in a straight row:
+/// labels set by hand are out of place, but the lines are not.
+fn ruled(view: &View<'_>, scales: &mut Vec<Scale>) {
+    let mut order: Vec<usize> = (0..scales.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(scales[i].ticks.len()));
+    let mut gone = vec![false; scales.len()];
+    for at in order {
+        let scale = &scales[at];
+        let drawn = scale.ticks.iter().filter(|t| t.drawn).count();
+        let Some(grid) = scale.grid.filter(|_| !scale.log && drawn >= 3 && !gone[at]) else {
+            continue;
+        };
+        let line = |y: f32| {
+            view.marks.segs.iter().any(|s| {
+                let f = &s.frame;
+                s.flat() && (f.cy() - y).abs() < 0.6 && f.x0 < grid.0 + 2.0 && f.x1 > grid.1 - 2.0
+            })
+        };
+        let mut added: Vec<(bool, scale::Tick, Frame)> = Vec::new();
+        for first in [true, false] {
+            let n = scale.ticks.len();
+            let (a, b) = match first {
+                true => (&scale.ticks[1], &scale.ticks[0]),
+                false => (&scale.ticks[n - 2], &scale.ticks[n - 1]),
+            };
+            let step = b.value - a.value;
+            for k in 1..40 {
+                let value = b.value + f64::from(k) * step;
+                let place = scale.at(value);
+                let half = 0.5 * scale.pitch();
+                let found = view.numbers.iter().enumerate().find(|(i, n)| {
+                    n.nums
+                        .iter()
+                        .any(|v| (v.value - value).abs() < 1e-6 * step.abs())
+                        && (n.at + scale.shift - place).abs() < half.min(1.2 * n.size)
+                        && (n.size - scale.size).abs() < 0.07 * n.size
+                        && n.frame.x0 < scale.lane.x1 + 0.3 * n.size
+                        && n.frame.x1 > scale.lane.x0 - 0.3 * n.size
+                        && !scale.ticks.iter().any(|t| t.phrase == *i)
+                });
+                let Some((phrase, number)) = found.filter(|_| line(place)) else {
+                    break;
+                };
+                let tick = scale::Tick {
+                    at: place,
+                    value,
+                    phrase,
+                    drawn: true,
+                };
+                added.push((first, tick, number.frame));
+            }
+        }
+        for (first, tick, frame) in added {
+            for (o, other) in scales.iter().enumerate() {
+                gone[o] |= o != at && other.ticks.iter().any(|t| t.phrase == tick.phrase);
+            }
+            let scale = &mut scales[at];
+            scale.lane = scale.lane.union(&frame);
+            match first {
+                true => scale.ticks.insert(0, tick),
+                false => scale.ticks.push(tick),
+            }
+        }
+    }
+    let mut gone = gone.into_iter();
+    scales.retain(|_| !gone.next().unwrap_or(false));
+}
+
+/// How far the drawn line of the axis goes beyond its outer labels.
+fn reach(view: &View<'_>, scale: &Scale) -> (f32, f32) {
+    let (top, bottom) = (scale.low(), scale.high());
+    let far = 1.3 * scale.pitch();
+    let line = view
+        .marks
+        .segs
+        .iter()
+        .filter(|s| {
+            let f = &s.frame;
+            f.w() < 0.6
+                && f.gap(&scale.lane).0 < 3.0 * scale.size
+                && f.y0 < top + 1.5
+                && f.y1 > bottom - 1.5
+                && f.y0 > top - far
+                && f.y1 < bottom + far
+        })
+        .min_by(|a, b| {
+            let away = |s: &crate::marks::Seg| s.frame.gap(&scale.lane).0;
+            away(a).total_cmp(&away(b))
+        });
+    line.map_or((top, bottom), |s| {
+        (s.frame.y0.min(top), s.frame.y1.max(bottom))
+    })
 }
 
 /// Stretches along the category axis where lines cross at the ticks of a scale.
@@ -61,6 +156,13 @@ fn spans(view: &View<'_>, scale: &Scale) -> Vec<(f32, f32)> {
 fn frames(view: &View<'_>, scale: &Scale) -> Vec<(f32, f32)> {
     let (top, bottom) = (scale.low(), scale.high());
     let pitch = scale.pitch();
+    // One of several bars of the same width on one line is no frame.
+    let twin = |f: &Frame| {
+        view.marks.bars.iter().any(|o| {
+            let o = &o.frame;
+            (o.y1 - f.y1).abs() < 0.3 && (o.w() - f.w()).abs() < 0.3 && f.gap(o).0 > 0.0
+        })
+    };
     let mut out: Vec<(f32, f32)> = view
         .marks
         .bars
@@ -68,6 +170,7 @@ fn frames(view: &View<'_>, scale: &Scale) -> Vec<(f32, f32)> {
         .filter(|b| {
             let f = &b.frame;
             f.w() > 6.0 * scale.size
+                && !twin(f)
                 && f.y0 < top + 1.5
                 && f.y0 > top - 1.3 * pitch
                 && f.y1 > bottom - 1.5
@@ -85,7 +188,7 @@ pub fn find(view: &View<'_>, scales: &[Scale]) -> Vec<Region> {
     // For each stretch, the axis whose labels stand nearest to it.
     let mut claims: Vec<(Region, f32)> = Vec::new();
     for (index, scale) in scales.iter().enumerate() {
-        let (top, bottom) = (scale.low(), scale.high());
+        let (top, bottom) = reach(view, scale);
         let mut drawn = spans(view, scale);
         if drawn.is_empty() {
             drawn = frames(view, scale);

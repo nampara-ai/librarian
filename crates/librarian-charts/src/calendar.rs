@@ -2,10 +2,17 @@
 //! items. An axis often names every second or fifth one only; the others
 //! follow from the regular progression.
 
+use crate::months::{self, Language};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MonthForm {
     Digits(usize),
-    Name { letters: usize, upper: bool },
+    Name {
+        letters: usize,
+        upper: bool,
+        lower: bool,
+        language: Language,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,36 +35,21 @@ pub struct Form {
     pub rate: u32,
 }
 
-const MONTHS: [&str; 12] = [
-    "january",
-    "february",
-    "march",
-    "april",
-    "may",
-    "june",
-    "july",
-    "august",
-    "september",
-    "october",
-    "november",
-    "december",
-];
-
-fn month(word: &str) -> Option<(usize, MonthForm)> {
+/// Reads the name of a month. English comes first, the other languages in turn.
+fn month(word: &str, language: Language) -> Option<(usize, MonthForm)> {
     let low = word.trim_end_matches('.').to_lowercase();
-    if low.len() < 3 {
-        return None;
-    }
-    let at = MONTHS
-        .iter()
-        .position(|m| m.starts_with(&low) || low == "sept" && *m == "september")?;
+    let at = months::find(language, &low)?;
+    let count = low.chars().count();
+    let whole = months::name(language, at).chars().count();
     let form = MonthForm::Name {
-        letters: if low.len() == MONTHS[at].len() && low.len() > 3 {
+        letters: if count == whole && count > 3 {
             99
         } else {
-            low.len()
+            count
         },
         upper: word.chars().nth(1).is_some_and(char::is_uppercase),
+        lower: word.chars().next().is_some_and(char::is_lowercase),
+        language,
     };
     Some((at, form))
 }
@@ -97,6 +89,12 @@ fn full(year: i64, digits: usize) -> i64 {
 
 /// Reads a date. Returns its form and its number in steps of the form.
 pub fn read(text: &str) -> Option<(Form, i64)> {
+    let worded = text.chars().filter(|c| c.is_alphabetic()).count() > 2;
+    let languages = if worded { months::LANGUAGES } else { 1 };
+    (0..languages).find_map(|language| read_in(text, language))
+}
+
+fn read_in(text: &str, language: Language) -> Option<(Form, i64)> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 24 {
         return None;
@@ -151,9 +149,21 @@ pub fn read(text: &str) -> Option<(Form, i64)> {
                 }
                 Some(y) if digits == 2 && n == (y + 1) % 100 => parts.push(Part::Next(2)),
                 Some(y) if digits == 4 && n == y + 1 => parts.push(Part::Next(4)),
-                Some(_) if mon.is_none() && digits == 2 && (1..=12).contains(&n) => {
+                Some(_) if mon.is_none() && digits <= 2 && (1..=12).contains(&n) => {
                     mon = Some(n - 1);
-                    parts.push(Part::Month(MonthForm::Digits(2)));
+                    parts.push(Part::Month(MonthForm::Digits(digits)));
+                }
+                // "01/15" and "1.2015" are months. Whether they are is seen from
+                // the whole row.
+                None if digits <= 2
+                    && (1..=12).contains(&n)
+                    && at == 0
+                    && raw.len() == 3
+                    && matches!(next, Some("/" | "." | "-"))
+                    && matches!(raw[2].len(), 2 | 4) =>
+                {
+                    mon = Some(n - 1);
+                    parts.push(Part::Month(MonthForm::Digits(digits)));
                 }
                 _ => return None,
             }
@@ -172,7 +182,7 @@ pub fn read(text: &str) -> Option<(Form, i64)> {
             }
             at += 2;
             continue;
-        } else if let Some((m, form)) = month(piece).filter(|_| mon.is_none()) {
+        } else if let Some((m, form)) = month(piece, language).filter(|_| mon.is_none()) {
             mon = Some(m as i64);
             parts.push(Part::Month(form));
         } else {
@@ -225,6 +235,39 @@ fn count(text: &str) -> Option<(Form, i64)> {
     Some((Form { parts, rate: 0 }, value?))
 }
 
+/// Two-digit years that pass the turn of a century: "96", "98", "00", "02".
+fn turn(labels: &[(f32, &str)]) -> Option<Vec<(f32, Form, i64)>> {
+    let numbers: Vec<i64> = labels
+        .iter()
+        .map(|(_, t)| t.trim())
+        .map(|t| (t.len() == 2).then(|| t.parse().ok()).flatten())
+        .collect::<Option<_>>()?;
+    let steps: Vec<i64> = numbers.windows(2).map(|w| w[1] - w[0]).collect();
+    let back = steps.iter().position(|s| *s < 0)?;
+    let usual = *steps.iter().find(|s| **s > 0)?;
+    let even = steps.iter().enumerate().all(|(i, s)| {
+        if i == back {
+            s + 100 == usual
+        } else {
+            *s == usual
+        }
+    });
+    (even && numbers.len() >= 4).then(|| {
+        labels
+            .iter()
+            .zip(&numbers)
+            .enumerate()
+            .map(|(i, ((at, _), n))| {
+                let form = Form {
+                    parts: vec![Part::Year(2)],
+                    rate: 1,
+                };
+                (*at, form, if i <= back { 1900 + n } else { 2000 + n })
+            })
+            .collect()
+    })
+}
+
 impl Form {
     pub fn write(&self, step: i64) -> String {
         let rate = i64::from(self.rate.max(1));
@@ -241,12 +284,18 @@ impl Form {
                 Part::Month(MonthForm::Digits(n)) => {
                     out.push_str(&format!("{:0width$}", rest + 1, width = *n));
                 }
-                Part::Month(MonthForm::Name { letters, upper }) => {
-                    let name = MONTHS[rest as usize];
-                    let short: String = name.chars().take(*letters).collect();
+                Part::Month(MonthForm::Name {
+                    letters,
+                    upper,
+                    lower,
+                    language,
+                }) => {
+                    let short = months::short(*language, rest as usize, *letters);
                     let mut chars = short.chars();
                     if *upper {
                         out.push_str(&short.to_uppercase());
+                    } else if *lower {
+                        out.push_str(&short);
                     } else if let Some(c) = chars.next() {
                         out.extend(c.to_uppercase());
                         out.push_str(chars.as_str());
@@ -256,6 +305,23 @@ impl Form {
             }
         }
         out
+    }
+
+    /// The first letters of a month, in the language of the labels.
+    fn short(&self, month: usize) -> String {
+        let form = self.parts.iter().find_map(|p| match p {
+            Part::Month(MonthForm::Name {
+                language, lower, ..
+            }) => Some((*language, *lower)),
+            _ => None,
+        });
+        let (language, lower) = form.unwrap_or((0, false));
+        let name = months::short(language, month, 3);
+        let mut chars = name.chars();
+        match chars.next() {
+            Some(c) if !lower => c.to_uppercase().chain(chars).collect(),
+            _ => name,
+        }
     }
 
     /// The same form without the numbers, to tell whether two labels agree.
@@ -282,6 +348,19 @@ impl Calendar {
                 .collect()
         };
         let mut dates = read_all(read);
+        // One language for the whole row: the one that knows most labels.
+        let known = (0..months::LANGUAGES)
+            .map(|language| -> Vec<(f32, Form, i64)> {
+                labels
+                    .iter()
+                    .filter_map(|(at, text)| read_in(text, language).map(|(f, n)| (*at, f, n)))
+                    .collect()
+            })
+            .rev()
+            .max_by_key(Vec::len);
+        if let Some(known) = known.filter(|k| k.len() >= dates.len()) {
+            dates = known;
+        }
         // Two-digit years after a full one: "2015", "17", "19".
         if dates.len() * 2 < labels.len() {
             let mut century: Option<i64> = None;
@@ -309,6 +388,11 @@ impl Calendar {
             if mixed.len() > dates.len() {
                 dates = mixed;
             }
+        }
+        if dates.len() * 2 < labels.len()
+            && let Some(years) = turn(labels)
+        {
+            dates = years;
         }
         if dates.len() * 2 < labels.len() || dates.len() < 2 {
             dates = read_all(count);
@@ -388,19 +472,13 @@ impl Calendar {
                 1 => self.form.write(near as i64),
                 2 => format!("H{} {year}", rest + 1),
                 4 => format!("Q{} {year}", rest + 1),
-                _ => {
-                    let mut name = MONTHS[rest][..3].to_owned();
-                    name[..1].make_ascii_uppercase();
-                    format!("{name} {year}")
-                }
+                _ => format!("{} {year}", self.form.short(rest)),
             });
         }
         let n = (years * 12.0 + 1e-6).floor();
         let (year, rest) = (n.div_euclid(12.0) as i64, n.rem_euclid(12.0) as usize);
         let day = ((years * 12.0 - n) * 30.4).floor() as i64 + 1;
-        let mut name = MONTHS[rest][..3].to_owned();
-        name[..1].make_ascii_uppercase();
-        Some(format!("{name} {day}, {year}"))
+        Some(format!("{} {day}, {year}", self.form.short(rest)))
     }
 }
 
@@ -430,8 +508,28 @@ mod tests {
             Some("2018")
         );
         assert_eq!(
+            fill(
+                &[(0.0, "96"), (20.0, "98"), (40.0, "00"), (60.0, "02")],
+                30.0
+            )
+            .as_deref(),
+            Some("99")
+        );
+        assert_eq!(
             fill(&[(0.0, "Nov-98"), (40.0, "Mar-99")], 20.0).as_deref(),
             Some("Jan-99")
+        );
+        assert_eq!(
+            fill(&[(0.0, "janv-90"), (30.0, "oct-90")], 10.0).as_deref(),
+            Some("avr-90")
+        );
+        assert_eq!(
+            fill(&[(0.0, "янв.2020"), (30.0, "апр.2020")], 10.0).as_deref(),
+            Some("фев.2020")
+        );
+        assert_eq!(
+            fill(&[(0.0, "2010.1"), (30.0, "2010.4")], 10.0).as_deref(),
+            Some("2010.2")
         );
         assert_eq!(fill(&[(0.0, "France"), (10.0, "Italy")], 5.0), None);
     }

@@ -20,10 +20,12 @@ pub struct Hit {
     pub number: usize,
     pub value: f64,
     pub decimals: u8,
+    /// The number agrees with the size or place of the mark.
+    pub firm: bool,
 }
 
 /// Printed numbers near a rod with their distance in text heights.
-fn near(view: &View<'_>, rod: &Rod, free: &[bool], pool: &[usize]) -> Vec<(usize, f32)> {
+pub fn near(view: &View<'_>, rod: &Rod, free: &[bool], pool: &[usize]) -> Vec<(usize, f32)> {
     let mut out = Vec::new();
     let at = rod.frame.cx();
     for &i in pool {
@@ -109,6 +111,7 @@ pub fn confirm(
                                 number: i,
                                 value: number,
                                 decimals: num.decimals,
+                                firm: true,
                             },
                         ));
                     }

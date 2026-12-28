@@ -1,7 +1,7 @@
 //! Weighs whether the marks and numbers of a page are a chart at all. Tables,
 //! forms and maps also have numbers in columns, rules and shaded rectangles;
 //! what they lack is the agreement between the size of a mark and a number.
-use crate::{chart::Kind, plot::Plot, scene::Frame, view::View};
+use crate::{chart::Kind, legend::Sample, plot::Plot, scene::Frame, view::View};
 
 #[derive(Debug, Clone, Default)]
 pub struct Proof {
@@ -10,6 +10,8 @@ pub struct Proof {
     /// The axis is fixed by lines, tick marks or the foot of the bars.
     pub exact: bool,
     pub drawn: bool,
+    /// Numbers of a table do not grow by one factor from row to row.
+    pub log: bool,
     pub bars: usize,
     /// Different lengths among the bars.
     pub lengths: usize,
@@ -23,6 +25,8 @@ pub struct Proof {
     pub kinds: usize,
     pub slots: usize,
     pub named: usize,
+    /// Vertices of a line that stand exactly above their names.
+    pub centred: usize,
     /// Texts inside the plotting area that the chart cannot explain.
     pub foreign: usize,
     /// Texts in line with the labels of the axis that are none.
@@ -30,6 +34,8 @@ pub struct Proof {
     pub pie: bool,
     /// The bars lie on tracks of one length.
     pub track: bool,
+    /// Lines whose colour a legend beside them explains.
+    pub keyed: usize,
     /// Bars of one length with different numbers.
     pub clash: usize,
 }
@@ -48,7 +54,12 @@ impl Proof {
             // Wedges close to a full circle on their own.
             sum += 3.0 + over(self.hits, 0, 4) + over(self.named, 0, 2);
         }
-        sum += over(self.ticks, 2, 4) * if self.drawn { 1.0 } else { 0.5 };
+        sum += over(self.ticks, 2, 4)
+            * if self.drawn || self.log && self.exact {
+                1.0
+            } else {
+                0.5
+            };
         sum += over(self.lengths, 1, 6);
         if self.bars > 0 && self.ticks == 0 {
             sum += over(self.kinds.min(self.lengths), 1, 6);
@@ -57,9 +68,15 @@ impl Proof {
         }
         if self.ticks > 2 {
             sum += 0.5 * over(self.vertices, 2, 8) + 0.4 * over(self.dots, 3, 8);
+            if self.centred > 2 {
+                sum += 1.5 + 0.5 * over(self.centred, 2, 3);
+            }
         }
         if self.track {
             sum += 2.0;
+        }
+        if self.ticks > 2 {
+            sum += over(self.keyed, 0, 2);
         }
         if self.bars == 0 && self.ticks == 0 && !self.pie {
             // A line without an axis is known by the numbers at its points.
@@ -71,6 +88,10 @@ impl Proof {
         }
         if self.ticks == 2 {
             sum -= 2.0;
+        }
+        // Every bar carries the number that the axis gives it.
+        if self.ticks > 2 && self.bars > 2 && self.hits >= self.points && self.kinds > 2 {
+            sum += 2.0;
         }
         if self.bars > 0 && self.ticks == 0 {
             // Without an axis only the numbers speak for the bars.
@@ -91,6 +112,23 @@ impl Proof {
         sum - 5.0 * strange - 0.7 * over(self.lane, 0, 4)
     }
 
+    /// Whether marks of many sizes agree with an axis, or with the numbers at
+    /// them. The cells of a table do not.
+    pub fn sure(&self) -> bool {
+        let clear = 2 * self.foreign <= self.points;
+        let scaled = self.exact
+            && self.ticks > 3
+            && (self.lengths > 5 || self.vertices > 9)
+            && (clear || self.ticks > 5);
+        let curved = self.ticks > 3 && self.vertices > 40 && clear;
+        let told = self.kinds > 4
+            && self.lengths > 4
+            && self.clash == 0
+            && self.hits * 10 >= self.points * 8
+            && clear;
+        scaled || curved || told
+    }
+
     /// The panels of one chart support each other.
     pub fn join(&mut self, other: &Self) {
         self.lengths += other.lengths.saturating_sub(1);
@@ -103,7 +141,28 @@ impl Proof {
         self.foreign += other.foreign;
         self.clash += other.clash;
         self.track |= other.track;
+        self.keyed += other.keyed;
     }
+}
+
+fn keyed(view: &View<'_>, plot: &Plot) -> usize {
+    let region = match view.flip {
+        true => plot.region.flip(),
+        false => plot.region,
+    };
+    let near = region.grow(0.3 * region.h().min(region.w()) + 20.0);
+    let entries: Vec<_> = view
+        .entries
+        .iter()
+        .filter(|e| e.sample != Sample::Box && near.contains(&e.frame))
+        .collect();
+    let lines = plot.strands.iter().filter(|s| s.kind == Kind::Line);
+    lines
+        .filter(|s| {
+            let long = s.points.iter().flatten().count() > 1;
+            long && entries.iter().any(|e| e.inks.contains(&s.ink))
+        })
+        .count()
 }
 
 pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
@@ -112,6 +171,7 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
         hits: plot.hits(),
         slots: plot.slots.len(),
         track: plot.track,
+        keyed: keyed(view, plot),
         named: plot
             .names
             .iter()
@@ -124,6 +184,7 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
     if let Some(scale) = &plot.scale {
         out.ticks = scale.ticks.len();
         out.exact = scale.exact;
+        out.log = scale.log;
         let step = scale.pitch();
         out.lane = view
             .phrases
@@ -139,6 +200,20 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
                     && f.cy() < scale.lane.y1 + 1.5 * step
             })
             .count();
+    }
+    let line = |s: &crate::plot::Strand| s.kind == Kind::Line;
+    if !view.flip && !plot.sampled && plot.pitch > 0.0 && plot.strands.iter().all(line) {
+        let exact = plot.slots.iter().zip(&plot.names).filter(|(slot, name)| {
+            let frames = name.iter().flat_map(|n| &n.words);
+            let frame = frames
+                .map(|&w| view.scene.words[w].frame)
+                .reduce(|a, b| a.union(&b));
+            frame.is_some_and(|f| (f.cx() - **slot).abs() < 0.02 * plot.pitch)
+        });
+        out.centred = exact.count();
+        if out.centred < plot.slots.len() {
+            out.centred = 0;
+        }
     }
     let mut lengths: Vec<i32> = Vec::new();
     let mut values: Vec<i64> = Vec::new();
@@ -156,7 +231,7 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
                 Kind::Scatter => out.dots += 1,
                 Kind::Pie => out.pie = true,
             }
-            if let Some(hit) = &p.hit
+            if let Some(hit) = p.hit.filter(|h| h.firm)
                 && matches!(strand.kind, Kind::Bar | Kind::StackedBar)
             {
                 pairs.push((
@@ -165,7 +240,7 @@ pub fn weigh(view: &View<'_>, plot: &Plot, own: &[usize]) -> Proof {
                     0.55 * 10f64.powi(-i32::from(hit.decimals)),
                 ));
             }
-            if let Some(hit) = &p.hit {
+            if let Some(hit) = p.hit.filter(|h| h.firm) {
                 values.push((hit.value * 1000.0).round() as i64);
             }
         }

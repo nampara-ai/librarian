@@ -8,13 +8,14 @@ use crate::{
     curves::{self, Curve, Shape},
     lattice::{self, Post},
     legend::{Entry, Sample},
-    marks::{apart, white},
+    marks::{apart, hides, white},
     names,
+    num::Num,
     printed::{self, Hit, Rod},
     region::Region,
-    scale::Scale,
+    scale::{Reading, Scale},
     scene::{Frame, Ink},
-    view::View,
+    view::{Number, View},
 };
 use std::collections::BTreeMap;
 
@@ -45,6 +46,8 @@ pub struct Strand {
     pub order: usize,
     /// All colours of the marks.
     pub inks: Vec<Ink>,
+    /// Followed in a picture.
+    pub soft: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +98,7 @@ impl Plot {
         self.strands
             .iter()
             .flat_map(|s| s.points.iter().flatten())
-            .filter(|p| p.hit.is_some())
+            .filter(|p| p.hit.is_some_and(|h| h.firm))
             .count()
     }
 }
@@ -138,6 +141,7 @@ fn pin(scale: &mut Scale, base: f32) -> Option<Ground> {
     (scale.exact && beyond < 0.0 && beyond > -step && scale.min() > 0.0).then_some(Ground::Edge)
 }
 
+#[derive(Clone)]
 struct Block {
     bars: Vec<usize>,
     slots: Vec<f32>,
@@ -151,6 +155,89 @@ enum Measure<'a> {
     Slope(f64),
 }
 
+/// Parts of a stack that overlap: each counts as far as it can be seen.
+fn overlaps(view: &View<'_>, own: &[usize], spans: &mut [(f32, f32)]) {
+    let all = &view.marks.bars;
+    for i in 1..own.len() {
+        let (below, above) = (spans[i - 1], spans[i]);
+        // The way outwards from the base.
+        let out = |a: f32, b: f32| if above.1 < above.0 { a - b } else { b - a };
+        if out(above.0, below.1) < 0.5 {
+            continue;
+        }
+        let (a, b) = (&all[own[i - 1]], &all[own[i]]);
+        if b.shape > a.shape && hides(view.scene, b) {
+            if out(below.1, above.1) > -0.5 && out(below.0, above.0) > 0.5 {
+                spans[i - 1].1 = above.0;
+            }
+        } else if a.shape > b.shape && hides(view.scene, a) && out(below.1, above.1) > 0.5 {
+            spans[i].0 = below.1;
+        }
+    }
+}
+
+/// Joins what is one series in two colours: shades that differ by rounding,
+/// two colours beside one name in the legend, or a colour without a name close
+/// to one that has a name. They never meet in a category.
+fn kin(view: &View<'_>, strands: &mut Vec<((usize, Ink, usize), Strand)>) {
+    const ROUNDING: u32 = 6;
+    let entry = |ink: Ink| {
+        let far = |i: usize| view.entries[i].inks.iter().map(|o| apart(*o, ink)).min();
+        (0..view.entries.len())
+            .filter_map(|i| far(i).map(|d| (d, i)))
+            .min()
+            .filter(|(d, _)| *d <= ROUNDING)
+            .map(|(_, i)| i)
+    };
+    let one = |a: &Strand, b: &Strand| {
+        let gap = apart(a.ink, b.ink);
+        match (entry(a.ink), entry(b.ink)) {
+            (Some(x), Some(y)) => x == y,
+            (None, None) => gap <= ROUNDING,
+            (Some(x), None) | (None, Some(x)) => {
+                let ink = if entry(a.ink).is_some() { b.ink } else { a.ink };
+                let others = view.entries.iter().enumerate().filter(|(i, _)| *i != x);
+                let next = others.flat_map(|(_, e)| e.inks.iter().map(|o| apart(*o, ink)));
+                gap <= 48 && next.min().is_none_or(|next| next > 2 * gap)
+            }
+        }
+    };
+    let mut at = 0;
+    while at < strands.len() {
+        let found = (at + 1..strands.len()).find(|&o| {
+            let ((place, _, nth), a) = &strands[at];
+            let ((other, _, turn), b) = &strands[o];
+            let mut both = a.points.iter().zip(&b.points);
+            place == other
+                && nth == turn
+                && a.hollow == b.hollow
+                && !both.any(|(p, q)| p.is_some() && q.is_some())
+                && one(a, b)
+        });
+        let Some(o) = found else {
+            at += 1;
+            continue;
+        };
+        let (_, b) = strands.remove(o);
+        let a = &mut strands[at].1;
+        if entry(a.ink).is_none() && entry(b.ink).is_some() {
+            a.ink = b.ink;
+        }
+        if b.kind == Kind::StackedBar {
+            a.kind = b.kind;
+        }
+        a.order = a.order.min(b.order);
+        for (p, q) in a.points.iter_mut().zip(b.points) {
+            if p.is_none() {
+                *p = q;
+            }
+        }
+        a.inks.extend(b.inks);
+        a.inks.sort_unstable();
+        a.inks.dedup();
+    }
+}
+
 /// Reads the bars that stand on one line.
 fn blocks(
     view: &View<'_>,
@@ -158,6 +245,7 @@ fn blocks(
     base: f32,
     measure: &Measure<'_>,
     named: &dyn Fn(Ink) -> bool,
+    labels: &[f32],
 ) -> Block {
     let all = &view.marks.bars;
     // Columns of different width in one place belong together.
@@ -195,11 +283,35 @@ fn blocks(
             }
         })
         .collect();
-    let lattice = lattice::find(&posts);
+    let mut own: Vec<Ink> = posts.iter().flat_map(|p| p.inks.clone()).collect();
+    own.sort_unstable();
+    own.dedup();
+    let keyed = own.iter().filter(|i| named(**i)).count() > 1;
+    let lattice = lattice::find(&posts, keyed);
+    let lattice = lattice::printed(&posts, labels, &lattice).unwrap_or(lattice);
     // Everything in one column, whatever its width.
     let mut cells: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
     for (column, place) in columns.iter().zip(&lattice.place) {
         cells.entry(*place).or_default().extend(&column.bars);
+    }
+    // The line under the bars, painted as a flat rectangle, is no zero: its
+    // colour is that of no bar, and a bar stands in its place.
+    let flat = |b: &usize| all[*b].frame.h() < 0.8;
+    let mut solid: Vec<Ink> = columns
+        .iter()
+        .flat_map(|c| &c.bars)
+        .copied()
+        .filter(|b| !flat(b))
+        .map(|b| all[b].ink)
+        .collect();
+    solid.sort_unstable();
+    solid.dedup();
+    for bars in cells.values_mut() {
+        if !bars.iter().all(flat) {
+            bars.retain(|b| {
+                !flat(b) || solid.binary_search(&all[*b].ink).is_ok() || named(all[*b].ink)
+            });
+        }
     }
     struct Item {
         slot: usize,
@@ -235,9 +347,18 @@ fn blocks(
             own.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
             let feet = own.iter().filter(|&&b| near(b) < 0.8).count();
             let count = own.len();
+            let mut spans: Vec<(f32, f32)> = own
+                .iter()
+                .map(|&b| {
+                    let f = &all[b].frame;
+                    if up { (f.y1, f.y0) } else { (f.y0, f.y1) }
+                })
+                .collect();
+            if feet == 1 {
+                overlaps(view, &own, &mut spans);
+            }
             for (level, &b) in own.iter().enumerate() {
-                let f = &all[b].frame;
-                let (start, end) = if up { (f.y1, f.y0) } else { (f.y0, f.y1) };
+                let (start, end) = spans[level];
                 let foot = near(b) < 0.8;
                 items.push(Item {
                     slot: *slot,
@@ -298,11 +419,12 @@ fn blocks(
             Measure::Scale(scale, _) => scale.grain(item.end),
             Measure::Slope(k) => *k,
         };
+        let (y0, y1) = (item.start.min(item.end), item.start.max(item.end));
         let point = Point {
             value,
             grain,
             rod: Rod {
-                frame: bar.frame,
+                frame: Frame::new(bar.frame.x0, y0, bar.frame.x1, y1),
                 end: item.end,
                 start: item.start,
                 half: if lattice.places == 1 {
@@ -342,6 +464,7 @@ fn blocks(
             points: vec![None; lattice.slots.len()],
             order: bar.shape,
             inks: Vec::new(),
+            soft: false,
         });
         if !strand.inks.contains(&bar.ink) {
             strand.inks.push(bar.ink);
@@ -382,6 +505,7 @@ fn blocks(
         }
     }
     let mut strands: Vec<((usize, Ink, usize), Strand)> = strands.into_iter().collect();
+    kin(view, &mut strands);
     // From left to right, and in a stack from the base outwards.
     let away = |s: &Strand| {
         let mut far: Vec<f32> = s
@@ -500,6 +624,56 @@ pub struct Context<'a> {
 impl Context<'_> {
     fn named(&self, ink: Ink) -> bool {
         self.view.entries.iter().any(|e| e.inks.contains(&ink))
+    }
+
+    /// Lines followed in a picture come in pieces. Pieces of one colour that share
+    /// no category are one line; a short one beside a longer one is what that
+    /// left over, and so is a short one of a colour that the legend does not have.
+    fn mend(&self, strands: &mut Vec<Strand>) {
+        let count = |s: &Strand| s.points.iter().flatten().count();
+        let loose = |s: &Strand| s.soft && s.kind == Kind::Line;
+        let keyed = |ink: Ink| {
+            let entries = self.view.entries.iter();
+            entries.filter(|e| e.inks.contains(&ink)).count()
+        };
+        let mut order: Vec<usize> = (0..strands.len()).filter(|&i| loose(&strands[i])).collect();
+        order.sort_by_key(|&i| std::cmp::Reverse(count(&strands[i])));
+        let mut gone = vec![false; strands.len()];
+        for (n, &j) in order.iter().enumerate().skip(1) {
+            for &i in &order[..n] {
+                let (long, short) = (&strands[i], &strands[j]);
+                if gone[i] || long.ink != short.ink || keyed(long.ink) > 1 {
+                    continue;
+                }
+                let pairs = long.points.iter().zip(&short.points);
+                let shared = pairs.clone().filter(|(a, b)| a.is_some() && b.is_some());
+                let same = shared.clone().all(|(a, b)| {
+                    let ends = [a, b].map(|p| p.as_ref().map_or(0.0, |p| p.rod.end));
+                    (ends[0] - ends[1]).abs() < 2.5
+                });
+                if same {
+                    let from: Vec<Option<Point>> = short.points.clone();
+                    for (to, point) in strands[i].points.iter_mut().zip(from) {
+                        if to.is_none() {
+                            *to = point;
+                        }
+                    }
+                } else if count(short) * 3 > count(long) {
+                    continue;
+                }
+                gone[j] = true;
+                break;
+            }
+        }
+        let known = order.iter().filter(|&&i| keyed(strands[i].ink) > 0).count();
+        for &i in &order {
+            let strand = &strands[i];
+            gone[i] |= known > 1
+                && keyed(strand.ink) == 0
+                && count(strand) * 2 < strand.points.len().max(4);
+        }
+        let mut gone = gone.into_iter();
+        strands.retain(|_| !gone.next().unwrap_or(false));
     }
 
     /// Takes out the grey tracks behind the bars: in each place one that reaches as
@@ -637,7 +811,21 @@ impl Context<'_> {
 
     fn attempt(&self, region: &Region, bars: bool) -> Result<Plot, &'static str> {
         let view = self.view;
-        let mut main = self.scales[region.main].clone();
+        let mut main = &self.scales[region.main];
+        // Numbers at the first points of the lines follow the axis beside them.
+        let outside = |s: &&Scale| {
+            let gap = (region.frame.cx() - s.lane.cx()).abs();
+            let from = (region.frame.cx() - main.lane.cx()).abs();
+            (main.lane.cx() < region.frame.cx()) == (s.lane.cx() < region.frame.cx())
+                && (from + 0.5 * main.size..from + 8.0 * main.size).contains(&gap)
+                && s.min() <= main.min()
+                && s.max() >= main.max()
+                && main.same(s)
+        };
+        if let Some(axis) = self.scales.iter().find(outside) {
+            main = axis;
+        }
+        let mut main = main.clone();
         // The axis of the chart above, or labels repeated on the other side.
         let mut other = region
             .other
@@ -696,10 +884,34 @@ impl Context<'_> {
                 free[tick.phrase] = false;
             }
         }
+        // Both axes write their labels in one manner.
+        let level = |main: &mut Scale, other: &mut Option<Scale>| {
+            if let Some(other) = other
+                && main.exact != other.exact
+                && (main.size - other.size).abs() < 0.03 * main.size
+            {
+                let (known, open) = if main.exact {
+                    (main.shift, other)
+                } else {
+                    (other.shift, main)
+                };
+                open.pin(known - open.shift);
+                open.exact = true;
+            }
+        };
+        level(&mut main, &mut other);
         let mut block = None;
         let mut track = false;
         let mut base = None;
         if let Some((_, second, ground, set)) = best {
+            let main_ticks = self.ticks(
+                &[Some(&main), other.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+                &[],
+                &[],
+            );
             let Some(scale) = (if second {
                 other.as_mut()
             } else {
@@ -708,14 +920,22 @@ impl Context<'_> {
                 return Err("no axis");
             };
             pin(scale, set.base);
+            level(&mut main, &mut other);
+            let scale = if second { other.as_ref() } else { Some(&main) };
+            let Some(scale) = scale else {
+                return Err("no axis");
+            };
             let (set, end) = self.untrack(&set);
             track = end.is_some();
+            let measure = Measure::Scale(scale, ground);
+            let labels = self.labels(&region.frame, set.base, &main_ticks);
             let mut found = blocks(
                 view,
                 &set.columns,
                 set.base,
-                &Measure::Scale(scale, ground),
+                &measure,
                 &|ink| self.named(ink),
+                &labels,
             );
             for strand in &mut found.strands {
                 strand.second = second;
@@ -752,10 +972,9 @@ impl Context<'_> {
             } else {
                 frame.y1
             };
-            curves.extend(curves::grounded(
-                curves::areas(view, &wide),
-                &[floor, frame.y1],
-            ));
+            let areas = curves::grounded(curves::areas(view, &wide), &[floor, frame.y1]);
+            curves.retain(|c| !curves::rim(c, &areas));
+            curves.extend(areas);
             let dots = curves::dots(view, &wide, &mut curves);
             curves.extend(dots);
         } else {
@@ -763,7 +982,18 @@ impl Context<'_> {
         }
         if !curves.is_empty() || block.is_some() {
             let ticks: Vec<f32> = main.ticks.iter().map(|t| main.at(t.value)).collect();
-            curves.extend(curves::levels(view, &frame, &ticks, &|i| self.named(i)));
+            let known = |ink: Ink| {
+                let all = || view.entries.iter();
+                let legend = |e: &Entry| all().filter(|o| o.block == e.block).count() > 1;
+                all().any(|e| e.sample != Sample::Box && e.inks.contains(&ink) && legend(e))
+            };
+            // Beside bars that a legend names, a line that it does not name is
+            // an arrow or another remark.
+            let strands = block.iter().flat_map(|b| &b.strands);
+            let keyed = strands.filter(|s| self.named(s.ink)).count() > 1;
+            let mut levels = curves::levels(view, &frame, &ticks, &known);
+            levels.retain(|c| !keyed || known(c.ink));
+            curves.extend(levels);
         }
         if block.is_none() && curves.iter().all(|c| c.shape == Shape::Level) {
             return Err("no marks");
@@ -777,7 +1007,14 @@ impl Context<'_> {
             frame.y0 = frame.y0.min(region.frame.y0);
             frame.y1 = frame.y1.max(region.frame.y1);
             // Without any line the marks must stand right beside the labels.
-            if frame.gap(&main.lane).0 > 8.0 * main.size {
+            let tied = view.marks.segs.iter().any(|s| {
+                let f = &s.frame;
+                s.flat()
+                    && f.gap(&main.lane).0 < 2.0 * main.size
+                    && (f.x0 <= frame.x0 + 1.0 && f.x1 >= frame.x1 - 1.0)
+                    && (region.frame.y0 - 2.0..region.frame.y1 + 2.0).contains(&f.cy())
+            });
+            if !tied && frame.gap(&main.lane).0 > 8.0 * main.size {
                 return Err("marks far from the axis");
             }
         }
@@ -792,6 +1029,7 @@ impl Context<'_> {
                 && a.high() < frame.x1 + 2.0 * a.size
                 && (lane.y0 - frame.y1).abs() < 3.0 * a.size
                 && a.ticks.len() >= 3
+                && self.fills(a, &lane, &frame)
         });
         let mut plot = Plot {
             flip: view.flip,
@@ -859,6 +1097,58 @@ impl Context<'_> {
                 None => plot.missed += curve.knots.len(),
             }
         }
+        #[cfg(feature = "explain")]
+        if std::env::var_os("CURVES").is_some() {
+            for c in &curves {
+                eprintln!(
+                    "{:?} {:?} knots {} dots {:.1?} foot {:.1?}",
+                    c.shape,
+                    c.ink,
+                    c.knots.len(),
+                    c.dots,
+                    c.foot
+                );
+            }
+            for s in &plot.strands {
+                eprintln!(
+                    "{:?} {:?} {:.1?}",
+                    s.kind,
+                    s.ink,
+                    s.points
+                        .iter()
+                        .flatten()
+                        .map(|p| (p.rod.start, p.rod.end, p.value))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+        twins(&mut plot.strands);
+        self.mend(&mut plot.strands);
+        // A pale grey line beside lines that a legend names is the edge of a
+        // surface or part of the grid, unless it runs as far as they do or a
+        // number stands at one of its ends.
+        let count = |s: &Strand| s.points.iter().flatten().count();
+        let known = plot.strands.iter().filter(|s| self.named(s.ink));
+        let known: Vec<usize> = known.map(count).collect();
+        if known.len() > 1 {
+            let most = known.into_iter().max().unwrap_or(0);
+            let pale = |ink: Ink| {
+                let (high, low) = (ink.iter().max(), ink.iter().min());
+                high.zip(low).is_some_and(|(a, b)| a - b < 20 && *b > 170)
+            };
+            plot.strands.retain(|s| {
+                s.kind != Kind::Line
+                    || self.named(s.ink)
+                    || !pale(s.ink)
+                    || count(s) >= most
+                    || !beside(view, s, &free, &pool).is_empty()
+            });
+        }
+        // The name of a category is no value.
+        for (n, number) in view.numbers.iter().enumerate() {
+            let named = |name: &band::Name| number.words.iter().any(|w| name.words.contains(w));
+            free[n] &= !plot.names.iter().flatten().any(named);
+        }
         plot.scale = Some(main);
         plot.second = other;
         self.sides(&mut plot, &free, &pool);
@@ -870,10 +1160,14 @@ impl Context<'_> {
         self.prefer(&mut plot, &mut free, &pool);
         self.loose(&mut plot, &curves, &mut free, &pool);
         self.constants(&mut plot, &mut free);
+        let seen = plot.points();
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         self.shares(&mut plot, &mut free, &pool);
         self.totals(&mut plot, &mut free, &pool);
+        if !self.settle(&mut plot, &mut free, &pool) {
+            return Err("numbers contradict the axis");
+        }
         if view.flip && plot.base.is_none() {
             // Dots on rows need rows with names.
             let words = |n: &band::Name| n.text.chars().filter(|c| c.is_alphabetic()).count() > 1;
@@ -883,11 +1177,69 @@ impl Context<'_> {
             }
         }
         self.tags(&mut plot, &taken);
-        plot.score = plot.points() as f32 * if region.drawn { 1.0 } else { 0.85 };
+        plot.score = seen as f32 * if region.drawn { 1.0 } else { 0.85 };
         if plot.points() == 0 {
             return Err("no values");
         }
         Ok(plot)
+    }
+
+    /// Whether a numeric axis explains its whole row. "128 256 512 768 1.5 4" are
+    /// names, though three of them lie on a line.
+    fn fills(&self, axis: &Scale, lane: &Frame, frame: &Frame) -> bool {
+        let foreign = self.view.numbers.iter().filter(|n| {
+            (n.frame.cy() - lane.cy()).abs() < 0.4 * axis.size
+                && n.frame.cx() > frame.x0 - axis.size
+                && n.frame.cx() < frame.x1 + axis.size
+                && !n
+                    .nums
+                    .iter()
+                    .any(|v| (axis.at(v.value) - n.frame.cx()).abs() < 1.5 * axis.size)
+        });
+        foreign.count() * 4 < axis.ticks.len()
+    }
+
+    /// Places of the names that end beside `base`, the zero line of bars that lie.
+    /// Lines close to each other are one name.
+    fn lines(&self, base: f32, taken: &[bool]) -> Vec<f32> {
+        let view = self.view;
+        let texts = || {
+            let all = view.phrases.iter().enumerate();
+            all.filter(|(i, p)| !taken[*i] && p.angle.abs() < 1.0 && p.frame.y1 < base + 0.5)
+                .map(|(_, p)| p)
+        };
+        let Some(edge) = texts().map(|p| p.frame.y1).reduce(f32::max) else {
+            return Vec::new();
+        };
+        let mut spans: Vec<(f32, f32, f32)> = texts()
+            .filter(|p| p.frame.y1 > edge - 0.5 * p.size && p.frame.y1 > base - 4.0 * p.size)
+            .map(|p| (p.frame.x0, p.frame.x1, p.size))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut names: Vec<(f32, f32, f32)> = Vec::new();
+        for span in spans {
+            match names.last_mut() {
+                Some(last) if span.0 - last.1 < 0.45 * span.2 => last.1 = last.1.max(span.1),
+                _ => names.push(span),
+            }
+        }
+        names.iter().map(|n| 0.5 * (n.0 + n.1)).collect()
+    }
+
+    /// Places of the names below columns that stand on `base`.
+    fn labels(&self, frame: &Frame, base: f32, taken: &[bool]) -> Vec<f32> {
+        if self.view.flip {
+            return self.lines(base, taken);
+        }
+        for edge in [frame.y1, base] {
+            let mut at = *frame;
+            at.y1 = edge;
+            let rows = band::rows(self.view, &at, Side::After, taken, 40.0);
+            if let Some(row) = rows.iter().take(2).find(|r| r.items.len() >= 3) {
+                return row.items.iter().map(|i| i.at).collect();
+            }
+        }
+        Vec::new()
     }
 
     /// Corrects the axes by the numbers printed at the marks.
@@ -911,6 +1263,20 @@ impl Context<'_> {
                         continue;
                     }
                     readings.extend(printed::readings(self.view, &point.rod, free, pool, mark));
+                }
+                for (k, number) in beside(self.view, strand, free, pool) {
+                    let Some(point) = &strand.points[k] else {
+                        continue;
+                    };
+                    mark += 1;
+                    let nums = self.view.numbers[number].nums.iter();
+                    readings.extend(nums.map(|num| Reading {
+                        mark,
+                        number,
+                        at: point.rod.end,
+                        value: num.value,
+                        slack: num.slack(),
+                    }));
                 }
             }
             let Some(new) = scale.gauge(&readings, base) else {
@@ -1129,6 +1495,131 @@ impl Context<'_> {
         free.copy_from_slice(&left);
     }
 
+    /// The number at the usual place of its mark is its value, whatever the
+    /// length of the mark: charts drawn by hand are not always true to scale.
+    /// Where most numbers contradict the lengths, the scale is misunderstood,
+    /// and only values that agree with their numbers stay. Returns whether
+    /// anything is left.
+    fn settle(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) -> bool {
+        let view = self.view;
+        let barred = |s: &Strand| matches!(s.kind, Kind::Bar | Kind::StackedBar) && !s.share;
+        // How far beyond the end of a bar its number stands, in heights of the
+        // text; `None` inside the bar.
+        let place = |rod: &Rod, number: usize| -> Option<Option<f32>> {
+            let n = &view.numbers[number];
+            let f = &n.frame;
+            if (f.cx() - rod.frame.cx()).abs() > 0.35 * n.size {
+                return None;
+            }
+            let (low, high) = (rod.start.min(rod.end), rod.start.max(rod.end));
+            if f.cy() > low && f.cy() < high {
+                return Some(None);
+            }
+            let gap = if rod.end <= rod.start {
+                rod.end - f.y1
+            } else {
+                f.y0 - rod.end
+            } / n.size;
+            (-0.5..1.5).contains(&gap).then_some(Some(gap))
+        };
+        let rods = plot.strands.iter().filter(|s| barred(s));
+        let points: Vec<&Point> = rods.flat_map(|s| s.points.iter().flatten()).collect();
+        let hits: Vec<(&Rod, usize)> = points
+            .iter()
+            .filter_map(|p| Some((&p.rod, p.hit.filter(|h| h.firm)?.number)))
+            .collect();
+        let places: Vec<Option<f32>> = hits.iter().filter_map(|(r, n)| place(r, *n)).collect();
+        let mut gaps: Vec<f32> = places.iter().flatten().copied().collect();
+        gaps.sort_by(f32::total_cmp);
+        let inside = places.iter().filter(|p| p.is_none()).count();
+        let style = |n: usize| {
+            let style = view.numbers[n].nums.first().map(|n| &n.style);
+            style.map(|s| (s.prefix.clone(), s.suffix.clone()))
+        };
+        let own = match hits.first() {
+            Some((_, n)) => style(*n),
+            None => plot
+                .scale
+                .as_ref()
+                .map(|s| (s.style.prefix.clone(), s.style.suffix.clone())),
+        };
+        let usual = |p: Option<f32>| match p {
+            None => hits.is_empty() || inside > 1,
+            Some(gap) if hits.is_empty() => gap < 1.0,
+            Some(gap) => gaps.len() > 1 && (gap - gaps[gaps.len() / 2]).abs() < 0.35,
+        };
+        // A number that does not fit into its bar is set right behind the end.
+        let spilled = |rod: &Rod, n: usize, place: Option<f32>| {
+            let room = (rod.start - rod.end).abs();
+            inside > 1
+                && room < view.numbers[n].frame.h() + 0.7 * view.numbers[n].size
+                && place.is_some_and(|gap| gap < 1.0)
+        };
+        // Marks and the numbers that can only belong to them.
+        let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+        let mut marks: BTreeMap<usize, usize> = BTreeMap::new();
+        for (i, strand) in plot.strands.iter().enumerate().filter(|(_, s)| barred(s)) {
+            for (k, point) in strand.points.iter().enumerate() {
+                let Some(point) = point.as_ref().filter(|p| p.hit.is_none()) else {
+                    continue;
+                };
+                let mut near = pool.iter().copied().filter(|&n| {
+                    let rod = &point.rod;
+                    let fits = |p: Option<f32>| usual(p) || spilled(rod, n, p);
+                    free[n] && style(n) == own && place(rod, n).is_some_and(fits)
+                });
+                let first = near.next();
+                for n in first.into_iter().chain(near.by_ref()) {
+                    *marks.entry(n).or_default() += 1;
+                    pairs.push((i, k, n));
+                }
+            }
+        }
+        let clear = |&(i, k, n): &(usize, usize, usize)| {
+            marks[&n] == 1 && pairs.iter().filter(|p| (p.0, p.1) == (i, k)).count() == 1
+        };
+        let sure: Vec<(usize, usize, usize)> = pairs.iter().copied().filter(clear).collect();
+        if sure.is_empty() {
+            return true;
+        }
+        if hits.len() * 10 < (hits.len() + sure.len()) * 6 {
+            if sure.len() < 3 {
+                return true;
+            }
+            for point in plot.strands.iter_mut().flat_map(|s| &mut s.points) {
+                if point.as_ref().is_some_and(|p| p.hit.is_none()) {
+                    *point = None;
+                }
+            }
+            return plot.hits() > 0;
+        }
+        for (i, k, number) in sure {
+            let Some(point) = &mut plot.strands[i].points[k] else {
+                continue;
+            };
+            let nums = &view.numbers[number].nums;
+            let off = |v: f64| (v - point.value).abs();
+            let best = nums
+                .iter()
+                .min_by(|a, b| off(a.value).total_cmp(&off(b.value)));
+            let Some(num) = best else { continue };
+            // A bar below the axis may leave the sign to its direction.
+            let value = if point.value < 0.0 && off(-num.value) < off(num.value) {
+                -num.value
+            } else {
+                num.value
+            };
+            free[number] = false;
+            point.hit = Some(Hit {
+                number,
+                value,
+                decimals: num.decimals,
+                firm: false,
+            });
+        }
+        true
+    }
+
     /// A level line has one number for all categories.
     fn constants(&self, plot: &mut Plot, free: &mut [bool]) {
         let view = self.view;
@@ -1162,6 +1653,7 @@ impl Context<'_> {
                         number,
                         value: num.value,
                         decimals: num.decimals,
+                        firm: true,
                     })
             });
             let Some(hit) = hit else { continue };
@@ -1172,20 +1664,31 @@ impl Context<'_> {
         }
     }
 
-    /// Values of zero have no bar, only their number on the line where the bar
-    /// would begin.
+    /// Values of zero have no bar. What shows them is a stroke in the colour of
+    /// the series on the line where the bar would begin, or their number there.
+    /// Where neither is found the value stays empty: it may as well be missing.
     fn zeros(&self, plot: &mut Plot, free: &mut [bool], pool: &[usize]) {
         let Some(base) = plot.base else { return };
-        let view = self.view;
         let hits = plot.hits();
-        if hits < 3 || hits * 10 < plot.points() * 6 {
-            return;
+        // Where most bars carry their number, a zero has one too.
+        let told = hits >= 3 && hits * 10 >= plot.points() * 6;
+        if !told {
+            // Numbers at the bars that do not agree with the axis.
+            let rods = plot.strands.iter().flat_map(|s| s.points.iter().flatten());
+            let open = rods.filter(|p| p.hit.is_none());
+            let odd = open.filter(|p| !printed::near(self.view, &p.rod, free, pool).is_empty());
+            if odd.count() * 4 > plot.points() {
+                return;
+            }
         }
         let slots = plot.slots.clone();
-        for strand in &mut plot.strands {
-            if strand.kind != Kind::Bar || strand.points.iter().all(Option::is_some) {
+        for i in 0..plot.strands.len() {
+            let strand = &plot.strands[i];
+            let stacked = strand.kind == Kind::StackedBar;
+            if !(strand.kind == Kind::Bar || stacked) || strand.points.iter().all(Option::is_some) {
                 continue;
             }
+            let bars: Vec<&Rod> = strand.points.iter().flatten().map(|p| &p.rod).collect();
             // Where the bars of this series stand beside the middle of a slot.
             let mut offs: Vec<f32> = strand
                 .points
@@ -1194,53 +1697,167 @@ impl Context<'_> {
                 .filter_map(|(p, s)| p.as_ref().map(|p| p.rod.frame.cx() - s))
                 .collect();
             offs.sort_by(f32::total_cmp);
-            let Some(&off) = offs.get(offs.len() / 2) else {
+            let (Some(&off), Some(half)) = (
+                offs.get(offs.len() / 2),
+                bars.first().map(|rod| match rod.frame.w() {
+                    w if w > 0.0 => 0.5 * w,
+                    _ => rod.half,
+                }),
+            ) else {
                 continue;
             };
-            let Some(half) = strand.points.iter().flatten().map(|p| p.rod.half).next() else {
-                continue;
+            let scale = if strand.second {
+                &plot.second
+            } else {
+                &plot.scale
             };
-            for (i, slot) in slots.iter().enumerate() {
-                if strand.points[i].is_some() {
+            let scale = scale
+                .as_ref()
+                .filter(|s| !s.log && (s.at(0.0) - base).abs() < 1.0);
+            let place = Place {
+                base,
+                half,
+                up: bars.iter().all(|rod| rod.end <= rod.start),
+                down: bars.iter().all(|rod| rod.end >= rod.start),
+            };
+            let strokes: Vec<f32> = match scale {
+                Some(_) if !stacked => {
+                    let all = self.strokes(&strand.inks, base, half);
+                    // A stroke under every bar says nothing about zeros.
+                    let under = |x: &f32| {
+                        let mut rods = bars.iter();
+                        rods.any(|rod| (rod.frame.cx() - x).abs() < half)
+                    };
+                    if all.iter().any(under) {
+                        Vec::new()
+                    } else {
+                        all
+                    }
+                }
+                _ => Vec::new(),
+            };
+            let mut found: Vec<(usize, f32, Option<usize>)> = Vec::new();
+            for (k, slot) in slots.iter().enumerate() {
+                let at = slot + off;
+                if plot.strands[i].points[k].is_some() {
                     continue;
                 }
-                let at = slot + off;
-                let found = pool.iter().copied().find(|&n| {
-                    let number = &view.numbers[n];
-                    let f = &number.frame;
-                    let gap = (f.y0 - base).max(base - f.y1).max(0.0);
-                    free[n]
-                        && gap < 1.2 * number.size
-                        && (f.cx() - at).abs() < 0.5 * half.max(0.4 * number.size)
-                        && number.nums.iter().any(|v| v.value.abs() <= v.slack())
+                if strokes.iter().any(|x| (x - at).abs() < 0.3 * half) {
+                    let number = self.nought(plot, free, pool, &place, at, false);
+                    found.push((k, base, number));
+                } else if stacked {
+                    if told && let Some(level) = level(&plot.strands, i, k, base) {
+                        let number = pool.iter().copied().find(|&n| {
+                            let number = &self.view.numbers[n];
+                            free[n]
+                                && nil(number).is_some()
+                                && (number.frame.cy() - level).abs() < 0.4 * number.size
+                                && (number.frame.cx() - at).abs() < 0.3 * half
+                        });
+                        found.extend(number.map(|n| (k, level, Some(n))));
+                    }
+                } else if told || scale.is_some() {
+                    let number = self.nought(plot, free, pool, &place, at, told);
+                    found.extend(number.map(|n| (k, base, Some(n))));
+                }
+            }
+            let grain = scale.map_or(0.0, |s| s.grain(base));
+            for (k, level, number) in found {
+                let num = number.and_then(|n| {
+                    free[n] = false;
+                    Some((n, nil(&self.view.numbers[n])?))
                 });
-                let Some(n) = found else { continue };
-                let Some(num) = view.numbers[n]
-                    .nums
-                    .iter()
-                    .find(|v| v.value.abs() <= v.slack())
-                else {
-                    continue;
-                };
-                free[n] = false;
-                strand.points[i] = Some(Point {
-                    value: num.value,
-                    grain: 0.0,
+                let at = slots[k] + off;
+                let value = num.as_ref().map_or(0.0, |(_, num)| num.value);
+                plot.strands[i].points[k] = Some(Point {
+                    value,
+                    grain: if num.is_some() { 0.0 } else { grain },
                     rod: Rod {
-                        frame: Frame::new(at, base, at, base),
-                        end: base,
-                        start: base,
+                        frame: Frame::new(at, level, at, level),
+                        end: level,
+                        start: level,
                         half,
-                        value: Some((num.value, 0.0)),
+                        value: Some((0.0, grain)),
                     },
-                    hit: Some(Hit {
-                        number: n,
+                    hit: num.map(|(number, num)| Hit {
+                        number,
                         value: num.value,
                         decimals: num.decimals,
+                        firm: true,
                     }),
                 });
             }
         }
+    }
+
+    /// Short strokes along the base that are as wide as a bar.
+    fn strokes(&self, inks: &[Ink], base: f32, half: f32) -> Vec<f32> {
+        let segs = self.view.marks.segs.iter();
+        segs.filter(|s| {
+            s.flat()
+                && inks.contains(&s.ink)
+                && (s.frame.cy() - base).abs() <= s.width.max(0.6)
+                && (0.5..1.35).contains(&(s.frame.w() / (2.0 * half)))
+        })
+        .map(|s| s.frame.cx())
+        .collect()
+    }
+
+    /// The number zero that stands where the bar of a value would begin. The bars
+    /// around it may carry their numbers as well (`told`); if not, the number
+    /// must be alone and exactly in its place.
+    fn nought(
+        &self,
+        plot: &Plot,
+        free: &[bool],
+        pool: &[usize],
+        place: &Place,
+        at: f32,
+        told: bool,
+    ) -> Option<usize> {
+        let view = self.view;
+        let gap = |n: &Number| {
+            let f = &n.frame;
+            let above = place.base - f.y1;
+            let below = f.y0 - place.base;
+            match (place.up, place.down) {
+                (true, false) => above,
+                (false, true) => below,
+                _ => above.max(below),
+            }
+        };
+        let name = |n: &Number| {
+            let mut names = plot.names.iter().flatten();
+            names.any(|name| name.words.iter().any(|w| n.words.contains(w)))
+        };
+        let stands = |n: &Number| {
+            let near = (-0.3 * n.size..1.2 * n.size).contains(&gap(n));
+            let off = (n.frame.cx() - at).abs();
+            let slack = if told {
+                0.5 * place.half.max(0.4 * n.size)
+            } else {
+                0.2 * place.half + 0.1 * n.size
+            };
+            near && off < slack && nil(n).is_some() && !name(n)
+        };
+        let found = pool
+            .iter()
+            .copied()
+            .find(|&n| free[n] && stands(&view.numbers[n]))?;
+        if told {
+            return Some(found);
+        }
+        let zero = &view.numbers[found];
+        let lonely = view.phrases[zero.phrase].words.len() == zero.words.len() && !zero.turned;
+        // A row of numbers is a scale, names or a table; a second number at the
+        // place leaves open which one is meant.
+        let clash = view.numbers.iter().enumerate().any(|(k, n)| {
+            let row = (n.frame.cy() - zero.frame.cy()).abs() < 0.3 * zero.size
+                && (n.frame.cx() - at).abs() > place.half;
+            let rival = (n.frame.cx() - at).abs() < 0.8 * place.half && gap(n) < 3.0 * n.size;
+            k != found && free[k] && (row && nil(n).is_none() || rival)
+        });
+        (lonely && !clash).then_some(found)
     }
 
     /// Parts of a stack are often labelled with their share of the whole, while
@@ -1394,6 +2011,7 @@ impl Context<'_> {
                         number,
                         value,
                         decimals,
+                        firm: true,
                     }),
                 });
             }
@@ -1498,6 +2116,14 @@ impl Context<'_> {
                     .as_ref()
                     .is_some_and(|t| words.iter().any(|w| t.contains(w)))
             };
+            let hand = |marks: &[&str]| {
+                entry.as_ref().is_some_and(|t| {
+                    t.split('(').skip(1).any(|part| {
+                        let inner = part.split(')').next().unwrap_or("").replace(['.', ' '], "");
+                        marks.contains(&inner.as_str())
+                    })
+                })
+            };
             let on_right = says(&[
                 "(rhs",
                 "right axis",
@@ -1505,9 +2131,8 @@ impl Context<'_> {
                 "right-hand",
                 "(right",
                 "rhs)",
-                "(rs)",
                 "right y",
-            ]);
+            ]) || hand(&["r", "rh", "rs", "ra", "rha"]);
             let on_left = says(&[
                 "(lhs",
                 "left axis",
@@ -1515,9 +2140,8 @@ impl Context<'_> {
                 "left-hand",
                 "(left",
                 "lhs)",
-                "(ls)",
                 "left y",
-            ]);
+            ]) || hand(&["l", "lh", "ls", "la", "lha"]);
             let right_is_second = second.lane.cx() > main.lane.cx();
             let mut trial = strand.clone();
             rescale(&mut trial, &second);
@@ -1554,10 +2178,10 @@ impl Context<'_> {
     fn lay(&self, plot: &mut Plot, curves: &[Curve], taken: &[bool]) -> Option<()> {
         let view = self.view;
         let frame = plot.region;
-        let mut xs: Vec<f32> = curves
+        let mut own: Vec<Vec<f32>> = curves
             .iter()
             .filter(|c| c.shape != Shape::Level)
-            .flat_map(|c| {
+            .map(|c| {
                 if c.knots.len() > 1 {
                     c.knots.clone()
                 } else {
@@ -1565,6 +2189,35 @@ impl Context<'_> {
                 }
             })
             .collect();
+        // Where most lines have their vertices in the same places, one with
+        // others, such as a line painted dash by dash, does not tell the places.
+        let ends = |o: &[f32]| {
+            let first = o.iter().copied().fold(f32::MAX, f32::min);
+            (first, o.iter().copied().fold(f32::MIN, f32::max))
+        };
+        let spans: Vec<(f32, f32)> = own.iter().map(|o| ends(o)).collect();
+        let shared = |i: usize| {
+            let (mut met, mut all) = (0, 0);
+            for x in &own[i] {
+                // Beyond the ends of the others nothing contradicts.
+                let beside = |j: &usize| *j != i && *x > spans[*j].0 && *x < spans[*j].1;
+                let mut others = (0..own.len()).filter(beside).peekable();
+                if others.peek().is_some() {
+                    all += 1;
+                    let same = |j: usize| own[j].iter().any(|y| (x - y).abs() < 0.7);
+                    met += usize::from(others.any(same));
+                }
+            }
+            met * 2 > all || all == 0
+        };
+        if (3..=40).contains(&own.len()) && own.iter().map(Vec::len).sum::<usize>() < 4000 {
+            let agree: Vec<bool> = (0..own.len()).map(shared).collect();
+            if agree.iter().filter(|a| **a).count() * 3 >= own.len() * 2 {
+                let mut agree = agree.into_iter();
+                own.retain(|_| agree.next().unwrap_or(true));
+            }
+        }
+        let mut xs: Vec<f32> = own.into_iter().flatten().collect();
         xs.sort_by(f32::total_cmp);
         let mut nodes: Vec<(f32, u32)> = Vec::new();
         for x in xs {
@@ -1579,13 +2232,36 @@ impl Context<'_> {
         let nodes: Vec<f32> = nodes.into_iter().map(|n| n.0).collect();
         let (first, last) = (*nodes.first()?, *nodes.last()?);
         // The labels nearest below.
-        let rows = band::rows(view, &frame, Side::After, taken, 60.0);
+        let mut rows = band::stacked(band::rows(view, &frame, Side::After, taken, 60.0));
+        rows.iter_mut().for_each(|r| band::centre(r, &nodes));
         let labels: Vec<(f32, &str)> = rows
             .iter()
             .find(|r| r.items.len() >= 2 || rows.len() == 1)
             .map(|r| r.items.iter().map(|i| (i.at, i.text.as_str())).collect())
             .unwrap_or_default();
         let calendar = Calendar::fit(&labels);
+        if curves.iter().any(|c| c.soft) {
+            let (slots, pitch, sure) =
+                self.steps(plot.across.as_ref(), &labels, calendar.as_ref(), curves)?;
+            plot.slots = slots;
+            plot.pitch = pitch;
+            plot.sampled = !sure;
+            self.name(plot, taken);
+            if let Some(across) = &plot.across
+                && plot.names.iter().flatten().count() < plot.slots.len()
+            {
+                let names = plot.slots.iter().map(|x| {
+                    let slack = 0.1 * f64::from(pitch) * across.grain(*x);
+                    let (value, decimals) = crate::num::plainest(across.value(*x), slack);
+                    Some(band::Name {
+                        text: crate::num::write(value, decimals, &across.style),
+                        words: Vec::new(),
+                    })
+                });
+                plot.names = names.collect();
+            }
+            return (plot.names.iter().flatten().count() * 5 >= plot.slots.len() * 2).then_some(());
+        }
         if nodes.len() >= 2 {
             let mut steps: Vec<f32> = nodes.windows(2).map(|w| w[1] - w[0]).collect();
             steps.sort_by(f32::total_cmp);
@@ -1600,11 +2276,12 @@ impl Context<'_> {
                 let years = c.slope().abs() * f64::from(last - first)
                     / (count.max(2) - 1) as f64
                     / f64::from(c.form.rate.max(1));
+                // Months, quarters, halves and whole years.
+                let months = years * 12.0;
+                let usual = |n: &f64| (months / n - 1.0).abs() < 0.03;
                 count <= 24
-                    || [1.0, 2.0, 4.0, 12.0].iter().any(|n| {
-                        let t = years * n;
-                        t > 0.9 && (t - t.round()).abs() < 0.03 * t
-                    })
+                    || [1.0, 2.0, 3.0, 4.0, 6.0].iter().any(usual)
+                    || usual(&(12.0 * years.round().max(1.0)))
             });
             if even && timely && count <= 90 {
                 plot.pitch = (last - first) / (count - 1) as f32;
@@ -1618,6 +2295,38 @@ impl Context<'_> {
                 plot.names.clear();
                 plot.band = Band::default();
             }
+        }
+        // A few vertices on a numeric axis are the data.
+        let own = |x: f32| {
+            let lines = curves.iter().filter(|c| c.shape != Shape::Level);
+            lines.fold((0, 0), |(n, all), c| {
+                (n + usize::from(c.node(x, 0.8).is_some()), all + 1)
+            })
+        };
+        if let Some(across) = &plot.across
+            && (3..=40).contains(&nodes.len())
+            && nodes.iter().all(|x| {
+                let (n, all) = own(*x);
+                n * 2 >= all
+            })
+        {
+            plot.pitch = nodes
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .fold(f32::MAX, f32::min);
+            plot.names = nodes
+                .iter()
+                .map(|x| {
+                    let slack = 0.4 * across.grain(*x);
+                    let (value, decimals) = crate::num::plainest(across.value(*x), slack);
+                    Some(band::Name {
+                        text: crate::num::write(value, decimals, &across.style),
+                        words: Vec::new(),
+                    })
+                })
+                .collect();
+            plot.slots = nodes;
+            return Some(());
         }
         // Too many or uneven vertices: read the line at regular places.
         if let Some(mut calendar) = calendar {
@@ -1637,8 +2346,19 @@ impl Context<'_> {
                 .map_or(1.0, |g| f64::from(*g) * step);
             let mut fine = 1.0;
             if rate > 0.0 {
+                // Smoothed lines have vertices between the steps.
+                let met = |parts: f64| {
+                    let (mut x, mut y) = (0.0, 0.0);
+                    for node in &nodes {
+                        let turn = calendar.step(*node) * parts / rate * std::f64::consts::TAU;
+                        x += turn.cos();
+                        y += turn.sin();
+                    }
+                    apart * parts / rate < 0.4 || x.hypot(y) > 0.6 * nodes.len() as f64
+                };
                 for parts in [2.0, 4.0, 12.0] {
                     if rate <= parts
+                        && met(parts)
                         && apart * parts / rate < 1.4
                         && fine * apart < 0.7
                         && span / rate * parts <= 130.0
@@ -1736,6 +2456,108 @@ impl Context<'_> {
             }
         }
         None
+    }
+
+    /// The categories of lines that were followed in a picture: the widest steps
+    /// along the axis on which nearly all their bends lie. The last value tells
+    /// whether there are such steps.
+    fn steps(
+        &self,
+        across: Option<&Scale>,
+        labels: &[(f32, &str)],
+        calendar: Option<&Calendar>,
+        curves: &[Curve],
+    ) -> Option<(Vec<f32>, f32, bool)> {
+        let soft = || curves.iter().filter(|c| c.soft && c.dots.len() > 1);
+        let first = soft().map(Curve::x0).reduce(f32::min)?;
+        let last = soft().map(Curve::x1).reduce(f32::max)?;
+        // Every bend with its size; the ends of a line are data as well.
+        let mut bends: Vec<(f32, f32)> = Vec::new();
+        for curve in soft() {
+            let dots = curves::simple(&curve.dots, 0.7 + 0.25 * curve.width.min(4.0));
+            bends.extend([(dots[0].0, 2.0), (dots[dots.len() - 1].0, 2.0)]);
+            for w in dots.windows(3) {
+                let run = (w[2].0 - w[0].0).max(1e-3);
+                let straight = w[0].1 + (w[2].1 - w[0].1) * (w[1].0 - w[0].0) / run;
+                bends.push((w[1].0, (w[1].1 - straight).abs().min(6.0)));
+            }
+        }
+        bends.retain(|b| b.1 > 0.4);
+        let whole: f32 = bends.iter().map(|b| b.1).sum();
+        // One place on the axis and the steps to try, the widest first.
+        let mut tries: Vec<f32> = Vec::new();
+        let origin;
+        if let Some(calendar) = calendar {
+            let step = 1.0 / calendar.slope() as f32;
+            let at: Vec<i64> = labels
+                .iter()
+                .map(|l| calendar.step(l.0).round() as i64)
+                .collect();
+            let gap = at
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .filter(|g| *g > 0)
+                .min()?;
+            origin = calendar.at(at[0] as f64);
+            tries.extend(
+                (1..=gap)
+                    .rev()
+                    .filter(|n| gap % n == 0)
+                    .map(|n| n as f32 * step.abs()),
+            );
+            let rate = calendar.form.rate as f32;
+            let finer = [2.0, 4.0, 12.0]
+                .into_iter()
+                .filter(|n| rate > 0.0 && *n > rate);
+            tries.extend(finer.map(|n| step.abs() * rate / n));
+        } else if let Some(across) = across {
+            origin = across.at(across.ticks[0].value);
+            tries.extend([1.0, 2.0, 4.0, 5.0, 10.0].map(|n| across.pitch() / n));
+        } else {
+            let n = labels.len();
+            if n < 2 {
+                return None;
+            }
+            let step = (labels[n - 1].0 - labels[0].0) / (n - 1) as f32;
+            let even = labels
+                .iter()
+                .enumerate()
+                .all(|(i, l)| (l.0 - labels[0].0 - i as f32 * step).abs() < 0.12 * step);
+            if !even {
+                return None;
+            }
+            origin = labels[0].0;
+            tries.push(step);
+        }
+        tries.retain(|step| *step >= 2.0 && (last - first) / step <= 130.0);
+        let on = |step: f32| {
+            let slack = 0.08 * step + 0.6;
+            let hit = |x: f32| {
+                let t = (x - origin) / step;
+                (t - t.round()).abs() * step <= slack
+            };
+            let sum: f32 = bends.iter().filter(|b| hit(b.0)).map(|b| b.1).sum();
+            // What falls on the steps by chance proves nothing.
+            let chance = (2.0 * slack / step).min(1.0);
+            (sum / whole.max(1e-3) - chance) / (1.0 - chance).max(1e-3)
+        };
+        let best = tries.iter().map(|step| on(*step)).fold(0.0, f32::max);
+        let good = (best > 0.4)
+            .then(|| {
+                tries
+                    .iter()
+                    .copied()
+                    .find(|step| on(*step) >= 0.85 * best.min(0.88))
+            })
+            .flatten();
+        // Without such steps the line is read where the axis has a label.
+        let step = good.or_else(|| tries.first().copied())?;
+        let lowest = ((first - origin) / step - 0.3).ceil() as i32;
+        let highest = ((last - origin) / step + 0.3).floor() as i32;
+        let slots: Vec<f32> = (lowest..=highest)
+            .map(|k| origin + k as f32 * step)
+            .collect();
+        (slots.len() >= 2).then_some((slots, step, good.is_some()))
     }
 
     /// Year labels in the middle between two tick marks name the time between
@@ -1974,6 +2796,13 @@ impl Context<'_> {
             .map(|&x| {
                 let y = match curve.shape {
                     Shape::Level => Some(curve.dots[0].1),
+                    Shape::Line | Shape::Area if curve.soft => {
+                        let (first, last) = (curve.x0(), curve.x1());
+                        let near = 0.3 * plot.pitch + 1.0;
+                        (x > first - near && x < last + near)
+                            .then(|| curve.value(x.clamp(first, last)))
+                            .flatten()
+                    }
                     Shape::Dots => curve.node(x, slack),
                     _ if !curve.knots.is_empty() && !plot.sampled => {
                         let k = band::nearest(&curve.knots, x)?;
@@ -2018,7 +2847,7 @@ impl Context<'_> {
                     .is_some_and(|s| (plot.slots[s] - **x).abs() <= slack.max(1.0))
             })
             .count();
-        let fits = level || plot.sampled || nodes * 10 >= own.len() * 6;
+        let fits = level || plot.sampled || curve.soft || nodes * 10 >= own.len() * 6;
         (count >= 2 && fits || count == 1 && plot.slots.len() == 1).then(|| Strand {
             kind: match curve.shape {
                 Shape::Line | Shape::Level => Kind::Line,
@@ -2036,6 +2865,7 @@ impl Context<'_> {
             points,
             order: curve.order,
             inks: vec![curve.ink],
+            soft: curve.soft,
         })
     }
 
@@ -2046,25 +2876,46 @@ impl Context<'_> {
         if !varied(view, set) || set.columns.len() < 2 && set.columns[0].bars.len() < 3 {
             return Err("bars do not vary");
         }
-        let first = blocks(view, &set.columns, set.base, &Measure::Slope(1.0), &|i| {
-            self.named(i)
-        });
+        let frame = set.frame(&view.marks.bars).ok_or("no bars")?;
+        let labels = self.labels(&frame, set.base, &vec![false; view.phrases.len()]);
+        // The legend of another chart says nothing about these bars.
+        let named = |ink: Ink| {
+            view.entries.iter().any(|e| {
+                let (dx, dy) = frame.gap(&view.turn(&e.frame));
+                e.inks.contains(&ink)
+                    && dx < 0.6 * frame.w().max(80.0)
+                    && dy < 0.6 * frame.h().max(80.0)
+            })
+        };
+        let first = blocks(
+            view,
+            &set.columns,
+            set.base,
+            &Measure::Slope(1.0),
+            &named,
+            &labels,
+        );
         let rods: Vec<Rod> = first
             .strands
             .iter()
             .flat_map(|s| s.points.iter().flatten().map(|p| p.rod.clone()))
             .collect();
-        let frame = set.frame(&view.marks.bars).ok_or("no bars")?;
         let mut free = self.free.clone();
         let pool = printed::pool(view, &frame, &free);
         let Some((slope, count)) = printed::calibrate(view, &rods, &free, &pool) else {
             return self
-                .wholes(first, set.base, frame, &pool)
+                .wholes(first.clone(), set.base, frame, &pool)
+                .or_else(|| self.rough(first, set.base, frame, &pool))
                 .ok_or("numbers do not fit the bars");
         };
-        let mut block = blocks(view, &set.columns, set.base, &Measure::Slope(slope), &|i| {
-            self.named(i)
-        });
+        let mut block = blocks(
+            view,
+            &set.columns,
+            set.base,
+            &Measure::Slope(slope),
+            &named,
+            &labels,
+        );
         for strand in &mut block.strands {
             for point in strand.points.iter_mut().flatten() {
                 point.rod.value = Some((point.value, point.grain));
@@ -2097,6 +2948,7 @@ impl Context<'_> {
         self.zeros(&mut plot, &mut free, &pool);
         self.tracks(&mut plot);
         self.totals(&mut plot, &mut free, &pool);
+        self.settle(&mut plot, &mut free, &pool);
         if !view.flip {
             let mut curves = curves::lines(view, &plot.region);
             curves::dots(view, &plot.region, &mut curves);
@@ -2162,6 +3014,7 @@ impl Context<'_> {
                     number,
                     value: num.value,
                     decimals: num.decimals,
+                    firm: true,
                 });
                 sum += num.value;
                 length += (point.rod.end - point.rod.start).abs();
@@ -2189,6 +3042,101 @@ impl Context<'_> {
         if lengths.len() < 2 || lengths.iter().any(|l| (l - longest).abs() > 0.03 * longest) {
             return None;
         }
+        Some(self.told(block, base, frame))
+    }
+
+    /// Bars that are drawn by hand, or that do not begin at zero: each has its
+    /// number at the same distance from its end, and a longer bar always has a
+    /// larger number.
+    fn rough(&self, mut block: Block, base: f32, frame: Frame, pool: &[usize]) -> Option<Plot> {
+        let view = self.view;
+        let mut free = self.free.clone();
+        let mut pairs: Vec<(f64, f64)> = Vec::new();
+        let mut gaps: Vec<f32> = Vec::new();
+        let mut sizes: Vec<f32> = Vec::new();
+        for point in block
+            .strands
+            .iter_mut()
+            .flat_map(|s| s.points.iter_mut().flatten())
+        {
+            let rod = &point.rod;
+            // The number just beyond the end, or just inside it.
+            let gap = |n: usize| {
+                let f = &view.numbers[n].frame;
+                if rod.end < rod.start {
+                    rod.end - f.y1
+                } else {
+                    f.y0 - rod.end
+                }
+            };
+            let number = pool
+                .iter()
+                .copied()
+                .filter(|&n| {
+                    let number = &view.numbers[n];
+                    free[n]
+                        && (number.frame.cx() - rod.frame.cx()).abs()
+                            < rod.half.min(0.6 * number.size)
+                        && (-2.0 * number.size..1.5 * number.size).contains(&gap(n))
+                })
+                .min_by(|&a, &b| gap(a).abs().total_cmp(&gap(b).abs()))?;
+            let own = &view.numbers[number];
+            let [num] = &own.nums[..] else { return None };
+            if num.value <= 0.0 {
+                return None;
+            }
+            free[number] = false;
+            gaps.push(gap(number));
+            sizes.push(own.size);
+            pairs.push((f64::from((rod.end - rod.start).abs()), num.value));
+            point.value = num.value;
+            point.rod.value = Some((num.value, 1.0));
+            point.hit = Some(Hit {
+                number,
+                value: num.value,
+                decimals: num.decimals,
+                firm: true,
+            });
+        }
+        let spread = |all: &[f32]| {
+            let high = all.iter().copied().fold(f32::MIN, f32::max);
+            high - all.iter().copied().fold(f32::MAX, f32::min)
+        };
+        let size = sizes.first()?;
+        if pairs.len() < 4 || spread(&gaps) > 0.4 * size || spread(&sizes) > 0.05 * size {
+            return None;
+        }
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // Bars of nearly one length may stand in any order.
+        let ordered = pairs
+            .windows(2)
+            .all(|w| w[1].1 >= w[0].1 || w[1].0 - w[0].0 < 1.0);
+        let count = pairs.len() as f64;
+        let mean = |of: fn(&(f64, f64)) -> f64| pairs.iter().map(of).sum::<f64>() / count;
+        let (l, v) = (mean(|p| p.0), mean(|p| p.1));
+        let sum =
+            |of: &dyn Fn(f64, f64) -> f64| pairs.iter().map(|p| of(p.0 - l, p.1 - v)).sum::<f64>();
+        let (both, lengths, values) = (sum(&|a, b| a * b), sum(&|a, _| a * a), sum(&|_, b| b * b));
+        let agree = both / (lengths * values).sqrt().max(1e-12);
+        let mut kinds: Vec<i64> = pairs.iter().map(|p| p.0.round() as i64).collect();
+        kinds.dedup();
+        if !ordered || agree < 0.95 || kinds.len() < 4 {
+            return None;
+        }
+        let grain = values.sqrt() / lengths.sqrt().max(1e-6);
+        for point in block
+            .strands
+            .iter_mut()
+            .flat_map(|s| s.points.iter_mut().flatten())
+        {
+            point.grain = grain;
+        }
+        Some(self.told(block, base, frame))
+    }
+
+    /// A chart of which every value is printed.
+    fn told(&self, block: Block, base: f32, frame: Frame) -> Plot {
+        let view = self.view;
         let mut plot = Plot {
             flip: view.flip,
             region: frame,
@@ -2220,11 +3168,66 @@ impl Context<'_> {
             }
         }
         self.name(&mut plot, &taken);
-        Some(plot)
+        plot
     }
 }
 
 /// Reads the values of a strand on another scale.
+/// A line that was painted twice, for example once more below a legend, counts
+/// once.
+fn twins(strands: &mut Vec<Strand>) {
+    let mut at = 0;
+    while at < strands.len() {
+        let one = &strands[at];
+        let covered = |other: &Strand| {
+            let own = one.points.iter().flatten().count();
+            let same = one
+                .points
+                .iter()
+                .zip(&other.points)
+                .filter(|(a, b)| {
+                    a.as_ref()
+                        .zip(b.as_ref())
+                        .is_some_and(|(a, b)| (a.rod.end - b.rod.end).abs() < 0.3)
+                })
+                .count();
+            own > 1 && same == own
+        };
+        let double = one.kind == Kind::Line
+            && strands.iter().enumerate().any(|(i, o)| {
+                let more = o.points.iter().flatten().count() > one.points.iter().flatten().count();
+                i != at
+                    && o.kind == Kind::Line
+                    && o.ink == one.ink
+                    && (more || i < at)
+                    && covered(o)
+            });
+        // The markers of a line, found on their own.
+        let markers = one.kind == Kind::Scatter && {
+            let lines: Vec<&Strand> = strands
+                .iter()
+                .filter(|o| o.kind != Kind::Scatter && o.ink == one.ink)
+                .collect();
+            let mut own = 0;
+            let mut on = 0;
+            for (slot, point) in one.points.iter().enumerate() {
+                let Some(point) = point else { continue };
+                own += 1;
+                on += usize::from(lines.iter().any(|l| {
+                    let line = l.points[slot].as_ref();
+                    line.is_some_and(|p| (p.rod.end - point.rod.end).abs() < 2.0)
+                }));
+            }
+            own > 1 && on * 10 >= own * 8
+        };
+        if double || markers {
+            strands.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+}
+
 fn rescale(strand: &mut Strand, scale: &Scale) {
     for point in strand.points.iter_mut().flatten() {
         let (y, low) = (point.rod.end, point.rod.start);
@@ -2249,6 +3252,102 @@ fn confirm(view: &View<'_>, strand: &mut Strand, free: &mut [bool], pool: &[usiz
     for (point, hit) in strand.points.iter_mut().flatten().zip(hits) {
         point.hit = hit;
     }
+    for (k, number) in beside(view, strand, free, pool) {
+        let Some(point) = strand.points[k].as_mut().filter(|p| p.hit.is_none()) else {
+            continue;
+        };
+        let agrees = |num: &&Num| {
+            (num.value - point.value).abs() <= num.slack() + 1.3 * point.grain && free[number]
+        };
+        if let Some(num) = view.numbers[number].nums.iter().find(agrees) {
+            point.hit = Some(Hit {
+                number,
+                value: num.value,
+                decimals: num.decimals,
+                firm: true,
+            });
+            free[number] = false;
+        }
+    }
+}
+
+/// The numbers before the first point of a line and after its last one, by the
+/// place of the point. A number in the colour of another line is not taken.
+fn beside(view: &View<'_>, strand: &Strand, free: &[bool], pool: &[usize]) -> Vec<(usize, usize)> {
+    if view.flip || strand.kind != Kind::Line {
+        return Vec::new();
+    }
+    let has = |k: &usize| strand.points[*k].is_some();
+    let first = (0..strand.points.len()).find(has);
+    let last = (0..strand.points.len()).rev().find(has);
+    let mut out = Vec::new();
+    for (k, before) in [(first, true), (last, false)] {
+        let Some((k, point)) = k.and_then(|k| Some((k, strand.points[k].as_ref()?))) else {
+            continue;
+        };
+        let x = point.rod.frame.cx();
+        let near = pool.iter().copied().filter(|&n| {
+            let number = &view.numbers[n];
+            let gap = if before {
+                x - number.frame.x1
+            } else {
+                number.frame.x0 - x
+            };
+            let other = number.ink.is_some_and(|ink| {
+                let grey = ink.iter().max().zip(ink.iter().min());
+                grey.is_some_and(|(a, b)| a - b > 40) && apart(ink, strand.ink) > 60
+            });
+            free[n]
+                && !other
+                && (-1.0..2.2 * number.size).contains(&gap)
+                && (number.frame.cy() - point.rod.end).abs() < 0.9 * number.size
+        });
+        let far = |n: &usize| (view.numbers[*n].frame.cy() - point.rod.end).abs();
+        out.extend(
+            near.min_by(|a, b| far(a).total_cmp(&far(b)))
+                .map(|n| (k, n)),
+        );
+    }
+    out
+}
+
+/// Where the bars of a series begin.
+struct Place {
+    base: f32,
+    half: f32,
+    /// All bars point upwards, or downwards.
+    up: bool,
+    down: bool,
+}
+
+/// The reading of a number as zero.
+fn nil(number: &Number) -> Option<Num> {
+    let mut nums = number.nums.iter();
+    nums.find(|v| v.value.abs() <= v.slack()).cloned()
+}
+
+/// Where in the stack of a slot a part of no height lies: on the part that lies
+/// under this series in the other stacks.
+fn level(strands: &[Strand], series: usize, slot: usize, base: f32) -> Option<f32> {
+    let mut under: Vec<(usize, usize)> = Vec::new();
+    for (k, point) in strands[series].points.iter().enumerate() {
+        let Some(point) = point else { continue };
+        let below = strands.iter().position(|s| {
+            let rod = s.points.get(k).and_then(Option::as_ref).map(|p| &p.rod);
+            s.kind == Kind::StackedBar && rod.is_some_and(|r| (r.end - point.rod.start).abs() < 0.8)
+        });
+        let below = below.unwrap_or(usize::MAX);
+        match under.iter_mut().find(|u| u.0 == below) {
+            Some(u) => u.1 += 1,
+            None => under.push((below, 1)),
+        }
+    }
+    let (below, _) = under.into_iter().max_by_key(|u| u.1)?;
+    if below == usize::MAX {
+        return Some(base);
+    }
+    let point = strands[below].points.get(slot)?.as_ref()?;
+    Some(point.rod.end)
 }
 
 /// Decimals that a value known to within `grain` deserves.
