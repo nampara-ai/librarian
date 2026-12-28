@@ -819,6 +819,9 @@ fn ordinal_spelling_does_not_override_the_printed_baseline() {
 /// What to do with a hyphen at the end of a line: `true` keeps it as part of
 /// a compound, `false` removes it as a typesetter's word break.
 pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str) -> bool {
+    if left.ends_with('\u{2011}') {
+        return true;
+    }
     if soft || left.ends_with('\u{ad}') {
         return false; // The file itself marks a soft hyphen.
     }
@@ -851,6 +854,29 @@ pub(crate) fn keep_hyphen(stats: &DocStats, left: &str, soft: bool, right: &str)
         }
     }
     !stats.hyphenating
+}
+
+// PDF text can carry a discretionary hyphen. For a scanned word the
+// same flag says only that the reader saw a dash at the end of its line.
+// In particular a reference with a numeric continuation is not a broken
+// dictionary word. Keep the evidence flag for later review and editing.
+fn keep_at_wrap(stats: &DocStats, left: &Word, right: &str) -> bool {
+    if left.origin != super::Origin::Ocr || !left.hyphen || !left.text.ends_with('-') {
+        return keep_hyphen(stats, &left.text, left.hyphen, right);
+    }
+    if right.starts_with(char::is_numeric)
+        || (right.starts_with(char::is_uppercase) && right.contains(char::is_lowercase))
+    {
+        return true;
+    }
+    let head = core_token(&left.text);
+    let tail = core_token(right);
+    if head.is_empty() || tail.is_empty() || stats.vocab.contains(&format!("{head}{tail}")) {
+        return false;
+    }
+    // Both sides of a multipart compound can already have internal
+    // hyphens. Ignore a leading or trailing dash on either fragment.
+    (head.contains('-') && tail.contains('-')) || stats.vocab.contains(&format!("{head}-{tail}"))
 }
 
 fn english_evidence(vocab: &HashSet<String>) -> usize {
@@ -1184,7 +1210,7 @@ pub(super) fn compose_indented(ctx: &Ctx, lines: &[&Line], join: Join, indents: 
                 } else {
                     let left = ctx.word(before);
                     if ends_with_break_hyphen(&left.text) {
-                        if keep_hyphen(ctx.stats, &left.text, left.hyphen, &word.text) {
+                        if keep_at_wrap(ctx.stats, left, &word.text) {
                             out.hyphens_kept += 1;
                         } else {
                             let cut = out

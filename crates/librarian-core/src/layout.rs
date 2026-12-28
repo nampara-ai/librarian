@@ -103,8 +103,8 @@ pub struct Word {
     /// Baseline y (top-left origin). Zero when the miner cannot report it.
     #[serde(default)]
     pub baseline: f32,
-    /// The word was cut by a line break at a hyphen. Whether the hyphen is
-    /// part of the text is decided from the whole document.
+    /// A discretionary hyphen in native text, or a line-ending hyphen
+    /// observed by OCR. For OCR the mark may be part of an identifier.
     #[serde(default)]
     pub hyphen: bool,
     /// Drawn with an invisible render mode.
