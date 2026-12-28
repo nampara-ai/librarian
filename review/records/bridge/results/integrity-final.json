@@ -1,0 +1,238 @@
+{
+  "dp": {
+    "retention": {
+      "added": 0,
+      "changed_scope_of_retained": 0,
+      "current": 432,
+      "documents": 200,
+      "documents_with_additions": 0,
+      "documents_with_loss": 0,
+      "lost": 0,
+      "prior": 432,
+      "retained": 432
+    },
+    "run": {
+      "cost": {
+        "bridge_s": 0.7830299610286602,
+        "elapsed_s": 6.449669433000963,
+        "guarded_s": 0.5392521649773698,
+        "peer_s": 0.0035377750391489826,
+        "records_s": 3.4178724989978946
+      },
+      "inputs": {
+        "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+        "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+        "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+        "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+        "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+        "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+        "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+        "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+        "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+        "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+      },
+      "layout_set": "d20b2fbed2ec5a0e732097f8b6f309eac766a9de05e24be37842f398a2454ba2",
+      "output_sets": {
+        "bridge": "479092d6e5dbba291a32c7e1fa83a3ca2ab666177604d1cce79104d64fa12bd8",
+        "guarded": "479092d6e5dbba291a32c7e1fa83a3ca2ab666177604d1cce79104d64fa12bd8",
+        "peer": "eacdf9a66d65b90eacbe1fb9fd07e7ed648071af6b4b13c9d36f27e6a2e0b76b"
+      },
+      "stats": {
+        "competing": 5,
+        "partial_held": 1,
+        "proposals": 8,
+        "same": 2
+      },
+      "totals": {
+        "bridge": {
+          "arithmetic_scope_ambiguous": 1,
+          "arithmetic_subtotal_ambiguous": 5,
+          "documents": 200,
+          "figures": 432,
+          "limits": 0,
+          "pages": 200,
+          "tables": 16,
+          "words": 572
+        },
+        "guarded": {
+          "arithmetic_scope_ambiguous": 1,
+          "arithmetic_subtotal_ambiguous": 5,
+          "documents": 200,
+          "figures": 432,
+          "limits": 0,
+          "pages": 200,
+          "tables": 16,
+          "words": 572
+        },
+        "peer": {
+          "documents": 200,
+          "figures": 409,
+          "limits": 0,
+          "pages": 200,
+          "tables": 22,
+          "words": 409
+        }
+      }
+    }
+  },
+  "pb-table": {
+    "retention": {
+      "added": 87,
+      "changed_scope_of_retained": 0,
+      "current": 18928,
+      "documents": 503,
+      "documents_with_additions": 9,
+      "documents_with_loss": 2,
+      "lost": 2,
+      "prior": 18843,
+      "retained": 18841
+    },
+    "run": {
+      "cost": {
+        "bridge_s": 13.943081238008745,
+        "elapsed_s": 56.78544063799927,
+        "guarded_s": 8.022411870064388,
+        "peer_s": 0.14116377196478425,
+        "records_s": 21.10545438004192
+      },
+      "inputs": {
+        "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+        "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+        "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+        "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+        "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+        "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+        "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+        "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+        "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+        "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+      },
+      "layout_set": "ad13448678abe4c7b63e86dca30e1a8a9d1fa7e75558508d8067ba6a58bd2d51",
+      "output_sets": {
+        "bridge": "4db7bc52d3bce0342cf5876bdf3ec7d2260c7f56787709b553674840253f5a9a",
+        "guarded": "fafd5b581a908830b394da4bcb96209d25fdc863f6dc53855700114e7e616143",
+        "peer": "29dbfe5145819c5e11ae9134c519caf24eed8898a893c7e379d9f8cb2dce8548"
+      },
+      "stats": {
+        "annual": 2,
+        "annual_currency": 5,
+        "competing": 26,
+        "context_held": 2,
+        "mark_hold": 6,
+        "open": 1,
+        "overlap": 9,
+        "partial_held": 1,
+        "printed": 1,
+        "proposals": 62,
+        "revised_heading": 2,
+        "same": 15
+      },
+      "totals": {
+        "bridge": {
+          "arithmetic_row_total_ambiguous": 40,
+          "arithmetic_scope_ambiguous": 76,
+          "arithmetic_subtotal_ambiguous": 110,
+          "arithmetic_subtotal_match": 12,
+          "documents": 503,
+          "figures": 18928,
+          "limits": 0,
+          "pages": 503,
+          "tables": 207,
+          "words": 23162
+        },
+        "guarded": {
+          "arithmetic_row_total_ambiguous": 40,
+          "arithmetic_scope_ambiguous": 73,
+          "arithmetic_subtotal_ambiguous": 110,
+          "arithmetic_subtotal_match": 12,
+          "documents": 503,
+          "figures": 18843,
+          "limits": 0,
+          "pages": 503,
+          "tables": 203,
+          "words": 23072
+        },
+        "peer": {
+          "documents": 503,
+          "figures": 12449,
+          "limits": 0,
+          "pages": 503,
+          "tables": 301,
+          "words": 13268
+        }
+      }
+    }
+  },
+  "pb-text": {
+    "retention": {
+      "added": 0,
+      "changed_scope_of_retained": 0,
+      "current": 18,
+      "documents": 507,
+      "documents_with_additions": 0,
+      "documents_with_loss": 0,
+      "lost": 0,
+      "prior": 18,
+      "retained": 18
+    },
+    "run": {
+      "cost": {
+        "bridge_s": 5.341337440040661,
+        "elapsed_s": 42.8004566410018,
+        "guarded_s": 3.9823949459023424,
+        "peer_s": 0.019596050013205968,
+        "records_s": 20.14350542694592
+      },
+      "inputs": {
+        "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+        "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+        "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+        "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+        "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+        "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+        "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+        "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+        "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+        "root-bin": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+        "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877"
+      },
+      "layout_set": "6d60158c1b381db2477b257797193cd6f7bbd54e2ba961b62c9d74018a7062d9",
+      "output_sets": {
+        "bridge": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+        "guarded": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+        "peer": "c66e6e43ea48557ffc5bc3147cc24dd9a807453d0d5588e5a0f4f8c221028b83"
+      },
+      "stats": {},
+      "totals": {
+        "bridge": {
+          "arithmetic_scope_ambiguous": 2,
+          "documents": 507,
+          "figures": 18,
+          "limits": 0,
+          "pages": 509,
+          "tables": 2,
+          "words": 163
+        },
+        "guarded": {
+          "arithmetic_scope_ambiguous": 2,
+          "documents": 507,
+          "figures": 18,
+          "limits": 0,
+          "pages": 509,
+          "tables": 2,
+          "words": 163
+        },
+        "peer": {
+          "documents": 507,
+          "figures": 39,
+          "limits": 0,
+          "pages": 509,
+          "tables": 4,
+          "words": 39
+        }
+      }
+    }
+  }
+}
