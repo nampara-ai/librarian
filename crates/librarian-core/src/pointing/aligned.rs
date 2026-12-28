@@ -349,6 +349,7 @@ pub fn tables(sheet: &Sheet, origin: Origin) -> Vec<Element> {
             continues: false,
             tight: false,
             stacked: false,
+            contents: false,
             origin,
             evidence: Evidence::Layout,
             confidence: 0.5,

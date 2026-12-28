@@ -11,8 +11,8 @@ use super::regions::{Node, segment};
 use super::tables::refine::{split_columns, split_rows};
 use super::tables::{TableNode, from_grid};
 use super::text::{
-    Ctx, DocStats, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end, solid,
-    terminal,
+    Ctx, DocStats, Join, Line, ends_with_break_hyphen, keep_hyphen, non_space_chars, sentence_end,
+    solid, terminal,
 };
 use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -46,6 +46,7 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
         continues: false,
         tight: false,
         stacked: false,
+        contents: false,
         origin: Origin::Native,
         evidence: Evidence::Layout,
         confidence: 1.0,
@@ -57,6 +58,29 @@ fn element(page: u32, role: Role, bbox: Rect) -> Element {
 struct Tally {
     hyphens_removed: u32,
     hyphens_kept: u32,
+}
+
+fn contents_entry(
+    ctx: &Ctx,
+    page: u32,
+    entry: &super::contents::Entry,
+    tally: &mut Tally,
+) -> Element {
+    let lines: Vec<&Line> = entry.lines.iter().collect();
+    let composed = text::compose(ctx, &lines, Join::Flow);
+    tally.hyphens_kept += composed.hyphens_kept;
+    tally.hyphens_removed += composed.hyphens_removed;
+    let area = union_all(lines.iter().map(|line| line.bbox));
+    let mut e = element(page, Role::ListItem, area);
+    e.text = composed.text;
+    e.spans = composed.spans;
+    e.level = Some(entry.level);
+    e.font_size = lines[0].size;
+    e.bold = lines.iter().all(|line| line.bold);
+    e.words = lines.iter().flat_map(|line| line.words.clone()).collect();
+    e.contents = true;
+    e.evidence = Evidence::Geometry;
+    e
 }
 
 fn from_draft(page: u32, draft: Draft, tally: &mut Tally) -> Element {
@@ -661,6 +685,17 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             .iter()
             .any(|d| d.rect.intersection_area(&r.grow(0.5)) > 0.5 * r.grow(0.5).area())
     };
+
+    let listed = super::contents::claim(ctx, &available);
+    for (at, list) in listed.iter().enumerate() {
+        for line in list.entries.iter().flat_map(|entry| &entry.lines) {
+            for &id in &line.words {
+                available[id as usize] = false;
+                taken[id as usize] = true;
+            }
+        }
+        atoms.push(Node::Contents(list.rect, at));
+    }
 
     // 1. Pictures: raster images first, since they bound what a grid can be.
     let mut figures: Vec<Rect> = Vec::new();
@@ -1477,6 +1512,12 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     flows.push(flow as u32);
                 }
             }
+            Node::Contents(_, at) => {
+                for entry in &listed[at].entries {
+                    elements.push(contents_entry(ctx, number, entry, tally));
+                    flows.push(flow as u32);
+                }
+            }
             Node::Figure(rect, words) => {
                 elements.push(picture(ctx, rect, words, tally));
                 flows.push(flow as u32);
@@ -2209,7 +2250,7 @@ fn continuing_columns(first: &Element, second: &Element, heights: &HashMap<u32, 
     compared >= 2 || repeated
 }
 
-fn normalized(text: &str) -> String {
+pub(super) fn normalized(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -2720,7 +2761,7 @@ pub fn observe(
             element.role = *role;
         }
     }
-    let measured = super::traits::measure(&elements, &sheets, &faces, body, |_| true);
+    let measured = super::traits::measure(&elements, &sheets, &faces, body, |e| !e.contents);
     for (element, role) in elements.iter_mut().zip(given) {
         element.role = role;
     }
@@ -2785,7 +2826,15 @@ pub fn observe(
     // Headings the author declared in the bookmarks outrank typography.
     // Track claimed elements so duplicate titles on one page never overwrite each other.
     let mut claimed = vec![false; elements.len()];
-    for item in &input.outline {
+    // Without bookmarks a printed list of contents names headings. How far it
+    // sets an entry in says less of its level than the type of the heading.
+    let printed = if input.outline.len() < 4 {
+        super::contents::outline(&elements, page_count as u32)
+    } else {
+        Vec::new()
+    };
+    let declared = input.outline.iter().map(|item| (item, true));
+    for (item, bookmark) in declared.chain(printed.iter().map(|item| (item, false))) {
         let want = normalized(&item.title);
         if want.len() < 3 {
             continue;
@@ -2796,6 +2845,7 @@ pub fn observe(
             .enumerate()
             .filter(|&(idx, e)| !claimed[idx] && e.page == item.page && !e.role.furniture())
             .filter(|(_, e)| matches!(e.role, Role::Paragraph | Role::Heading | Role::ListItem))
+            .filter(|(_, e)| !e.contents)
             .filter(|(_, e)| {
                 let have = normalized(&e.text);
                 if have == want
@@ -2826,8 +2876,10 @@ pub fn observe(
         if let Some(index) = best {
             claimed[index] = true;
             elements[index].role = Role::Heading;
-            elements[index].level = Some(item.level.clamp(1, 16));
-            elements[index].evidence = Evidence::Declared;
+            if bookmark {
+                elements[index].level = Some(item.level.clamp(1, 16));
+                elements[index].evidence = Evidence::Declared;
+            }
         }
     }
     let declared = elements
@@ -2906,6 +2958,7 @@ pub fn observe(
         }
         let (first, second) = (&elements[a], &elements[b]);
         if matches!(first.role, Role::Paragraph | Role::ListItem)
+            && !first.contents
             && second.role == Role::Paragraph
             && (first.font_size - second.font_size).abs() <= 0.5
             && !terminal(&first.text)

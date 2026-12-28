@@ -2611,6 +2611,7 @@ mod tests {
             continues: false,
             tight: false,
             stacked: false,
+            contents: false,
             origin: Origin::Native,
             evidence: Evidence::Layout,
             confidence: 1.0,

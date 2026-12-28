@@ -12,6 +12,7 @@ mod aside;
 pub mod bidi;
 mod blocks;
 mod charts;
+mod contents;
 pub mod finder;
 mod geom;
 mod guide;
@@ -841,6 +842,9 @@ pub struct Element {
     pub tight: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stacked: bool,
+    /// An entry of a printed list of contents: a title and the page it stands on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contents: bool,
     pub origin: Origin,
     #[serde(default)]
     pub evidence: Evidence,

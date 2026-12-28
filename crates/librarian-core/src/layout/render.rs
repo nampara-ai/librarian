@@ -939,11 +939,16 @@ pub fn markdown_with_locations(
                 } else {
                     list_marker(text).unwrap_or(0)
                 };
-                match nest.last().and_then(|item| item.label.as_ref()) {
+                let item = match nest.last().and_then(|item| item.label.as_ref()) {
                     Some(label) => {
                         format!("{indent}{label} {}", body(list_marker(text).unwrap_or(0)))
                     }
                     None => format!("{indent}- {}", body(from)),
+                };
+                if element.contents {
+                    super::contents::shortened(&item)
+                } else {
+                    item
                 }
             }
             Role::Code => format!("```\n{text}\n```"),
