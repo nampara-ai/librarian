@@ -93,6 +93,7 @@ mod support;
 pub use layers::LayerAudit;
 #[doc(hidden)]
 pub use layers::worker::ink_worker_if_requested;
+mod captions;
 mod plates;
 mod review;
 mod surface;

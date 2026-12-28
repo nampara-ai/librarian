@@ -193,6 +193,7 @@ impl Pages<'_> {
         project: &Project,
         number: u32,
         area: librarian_core::layout::Rect,
+        support: Option<&mut super::surface::Content>,
     ) -> Result<image::DynamicImage> {
         let index = number.checked_sub(1).context("Page numbers start at one")?;
         let page = project
@@ -219,7 +220,8 @@ impl Pages<'_> {
             // vector art and form appearances. Restrict it to raster pages with
             // a complete, empty survey and no native text or drawn objects.
             self.current = None;
-            if self.crop_counts.get(&number) == Some(&1)
+            if support.as_ref().is_none_or(|s| !s.needs_context())
+                && self.crop_counts.get(&number) == Some(&1)
                 && !page.images.is_empty()
                 && page
                     .overlays
@@ -242,7 +244,14 @@ impl Pages<'_> {
             self.current = Some((number, image));
         }
         let image = &self.current.as_ref().context("Missing source page")?.1;
-        let crop = parse::crop_region(image, page.width, page.height, area);
+        let crop = parse::crop_region_with_origin(image, page.width, page.height, area).map(
+            |(crop, x, y)| {
+                if let Some(s) = support {
+                    s.observe(image, x, y + crop.height(), crop.width());
+                }
+                crop
+            },
+        );
         if !self.reuse_page {
             self.current = None;
         }
@@ -762,16 +771,17 @@ impl Project {
                 region += 1;
                 progress(PublicationStep::Images { region, regions })
             };
+            let captions = super::captions::Captions::new(&self.map.blocks);
             for b in pictures {
                 let e = &b.element;
                 if let Some(cells) = symbols.get(e.id.as_str()) {
                     for &studio::table_art::Symbol { row, col, crop } in cells {
                         next_region()?;
                         let plate = Render {
-                            trim: false,
+                            trim: None,
                             inspect: true,
                         }
-                        .encode(pages.crop(self, e.page, crop)?)?;
+                        .encode(pages.crop(self, e.page, crop, None)?)?;
                         if plate.detail.likely_blank {
                             continue;
                         }
@@ -790,17 +800,21 @@ impl Project {
                     let page = &self.map.input.pages[e.page as usize - 1];
                     let crop = b.crop.context("Missing image source rectangle")?;
                     let reading = edition == Edition::Reading && b.uses_automatic_crop();
-                    let render = Render {
-                        trim: reading && b.caption_id.is_some(),
+                    let mut render = Render {
+                        trim: if reading {
+                            captions.content(b, page, crop)
+                        } else {
+                            None
+                        },
                         inspect: reading
                             && e.text.is_empty()
                             && page.words.is_empty()
                             && crop.area() >= page.width * page.height * 0.95,
                     };
-                    let plate =
-                        render.encode(pages.crop(self, e.page, crop).with_context(|| {
-                            format!("Check the source crop on block {}", e.id)
-                        })?)?;
+                    let area = pages
+                        .crop(self, e.page, crop, render.trim.as_mut())
+                        .with_context(|| format!("Check the source crop on block {}", e.id))?;
+                    let plate = render.encode(area)?;
                     if plate.detail.likely_blank {
                         blank.insert(e.id.as_str());
                     }
@@ -843,6 +857,9 @@ impl Project {
         receipt["coverage"] = self.text_coverage(edition);
         receipt["sensitive_copy"] = sensitive_copy.into();
         receipt["coverage"]["sensitive_pages"] = serde_json::to_value(self.sensitive_pages())?;
+        if edition == Edition::Reading && !derivatives.is_empty() {
+            receipt["source_crop_method"] = serde_json::json!("linked-paper-v2");
+        }
         receipt["source_crops"] = serde_json::to_value(&derivatives)?;
         receipt["likely_blank_images_retained_in_assets"] = serde_json::to_value(&blank)?;
         receipt["edition"] = if edition == Edition::Transcript {
