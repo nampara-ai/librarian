@@ -119,6 +119,41 @@ fn tilt(image: &DynamicImage) -> f32 {
     }
 }
 
+/// A legacy read may use straightened pixels while retaining the original
+/// crop. Apply the same output-to-source transform as turned, in pixel space.
+/// The PDF render can round its two axes independently.
+pub(super) fn anchor_strips(
+    page: &mut PageInput,
+    first: usize,
+    image: &DynamicImage,
+    degrees: f32,
+) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (w, h) = (image.width() as f32, image.height() as f32);
+    let (sx, sy) = (w / page.width, h / page.height);
+    for region in &mut page.raster_regions[first..] {
+        let Some(boxes) = &mut region.rejected_strips else {
+            continue;
+        };
+        let crop = region.bbox;
+        boxes.retain_mut(|b| {
+            let (dx, dy) = (b.cx() * sx - w / 2., b.cy() * sy - h / 2.);
+            let cx = (dx * cos - dy * sin + w / 2.) / sx;
+            let cy = (dx * sin + dy * cos + h / 2.) / sy;
+            // Bounding box of all four transformed corners.
+            let rx = (b.w * sx * cos.abs() + b.h * sy * sin.abs()) / (2. * sx);
+            let ry = (b.w * sx * sin.abs() + b.h * sy * cos.abs()) / (2. * sy);
+            *b = Rect::from_edges(
+                (cx - rx).max(crop.x).max(0.),
+                (cy - ry).max(crop.y).max(0.),
+                (cx + rx).min(crop.right()).min(page.width),
+                (cy + ry).min(crop.bottom()).min(page.height),
+            );
+            b.finite() && b.w > 0. && b.h > 0.
+        });
+    }
+}
+
 fn turned(page: &RgbImage, degrees: f32) -> RgbImage {
     let (width, height) = page.dimensions();
     let (sin, cos) = degrees.to_radians().sin_cos();
