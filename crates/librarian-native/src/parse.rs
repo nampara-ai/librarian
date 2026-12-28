@@ -2460,7 +2460,7 @@ fn mine_with(
                     continue;
                 }
             }
-            if symbols::private(c)
+            if ('\u{e000}'..='\u{f8ff}').contains(&c)
                 && let Some(known) = symbols::decoded(&character.font_name(), c)
             {
                 c = known;

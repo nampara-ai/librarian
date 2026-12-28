@@ -270,8 +270,21 @@ impl Set {
     }
 }
 
+/// Parts of large brackets, signs and old figures at the private codes of Adobe's
+/// glyph list.
+fn adobe(c: char) -> Option<char> {
+    const PIECES: &str = "⎷⏐⎯®©™⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪⎮⎞⎟⎠⎤⎥⎦⎫⎬⎭";
+    let code = u32::from(c);
+    match code {
+        0xf6d9..=0xf6db => "©®™".chars().nth((code - 0xf6d9) as usize),
+        0xf730..=0xf739 => char::from_u32(code - 0xf700),
+        0xf8e5..=0xf8fe => PIECES.chars().nth((code - 0xf8e5) as usize),
+        _ => None,
+    }
+}
+
 pub(crate) fn decoded(font: &str, c: char) -> Option<char> {
-    Set::of(font)?.read(c)
+    adobe(c).or_else(|| Set::of(font)?.read(c))
 }
 
 /// Word processors draw the hollow bullet of a list as the letter `o` of a
@@ -302,6 +315,14 @@ pub(crate) fn letter_bullets(words: &mut [Word], fonts: &[Font]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_private_codes_of_adobe_are_read() {
+        for (code, c) in [('\u{f734}', '4'), ('\u{f8eb}', '⎛'), ('\u{f8fe}', '⎭')] {
+            assert_eq!(decoded("Times", code), Some(c));
+        }
+        assert_eq!(decoded("Times", '\u{f700}'), None);
+    }
+
     use super::{Font, SYMBOL_HIGH, SYMBOL_LOW, SYMBOL_TOP, Word, decoded, letter_bullets};
 
     #[test]
