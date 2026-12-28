@@ -406,11 +406,17 @@ fn corroborate(readings: Vec<Observation>, page: u32, shifted: bool) -> Vec<Find
     result
 }
 
+// A tiny negative rotation may round to a full turn in PDFium.
+fn horizontal_text(angle: f32, cells: bool) -> bool {
+    angle.abs() < 1. || (cells && (angle.abs() - 360.).abs() < 1.)
+}
+
 fn inspect(
     page: &PdfPage<'_>,
     samples: &Specimens,
     coverage: &mut Coverage,
     mode: DigitMode,
+    cells: bool,
 ) -> Result<Vec<Finding>> {
     let (width, height, display) = page_geometry(page);
     if !display.upright {
@@ -446,7 +452,7 @@ fn inspect(
         }
         if !matches!(c.is_generated(), Ok(false))
             || unpainted(&c)
-            || !c.angle_degrees().is_ok_and(|a| a.abs() < 1.)
+            || !c.angle_degrees().is_ok_and(|a| horizontal_text(a, cells))
         {
             continue;
         }
@@ -505,7 +511,7 @@ pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, mode: DigitMode) -
             ..Default::default()
         };
         let pdf_page = pdf.pages().get((number - 1) as i32)?;
-        let findings = inspect(&pdf_page, &samples, &mut coverage, mode)
+        let findings = inspect(&pdf_page, &samples, &mut coverage, mode, false)
             .with_context(|| format!("Cannot audit page {number}"))?;
         ensure!(
             report.findings.len() + findings.len() <= MAX_FINDINGS,

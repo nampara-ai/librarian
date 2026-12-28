@@ -181,9 +181,15 @@ if __name__=='__main__':
     a,b,dest=map(Path,sys.argv[1:4])
     dest.mkdir(exist_ok=True, parents=True)
     totals={}
-    for arg in sys.argv[4:]:
+    args=sys.argv[4:]
+    root=HERE
+    if args and args[0]=='--second':
+        root=HERE/'second'
+        fault=run_path(str(root/'public/prepare.py'))['FAULT']
+        args=args[1:]
+    for arg in args:
         arm,path=arg.split('=',1)
         key={'full':'control','original':'public','altered':'public','shifted':'generated'}.get(arm,arm)
-        totals[arm]=compare(arm,HERE/key,Path(path),a,b,dest)
+        totals[arm]=compare(arm,root/key,Path(path),a,b,dest)
         print(arm,totals[arm].get('amounts',totals[arm]['work']),flush=True)
     (dest/'summary.json').write_text(json.dumps(totals,sort_keys=True,indent=2)+'\n')

@@ -423,13 +423,53 @@ fn inspect_page(
         return Ok(Vec::new());
     }
     let mut supported = BTreeMap::new();
+    let mut suspect = std::collections::BTreeSet::new();
+    let mut unresolved = std::collections::BTreeSet::new();
+    let cells = status.unchanged.is_some();
     if let Some(specimens) = specimens {
         let mut info = Coverage {
             page: status.page,
             ..Default::default()
         };
-        for f in inspect(page, specimens, &mut info, mode)? {
-            supported.insert(f.index, f.proposed);
+        let findings = inspect(page, specimens, &mut info, mode, cells)?;
+        if mode != DigitMode::Native {
+            for f in &findings {
+                supported.insert(f.index, f.proposed);
+            }
+        }
+        // A newly visible sign must not make an otherwise dubious digit
+        // trustworthy. Require reciprocal, independently repeated ink
+        // disagreements within one font before proposing a transposition.
+        if status.unchanged.is_some() && info.skipped.is_none() {
+            let mut native = Coverage {
+                page: status.page,
+                ..Default::default()
+            };
+            let swaps = if mode == DigitMode::Shifted {
+                inspect(page, specimens, &mut native, DigitMode::Native, true)?
+            } else {
+                findings
+            };
+            let mut pairs = BTreeMap::<_, Vec<_>>::new();
+            for f in swaps {
+                if f.original.is_ascii_digit()
+                    && let Ok(c) = chars.get(f.index)
+                {
+                    pairs
+                        .entry((c.font_name(), f.original, f.proposed))
+                        .or_default()
+                        .push(f.index);
+                }
+            }
+            for ((font, from, to), indices) in &pairs {
+                suspect.insert((font.clone(), *from));
+                suspect.insert((font.clone(), *to));
+                if pairs.contains_key(&(font.clone(), *to, *from)) {
+                    for &i in indices {
+                        supported.entry(i).or_insert(*to);
+                    }
+                }
+            }
         }
         if info.skipped.is_some() {
             status.skipped = info.skipped;
@@ -440,7 +480,7 @@ fn inspect_page(
     for c in chars.iter() {
         if !matches!(c.is_generated(), Ok(false))
             || unpainted(&c)
-            || !c.angle_degrees().is_ok_and(|a| a.abs() < 1.)
+            || !c.angle_degrees().is_ok_and(|a| horizontal_text(a, cells))
         {
             continue;
         }
@@ -469,6 +509,15 @@ fn inspect_page(
         }
         let raw = c.unicode_char().unwrap_or(char::REPLACEMENT_CHARACTER);
         let index = c.index();
+        // Retain suspect digits during segmentation. Withholding them
+        // earlier could split a single amount into two plausible fragments.
+        if raw.is_ascii_digit()
+            && !suspect.is_empty()
+            && !supported.contains_key(&index)
+            && suspect.contains(&(c.font_name(), raw))
+        {
+            unresolved.insert(index);
+        }
         let digit = supported
             .get(&index)
             .copied()
@@ -488,7 +537,7 @@ fn inspect_page(
     }
     let image = Raster::render(page, width, height)?;
     if status.unchanged.is_some() {
-        return Ok(cells::read(glyphs, &image, status));
+        return Ok(cells::read(glyphs, &image, status, &unresolved));
     }
     let mut flags = Vec::new();
     let mut start = 0usize;
@@ -537,7 +586,7 @@ fn run(
         count > 0 && page.is_none_or(|n| n >= 1 && n <= count),
         "Select a page from 1 to {count}"
     );
-    let specimens = (mode != DigitMode::Native)
+    let specimens = (with_cells || mode != DigitMode::Native)
         .then(|| Specimens::new(pdfium))
         .transpose()?;
     let mut out = AmountAudit {

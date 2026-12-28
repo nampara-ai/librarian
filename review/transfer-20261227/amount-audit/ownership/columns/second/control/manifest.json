@@ -1,0 +1,40 @@
+{
+  "sources": [
+    {
+      "id": "e045",
+      "url": "https://www.fqmd.org/wp-content/uploads/2022/04/20220411_Approved_Board-Mintues.pdf",
+      "host": "fqmd.org",
+      "sha256": "d12d613904a8e61300f3d57b48aa4fd8dcda38b0eacd8ca754574aaf7f41b86b",
+      "pages": 18,
+      "size": 329737,
+      "label_page": 15
+    },
+    {
+      "id": "e055",
+      "url": "https://oaec.org/wp-content/uploads/2026/02/OAEC-2024-Audited-Financial-Statements.pdf",
+      "host": "oaec.org",
+      "sha256": "462eea46f2c38fb836761ffe65950ae54a678535932c67e12d2f1a91997f24e5",
+      "pages": 21,
+      "size": 367233,
+      "label_page": 8
+    },
+    {
+      "id": "e056",
+      "url": "https://creative-capital.org/wp-content/uploads/2025/03/FY-24-Creative-Capital-Foundation-Audited-Financial-Statements.pdf",
+      "host": "creative-capital.org",
+      "sha256": "5452640e481bf1d1e2cd1a7e63bb15f4d7d742d57cc4efe38b5e854b3f4224db",
+      "pages": 23,
+      "size": 266802,
+      "label_page": 6
+    },
+    {
+      "id": "e143",
+      "url": "https://aepropertymanagement.com/wp-content/uploads/Basecamp-Proposed-2022-Budget-1st-Draft.pdf",
+      "host": "aepropertymanagement.com",
+      "sha256": "aca9f0a518f30613b310f9311d367ee34f65dd5e52d7376f5f355aed1f7c84d6",
+      "pages": 5,
+      "size": 340892,
+      "label_page": 1
+    }
+  ]
+}
