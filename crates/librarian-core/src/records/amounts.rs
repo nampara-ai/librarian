@@ -489,6 +489,160 @@ fn comparable(a: &Column, b: &Column) -> bool {
     false
 }
 
+// A residual describes one uninterrupted list. Resolve the printed
+// scope without ever looking for a combination of numbers that balances.
+fn stub(row: &Row) -> &str {
+    let Some(cell) = row.cells.first() else {
+        return "";
+    };
+    let mut text = cell.text.as_str();
+    // A baseline number can name a class or a level. Only strip
+    // an actual superscript reference when comparing category names.
+    if let Some(span) = cell
+        .spans
+        .last()
+        .filter(|s| s.superscript && s.end as usize == text.len())
+        && let Some((base, reference)) = text.split_at_checked(span.start as usize)
+        && !reference.is_empty()
+        && reference.bytes().all(|b| b.is_ascii_digit())
+    {
+        text = base;
+    }
+    text.trim()
+}
+
+// A rate in the name of an expense does not turn the expense into
+// a rate. Test explicit units and the measure at the end of the name.
+fn non_additive(label: &str) -> bool {
+    let s = label.trim_end_matches(|c: char| !c.is_alphabetic());
+    label.contains(['%', '‰'])
+        || s.to_ascii_lowercase().ends_with("basis points")
+        || s.split(|c: char| !c.is_alphabetic())
+            .next_back()
+            .is_some_and(|word| {
+                [
+                    "rate",
+                    "rates",
+                    "percentage",
+                    "percentages",
+                    "percent",
+                    "ratio",
+                    "ratios",
+                    "yield",
+                    "yields",
+                ]
+                .iter()
+                .any(|s| word.eq_ignore_ascii_case(s))
+            })
+}
+
+fn family(label: &str) -> Option<&str> {
+    let s = label.trim_end_matches(':').trim().strip_prefix("total")?;
+    if !s.is_empty() && !s.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(s.trim())
+}
+
+fn after_total(parent: &Row, terms: &[Row], target: &str, columns: &[Column]) -> bool {
+    // A transition to a separate named family must be supported by
+    // each term, or by a title explicitly naming the two siblings.
+    let prev = stub(parent).to_ascii_lowercase();
+    let Some(peer) = family(&prev) else {
+        return false;
+    };
+    let has_name = |s: &str| {
+        s.to_ascii_lowercase()
+            .strip_suffix(target)
+            .is_some_and(|p| p.is_empty() || p.ends_with(char::is_whitespace))
+    };
+    if target.is_empty() || peer.is_empty() || has_name(peer) || !has_name(stub(&terms[0])) {
+        return false;
+    }
+    if terms.iter().all(|r| has_name(stub(r))) {
+        return true;
+    }
+    if peer.len() > 100 || target.len() > 100 {
+        return false;
+    }
+    let pair = format!("{peer} and {target}");
+    columns.first().is_some_and(|c| {
+        c.path.iter().any(|p| {
+            p.len() <= 512
+                && p.to_ascii_lowercase()
+                    .strip_prefix(&pair)
+                    .is_some_and(|s| s.is_empty() || s.starts_with(char::is_whitespace))
+        })
+    })
+}
+
+fn checkable_scope(rows: &[Row], first: usize, end: usize, columns: &[Column]) -> bool {
+    let block = &rows[first..=end];
+    if block.len() < 3 || !block.iter().all(|r| r.complete_figures) {
+        return false;
+    }
+    let final_row = &rows[end];
+    // A printed rate, including units in the shared title, or a change
+    // of units in a row makes the full-width check unsafe.
+    if final_row
+        .figures
+        .iter()
+        .any(|v| columns[v.col as usize].path.iter().any(|s| non_additive(s)))
+        || block.iter().map(stub).any(|s| {
+            non_additive(s)
+                || s.split('(')
+                    .skip(1)
+                    .filter_map(|part| part.split_once(')'))
+                    .any(|(part, _)| unit(part))
+        })
+    {
+        return false;
+    }
+    let Some(parent) = first.checked_sub(1).map(|i| &rows[i]) else {
+        return true;
+    };
+    if parent.role == Kind::Header {
+        return true;
+    }
+    let total = stub(final_row).to_ascii_lowercase();
+    let Some(target) = family(&total) else {
+        return false;
+    };
+    if parent.role == Kind::Total {
+        return after_total(parent, &rows[first..end], target, columns);
+    }
+    if parent.role != Kind::Section {
+        return false;
+    }
+    let group = stub(parent)
+        .trim_end_matches(':')
+        .trim()
+        .to_ascii_lowercase();
+    if group.is_empty() || non_additive(&group) {
+        return false;
+    }
+    if target.is_empty() {
+        return first < 2
+            || matches!(rows[first - 2].role, Kind::Header | Kind::Total)
+            || (rows[first - 2].role == Kind::Section
+                && (first == 2 || rows[first - 3].role == Kind::Header))
+            || group.rsplit_once('(').is_some_and(|(name, scale)| {
+                !name.trim().is_empty() && scale.strip_suffix(')').is_some_and(unit)
+            });
+    }
+    // Preserve simple time panels. Names such as “Total other costs”
+    // and “Costs” still identify the same local group.
+    if group.len() == 4 && matches!(group.parse::<u16>(), Ok(1800..=2199)) {
+        return true;
+    }
+    let group = group.strip_prefix("components of ").unwrap_or(&group);
+    let agrees = |a: &str, b: &str| a == b || b.strip_suffix('s') == Some(a);
+    let mut terms = target.split_whitespace();
+    group
+        .split_whitespace()
+        .all(|part| terms.any(|term| agrees(part, term)))
+}
+
 fn check_block(rows: &[Row], columns: &[Column]) -> Option<Check> {
     let (total, terms) = rows.split_last()?;
     if terms.len() < 2 || rows.iter().any(|r| !r.complete_figures) {
@@ -620,7 +774,9 @@ pub(super) fn check(
         match row.role {
             Kind::Data => continue,
             Kind::Total => {
-                if let Some(check) = check_block(&rows[first..=i], columns) {
+                if checkable_scope(rows, first, i, columns)
+                    && let Some(check) = check_block(&rows[first..=i], columns)
+                {
                     if check.residuals.iter().any(|s| s != "0") {
                         review.insert("total_disagrees".into());
                     }
