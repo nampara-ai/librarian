@@ -1,6 +1,7 @@
 //! Fast deterministic parsing: crack the file, extract positioned words with
 //! font evidence plus everything drawn on the page, and rebuild layout without
 //! model calls.
+mod accents;
 mod cipher;
 mod clip;
 mod decoding;
@@ -1137,6 +1138,26 @@ struct Pending {
 }
 
 impl Pending {
+    fn compose(&mut self) {
+        let starts = self.runs.iter().map(|run| run.0 as usize);
+        let ends = starts.clone().skip(1).chain([self.text.len()]);
+        let parts = starts.zip(ends).map(|(from, to)| &self.text[from..to]);
+        let whole: Vec<Option<String>> = parts.clone().map(accents::composed).collect();
+        if whole.iter().all(Option::is_none) {
+            return;
+        }
+        let mut text = String::new();
+        let mut starts = Vec::new();
+        for (part, whole) in parts.zip(&whole) {
+            starts.push(text.len() as u32);
+            text.push_str(whole.as_deref().unwrap_or(part));
+        }
+        self.text = text;
+        for (run, start) in self.runs.iter_mut().zip(starts) {
+            run.0 = start;
+        }
+    }
+
     fn base(&self) -> (f32, f32) {
         let initial = match self.runs[..] {
             [(_, first, _), (1, second, _), ..] => {
@@ -2260,9 +2281,13 @@ fn mine_with(
                 if p.mend.any() {
                     *restored.entry(p.font).or_default() += p.mend;
                 }
+                let raised = raised_digits(&p, &chars, display);
+                if !studio && raised.is_none() {
+                    p.compose();
+                }
                 words.push(Word {
                     ink_font: None,
-                    superscript_start: raised_digits(&p, &chars, display),
+                    superscript_start: raised,
                     scripts: if studio { Vec::new() } else { p.scripts() },
                     marks: Marks::default(),
                     text: p.text,
@@ -2287,6 +2312,20 @@ fn mine_with(
                 });
             }
         };
+        let mut signs = chars.iter().filter_map(|c| c.unicode_char());
+        let accents = match !studio && signs.any(accents::spacing) {
+            true => accents::joined(chars.iter().map(|c| {
+                let bounds = c.tight_bounds().ok().map(&to_rect);
+                let read = match cipher.at(c.index()) {
+                    Some(better) => better.text.chars().next(),
+                    None => c.unicode_char(),
+                };
+                let bounds = bounds.filter(|r| r.finite() && r.w > 0.0);
+                (c.index(), read.unwrap_or('\0'), bounds)
+            })),
+            false => HashMap::new(),
+        };
+        let mut after_accent = false;
         let mut consumed_until = 0;
         let mut shifted = None;
         for character in chars.iter() {
@@ -2309,6 +2348,27 @@ fn mine_with(
                 c = text.next().unwrap_or(c);
                 tail = text.as_str();
                 mend = better.into();
+            }
+            // A generated blank behind such an accent only shows that it was
+            // drawn out of turn.
+            if std::mem::take(&mut after_accent)
+                && c == ' '
+                && matches!(character.is_generated(), Ok(true))
+            {
+                continue;
+            }
+            let mut accent = None;
+            match accents.get(&character.index()) {
+                Some(accents::Part::Accent) => {
+                    text_chars += 1;
+                    after_accent = true;
+                    continue;
+                }
+                Some(accents::Part::Letter(whole, bounds)) => {
+                    c = *whole;
+                    accent = Some(*bounds);
+                }
+                None => {}
             }
             // Some subset fonts map a painted glyph to a control code. A
             // real CR/LF inserted by PDFium has no ink. Keep the bounds of a
@@ -2380,6 +2440,7 @@ fn mine_with(
             if !bbox.finite() {
                 continue;
             }
+            let bbox = accent.map_or(bbox, |accent| bbox.union(&accent));
             let hidden = unpainted(&character);
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
