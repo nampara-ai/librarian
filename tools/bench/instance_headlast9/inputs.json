@@ -1,0 +1,82 @@
+{
+  "label_boxes": "4e953eb35e16a389e96eff2f2afbc9d0ba16c8211a60019fab95f9c3156b7f78",
+  "sources": {
+    "v0": {
+      "page": 69,
+      "panels": [
+        {
+          "cuts": [
+            369,
+            459,
+            528
+          ],
+          "joins": {},
+          "y": [
+            120,
+            710
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            369,
+            459,
+            528
+          ],
+          "joins": {},
+          "y": [
+            36,
+            270
+          ]
+        }
+      ],
+      "sha256": "c1dbdcfecbaca0f4ac58b3012c425b3b6af1977c36882f0377f741373164ef67",
+      "url": "https://s206.q4cdn.com/335170583/files/doc_financials/2018/ar/10K-2018.pdf",
+      "years": [
+        "2018",
+        "2017",
+        "2016"
+      ]
+    },
+    "v1": {
+      "page": 66,
+      "panels": [
+        {
+          "cuts": [
+            380,
+            448,
+            507
+          ],
+          "joins": {
+            "30": 2
+          },
+          "y": [
+            103,
+            683
+          ]
+        },
+        {
+          "carry": true,
+          "cuts": [
+            380,
+            448,
+            507
+          ],
+          "joins": {},
+          "y": [
+            46,
+            188
+          ]
+        }
+      ],
+      "sha256": "6549e0e70b9e3eff149116b8691ef2d453cbbe724b9b57dcd728fcc6769dc1ff",
+      "url": "https://s203.q4cdn.com/425142093/files/doc_financials/2017/ar/Annual-Report-2017.pdf",
+      "years": [
+        "2017",
+        "2016",
+        "2015"
+      ]
+    }
+  },
+  "truth": "751b4b90990e0cfdc527500bbddad077b85fbe70a4cc5e830779a53467fa34f7"
+}
