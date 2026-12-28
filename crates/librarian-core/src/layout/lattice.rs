@@ -605,9 +605,15 @@ fn bars(page: &PageInput) -> Vec<Rect> {
                 && (0.0..=4.5).contains(&short)
                 && long >= 12.0
                 && long >= 5.0 * short
-                && !boxes().any(|(other, t)| {
-                    t == *tone && other.w.min(other.h) > 4.5 && other.grow(1.0).intersection_area(r) > 0.0
-                })
+                && {
+                    let mut beside = boxes()
+                        .filter(|(b, _)| b.w.min(b.h) > 4.5)
+                        .filter(|(b, _)| b.grow(1.0).intersection_area(r) > 0.0)
+                        .map(|(_, tone)| tone)
+                        .peekable();
+                    // White shows only on shading.
+                    (!white(*tone) || beside.peek().is_some()) && !beside.any(|t| t == *tone)
+                }
         })
         .map(|(r, _)| {
             if r.w >= r.h {
@@ -617,6 +623,11 @@ fn bars(page: &PageInput) -> Vec<Rect> {
             }
         })
         .collect()
+}
+
+/// White on white paper cannot be seen.
+fn white(tone: u32) -> bool {
+    (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa)
 }
 
 /// The edges of cells that are shaded instead of ruled. A cell counts when it
@@ -644,11 +655,11 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         |a: &Rect, b: &Rect, by: f32| (a.x - b.x).abs() <= by && (a.right() - b.right()).abs() <= by;
     let mut tiles: Vec<(Rect, u32)> = surfaces(page)
         .into_iter()
-        .filter(|(r, _)| r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r))
+        .filter(|(r, tone)| {
+            !white(*tone) && r.w >= 6.0 && r.h >= 6.0 && r.w < 0.97 * page.width && !marked(r)
+        })
         .collect();
     tiles.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
-    let white = |tone: u32| (0..3).all(|part| (tone >> (8 * part)) & 0xff >= 0xfa);
-    let plain: Vec<bool> = tiles.iter().map(|(_, tone)| white(*tone)).collect();
     let tones: Vec<u32> = tiles.iter().map(|(_, tone)| *tone).collect();
     let mut tiles: Vec<Rect> = tiles.into_iter().map(|(r, _)| r).collect();
     let painted = tiles.len();
@@ -667,8 +678,6 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
             } else if gap > APART
                 && gap <= 1.6 * a.h.min(b.h)
                 && same_width(&a, &b, 2.0)
-                && !plain[i]
-                && !plain[j]
             {
                 let blank = Rect::from_edges(a.x, a.bottom(), a.right(), b.y);
                 if !tiles.iter().any(|t| t.intersection_area(&blank) > 0.1 * blank.area()) {
@@ -718,7 +727,6 @@ fn painted_edges(page: &PageInput) -> Vec<(Rect, bool)> {
         let own: Vec<usize> = group.iter().copied().filter(|&i| i < painted).collect();
         let striped = group.iter().all(|&i| same_width(&tiles[i], &tiles[group[0]], 2.0));
         let pattern = group.len() >= 3
-            && !own.iter().all(|&i| plain[i])
             && 2 * own.iter().filter(|&&i| holds(&tiles[i])).count() >= own.len()
             && (!striped
                 || 2 * group.iter().filter(|&&i| parted(&tiles[i])).count() >= group.len());

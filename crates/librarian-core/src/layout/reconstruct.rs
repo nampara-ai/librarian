@@ -996,6 +996,9 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     .collect();
                 super::tables::widen::widen(ctx, &mut table, &readings, &free);
                 super::tables::widen::crowned(ctx, &mut table, &free);
+                if super::tables::widen::partial(ctx, &table, &readings, &free) {
+                    continue;
+                }
             }
             for id in table.words() {
                 available[id as usize] = false;

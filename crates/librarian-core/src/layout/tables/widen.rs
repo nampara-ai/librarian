@@ -35,6 +35,37 @@ pub(in crate::layout) fn widen(
     grown
 }
 
+/// Does the reading of the text hold entries beside the rows of this grid that
+/// the grid leaves out? Then the lines frame only a part of the table.
+pub(in crate::layout) fn partial(
+    ctx: &Ctx,
+    table: &TableNode,
+    readings: &[TableNode],
+    free: &dyn Fn(u32) -> bool,
+) -> bool {
+    let edges = rows_of(table);
+    let own: std::collections::HashSet<u32> = table.words().collect();
+    let row = |id: u32| {
+        let y = ctx.word(id).bbox.cy();
+        (y > edges[0] && y < edges[edges.len() - 1])
+            .then(|| edges[1..].partition_point(|&e| e <= y))
+    };
+    let rows = |ids: &mut dyn Iterator<Item = u32>| {
+        let mut rows: Vec<usize> = ids.filter_map(row).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows.len()
+    };
+    let busy = rows(&mut table.words());
+    readings.iter().any(|reading| {
+        let shared = reading.words().filter(|id| own.contains(id)).count();
+        let mut outside = reading
+            .words()
+            .filter(|&id| !own.contains(&id) && free(id) && !ctx.word(id).rotated);
+        2 * shared > own.len() && 2 * rows(&mut outside) >= busy.max(3)
+    })
+}
+
 /// Column names printed directly above the top line, one over every column.
 /// They are read from the page itself: the reading of the text may have left
 /// them out.
@@ -185,7 +216,7 @@ fn beside(
         };
         let between = Rect::from_edges(gap.0, ink.y, gap.1.max(gap.0), ink.bottom());
         let pictured = ctx.page.images.iter().any(|r| r.intersection_area(&between) > 0.0);
-        if pictured || between.w > 0.5 * table.bbox.w {
+        if pictured || right && between.w > 0.5 * table.bbox.w {
             continue;
         }
         let mut rows: Vec<usize> = words.iter().map(|&id| row(ctx.word(id).bbox.cy())).collect();
@@ -309,6 +340,15 @@ fn stacked(
             .count()
             .max(2) as u32;
         let mut fitting: Vec<(&Outer, Vec<(u32, u32)>)> = Vec::new();
+        // "(in millions)" stands between the column names and the first line.
+        let units = |row: &Outer| {
+            let words = row.cells.iter().flat_map(|c| &c.words);
+            let mut text = words.map(|&id| ctx.word(id).text.as_str()).peekable();
+            row.cells.len() == 1
+                && text.peek().is_some_and(|t| t.starts_with('('))
+                && text.last().is_some_and(|t| t.ends_with(')'))
+        };
+        let mut waiting: Option<(&Outer, Vec<(u32, u32)>)> = None;
         for row in side {
             let gap = if above {
                 edge - row.ink.bottom()
@@ -321,11 +361,16 @@ fn stacked(
             else {
                 break;
             };
+            if above && waiting.is_none() && fitting.is_empty() && units(row) {
+                edge = row.ink.y;
+                waiting = Some((row, places));
+                continue;
+            }
             // A title, a note or the start of the next section fills some of
             // the columns or runs across several. A row of the table has an
             // entry in nearly every column, except above the row labels.
             // Group headings stand above a row of names already found.
-            let spans = above && !fitting.is_empty();
+            let spans = above && fitting.iter().any(|(_, places)| places.len() > 1);
             let filled = places
                 .iter()
                 .filter(|(from, to)| to - from == 1 || spans)
@@ -335,6 +380,7 @@ fn stacked(
                 break;
             }
             edge = if above { row.ink.y } else { row.ink.bottom() };
+            fitting.extend(waiting.take());
             fitting.push((row, places));
         }
         let kept = fitting.len();

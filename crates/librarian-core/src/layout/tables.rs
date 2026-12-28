@@ -303,7 +303,9 @@ pub(crate) fn from_grid(ctx: &Ctx, grid: &Grid, available: &[bool]) -> Option<Ta
     let mut table = ruled(ctx, grid, available, inside)?;
     let columns = refine::columns_of(&table);
     refine::unspan(ctx, &mut table, &columns);
+    refine::unstack(ctx, &mut table);
     drop_empty_tracks(&mut table);
+    refine::join_signs(ctx, &mut table);
     if table.cols == 1 {
         let words: Vec<u32> = table.cells.iter().flat_map(|c| c.words.clone()).collect();
         if written_across(lines_from(ctx, &words).iter(), table.bbox.w) {
