@@ -1,0 +1,49 @@
+{
+  "anchors": "e1eedb7410130adb13f12ddf90133673dc0594cc98987d92ee40a4ca8d985eeb",
+  "counts": {
+    "total": {
+      "absent": 86,
+      "claimed_absent": 0,
+      "duplicate": 0,
+      "emitted": 1010,
+      "exact": 808,
+      "held": 129,
+      "missing": 225,
+      "negative": 456,
+      "negative_exact": 353,
+      "pages": 10,
+      "repeated": 68,
+      "repeated_exact": 45,
+      "repeated_negative": 39,
+      "repeated_negative_exact": 27,
+      "reused": 0,
+      "rows": 373,
+      "targets": 1033,
+      "unknown_label": 0,
+      "unknown_period": 73,
+      "unsupported": 0,
+      "wrong_sign": 0,
+      "wrong_value": 0
+    }
+  },
+  "receipt": {
+    "code": {
+      "ledger.py": "456ccb7e9aa603f6a62ee54bf24ffa3aec70b8c27cf781a8b414439b7b3f8594",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "47ef16ccc84a2d18a5d0a402902193b2544f37b309a914eed8a1354375c66546",
+    "index": "e87d4336083dc12af2d0bd7ab584701b3fb75f088fee47301d2fd3963a986d71",
+    "prior": "47ef16ccc84a2d18a5d0a402902193b2544f37b309a914eed8a1354375c66546",
+    "stats": {
+      "cells": 1010,
+      "documents": 10,
+      "held": 129,
+      "links": 0,
+      "pages": 10,
+      "rows": 366
+    }
+  },
+  "reference": "73548df573aa1d654c578ee1851902292b0aa3f8523268fe4572597ab7112623",
+  "scorer": "65ec38ef88b51bf7e2de33dbf9649303a6f1c0d0ce73680574006ec0d48d96e6",
+  "study": "fresh"
+}

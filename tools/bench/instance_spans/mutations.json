@@ -1,0 +1,10 @@
+{
+  "artifacts": "2d267784b015beaa627ce8414e70806f958a346ecc31365f249d7f797d0d737e",
+  "key": "f1fee0292c1f8ff90a03cb5dc30b0135ab636ba1866f264cc959fa3b4a60657b",
+  "reader": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0",
+  "stats": {
+    "complete_recoveries": 88,
+    "conflict_vetoes": 12,
+    "unsupported_unchanged": 38
+  }
+}

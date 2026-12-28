@@ -1,0 +1,66 @@
+{
+  "adverse": {
+    "artifacts": "8e835aaa8e0736fc7baa87138108612de9872d5e8b81dbd5125068cbe848a9de",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 32
+    }
+  },
+  "audit": {
+    "artifacts": "a3f46f3833285a98bd9758fa0ca00ef63fe76d1dc06306bc75a16738bd8a67e2",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 40
+    }
+  },
+  "blind": {
+    "artifacts": "0c6859c013bf1e78a9a2c5c01db152bf3e568371b86e470d83c33f777d7ce64c",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 60
+    }
+  },
+  "confirmation": {
+    "artifacts": "2955ee90d566b1b26ba7ce3bd6b3009c05653f87b2524333c3030aabd400edd2",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 30
+    }
+  },
+  "interventions": {
+    "artifacts": "f03df2bcf6f59a372d2291b03933fc8131c9f033e3fa411d4efead496f30123a",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 36
+    }
+  },
+  "lastmarks": {
+    "artifacts": "8ff774bb9d5d8ebe73733b9171cae552f41fcc9e888b29531b6ac75d984d6956",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 32
+    }
+  },
+  "safety": {
+    "artifacts": "d5a8e359237e12e9873e7c6bc06b914d5563ff74137d31c96ac4253688584f14",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 24
+    }
+  },
+  "signcheck": {
+    "artifacts": "b9edc9a5fb72d5227a45846337b4528d4d5704b05934130960fdb35b93a8e8b0",
+    "reader": "af90cab334cd3ca110246e11c42da99ff1f782ca1837159debd83d638ce0daa7",
+    "stats": {
+      "changed": 0,
+      "documents": 72
+    }
+  }
+}

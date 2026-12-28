@@ -1,0 +1,14 @@
+{
+  "artifacts": "66f6b4db80328ebbc3841ee3487d761e816316bffaeb75bc731e7e8fb628895e",
+  "checks": [
+    "intact_amounts",
+    "retained_caption",
+    "idempotent",
+    "separate_caption",
+    "competing_department",
+    "shifted_parent",
+    "changed_unit"
+  ],
+  "key": "9e97a1829de5a33a6bbdb71bd67513668cb00b29fd565483a68c2193c632c016",
+  "reader": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+}
