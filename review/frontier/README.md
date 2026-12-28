@@ -277,6 +277,34 @@ The pass is better on 8 files and worse on 11. Its evidence from decimal numbers
 
 **Icons in HTML.** On 577 office and HTML files, 40 changed. Descriptions of icons are now read. Some of them are noise, such as "line" or "next page". Two faults were repaired: a description was joined to the next word ("flagNew Zealand"), and a picture between two list items ended the list.
 
+## Names as people type them, 2026-12-28
+
+The sorter was good at the names we gave it and nearly blind to the names people type. With "invoices" for "invoice" it was right in 39 % of the cases instead of 87 % (six kinds to choose from). It had learned from file names, and there the word for a kind stands in the singular.
+
+A colleague without sight of our lists wrote six names for each of 41 kinds. We looked at the first three and only at totals of the last three. The model was not trained again. A name is now brought to the usual kinds: many become one, a list of 815 other names is searched, and the table of word meanings that the schema work uses (16 numbers for each word) covers the rest.
+
+| Names, 978 web documents, right of six kinds | Before | After |
+| --- | --- | --- |
+| The usual ones | 87 % | 89 % |
+| In the plural | 39 % | 88 % |
+| Other words, looked at | 32 % | 86 % |
+| Other words, not looked at | 38 % | 81 % |
+
+* A table with 64 numbers for each word is hardly better than the one with 16 that the program already holds.
+* A meaning that is only somewhat close must not count. With a low limit more names are understood, but unlisted names such as the title of a project are pulled to a wrong kind. The limit is now high, and the list does most of the work.
+* Two names that stand for one usual kind ("Schedule A" and "Schedule C") are now told apart by the printed text alone.
+* On single pages from the middle of a document the sorter is weak: 0.60 macro F1 on six kinds, where a commercial classifier has 0.88. It learned from the beginnings of documents.
+
+The sorter itself is not in the public branch. Its models learned from texts of web files, and whether they may be given away is an open question for the owner.
+
+## Memory of the reader of scans, 2026-12-28
+
+A scan of 50 pages came back with 50 empty pages. The reading process had grown past its limit and was stopped, was started again in the same way, was stopped again, and then the file was read without OCR. Three faults, each harmless alone.
+
+* The inference library keeps the largest block it ever needed for each model. Pages of different sizes let it grow with every page. It now gives the memory back after each run. Other settings of the library and of the memory allocator changed nothing.
+* The second attempt after a stop now runs with one page at a time. The same 50 pages need 0.95 GB then, and their Markdown is identical.
+* The third attempt leaves out OCR, models and pictures. The report now says so and names the pages that were not read. A reader who sees empty pages cannot know why.
+
 ## Two rules for records that were not built, 2026-12-28
 
 The records of annual reports were compared with the annotations of FinTabNet.c, on the development companies only.
