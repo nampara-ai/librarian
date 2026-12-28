@@ -269,6 +269,25 @@ fn occupied(image: &Raster, left: f32, right: f32, base: f32, cap: f32) -> bool 
     false
 }
 
+// A sign in its own column can belong to a different record. Suppress the
+// proposal if either next glyph on the same line looks like an isolated sign.
+// The raw character may itself be mapped to a space, digit or arbitrary letter.
+fn detached(g: &Glyph, image: &Raster, base: f32, cap: f32, leading: bool) -> bool {
+    if (g.baseline - base).abs() > 0.25 * cap || g.currency() {
+        return false;
+    }
+    let r = g.bbox;
+    let mark = Ink::read(image, r).and_then(|ink| ink.mark(r, base, cap));
+    // A closing arc on the left belongs with earlier text. Likewise an
+    // opening arc on the right. Raw text cannot override a visible arc.
+    if let Some(c @ ('(' | ')')) = mark {
+        return leading == (c == '(');
+    }
+    matches!(mark, Some('-' | '+'))
+        || matches!(standard(g.raw), '-' | '+' | '(' | ')')
+        || (r.w >= 1.5 * r.h && r.cy() < base && r.cy() > base - cap)
+}
+
 fn check(
     run: &[Glyph],
     before: Option<&Glyph>,
@@ -334,20 +353,25 @@ fn check(
     if !spelling(&proposed) {
         return None;
     }
-    let first = run.first()?;
-    let last = run.last()?;
-    let mut left = bbox.x - cap;
-    let mut right = bbox.right() + cap;
-    let unit =
-        |g: &Glyph| g.currency() && (g.baseline - base).abs() < 0.2 * cap && g.bbox.h > 0.75 * cap;
-    if let Some(g) = before.filter(|g| unit(g) && g.separate_unit(first)) {
+    // Look across the white space to the next token, including places
+    // where PDFium omitted a glyph. Bound empty margins to a short field.
+    let aligned = |g: &&Glyph| (g.baseline - base).abs() <= 0.25 * cap;
+    let prev = before.filter(aligned).filter(|g| g.bbox.right() < bbox.x);
+    let next = after.filter(aligned).filter(|g| g.bbox.x > bbox.right());
+    let field = bbox.w.clamp(4. * cap, 12. * cap);
+    let mut left = bbox.x - field;
+    let mut right = bbox.right() + field;
+    if let Some(g) = prev {
         left = left.max(g.bbox.right());
     }
-    if let Some(g) = after.filter(|g| unit(g) && last.separate_unit(g)) {
+    if let Some(g) = next {
         right = right.min(g.bbox.x);
     }
+    let loose_sign = prev.is_some_and(|g| detached(g, image, base, cap, true))
+        || next.is_some_and(|g| detached(g, image, base, cap, false));
     let ink = |a, b| occupied(image, a, b, base, cap);
-    if ink(left, bbox.x)
+    if loose_sign
+        || ink(left, bbox.x)
         || ink(bbox.right(), right)
         || run
             .windows(2)
@@ -599,6 +623,31 @@ mod tests {
         assert!(first.adjacent(&glyph(2, 18., '0')));
         assert!(!first.adjacent(&glyph(3, 18., '£')));
         assert!(!first.adjacent(&glyph(3, 40., '0')));
+    }
+
+    #[test]
+    fn withhold_for_a_separate_minus_on_the_same_line() {
+        let image = Raster {
+            width: 64,
+            height: 32,
+            stride: 64,
+            pixels: vec![255; 64 * 32],
+            sx: 1.,
+            sy: 1.,
+        };
+        let mut g = Glyph {
+            index: 0,
+            bbox: Rect::new(2., 14., 6., 1.),
+            raw: 'Q',
+            em: 14.,
+            baseline: 20.,
+            digit: None,
+        };
+        assert!(detached(&g, &image, 20., 10., true));
+        assert!(!detached(&g, &image, 10., 10., true));
+        g.bbox = Rect::new(2., 10., 6., 10.);
+        g.raw = '3';
+        assert!(!detached(&g, &image, 20., 10., true));
     }
 
     #[test]
