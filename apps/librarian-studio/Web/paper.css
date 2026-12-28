@@ -21,7 +21,8 @@
 .paper-cell:has(.cell-symbol){container-type:size;display:grid;place-items:center}
 .cell-symbol{position:relative;overflow:hidden;width:min(100cqw,100cqh * var(--aspect));aspect-ratio:var(--aspect)}
 .cell-focus{position:absolute;pointer-events:none;background:#00887914;box-shadow:inset 0 0 0 2px #008879,inset 0 0 0 3px #ffffffad}
-.drawing .cell-focus{display:none}
+.cell-link{position:absolute;pointer-events:none;background:#146aca1c;outline:1.5px dashed #146aca;outline-offset:-1px}
+.drawing :is(.cell-focus,.cell-link){display:none}
 .picture-outline,.block-outline{outline:1px solid #1466be50}
 .picture-outline{outline:1px dashed #157f7f9c}
 .sheet .tracking{outline:1.5px solid #1984f3;background:#3896f412}

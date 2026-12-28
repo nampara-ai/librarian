@@ -257,3 +257,12 @@ ad36bba74ac2c05774913f606858b5a6e6e864f2:review/records/arbitration/results/init
 f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:125
 f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:172
 f68cb5746b44ad152b41d42684d8396cc16dc4b6:review/records/arbitration/results/second/signcheck.json:generic-api-key:78
+
+# Historical instance_spans label-file SHA-256 receipts. Verified at 764de8c0.
+# measure.py LOCKS and forensic_counter/score.py LOCK
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/caption.json:generic-api-key:12
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/counter-results.json:generic-api-key:912
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/mutations.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/payroll-first.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/payroll-replay.json:generic-api-key:3
+764de8c05f8297bdedc2c8b0060c2cda0d20f58d:tools/bench/instance_spans/utility.json:generic-api-key:3
