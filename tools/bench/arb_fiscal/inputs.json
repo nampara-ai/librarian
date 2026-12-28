@@ -1,0 +1,327 @@
+{
+  "lock": "a44eac116f631feb9b22be3af8f738aebc323155489b96efa415f4d15bb453a8",
+  "sources": {
+    "k000": {
+      "cuts": [
+        368.4,
+        460.9,
+        511.1
+      ],
+      "file": "f01.pdf",
+      "page": 69,
+      "sha256": "72ab242211541d95860c182e5e6fcb5f2beeb655d0957a8f0d13a70dd5ad2f43",
+      "url": "https://s202.q4cdn.com/314366415/files/doc_downloads/2026/2025-10-K-Filed-FINAL.pdf",
+      "wraps": [],
+      "y": [
+        89,
+        576
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k001": {
+      "cuts": [
+        347.2,
+        421.3,
+        491.1
+      ],
+      "file": "f03.pdf",
+      "page": 57,
+      "sha256": "c093c7d1a8832087c0b543a96f87e9c42a225c0dc53c4cc81bd718f3dec260d3",
+      "url": "https://s22.q4cdn.com/673663790/files/doc_financials/2025/ar/2025-Form-10-K-Final-02-19-26.pdf",
+      "wraps": [],
+      "y": [
+        116,
+        723
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k002": {
+      "cuts": [
+        338.4,
+        440.2,
+        516.9
+      ],
+      "file": "f04.pdf",
+      "page": 61,
+      "sha256": "ae400f7da9f308287686856649a317a27b3cb43dc82fb05f37443597f565714f",
+      "url": "https://s21.q4cdn.com/165405286/files/doc_financials/2025/ar/d6d59334-570b-453f-8c55-30d0bda96a8e.pdf",
+      "wraps": [
+        [
+          28,
+          39,
+          39
+        ],
+        [
+          31,
+          43,
+          43
+        ]
+      ],
+      "y": [
+        132,
+        582
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k003": {
+      "cuts": [
+        345.0,
+        421.4,
+        483.2
+      ],
+      "file": "f06.pdf",
+      "page": 47,
+      "sha256": "63196177ef83756ddfaff5aacda547f0eabac4669c0f6144bcee8401cd8cfbfc",
+      "url": "https://s2.q4cdn.com/299287126/files/doc_financials/2026/ar/Amazon-2025-Annual-Report.pdf",
+      "wraps": [
+        [
+          0,
+          5,
+          5
+        ],
+        [
+          2,
+          10,
+          10
+        ]
+      ],
+      "y": [
+        112,
+        576
+      ],
+      "years": [
+        "2023",
+        "2024",
+        "2025"
+      ]
+    },
+    "k004": {
+      "cuts": [
+        356.1,
+        455.1,
+        524.8
+      ],
+      "file": "f08.pdf",
+      "page": 63,
+      "sha256": "1107937317db5b869510800189f25ae51bf374b9c4a1cd97f6404fd0e7eafe4d",
+      "url": "https://s26.q4cdn.com/317237604/files/doc_financials/2025/ar/10-K.pdf",
+      "wraps": [
+        [
+          36,
+          45,
+          45
+        ]
+      ],
+      "y": [
+        111,
+        684
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k005": {
+      "cuts": [
+        315.0,
+        453.7,
+        524.7
+      ],
+      "file": "f10.pdf",
+      "page": 68,
+      "sha256": "9229d5dfc24cc64f051cbf965d67d909436ecc267fefc05894f38fa4d2f29dce",
+      "url": "https://s25.q4cdn.com/348864144/files/doc_financials/2025/q4/24176caa-aa32-436a-9920-9d977be1fbfd.pdf",
+      "wraps": [],
+      "y": [
+        91,
+        712
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k006": {
+      "cuts": [
+        370,
+        484,
+        538
+      ],
+      "file": "f12.pdf",
+      "page": 64,
+      "sha256": "fb9b544862d06bf7f169eb1fcf818129e71daa3c5ff92bf2eb98676a54af3f53",
+      "url": "https://s22.q4cdn.com/911189824/files/doc_financials/2025/ar/Form-10-K-for-year-ended-2025.pdf",
+      "wraps": [],
+      "y": [
+        94,
+        650
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k007": {
+      "cuts": [
+        313.3,
+        416.6,
+        494.5
+      ],
+      "file": "f13.pdf",
+      "page": 76,
+      "sha256": "cb74a11ba641299d8c96d6e4fcf274492d2fb0dbaf36332f052144bc8275cb3f",
+      "url": "https://s21.q4cdn.com/861911615/files/doc_financials/2025/ar/b0a454df-7a64-41f2-b511-ef38ac67c4e6.pdf",
+      "wraps": [],
+      "y": [
+        85,
+        392
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k008": {
+      "cuts": [
+        319.2,
+        459.8,
+        505.0
+      ],
+      "file": "f14.pdf",
+      "page": 64,
+      "sha256": "599d3599406ce9de3dc4e123f2b9309b554bd6cc60360b6549d61034a3d31fbb",
+      "url": "https://s27.q4cdn.com/273397814/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+      "wraps": [],
+      "y": [
+        106,
+        557
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k009": {
+      "cuts": [
+        263.1,
+        433.1,
+        516.2
+      ],
+      "file": "f16.pdf",
+      "page": 69,
+      "sha256": "b833db989eddf377f8962cfe05f6ddbf44347d01d5e46dda823ee9704049ff37",
+      "url": "https://s205.q4cdn.com/556706552/files/doc_financials/2025/ar/2025-Annual-Report-10-K.pdf",
+      "wraps": [],
+      "y": [
+        106,
+        450
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k010": {
+      "cuts": [
+        367.4,
+        436.7,
+        498.2
+      ],
+      "file": "f18.pdf",
+      "page": 113,
+      "sha256": "3584b526e9be14739646ae51209a84b03c4b2ff31573b489bb22d39417217cfa",
+      "url": "https://s26.q4cdn.com/747928648/files/doc_financials/2025/ar/American-Express-Annual-Report-2025.pdf",
+      "wraps": [],
+      "y": [
+        64,
+        505
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k011": {
+      "cuts": [
+        335.8,
+        422.6,
+        488.6
+      ],
+      "file": "f19.pdf",
+      "page": 55,
+      "sha256": "e82c1158fbbac3da8ba92e34a7ad07fd086342273001e6deeb716c586a5f6b67",
+      "url": "https://s22.q4cdn.com/891946778/files/doc_financials/2025/q4/GD-2025-10-K.pdf",
+      "wraps": [],
+      "y": [
+        98,
+        540
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k012": {
+      "cuts": [
+        341.5,
+        426.4,
+        492.6
+      ],
+      "file": "f21.pdf",
+      "page": 59,
+      "sha256": "4abc53cbc47de8ab28ede20e34f9a480936ae945ad80d95f77a819225008e856",
+      "url": "https://s21.q4cdn.com/496026207/files/doc_financials/2025/ar/2025-Annual-Report.pdf",
+      "wraps": [],
+      "y": [
+        96,
+        723
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "k013": {
+      "cuts": [
+        299.1,
+        420.9,
+        499.1
+      ],
+      "file": "f22.pdf",
+      "page": 74,
+      "sha256": "81570370f90f67d43a3e43925fba9546b1e89ae2b6e1737849046d0238ec0b31",
+      "url": "https://s203.q4cdn.com/463220948/files/doc_financials/2025/q4/SW-10K-December-31-2025.pdf",
+      "wraps": [],
+      "y": [
+        120,
+        606
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
