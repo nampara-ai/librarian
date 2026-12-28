@@ -2,7 +2,7 @@
 //! replace a cell. A cell address is scoped to the exact layout artifact.
 mod amounts;
 mod bands;
-mod calendar;
+mod continuation;
 mod roles;
 
 use crate::layout::{self, Cell, Document, Element, Role, Tier};
@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use amounts::{Check, Figure, Swap};
-pub use bands::{Band, Link, Relation};
+pub use bands::{Band, Link};
+pub use continuation::UnitSource;
 pub use roles::Kind;
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
@@ -23,13 +24,52 @@ const SOURCE: &str = "Invalid or repeated source reference in parse layout";
 struct Input {
     source_blake3: String,
     document: Document,
+    // Compact layouts omit these. Digital readers can write an empty list
+    // even when the document summaries count many words.
+    pages: Option<Vec<WordPage>>,
+}
+
+#[derive(Deserialize)]
+struct WordPage {
+    number: u32,
+    width: Option<f32>,
+    height: Option<f32>,
+    words: Vec<WordSlot>,
+}
+
+// Validate the saved word shape without retaining a second transcript.
+#[derive(Deserialize)]
+struct SavedWord {
+    #[serde(rename = "text")]
+    _text: String,
+    bbox: layout::Rect,
+}
+
+#[derive(Deserialize)]
+#[serde(from = "SavedWord")]
+struct WordSlot {
+    valid_box: bool,
+    claimed: bool,
+}
+
+impl From<SavedWord> for WordSlot {
+    fn from(word: SavedWord) -> Self {
+        Self {
+            valid_box: valid_box(word.bbox),
+            claimed: false,
+        }
+    }
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct Report {
     pub schema: String,
     pub layout_blake3: String,
+    /// Digest declared by the layout.
     pub source_blake3: String,
+    /// True only when an explicitly supplied file matched source_blake3.
+    /// The match establishes no claim about the accuracy or authorship of the layout.
+    pub source_verified: bool,
     pub format: String,
     pub tables: Vec<Table>,
     pub cells: usize,
@@ -45,10 +85,11 @@ pub struct Table {
     pub cols: u32,
     pub header_rows: u32,
     pub header_source: String,
-    /// Stand-alone title or unit rows above a supported period block.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub caption_rows: Vec<u32>,
     pub columns: Vec<Column>,
+    /// Separate reference to omitted unit labels. Physical header coordinates
+    /// always point into this table, even on a continuation page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit_source: Option<UnitSource>,
     pub records: Vec<Row>,
     pub checks: Vec<Check>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,6 +132,92 @@ fn charge(remaining: &mut usize, n: usize) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn valid_box(r: layout::Rect) -> bool {
+    // Zero boxes are normal for digital tables. Rotated or cropped text
+    // need not lie wholly inside the page or the cell's drawn rectangle.
+    r.finite() && r.w >= 0. && r.h >= 0. && r.right().is_finite() && r.bottom().is_finite()
+}
+
+fn check_references(
+    doc: &Document,
+    pages: &BTreeMap<u32, &layout::PageSummary>,
+    positioned: Vec<WordPage>,
+) -> Result<(), &'static str> {
+    // Allocate ownership only for actual word slots, never a declared count.
+    if !positioned.is_empty() && positioned.len() != pages.len() {
+        return Err(SOURCE);
+    }
+    let mut slots = BTreeMap::new();
+    for p in positioned {
+        let summary = pages.get(&p.number).ok_or(SOURCE)?;
+        if p.words.len() != summary.words as usize
+            || p.width.is_some_and(|w| w != summary.width)
+            || p.height.is_some_and(|h| h != summary.height)
+            || slots.insert(p.number, p.words).is_some()
+        {
+            return Err(SOURCE);
+        }
+    }
+    let mut ids = BTreeSet::new();
+    for e in &doc.elements {
+        if e.id.trim().is_empty()
+            || !ids.insert(e.id.as_str())
+            || !pages.contains_key(&e.page)
+            || (e.role != Role::Table && (!e.cells.is_empty() || e.rows != 0 || e.cols != 0))
+        {
+            return Err(SOURCE);
+        }
+        // Reconstruction counts cell words once. Check the table's
+        // aggregate, when present, before projection sorts the cells.
+        let cells = e.cells.iter().flat_map(|c| &c.words);
+        let direct = if e.cells.is_empty() {
+            e.words.as_slice()
+        } else {
+            if !e.words.is_empty() && e.words.iter().ne(cells.clone()) {
+                return Err(SOURCE);
+            }
+            &[]
+        };
+        let page = slots
+            .get_mut(&e.page)
+            .map(Vec::as_mut_slice)
+            .unwrap_or_default();
+        for &id in direct.iter().chain(cells) {
+            let word = page.get_mut(id as usize).ok_or(SOURCE)?;
+            if word.claimed || (e.role == Role::Table && !word.valid_box) {
+                return Err(SOURCE);
+            }
+            word.claimed = true;
+        }
+    }
+    if slots.values().flatten().any(|word| !word.claimed) {
+        return Err(SOURCE);
+    }
+    Ok(())
+}
+
+// The Office builder can save a character discrepancy as a page-one
+// finding. Only that specific recorded discrepancy is a review result.
+fn reported_character_mismatch(doc: &Document) -> bool {
+    let s = &doc.stats;
+    let reason = format!(
+        "{} characters in the file and {} in the result; compare with the original",
+        s.chars_in, s.chars_out
+    );
+    doc.format != "pdf"
+        && s.hyphens_removed == 0
+        && s.hyphens_kept == 0
+        && doc.pages.iter().all(|p| p.width == 0. && p.height == 0.)
+        && doc
+            .pages
+            .first()
+            .is_some_and(|p| p.number == 1 && p.tier == Tier::Review)
+        && doc
+            .routing
+            .first()
+            .is_some_and(|r| r.page == 1 && r.tier == Tier::Review && r.reasons.contains(&reason))
+}
+
 /// Read the exact bytes of a parse artifact, including any newline. The
 /// source digest is a declaration from that artifact. Pin the layout digest
 /// to the successful parse receipt when a caller needs an integrity check.
@@ -105,53 +232,62 @@ pub fn project(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'static 
     let Input {
         source_blake3,
         document: doc,
+        pages: positioned,
     } = serde_json::from_slice(bytes).map_err(|_| "Expected a parse layout JSON file")?;
+    let positioned = positioned.unwrap_or_default();
     let stats = &doc.stats;
+    let character_mismatch = stats
+        .chars_out
+        .checked_add(u64::from(stats.hyphens_removed))
+        != Some(stats.chars_in);
     if doc.schema != layout::SCHEMA
         || blake3::Hash::from_hex(&source_blake3).is_err()
         || stats.elements as usize != doc.elements.len()
         || stats.pages as usize != doc.pages.len()
+        || u64::from(stats.words) != doc.pages.iter().map(|p| u64::from(p.words)).sum::<u64>()
         || stats.unassigned_words != 0
         || stats.duplicated_words != 0
-        || stats.chars_out.checked_add(stats.hyphens_removed as u64) != Some(stats.chars_in)
+        || (character_mismatch && (!positioned.is_empty() || !reported_character_mismatch(&doc)))
     {
         return Err("Unsupported layout or inconsistent parse accounting");
     }
     let pages: BTreeMap<_, _> = doc.pages.iter().map(|p| (p.number, p)).collect();
-    if pages.len() != doc.pages.len() || pages.contains_key(&0) {
+    if pages.len() != doc.pages.len()
+        || pages.contains_key(&0)
+        || doc
+            .pages
+            .iter()
+            .any(|p| !p.width.is_finite() || !p.height.is_finite() || p.width < 0. || p.height < 0.)
+    {
         return Err(SOURCE);
     }
+    check_references(&doc, &pages, positioned)?;
     let mut result = Vec::new();
-    let mut ids = BTreeSet::new();
-    let mut words = BTreeSet::new();
     let mut budget = Budget {
         axes: 500_000,
         spans: 4_000_000,
         headers: 8 * 1024 * 1024,
     };
     let mut cells = 0;
+    let captions = continuation::captions(&doc.elements);
     for e in doc.elements {
-        if e.role != Role::Table && e.cells.is_empty() {
+        if e.role != Role::Table {
             continue;
         }
-        if e.id.is_empty() || !ids.insert(e.id.clone()) || e.role != Role::Table {
-            return Err(SOURCE);
-        }
         let page = pages.get(&e.page).ok_or(SOURCE)?;
-        for c in &e.cells {
-            for &word in &c.words {
-                if word >= page.words || !words.insert((e.page, word)) {
-                    return Err(SOURCE);
-                }
-            }
-        }
         cells += e.cells.len();
-        result.push(table(e, page.tier, &mut budget)?);
+        let mut projected = table(e, page.tier, &mut budget)?;
+        if character_mismatch {
+            projected.review.insert("character_count_mismatch".into());
+        }
+        result.push(projected);
     }
+    continuation::link(&mut result, captions);
     Ok(Report {
         schema: "librarian-records-v1".into(),
         layout_blake3: digest,
         source_blake3,
+        source_verified: false,
         format: doc.format,
         tables: result,
         cells,
@@ -167,6 +303,9 @@ pub fn check_bands(bytes: &[u8], expected: Option<&str>) -> Result<Report, &'sta
 }
 
 fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static str> {
+    if !valid_box(e.bbox) || (e.rows == 0) != (e.cols == 0) {
+        return Err(INVALID);
+    }
     charge(&mut budget.axes, e.cols as usize)?;
     charge(&mut budget.axes, e.rows as usize)?;
     let mut records: Vec<_> = (0..e.rows)
@@ -194,9 +333,12 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             || c.col >= e.cols
             || c.rowspan > e.rows - c.row
             || c.colspan > e.cols - c.col
-            || !c.bbox.finite()
-            || c.bbox.w < 0.
-            || c.bbox.h < 0.
+            || !valid_box(c.bbox)
+            || c.spans.iter().any(|s| {
+                s.start >= s.end
+                    || !c.text.is_char_boundary(s.start as usize)
+                    || !c.text.is_char_boundary(s.end as usize)
+            })
         {
             return Err(INVALID);
         }
@@ -218,9 +360,7 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         }
     }
 
-    let mut caption_rows = Vec::new();
-    let (header_rows, header_source) =
-        roles::interpret(&mut records, e.cols, &mut caption_rows, &mut review);
+    let (header_rows, header_source) = roles::interpret(&mut records, e.cols, &mut review);
     let mut columns: Vec<_> = (0..e.cols)
         .map(|col| Column {
             col,
@@ -231,9 +371,6 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         .collect();
     let headers = &records[..header_rows as usize];
     for (index, row) in headers.iter().enumerate() {
-        if caption_rows.contains(&row.row) {
-            continue;
-        }
         let mut groups = roles::repeated_groups(&headers[index..], e.cols)
             .unwrap_or_default()
             .into_iter();
@@ -275,7 +412,16 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
             review.insert("inferred_group".into());
         }
     }
-    review_paths(&columns, &mut review);
+    let mut seen = BTreeMap::new();
+    for col in &columns {
+        if !col.path.is_empty()
+            && seen
+                .insert(&col.path, &col.header_cells)
+                .is_some_and(|previous| previous != &col.header_cells)
+        {
+            review.insert("duplicate_header_path".into());
+        }
+    }
     let checks = amounts::check(&mut records, &columns, &mut review);
     Ok(Table {
         element: e.id,
@@ -285,49 +431,13 @@ fn table(e: Element, tier: Tier, budget: &mut Budget) -> Result<Table, &'static 
         cols: e.cols,
         header_rows,
         header_source: header_source.into(),
-        caption_rows,
         columns,
         records,
         checks,
+        unit_source: None,
         band: None,
         review,
     })
-}
-
-// Keep literal paths and cell references even if two displayed dates
-// could mean the same day. Match under a common date order and parent.
-// A spanning header repeated by expansion is still one printed cell.
-fn review_paths(columns: &[Column], review: &mut BTreeSet<String>) {
-    let mut dates = BTreeMap::new();
-    let mut seen = BTreeMap::new();
-    for col in columns {
-        if !col.path.is_empty()
-            && seen
-                .insert(&col.path, &col.header_cells)
-                .is_some_and(|previous| previous != &col.header_cells)
-        {
-            review.insert("duplicate_header_path".into());
-        }
-
-        let Some((leaf, parents)) = col.path.split_last() else {
-            continue;
-        };
-        match calendar::readings(leaf) {
-            Ok(None) => (),
-            Err(()) => {
-                review.insert("invalid_header_date".into());
-            }
-            Ok(Some(pair)) => {
-                for (order, day) in pair.into_iter().enumerate() {
-                    if let Some(previous) = dates.insert((parents, order, day), leaf)
-                        && previous != leaf
-                    {
-                        review.insert("possible_date_alias".into());
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

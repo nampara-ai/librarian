@@ -898,7 +898,7 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
             continue;
         }
         let rivalled = super::guide::rivalled(page, &grid.bbox);
-        if rivalled && grid.rows_only {
+        if grid.rows_only && (rivalled || super::guide::crosses_tables(page, &grid.bbox)) {
             continue;
         }
         let pictured = page.regions.iter().flatten().any(|r| {
@@ -1273,11 +1273,14 @@ fn page_elements(ctx: &Ctx, tally: &mut Tally) -> PageResult {
                     }
                     super::tables::columns::regroup(ctx, &mut table);
                 }
-                if table.confidence < 0.6 {
-                    uncertain_tables.push(table.bbox);
+                let second = super::tables::refine::separate_statement(ctx, &mut table);
+                for part in std::iter::once(table).chain(second) {
+                    if part.confidence < 0.6 {
+                        uncertain_tables.push(part.bbox);
+                    }
+                    elements.push(from_table(ctx, number, part, tally));
+                    flows.push(flow as u32);
                 }
-                elements.push(from_table(ctx, number, table, tally));
-                flows.push(flow as u32);
             }
             Node::Chart(_, at) => {
                 let chart = &drawn[at];

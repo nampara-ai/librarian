@@ -55,7 +55,7 @@ struct Cli {
 enum Command {
     /// Create a local editable PDF project with source, blocks, schemas and raw Markdown.
     Rip(studio::Rip),
-    /// Print source-addressed table records, inferred captions, headings and warnings about sections, dates, signs, identifiers or totals.
+    /// Print source-addressed table records and arithmetic review hints from an existing parse.
     Records {
         /// Input .layout.json from parse. Keep the output private.
         #[arg(required_unless_present = "schema")]
@@ -63,11 +63,15 @@ enum Command {
         /// Require this layout_blake3 from the successful parse receipt.
         #[arg(long, requires = "layout")]
         expect_layout: Option<String>,
-        /// Compare sparse ledger cells and headings with native PDF words and rules. Flags conflicting or missing readings. Requires parse --words.
+        /// Compare this file's bytes with the declared source_blake3.
+        /// This does not authenticate the layout.
+        #[arg(long, value_name = "PATH", requires = "layout")]
+        source: Option<PathBuf>,
+        /// Check sparse ledgers against native PDF word positions and drawn rules. Requires parse --words.
         #[arg(long, requires = "layout")]
         check_bands: bool,
         /// Print the JSON Schema of the records report.
-        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "check_bands"])]
+        #[arg(long, conflicts_with_all = ["layout", "expect_layout", "source", "check_bands"])]
         schema: bool,
     },
     /// Inspect, edit, undo, preview and publish an editable PDF project.
@@ -519,6 +523,21 @@ async fn cli_main() -> ExitCode {
     }
 }
 
+fn records_input(path: &std::path::Path) -> Result<(std::fs::File, u64)> {
+    #[cfg(unix)]
+    let file = {
+        // Opening a FIFO for reading can block before the regular-file check.
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        std::fs::File::from(open(path, flags, Mode::empty())?)
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    anyhow::ensure!(metadata.is_file(), "Expected a regular file");
+    Ok((file, metadata.len()))
+}
+
 async fn run(cli: Cli) -> Result<u8> {
     #[cfg(target_os = "macos")]
     librarian_native::config::read_distribution()?;
@@ -526,6 +545,7 @@ async fn run(cli: Cli) -> Result<u8> {
         Some(Command::Records {
             layout,
             expect_layout,
+            source,
             check_bands,
             schema,
         }) => {
@@ -537,17 +557,37 @@ async fn run(cli: Cli) -> Result<u8> {
                 serde_json::to_writer(&mut out, &schemars::schema_for!(records::Report))?;
             } else {
                 let path = layout.as_ref().context("Choose a parse layout")?;
-                let file = std::fs::File::open(path).context("Cannot open parse layout")?;
-                anyhow::ensure!(file.metadata()?.is_file(), "Expected a regular layout file");
-                let mut bytes = Vec::new();
-                file.take(records::MAX_BYTES as u64 + 1)
-                    .read_to_end(&mut bytes)?;
+                let (file, len) = records_input(path).context("Cannot open parse layout")?;
+                anyhow::ensure!(
+                    len <= records::MAX_BYTES as u64,
+                    "Parse layout exceeds 128 MiB"
+                );
+                let mut bytes = Vec::with_capacity(len as usize + 1);
+                file.take(len + 1).read_to_end(&mut bytes)?;
+                anyhow::ensure!(
+                    bytes.len() as u64 == len,
+                    "Layout size changed while reading"
+                );
                 let read = if *check_bands {
                     records::check_bands
                 } else {
                     records::project
                 };
-                let report = read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
+                let mut report =
+                    read(&bytes, expect_layout.as_deref()).map_err(anyhow::Error::msg)?;
+                if let Some(path) = source {
+                    let (file, len) = records_input(path).context("Cannot open original source")?;
+                    let mut hash = blake3::Hasher::new();
+                    let size = io::copy(&mut file.take(len.saturating_add(1)), &mut hash)?;
+                    anyhow::ensure!(size == len, "Source size changed while reading");
+                    anyhow::ensure!(
+                        hash.finalize()
+                            .to_hex()
+                            .eq_ignore_ascii_case(&report.source_blake3),
+                        "Source digest differs from the declaration in the parse layout"
+                    );
+                    report.source_verified = true;
+                }
                 report.serialize(&mut serde_json::Serializer::with_formatter(
                     &mut out,
                     parse_cmd::Coordinates,
