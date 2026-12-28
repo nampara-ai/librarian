@@ -10,8 +10,8 @@ from pathlib import Path
 import reader11 as pipeline
 
 ledger = pipeline.ledger
-measure = pipeline.windows.measure
-score = pipeline.windows.score
+measure = pipeline.pipeline.windows.measure
+score = pipeline.pipeline.windows.score
 
 
 def run(study, root, run, export=None):
