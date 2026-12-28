@@ -208,6 +208,129 @@ enum Kind {
 const CANDIDATES: usize = 48;
 const TABULAR: f32 = 0.25;
 
+// An index can wrap the page number to a line of its own. Treat the
+// printed delimiter and the number as a pair even across a font change.
+pub(super) fn reference_tail(ctx: &Ctx, line: &Line) -> bool {
+    line.words
+        .last()
+        .is_some_and(|&id| page_reference(&ctx.word(id).text))
+}
+
+pub(super) fn hanging_index(ctx: &Ctx, lines: &[Line]) -> bool {
+    if lines.len() < 12
+        || !lines.iter().flat_map(|l| &l.words).all(|&id| {
+            let w = ctx.word(id);
+            w.origin == super::Origin::Native && !w.rotated && !w.hidden && !w.leftward
+        })
+    {
+        return false;
+    }
+    let mut wraps = 0;
+    let mut entries = 0;
+    let mut last = None;
+    for line in lines {
+        let mut tail = line.words.iter().rev().map(|&i| ctx.word(i).text.as_str());
+        if let Some(page) = tail.next()
+            && page_reference(page)
+        {
+            match tail.next() {
+                Some(label) if label.ends_with(',') && label.chars().any(char::is_alphabetic) => {
+                    entries += 1
+                }
+                None if last.is_some_and(|prev: &Line| {
+                    prev.words
+                        .last()
+                        .is_some_and(|&id| ctx.word(id).text.ends_with(','))
+                        && line.bbox.x > prev.bbox.x + line.size
+                }) =>
+                {
+                    entries += 1;
+                    wraps += 1;
+                }
+                _ => {}
+            }
+        }
+        last = Some(line)
+    }
+    wraps >= 2 && entries * 3 >= lines.len()
+}
+
+// Some technical indexes print a long type name right across the gutter.
+// Only trust native stream order when it describes two descending columns
+// that independently pair wrapped labels with page references.
+fn printed_index(ctx: &Ctx, words: &[u32]) -> Option<Vec<Node>> {
+    let height = ctx.page.height;
+    if words.len() < 24 || words.len() > 6000 {
+        return None;
+    }
+    let mut breaks = words.windows(2).enumerate().filter(|(_, w)| {
+        word_baseline(ctx.word(w[0])) - word_baseline(ctx.word(w[1])) > 0.4 * height
+    });
+    let (at, _) = breaks.next()?;
+    if breaks.next().is_some() {
+        return None;
+    }
+    let regions = ctx.page.regions.as_ref()?;
+    if regions
+        .iter()
+        .any(|r| r.tabular() || r.kind == RegionKind::KeyValueRegion)
+    {
+        return None;
+    }
+    let furniture = |id, kind| {
+        regions
+            .iter()
+            .any(|r| r.kind == kind && r.bbox.contains_center(&ctx.word(id).bbox))
+    };
+    let (l, r) = words.split_at(at + 1);
+    let top = l
+        .iter()
+        .take_while(|&&id| furniture(id, RegionKind::PageHeader))
+        .count();
+    let bottom = r
+        .iter()
+        .rev()
+        .take_while(|&&id| furniture(id, RegionKind::PageFooter))
+        .count();
+    let (above, left) = l.split_at(top);
+    let (right, below) = r.split_at(r.len() - bottom);
+    let bounds = |ids: &[u32]| {
+        if ids.len() < 12
+            || ids.windows(2).any(|pair| {
+                let a = ctx.word(pair[0]);
+                let b = ctx.word(pair[1]);
+                word_baseline(a) - word_baseline(b) > 0.25 * word_size(a)
+            })
+        {
+            return None;
+        }
+        let lines = lines_from(ctx, ids);
+        if !hanging_index(ctx, &lines) {
+            return None;
+        }
+        let frame = union_all(lines.iter().map(|line| line.bbox));
+        let reach = lines.iter().map(|line| line.bbox.x).fold(frame.x, f32::max);
+        Some((frame, reach))
+    };
+    let (a, max_start) = bounds(left)?;
+    let (b, _) = bounds(right)?;
+    if a.overlap_y(&b) < 0.4 * height
+        || a.w.min(b.w) < 0.18 * ctx.page.width
+        || max_start >= b.x
+        || a.right() < b.x
+        || a.right() >= b.cx()
+    {
+        return None;
+    }
+    Some(
+        [above, left, right, below]
+            .into_iter()
+            .filter(|ids| !ids.is_empty())
+            .map(|ids| Node::Flow(ids.to_vec()))
+            .collect(),
+    )
+}
+
 pub(crate) fn segment(
     ctx: &Ctx,
     words: &[u32],
@@ -215,6 +338,11 @@ pub(crate) fn segment(
     rules: &[Rect],
     expected: Option<&[f32]>,
 ) -> Vec<Node> {
+    if atoms.is_empty()
+        && let Some(columns) = printed_index(ctx, words)
+    {
+        return columns;
+    }
     let mut entries: Vec<Entry> = words
         .iter()
         .map(|id| Entry {

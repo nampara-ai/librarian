@@ -1417,8 +1417,14 @@ fn page_elements(
         match node {
             Node::Flow(words) => {
                 for draft in flow_with_bookmarks(ctx, &words, titles) {
+                    // The following column may open with a lowercase name. A
+                    // completed index entry cannot continue as prose there.
+                    flows.push(if draft.complete_entry {
+                        u32::MAX
+                    } else {
+                        flow as u32
+                    });
                     elements.push(from_draft(number, draft, tally));
-                    flows.push(flow as u32);
                 }
             }
             Node::Table(mut table) => {
