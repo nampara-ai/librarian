@@ -1,0 +1,906 @@
+{
+  "challenges": {
+    "inkfull": {
+      "decisive": 1657,
+      "documents": 4,
+      "flagged": 1654,
+      "flagged_documents": 4,
+      "flagged_pages": 4,
+      "native_digits": 1752,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 1745,
+      "skipped_pages": 0
+    },
+    "inkoriginal": {
+      "decisive": 1657,
+      "documents": 4,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 1752,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 1745,
+      "skipped_pages": 0
+    },
+    "inkpartial": {
+      "decisive": 1657,
+      "documents": 4,
+      "flagged": 326,
+      "flagged_documents": 4,
+      "flagged_pages": 4,
+      "native_digits": 1752,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 1745,
+      "skipped_pages": 0
+    },
+    "pua_hold": {
+      "decisive": 2026,
+      "documents": 8,
+      "flagged": 657,
+      "flagged_documents": 6,
+      "flagged_pages": 6,
+      "native_digits": 1266,
+      "pages": 8,
+      "pages_without_decision": 0,
+      "private_use": 1138,
+      "sampled": 2356,
+      "skipped_pages": 0
+    },
+    "shifted_hold": {
+      "decisive": 2040,
+      "documents": 10,
+      "flagged": 833,
+      "flagged_documents": 6,
+      "flagged_pages": 6,
+      "native_digits": 516,
+      "other_ascii": 3094,
+      "pages": 10,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 3155,
+      "skipped_pages": 0
+    },
+    "typehold": {
+      "decisive": 1220,
+      "documents": 12,
+      "flagged": 536,
+      "flagged_documents": 9,
+      "flagged_pages": 9,
+      "native_digits": 1304,
+      "pages": 12,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 1304,
+      "skipped_pages": 0
+    }
+  },
+  "development": {
+    "all": {
+      "decisive": 41191,
+      "documents": 165,
+      "flagged": 2692,
+      "flagged_documents": 21,
+      "flagged_pages": 21,
+      "native_digits": 46455,
+      "pages": 165,
+      "pages_without_decision": 15,
+      "private_use": 0,
+      "sampled": 45633,
+      "skipped_pages": 12
+    },
+    "other": {
+      "decisive": 35806,
+      "documents": 132,
+      "flagged": 4,
+      "flagged_documents": 2,
+      "flagged_pages": 2,
+      "native_digits": 37694,
+      "pages": 132,
+      "pages_without_decision": 12,
+      "private_use": 0,
+      "sampled": 37451,
+      "skipped_pages": 12
+    },
+    "private_use": {
+      "decisive": 8,
+      "documents": 1,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 18,
+      "pages": 1,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 13,
+      "skipped_pages": 0
+    },
+    "subset_high_control": {
+      "decisive": 2731,
+      "documents": 24,
+      "flagged": 2688,
+      "flagged_documents": 19,
+      "flagged_pages": 19,
+      "native_digits": 5844,
+      "pages": 24,
+      "pages_without_decision": 3,
+      "private_use": 0,
+      "sampled": 5279,
+      "skipped_pages": 0
+    },
+    "subset_low_control": {
+      "decisive": 2391,
+      "documents": 4,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 2561,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 2552,
+      "skipped_pages": 0
+    },
+    "tabular_digits": {
+      "decisive": 255,
+      "documents": 4,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 338,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 338,
+      "skipped_pages": 0
+    }
+  },
+  "diagnostic": {
+    "credit_union": {
+      "complete_matches": 24,
+      "expected_digits": 140,
+      "intersected_nondigit_ocr_boxes": 0,
+      "nondigit_ocr_boxes": 73,
+      "page_flags": 287,
+      "proposals": 136,
+      "targets": 28
+    },
+    "meridian": {
+      "captions": 4,
+      "flags": 4,
+      "matched": 4
+    }
+  },
+  "shifted_development": {
+    "all": {
+      "decisive": 95611,
+      "documents": 165,
+      "flagged": 9342,
+      "flagged_documents": 24,
+      "flagged_pages": 24,
+      "native_digits": 46455,
+      "other_ascii": 307288,
+      "pages": 165,
+      "pages_without_decision": 12,
+      "private_use": 0,
+      "sampled": 290844,
+      "skipped_pages": 12
+    },
+    "other": {
+      "decisive": 71739,
+      "documents": 132,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 37694,
+      "other_ascii": 234100,
+      "pages": 132,
+      "pages_without_decision": 12,
+      "private_use": 0,
+      "sampled": 221661,
+      "skipped_pages": 12
+    },
+    "private_use": {
+      "decisive": 215,
+      "documents": 1,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 18,
+      "other_ascii": 966,
+      "pages": 1,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 833,
+      "skipped_pages": 0
+    },
+    "subset_high_control": {
+      "decisive": 17735,
+      "documents": 24,
+      "flagged": 9342,
+      "flagged_documents": 24,
+      "flagged_pages": 24,
+      "native_digits": 5844,
+      "other_ascii": 51670,
+      "pages": 24,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 48058,
+      "skipped_pages": 0
+    },
+    "subset_low_control": {
+      "decisive": 4118,
+      "documents": 4,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 2561,
+      "other_ascii": 7919,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 9322,
+      "skipped_pages": 0
+    },
+    "tabular_digits": {
+      "decisive": 1804,
+      "documents": 4,
+      "flagged": 0,
+      "flagged_documents": 0,
+      "flagged_pages": 0,
+      "native_digits": 338,
+      "other_ascii": 12633,
+      "pages": 4,
+      "pages_without_decision": 0,
+      "private_use": 0,
+      "sampled": 10970,
+      "skipped_pages": 0
+    }
+  },
+  "untouched": {
+    "cohort": {
+      "reports": {
+        "u001": {
+          "counts": {
+            "decisive": 569,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 651,
+            "pages": 24,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 645,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u003": {
+          "counts": {
+            "decisive": 729,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 731,
+            "pages": 13,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 731,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u009": {
+          "counts": {
+            "decisive": 0,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 0,
+            "pages": 10,
+            "pages_without_decision": 10,
+            "private_use": 0,
+            "sampled": 0,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u020": {
+          "counts": {
+            "decisive": 6386,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6386,
+            "pages": 43,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 6386,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u026": {
+          "counts": {
+            "decisive": 5504,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 5623,
+            "pages": 31,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 5623,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u032": {
+          "counts": {
+            "decisive": 2925,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2925,
+            "pages": 18,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 2925,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u034": {
+          "counts": {
+            "decisive": 6681,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6693,
+            "pages": 34,
+            "pages_without_decision": 2,
+            "private_use": 0,
+            "sampled": 6693,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u042": {
+          "counts": {
+            "decisive": 6041,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6925,
+            "pages": 48,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 6086,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u045": {
+          "counts": {
+            "decisive": 1781,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1781,
+            "pages": 10,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 1781,
+            "skipped_pages": 1
+          },
+          "flags": []
+        },
+        "u046": {
+          "counts": {
+            "decisive": 1766,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1833,
+            "pages": 2,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 1833,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u049": {
+          "counts": {
+            "decisive": 2717,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2723,
+            "pages": 17,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 2719,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u066": {
+          "counts": {
+            "decisive": 8836,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 9889,
+            "pages": 59,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 9826,
+            "skipped_pages": 0
+          },
+          "flags": []
+        }
+      },
+      "total": {
+        "decisive": 43935,
+        "documents": 12,
+        "flagged": 0,
+        "flagged_documents": 0,
+        "flagged_pages": 0,
+        "native_digits": 46160,
+        "pages": 309,
+        "pages_without_decision": 14,
+        "private_use": 0,
+        "sampled": 45248,
+        "skipped_pages": 1
+      }
+    },
+    "cohort-plus": {
+      "reports": {
+        "u001": {
+          "counts": {
+            "decisive": 569,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 651,
+            "pages": 24,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 645,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u003": {
+          "counts": {
+            "decisive": 729,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 731,
+            "pages": 13,
+            "pages_without_decision": 0,
+            "private_use": 11,
+            "sampled": 731,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u009": {
+          "counts": {
+            "decisive": 0,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 0,
+            "pages": 10,
+            "pages_without_decision": 10,
+            "private_use": 0,
+            "sampled": 0,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u020": {
+          "counts": {
+            "decisive": 6386,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6386,
+            "pages": 43,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 6386,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u026": {
+          "counts": {
+            "decisive": 5504,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 5623,
+            "pages": 31,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 5623,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u032": {
+          "counts": {
+            "decisive": 2925,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2925,
+            "pages": 18,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 2925,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u034": {
+          "counts": {
+            "decisive": 6681,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6693,
+            "pages": 34,
+            "pages_without_decision": 2,
+            "private_use": 0,
+            "sampled": 6693,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u042": {
+          "counts": {
+            "decisive": 6041,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6925,
+            "pages": 48,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 6086,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u045": {
+          "counts": {
+            "decisive": 1781,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1781,
+            "pages": 10,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 1781,
+            "skipped_pages": 1
+          },
+          "flags": []
+        },
+        "u046": {
+          "counts": {
+            "decisive": 1766,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1833,
+            "pages": 2,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 1833,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u049": {
+          "counts": {
+            "decisive": 2717,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2723,
+            "pages": 17,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 2719,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u066": {
+          "counts": {
+            "decisive": 8836,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 9889,
+            "pages": 59,
+            "pages_without_decision": 0,
+            "private_use": 82,
+            "sampled": 9826,
+            "skipped_pages": 0
+          },
+          "flags": []
+        }
+      },
+      "total": {
+        "decisive": 43935,
+        "documents": 12,
+        "flagged": 0,
+        "flagged_documents": 0,
+        "flagged_pages": 0,
+        "native_digits": 46160,
+        "pages": 309,
+        "pages_without_decision": 14,
+        "private_use": 93,
+        "sampled": 45248,
+        "skipped_pages": 1
+      }
+    },
+    "naturals": {
+      "reports": {
+        "u001": {
+          "counts": {
+            "decisive": 2413,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 651,
+            "other_ascii": 21025,
+            "pages": 24,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 19019,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u003": {
+          "counts": {
+            "decisive": 3855,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 731,
+            "other_ascii": 14403,
+            "pages": 13,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 12926,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u009": {
+          "counts": {
+            "decisive": 0,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 0,
+            "pages": 10,
+            "pages_without_decision": 10,
+            "private_use": 0,
+            "sampled": 0,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u020": {
+          "counts": {
+            "decisive": 19634,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6386,
+            "other_ascii": 71007,
+            "pages": 43,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 66742,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u026": {
+          "counts": {
+            "decisive": 14833,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 5623,
+            "other_ascii": 48310,
+            "pages": 31,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 45640,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u032": {
+          "counts": {
+            "decisive": 8247,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2925,
+            "other_ascii": 22194,
+            "pages": 18,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 21537,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u034": {
+          "counts": {
+            "decisive": 19322,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6693,
+            "other_ascii": 48858,
+            "pages": 34,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 46943,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u042": {
+          "counts": {
+            "decisive": 31420,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 6925,
+            "other_ascii": 104928,
+            "pages": 48,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 87648,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u045": {
+          "counts": {
+            "decisive": 4738,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1781,
+            "other_ascii": 13441,
+            "pages": 10,
+            "pages_without_decision": 1,
+            "private_use": 0,
+            "sampled": 13665,
+            "skipped_pages": 1
+          },
+          "flags": []
+        },
+        "u046": {
+          "counts": {
+            "decisive": 3096,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 1833,
+            "other_ascii": 13391,
+            "pages": 2,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 9277,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u049": {
+          "counts": {
+            "decisive": 8066,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 2723,
+            "other_ascii": 26937,
+            "pages": 17,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 25191,
+            "skipped_pages": 0
+          },
+          "flags": []
+        },
+        "u066": {
+          "counts": {
+            "decisive": 23402,
+            "documents": 1,
+            "flagged": 0,
+            "flagged_documents": 0,
+            "flagged_pages": 0,
+            "native_digits": 9889,
+            "other_ascii": 151566,
+            "pages": 59,
+            "pages_without_decision": 0,
+            "private_use": 0,
+            "sampled": 146072,
+            "skipped_pages": 0
+          },
+          "flags": []
+        }
+      },
+      "total": {
+        "decisive": 139026,
+        "documents": 12,
+        "flagged": 0,
+        "flagged_documents": 0,
+        "flagged_pages": 0,
+        "native_digits": 46160,
+        "other_ascii": 536060,
+        "pages": 309,
+        "pages_without_decision": 12,
+        "private_use": 0,
+        "sampled": 494660,
+        "skipped_pages": 1
+      }
+    }
+  }
+}
