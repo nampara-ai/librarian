@@ -306,6 +306,9 @@ enum Command {
     AuditDigits {
         /// One PDF, with a printed text layer.
         source: PathBuf,
+        /// Include private-use glyphs next to visually recognized digits.
+        #[arg(long)]
+        private_use: bool,
         /// Check one page (1-based). By default check all pages.
         #[arg(long)]
         page: Option<u32>,
@@ -585,11 +588,13 @@ async fn run(cli: Cli) -> Result<u8> {
         }
         Command::AuditDigits {
             source,
+            private_use,
             page,
             pdfium,
         } => {
             let engine = librarian_native::parse::pdfium(&root, pdfium.as_deref())?;
-            let audit = librarian_native::parse::witness::audit(&engine, &source, page)?;
+            let audit =
+                librarian_native::parse::witness::audit(&engine, &source, page, private_use)?;
             let mut out = io::stdout().lock();
             serde_json::to_writer(&mut out, &audit)?;
             writeln!(out)?;

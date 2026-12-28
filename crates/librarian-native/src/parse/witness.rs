@@ -28,6 +28,7 @@ pub struct Finding {
 pub struct Coverage {
     pub page: u32,
     pub native_digits: usize,
+    pub private_use: usize,
     pub sampled: usize,
     pub decisive: usize,
     pub flagged: usize,
@@ -266,6 +267,23 @@ struct Observation {
     font: String,
 }
 
+fn private(c: char) -> bool {
+    matches!(c as u32, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd)
+}
+
+// A private-use glyph carries no assertion that it is a number. Require
+// a neighboring digit-like glyph in the same physical run. A singleton
+// also needs a neighbor whose native and visual readings agree.
+fn neighbors(a: &Observation, b: &Observation) -> bool {
+    let h = a.rect.h.max(b.rect.h);
+    let gap = b.rect.x - a.rect.right();
+    a.index.checked_add(1) == Some(b.index)
+        && a.font == b.font
+        && (a.rect.cy() - b.rect.cy()).abs() <= h * 0.3
+        && a.rect.h.min(b.rect.h) >= 0.55 * h
+        && (-0.15 * h..=0.55 * h).contains(&gap)
+}
+
 // Require multiple distinct observations of the same conflict. Font names
 // can alias different subsets, so each proposed digit must also stand on
 // its own ink. Never spread a finding to an unexamined glyph.
@@ -281,13 +299,46 @@ fn corroborate(readings: Vec<Observation>, page: u32) -> Vec<Finding> {
     for item in readings.iter().filter(|r| unique(r)) {
         votes.entry((item.font.clone(), item.original)).or_default()[item.proposed] += 1;
     }
+    // Repeated letter shapes in private-use prose can closely resemble 0
+    // and 8. Without a readable adjacent digit require independent evidence
+    // that this glyph occurs in a run of at least three distinct numerals.
+    let mut numeric = std::collections::BTreeSet::new();
+    for run in readings.chunk_by(|a, b| unique(a) && unique(b) && neighbors(a, b)) {
+        if !run.iter().any(|r| private(r.original)) {
+            continue;
+        }
+        let distinct = run.iter().fold(0u16, |mask, r| mask | (1 << r.proposed));
+        if distinct.count_ones() >= 3 {
+            for r in run.iter().filter(|r| private(r.original)) {
+                numeric.insert((r.font.clone(), r.original, r.proposed));
+            }
+        }
+    }
+    let mut context = BTreeMap::<usize, bool>::new();
+    for pair in readings.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if unique(a) && unique(b) && neighbors(a, b) {
+            for (r, w) in [(a, b), (b, a)] {
+                if private(r.original) {
+                    let confirmed = w.original == char::from(b'0' + w.proposed as u8);
+                    *context.entry(r.index).or_default() |= confirmed;
+                }
+            }
+        }
+    }
     let mut result = Vec::new();
     for r in readings.into_iter().filter(unique) {
-        let tally = votes[&(r.font, r.original)];
+        let tally = votes[&(r.font.clone(), r.original)];
         let support = tally[r.proposed];
         let proposed = (b'0' + r.proposed as u8) as char;
-        if r.original != proposed && support >= 2 && support * 5 >= tally.iter().sum::<usize>() * 4
-        {
+        let supported = if private(r.original) {
+            context.get(&r.index).is_some_and(|&anchor| {
+                anchor || (support >= 2 && numeric.contains(&(r.font, r.original, r.proposed)))
+            })
+        } else {
+            support >= 2
+        };
+        if r.original != proposed && supported && support * 5 >= tally.iter().sum::<usize>() * 4 {
             result.push(Finding {
                 page,
                 index: r.index,
@@ -307,6 +358,7 @@ fn inspect(
     page: &PdfPage<'_>,
     samples: &Specimens,
     coverage: &mut Coverage,
+    private_use: bool,
 ) -> Result<Vec<Finding>> {
     let (width, height, display) = page_geometry(page);
     if !display.upright {
@@ -322,11 +374,17 @@ fn inspect(
     let mut image = None;
     let mut observations = Vec::new();
     for c in chars.iter() {
-        let Some(original) = c.unicode_char().filter(char::is_ascii_digit) else {
+        let Some(original) = c.unicode_char() else {
             continue;
         };
-        coverage.native_digits += 1;
-        if coverage.native_digits > MAX_DIGITS {
+        if original.is_ascii_digit() {
+            coverage.native_digits += 1;
+        } else if private_use && private(original) {
+            coverage.private_use += 1;
+        } else {
+            continue;
+        }
+        if coverage.native_digits + coverage.private_use > MAX_DIGITS {
             coverage.skipped = Some("digit_limit");
             return Ok(Vec::new());
         }
@@ -368,9 +426,9 @@ fn inspect(
     Ok(corroborate(observations, coverage.page))
 }
 
-/// Audit native ASCII digits in the original PDF. Coordinates are in
+/// Audit native ASCII digits and optionally private-use glyphs in the original PDF. Coordinates are in
 /// displayed points measured from the top left. No OCR is required.
-pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>) -> Result<Audit> {
+pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>, private_use: bool) -> Result<Audit> {
     let samples = Specimens::new(pdfium)?;
     let pdf = pdfium
         .load_pdf_from_file(path, None)
@@ -387,7 +445,7 @@ pub fn audit(pdfium: &Pdfium, path: &Path, page: Option<u32>) -> Result<Audit> {
             ..Default::default()
         };
         let pdf_page = pdf.pages().get((number - 1) as i32)?;
-        let findings = inspect(&pdf_page, &samples, &mut coverage)
+        let findings = inspect(&pdf_page, &samples, &mut coverage, private_use)
             .with_context(|| format!("Cannot audit page {number}"))?;
         ensure!(
             report.findings.len() + findings.len() <= MAX_FINDINGS,
@@ -433,6 +491,21 @@ mod tests {
             (3, 22.5, 15., 2)
         );
         assert!(corroborate(vec![read(1, 6), read(2, 6)], 1).is_empty());
+    }
+
+    #[test]
+    fn private_symbols_need_local_numeric_evidence() {
+        let unmapped = || Observation {
+            original: '\u{e020}',
+            rect: Rect::new(12., 11., 5., 8.),
+            ..read(1, 2)
+        };
+        assert!(corroborate(vec![unmapped()], 1).is_empty());
+        assert!(corroborate(vec![unmapped(), read(2, 7)], 1).is_empty());
+        assert!(corroborate(vec![unmapped(), read(8, 6)], 1).is_empty());
+        let hits = corroborate(vec![unmapped(), read(2, 6)], 1);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].proposed, '2');
     }
 
     #[test]
