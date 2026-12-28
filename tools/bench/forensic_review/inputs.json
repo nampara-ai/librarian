@@ -1,0 +1,74 @@
+{
+  "lock": "50854d9d63a5a1221b3f44474b916e6b3492374f9ba2e8b44490a81d6818fc8c",
+  "sources": {
+    "q000": {
+      "cuts": [
+        410,
+        465,
+        515
+      ],
+      "file": "a0.pdf",
+      "page": 61,
+      "sha256": "21aa0b26a5317ede4f520ee874de1ddb5e2917534eaf86c11d12e83f06963217",
+      "url": "https://s2.q4cdn.com/181345880/files/doc_downloads/annual/2026/DAL-12-31-2025-10K.pdf",
+      "wraps": [],
+      "y": [
+        88,
+        625
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "q001": {
+      "cuts": [
+        344,
+        409,
+        475
+      ],
+      "file": "a3.pdf",
+      "page": 84,
+      "sha256": "dbe8909a340072e17cc1e0c2d5ce2f0cf2f70e14cdc60eae417e89b2f64e0d14",
+      "url": "https://s203.q4cdn.com/145805377/files/doc_financials/2025/ar/CF-Industries-2025-Annual-Report.pdf",
+      "wraps": [],
+      "y": [
+        100,
+        670
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    },
+    "q002": {
+      "cuts": [
+        359,
+        429,
+        492
+      ],
+      "file": "a5.pdf",
+      "page": 51,
+      "sha256": "1cb8c6d46b98069e781c733b2fa86898db6911a8d00e8d30e03ae655c447262f",
+      "url": "https://s1.q4cdn.com/422144722/files/doc_financials/2025/ar/2025-GWW-Annual-Report.pdf",
+      "wraps": [
+        [
+          20,
+          31,
+          31
+        ]
+      ],
+      "y": [
+        93,
+        643
+      ],
+      "years": [
+        "2025",
+        "2024",
+        "2023"
+      ]
+    }
+  }
+}
