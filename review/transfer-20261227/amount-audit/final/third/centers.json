@@ -1,0 +1,33 @@
+{
+  "shifted": {
+    "exact": 116,
+    "exact_different_text": 22,
+    "exact_kept": 64,
+    "exact_no_box": 18,
+    "exact_outside_change": 12,
+    "outside": 0,
+    "unsafe": 8,
+    "unsafe_different_text": 5,
+    "unsafe_no_box": 3
+  },
+  "signaltered": {
+    "exact": 38,
+    "exact_different_text": 25,
+    "exact_kept": 13,
+    "outside": 126
+  },
+  "signblind": {
+    "exact": 98,
+    "exact_different_text": 22,
+    "exact_kept": 61,
+    "exact_no_box": 3,
+    "exact_outside_change": 12,
+    "outside": 0,
+    "unsafe": 7,
+    "unsafe_different_text": 5,
+    "unsafe_no_box": 2
+  },
+  "signoriginal": {
+    "outside": 0
+  }
+}

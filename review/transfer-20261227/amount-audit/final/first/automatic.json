@@ -1,0 +1,25 @@
+{
+  "shifted": {
+    "exact": 328,
+    "exact_no_box": 150,
+    "exact_overhang": 178,
+    "outside": 0
+  },
+  "signaltered": {
+    "exact": 88,
+    "exact_different_text": 27,
+    "exact_kept": 16,
+    "exact_no_box": 2,
+    "exact_overhang": 43,
+    "outside": 279
+  },
+  "signblind": {
+    "exact": 276,
+    "exact_no_box": 134,
+    "exact_overhang": 142,
+    "outside": 0
+  },
+  "signoriginal": {
+    "outside": 0
+  }
+}

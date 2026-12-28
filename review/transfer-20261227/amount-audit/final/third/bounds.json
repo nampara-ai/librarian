@@ -1,0 +1,28 @@
+{
+  "shifted": {
+    "exact": 116,
+    "exact_kept": 116,
+    "outside": 0,
+    "unsafe": 8,
+    "unsafe_other_ink": 3,
+    "unsafe_overhang": 5
+  },
+  "signaltered": {
+    "exact": 38,
+    "exact_kept": 36,
+    "exact_other_ink": 1,
+    "exact_overhang": 1,
+    "outside": 126
+  },
+  "signblind": {
+    "exact": 98,
+    "exact_kept": 98,
+    "outside": 0,
+    "unsafe": 7,
+    "unsafe_other_ink": 2,
+    "unsafe_overhang": 5
+  },
+  "signoriginal": {
+    "outside": 0
+  }
+}

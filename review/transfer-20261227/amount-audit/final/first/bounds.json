@@ -1,0 +1,21 @@
+{
+  "shifted": {
+    "exact": 328,
+    "exact_kept": 328,
+    "outside": 0
+  },
+  "signaltered": {
+    "exact": 88,
+    "exact_kept": 73,
+    "exact_other_ink": 15,
+    "outside": 279
+  },
+  "signblind": {
+    "exact": 276,
+    "exact_kept": 276,
+    "outside": 0
+  },
+  "signoriginal": {
+    "outside": 0
+  }
+}

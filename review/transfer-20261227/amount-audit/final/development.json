@@ -1,0 +1,86 @@
+{
+  "files": {
+    "aa-2026-08-13_page1": {
+      "cells": 8,
+      "outside": 161,
+      "proposed_match": 8
+    },
+    "ame-2026-08-11_page1": {
+      "cells": 8,
+      "outside": 17,
+      "proposed_match": 8
+    },
+    "con-2026-08-14_page1": {
+      "cells": 10,
+      "empty": 5,
+      "outside": 21,
+      "proposed_match": 5
+    },
+    "condensed-2026-08-13_page1": {
+      "cells": 8,
+      "empty": 7,
+      "outside": 53,
+      "proposed_match": 1
+    },
+    "debt-2026-08-13_page1": {
+      "cells": 8,
+      "empty": 2,
+      "outside": 14,
+      "proposed_match": 6
+    },
+    "fr-2026-08-13_page1": {
+      "cells": 22,
+      "empty": 11,
+      "outside": 1,
+      "proposed_match": 11
+    },
+    "lshape-2026-08-13_page1": {
+      "cells": 8,
+      "empty": 1,
+      "outside": 170,
+      "proposed_match": 7
+    },
+    "per-2026-08-13_page1": {
+      "cells": 8,
+      "outside": 190,
+      "proposed_match": 8
+    },
+    "revolut2-2026-08-14_page1": {
+      "cells": 8,
+      "outside": 19,
+      "proposed_match": 8
+    },
+    "s050": {
+      "cells": 28,
+      "empty": 4,
+      "outside": 11,
+      "proposed_match": 24
+    },
+    "thd-2026-08-14_page1": {
+      "cells": 10,
+      "empty": 5,
+      "outside": 34,
+      "proposed_match": 5
+    }
+  },
+  "group": {
+    "additional": {
+      "cells": 56,
+      "empty": 10,
+      "outside": 624,
+      "proposed_match": 46
+    },
+    "prior": {
+      "cells": 42,
+      "empty": 21,
+      "outside": 56,
+      "proposed_match": 21
+    },
+    "private": {
+      "cells": 28,
+      "empty": 4,
+      "outside": 11,
+      "proposed_match": 24
+    }
+  }
+}
