@@ -329,6 +329,13 @@ pub(super) fn inspect(
         if !saw_text || matches!(shape.fill_mode()?, PdfPathFillMode::None) {
             continue;
         }
+        // A page-sized path can specify a fill with no paint. A stroke
+        // has its own opacity. Leave stroked and unknown paths in the
+        // normal inspection, even when the fill is transparent.
+        if obj.fill_color().is_ok_and(|c| c.alpha() == 0) && matches!(shape.is_stroked(), Ok(false))
+        {
+            continue;
+        }
         let rect = bounds(&obj, display)?;
         if !rect.finite() || rect.w <= 0. || rect.h <= 0. || !obj.is_active()? {
             continue;
