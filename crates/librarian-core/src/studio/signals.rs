@@ -25,6 +25,7 @@ pub enum Reason {
     CoveredText,
     NoTextRecognized,
     UnmappedGlyphs,
+    TabularDigits,
     ConflictingReadings,
     LowConfidence,
     AmbiguousTable,
@@ -198,6 +199,20 @@ pub(super) fn assess(
             if !words.is_empty() {
                 add(reason, words.len(), words);
             }
+        }
+        let digits: Vec<u32> = p
+            .words
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !w.tabular_digits.is_empty() && w.excluded.is_none())
+            .map(|(i, _)| i as u32)
+            .collect();
+        if !digits.is_empty() {
+            let count = digits
+                .iter()
+                .map(|&i| p.words[i as usize].tabular_digits.len())
+                .sum();
+            add(Reason::TabularDigits, count, digits);
         }
         if p.bad_chars > 0 {
             add(Reason::UnmappedGlyphs, p.bad_chars as usize, vec![]);

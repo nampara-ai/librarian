@@ -5,6 +5,7 @@ mod clip;
 mod decoding;
 mod face;
 mod facsimile;
+mod figures;
 mod forms;
 mod frames;
 mod illustrations;
@@ -23,6 +24,7 @@ mod shapes;
 mod sheets;
 mod spacing;
 pub(crate) mod symbols;
+mod tabular;
 mod transcript;
 pub(crate) use frames::tiff_frames;
 pub(crate) use pictures::{crop_region, crop_region_with_origin, render_page, try_render_crop};
@@ -2012,6 +2014,7 @@ fn unopened(pdf: &PdfDocument<'_>, index: PdfPageIndex) -> PageInput {
 fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
     let mut fonts: Vec<Font> = Vec::new();
     let mut font_index = HashMap::new();
+    let mut catalogs = tabular::Catalogs::default();
     let mut faces: Vec<Option<face::Face>> = Vec::new();
     let mut pages = Vec::new();
     for index in 0..pdf.pages().len() {
@@ -2071,6 +2074,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                     (p.size, p.baseline) = p.base();
                 }
                 words.push(Word {
+                    tabular_digits: Vec::new(),
                     ink_font: None,
                     superscript_start: raised_digits(&p, &chars, display),
                     scripts: if studio { Vec::new() } else { p.scripts() },
@@ -2094,6 +2098,8 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 });
             }
         };
+        let mut digits = tabular::Digits::default();
+        let mut tabular_digits = Vec::new();
         let mut fraction_end = 0;
         let mut shifted = None;
         for character in chars.iter() {
@@ -2172,6 +2178,12 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
                 continue;
             }
             let hidden = unpainted(&character);
+            if !hidden
+                && display.upright
+                && let Some(reading) = digits.read(&mut catalogs, &character, c, &to_rect)
+            {
+                tabular_digits.push(reading);
+            }
             if current.as_ref().is_some_and(|p| p.hidden != hidden) {
                 flush(&mut current, &mut words, line);
             }
@@ -2335,6 +2347,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         flush(&mut current, &mut words, line);
 
         check_pale_text(&page, width, height, &mut words, &pale);
+        tabular::bind(&mut words, &cells, tabular_digits);
         if !studio {
             if leftward::present(&marks) {
                 leftward::rebuild(&page, display, &chars, &marks, &mut words, &mut cells);
@@ -2440,6 +2453,7 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         } else {
             layout::mark_words(&mut input, &drawn.tints, &marked);
         }
+        tabular::apply(&mut input.words, &mut input.bad_chars);
         for word in &mut input.words {
             if word.superscript_start.is_some()
                 && (word.excluded.is_some()
