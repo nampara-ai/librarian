@@ -2122,9 +2122,11 @@ fn mine_pdf(pdf: &PdfDocument<'_>, studio: bool) -> Result<DocumentInput> {
         };
         let chars = text.chars();
         if !studio {
-            cipher.survey(&chars, |[left, low, right, high]| {
-                let bounds = PdfRect::new_from_values(low, left, high, right);
-                pictures::cells(&page, width, height, to_rect(bounds), cipher::SIDE)
+            cipher.survey(&chars, |spot| {
+                let [left, low, right, high] = spot.area;
+                let area = to_rect(PdfRect::new_from_values(low, left, high, right));
+                let turns = display.rotation + spot.turns;
+                pictures::cells(&page, (width, height), area, cipher::SIDE, turns)
             });
         }
         let mut current: Option<Pending> = None;

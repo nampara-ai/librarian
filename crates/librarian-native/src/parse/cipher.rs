@@ -14,8 +14,26 @@ use program::{Cage, Program, akin, mend, sketches};
 use std::{collections::HashMap, rc::Rc};
 use witness::Vouch;
 
-/// Draws a part of the page and gives the darkness of its cells.
-type Ink<'a> = &'a dyn Fn([f32; 4]) -> Option<Vec<f32>>;
+/// Draws a part of the page and gives the darkness of its cells. They are turned
+/// back by the quarter turns with which the glyph stands on the page.
+type Ink<'a> = &'a dyn Fn(Spot) -> Option<Vec<f32>>;
+
+/// Where a glyph is drawn.
+#[derive(Clone, Copy)]
+pub struct Spot {
+    pub area: [f32; 4],
+    /// Quarter turns, clockwise.
+    pub turns: u8,
+}
+
+impl Spot {
+    fn grown(self) -> Self {
+        Self {
+            area: sketch::grown(self.area),
+            ..self
+        }
+    }
+}
 
 const MEMORY: usize = 6000;
 const PROVEN: usize = 5;
@@ -59,7 +77,7 @@ struct Sighting {
     /// The glyphs of the font with this extent.
     places: Vec<u16>,
     /// Where it stands on the open page, when the type is upright.
-    spots: Vec<[f32; 4]>,
+    spots: Vec<Spot>,
     /// On how many pages its ink was compared with the glyphs of this extent.
     tries: u8,
     /// The glyphs that the ink has shown. One is a verdict, several are a contradiction.
@@ -78,6 +96,8 @@ struct Typeface {
     /// The glyphs in the order of the text.
     heard: Vec<u32>,
     trusted: Option<Trust>,
+    /// Whether a character of the file that could be right is contradicted.
+    mistaken: bool,
     fresh: bool,
     /// Its names cannot be right, whatever they say against the text layer.
     healthy: bool,
@@ -183,11 +203,24 @@ fn measured(character: &PdfPageTextChar<'_>) -> Option<Cage> {
     cage.iter().all(|v| v.abs() < 8.0).then_some(cage)
 }
 
-fn upright(character: &PdfPageTextChar<'_>) -> Option<[f32; 4]> {
-    let matrix = character.matrix().ok()?;
-    let straight = matrix.a() > 0.0 && matrix.d() > 0.0 && matrix.b() == 0.0 && matrix.c() == 0.0;
-    let r = character.tight_bounds().ok().filter(|_| straight)?;
-    Some([r.left(), r.bottom(), r.right(), r.top()].map(|v| v.value))
+/// The quarter turns, clockwise, of type with this matrix. Slanted type has none.
+fn turns([a, b, c, d]: [f32; 4]) -> Option<u8> {
+    let none = |v: f32| v.abs() <= 1e-4 * (a.abs() + b.abs());
+    match none(b) && none(c) {
+        true if a > 0.0 && d > 0.0 => Some(0),
+        true if a < 0.0 && d < 0.0 => Some(2),
+        false if none(a) && none(d) && b < 0.0 && c > 0.0 => Some(1),
+        false if none(a) && none(d) && b > 0.0 && c < 0.0 => Some(3),
+        _ => None,
+    }
+}
+
+fn spot(character: &PdfPageTextChar<'_>) -> Option<Spot> {
+    let m = character.matrix().ok()?;
+    let turns = turns([m.a(), m.b(), m.c(), m.d()])?;
+    let r = character.tight_bounds().ok()?;
+    let area = [r.left(), r.bottom(), r.right(), r.top()].map(|v| v.value);
+    Some(Spot { area, turns })
 }
 
 fn inked(cage: Cage) -> bool {
@@ -282,7 +315,10 @@ impl Typeface {
         let trust = self.trusted?;
         let (text, certainty): (&str, f32) = match (&self.sightings[id as usize].finding, trust) {
             (Finding::Refuted(text), _) | (Finding::Doubted(text), Trust::Whole) => (text, 1.0),
-            (Finding::Torn(true), _) | (Finding::Torn(_) | Finding::Silent, Trust::Whole) => {
+            (Finding::Torn(true), _) => (UNREAD, 0.0),
+            (Finding::Torn(_) | Finding::Silent, Trust::Whole)
+                if self.mistaken || astray(self.sightings[id as usize].claim) =>
+            {
                 (UNREAD, 0.0)
             }
             _ => return None,
@@ -326,6 +362,10 @@ impl Typeface {
             self.trusted = None;
         }
         self.healthy |= vouch == Vouch::Against;
+        self.mistaken = self.sightings.iter().any(|seen| {
+            let replaced = matches!(seen.finding, Finding::Refuted(_) | Finding::Doubted(_));
+            replaced && !astray(seen.claim)
+        });
     }
 
     // Signs or codes that the font itself calls digits and letters. Where both readings
@@ -376,10 +416,7 @@ impl Typeface {
                 return Some(seen.places[0]);
             }
             seen.tries += u8::from(!spots.is_empty());
-            for drawn in spots
-                .into_iter()
-                .filter_map(|spot| ink(sketch::grown(spot)))
-            {
+            for drawn in spots.into_iter().filter_map(|spot| ink(spot.grown())) {
                 let shown = sketch::shown(&outlines, &drawn, same);
                 let Some((best, _)) = shown.filter(|(_, fit)| *fit >= sketch::SURE) else {
                     continue;
@@ -430,11 +467,7 @@ impl Typeface {
 
 impl Cipher {
     /// Look at all characters of a page and weigh what the fonts say about them.
-    pub fn survey(
-        &mut self,
-        chars: &PdfPageTextChars<'_>,
-        ink: impl Fn([f32; 4]) -> Option<Vec<f32>>,
-    ) {
+    pub fn survey(&mut self, chars: &PdfPageTextChars<'_>, ink: impl Fn(Spot) -> Option<Vec<f32>>) {
         // Fonts are known by their handle only as long as a page holds them.
         self.here.clear();
         self.page.clear();
@@ -538,14 +571,14 @@ impl Cipher {
                 let asked = seen.places.len() > 1 && seen.tries < TRIES
                     || seen.finding != Finding::Sound && seen.vouched.is_none();
                 if asked && seen.spots.len() < most {
-                    seen.spots.extend(upright(character));
+                    seen.spots.extend(spot(character));
                     face.fresh |= face.trusted.is_some();
                 }
                 *id
             }
             None => {
                 let mut seen = face.examine(claim, cage);
-                seen.spots.extend(upright(character));
+                seen.spots.extend(spot(character));
                 if seen.finding != Finding::Sound && super::unpainted(character) {
                     return None;
                 }

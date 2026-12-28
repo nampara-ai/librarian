@@ -181,7 +181,7 @@ impl Typeface {
         }
         if replaced {
             let mut looked = false;
-            let drawn = seen.spots.iter().filter_map(|spot| ink(grown(*spot)));
+            let drawn = seen.spots.iter().filter_map(|spot| ink(spot.grown()));
             let view = drawn.inspect(|_| looked = true).find_map(|drawn| {
                 let (at, fit) = sketch::shown(&outlines, &drawn, |_, _| false)?;
                 (at > 0 || fit >= SURE).then_some(at)

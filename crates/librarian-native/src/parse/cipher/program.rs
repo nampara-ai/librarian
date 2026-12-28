@@ -9,6 +9,7 @@ pub type Cage = [f32; 4];
 
 const REACH: f32 = 0.0026;
 const MOST_GLYPHS: u16 = 12_000;
+const FACES: u32 = 8;
 
 static NAMES: LazyLock<HashMap<&str, char>> = LazyLock::new(|| {
     let lines = include_str!("names.txt").lines();
@@ -110,12 +111,26 @@ impl OutlineBuilder for Extent {
     fn close(&mut self) {}
 }
 
-fn table(face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
+/// The characters of each glyph. The faces of a collection can share their outlines
+/// and differ in the characters they give them, like Cambria and Cambria Math.
+fn table(data: &[u8], face: &ttf_parser::Face<'_>) -> HashMap<u16, Vec<char>> {
     let mut found: HashMap<u16, Vec<char>> = HashMap::new();
-    let Some(cmap) = face.tables().cmap else {
-        return found;
+    let outlines = |face: &ttf_parser::Face<'_>| {
+        let tables = [b"glyf", b"CFF "].map(|name| {
+            let table = face.raw_face().table(ttf_parser::Tag::from_bytes(name));
+            table.map(<[u8]>::as_ptr)
+        });
+        (tables, face.number_of_glyphs())
     };
-    for table in cmap.subtables.into_iter().filter(|t| t.is_unicode()) {
+    let others = 1..ttf_parser::fonts_in_collection(data)
+        .unwrap_or(1)
+        .min(FACES);
+    let others = others.filter_map(|at| ttf_parser::Face::parse(data, at).ok());
+    let others = others.filter(|other| outlines(other) == outlines(face));
+    let faces = std::iter::once(face.clone()).chain(others);
+    let tables = faces.filter_map(|face| face.tables().cmap);
+    let tables = tables.flat_map(|cmap| cmap.subtables.into_iter());
+    for table in tables.filter(|t| t.is_unicode()) {
         table.codepoints(|code| {
             let Some(c) = char::from_u32(code).filter(|c| usable(*c)) else {
                 return;
@@ -235,7 +250,7 @@ impl Program {
         let mut glyphs = Vec::new();
         if let Ok(face) = ttf_parser::Face::parse(data, 0) {
             let em = f32::from(face.units_per_em());
-            let codes = table(&face);
+            let codes = table(data, &face);
             for id in 0..face.number_of_glyphs().min(MOST_GLYPHS) {
                 let mut extent = Extent::new();
                 let whole = face.outline_glyph(GlyphId(id), &mut extent).is_some();

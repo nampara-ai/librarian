@@ -158,13 +158,14 @@ pub(crate) fn render_page(page: &PdfPage<'_>, width: f32) -> Result<DynamicImage
         .as_image()?)
 }
 
-/// The darkness of the page in a grid of cells over a small area.
+/// The darkness of the page in a grid of cells over a small area. What stands
+/// there is turned clockwise by some quarter turns, and the grid is turned back.
 pub(super) fn cells(
     page: &PdfPage<'_>,
-    width: f32,
-    height: f32,
+    (width, height): (f32, f32),
     rect: Rect,
     side: usize,
+    turns: u8,
 ) -> Option<Vec<f32>> {
     const PIXELS: f32 = 80.0;
     const WIDEST: f32 = 60_000.0;
@@ -201,8 +202,29 @@ pub(super) fn cells(
             cell.1 += 1;
         }
     }
-    let cells = sums.iter().map(|(sum, count)| sum / (*count).max(1) as f32);
+    // In an area with fewer pixels than cells, some cells have no pixel centre.
+    let nearest = |at: usize, first: f32, from: f32, size: f32, most: u32| {
+        let part = (at as f32 + 0.5) / side as f32;
+        (((from + part * size) * scale - first) as u32).min(most - 1)
+    };
+    let drawn = |row: usize, column: usize| match sums[row * side + column] {
+        (_, 0) => {
+            let x = nearest(column, left, r.x, r.w, image.width());
+            let y = nearest(row, top, r.y, r.h, image.height());
+            1.0 - f32::from(image.get_pixel(x, y).0[0]) / 255.0
+        }
+        (sum, count) => sum / count as f32,
+    };
+    let cells = (0..side * side).map(|at| {
+        let (row, column) = standing((at / side, at % side), side - 1, turns);
+        drawn(row, column)
+    });
     Some(cells.collect())
+}
+
+/// Where a cell of an upright drawing stands after some clockwise quarter turns.
+fn standing((row, column): (usize, usize), last: usize, turns: u8) -> (usize, usize) {
+    (0..turns % 4).fold((row, column), |(row, column), _| (column, last - row))
 }
 
 /// Use a smaller bitmap for a single export crop, or return None to render the page.
@@ -291,4 +313,21 @@ fn crop_pixels(
     let right = ((r.right() * sx).ceil() as u32).min(fw);
     let bottom = ((r.bottom() * sy).ceil() as u32).min(fh);
     (right > x && bottom > y).then(|| (x, y, right - x, bottom - y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::standing;
+
+    #[test]
+    fn a_cell_of_turned_type_is_found_where_it_stands_on_the_page() {
+        // The top left corner goes to the top right, and so on around.
+        let corner = |turns| standing((0, 0), 19, turns);
+        assert_eq!(
+            [0, 1, 2, 3].map(corner),
+            [(0, 0), (0, 19), (19, 19), (19, 0)]
+        );
+        assert_eq!(standing((3, 5), 19, 1), (5, 16));
+        assert_eq!(standing((3, 5), 19, 4), (3, 5));
+    }
 }
