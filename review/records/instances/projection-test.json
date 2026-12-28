@@ -1,0 +1,11 @@
+{
+  "base": "2a0679723c5cf42c566abca806a9aa250598485a04d2b0901a6d10dc083caa43",
+  "script": "bb06ae656aa66623a4493a7de876a4ad2bb12c1898a416ef785074b17f4e71a3",
+  "stats": {
+    "abstained": 1,
+    "injected": 2,
+    "pages": 3,
+    "restored_amounts": 102,
+    "restored_projection": 1
+  }
+}

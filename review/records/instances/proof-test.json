@@ -1,0 +1,10 @@
+{
+  "base": "ac55b5e2c2e6e2d5744eb543ba2cc51a6419b484f28e554fa63a074b22c8125d",
+  "script": "bb06ae656aa66623a4493a7de876a4ad2bb12c1898a416ef785074b17f4e71a3",
+  "stats": {
+    "changed_last_place": 43,
+    "offsetting_pair_blocked_by_source": 1,
+    "offsetting_pair_survives_arithmetic": 1,
+    "swapped_periods": 2
+  }
+}

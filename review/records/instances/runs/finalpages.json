@@ -1,0 +1,200 @@
+{
+  "audit": {
+    "checked": "21c6107fd3fabbed45fc19ab70a11d922d118e886c6307865c8dcd972991e424",
+    "prior": "21c6107fd3fabbed45fc19ab70a11d922d118e886c6307865c8dcd972991e424",
+    "script": "38bdf8bc1f401a24e123e43a7f648291cb051a1718bb04f2ffb6f6531e62b425",
+    "stats": {
+      "documents": 4,
+      "modified": 0
+    }
+  },
+  "baseline": {
+    "decision": "21c6107fd3fabbed45fc19ab70a11d922d118e886c6307865c8dcd972991e424",
+    "finance": "fc82a145f5235dd97bbaa90fd70722b950ce0b7122c6686cd310ed6e56517801",
+    "native": "ecb6c23e6ff99c22c8796e54f687340b126f704bbe50132e42301d290a6fb5a1"
+  },
+  "current": {
+    "anchors": "7343928e96f622b322338199ea2baff1daba5033f85141f3e89bbfdcea413d6b",
+    "counts": {
+      "continuation": {
+        "absent": 27,
+        "claimed_absent": 0,
+        "duplicate": 0,
+        "emitted": 135,
+        "exact": 135,
+        "held": 0,
+        "missing": 0,
+        "negative": 35,
+        "negative_exact": 35,
+        "pages": 4,
+        "repeated": 11,
+        "repeated_exact": 11,
+        "repeated_negative": 5,
+        "repeated_negative_exact": 5,
+        "reused": 0,
+        "rows": 54,
+        "targets": 135,
+        "unknown_label": 0,
+        "unknown_period": 0,
+        "unsupported": 0,
+        "wrong_sign": 0,
+        "wrong_value": 0
+      },
+      "opening": {
+        "absent": 42,
+        "claimed_absent": 0,
+        "duplicate": 0,
+        "emitted": 387,
+        "exact": 387,
+        "held": 0,
+        "missing": 0,
+        "negative": 200,
+        "negative_exact": 200,
+        "pages": 4,
+        "repeated": 6,
+        "repeated_exact": 6,
+        "repeated_negative": 4,
+        "repeated_negative_exact": 4,
+        "reused": 0,
+        "rows": 143,
+        "targets": 387,
+        "unknown_label": 0,
+        "unknown_period": 0,
+        "unsupported": 0,
+        "wrong_sign": 0,
+        "wrong_value": 0
+      },
+      "total": {
+        "absent": 69,
+        "claimed_absent": 0,
+        "duplicate": 0,
+        "emitted": 522,
+        "exact": 522,
+        "held": 0,
+        "missing": 0,
+        "negative": 235,
+        "negative_exact": 235,
+        "pages": 8,
+        "repeated": 17,
+        "repeated_exact": 17,
+        "repeated_negative": 9,
+        "repeated_negative_exact": 9,
+        "reused": 0,
+        "rows": 197,
+        "targets": 522,
+        "unknown_label": 0,
+        "unknown_period": 0,
+        "unsupported": 0,
+        "wrong_sign": 0,
+        "wrong_value": 0
+      }
+    },
+    "receipt": {
+      "code": {
+        "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+        "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+        "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+        "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+      },
+      "current": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78",
+      "index": "6d921a3a3f9a52b4825713b754e8a44c340f93c627b425598bc0cd03f1f11b45",
+      "prior": "21c6107fd3fabbed45fc19ab70a11d922d118e886c6307865c8dcd972991e424",
+      "stats": {
+        "cells": 522,
+        "documents": 4,
+        "held": 0,
+        "links": 0,
+        "page_subtotal": 1,
+        "pages": 8,
+        "rows": 197
+      }
+    },
+    "reference": "98ae39dec8f1349e168ec6c1076020fcd02fa24a1c754a95a5cd4badcf06a03a",
+    "scorer": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "study": "finalpages"
+  },
+  "executable": {
+    "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+    "certify.py": "38bdf8bc1f401a24e123e43a7f648291cb051a1718bb04f2ffb6f6531e62b425",
+    "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+    "parser": "dc13fc47fd0ed4185a371fec1c6c5b3316a43e021b29c1ac36de2bfab488f9d0",
+    "pdfium": "7670b3c597b02dfa3f98b23b49c3bb52536312f1ea686b739321731b6011f5a9",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+    "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+    "run.py": "bf3be53d9148c7357e5132f2585b7dc37f31e1e63179fa9577308c6861b1986d",
+    "score.py": "a8a28897977ec46529a60ac77a6790ac5f0d70216885be229e7c90cc63b4d129",
+    "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+  },
+  "inputs": {
+    "annual.py": "9704debbdc8ad7f8c4a9280ea863bfd69078616487ad1c896b83291e46a33663",
+    "arithmetic.py": "acfdbc4ed0457e92556ab8f95cae9e83e4159ff4657c3b521c2994b7cb44a465",
+    "bridge.py": "e7482a1cd862e396c55c8ad7ffbe3dc3306f352c4a80ea4884054b4264f4637a",
+    "continuity.py": "8144a1feeb3426388a89011e2cd13bc82a4469fb075e7ed2c85345d08edf71dd",
+    "defense.py": "462fc4d0618b9e12b372d7d9bbdd44d35cf43de8cbd126d973419778a7570a01",
+    "election.py": "ce954248d97d4a1e9ff6abbcc4143f89db7bd978062dc62b748ea85778c79520",
+    "evidence.py": "f31d83f730ea629fefe0283612d9fb8151df9aa7ae6fbdcaf2e9e4c994f7cd70",
+    "folio.py": "ceecb99bb143321a80c952a8f0dd757e4e9989f459d2af2f43dc1a88faa5bd11",
+    "fragments.py": "e55473118d26286919a0e5362b6bb12f98fc5782c2e0e45823ce456f0ea37779",
+    "geometry.py": "051032f3503a6f410ade0d891fea81e8c06ba9e7f99502a1c8958653247f6ba6",
+    "hierarchy.py": "7481ccd32c0afa256c5f644a648d406343cda1443701b102d84c51c0477b93e1",
+    "mirror.py": "a3a0d20e53aac6c510df837d676b3e3e7de05d5ac784d06c45da23d9b51a6227",
+    "periods.py": "2fd888d43ced5dacd892e4ebbcbd7a28f540b9bb5177b69e3d4a764cf591d641",
+    "physical.py": "a16cfc6e48c3e7b31cfa9a58923c5cfbf086bc52080ef90c9beecaf27ffea97b",
+    "reader.py": "b8b633957fcd8dce469651e9be34e04dfd544068a9794260a54cda1ddf917f9e",
+    "recheck.py": "caa3fe03712775ebb35a13cbde90c00e98c97bf6677c34a153ecb00f72111715",
+    "records": "49283f8f7603d6c225e866644727f716419b1491046c1a4835f49ec7005d2e99",
+    "ruled.py": "85098b4fd7e5c8ccbc537e4f05084687c21d5fdd77053934c902a1621eecf920",
+    "rulings.py": "d617faf4d39ee39f3de835dfab1be76c8bd03adcf9235bd08f4261cc1471b877",
+    "run.py": "bf3be53d9148c7357e5132f2585b7dc37f31e1e63179fa9577308c6861b1986d",
+    "safety.py": "4e8fc2f38aa32a30635ff611fbd74dbaea8451307f5ce9ddeb3a48faea56ea93",
+    "strips.py": "60ba4262d4546381cc7d34f30dceb8ef63e2d20f146a29926b82aaff01266930"
+  },
+  "layout": "50f422acc8578810b7decbb64aa1086860639e4a2a0a84a7e3c1855386533aa3",
+  "paired": {
+    "base": "21c6107fd3fabbed45fc19ab70a11d922d118e886c6307865c8dcd972991e424",
+    "candidate": "3cbbf94128b9545400d11e7830d0a749fd408ce0a920f65b5690d683d4ab8e78",
+    "counts": {
+      "continuation": {
+        "current": 135,
+        "current_negative": 35,
+        "current_repeated": 11,
+        "pages": 4,
+        "pages_gained": 0,
+        "pages_lost": 0,
+        "previous_repeated": 11,
+        "prior": 135,
+        "prior_negative": 35,
+        "repeated": 11,
+        "signed_negative": 35,
+        "targets": 135
+      },
+      "opening": {
+        "current": 387,
+        "current_negative": 200,
+        "current_repeated": 6,
+        "pages": 4,
+        "pages_gained": 0,
+        "pages_lost": 0,
+        "previous_repeated": 6,
+        "prior": 387,
+        "prior_negative": 200,
+        "repeated": 6,
+        "signed_negative": 200,
+        "targets": 387
+      }
+    },
+    "script": "ef8fd4b398970431c6d561b5cc269755e21c32e90e69ece1f95cea740be06c5d"
+  },
+  "tests": {
+    "receipt": "eff0a17feea5c17d0481043c4732788fb27d3493bbfefe11e21ab28f298d6dfc",
+    "script": "c0183b5c13d133d9ab714d3925194eb1f9972cf19d741ece18fc6f57becf823d",
+    "stats": {
+      "ambiguous_lookup_refused": 6,
+      "explicit_lookup": 6,
+      "same_label_exchanges": 8,
+      "subtotal_sign_mutations_rejected": 3,
+      "wrong_layout_rejected": 4,
+      "year_reversals_rejected": 8
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "receipt": "2a0679723c5cf42c566abca806a9aa250598485a04d2b0901a6d10dc083caa43",
+  "script": "c0183b5c13d133d9ab714d3925194eb1f9972cf19d741ece18fc6f57becf823d",
+  "stats": {
+    "ambiguous_lookup_refused": 14,
+    "explicit_lookup": 14,
+    "same_label_exchanges": 21,
+    "wrong_layout_rejected": 3,
+    "year_reversals_rejected": 3
+  }
+}

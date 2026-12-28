@@ -1,0 +1,32 @@
+{
+  "counts": {
+    "absent": 1,
+    "claimed_absent": 0,
+    "confirmed_periods": 3,
+    "duplicate": 0,
+    "emitted": 11,
+    "exact": 11,
+    "held": 0,
+    "missing": 0,
+    "negative": 0,
+    "negative_exact": 0,
+    "omitted_markers": 1,
+    "pages": 1,
+    "repeated": 0,
+    "repeated_exact": 0,
+    "repeated_negative": 0,
+    "repeated_negative_exact": 0,
+    "reused": 0,
+    "rows": 4,
+    "targets": 11,
+    "unknown_label": 0,
+    "unknown_period": 0,
+    "unsupported": 0,
+    "wrong_sign": 0,
+    "wrong_value": 0
+  },
+  "receipt": "14d7b94de2c217fccea87fabdda9029ac6468dcbd81829f2dd10c93c30fbed00",
+  "reference": "7bce7cb4d63a97aaf523e6de906845dc2bcc6da5be566fb80143d7ff3c7418da",
+  "script": "06ab4877fed3693cd9df95836dc44e6b40ad0bd449c5f1f2f3002eebaf3a7203",
+  "study": "fiscal"
+}

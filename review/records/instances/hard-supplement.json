@@ -1,0 +1,32 @@
+{
+  "counts": {
+    "absent": 0,
+    "claimed_absent": 0,
+    "confirmed_periods": 3,
+    "duplicate": 0,
+    "emitted": 9,
+    "exact": 9,
+    "held": 0,
+    "missing": 0,
+    "negative": 0,
+    "negative_exact": 0,
+    "omitted_markers": 0,
+    "pages": 1,
+    "repeated": 0,
+    "repeated_exact": 0,
+    "repeated_negative": 0,
+    "repeated_negative_exact": 0,
+    "reused": 0,
+    "rows": 3,
+    "targets": 9,
+    "unknown_label": 0,
+    "unknown_period": 0,
+    "unsupported": 0,
+    "wrong_sign": 0,
+    "wrong_value": 0
+  },
+  "receipt": "34a5dca0fdadc0d2717ce5ec9b79117c827abafa12d1039fd0ccd28e64c5f31a",
+  "reference": "d7c082123b946cc4fc5093b737a398ae623abbb06bab8304e69733ca044726cf",
+  "script": "06ab4877fed3693cd9df95836dc44e6b40ad0bd449c5f1f2f3002eebaf3a7203",
+  "study": "hard"
+}

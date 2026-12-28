@@ -1,0 +1,270 @@
+{
+  "beyond": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "67f378676a930351da36bd7a24f65360160399d1d713bd395102a602074575a8",
+    "index": "a89438acc0de88ddb44fbdd15b43cc9a77308bfdcc0ac9e80c915a46d5ef4b4b",
+    "prior": "67f378676a930351da36bd7a24f65360160399d1d713bd395102a602074575a8",
+    "stats": {
+      "cells": 3787,
+      "documents": 10,
+      "held": 0,
+      "links": 0,
+      "pages": 10,
+      "rows": 590
+    }
+  },
+  "close": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "1efee927c524f7b6a7065aa5d8ca0d046869fc82b8df9a7e0d503c1a367dcdb7",
+    "index": "5319f143b39c6c5e77c1be7907a0017eecb0aa50e0c9ee8f901632c58cfe2faf",
+    "prior": "1efee927c524f7b6a7065aa5d8ca0d046869fc82b8df9a7e0d503c1a367dcdb7",
+    "stats": {
+      "cells": 1150,
+      "documents": 12,
+      "held": 0,
+      "links": 0,
+      "pages": 12,
+      "rows": 442
+    }
+  },
+  "counter": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "e58c436be88f41368b1e5e8dd22d904897f2a72eee702c2da85ffbb04ea4cb43",
+    "index": "fa3357d12bac1292d57126d98e8175dc020542c6bb9189b61c44a9cbb2445509",
+    "prior": "18d1b6f8ea8ec8c4b69c8b7e29946485194d237f059a8f6e82825ce08893f8c7",
+    "stats": {
+      "cells": 984,
+      "centered_spans": 4,
+      "documents": 36,
+      "held": 0,
+      "links": 0,
+      "pages": 36,
+      "rows": 228
+    }
+  },
+  "dp": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "479092d6e5dbba291a32c7e1fa83a3ca2ab666177604d1cce79104d64fa12bd8",
+    "index": "65d326ae2a5acd8fd6f01b1173fd35aefeff496976c596ccf5e4ca72e7787ded",
+    "prior": "479092d6e5dbba291a32c7e1fa83a3ca2ab666177604d1cce79104d64fa12bd8",
+    "stats": {
+      "cells": 432,
+      "documents": 200,
+      "held": 0,
+      "links": 0,
+      "pages": 200,
+      "rows": 102
+    }
+  },
+  "economic": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "e57421c7c7e75958024d3c945bde79ade186fafa542b2b80cbd9cdf66ed04882",
+    "index": "8c2cb8c5f98713ad7ed5831f03e6315ef7ff5334773019586012a0cc8ce1c507",
+    "prior": "e57421c7c7e75958024d3c945bde79ade186fafa542b2b80cbd9cdf66ed04882",
+    "stats": {
+      "cells": 10174,
+      "documents": 24,
+      "held": 0,
+      "links": 0,
+      "pages": 24,
+      "rows": 1140
+    }
+  },
+  "fiscal": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+    "index": "50ccffa6ebca5a8c25c0ea4865f2bee646a83a995e2dd8c5cd87fd7c809d211e",
+    "prior": "9f8bb7e37376620ee17527be1e3a3bba75965fd3b5c656591e8b9d801b96a550",
+    "stats": {
+      "cells": 1480,
+      "documents": 14,
+      "held": 0,
+      "links": 1,
+      "pages": 14,
+      "rows": 535
+    }
+  },
+  "hard": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "a274d353e9529e7c970e864c16c6a0fe92d7f7e1d40b03491ab9333448114065",
+    "index": "fd2746c99c8cab1085cfd155ab0b0f098a2deed1b84c53f7fd118ced5c4be84a",
+    "prior": "a274d353e9529e7c970e864c16c6a0fe92d7f7e1d40b03491ab9333448114065",
+    "stats": {
+      "cells": 581,
+      "documents": 6,
+      "held": 0,
+      "links": 1,
+      "pages": 6,
+      "rows": 205
+    }
+  },
+  "locked": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "279436ec7ecc680ed37ebf5edd1c2e61e9c1788958a7455fb16d08552cddcd0d",
+    "index": "c6c25d36b8ba3b3a05d2e3204d394acf329e7f4231eaf2b83a847cd61b95a469",
+    "prior": "279436ec7ecc680ed37ebf5edd1c2e61e9c1788958a7455fb16d08552cddcd0d",
+    "stats": {
+      "cells": 742,
+      "documents": 7,
+      "held": 0,
+      "links": 0,
+      "pages": 7,
+      "rows": 275
+    }
+  },
+  "lockedgov": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "b2941f2c6c723bc9f5faa2076b98b22b53c2476fdb5da1dc450c527fb921f4e8",
+    "index": "b3b932983f7fe99f44cbff90372732c2e08afe2ff224622548c862afc7b432c9",
+    "prior": "b2941f2c6c723bc9f5faa2076b98b22b53c2476fdb5da1dc450c527fb921f4e8",
+    "stats": {
+      "cells": 1478,
+      "documents": 4,
+      "held": 0,
+      "links": 0,
+      "pages": 4,
+      "rows": 172
+    }
+  },
+  "pb-table": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "1fc1a45db68914c774465c07e6fb2b88192b7920df65b305fb43eeb3c5ce6224",
+    "index": "a4ace44d6155c38382d52b30a7b9b8fbb54e2c1c3af67290d97052046073d51a",
+    "prior": "92bdd552a3806e47888274b8495f28e60d61ed7c63b7d0d7d7553d05d73785b4",
+    "stats": {
+      "cells": 19088,
+      "currency_hole": 18,
+      "documents": 503,
+      "held": 0,
+      "links": 2,
+      "pages": 503,
+      "rows": 2907
+    }
+  },
+  "pb-text": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+    "index": "5fcb93c951969247ab230a7160a7a1080104d6b076f404431992437522dfad9d",
+    "prior": "13e867c9f754166a87295df3773bada728dc18cadd52cc4b5c7e7977b6630ec5",
+    "stats": {
+      "cells": 18,
+      "documents": 507,
+      "held": 0,
+      "links": 0,
+      "pages": 509,
+      "rows": 10
+    }
+  },
+  "quarterly": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "f1093078585c916f7de7d1e0da1b283114b3a78afc98c4c69ab2fecf96809364",
+    "index": "bdf80d5777d73a98f4d1e1ca3a029b73f26dadff08bde30b3395fe456cfea35e",
+    "prior": "f1093078585c916f7de7d1e0da1b283114b3a78afc98c4c69ab2fecf96809364",
+    "stats": {
+      "cells": 13568,
+      "documents": 24,
+      "held": 0,
+      "links": 0,
+      "pages": 24,
+      "rows": 768
+    }
+  },
+  "repeat": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "6373f7b0467902e7636d4744f7c8bfcbf053a1ba831736c68d539d771cb88566",
+    "index": "424171c4b1898db797e9436c536d371a3cbdef6eb9f7421fff621b5e7401f9a4",
+    "prior": "6373f7b0467902e7636d4744f7c8bfcbf053a1ba831736c68d539d771cb88566",
+    "stats": {
+      "cells": 1394,
+      "documents": 14,
+      "held": 0,
+      "links": 0,
+      "pages": 14,
+      "rows": 497
+    }
+  },
+  "temporal": {
+    "code": {
+      "annual_rows.py": "1ad19aa9c04a774faf18378e1f2076ec2dd9963b74d64ef39cf76aadc35629e4",
+      "ledger.py": "33a6fb0b7f0f4533f47962fa2dae5a428becd5803b93f5709d0b81765942f430",
+      "roll.py": "a5cebf35f6d772694c979daf64f6bec40fe315d3267d0fdf4d5c7b3fe9c3d346",
+      "spans.py": "d53fb7493180ceb87dc11bc85f9ef285a3985e8c66a91c8638f66790695e92c0"
+    },
+    "current": "603b5395096faef04e042c07aed1d195099318a4c328d9e1d9a170ac2b3eb488",
+    "index": "37ac91fa3560339b40c4d7953ea4d4f9988d00d3874ccbe6cbb66e1f6863cb93",
+    "prior": "603b5395096faef04e042c07aed1d195099318a4c328d9e1d9a170ac2b3eb488",
+    "stats": {
+      "cells": 2063,
+      "documents": 5,
+      "held": 0,
+      "links": 0,
+      "pages": 5,
+      "rows": 295
+    }
+  }
+}
