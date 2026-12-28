@@ -44,6 +44,7 @@ enum Action {
     SectionSchema {},
     Sections {
         at: Option<String>,
+        query: Option<String>,
         offset: Option<usize>,
         limit: Option<usize>,
     },
@@ -201,8 +202,13 @@ impl Session<'_> {
                 );
             }
             Action::SectionSchema {} => return Ok(serde_json::to_value(super::section_schema())?),
-            Action::Sections { at, offset, limit } => {
-                return super::section_report(p, at.as_deref(), offset, limit);
+            Action::Sections {
+                at,
+                query,
+                offset,
+                limit,
+            } => {
+                return super::section_report(p, at.as_deref(), query.as_deref(), offset, limit);
             }
             Action::Search {
                 query,

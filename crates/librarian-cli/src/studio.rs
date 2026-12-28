@@ -503,9 +503,12 @@ pub enum Action {
     Sections {
         project: PathBuf,
         /// Return the enclosing headings, starting with the outermost.
-        #[arg(long, value_name = "BLOCK_ID", conflicts_with_all = ["offset", "limit"])]
+        #[arg(long, value_name = "BLOCK_ID", conflicts_with_all = ["offset", "limit","query"])]
         at: Option<String>,
-        /// Skip this many headings before returning results.
+        /// Match a phrase in the heading text. Ignore case and runs of whitespace.
+        #[arg(long, value_name = "PHRASE")]
+        query: Option<String>,
+        /// Skip this many matching headings before returning results.
         #[arg(long)]
         offset: Option<usize>,
         /// Headings to return. The default is 50 and the maximum is 200.
@@ -813,13 +816,14 @@ fn section_schema() -> schemars::Schema {
 fn section_report(
     p: &Project,
     at: Option<&str>,
+    query: Option<&str>,
     offset: Option<usize>,
     limit: Option<usize>,
 ) -> Result<serde_json::Value> {
     use librarian_core::studio::navigation::{navigable, sections};
     ensure!(
-        at.is_none() || (offset.is_none() && limit.is_none()),
-        "Choose a block or paginate the section list"
+        at.is_none() || (offset.is_none() && limit.is_none() && query.is_none()),
+        "Choose a block or filter and paginate the section list"
     );
     let offset = offset.unwrap_or(0);
     let limit = limit.unwrap_or(50);
@@ -836,6 +840,16 @@ fn section_report(
             .position(|b| navigable(b) && b.element.id == id)
             .context("Choose a visible block in this revision")?;
         entries.retain(|s| s.contains(index));
+    } else if let Some(phrase) = query {
+        let folded = |text: &str| {
+            text.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        };
+        let needle = folded(phrase);
+        ensure!(!needle.is_empty(), "Enter a heading to find");
+        entries.retain(|s| folded(s.title).contains(&needle));
     }
     let start = offset.min(entries.len());
     let end = (start + limit).min(entries.len());
@@ -948,11 +962,18 @@ impl Action {
             Self::Sections {
                 project,
                 at,
+                query,
                 offset,
                 limit,
             } => {
                 let p = Project::open(&project)?;
-                emit(&section_report(&p, at.as_deref(), offset, limit)?)?;
+                emit(&section_report(
+                    &p,
+                    at.as_deref(),
+                    query.as_deref(),
+                    offset,
+                    limit,
+                )?)?;
                 return Ok(0);
             }
             Self::Search {

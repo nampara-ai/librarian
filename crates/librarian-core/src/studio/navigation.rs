@@ -17,6 +17,8 @@ pub(super) fn heading_level(e: &Element) -> u8 {
 /// Block IDs refer to this revision. Several sections may occupy the same page.
 #[derive(Serialize, JsonSchema)]
 pub struct Section<'a> {
+    /// One-based position in the unfiltered heading list for this revision.
+    pub ordinal: usize,
     pub block_id: &'a str,
     pub parent_id: Option<&'a str>,
     pub page: u32,
@@ -74,6 +76,7 @@ pub fn sections(map: &SourceMap) -> Vec<Section<'_>> {
             let parent_id = open.last().map(|&i| entries[i].block_id);
             open.push(entries.len());
             entries.push(Section {
+                ordinal: entries.len() + 1,
                 block_id: &e.id,
                 parent_id,
                 page: e.page,

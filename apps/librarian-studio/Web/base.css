@@ -138,6 +138,20 @@ kbd{font:inherit;color:var(--muted);font-size:12px;letter-spacing:.075em}
 .scroll-list button.item:hover{background:#ffffff0b}
 .scroll-list button.item.sel{background:#1e3854;border-color:#32597f}
 .item.sel .cap,.item.sel .number,.item.sel svg{color:#aed3ff}
+.section-trail{min-width:0;flex:1 1 100%;padding:3px 0;border-bottom:1px solid var(--line)}
+.section-trail:empty{display:none}
+.section-here{color:var(--dim);text-transform:uppercase;letter-spacing:.1em;font-size:10px;padding:0 3px 4px}
+.section-trail button{display:block;width:100%;height:23px;overflow:hidden;text-overflow:ellipsis;text-align:left;
+  font-size:11px;font-weight:500;padding:0 4px;border-color:transparent;background:none;color:var(--muted)}
+.section-trail button+button:before{content:"›";margin-right:6px;color:var(--dim)}
+.section-trail button:last-child{color:#aed3ff}
+.section-trail button:hover{background:#ffffff0b;color:var(--text)}
+.nav-tools span.section-total{color:var(--muted);padding:1px 3px 0}
+.scroll-list button.item.section-entry{min-height:32px;padding:6px 7px 6px calc(7px + var(--tier)*8px);gap:6px}
+.section-entry .cap{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.section-entry.edited .cap:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--green);margin:0 5px 2px 0}
+.section-page{font:11px var(--mono);color:var(--muted);text-align:right}
+.section-entry.sel .section-page{color:#aed3ff}
 .item.signal .cap{color:var(--amber)}
 .item .thumb{display:grid;place-items:center;width:52px;height:66px;flex:none;background:#12171d;border-radius:3px;overflow:hidden;color:var(--dim)}
 .thumb img{max-width:100%;max-height:66px;min-width:0;object-fit:contain}

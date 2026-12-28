@@ -35,6 +35,7 @@ Click a left rail button to open or collapse its panel. **Hide panel** frees spa
 | --- | --- |
 | Pages | Select a thumbnail. Labels distinguish native text, embedded or local OCR, image-only pages, findings and sensitive pages. Use the group arrows for long lists and **Current page** to return to its group. |
 | Page blocks | Filter the current page. Switch **Reading content** to **All layers and removed** to find running matter, hidden material or a removed block. Select a row to inspect it. |
+| Browse sections | **View → Sections** (⌘J). Filter by heading text. Return or ↓ focuses a result. ↑ and ↓ move between titles. Return jumps to that block. Numbers are PDF pages. Green dots mark edited headings. Click a title above the list to jump to an enclosing section. This path follows the selection or the first visible block on the page. Saved changes can alter both the list and the path. |
 | Find text | Enter literal text and press Return or click search. **Hidden** and **Removed** expand the scope. Choose a result to go to the block or table cell in Edit. If you save a draft on the way, choose the match again in the refreshed list. Saving can move the text. Use the group arrows for more matches. |
 | Source findings | Open an entry to inspect the PDF. Check redaction marks, covered words, incomplete surveys and signature fields. A field does not establish a valid signature. No findings does not establish safe disclosure. |
 | Review changes | Compare proposed readings with the PDF, record decisions or apply changes. |
@@ -214,7 +215,7 @@ Read the file and byte counts, digest, project comparison and any proposal or ma
 | File | Open PDF ⌘O, Open project ⇧⌘O, Import PDF to, Show project in Finder, Save block ⌘S, Recover drafts, Read with OCR, Clean with AI, Export Markdown ⌘E, Verify edition, Close project ⌘W |
 | Edit | Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A, Find in document ⌘F |
 | Edit project history | Undo project change ⌥⌘Z, Redo project change ⇧⌥⌘Z. The toolbar arrows also step through revisions. Text fields have their own undo history. |
-| View | Go to page ⌘G, Toggle inspector ⇧⌘I, Actual size ⌘1, Fit page ⌘0, Zoom in ⌘=, Zoom out ⌘−, Refresh from disk ⌘R |
+| View | Go to page ⌘G, Sections ⌘J, Toggle inspector ⇧⌘I, Actual size ⌘1, Fit page ⌘0, Zoom in ⌘=, Zoom out ⌘−, Refresh from disk ⌘R |
 | Window and Help | Minimize ⌘M, Zoom, Studio guide ⇧⌘/ |
 | Page | Page Up and Page Down outside fields and buttons. Hold Space and drag, use Pan or middle-drag. Escape cancels placement. ⌘Return saves from an inspector field. |
 | Pop-up menus and setup | Up and Down move through pop-up commands. Escape dismisses the menu. Tab and Shift-Tab move through setup controls. |

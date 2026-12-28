@@ -187,6 +187,8 @@ Removed tables, hidden layers, missing anchors and excessive requests fail witho
 
 ### Section navigation
 
+**Find headings.** `studio sections PROJECT --query "menu commands"` filters the current heading titles before pagination. Matching lowercases the text and collapses whitespace. The phrase must contain a nonspace character. The session `sections` action accepts the same optional `query`. Do not combine it with `at`. The one-based `ordinal` of a heading refers to the unfiltered list for this revision. It stays the same in a filtered list and in an enclosing path. A new revision can change it. Use the block ID and revision to jump.
+
 Send `{"op":"sections","offset":0,"limit":50}` inside a revision request for a page of visible headings in current reading order. The default offset is zero. Limits run from 1 to 200 and default to 50. Send `{"op":"sections","at":"BLOCK_ID"}` without pagination for the path enclosing a visible block. This includes the target if it is a heading. A visible block before the first heading can have an empty path. Unknown, removed and hidden blocks fail.
 
 The result includes `version`, `at` (null for a list), `total`, `offset` and `items`. A path starts with the outermost heading and includes up to six levels. Each item has `block_id`, `parent_id` (null at the root), `title`, `level`, `layer`, `edited`, `evidence`, `page`, `last_page` and `last_block_id`. Endpoints are inclusive. Several headings can share a PDF page. The path resets at transitions between contents, body and index. Divider blocks belong to the index.

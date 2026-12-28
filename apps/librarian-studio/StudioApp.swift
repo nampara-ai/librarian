@@ -353,6 +353,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, NSWindowDelegate,
         command(edit, "Find in document…", "find", "f")
         let document = menu("View")
         command(document, "Go to page…", "go", "g")
+        command(document, "Sections…", "sections", "j")
         command(document, "Toggle inspector", "inspector", "i", [.shift,.command])
         command(document, "Actual size", "actual", "1")
         command(document, "Fit page", "fit", "0")
